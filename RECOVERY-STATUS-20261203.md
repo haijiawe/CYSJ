@@ -6,6 +6,7 @@
 - **找到了一份真实后端源码备份，但不是最新版。** 云主机 `/home/user/troupe-src` 是 2026-12-01 00:59 左右的旧 `troupe-*` 工程，已下载并解压到 `E:\GitHub\CYSJ-recovery-20261203\backend-troupe`。
 - **从本会话轨迹里补回了相当一部分最新源码。** 共重建 101 个文件；另外用完整 Read 记录补齐 49 个缺失文件。仍有 447 处 Edit 冲突，说明这份“最新源码”是尽力重建，不是无损快照。
 - **前端可用，后端二进制可用，但用户数据没有恢复。** 当前 `E:\GitHub\CYSJ\web` 的 38 个文件是浏览器缓存恢复版；`dimworld-cli.exe` 还能启动 8012 服务；数据库 `chats=0`、`messages=0`。
+- **已建立新的 Git 恢复基线。** 混合工程已初始化为 `recovery-2026-12-03` 分支，提交 `bd1dfd1`，共 199 个纳入版本控制的文件、70,599 行新增；这是恢复仓库，不是原始 `.git` 历史。
 
 ## 二、已经落地的恢复物
 
@@ -74,7 +75,7 @@
 2. **`crates/dimworld-api/src/agent.rs`**：轨迹里只有 Read/Edit，没有完整 Write，尚无法无损重建。
 3. **原始 `.git` 历史**：没有找到；只能新建一个恢复仓库，不能冒充原历史。
 4. **用户聊天数据**：当前库业务表为空，未找到可恢复的聊天正文。
-5. **完整编译验证**：需要修好 Windows 的 NASM/VS Build Tools，或换 Linux 构建；目前只验证到 manifest 可解析。
+5. **完整编译验证**：核心 crate（`dimworld-domain`、`dimworld-contract`、`dimworld-prompt`、`dimworld-store`、`dimworld-ext`）的 `cargo check` 已通过；`dimworld-api` 仍被 Windows 的 `aws-lc-sys`/NASM/MSVC 环境卡住，错误发生在 C/汇编构建阶段，不是 Rust 语法错误。
 
 ## 六、建议的下一步
 
