@@ -16,7 +16,7 @@
 - 本地保留：`E:\GitHub\CYSJ-recovery-20261203\backend-troupe`
 - 压缩包：`crates-synced.zip`、`src.zip`、`examples.zip`
 - 特征：11 个 `troupe-*` crate，没有 `web`、没有 `.git`、没有 `dimworld-agent`、没有 `/api/agent`。
-- 已做 `cargo metadata --no-deps --offline`，清单可解析；核心 crate（`dimworld-domain`、`dimworld-contract`、`dimworld-prompt`、`dimworld-store`、`dimworld-ext`）的 `cargo check` 已通过。完整 `cargo check` 在 Windows 上被 `aws-lc-sys` 的 MSVC/NASM 环境卡住，不是 Rust 语法错误。
+- 已做 `cargo metadata --no-deps --offline`，清单可解析；核心 crate（`dimworld-domain`、`dimworld-contract`、`dimworld-prompt`、`dimworld-store`、`dimworld-ext`）的 `cargo check` 已通过。完整 `cargo check` 在 Windows 上先被 `aws-lc-sys` 的 MSVC/NASM 环境卡住；此外 `agent.rs` 缺失、`lib.rs` 尚无 Agent 路由，`planner.rs`、`tests.rs` 等 8 个文件仍是碎片，源码缺口与构建环境是两个独立问题。
 
 ### 2. 混合恢复工程
 
@@ -26,7 +26,7 @@
   - 当前 `E:\GitHub\CYSJ\web` 前端；
   - 从轨迹 Write/Read 重建的最新文件覆盖层；
   - 旧工程真实 `dimworld-cli` / `dimworld-sdk` 入口已恢复，避免被兼容层误覆盖。
-- 当前 Rust 文件数：约 58 个；不是完整最新工程。
+- 当前 Rust 文件数：53 个、38,320 行；其中 45 个语法完整，8 个仍是截断/碎片。不是完整最新工程；详细盘点见 `SOURCE-RECOVERY-AUDIT-20261203.md`。
 
 ### 3. 当前可运行兜底
 
@@ -89,7 +89,7 @@
 2. **`crates/dimworld-api/src/agent.rs`**：轨迹里只有 Read/Edit，没有完整 Write，尚无法无损重建。
 3. **原始 `.git` 历史**：没有找到；只能新建一个恢复仓库，不能冒充原历史。
 4. **用户聊天数据**：已从主库旧页和 WAL 恢复出 41 个 chats、3,401 条候选 messages；但原始聊天 JSONL、角色卡、群配置和世界书没有找回，当前 8012 数据库逻辑表仍为空。恢复内容中大部分是测试/评测记录，不能直接等同于用户平时的聊天。
-5. **完整编译验证**：核心 crate（`dimworld-domain`、`dimworld-contract`、`dimworld-prompt`、`dimworld-store`、`dimworld-ext`）的 `cargo check` 已通过；`dimworld-api` 仍被 Windows 的 `aws-lc-sys`/NASM/MSVC 环境卡住，错误发生在 C/汇编构建阶段，不是 Rust 语法错误。
+5. **完整编译验证**：核心 crate（`dimworld-domain`、`dimworld-contract`、`dimworld-prompt`、`dimworld-store`、`dimworld-ext`）的 `cargo check` 已通过；`dimworld-api` 仍被 Windows 的 `aws-lc-sys`/NASM/MSVC 环境卡住，但即使解决该环境，仍需补 `agent.rs`、`lib.rs` 的 Agent 路由和 8 个碎片文件，不能把当前状态描述为“只差构建环境”。
 
 ## 六、建议的下一步
 
