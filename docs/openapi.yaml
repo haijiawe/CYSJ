@@ -78,6 +78,69 @@ paths:
                 type: array
                 items:
                   type: string
+  /api/chats/{character}/{chat}/state:
+    get:
+      summary: 读取单聊的场景状态与角色认知
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/ChatId"
+      responses:
+        "200":
+          description: 场景与认知；没写过时返回空对象和空数组
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatState"
+    put:
+      summary: 全量写入单聊的场景状态与角色认知
+      description: 传空对象/空数组会清空对应字段；写入后下一次生成立即生效。
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/ChatId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatState"
+      responses:
+        "200":
+          description: 保存后的场景与认知
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatState"
+  /api/groups/{id}/chats/{chat}/state:
+    get:
+      summary: 读取群聊的场景状态与角色认知
+      parameters:
+        - $ref: "#/components/parameters/GroupId"
+        - $ref: "#/components/parameters/ChatId"
+      responses:
+        "200":
+          description: 场景与认知
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatState"
+    put:
+      summary: 全量写入群聊的场景状态与角色认知
+      parameters:
+        - $ref: "#/components/parameters/GroupId"
+        - $ref: "#/components/parameters/ChatId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatState"
+      responses:
+        "200":
+          description: 保存后的场景与认知
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatState"
   /api/chats/{character}/{chat}/timeline:
     get:
       summary: 按故事日聚合的时间线
@@ -349,6 +412,12 @@ components:
       required: true
       schema:
         type: string
+    GroupId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
     RunId:
       name: id
       in: path
@@ -428,6 +497,62 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TimelineDay"
+    SceneState:
+      type: object
+      description: 当前场景快照；每个字段都可缺省。
+      properties:
+        day:
+          type: [number, "null"]
+          description: 故事内天数，可带小数
+        time_of_day:
+          type: string
+        location:
+          type: string
+        present:
+          type: array
+          items:
+            type: string
+          description: 在场角色 id
+        recent_events:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
+        updated_at_ms:
+          type: integer
+          description: 服务端写入时间，客户端传值会被覆盖
+    ActorBelief:
+      type: object
+      description: 角色 A 对角色 B 的私有认知；只注入 A 自己的提示词。
+      required: [actor_id, target_id]
+      properties:
+        actor_id:
+          type: string
+        target_id:
+          type: string
+        attitude:
+          type: string
+        trust:
+          type: integer
+          minimum: -100
+          maximum: 100
+        knows:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
+    ChatState:
+      type: object
+      required: [scene, beliefs]
+      properties:
+        scene:
+          $ref: "#/components/schemas/SceneState"
+        beliefs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActorBelief"
     AgentRun:
       type: object
       additionalProperties: true

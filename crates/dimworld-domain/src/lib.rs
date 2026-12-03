@@ -535,6 +535,123 @@ pub struct FloorEvent {
     pub passed: Vec<String>,
 }
 
+/// 当前场景的可编辑快照。存在 chat header 里，跟着分支/导出一起走。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct SceneState {
+    /// 故事内天数，可带小数；`None` 表示还没定。
+    pub day: Option<f64>,
+    pub time_of_day: String,
+    pub location: String,
+    /// 在场角色 id；群聊里用来对照导演 present。
+    pub present: Vec<String>,
+    pub recent_events: Vec<String>,
+    pub notes: String,
+    pub updated_at_ms: u64,
+}
+
+impl SceneState {
+    pub fn is_empty(&self) -> bool {
+        self.day.is_none()
+            && self.time_of_day.trim().is_empty()
+            && self.location.trim().is_empty()
+            && self.present.is_empty()
+            && self
+                .recent_events
+                .iter()
+                .all(|event| event.trim().is_empty())
+            && self.notes.trim().is_empty()
+    }
+
+    /// 生成时注入系统提示词的紧凑文本。空状态返回空串。
+    pub fn render(&self) -> String {
+        if self.is_empty() {
+            return String::new();
+        }
+        let mut lines = Vec::new();
+        let day = self
+            .day
+            .map(|day| {
+                if (day.fract()).abs() < f64::EPSILON {
+                    format!("第 {} 天", day as i64)
+                } else {
+                    format!("第 {day} 天")
+                }
+            })
+            .unwrap_or_default();
+        let when = [day, self.time_of_day.trim().to_string()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if !when.is_empty() {
+            lines.push(format!("时间：{when}"));
+        }
+        if !self.location.trim().is_empty() {
+            lines.push(format!("地点：{}", self.location.trim()));
+        }
+        if !self.present.is_empty() {
+            lines.push(format!("在场：{}", self.present.join("、")));
+        }
+        let events = self
+            .recent_events
+            .iter()
+            .map(|event| event.trim())
+            .filter(|event| !event.is_empty())
+            .collect::<Vec<_>>();
+        if !events.is_empty() {
+            lines.push("最近发生：".into());
+            lines.extend(events.into_iter().map(|event| format!("- {event}")));
+        }
+        if !self.notes.trim().is_empty() {
+            lines.push(format!("补充：{}", self.notes.trim()));
+        }
+        lines.join("\n")
+    }
+}
+
+/// 角色对另一个角色的认知。`actor_id` 是持有认知的人，`target_id` 是被认知的人。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct ActorBelief {
+    pub actor_id: String,
+    pub target_id: String,
+    /// 自由文本，例如“戒备但愿意合作”。
+    pub attitude: String,
+    /// -100（敌意）到 100（完全信任）。
+    pub trust: i32,
+    /// 这个角色认为对方知道的事实。
+    pub knows: Vec<String>,
+    pub notes: String,
+}
+
+impl ActorBelief {
+    pub fn is_empty(&self) -> bool {
+        self.actor_id.trim().is_empty() && self.target_id.trim().is_empty()
+    }
+
+    pub fn render(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.attitude.trim().is_empty() {
+            parts.push(format!("态度：{}", self.attitude.trim()));
+        }
+        parts.push(format!("信任：{}/100", self.trust.clamp(-100, 100)));
+        let knows = self
+            .knows
+            .iter()
+            .map(|fact| fact.trim())
+            .filter(|fact| !fact.is_empty())
+            .collect::<Vec<_>>();
+        if !knows.is_empty() {
+            parts.push(format!("你认为对方知道：{}", knows.join("；")));
+        }
+        if !self.notes.trim().is_empty() {
+            parts.push(format!("备注：{}", self.notes.trim()));
+        }
+        format!("对 {}：{}", self.target_id.trim(), parts.join("；"))
+    }
+}
+
 /// 聊天文件：首行 header（chat_metadata 等），后续每行一条消息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatFile {
@@ -1982,6 +2099,72 @@ impl ChatFile {
         } else {
             metadata.remove("variables");
         }
+    }
+
+    /// 读取 `chat_metadata.dimworld_scene_state`。坏数据按“没有状态”处理，
+    /// 不阻塞生成；写入端会先校验。
+    pub fn scene_state(&self) -> Option<SceneState> {
+        self.header
+            .get("chat_metadata")
+            .and_then(|metadata| metadata.get("dimworld_scene_state"))
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .filter(|state: &SceneState| !state.is_empty())
+    }
+
+    pub fn set_scene_state(&mut self, state: &SceneState) {
+        let metadata = self.metadata_object();
+        if state.is_empty() {
+            metadata.remove("dimworld_scene_state");
+        } else {
+            metadata.insert(
+                "dimworld_scene_state".into(),
+                serde_json::to_value(state).unwrap_or(serde_json::json!({})),
+            );
+        }
+    }
+
+    pub fn actor_beliefs(&self) -> Vec<ActorBelief> {
+        self.header
+            .get("chat_metadata")
+            .and_then(|metadata| metadata.get("dimworld_actor_beliefs"))
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn set_actor_beliefs(&mut self, beliefs: &[ActorBelief]) {
+        let metadata = self.metadata_object();
+        if beliefs.is_empty() {
+            metadata.remove("dimworld_actor_beliefs");
+        } else {
+            metadata.insert(
+                "dimworld_actor_beliefs".into(),
+                serde_json::to_value(beliefs).unwrap_or(serde_json::json!([])),
+            );
+        }
+    }
+
+    /// 当前发言角色持有的认知；其他角色的私有认知不进入提示词。
+    pub fn beliefs_for(&self, actor_id: &str) -> Vec<ActorBelief> {
+        self.actor_beliefs()
+            .into_iter()
+            .filter(|belief| belief.actor_id == actor_id && !belief.is_empty())
+            .collect()
+    }
+
+    fn metadata_object(&mut self) -> &mut serde_json::Map<String, Value> {
+        if !self.header.is_object() {
+            self.header = serde_json::json!({ "chat_metadata": {} });
+        }
+        let header = self.header.as_object_mut().expect("header 已确保为对象");
+        let metadata = header
+            .entry("chat_metadata")
+            .or_insert_with(|| serde_json::json!({}));
+        if !metadata.is_object() {
+            *metadata = serde_json::json!({});
+        }
+        metadata
+            .as_object_mut()
+            .expect("chat_metadata 已确保为对象")
     }
 
     /// 当前聊天的本地变量。对应 `chat_metadata.variables` 的扁平对象。

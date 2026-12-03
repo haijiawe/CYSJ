@@ -11,9 +11,9 @@
 use std::sync::Arc;
 
 use dimworld_domain::{
-    CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER, GenerationPreset,
-    Group, InstructSettings, MemoryBundle, MemoryKind, MemoryScope, PromptSection, RegexRule,
-    RegexTarget, WorldInfoEntry,
+    ActorBelief, CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER,
+    GenerationPreset, Group, InstructSettings, MemoryBundle, MemoryKind, MemoryScope,
+    PromptSection, RegexRule, RegexTarget, WorldInfoEntry,
 };
 use dimworld_llm::{ChatDelta, ChatRequest, InMessage, LlmError, ModelPort};
 use dimworld_prompt::{
@@ -1333,6 +1333,34 @@ impl Engine {
         {
             effective_character.system_prompt = system_prompt.to_string();
         }
+        // 场景状态和角色认知是“这一场”的硬事实，追加在角色场景之后。
+        // 只注入当前发言角色自己的 belief，避免群聊里互相看穿底牌。
+        let mut scene_block = chat
+            .scene_state()
+            .map(|state| format!("【当前场景状态】\n{}", state.render()))
+            .unwrap_or_default();
+        let beliefs = chat.beliefs_for(character_id);
+        if !beliefs.is_empty() {
+            let lines = beliefs
+                .iter()
+                .map(ActorBelief::render)
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !scene_block.is_empty() {
+                scene_block.push_str("\n\n");
+            }
+            scene_block.push_str("【角色认知】\n");
+            scene_block.push_str(&lines);
+        }
+        if !scene_block.is_empty() {
+            let scenario = effective_character.scenario.trim_end();
+            let scene_block = clip_chars(&scene_block, 6000);
+            effective_character.scenario = if scenario.is_empty() {
+                scene_block
+            } else {
+                format!("{scenario}\n\n{scene_block}")
+            };
+        }
         let world_id = settings.world_id.as_deref().or(world_id);
         let mut entries = self.world_info_for_card(&effective_character, character_id, world_id)?;
         entries.retain(|entry| !settings.disabled_world_info.contains(&entry.uid));
@@ -1870,8 +1898,8 @@ mod tests {
 
     use super::*;
     use dimworld_domain::{
-        FloorEvent, MemoryHit, MemoryRecord, Persona, TimedWorldEffect, TimedWorldInfo,
-        WorldInfoBook,
+        ActorBelief, FloorEvent, MemoryHit, MemoryRecord, Persona, SceneState, TimedWorldEffect,
+        TimedWorldInfo, WorldInfoBook,
     };
 
     struct NullModel;
@@ -2227,6 +2255,70 @@ mod tests {
             .join("\n");
         assert!(system.contains("MAIN-MARK"), "system={system}");
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scene_state_and_private_beliefs_are_injected_into_prompt() {
+        let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        store
+            .save_character_json(&CharacterCard {
+                id: "hero".into(),
+                name: "Hero".into(),
+                scenario: "CARD-SCENARIO".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let engine = Engine::new(store, Arc::new(NullModel), EngineConfig::default());
+        let mut chat = ChatFile::default();
+        chat.set_scene_state(&SceneState {
+            day: Some(3.0),
+            time_of_day: "傍晚".into(),
+            location: "北境旅店".into(),
+            present: vec!["hero".into(), "user".into()],
+            recent_events: vec!["雪停了".into()],
+            notes: "炉火烧得很旺".into(),
+            updated_at_ms: 1,
+        });
+        chat.set_actor_beliefs(&[
+            ActorBelief {
+                actor_id: "hero".into(),
+                target_id: "user".into(),
+                attitude: "戒备但愿意合作".into(),
+                trust: 42,
+                knows: vec!["用户带着一把旧剑".into()],
+                notes: String::new(),
+            },
+            ActorBelief {
+                actor_id: "other".into(),
+                target_id: "user".into(),
+                attitude: "完全信任".into(),
+                trust: 100,
+                knows: vec!["别人的秘密".into()],
+                notes: String::new(),
+            },
+        ]);
+        let build = engine
+            .build_context_from_chat("hero", &chat, "现在在哪？", None, false)
+            .unwrap();
+        let system = build
+            .plan
+            .messages
+            .iter()
+            .filter(|message| message.role == "system")
+            .map(|message| message.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(system.contains("CARD-SCENARIO"), "system={system}");
+        assert!(system.contains("【当前场景状态】"), "system={system}");
+        assert!(system.contains("第 3 天 · 傍晚"), "system={system}");
+        assert!(system.contains("地点：北境旅店"), "system={system}");
+        assert!(system.contains("雪停了"), "system={system}");
+        assert!(system.contains("【角色认知】"), "system={system}");
+        assert!(system.contains("信任：42/100"), "system={system}");
+        assert!(system.contains("用户带着一把旧剑"), "system={system}");
+        assert!(!system.contains("别人的秘密"), "system={system}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

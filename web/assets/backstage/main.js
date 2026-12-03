@@ -1,4 +1,4 @@
-// 后台：七块资源管理。恢复版只保留这条可运行的实现，旧的分模块面板
+// 后台：八块资源管理。恢复版只保留这条可运行的实现，旧的分模块面板
 // 仍留在目录里作为历史参考，但不再被加载，避免缺失依赖把整个入口拖成 404。
 import {
   apiUrl,
@@ -1068,11 +1068,240 @@ function bindExtensions(panel) {
   });
 }
 
+// ── 场景状态 ────────────────────────────────────────────────────────
+const scene = { chats: [], selected: null, data: null, error: "" };
+
+function sceneKey(item) {
+  return `${item.kind}:${item.group_id || item.character_id || item.owner || ""}:${item.chat_id || item.chat}`;
+}
+
+function sceneSelection(item) {
+  if (!item) return null;
+  return {
+    kind: item.kind,
+    owner: item.group_id || item.character_id || item.owner || "",
+    chat: item.chat_id || item.chat,
+    title: item.title || item.chat_id || item.chat,
+  };
+}
+
+function scenePath(selected, suffix = "") {
+  if (!selected) return "";
+  if (selected.kind === "group") {
+    return `api/groups/${encodeURIComponent(selected.owner)}/chats/${encodeURIComponent(selected.chat)}/state${suffix}`;
+  }
+  return `api/chats/${encodeURIComponent(selected.owner)}/${encodeURIComponent(selected.chat)}/state${suffix}`;
+}
+
+function sceneRows() {
+  if (!scene.chats.length) return empty("还没有可编辑的会话，先在舞台里聊一句");
+  return scene.chats.map((item) => {
+    const owner = item.group_id || item.character_id || "";
+    const active = scene.selected && sceneKey(item) === sceneKey(scene.selected);
+    return `
+      <button class="bsx-row ${active ? "active" : ""}" type="button"
+        data-scene-kind="${esc(item.kind)}" data-scene-owner="${esc(owner)}" data-scene-chat="${esc(item.chat_id)}"
+        data-scene-title="${esc(item.title || item.chat_id)}">
+        <span class="bsx-avatar">${esc(firstChar(item.owner_name || owner))}</span>
+        <span class="bsx-row-text"><b>${esc(item.title || item.chat_id)}</b><small>${esc(item.owner_name || owner)} · ${esc(item.chat_id)}</small></span>
+      </button>`;
+  }).join("");
+}
+
+function beliefField(card, key, label, value, { type = "text", textarea = false } = {}) {
+  const id = `belief-${key}-${Math.random().toString(36).slice(2, 8)}`;
+  const input = textarea
+    ? `<textarea id="${id}" data-belief-key="${esc(key)}" rows="2">${esc(value || "")}</textarea>`
+    : `<input id="${id}" data-belief-key="${esc(key)}" type="${esc(type)}" value="${esc(value ?? "")}" autocomplete="off" />`;
+  return `<div class="bsx-field"><label for="${id}">${esc(label)}</label>${input}</div>`;
+}
+
+function beliefCard(belief = {}) {
+  return `
+    <article class="bsx-card" data-belief>
+      <header><b>角色认知</b><button class="bsx-btn danger" type="button" data-act="belief-del">移除</button></header>
+      <div class="bsx-grid">
+        ${beliefField(belief, "actor_id", "持有者 id", belief.actor_id)}
+        ${beliefField(belief, "target_id", "认知对象 id", belief.target_id)}
+        ${beliefField(belief, "attitude", "态度", belief.attitude, { textarea: true })}
+        ${beliefField(belief, "trust", "信任 -100…100", belief.trust ?? 0, { type: "number" })}
+      </div>
+      ${beliefField(belief, "knows", "认为对方知道（逗号分隔）", (belief.knows || []).join("，"))}
+      ${beliefField(belief, "notes", "备注", belief.notes, { textarea: true })}
+    </article>`;
+}
+
+function sceneDetail() {
+  if (!scene.selected) return empty("从左侧选择一个会话");
+  if (scene.error) return `<div class="bsx-error">${esc(scene.error)}</div>`;
+  if (!scene.data) return `<div class="bsx-loading">读取本场状态…</div>`;
+  const value = scene.data.scene || {};
+  const day = Number.isFinite(Number(value.day)) && value.day !== null && value.day !== "" ? value.day : "";
+  const beliefs = scene.data.beliefs || [];
+  return `
+    <div class="bsx-detail-head">
+      <div><h3>${esc(scene.selected.title || scene.selected.chat)}</h3><span class="sub">${esc(scene.selected.kind === "group" ? "群聊" : "单聊")} · ${esc(scene.selected.owner)} / ${esc(scene.selected.chat)} · 只在生成本场时注入</span></div>
+      <div class="bsx-actions">
+        <button class="bsx-btn" type="button" data-act="scene-refresh">重新读取</button>
+        <button class="bsx-btn primary" type="button" data-act="scene-save">保存本场状态</button>
+      </div>
+    </div>
+    <div class="bsx-note">场景状态和角色认知存在聊天 header 里，会跟着分支、导出和恢复一起走。角色认知只注入对应角色自己的提示词。</div>
+    <form class="bsx-form" data-scene-form autocomplete="off">
+      <div class="bsx-grid">
+        ${field("故事日", "scene-day", value.day ?? "", { type: "number" })}
+        ${field("时段", "scene-time", value.time_of_day || "", { placeholder: "傍晚 / 深夜 / 清晨" })}
+        ${field("地点", "scene-location", value.location || "", { placeholder: "北境旅店 · 二楼" })}
+        ${field("在场角色 id（逗号分隔）", "scene-present", (value.present || []).join("，"))}
+      </div>
+      ${field("最近发生（一行一条）", "scene-events", (value.recent_events || []).join("\n"), { textarea: true, rows: 4 })}
+      ${field("补充", "scene-notes", value.notes || "", { textarea: true, rows: 3 })}
+      <div class="bsx-detail-head" style="margin:4px 0 0">
+        <div><h3 style="font-size:15px">角色认知</h3><span class="sub">每个角色只看得到自己的那一份</span></div>
+        <div class="bsx-actions"><button class="bsx-btn" type="button" data-act="belief-add">新增认知</button></div>
+      </div>
+      <div class="bsx-cards" data-beliefs>${beliefs.length ? beliefs.map(beliefCard).join("") : `<div class="bsx-empty">还没有角色认知</div>`}</div>
+    </form>`;
+}
+
+function renderScene(panel) {
+  panel.innerHTML = shell({
+    kicker: "World · Scene",
+    title: "场景状态",
+    count: `${scene.chats.length} 个会话`,
+    rows: sceneRows(),
+    detail: sceneDetail(),
+  });
+}
+
+async function loadScene(panel) {
+  panel.innerHTML = `<div class="bsx-loading">读取会话…</div>`;
+  const hits = await getJSON("api/chats/recent?limit=100");
+  scene.chats = (Array.isArray(hits) ? hits : []).filter((item) => item.kind === "character" || item.kind === "group");
+  if (scene.selected) {
+    scene.selected = sceneSelection(scene.chats.find((item) => sceneKey(item) === sceneKey(scene.selected)));
+  }
+  if (!scene.selected && scene.chats.length) scene.selected = sceneSelection(scene.chats[0]);
+  scene.data = null;
+  scene.error = "";
+  renderScene(panel);
+  if (scene.selected) await loadSceneState(panel, scene.selected);
+}
+
+async function loadSceneState(panel, selected) {
+  scene.error = "";
+  scene.data = null;
+  renderScene(panel);
+  try {
+    scene.data = await getJSON(scenePath(selected));
+  } catch (err) {
+    scene.error = err.message || String(err);
+  }
+  renderScene(panel);
+}
+
+function sceneFormValue(form, name) {
+  return form.querySelector(`[name="${name}"]`)?.value?.trim() || "";
+}
+
+function splitList(value) {
+  return String(value || "")
+    .split(/[,，、\n]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function splitLines(value) {
+  return String(value || "")
+    .split(/\n+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+async function saveScene(panel) {
+  const form = panel.querySelector("[data-scene-form]");
+  if (!form || !scene.selected) return;
+  const dayText = sceneFormValue(form, "scene-day");
+  const day = dayText === "" ? null : Number(dayText);
+  if (day !== null && !Number.isFinite(day)) {
+    toast("故事日必须是数字", true);
+    return;
+  }
+  const beliefs = [...form.querySelectorAll("[data-belief]")].map((card) => {
+    const get = (key) => card.querySelector(`[data-belief-key="${key}"]`)?.value ?? "";
+    const trust = Number(get("trust"));
+    return {
+      actor_id: String(get("actor_id")).trim(),
+      target_id: String(get("target_id")).trim(),
+      attitude: String(get("attitude")).trim(),
+      trust: Number.isFinite(trust) ? trust : 0,
+      knows: splitList(get("knows")),
+      notes: String(get("notes")).trim(),
+    };
+  }).filter((belief) => belief.actor_id && belief.target_id);
+  const body = {
+    scene: {
+      day,
+      time_of_day: sceneFormValue(form, "scene-time"),
+      location: sceneFormValue(form, "scene-location"),
+      present: splitList(sceneFormValue(form, "scene-present")),
+      recent_events: splitLines(sceneFormValue(form, "scene-events")),
+      notes: sceneFormValue(form, "scene-notes"),
+    },
+    beliefs,
+  };
+  try {
+    scene.data = await send("PUT", scenePath(scene.selected), body);
+    scene.error = "";
+    renderScene(panel);
+    toast("本场状态已保存");
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function bindScene(panel) {
+  if (panel.dataset.bound) return;
+  panel.dataset.bound = "1";
+  panel.addEventListener("click", async (event) => {
+    const row = event.target.closest("[data-scene-kind]");
+    if (row) {
+      const kind = row.dataset.sceneKind;
+      const owner = row.dataset.sceneOwner;
+      const chat = row.dataset.sceneChat;
+      const title = row.dataset.sceneTitle || chat;
+      scene.selected = { kind, owner, chat, title };
+      await loadSceneState(panel, scene.selected);
+      return;
+    }
+    const act = event.target.closest("[data-act]")?.dataset.act;
+    if (act === "scene-refresh") {
+      if (scene.selected) await loadSceneState(panel, scene.selected);
+      return;
+    }
+    if (act === "belief-add") {
+      const list = panel.querySelector("[data-beliefs]");
+      if (!list) return;
+      if (list.querySelector(".bsx-empty")) list.innerHTML = "";
+      list.insertAdjacentHTML("beforeend", beliefCard());
+      return;
+    }
+    if (act === "belief-del") {
+      event.target.closest("[data-belief]")?.remove();
+      return;
+    }
+    if (act === "scene-save") {
+      await saveScene(panel);
+    }
+  });
+}
+
 // ── 外壳 ────────────────────────────────────────────────────────────
 const panelsOf = (root) => ({
   characters: root.querySelector("#panel-characters"),
   worlds: root.querySelector("#panel-worlds"),
   memory: root.querySelector("#panel-memory"),
+  scene: root.querySelector("#panel-scene"),
   presets: root.querySelector("#panel-presets"),
   groups: root.querySelector("#panel-groups"),
   actions: root.querySelector("#panel-actions"),
@@ -1083,6 +1312,7 @@ const loaders = {
   characters: loadCharacters,
   worlds: loadWorlds,
   memory: loadMemory,
+  scene: loadScene,
   presets: loadPresets,
   groups: loadGroups,
   actions: loadActions,
@@ -1093,6 +1323,7 @@ const binders = {
   characters: bindCharacters,
   worlds: bindWorlds,
   memory: bindMemory,
+  scene: bindScene,
   presets: bindPresets,
   groups: bindGroups,
   actions: bindActions,

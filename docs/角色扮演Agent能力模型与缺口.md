@@ -240,10 +240,10 @@
 | 世界书 | ✅ | 关键词、递归、概率、分组、深度、计时、扫描源 | 世界书与“世界状态”仍是两套东西 |
 | 长期记忆 | ✅ | 6 种 scope、摘要、事实抽取、BM25、时间窗口、向量索引 | 记忆检索强，记忆治理弱 |
 | 记忆治理 | 🟡 | `supersedes`、去重、分支复制、删除清理 | 缺来源/置信度/有效期/访问边界的统一字段；缺选择性遗忘和审计 |
-| 时间/场景状态 | 🟡 | `story_day`、`scene_name`、导演 `present` | 没有类型化的地点/关系/任务/物品/事件图 |
+| 时间/场景状态 | ✅ | `SceneState`（故事日/时段/地点/在场/最近事件/备注）+ `ActorBelief`；单聊/群聊 header 持久化，生成时注入 | 关系/任务/物品/事件图还没做；状态靠用户或 Agent 显式写 |
 | 单聊叙事控制 | ✅ | 分支、重生成、继续、swipe、隐藏、书签、旁白 | 长线剧情规划仍依赖模型和用户 |
 | 多角色调度 | ✅ | 手动/轮转/点名/随机/智能、权重/冷却、pass、悄悄话 | 调度是工程规则，不是社会认知 |
-| 多角色社会认知 | ❌ | 角色之间没有“我知道你知道什么”的模型 | 误解、欺骗、联盟、关系变化难稳定出现 |
+| 多角色社会认知 | 🟡 | 每个角色可持有对指定角色的态度/信任/“认为对方知道什么”，只注入自己的提示词 | 还没有从对话自动更新 belief 的机制，也没有联盟/欺骗事件类型 |
 | 表现层 | ✅ | 流式、编辑、分支、搜索、书签、导入导出、后台 | 移动端/可访问性/阅读体验还可继续打磨 |
 | 语音/多模态 | 🟡 | TTS、翻译、场景图、头像 | 没有实时双向语音、打断、表情差分、视觉一致性 |
 | 安全/隐私 | 🟡 | 单用户令牌、多租户令牌路由、CORS、限流、配额、备份、文件锁 | 多租户默认仍是单进程多 Store，独立进程/容器模式是 Docker 级隔离，不是内核级 seccomp/AppArmor；缺年龄分级、依赖/情感操纵防护、危机干预、数据删除审计 |
@@ -275,7 +275,7 @@
 **判断：**
 
 - 如果“Agent”指角色本身：当前已经过了“能演、能记、能群聊”的门槛，属于可用的角色扮演 Agent。
-- 如果“Agent”指通用任务智能体：工具、规划、权限、运行状态、MCP、评测都已落地；仍缺的是更强的真实模型质量评测和产品级实时语音/场景状态。
+- 如果“Agent”指通用任务智能体：工具、规划、权限、运行状态、MCP、评测都已落地；仍缺的是更强的真实模型质量评测和产品级实时双向语音/表情差分。
 - 设定师是“窄工作流 Agent”：生成 → 校验 → 一次自修 → 预览 → CRUD 落盘，和通用 Agent 运行时是两条链。
 
 ---
@@ -316,23 +316,39 @@
 - 旧设定被新设定覆盖后，检索不会同时返回两条。
 - 删除一条记忆后，摘要、索引、上下文注入都不再出现。
 
-#### P0-3 场景状态快照
+#### P0-3 场景状态快照（已实现）
 
-当前只有 `story_day`、`scene_name`、导演 `present`。建议做一个轻量 `SceneState`：
+`SceneState` 与 `ActorBelief` 已落到 `dimworld-domain`，存在聊天 header 的
+`chat_metadata.dimworld_scene_state` / `dimworld_actor_beliefs`，单聊和群聊共用：
 
 ```text
 SceneState {
-  day: f64,
+  day: Option<f64>,
   time_of_day: String,
   location: String,
-  present: Vec<ActorId>,
-  relationships: BTreeMap<ActorId, RelationshipState>,
-  active_quests: Vec<QuestState>,
-  recent_events: Vec<EventRef>,
+  present: Vec<String>,
+  recent_events: Vec<String>,
+  notes: String,
+  updated_at_ms: u64,
+}
+
+ActorBelief {
+  actor_id: String,
+  target_id: String,
+  attitude: String,
+  trust: i32,          // -100…100
+  knows: Vec<String>,
+  notes: String,
 }
 ```
 
-不一定一次做全。先做 `day / time_of_day / location / present / recent_events`，让 `/context` 能返回，导演能读写，角色回答“现在在哪、刚才发生了什么”时有依据。
+- API：`GET/PUT /api/chats/{character}/{chat}/state`、`GET/PUT /api/groups/{group}/chats/{chat}/state`。
+- 写入是全量替换；空对象/空数组清空。服务端会去空、去重、截断超长文本并把信任夹到 -100…100。
+- 生成时场景状态追加到角色 `scenario` 之后；belief 只注入 `actor_id == 当前发言者` 的那几条，群聊里不会互相看穿。
+- 后台「世界 → 场景状态」可从最近会话里选一个单聊/群聊，编辑时间、地点、在场、最近事件和角色认知。
+- 分支、导出、备份会带着 header 一起走；没有改动聊天正文。
+
+还没做的是自动更新：目前状态由用户或 Agent 显式写入，不会从每轮对话自动推断地点、关系或任务变化。
 
 ### P1：多角色社会认知
 

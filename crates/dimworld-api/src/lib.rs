@@ -569,6 +569,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             delete(remove_bookmark),
         )
         .route(
+            "/api/chats/{character}/{chat}/state",
+            get(scene::get_character_state).put(scene::put_character_state),
+        )
+        .route(
             "/api/chats/{character}/{chat}",
             get(get_chat).post(save_chat).delete(delete_chat),
         )
@@ -592,6 +596,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             get(get_group_chat)
                 .put(save_group_chat)
                 .delete(delete_group_chat),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/state",
+            get(scene::get_group_state).put(scene::put_group_state),
         )
         .route(
             "/api/groups/{id}/chats/{chat}/export",
@@ -1327,6 +1335,7 @@ mod media;
 mod memory;
 mod messages;
 mod prefs;
+mod scene;
 mod system;
 mod vectors;
 
@@ -2445,6 +2454,63 @@ mod tests {
             ..Default::default()
         };
         app.store.save_chat("lyra", "default", &chat).unwrap();
+    }
+
+    #[tokio::test]
+    async fn chat_state_round_trips_through_header() {
+        let app = new_lyra_app(Arc::new(EmptyModel));
+        seed_chat(&app, Vec::new());
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            "/api/chats/lyra/default/state",
+            Some(json!({
+                "scene": {
+                    "day": 3.0,
+                    "time_of_day": "傍晚",
+                    "location": "北境旅店",
+                    "present": ["lyra", "user"],
+                    "recent_events": ["雪停了"],
+                    "notes": "炉火很旺"
+                },
+                "beliefs": [{
+                    "actor_id": "lyra",
+                    "target_id": "user",
+                    "attitude": "戒备但愿意合作",
+                    "trust": 42,
+                    "knows": ["用户带着一把旧剑"],
+                    "notes": ""
+                }]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["scene"]["location"], "北境旅店");
+        assert_eq!(body["beliefs"][0]["trust"], 42);
+        assert!(body["scene"]["updated_at_ms"].as_u64().unwrap() > 0);
+
+        let (status, body) = call(&app, Method::GET, "/api/chats/lyra/default/state", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["scene"]["time_of_day"], "傍晚");
+        assert_eq!(body["beliefs"][0]["actor_id"], "lyra");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert!(chat.scene_state().is_some());
+        assert_eq!(chat.beliefs_for("lyra").len(), 1);
+        assert_eq!(chat.messages.len(), 0);
+
+        // 全量写空 = 清掉状态，不留下空对象。
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            "/api/chats/lyra/default/state",
+            Some(json!({ "scene": {}, "beliefs": [] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert!(chat.scene_state().is_none());
+        assert!(chat.actor_beliefs().is_empty());
     }
 
     #[tokio::test]

@@ -14,8 +14,8 @@
 //! 兼容性搞坏。
 
 use dimworld_domain::{
-    CharacterCard, ChatSettings, GenerationPreset, InstructSettings, MemoryHit, MemoryRecord,
-    MemoryScope, PromptSection,
+    ActorBelief, CharacterCard, ChatSettings, GenerationPreset, InstructSettings, MemoryHit,
+    MemoryRecord, MemoryScope, PromptSection, SceneState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -315,6 +315,24 @@ pub struct VectorHitsResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BookmarksResponse {
     pub bookmarks: Vec<serde_json::Value>,
+}
+
+/// 单聊/群聊共用的场景状态与角色认知。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ChatStateResponse {
+    #[serde(default)]
+    pub scene: SceneState,
+    #[serde(default)]
+    pub beliefs: Vec<ActorBelief>,
+}
+
+/// 写入整份场景状态。`scene`/`beliefs` 都是全量替换，不做增量合并。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ChatStateUpdate {
+    #[serde(default)]
+    pub scene: SceneState,
+    #[serde(default)]
+    pub beliefs: Vec<ActorBelief>,
 }
 
 /// 一份备份的概要。
