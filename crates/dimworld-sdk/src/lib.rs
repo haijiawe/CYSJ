@@ -206,6 +206,11 @@ impl DimworldBuilder {
             auth_token: self.auth_token,
             cors_origins: Vec::new(),
             agent_tools: Vec::new(),
+            mcp_tools: Arc::new(std::sync::RwLock::new(Vec::new())),
+            mcp_config_path: None,
+            mcp_status: Arc::new(std::sync::Mutex::new(
+                dimworld_api::McpRuntimeStatus::default(),
+            )),
             agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
             director_enabled: false,

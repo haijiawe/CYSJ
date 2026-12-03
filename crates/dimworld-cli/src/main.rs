@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
-use dimworld_api::{ApiLimits, ApiState, MediaServices, parse_cors_origins, router};
+use dimworld_api::{
+    ApiLimits, ApiState, McpRuntimeStatus, MediaServices, parse_cors_origins, router,
+};
 use dimworld_core::{Engine, EngineConfig};
 use dimworld_ext::ExtensionHost;
 use dimworld_llm::{RetryPolicy, RetryingModel, create_provider};
@@ -399,7 +401,7 @@ async fn main() -> anyhow::Result<()> {
         embedding_model: args.embedding_model.clone(),
     };
     let engine = Engine::new(store, model, config);
-    let mcp_tools = match args.mcp_config.as_deref() {
+    let (mcp_tools, mcp_status) = match args.mcp_config.as_deref() {
         Some(path) => {
             let report = dimworld_agent::load_mcp_config(path)
                 .await
@@ -410,9 +412,14 @@ async fn main() -> anyhow::Result<()> {
             for connected in &report.connected {
                 tracing::info!(server = %connected, "MCP server 已连接");
             }
-            report.tools
+            let status = McpRuntimeStatus::new(
+                report.connected.clone(),
+                report.failures.clone(),
+                Some(dimworld_store::current_time_ms()),
+            );
+            (report.tools, status)
         }
-        None => Vec::new(),
+        None => (Vec::new(), McpRuntimeStatus::default()),
     };
     let state = Arc::new(ApiState {
         engine: Arc::new(engine),
@@ -423,7 +430,10 @@ async fn main() -> anyhow::Result<()> {
         limits: ApiLimits::daily_token_limit(args.daily_token_limit),
         auth_token: (!args.token.trim().is_empty()).then(|| args.token.clone()),
         cors_origins: parse_cors_origins(&args.cors_origin),
-        agent_tools: mcp_tools,
+        agent_tools: Vec::new(),
+        mcp_tools: Arc::new(std::sync::RwLock::new(mcp_tools)),
+        mcp_config_path: args.mcp_config.clone(),
+        mcp_status: Arc::new(std::sync::Mutex::new(mcp_status)),
         agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
         director_enabled: args.director,

@@ -1089,11 +1089,16 @@ fn agent_run_store(state: &ApiState) -> FileAgentRunStore {
 
 fn build_registry(state: &ApiState) -> Result<ToolRegistry, ApiError> {
     let mut registry = ToolRegistry::new();
-    for tool in &state.agent_tools {
+    let mcp_tools = state
+        .mcp_tools
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for tool in state.agent_tools.iter().chain(mcp_tools.iter()) {
         registry
             .register(Arc::clone(tool))
             .map_err(agent_config_error)?;
     }
+    drop(mcp_tools);
     let store = state.engine.store.clone();
     let builtins: Vec<Arc<dyn Tool>> = vec![
         Arc::new(ChatSearchTool {
@@ -1121,11 +1126,16 @@ fn agent_config_error(err: dimworld_agent::AgentError) -> ApiError {
 
 pub async fn list_tools(State(state): State<Arc<ApiState>>) -> Result<Json<Value>, ApiError> {
     let registry = build_registry(&state)?;
+    let mcp_tools = state
+        .mcp_tools
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut tools = Vec::new();
     for spec in registry.specs() {
         let source = if state
             .agent_tools
             .iter()
+            .chain(mcp_tools.iter())
             .any(|tool| tool.spec().name == spec.name)
         {
             "host"
@@ -1143,6 +1153,75 @@ pub async fn list_tools(State(state): State<Arc<ApiState>>) -> Result<Json<Value
         }));
     }
     Ok(Json(json!({"count": tools.len(), "tools": tools})))
+}
+
+/// 当前 MCP 运行时状态。只读，不触发重连。
+pub async fn mcp_status(State(state): State<Arc<ApiState>>) -> Json<Value> {
+    let tool_count = state.mcp_tools.read().map(|tools| tools.len()).unwrap_or(0);
+    let status = state
+        .mcp_status
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    Json(json!({
+        "configured": state.mcp_config_path.is_some(),
+        "path": state.mcp_config_path.as_ref().map(|path| path.display().to_string()),
+        "tools": tool_count,
+        "host_tools": state.agent_tools.len(),
+        "connected": status.connected,
+        "failures": status.failures,
+        "last_loaded_ms": status.last_loaded_ms,
+    }))
+}
+
+/// 按启动时的 `--mcp-config` 重新加载并整体替换 MCP 工具。
+///
+/// 只接受服务启动时配置的路径，不接受请求方传路径。只有所有 server 都连接成功
+/// 才整体替换；任一失败则保留旧工具，避免一次网络抖动把所有 MCP 能力清空。
+pub async fn mcp_reload(State(state): State<Arc<ApiState>>) -> Result<Json<Value>, ApiError> {
+    let Some(path) = state.mcp_config_path.clone() else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "启动时未配置 --mcp-config，无法重载 MCP",
+        ));
+    };
+    let report = dimworld_agent::load_mcp_config(&path)
+        .await
+        .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, err.to_string()))?;
+    let connected = report.connected.clone();
+    let failures = report.failures.clone();
+    let loaded_tools = report.tools.len();
+    let applied = failures.is_empty();
+    let current_tools = if applied {
+        let mut tools = state
+            .mcp_tools
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *tools = report.tools;
+        loaded_tools
+    } else {
+        state.mcp_tools.read().map(|tools| tools.len()).unwrap_or(0)
+    };
+    if applied {
+        let mut status = state
+            .mcp_status
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *status = crate::McpRuntimeStatus::new(
+            connected.clone(),
+            Vec::new(),
+            Some(dimworld_store::current_time_ms()),
+        );
+    }
+    Ok(Json(json!({
+        "ok": applied,
+        "applied": applied,
+        "path": path.display().to_string(),
+        "tools": current_tools,
+        "loaded_tools": loaded_tools,
+        "connected": connected,
+        "failures": failures,
+    })))
 }
 
 fn is_builtin_tool(name: &str) -> bool {

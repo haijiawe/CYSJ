@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::path::{Path as FsPath, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use axum::body::Bytes;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
@@ -113,6 +113,12 @@ pub struct ApiState {
     pub cors_origins: Vec<HeaderValue>,
     /// 宿主注入的 Agent 工具。API 不自行启动进程或浏览器。
     pub agent_tools: Vec<Arc<dyn Tool>>,
+    /// 运行时可替换的 MCP 工具；`/api/agent/mcp/reload` 会整体换掉这一组。
+    pub mcp_tools: Arc<RwLock<Vec<Arc<dyn Tool>>>>,
+    /// 启动时传入的 MCP 配置文件；运行时应答只读这个路径，不接受请求方临时指定。
+    pub mcp_config_path: Option<PathBuf>,
+    /// 最近一次 MCP 加载的连接与失败摘要。
+    pub mcp_status: Arc<Mutex<McpRuntimeStatus>>,
     /// 当前进程内正在运行的 Agent 取消令牌。
     pub agent_cancellations: Arc<Mutex<HashMap<String, AgentCancellation>>>,
     /// 写工具审批信箱；仅流式运行会挂 gate。
@@ -157,6 +163,24 @@ impl ApiLimits {
     }
 }
 
+/// 最近一次 MCP 配置加载的结果摘要。只保存可展示信息，不持有工具句柄。
+#[derive(Debug, Clone, Default)]
+pub struct McpRuntimeStatus {
+    pub connected: Vec<String>,
+    pub failures: Vec<String>,
+    pub last_loaded_ms: Option<u64>,
+}
+
+impl McpRuntimeStatus {
+    pub fn new(connected: Vec<String>, failures: Vec<String>, last_loaded_ms: Option<u64>) -> Self {
+        Self {
+            connected,
+            failures,
+            last_loaded_ms,
+        }
+    }
+}
+
 mod agent;
 mod agent_approval;
 mod aux_stream;
@@ -185,6 +209,8 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/agent/run", post(agent::run))
         .route("/api/agent/run/stream", post(agent::run_stream))
         .route("/api/agent/tools", get(agent::list_tools))
+        .route("/api/agent/mcp", get(agent::mcp_status))
+        .route("/api/agent/mcp/reload", post(agent::mcp_reload))
         .route("/api/agent/runs", get(agent::list_runs))
         .route("/api/agent/runs/{id}", get(agent::get_run))
         .route("/api/agent/runs/{id}/cancel", post(agent::cancel_run))
@@ -1166,6 +1192,26 @@ mod tests {
         auth_token: Option<String>,
         cors_origins: Vec<HeaderValue>,
     ) -> TestApp {
+        test_app_full_with_mcp(model, limits, auth_token, cors_origins, None)
+    }
+
+    fn test_app_with_mcp_config(path: std::path::PathBuf) -> TestApp {
+        test_app_full_with_mcp(
+            Arc::new(EmptyModel),
+            ApiLimits::default(),
+            None,
+            Vec::new(),
+            Some(path),
+        )
+    }
+
+    fn test_app_full_with_mcp(
+        model: Arc<dyn ModelPort>,
+        limits: ApiLimits,
+        auth_token: Option<String>,
+        cors_origins: Vec<HeaderValue>,
+        mcp_config_path: Option<std::path::PathBuf>,
+    ) -> TestApp {
         let root = std::env::temp_dir().join(format!("dimworld-api-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let store = Store::new(&root).unwrap();
@@ -1180,6 +1226,9 @@ mod tests {
             auth_token,
             cors_origins,
             agent_tools: Vec::new(),
+            mcp_tools: Arc::new(RwLock::new(Vec::new())),
+            mcp_config_path,
+            mcp_status: Arc::new(Mutex::new(McpRuntimeStatus::default())),
             agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
             agent_approvals: Arc::new(AgentApprovalHub::new()),
             director_enabled: false,
@@ -3517,5 +3566,89 @@ mod tests {
         assert_eq!(versioned_html(&dir, marked).await, marked);
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    struct RuntimeMcpTool;
+
+    #[async_trait::async_trait]
+    impl dimworld_agent::Tool for RuntimeMcpTool {
+        fn spec(&self) -> dimworld_agent::ToolSpec {
+            dimworld_agent::ToolSpec::new(
+                "mcp.runtime-test",
+                "运行期注入的测试工具",
+                json!({"type": "object", "properties": {}}),
+                dimworld_agent::ToolPermission::Read,
+            )
+        }
+
+        async fn call(
+            &self,
+            _arguments: serde_json::Value,
+            _context: &dimworld_agent::ToolContext,
+        ) -> Result<serde_json::Value, dimworld_agent::ToolError> {
+            Ok(json!({"ok": true}))
+        }
+    }
+
+    #[tokio::test]
+    async fn mcp_runtime_tools_replace_and_list_as_host() {
+        let app = test_app();
+        let (status, before) = call(&app, Method::GET, "/api/agent/tools", None).await;
+        assert_eq!(status, StatusCode::OK, "{before}");
+        let builtin_count = before["count"].as_u64().expect("tool count");
+
+        {
+            let mut tools = app.state.mcp_tools.write().unwrap();
+            *tools = vec![Arc::new(RuntimeMcpTool)];
+        }
+        let (status, body) = call(&app, Method::GET, "/api/agent/tools", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["count"].as_u64(), Some(builtin_count + 1));
+        let runtime_tool = body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "mcp.runtime-test")
+            .expect("runtime tool listed");
+        assert_eq!(runtime_tool["source"], "host");
+
+        let (status, body) = call(&app, Method::GET, "/api/agent/mcp", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["configured"], false);
+        assert_eq!(body["tools"], 1);
+        assert_eq!(body["host_tools"], 0);
+
+        let (status, body) = call(&app, Method::POST, "/api/agent/mcp/reload", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("--mcp-config"));
+    }
+
+    #[tokio::test]
+    async fn mcp_reload_failure_keeps_old_tools() {
+        let config =
+            std::env::temp_dir().join(format!("dimworld-mcp-bad-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &config,
+            r#"{"servers":[{"name":"bad","command":"dimworld-mcp-server-that-does-not-exist"}]}"#,
+        )
+        .unwrap();
+        let app = test_app_with_mcp_config(config.clone());
+        {
+            let mut tools = app.state.mcp_tools.write().unwrap();
+            *tools = vec![Arc::new(RuntimeMcpTool)];
+        }
+
+        let (status, body) = call(&app, Method::POST, "/api/agent/mcp/reload", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["applied"], false);
+        assert_eq!(body["tools"], 1);
+        assert!(!body["failures"].as_array().unwrap().is_empty());
+
+        let (status, body) = call(&app, Method::GET, "/api/agent/mcp", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["tools"], 1);
+        assert_eq!(body["configured"], true);
+        std::fs::remove_file(config).ok();
     }
 }
