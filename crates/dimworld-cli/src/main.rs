@@ -122,10 +122,10 @@ impl Default for Args {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0),
-            token: std::env::var("TROUPE_TOKEN")
+            token: std::env::var("dimworld_TOKEN")
                 .or_else(|_| std::env::var("dimworld_TOKEN"))
                 .unwrap_or_default(),
-            cors_origin: std::env::var("TROUPE_CORS_ORIGIN")
+            cors_origin: std::env::var("dimworld_CORS_ORIGIN")
                 .map(|v| {
                     v.split(',')
                         .map(|s| s.trim().to_string())
@@ -222,7 +222,7 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20         dimworld_WI_MAX_RECURSION_STEPS / dimworld_WI_GROUP_SCORING /\n\
                      \x20         dimworld_WI_MIN_ACTIVATIONS / dimworld_WI_MIN_ACTIVATIONS_DEPTH_MAX /\n\
                      \x20         dimworld_RETRY_ATTEMPTS / dimworld_RETRY_BASE_MS /\n\
-                     \x20         dimworld_DAILY_TOKEN_LIMIT / TROUPE_TOKEN / TROUPE_CORS_ORIGIN /\n\
+                     \x20         dimworld_DAILY_TOKEN_LIMIT / dimworld_TOKEN / dimworld_CORS_ORIGIN /\n\
                      \x20         dimworld_TTS_* / dimworld_IMAGE_* / dimworld_EMBEDDING_*\n\n\
                      协议族: openai-compatible / text-completion / anthropic / gemini；\n\
                      provider 可用 openai、deepseek、moonshot、openrouter、mistralai、groq、\n\
@@ -370,6 +370,9 @@ async fn main() -> anyhow::Result<()> {
         limits: ApiLimits::daily_token_limit(args.daily_token_limit),
         auth_token: (!args.token.trim().is_empty()).then(|| args.token.clone()),
         cors_origins: parse_cors_origins(&args.cors_origin),
+        agent_tools: Vec::new(),
+        agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
     });
 
     let app = router(state);
@@ -388,7 +391,7 @@ async fn main() -> anyhow::Result<()> {
         } else {
             // 不阻止启动，但必须让人看见——否则同网段谁都能读写全部数据。
             tracing::warn!(
-                "鉴权: 关闭，而监听地址 {0} 不是回环。任何能访问该端口的主机都能读写全部数据、消耗模型额度。要用 --token 或 TROUPE_TOKEN 打开。",
+                "鉴权: 关闭，而监听地址 {0} 不是回环。任何能访问该端口的主机都能读写全部数据、消耗模型额度。要用 --token 或 dimworld_TOKEN 打开。",
                 args.host
             );
         }
@@ -413,3 +416,4 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
     tracing::info!("收到 Ctrl+C，正在退出");
 }
+

@@ -7,7 +7,7 @@ use super::*;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
-use troupe_llm::{ChatRequest, InMessage};
+use dimworld_llm::{ChatRequest, InMessage};
 
 #[derive(Debug, Deserialize)]
 #[serde(default)]
@@ -82,6 +82,7 @@ pub(crate) async fn draft(
         "" | "character" => "character",
         "world" => "world",
         "plot" => "plot",
+        "ensemble" | "cast" => "ensemble",
         other => {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
@@ -89,77 +90,71 @@ pub(crate) async fn draft(
             ));
         }
     };
-
-    let request = ChatRequest {
-        model: state.engine.config.model.clone(),
-        messages: vec![
-            InMessage::new("system", system_prompt(kind, &body.constraints)),
-            InMessage::new("user", user_prompt(brief, &body.context, body.previous.as_ref())),
-        ],
-        temperature: 0.7,
-        top_p: 1.0,
-        max_tokens: Some(1_200),
-        frequency_penalty: 0.0,
-        presence_penalty: 0.0,
-        top_k: None,
-        min_p: 0.0,
-        repetition_penalty: 1.0,
-        dynatemp_range: 0.0,
-        dynatemp_exponent: 1.0,
-        logit_bias: Default::default(),
-        reasoning_effort: None,
-        stop: Vec::new(),
-    };
-
-    let mut stream = state
-        .engine
-        .model
-        .stream_chat(request)
-        .await
-        .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))?;
-
+    let ensemble = kind == "ensemble";
+    let max_tokens = if ensemble { 8_000 } else { 1_200 };
+    let mut messages = vec![
+        InMessage::new("system", system_prompt(kind, &body.constraints)),
+        InMessage::new(
+            "user",
+            user_prompt(brief, &body.context, body.previous.as_ref()),
+        ),
+    ];
     let mut text = String::new();
-    while let Some(item) = stream.next().await {
-        match item {
-            Ok(ChatDelta::Content(delta)) => text.push_str(&delta),
-            Ok(ChatDelta::Reasoning(_)) => {}
-            Ok(ChatDelta::Usage(_)) => {}
-            Err(err) => {
-                return Err(ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()));
-            }
+    let mut parsed = None;
+    let mut issues = Vec::new();
+    let mut repaired = false;
+
+    // 第一次正常生成；结构不完整或成团三块有缺口时，带问题清单再修一次。
+    // 只修一次，避免模型反复重写把时间拖长，也避免把已经对的部分改坏。
+    for attempt in 0..2 {
+        let temperature = if attempt == 0 { 0.7 } else { 0.3 };
+        match run_model(state.as_ref(), messages.clone(), max_tokens, temperature).await {
+            Ok(output) => text = output,
+            Err(err) if attempt == 0 => return Err(err),
+            // 自修这一轮失败时，保留上一版草稿/原文，不把第一次的可用内容也丢掉。
+            Err(_) => break,
         }
+        parsed = parse_draft(&text);
+        issues = if ensemble {
+            parsed.as_ref().map(ensemble_issues).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let needs_repair = parsed.is_none() || (ensemble && !issues.is_empty());
+        if !needs_repair || attempt == 1 {
+            break;
+        }
+        repaired = true;
+        messages = repair_messages(kind, &body.constraints, &text, &issues);
     }
 
-    let parsed = parse_draft(&text);
     let structured = parsed.is_some();
-    let issues = if kind == "ensemble" {
-        parsed.as_ref().map(ensemble_issues).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
     let notes = if structured {
         match kind {
             "world" => "写了一版世界书条目，确认后再落盘。".to_string(),
             "plot" => "排了三个节拍，可以挑一段插进本场。".to_string(),
+            "ensemble" if repaired && issues.is_empty() => {
+                "自修了一次，世界、角色和第一幕已补齐。".to_string()
+            }
             "ensemble" if !issues.is_empty() => {
-                format!("搭了一组班底，但有 {} 处没落稳，先改一版。", issues.len())
+                format!("自修了一次，还有 {} 处没落稳，先改一版。", issues.len())
             }
             "ensemble" => "搭了一组班底：世界、角色和第一幕，确认后再落盘。".to_string(),
             _ => "写了一版角色草稿，确认后再建卡。".to_string(),
         }
+    } else if repaired {
+        "自修了一次仍没能结构化，原文放在下面，可以手动改。".to_string()
     } else {
         "这版没能结构化，原文放在下面，可以手动改。".to_string()
     };
 
-    let response = CreatorDraftResponse {
+    Ok(Json(CreatorDraftResponse {
         kind: kind.to_string(),
         draft: parsed,
         notes,
         issues,
         raw: (!structured).then_some(text),
-    };
-    quota.settle().await;
-    Ok(Json(response))
+    }))
 }
 
 async fn run_model(
@@ -167,11 +162,10 @@ async fn run_model(
     messages: Vec<InMessage>,
     max_tokens: u32,
     temperature: f32,
-) -> Result<(String, Option<troupe_llm::ChatUsage>), ApiError> {
+) -> Result<String, ApiError> {
     let request = ChatRequest {
         model: state.engine.config.model.clone(),
         messages,
-        tools: Vec::new(),
         temperature,
         top_p: 1.0,
         // 成团要同时装下世界书、三张角色卡和第一幕；4k 在真实中模上会把
@@ -201,6 +195,7 @@ async fn run_model(
         match item {
             Ok(ChatDelta::Content(delta)) => text.push_str(&delta),
             Ok(ChatDelta::Reasoning(_)) => {}
+            Ok(ChatDelta::ToolCall(_)) | Ok(ChatDelta::Usage(_)) => {}
             Err(err) => {
                 return Err(ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()));
             }
@@ -256,19 +251,61 @@ fn system_prompt(kind: &str, limits: &CreatorConstraints) -> String {
     } else {
         limits.max_words
     };
-    let shape = match kind {
-        "world" => r#"{"book_name":"世界书名","entries":[{"keys":["触发词"],"content":"条目正文","comment":"一句话备注","position":0,"depth":4}]}"#,
-        "plot" => r#"{"summary":"本场一句话","beats":[{"kind":"action|dialogue|narration","text":"节拍正文","branch":"可选分支方向"}]}"#,
-        _ => r#"{"name":"名字","tagline":"一句话","description":"外貌、来历、当前处境","personality":"性格与说话方式","scenario":"初次见面的场景","first_mes":"开场白","mes_example":"{{user}}: …\n{{char}}: …","tags":["标签"],"avatar_prompt":"头像提示词"}"#,
+    let max_words = if kind == "ensemble" {
+        max_words.max(1_200)
+    } else {
+        max_words
     };
-    format!(
-        "你是剧团驻团编剧，只写角色扮演用的素材，不写解释、不写前言。\n\
-         输出必须是单个 JSON 对象，不要 markdown 代码块，不要注释。\n\
-         语言：{language}。每个字段克制，总量不超过 {max_words} 字，除非字段本身需要更长。\n\
-         字段形状：{shape}\n\
-         角色要能立刻开口说话；世界书条目要能被关键词触发；剧情节拍要能直接演。\n\
-         不要替用户做决定，不要写用户没要求的世界观设定。"
-    )
+    let shape = match kind {
+        "world" => {
+            r#"{"book_name":"世界书名","entries":[{"keys":["触发词"],"content":"条目正文","comment":"一句话备注","position":0,"depth":4}]}"#
+        }
+        "plot" => {
+            r#"{"summary":"本场一句话","scene":"时间、地点、谁在场","beats":[{"kind":"action|dialogue|narration","text":"节拍正文","branch":"可选分支方向"}]}"#
+        }
+        "ensemble" => {
+            r#"{"world":{"book_name":"世界书名","entries":[{"keys":["触发词"],"content":"条目正文","comment":"一句话备注","position":0,"depth":4}]},"characters":[{"name":"名字","tagline":"一句话","description":"身份、来历、当前处境","personality":"性格与说话方式","scenario":"初次见面的场景","first_mes":"这个角色的开场白","mes_example":"{{user}}: …\n{{char}}: …","tags":["标签"],"avatar_prompt":"头像提示词"}],"opening":{"speaker":"角色名","summary":"第一幕一句话","scene":"时间、地点、谁在场、气氛","text":"可直接开演的第一幕旁白","beats":["节拍一","节拍二","节拍三"]}}"#
+        }
+        _ => {
+            r#"{"name":"名字","tagline":"一句话","description":"身份、来历、当前处境","personality":"性格与说话方式","scenario":"初次见面的场景","first_mes":"开场白","mes_example":"{{user}}: …\n{{char}}: …","tags":["标签"],"avatar_prompt":"头像提示词"}"#
+        }
+    };
+    let scope = "你是剧团设定师，只做三件事：世界观（地点、规矩、禁忌、代价）、角色（身份、当下欲望、秘密、说话方式）、场景（时间地点、在场关系、可互动的第一件事和钩子）。你不写小说章节、不写创作方法、不扮演角色、不续写对话、不聊天、不解释，也不生成图片，只输出可直接采用的设定素材。";
+    let task = match kind {
+        "world" => {
+            "当前工作面：世界观。写地点、规矩、禁忌和代价，每条都要能被角色触碰或违反；不要写百科背景。"
+        }
+        "plot" => {
+            "当前工作面：场景。写清本场的时间、地点、在场关系，以及 3 个可直接演的节拍；不要写小说正文。"
+        }
+        _ => "当前工作面：角色。写身份、当下欲望、秘密和说话方式；不要写形容词堆，也不要写小说。",
+    };
+    if kind == "ensemble" {
+        format!(
+            "{scope}\n\
+             当前工作面：成团——一次给出世界观、三张角色卡和第一幕。\n\
+             输出必须是单个 JSON 对象，不要 markdown 代码块，不要注释。\n\
+             语言：{language}。总量约 {max_words} 个汉字，宁短勿空；每个字段都要有具体名词、动作或后果。\n\
+             字段形状：{shape}\n\
+             规则：\n\
+             1. 角色恰好 3 个，身份、欲望、恐惧和秘密各不相同；不要写三个同质化的好人。\n\
+             2. description 写身份+当下处境，不要只写外貌；personality 写矛盾+说话习惯；scenario 写他如何进入第一幕；每个角色都要有能立刻开口的 first_mes，具体动作接一句会暴露欲望或秘密的话。\n\
+             3. 世界书 3–6 条，每条是一条能被角色触碰、违反或付出代价的规则/地点；keys 用 2–5 个角色会自然说出的具体词；content 约 40–90 字，要有可感知的细节。\n\
+             4. opening.speaker 必须是 characters 里的名字；scene 写清时间、地点、谁在场；text 按“单人可开演”来写，约 120–220 字，结尾留一个能遇到其他角色的钩子；beats 写 3 个具体可演的选择，不要概括剧情。\n\
+             5. 输出前自检：世界规则是否具体到能被角色触碰、违反或付出代价？三个角色是否各有欲望、秘密和不同说话方式？第一幕是否写清时间地点、谁在场、谁先开口，并留了钩子？三项缺一不可。\n\
+             6. 不替用户做决定，不扩写用户没要求的设定；不要输出头像图片，只给 avatar_prompt 文本。"
+        )
+    } else {
+        format!(
+            "{scope}\n\
+             {task}\n\
+             输出必须是单个 JSON 对象，不要 markdown 代码块，不要注释。\n\
+             语言：{language}。每个字段克制，总量不超过 {max_words} 字。\n\
+             字段形状：{shape}\n\
+             角色要能立刻开口说话；世界书条目要能被关键词触发；场景节拍要能直接演。\n\
+             不替用户做决定，不写用户没要求的设定。"
+        )
+    }
 }
 
 fn ensemble_issues(draft: &Value) -> Vec<String> {
@@ -301,14 +338,19 @@ fn ensemble_issues(draft: &Value) -> Vec<String> {
                 if content.is_empty() {
                     issues.push(format!("世界观第 {} 条没有正文", index + 1));
                 } else if content.chars().count() < 12 {
-                    issues.push(format!("世界观第 {} 条太空，要写成能触碰或违反的规则", index + 1));
+                    issues.push(format!(
+                        "世界观第 {} 条太空，要写成能触碰或违反的规则",
+                        index + 1
+                    ));
                 }
                 let has_keys = entry
                     .get("keys")
                     .and_then(Value::as_array)
                     .map(|keys| {
                         keys.iter().any(|key| {
-                            key.as_str().map(|text| !text.trim().is_empty()).unwrap_or(false)
+                            key.as_str()
+                                .map(|text| !text.trim().is_empty())
+                                .unwrap_or(false)
                         })
                     })
                     .unwrap_or(false);
@@ -395,7 +437,11 @@ fn ensemble_issues(draft: &Value) -> Vec<String> {
         .map(|beats| {
             beats
                 .iter()
-                .filter(|beat| beat.as_str().map(|text| !text.trim().is_empty()).unwrap_or(true))
+                .filter(|beat| {
+                    beat.as_str()
+                        .map(|text| !text.trim().is_empty())
+                        .unwrap_or(true)
+                })
                 .count()
         })
         .unwrap_or(0);
@@ -478,6 +524,9 @@ mod tests {
     fn ensemble_prompt_requires_a_playable_cast_and_opening() {
         let limits = CreatorConstraints::default();
         let prompt = system_prompt("ensemble", &limits);
+        assert!(prompt.contains("只做三件事"));
+        assert!(prompt.contains("世界观"));
+        assert!(prompt.contains("场景"));
         assert!(prompt.contains("角色恰好 3 个"));
         assert!(prompt.contains("first_mes"));
         assert!(prompt.contains("opening.speaker"));
@@ -519,10 +568,22 @@ mod tests {
         });
         let issues = ensemble_issues(&weak);
         assert!(issues.iter().any(|issue| issue.contains("世界观少于 3 条")));
-        assert!(issues.iter().any(|issue| issue.contains("角色需要恰好 3 个")));
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.contains("角色需要恰好 3 个"))
+        );
         assert!(issues.iter().any(|issue| issue.contains("缺入场场景")));
-        assert!(issues.iter().any(|issue| issue.contains("第一幕缺时间地点")));
-        assert!(issues.iter().any(|issue| issue.contains("说话人不在角色表里")));
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.contains("第一幕缺时间地点"))
+        );
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.contains("说话人不在角色表里"))
+        );
     }
 
     #[test]
@@ -549,3 +610,4 @@ mod tests {
         assert_eq!(value["opening"]["speaker"], "林砚");
     }
 }
+

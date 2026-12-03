@@ -43,6 +43,9 @@ async fn main() -> anyhow::Result<()> {
         limits: dimworld_api::ApiLimits::default(),
         auth_token: None,
         cors_origins: Vec::new(),
+        agent_tools: Vec::new(),
+        agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
     });
 
     let app = router(state);

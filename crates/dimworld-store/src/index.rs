@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
-use troupe_domain::ChatFile;
+use dimworld_domain::ChatFile;
 
 use super::{ChatSearchHit, Store, StoreError, chat_title, clip_snippet, read_chat_file};
 
@@ -778,7 +778,7 @@ fn escape_like(query: &str) -> String {
 mod tests {
     use super::*;
     use std::fs;
-    use troupe_domain::{CharacterCard, ChatMessage};
+    use dimworld_domain::{CharacterCard, ChatMessage};
 
     fn temp_store() -> (Store, PathBuf) {
         let root = std::env::temp_dir().join(format!(
@@ -936,4 +936,5 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 }
+
 

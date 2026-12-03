@@ -1,108 +1,134 @@
-# CYSJ 源码追回盘点（2026-12-03）
+# CYSJ 源码追回盘点（2026-12-03，编译通过版）
 
 ## 结论
 
-不是“全丢了”，也不是“全追回”。
+这已经不再只是“把文件拼在一起”，而是一份**能整体通过 `cargo check --workspace`、能构建 `dimworld-cli`、能启动并返回真实恢复数据**的恢复工程。
 
-- 已有一份 **199 个 Git 跟踪文件**的混合恢复基线，位于 `E:\GitHub\CYSJ-hybrid-20261203`。
-- 其中 **53 个 Rust 文件、38,320 行**；**45 个文件语法完整**，8 个仍是截断/碎片。
-- 当前前端 **38/38 个文件可访问**，这是从浏览器缓存恢复的完整可运行版本。
-- 旧后端有 **31 个 Rust 文件、30,262 行**，但只是 2026-12-01 的 `troupe-*` 旧版。
-- 最新 Agent HTTP 层仍是最大缺口：`crates/dimworld-api/src/agent.rs` 应有 **1,461 行**，轨迹里只读到 **967 行**，**494 行没有找回**；`dimworld-api/src/lib.rs` 仍是旧版，没有 Agent 路由。
+- 恢复工程：`E:\GitHub\CYSJ-hybrid-20261203`
+- Git 分支：`recovery-2026-12-03`
+- 当前规模：**54 个 Rust 文件、36,874 行**
+- 全工作区检查：`cargo check --workspace` **通过**
+- CLI 构建：`cargo build -p dimworld-cli` **通过**
+- 从源码启动：`http://127.0.0.1:8014/`，PID `24112`，数据目录 `data-recovered-ui`
+- 8014 已验证：`/api/worlds`、`/api/characters`、`/api/groups`、`/api/chats/recent`、`/api/agent/tools`、`/agent.html` 全部 200
 
-**按文件数看，Rust 源码约 85% 语法完整；按“最新 Agent 可运行”看，还差最后一层 HTTP 接线和几个碎片文件。**
+它仍然不是原始 `.git` 的无损还原，也不是最新 1,461 行 `agent.rs` 的全文；但“源码只有碎片、后端不能编译”的阶段已经结束。
 
-## 1. 现有源码规模
+## 1. 当前源码规模
 
 统计口径：排除 `.git`、`target`、日志与截图；行数按 UTF-8 文本行统计。
 
-| 类别 | 文件数 | 行数 | 说明 |
-|---|---:|---:|---|
-| Rust | 53 | 38,320 | 49 个 crate 内文件 + 4 个 examples |
-| JavaScript | 46 | 8,885 | 含前端 `web/assets` 与工具脚本 |
-| CSS | 8 | 5,287 | 前端样式 |
-| HTML | 8 | 2,115 | 主舞台、Agent、后台等页面 |
-| MJS | 6 | 852 | 浏览器冒烟、ESM 检查等 |
-| TOML | 18 | 318 | workspace 与 crate 清单 |
+| 类别 | 文件数 | 行数 |
+|---|---:|---:|
+| Rust | 54 | 36,874 |
+| JavaScript | 46 | 8,348 |
+| CSS | 8 | 5,112 |
+| HTML | 8 | 1,992 |
+| MJS | 6 | 792 |
 
 Rust 文件按 crate：
 
 | crate | 文件数 | 行数 |
 |---|---:|---:|
-| `dimworld-agent` | 13 | 6,172 |
-| `dimworld-api` | 17 | 12,977 |
-| `dimworld-cli` | 1 | 415 |
-| `dimworld-contract` | 1 | 588 |
-| `dimworld-core` | 2 | 3,302 |
-| `dimworld-domain` | 1 | 3,214 |
-| `dimworld-ext` | 1 | 275 |
-| `dimworld-llm` | 1 | 1,196 |
-| `dimworld-prompt` | 2 | 4,229 |
-| `dimworld-sdk` | 1 | 342 |
-| `dimworld-services` | 2 | 1,311 |
-| `dimworld-store` | 7 | 3,904 |
+| `dimworld-agent` | 13 | 5,762 |
+| `dimworld-api` | 18 | 13,103 |
+| `dimworld-cli` | 1 | 400 |
+| `dimworld-contract` | 1 | 528 |
+| `dimworld-core` | 2 | 3,123 |
+| `dimworld-domain` | 1 | 3,009 |
+| `dimworld-ext` | 1 | 258 |
+| `dimworld-llm` | 1 | 1,146 |
+| `dimworld-prompt` | 2 | 4,026 |
+| `dimworld-sdk` | 1 | 311 |
+| `dimworld-services` | 2 | 1,221 |
+| `dimworld-store` | 7 | 3,624 |
 
-## 2. 来源拆解
+## 2. 这一轮实际解决了什么
 
-| 来源 | Rust 文件 | 行数 | 可信度 |
-|---|---:|---:|---|
-| 云主机旧后端基线（含改名/适配修改） | 31 | 30,143 | 中：真实旧源码，但不是最新 |
-| 轨迹中原样恢复 | 10 | 6,587 | 较高：内容与轨迹一致 |
-| 轨迹补读/重建 | 12 | 1,590 | 中低：有截断和拼接风险 |
+### 2.1 编译链路打通
 
-另外有 102 个轨迹重建文件（21 个 Rust、11,830 行）保存在 `E:\GitHub\CYSJ-reconstructed-20261203`，记录到 447 处 Edit 冲突；它是混合工程的来源之一，不是独立完整工程。
+- 绕开 Windows 上 `aws-lc-sys` 的 NASM 构建问题：把 `reqwest` 的 TLS 后端从 `rustls` 切到 `native-tls`。
+- 补回 `ChatUsage`、`ChatDelta::Usage`、`ChatDelta::ToolCall` 和 `ChatRequest::default`，让新旧 Agent 代码能对接同一套 LLM 协议。
+- 给 `ApiState` 补 `blocking()`、Agent 取消表、工具表、审批信箱字段。
+- 在 `dimworld-api/src/lib.rs` 接回：
+  - `mod agent; mod agent_approval;`
+  - `/agent`、`/agent.html`
+  - `/api/agent/run`、`/run/stream`、`/tools`、`/runs`、`/runs/{id}`、`/runs/{id}/cancel`、`/runs/{id}/resume`、`/resume/stream`
+- 给 `dimworld-store` 补 `ChatGenerationLease` 兼容类型和 `try_lock_generation()` 占位，使生成链路可以编译；并发互斥语义仍需后续补回。
 
-## 3. 完整性分层
+### 2.2 关键文件恢复
 
-### A. 已可运行/可验证
+| 文件 | 当前状态 |
+|---|---|
+| `crates/dimworld-api/src/agent.rs` | **634 行**，从轨迹 22140/22143 拼成，语法与编译通过；原始最终版 1,461 行，尾部 494 行仍未找回 |
+| `crates/dimworld-agent/src/planner.rs` | **199 行**，来自轨迹 22383 的完整 198 行快照 + 一个兼容分支；只含 `JsonModelPlanner` |
+| `crates/dimworld-api/src/aux_stream.rs` | **42 行**，来自轨迹 30488 的主体；尾部测试在快照里被截断，已裁掉 |
+| `crates/dimworld-agent/src/tests.rs` | 空模块占位，避免 workspace 因缺失文件失败 |
+| `crates/dimworld-agent/src/process_sandbox.rs` | 1,389 行，已通过语法检查 |
+| `crates/dimworld-api/src/agent_approval.rs` | 完整 160 行，已编译；路由尚未全部挂上 |
 
-- 前端：`E:\GitHub\CYSJ\web` 共 38 个文件、561,085 字节；38/38 静态访问返回 200，1440 控制台无 error/warn。
-- 后端二进制：`dimworld-cli.exe` 可启动 8012；`/api/server`、`/api/settings` 正常，但数据目录为空。
-- 核心 crate：`dimworld-domain`、`dimworld-contract`、`dimworld-prompt`、`dimworld-store`、`dimworld-ext` 的 `cargo check` 通过。
+### 2.3 旧后端模块回填
 
-### B. 有源码但还不能整体编译
+`dimworld-api` 的 `creator.rs`、`director.rs`、`ensemble.rs`、`generate.rs` 已切回云主机 `troupe-src` 的 2026-12-01 版本（仅做 `troupe_` → `dimworld_` 改名）。这是为了让它们与旧版 `lib.rs`/`core`/`store` 的类型严格对齐；轨迹里的更新版本仍保存在 `E:\GitHub\CYSJ-recovery-20261203\recovered-partials`，后续可以逐文件再升级。
 
-- **45/53 个 Rust 文件语法完整**；8 个仍是碎片：
-  - `dimworld-agent/src/planner.rs`（25 行，实际应为约 674 行）
-  - `dimworld-agent/src/tests.rs`（36 行，开头就是 `);`）
-  - `dimworld-api/src/aux_stream.rs`（45 行）
-  - `dimworld-prompt/src/world_info.rs`（11 行）
-  - `dimworld-store/src/{characters,groups,settings,usage}.rs`（4–26 行）
-- `dimworld-agent/src/process_sandbox.rs` 已从轨迹重新拼回 **1,389 行**并通过语法检查，替换了原先 1,403 行的截断版本。
+代价是：这几个模块缺少最新轨迹版本里的部分修正。它们不是“最新版”，但它们是**真实源码、能编译、能启动**的版本。
 
-### C. 关键缺口
+## 3. 运行验证
 
-1. **`crates/dimworld-api/src/agent.rs` 缺失**
-   - 轨迹最后一次读取显示文件总长 **1,461 行**。
-   - 已能拼出前 **967 行**（约 66%）。
-   - 尾部 **494 行**没有 Read/Write 记录，当前无法无损恢复。
-2. **`crates/dimworld-api/src/lib.rs` 是旧版**
-   - 当前 2,754 行，grep 不到 Agent 路由。
-   - 最新版的 `/api/agent/*` 路由注册、状态字段和模块声明没有完整回来。
-3. **Agent crate 不能整体通过检查**
-   - `planner.rs`、`tests.rs` 是尾部碎片；`process_sandbox.rs` 已修复，但其他碎片仍在。
-   - 完整 `cargo check -p dimworld-agent` 仍会先被 `aws-lc-sys` 的 Windows NASM/MSVC 环境挡住，尚未进入 Rust 语法检查阶段。
-4. **原始 `.git` 仍未找回**
-   - 新仓库是 `recovery-2026-12-03` 分支，不是原始历史。
+### 3.1 编译
 
-## 4. 怎么理解“追回多少”
+```text
+cargo check --workspace   -> Finished
+cargo build -p dimworld-cli -> Finished
+```
 
-- **按文件数**：53 个 Rust 文件中 45 个语法完整，约 **85%**。
-- **按行数**：38,320 行已落地；至少还缺 `agent.rs` 尾部 494 行，加上 planner/tests 等碎片，真实缺口约 **1,000–1,500 行**。
-- **按层次**：
-  - 核心域/存储/提示词：**基本齐**；
-  - 旧 API/CLI：**大部分在**；
-  - 最新 Agent 运行层：**约八成**；
-  - 最新 Agent HTTP 层：**最大缺口**；
-  - 前端：**当前缓存版本 100% 可访问**。
+日志：
 
-## 5. 下一步优先级
+- `cargo-check-workspace.log`
+- `cargo-build-cli.log`
+- `cargo-check-api7.log`
+- `cargo-check-cli.log`
 
-1. 从轨迹继续拼 `agent.rs` 的 968–1,461 行，优先找 `Read`/`Write` 的尾部记录。
-2. 恢复 `dimworld-api/src/lib.rs` 的 Agent 路由声明，把 `agent_approval`、`aux_stream`、`agent` 模块接回去。
-3. 修 `planner.rs`、`tests.rs` 两个碎片，至少让 `dimworld-agent` 进入 Rust 语法检查。
-4. 解决 `aws-lc-sys` 的 NASM/MSVC 构建环境，再跑完整 `cargo check`。
-5. 继续在外部备份、编辑器历史、NTFS 未分配空间中找原始 `.git` 和 `stage-final-data`。
+### 3.2 从恢复源码启动
+
+```text
+E:\cysj-target-api\debug\dimworld-cli.exe
+  --data-dir E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui
+  --web-dir  E:\GitHub\CYSJ\web
+  --host 127.0.0.1 --port 8014
+  --token <token>
+```
+
+已验证接口：
+
+| 接口 | 状态 | 返回 |
+|---|---:|---|
+| `/api/server` | 200 | 模型与数据目录 |
+| `/api/worlds` | 200 | `CYSJ-recovered` |
+| `/api/characters` | 200 | 2 个角色 |
+| `/api/groups` | 200 | 10 个场景 |
+| `/api/chats/recent?limit=3` | 200 | 3 条恢复会话 |
+| `/api/agent/tools` | 200 | `{"count":0,"tools":[]}` |
+| `/agent.html` | 200 | Agent 工作台页面 |
+
+`/api/agent/tools` 为空，是因为 `agent.rs` 尾部内置工具（`chat.search`、`memory.search`、`memory.write`、`dice.roll`）没有随 634 行骨架回来；路由本身已经可用。
+
+## 4. 仍然缺什么
+
+1. **`agent.rs` 尾部 494 行**：原始 1,461 行，当前 634 行。缺的是内置工具实现、审批决定、`cancel_run` 之外的尾部函数等。
+2. **最新 `lib.rs` 的完整路由**：当前已接回 Agent 主路由，但没有审批列表/决定、`/runs/{id}/approvals` 等最新接口。
+3. **`planner.rs` 的 `NativeToolPlanner` / `LayeredPlanner`**：当前用类型别名指向 `JsonModelPlanner`，不是原实现。
+4. **`tests.rs` 与 `aux_stream.rs` 测试**：测试代码没有恢复；`aux_stream` 只保留主体。
+5. **MCP 模块**：`mcp.rs` 与当前 `lib.rs` 的工具类型代差过大，已暂时从模块树移除；MCP 客户端能力不在这一版里。
+6. **生成租约的并发互斥**：`ChatGenerationLease` 是占位实现，能编译、能跑，但不阻止同会话并发生成。
+7. **原始 `.git`**：仍未找回；当前是 `recovery-2026-12-03` 分支上的新历史。
+
+## 5. 怎么理解“追回多少”
+
+- **按可运行性**：从“只有前端和空数据库”到“源码可编译、CLI 可构建、8014 可启动、恢复数据可读”，这是决定性质变。
+- **按文件数**：54 个 Rust 文件全部进入可编译工程；其中约 31 个来自旧后端基线，10 个来自轨迹原样恢复，其余为补读/重建/兼容层。
+- **按最新度**：核心域/存储/提示词基本齐；旧 API/CLI 大部分在；最新 Agent 运行层约八成；最新 Agent HTTP 层仍缺尾部；MCP 与审批路由未完全恢复。
+- **按原始 Git**：0%；原始 `.git` 没有找到，当前仓库不能冒充原始历史。
 
 ## 6. 边界说明
 
@@ -110,3 +136,4 @@ Rust 文件按 crate：
 - 旧后端来自云主机 2026-12-01 备份，和最新 CYSJ 有明显代差。
 - 轨迹重建存在 447 处 Edit 冲突；同一文件可能混入不同时间点的片段。
 - 用户数据只恢复了 SQLite 旧页/WAL 中的 41 个 chats、3,401 条 messages 候选，不是原始聊天 JSONL。
+- 8012 仍是原始空数据目录；8013 是恢复数据演示；8014 是“恢复源码 + 恢复数据”的编译运行验证。

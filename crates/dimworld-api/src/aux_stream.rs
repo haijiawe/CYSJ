@@ -1,48 +1,47 @@
-            min_p: 0.0,
-            repetition_penalty: 1.0,
-            dynatemp_range: 0.0,
-            dynatemp_exponent: 1.0,
-            logit_bias: Default::default(),
-            reasoning_effort: None,
-            stop: Vec::new(),
+//! 辅助模型请求的统一超时与流消费。
+//!
+//! 导演、设定师这类“发起请求后要等完整文本”的调用，必须把
+//! `stream_chat` 的连接/首包和后续流消费一起包进 timeout；只包流循环会让
+//! 上游接受连接但不返回 body 时永久占住 handler。
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use dimworld_llm::{ChatDelta, ChatRequest, ChatUsage, ModelPort};
+
+#[derive(Debug)]
+pub(crate) enum AuxStreamError {
+    Upstream(String),
+    Timeout,
+}
+
+pub(crate) async fn collect_stream(
+    model: Arc<dyn ModelPort>,
+    request: ChatRequest,
+    timeout: Duration,
+) -> Result<(String, Option<ChatUsage>), AuxStreamError> {
+    let result = tokio::time::timeout(timeout, async move {
+        let mut stream = model
+            .stream_chat(request)
+            .await
+            .map_err(|err| AuxStreamError::Upstream(err.to_string()))?;
+        let mut out = String::new();
+        let mut usage = None;
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(ChatDelta::Content(text)) => out.push_str(&text),
+                Ok(ChatDelta::Reasoning(_)) => {}
+                Ok(ChatDelta::ToolCall(_)) => {}
+                Ok(ChatDelta::Usage(value)) => usage = Some(value),
+                Err(err) => return Err(AuxStreamError::Upstream(err.to_string())),
+            }
         }
-    }
-
-    #[tokio::test]
-    async fn hanging_model_is_cut_off_by_total_timeout() {
-        let started = Instant::now();
-        let err = collect_stream(Arc::new(HangingModel), request(), Duration::from_millis(30))
-            .await
-            .unwrap_err();
-        assert!(matches!(err, AuxStreamError::Timeout));
-        assert!(started.elapsed() < Duration::from_secs(2));
-    }
-
-    #[tokio::test]
-    async fn http_upstream_that_never_sends_body_is_cut_off() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0_u8; 2048];
-            // 读完请求头后保持连接不写响应：模拟“连上了，但没有 body/首包”。
-            let _ = socket.read(&mut request).await;
-            std::future::pending::<()>().await;
-        });
-
-        let model: Arc<dyn ModelPort> = Arc::new(OpenAiCompatible::with_timeout(
-            format!("http://{address}/v1"),
-            "test",
-            Duration::from_secs(30),
-        ));
-        let started = Instant::now();
-        let err = collect_stream(model, request(), Duration::from_millis(100))
-            .await
-            .unwrap_err();
-        assert!(matches!(err, AuxStreamError::Timeout));
-        assert!(started.elapsed() < Duration::from_secs(2));
-        server.abort();
+        Ok((out, usage))
+    })
+    .await;
+    match result {
+        Ok(result) => result,
+        Err(_) => Err(AuxStreamError::Timeout),
     }
 }
+

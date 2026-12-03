@@ -14,6 +14,8 @@ dimworld-contract = { path = "../dimworld-contract" }
 dimworld-llm = { path = "../dimworld-llm" }
 dimworld-services = { path = "../dimworld-services" }
 dimworld-ext = { path = "../dimworld-ext" }
+dimworld-agent = { path = "../dimworld-agent" }
+async-trait = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "io-util"] }

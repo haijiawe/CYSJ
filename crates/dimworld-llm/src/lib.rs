@@ -70,6 +70,44 @@ pub struct ChatRequest {
     pub stop: Vec<String>,
 }
 
+impl Default for ChatRequest {
+    fn default() -> Self {
+        Self {
+            model: String::new(),
+            messages: Vec::new(),
+            temperature: 0.8,
+            top_p: 0.95,
+            max_tokens: None,
+            frequency_penalty: 0.0,
+            presence_penalty: 0.0,
+            top_k: None,
+            min_p: 0.0,
+            repetition_penalty: 1.0,
+            dynatemp_range: 0.0,
+            dynatemp_exponent: 1.0,
+            logit_bias: std::collections::BTreeMap::new(),
+            reasoning_effort: None,
+            stop: Vec::new(),
+        }
+    }
+}
+
+/// 上游返回的 token 用量。旧版 llm 没有这个类型，Agent 运行层需要它做预算结算。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChatUsage {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub cached_tokens: u64,
+}
+
+/// 模型请求的工具调用片段。运行层只透传，不在这里执行。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum LlmError {
     #[error("HTTP 错误: {0}")]
@@ -87,6 +125,8 @@ pub enum LlmError {
 pub enum ChatDelta {
     Content(String),
     Reasoning(String),
+    ToolCall(ChatToolCall),
+    Usage(ChatUsage),
 }
 
 /// 把底层流包一层，避免把 `BoxStream` 的具体类型泄漏给 API 层。

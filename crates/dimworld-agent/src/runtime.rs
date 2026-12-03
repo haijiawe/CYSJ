@@ -87,6 +87,9 @@ impl AgentRuntime {
             max_steps: self.policy.max_steps,
             max_tool_calls: self.policy.max_tool_calls,
             allow_write: self.policy.allow_write,
+            allow_network: false,
+            allow_process: false,
+            allow_filesystem: false,
         });
         request.goal = prior.goal.clone();
         let seed = RunSeed {
@@ -127,6 +130,9 @@ impl AgentRuntime {
                         max_steps: self.policy.max_steps,
                         max_tool_calls: self.policy.max_tool_calls,
                         allow_write: self.policy.allow_write,
+                        allow_network: false,
+                        allow_process: false,
+                        allow_filesystem: false,
                     },
                     false,
                 ),

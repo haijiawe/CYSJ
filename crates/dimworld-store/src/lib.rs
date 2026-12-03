@@ -45,6 +45,24 @@ pub enum StoreError {
     Conflict(String),
 }
 
+/// 生成期租约的兼容占位。旧版 Store 没有跨请求租约表，这里只提供类型，
+/// 保证恢复工程的生成链路可编译；并发互斥仍需后续补回。
+#[derive(Debug)]
+pub struct ChatGenerationLease {
+    _private: (),
+}
+
+impl Store {
+    pub fn try_lock_generation(
+        &self,
+        _kind: &str,
+        _owner: &str,
+        _chat: &str,
+    ) -> Result<Option<ChatGenerationLease>, StoreError> {
+        Ok(Some(ChatGenerationLease { _private: () }))
+    }
+}
+
 /// 一次成功生成的最小用量记录。只记录 token 数，不保存提示词正文。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]

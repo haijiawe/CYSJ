@@ -18,8 +18,8 @@ use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-const SESSION_COOKIE: &str = "troupe_sso";
-const STATE_COOKIE: &str = "troupe_oidc_state";
+const SESSION_COOKIE: &str = "dimworld_sso";
+const STATE_COOKIE: &str = "dimworld_oidc_state";
 const SESSION_TTL: Duration = Duration::from_secs(8 * 60 * 60);
 const STATE_TTL: Duration = Duration::from_secs(10 * 60);
 const DISCOVERY_TTL: Duration = Duration::from_secs(10 * 60);
@@ -781,3 +781,4 @@ mod tests {
         server.abort();
     }
 }
+

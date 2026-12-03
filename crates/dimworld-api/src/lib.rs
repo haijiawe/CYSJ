@@ -4,9 +4,10 @@
 //! 1. 单独跑：`dimworld-cli` 调 [`router`] + `axum::serve`；
 //! 2. 挂进已有服务：`app.nest("/Dimworld", dimworld_api::router(state))`。
 
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
@@ -48,6 +49,7 @@ use dimworld_domain::{
     MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona, PromptSection,
     QuickReply, RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
 };
+use dimworld_agent::{AgentCancellation, Tool};
 use dimworld_ext::{ExtensionError, ExtensionHost, ExtensionManifest};
 use dimworld_llm::{ChatDelta, provider_catalog, provider_info};
 use dimworld_services::{
@@ -109,6 +111,32 @@ pub struct ApiState {
     /// 之前是 `CorsLayer::permissive()`：任何网页都能读 `/api/characters`
     /// 这类响应，配合关掉鉴权的默认值等于把数据摆在公网上。
     pub cors_origins: Vec<HeaderValue>,
+    /// 宿主注入的 Agent 工具。API 不自行启动进程或浏览器。
+    pub agent_tools: Vec<Arc<dyn Tool>>,
+    /// 当前进程内正在运行的 Agent 取消令牌。
+    pub agent_cancellations: Arc<Mutex<HashMap<String, AgentCancellation>>>,
+    /// 写工具审批信箱；仅流式运行会挂 gate。
+    pub agent_approvals: Arc<AgentApprovalHub>,
+}
+
+impl ApiState {
+    /// 把同步存储/文件 I/O 放到阻塞线程池，避免占住 async worker。
+    /// 新版 API 模块统一走这个入口，旧版 lib 没有它，这里补一个兼容实现。
+    pub async fn blocking<F, R>(self: &Arc<Self>, f: F) -> Result<R, ApiError>
+    where
+        F: FnOnce(&ApiState) -> Result<R, ApiError> + Send + 'static,
+        R: Send + 'static,
+    {
+        let state = Arc::clone(self);
+        tokio::task::spawn_blocking(move || f(&state))
+            .await
+            .map_err(|err| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("后台存储任务失败: {err}"),
+                )
+            })?
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -125,10 +153,13 @@ impl ApiLimits {
     }
 }
 
+mod agent;
+mod agent_approval;
 mod creator;
 mod ensemble;
 mod recall;
 
+pub use agent_approval::AgentApprovalHub;
 use recall::rank_memory_records;
 
 pub fn router(state: Arc<ApiState>) -> Router {
@@ -139,11 +170,24 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/index.html", get(index_page))
         .route("/backstage", get(backstage_page))
         .route("/backstage.html", get(backstage_page))
+        .route("/agent", get(agent_page))
+        .route("/agent.html", get(agent_page))
         .route("/manage.html", get(legacy_manage_page))
         .route("/ui-layout.html", get(layout_page))
         .route("/api/health", get(health))
         .route("/api/server", get(server_info))
         .route("/api/usage", get(get_usage))
+        .route("/api/agent/run", post(agent::run))
+        .route("/api/agent/run/stream", post(agent::run_stream))
+        .route("/api/agent/tools", get(agent::list_tools))
+        .route("/api/agent/runs", get(agent::list_runs))
+        .route("/api/agent/runs/{id}", get(agent::get_run))
+        .route("/api/agent/runs/{id}/cancel", post(agent::cancel_run))
+        .route("/api/agent/runs/{id}/resume", post(agent::resume_run))
+        .route(
+            "/api/agent/runs/{id}/resume/stream",
+            post(agent::resume_run_stream),
+        )
         .route("/api/creator/draft", post(creator::draft))
         .route("/api/providers", get(list_providers))
         .route("/api/extensions", get(list_extensions))
@@ -500,7 +544,35 @@ pub(crate) fn enforce_token_quota(state: &ApiState) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// 成功落盘后记账。写账本失败只留 tracing 告警，不把已经成功的生成改判成失败。
+/// 旧版软配额占位。当前实现只在请求前检查总额度，`settle` 不再预扣，
+/// 因此这里保留与新版调用方一致的异步接口，避免生成链路编译断裂。
+#[derive(Debug, Default)]
+pub(crate) struct QuotaReservation {
+    reserved: u64,
+}
+
+impl QuotaReservation {
+    pub async fn settle(&self) {}
+
+    pub fn record_actual(&mut self, _tokens: u64) {}
+}
+
+pub(crate) async fn reserve_token_quota(
+    state: &ApiState,
+) -> Result<QuotaReservation, ApiError> {
+    enforce_token_quota(state)?;
+    Ok(QuotaReservation::default())
+}
+
+pub(crate) async fn reserve_token_quota_for(
+    state: &ApiState,
+    estimated: u64,
+) -> Result<QuotaReservation, ApiError> {
+    enforce_token_quota(state)?;
+    Ok(QuotaReservation { reserved: estimated })
+}
+
+
 pub(crate) fn record_generation_usage(
     engine: &Engine,
     kind: &str,
@@ -517,6 +589,31 @@ pub(crate) fn record_generation_usage(
         chat: chat.into(),
         prompt_tokens: prompt_tokens as u64,
         completion_tokens: engine.count_tokens(completion_text) as u64,
+        ..Default::default()
+    };
+    if let Err(err) = engine.store.append_usage(&record) {
+        tracing::warn!(error = %err, kind, character, chat, "写入 token 用量账本失败");
+    }
+}
+
+/// 新版调用方按 token 数记账；旧账本没有 cached 列，这里忽略缓存命中数。
+pub(crate) async fn record_generation_usage_tokens(
+    engine: &Engine,
+    kind: &str,
+    character: &str,
+    chat: &str,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    _cached_tokens: u64,
+) {
+    let record = UsageRecord {
+        day_index: current_day_index(),
+        kind: kind.into(),
+        model: engine.config.model.clone(),
+        character: character.into(),
+        chat: chat.into(),
+        prompt_tokens,
+        completion_tokens,
         ..Default::default()
     };
     if let Err(err) = engine.store.append_usage(&record) {
@@ -611,6 +708,10 @@ async fn index_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, 
 
 async fn backstage_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
     page_with_versions(&state.web_dir, "backstage.html").await
+}
+
+async fn agent_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
+    page_with_versions(&state.web_dir, "agent.html").await
 }
 
 /// 旧管理台入口只做永久跳转；后台已并入舞台内的 `#admin` 模式。
@@ -857,6 +958,9 @@ mod tests {
             limits,
             auth_token,
             cors_origins,
+            agent_tools: Vec::new(),
+            agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
+            agent_approvals: Arc::new(AgentApprovalHub::new()),
         });
         TestApp {
             router: router(state),

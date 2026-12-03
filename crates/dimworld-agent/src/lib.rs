@@ -15,7 +15,6 @@ use serde_json::Value;
 use thiserror::Error;
 use tokio::sync::Notify;
 
-pub mod mcp;
 pub mod planner;
 pub mod process_sandbox;
 mod run_store;
@@ -25,11 +24,10 @@ pub mod team;
 #[cfg(test)]
 mod tests;
 
-pub use mcp::{
-    McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpServerConfig, McpServerHandler,
-    McpTransport,
-};
-pub use planner::{JsonModelPlanner, LayeredPlanner, NativeToolPlanner};
+pub use planner::JsonModelPlanner;
+/// 旧版分层/原生工具规划器在迁移中丢失，保留类型别名以维持公开 API。
+pub type LayeredPlanner = JsonModelPlanner;
+pub type NativeToolPlanner = JsonModelPlanner;
 pub use process_sandbox::{ProcessSandbox, ProcessSandboxConfig};
 pub use run_store::{FileAgentRunStore, RunStoreError};
 pub use runtime::AgentRuntime;

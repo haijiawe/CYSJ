@@ -6,7 +6,7 @@
 - **找到了一份真实后端源码备份，但不是最新版。** 云主机 `/home/user/troupe-src` 是 2026-12-01 00:59 左右的旧 `troupe-*` 工程，已下载并解压到 `E:\GitHub\CYSJ-recovery-20261203\backend-troupe`。
 - **从本会话轨迹里补回了相当一部分最新源码。** 共重建 101 个文件；另外用完整 Read 记录补齐 49 个缺失文件。仍有 447 处 Edit 冲突，说明这份“最新源码”是尽力重建，不是无损快照。
 - **前端可用，后端二进制可用，用户聊天数据恢复出了一批候选内容，但原始聊天文件没有回来。** 当前 `E:\GitHub\CYSJ\web` 的 38 个文件是浏览器缓存恢复版；`dimworld-cli.exe` 还能启动 8012 服务；从 `index.sqlite3` 主库和 36 MB WAL 页帧中解析出 41 个 chats、3,401 条 messages，已导出为 JSONL/CSV，并做了一个离线查看器。数据库当前逻辑表仍是 `chats=0`、`messages=0`，说明这些内容来自旧页/WAL，不是可直接使用的原聊天 JSONL。
-- **已建立新的 Git 恢复基线。** 混合工程已初始化为 `recovery-2026-12-03` 分支，提交 `bd1dfd1`，共 199 个纳入版本控制的文件、70,599 行新增；这是恢复仓库，不是原始 `.git` 历史。
+- **已建立新的 Git 恢复基线，并且源码已能整体编译。** 混合工程已初始化为 `recovery-2026-12-03` 分支；最新一轮把 `agent.rs` 骨架、`planner.rs`、`aux_stream.rs` 接回，补齐 Agent 路由与状态字段，`cargo check --workspace` 已通过，`cargo build -p dimworld-cli` 已生成可执行文件，并从恢复源码启动了 `8014` 服务。这是恢复仓库，不是原始 `.git` 历史。
 
 ## 二、已经落地的恢复物
 
@@ -26,7 +26,7 @@
   - 当前 `E:\GitHub\CYSJ\web` 前端；
   - 从轨迹 Write/Read 重建的最新文件覆盖层；
   - 旧工程真实 `dimworld-cli` / `dimworld-sdk` 入口已恢复，避免被兼容层误覆盖。
-- 当前 Rust 文件数：53 个、38,320 行；其中 45 个语法完整，8 个仍是截断/碎片。不是完整最新工程；详细盘点见 `SOURCE-RECOVERY-AUDIT-20261203.md`。
+- 当前 Rust 文件数：54 个、36,874 行；**全部进入可编译工程**。`cargo check --workspace` 通过；`cargo build -p dimworld-cli` 通过；从源码启动的 `8014` 已能返回恢复世界、角色、场景和会话。最新 `agent.rs` 仍是 634 行骨架（原 1,461 行），尾部内置工具未回来；详细盘点见 `SOURCE-RECOVERY-AUDIT-20261203.md`。
 
 ### 3. 当前可运行兜底
 
@@ -34,6 +34,14 @@
 - 鉴权头：`x-dimworld-token: <token>`
 - 当前二进制：`E:\GitHub\CYSJ\target\debug\dimworld-cli.exe`（36,297,728 字节）
 - `/api/server`、`/api/settings` 正常；`/api/worlds`、`/api/characters`、`/api/actors`、`/api/chats/recent` 都返回空数组。
+
+### 4. 恢复源码编译运行（8014）
+
+- 路径：`E:\cysj-target-api\debug\dimworld-cli.exe`
+- 启动参数的数据目录：`E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui`
+- 服务：`http://127.0.0.1:8014/`
+- 已验证：`/api/worlds` 返回 `CYSJ-recovered`，`/api/characters` 2 个，`/api/groups` 10 个，`/api/chats/recent` 可读，`/agent.html` 200。
+- 这是“恢复源码能真正跑起来”的验证实例，不是原始数据目录。
 
 ## 三、数据库取证结果
 
