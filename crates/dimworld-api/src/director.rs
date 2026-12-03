@@ -3,9 +3,11 @@
 //! 它不是角色，不直接对用户说话。它只输出一个动作和一条舞台注。普通
 //! `/generate` 在选发言者前跑，注直接给当前发言者；多演员 `/scene` 在一轮
 //! burst 之后跑，注写进 `dimworld_ensemble_note` 留给下一轮演员。导演状态写回
-//! `chat_metadata.dimworld_director`。默认关闭，`dimworld_DIRECTOR=1` 才启用。
+//! `chat_metadata.dimworld_director`。默认关闭，CLI `--director` 或
+//! `dimworld_DIRECTOR=1` 才启用。
 //!
-//! 启用后有两种预算模式：`dimworld_DIRECTOR_MODE=full|economy|off`。
+//! 启用后有两种预算模式：CLI `--director-mode` 或
+//! `dimworld_DIRECTOR_MODE=full|economy|off`。
 //! `full` 保留完整导演记忆和更多最近对话；`economy` 只看最近几条消息、
 //! 记忆摘要和当前状态，并按检查点触发，不再每轮调用。默认 `economy`。
 
@@ -249,7 +251,7 @@ pub(crate) async fn run(
     user_input: &str,
     turn: u32,
 ) -> DirectorTurn {
-    let mode = mode();
+    let mode = mode(api);
     if mode == DirectorMode::Off {
         return DirectorTurn::default();
     }
@@ -448,16 +450,11 @@ pub(crate) async fn run(
     }
 }
 
-fn mode() -> DirectorMode {
-    if !enabled() {
+fn mode(api: &ApiState) -> DirectorMode {
+    if !api.director_enabled {
         return DirectorMode::Off;
     }
-    match std::env::var("dimworld_DIRECTOR_MODE")
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
+    match api.director_mode.trim().to_ascii_lowercase().as_str() {
         "full" | "quality" => DirectorMode::Full,
         "off" | "none" | "0" => DirectorMode::Off,
         "economy" | "eco" | "cheap" => DirectorMode::Economy,
@@ -601,17 +598,6 @@ pub(crate) fn current_turn(chat: &ChatFile) -> u32 {
         .iter()
         .filter(|message| message.is_user)
         .count() as u32
-}
-
-fn enabled() -> bool {
-    matches!(
-        std::env::var("dimworld_DIRECTOR")
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase()
-            .as_str(),
-        "1" | "true" | "on" | "yes"
-    )
 }
 
 fn initialize(api: &ApiState, group: &Group, state: &mut DirectorState) {

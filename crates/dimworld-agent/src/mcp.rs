@@ -11,6 +11,8 @@
 //! `ProcessSandboxConfig` 在 Windows 上绑 Job Object，限制进程树、内存与
 //! 活跃进程数；也可显式启用 Windows AppContainer，把工作目录设为唯一授权根并
 //! 默认关闭网络出口。stderr 会按行以 `warn` 级别写入 tracing。
+//! 发现的工具会带上运行层能力声明：stdio 默认“进程 + 网络 + 文件系统”，
+//! HTTP 默认“网络”，宿主可在配置里收窄。
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -31,7 +33,8 @@ use tokio::time::timeout;
 use url::Url;
 
 use crate::{
-    ProcessSandbox, ProcessSandboxConfig, Tool, ToolContext, ToolError, ToolPermission, ToolSpec,
+    ProcessSandbox, ProcessSandboxConfig, Tool, ToolCapability, ToolContext, ToolError,
+    ToolPermission, ToolSpec,
 };
 
 #[derive(Debug, Error)]
@@ -120,6 +123,9 @@ pub struct McpServerConfig {
     pub oauth: Option<McpOAuthConfig>,
     /// 仅 HTTP 传输使用的主机白名单；stdio 配置保留字段以统一构造器。
     pub allowed_hosts: Vec<String>,
+    /// 运行层能力闸门。stdio server 默认按“进程 + 网络 + 文件系统”全量声明；
+    /// 宿主确认 server 只做纯计算时可通过 [`Self::capabilities`] 收窄。
+    pub capabilities: Vec<ToolCapability>,
 }
 
 impl McpServerConfig {
@@ -137,7 +143,18 @@ impl McpServerConfig {
             process_sandbox: default_process_sandbox(),
             oauth: None,
             allowed_hosts: Vec::new(),
+            capabilities: vec![
+                ToolCapability::Process,
+                ToolCapability::Network,
+                ToolCapability::Filesystem,
+            ],
         }
+    }
+
+    /// 收窄或扩展运行层能力声明。例如纯 echo server 可以只声明 `Process`。
+    pub fn capabilities(mut self, capabilities: Vec<ToolCapability>) -> Self {
+        self.capabilities = capabilities;
+        self
     }
 
     /// 使用 OAuth 2.0 client credentials 获取 Bearer token。
@@ -319,6 +336,8 @@ pub struct McpHttpConfig {
     /// 允许访问的主机白名单，例如 `mcp.example.com` 或 `mcp.example.com:443`。
     /// 空表示不限制；非空时 endpoint、OAuth token URL 和重定向都必须命中。
     pub allowed_hosts: Vec<String>,
+    /// 运行层能力闸门。HTTP server 默认只声明网络能力。
+    pub capabilities: Vec<ToolCapability>,
 }
 
 impl McpHttpConfig {
@@ -332,6 +351,7 @@ impl McpHttpConfig {
             timeout_ms: 10_000,
             oauth: None,
             allowed_hosts: Vec::new(),
+            capabilities: vec![ToolCapability::Network],
         }
     }
 
@@ -378,6 +398,12 @@ impl McpHttpConfig {
 
     pub fn permission(mut self, permission: ToolPermission) -> Self {
         self.permission = permission;
+        self
+    }
+
+    /// 覆盖运行层能力声明；默认只有 `Network`。
+    pub fn capabilities(mut self, capabilities: Vec<ToolCapability>) -> Self {
+        self.capabilities = capabilities;
         self
     }
 
@@ -809,6 +835,7 @@ pub struct McpClient {
     tools: Mutex<Vec<DiscoveredTool>>,
     permission: ToolPermission,
     tool_prefix: String,
+    capabilities: Vec<ToolCapability>,
     protocol_version: String,
     timeout: Duration,
     child: Mutex<Option<StdioChild>>,
@@ -857,6 +884,7 @@ impl McpClient {
             permission,
             timeout,
             tool_prefix.into(),
+            Vec::new(),
             DEFAULT_MCP_PROTOCOL_VERSION.into(),
             None,
             None,
@@ -900,6 +928,7 @@ impl McpClient {
                 config.permission,
                 Duration::from_millis(config.timeout_ms.max(1)),
                 config.tool_prefix,
+                config.capabilities,
                 config.protocol_version,
                 Some(StdioChild::Sandboxed(child)),
                 None,
@@ -946,6 +975,7 @@ impl McpClient {
             config.permission,
             Duration::from_millis(config.timeout_ms.max(1)),
             config.tool_prefix,
+            config.capabilities,
             config.protocol_version,
             Some(StdioChild::Tokio(child)),
             sandbox,
@@ -961,6 +991,7 @@ impl McpClient {
             config.permission,
             Duration::from_millis(config.timeout_ms.max(1)),
             config.tool_prefix,
+            config.capabilities,
             config.protocol_version,
             None,
             None,
@@ -968,11 +999,14 @@ impl McpClient {
         .await
     }
 
+    // 连接参数和 MCP 配置字段一一对应，拆成结构体只会多一层搬运。
+    #[allow(clippy::too_many_arguments)]
     async fn connect_with_child(
         transport: Box<dyn McpTransport>,
         permission: ToolPermission,
         timeout: Duration,
         tool_prefix: String,
+        capabilities: Vec<ToolCapability>,
         protocol_version: String,
         child: Option<StdioChild>,
         sandbox: Option<ProcessSandbox>,
@@ -983,6 +1017,7 @@ impl McpClient {
             tools: Mutex::new(Vec::new()),
             permission,
             tool_prefix,
+            capabilities,
             protocol_version: if protocol_version.trim().is_empty() {
                 DEFAULT_MCP_PROTOCOL_VERSION.into()
             } else {
@@ -1032,7 +1067,12 @@ impl McpClient {
                 .map(|cursor| json!({"cursor": cursor}))
                 .unwrap_or_else(|| json!({}));
             let result = self.request("tools/list", params).await?;
-            let page = parse_tools(&result, self.permission, &self.tool_prefix)?;
+            let page = parse_tools(
+                &result,
+                self.permission,
+                &self.tool_prefix,
+                &self.capabilities,
+            )?;
             discovered.extend(page.tools);
 
             let Some(next_cursor) = page.next_cursor else {
@@ -1130,10 +1170,9 @@ impl McpClient {
             "params": params
         });
         let mut transport = self.transport.lock().await;
-        let sent = timeout(self.timeout, transport.send_line(&message.to_string()))
+        timeout(self.timeout, transport.send_line(&message.to_string()))
             .await
-            .map_err(|_| McpError::Timeout)?;
-        sent
+            .map_err(|_| McpError::Timeout)?
     }
 
     async fn request(&self, method: &str, params: Value) -> Result<Value, McpError> {
@@ -1293,6 +1332,7 @@ fn parse_tools(
     result: &Value,
     permission: ToolPermission,
     tool_prefix: &str,
+    capabilities: &[ToolCapability],
 ) -> Result<McpToolsPage, McpError> {
     let tools = result
         .get("tools")
@@ -1342,7 +1382,8 @@ fn parse_tools(
                 description,
                 input_schema,
                 permission,
-            ),
+            )
+            .with_capabilities(capabilities.to_vec()),
         });
     }
     let next_cursor = result

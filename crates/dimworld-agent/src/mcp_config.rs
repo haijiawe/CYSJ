@@ -36,7 +36,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use crate::mcp::{McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpServerConfig};
-use crate::{Tool, ToolPermission};
+use crate::{Tool, ToolCapability, ToolPermission};
 
 #[derive(Debug, Error)]
 pub enum McpConfigError {
@@ -95,6 +95,9 @@ struct RawServer {
     app_container: bool,
     app_container_root: Option<PathBuf>,
     allow_network: bool,
+    /// 运行层能力声明：`process` / `network` / `filesystem` / `none`。
+    /// 不填时 stdio 默认全量、HTTP 默认 `network`。
+    capabilities: Vec<String>,
 }
 
 impl Default for RawServer {
@@ -119,6 +122,7 @@ impl Default for RawServer {
             app_container: false,
             app_container_root: None,
             allow_network: false,
+            capabilities: Vec::new(),
         }
     }
 }
@@ -189,6 +193,8 @@ pub async fn load_mcp_config(path: &Path) -> Result<McpLoadReport, McpConfigErro
 
 async fn connect_server(name: &str, server: RawServer) -> Result<McpClient, McpError> {
     let permission = parse_permission(&server.permission)?;
+    let capabilities = parse_capabilities(&server.capabilities)?;
+    let has_capabilities = !server.capabilities.is_empty();
     let transport = if !server.transport.trim().is_empty() {
         server.transport.trim().to_ascii_lowercase()
     } else if !server.url.trim().is_empty() {
@@ -216,6 +222,9 @@ async fn connect_server(name: &str, server: RawServer) -> Result<McpClient, McpE
             config.clear_env = server.clear_env;
             config.allowed_hosts = server.allowed_hosts;
             config.oauth = server.oauth.map(Into::into);
+            if has_capabilities {
+                config.capabilities = capabilities.clone();
+            }
             if server.app_container {
                 config = config.app_container();
                 if let Some(root) = server.app_container_root {
@@ -243,12 +252,46 @@ async fn connect_server(name: &str, server: RawServer) -> Result<McpClient, McpE
             }
             config.allowed_hosts = server.allowed_hosts;
             config.oauth = server.oauth.map(Into::into);
+            if has_capabilities {
+                config.capabilities = capabilities.clone();
+            }
             McpClient::connect_http(config).await
         }
         other => Err(McpError::Protocol(format!(
             "MCP server {name} 的 transport 不支持: {other}（只支持 stdio/http）"
         ))),
     }
+}
+
+fn parse_capabilities(values: &[String]) -> Result<Vec<ToolCapability>, McpError> {
+    if values.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut capabilities = Vec::new();
+    for value in values {
+        let capability = match value.trim().to_ascii_lowercase().as_str() {
+            "none" | "off" => {
+                if values.len() != 1 {
+                    return Err(McpError::Protocol(
+                        "MCP capabilities 的 none 不能和其它能力混用".into(),
+                    ));
+                }
+                return Ok(Vec::new());
+            }
+            "process" | "subprocess" => ToolCapability::Process,
+            "network" | "net" => ToolCapability::Network,
+            "filesystem" | "fs" => ToolCapability::Filesystem,
+            other => {
+                return Err(McpError::Protocol(format!(
+                    "MCP capability 不支持: {other}（只支持 process/network/filesystem/none）"
+                )));
+            }
+        };
+        if !capabilities.contains(&capability) {
+            capabilities.push(capability);
+        }
+    }
+    Ok(capabilities)
 }
 
 fn parse_permission(value: &str) -> Result<ToolPermission, McpError> {
@@ -302,5 +345,16 @@ mod tests {
         assert!(server.enabled);
         assert_eq!(server.timeout_ms, 10_000);
         assert!(!server.app_container);
+    }
+
+    #[test]
+    fn capabilities_parse_and_reject_unknown() {
+        assert_eq!(
+            parse_capabilities(&["process".into(), "network".into()]).unwrap(),
+            vec![ToolCapability::Process, ToolCapability::Network]
+        );
+        assert_eq!(parse_capabilities(&["none".into()]).unwrap(), Vec::new());
+        assert!(parse_capabilities(&["process".into(), "none".into()]).is_err());
+        assert!(parse_capabilities(&["admin".into()]).is_err());
     }
 }

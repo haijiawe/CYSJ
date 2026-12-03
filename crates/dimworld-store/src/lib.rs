@@ -69,12 +69,14 @@ impl Drop for ChatGenerationLease {
 static GENERATION_LEASES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 fn lease_file_name(key: &str) -> String {
-    let mut name = String::with_capacity(key.len() * 2 + 5);
+    // FNV-1a 64 位：稳定、短、无额外依赖。完整 key 仍留在进程内，
+    // 文件名只承担跨进程互斥，哈希碰撞概率足够低。
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for byte in key.as_bytes() {
-        name.push_str(&format!("{byte:02x}"));
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    name.push_str(".lock");
-    name
+    format!("lease-{hash:016x}.lock")
 }
 
 impl Store {
@@ -2775,6 +2777,15 @@ mod tests {
         drop(a);
         drop(b);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn lease_file_name_is_bounded_and_stable() {
+        let long = "x".repeat(4096);
+        let name = lease_file_name(&long);
+        assert_eq!(name.len(), "lease-".len() + 16 + ".lock".len());
+        assert_eq!(name, lease_file_name(&long));
+        assert_ne!(name, lease_file_name(&format!("{long}y")));
     }
 
     #[test]

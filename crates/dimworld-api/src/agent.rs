@@ -68,7 +68,7 @@ pub async fn run(
         quota,
     } = prepared;
     let _guard = register_agent_cancellation(&state, &run_id, cancellation);
-    let mut quota = quota;
+    let quota = quota;
     let run_store = agent_run_store(&state);
     let run = match drive_run(runtime, request, run_store.clone()).await {
         Ok(run) => run,
@@ -245,7 +245,7 @@ pub async fn run_stream(
         };
 
         save_agent_run(&run_store, &run).await;
-        let mut quota = quota;
+        let quota = quota;
         quota.record_actual(run.usage.total());
         quota.settle_agent().await;
 
@@ -637,7 +637,7 @@ pub async fn resume_run(
         quota,
     } = prepared;
     let _guard = register_agent_cancellation(&state, &id, cancellation);
-    let mut quota = quota;
+    let quota = quota;
     let run_store = agent_run_store(&state);
     let run = match drive_resume(runtime, request, prior, run_store.clone()).await {
         Ok(run) => run,
@@ -719,7 +719,7 @@ pub async fn resume_run_stream(
         };
 
         save_agent_run(&run_store, &run).await;
-        let mut quota = quota;
+        let quota = quota;
         quota.record_actual(run.usage.total().saturating_sub(prior_usage));
         quota.settle_agent().await;
 

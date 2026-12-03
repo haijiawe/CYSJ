@@ -745,6 +745,25 @@ pub(crate) async fn generate_group(
         ));
     }
     enforce_token_quota(&state)?;
+    // 和单聊共用同一套生成租约：同一群会话的两次生成不能同时改 chat header。
+    // 群聊的 owner 是 group_id，避免不同群里同名 chat 互相阻塞。
+    let lease_group = group_id.clone();
+    let lease_chat = chat_id.clone();
+    let generation_lease = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .try_lock_generation("group", &lease_group, &lease_chat)
+                .map_err(ApiError::from_store)
+        })
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "这个群聊正在生成，请等当前回复完成后再试",
+            )
+        })?;
     let mut group = state
         .engine
         .store
@@ -766,7 +785,7 @@ pub(crate) async fn generate_group(
     } else {
         apply_regex_rules(&rules, request.user_input.trim(), RegexTarget::UserInput)
     };
-    // 暗场导演：默认关闭；DIMWORLD_DIRECTOR=1 时在角色生成前做一次小决策。
+    // 暗场导演：默认关闭；CLI `--director` 或 `dimworld_DIRECTOR=1` 时在角色生成前做一次小决策。
     // 它只改 chat header 里的导演状态，并把一条舞台注交给当前发言者的上下文。
     let director_turn = if is_continue {
         Default::default()
@@ -823,6 +842,12 @@ pub(crate) async fn generate_group(
         })
         .map_err(ApiError::from_engine)?;
 
+    // 和单聊一样按实际编译出的 prompt 预扣；群聊一轮可能有多个角色，
+    // 这里先按当前发言者的上下文估算，收尾再用上游 usage 结算。
+    let prompt_tokens = build.plan.stats.total_tokens;
+    let estimated = (prompt_tokens as u64).saturating_add(1_024);
+    let quota = reserve_token_quota_for(&state, estimated).await?;
+
     // 一轮只写一次：变量、用户消息、时间轴合并进同一次保存。变量没变、又是自动
     // 连发时，开流前根本不用碰磁盘（旧实现固定多读一次、多写一次整份群聊）。
     let mut saved = chat;
@@ -864,9 +889,10 @@ pub(crate) async fn generate_group(
     let speaker_id_for_save = speaker_id.clone();
     let private_target = private_to.clone();
     let timed_world_info = build.plan.timed_world_info.clone();
-    let prompt_tokens = build.plan.stats.total_tokens;
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     tokio::spawn(async move {
+        // 租约活到这一轮回复落盘、usage 结算和 Done 帧发完。
+        let _generation_lease = generation_lease;
         let mut stream = match engine.model.stream_chat(chat_request).await {
             Ok(stream) => stream,
             Err(err) => {
@@ -885,7 +911,12 @@ pub(crate) async fn generate_group(
         let Some(reply) = pump(&mut stream, &tx).await else {
             return;
         };
-        let text = finalize_text(&rules, &card_regex, &reply.text);
+        let Reply {
+            text,
+            reasoning,
+            usage,
+        } = reply;
+        let text = finalize_text(&rules, &card_regex, &text);
         let turn = GroupTurn {
             group_id: &group_id,
             chat_id: &chat_id,
@@ -894,7 +925,7 @@ pub(crate) async fn generate_group(
             private_to: private_target.as_deref(),
             timed_world_info: &timed_world_info,
         };
-        let chat = match commit_group_reply(&engine, &turn, &text, reply.reasoning) {
+        let chat = match commit_group_reply(&engine, &turn, &text, reasoning) {
             Ok(chat) => chat,
             Err(err) => {
                 send_event(&tx, StreamEvent::Error { message: err }).await;
@@ -902,20 +933,34 @@ pub(crate) async fn generate_group(
             }
         };
 
-        record_generation_usage(
+        let (prompt_used, completion_used, cached_used) = match usage {
+            Some(usage) => (
+                usage.prompt_tokens,
+                usage.completion_tokens,
+                usage.cached_tokens,
+            ),
+            None => (prompt_tokens as u64, engine.count_tokens(&text) as u64, 0),
+        };
+        record_generation_usage_tokens(
             &engine,
             "group",
             &speaker_id_for_save,
             &chat_id,
-            prompt_tokens,
-            &text,
-        );
+            prompt_used,
+            completion_used,
+            cached_used,
+        )
+        .await;
+        quota.record_actual(prompt_used.saturating_add(completion_used));
+        quota.settle().await;
         tracing::info!(
             group = group_id.as_str(),
             chat = chat_id.as_str(),
             speaker = speaker_id_for_save.as_str(),
             elapsed_ms = started_at.elapsed().as_millis() as u64,
-            prompt_tokens,
+            prompt_tokens = prompt_used,
+            completion_tokens = completion_used,
+            cached_tokens = cached_used,
             output_chars = text.chars().count(),
             "群聊生成完成"
         );

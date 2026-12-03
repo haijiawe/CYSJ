@@ -54,6 +54,10 @@ struct Args {
     token: String,
     /// 可选的 MCP server 配置文件；启动时连接并注入工具目录。
     mcp_config: Option<PathBuf>,
+    /// 启用暗场导演；不设时读 `dimworld_DIRECTOR`。
+    director: bool,
+    /// 导演预算模式；不设时读 `dimworld_DIRECTOR_MODE`。
+    director_mode: Option<String>,
     /// 允许跨域调用 API 的前端来源，可重复。空表示只认同源页面。
     cors_origin: Vec<String>,
 }
@@ -131,6 +135,17 @@ impl Default for Args {
                 .ok()
                 .map(PathBuf::from)
                 .filter(|path| !path.as_os_str().is_empty()),
+            director: std::env::var("dimworld_DIRECTOR")
+                .map(|value| {
+                    matches!(
+                        value.trim().to_ascii_lowercase().as_str(),
+                        "1" | "true" | "on" | "yes"
+                    )
+                })
+                .unwrap_or(false),
+            director_mode: std::env::var("dimworld_DIRECTOR_MODE")
+                .ok()
+                .filter(|value| !value.trim().is_empty()),
             cors_origin: std::env::var("dimworld_CORS_ORIGIN")
                 .map(|v| {
                     v.split(',')
@@ -181,6 +196,19 @@ fn parse_args() -> anyhow::Result<Args> {
             "--user-name" => args.user_name = value()?,
             "--token" => args.token = value()?,
             "--mcp-config" => args.mcp_config = Some(PathBuf::from(value()?)),
+            "--director" => args.director = true,
+            "--no-director" => args.director = false,
+            "--director-mode" => {
+                let mode = value()?.trim().to_ascii_lowercase();
+                if !matches!(
+                    mode.as_str(),
+                    "full" | "quality" | "economy" | "eco" | "cheap" | "off" | "none" | "0"
+                ) {
+                    anyhow::bail!("--director-mode 只支持 full / economy / off");
+                }
+                args.director = mode != "off" && mode != "none" && mode != "0";
+                args.director_mode = Some(mode);
+            }
             "--cors-origin" => args.cors_origin.push(value()?),
             "--persona" => args.persona_description = value()?,
             "--author-note-depth" => {
@@ -224,6 +252,7 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--local-embedding] [--retry-attempts 3] [--retry-base-ms 500]\n\
                      \x20             [--daily-token-limit 0] [--token SECRET]\n\
                      \x20             [--mcp-config PATH]\n\
+                     \x20             [--director|--no-director] [--director-mode full|economy|off]\n\
                      \x20             [--cors-origin http://localhost:5173 ...]\n\n\
                      环境变量: OPENAI_API_KEY / OPENAI_BASE_URL / dimworld_MODEL /\n\
                      \x20         dimworld_PROVIDER / dimworld_TOKENIZER / dimworld_WI_RECURSIVE /\n\
@@ -231,7 +260,7 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20         dimworld_WI_MIN_ACTIVATIONS / dimworld_WI_MIN_ACTIVATIONS_DEPTH_MAX /\n\
                      \x20         dimworld_RETRY_ATTEMPTS / dimworld_RETRY_BASE_MS /\n\
                      \x20         dimworld_DAILY_TOKEN_LIMIT / DIMWORLD_TOKEN / dimworld_CORS_ORIGIN /\n\
-                     \x20         DIMWORLD_MCP_CONFIG\n\
+                     \x20         DIMWORLD_MCP_CONFIG / dimworld_DIRECTOR / dimworld_DIRECTOR_MODE\n\
                      \x20         dimworld_TTS_* / dimworld_IMAGE_* / dimworld_EMBEDDING_*\n\n\
                      协议族: openai-compatible / text-completion / anthropic / gemini；\n\
                      provider 可用 openai、deepseek、moonshot、openrouter、mistralai、groq、\n\
@@ -397,6 +426,8 @@ async fn main() -> anyhow::Result<()> {
         agent_tools: mcp_tools,
         agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
+        director_enabled: args.director,
+        director_mode: args.director_mode.clone().unwrap_or_default(),
     });
 
     let app = router(state);

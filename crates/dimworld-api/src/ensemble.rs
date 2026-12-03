@@ -108,6 +108,25 @@ pub(crate) async fn generate_group_scene(
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "用户输入不能为空"));
     }
     enforce_token_quota(&state)?;
+    // 群场景和单轮群聊共用同一把会话锁：`/generate` 与 `/scene`
+    // 不能同时改同一个群 chat 的 header 和消息。
+    let lease_group = group_id.clone();
+    let lease_chat = chat_id.clone();
+    let generation_lease = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .try_lock_generation("group", &lease_group, &lease_chat)
+                .map_err(ApiError::from_store)
+        })
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "这个群聊正在生成，请等当前回复完成后再试",
+            )
+        })?;
 
     let group = state
         .engine
@@ -306,6 +325,8 @@ pub(crate) async fn generate_group_scene(
     let force_all_attempts = !request.speaker_ids.is_empty();
 
     tokio::spawn(async move {
+        // 租约活到本轮所有演员落盘、usage 结算和 Done 帧发完。
+        let _generation_lease = generation_lease;
         send_event(&tx, StreamEvent::SceneStart { cast: cast_json }).await;
         if tx.is_closed() {
             return;

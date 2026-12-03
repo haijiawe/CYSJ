@@ -13,7 +13,12 @@
       "permission": "read",
       "tool_prefix": "fs.",
       "timeout_ms": 20000,
-      "clear_env": true
+      "clear_env": true,
+      "capabilities": [
+        "process",
+        "network",
+        "filesystem"
+      ]
     },
     {
       "name": "remote-example",
@@ -25,7 +30,10 @@
       "allowed_hosts": [
         "mcp.example.com"
       ],
-      "timeout_ms": 20000
+      "timeout_ms": 20000,
+      "capabilities": [
+        "network"
+      ]
     }
   ]
 }

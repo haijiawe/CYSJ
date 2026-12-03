@@ -14,7 +14,8 @@ async fn config_file_spawns_stdio_and_injects_prefixed_tool() {
             "command": executable,
             "permission": "read",
             "tool_prefix": "test.",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "capabilities": ["process"]
         }]
     });
     std::fs::write(&config_path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
@@ -26,6 +27,10 @@ async fn config_file_spawns_stdio_and_injects_prefixed_tool() {
     assert_eq!(report.connected.len(), 1);
     assert_eq!(report.tools.len(), 1);
     assert_eq!(report.tools[0].spec().name, "test.echo");
+    assert_eq!(
+        report.tools[0].spec().capabilities,
+        vec![dimworld_agent::ToolCapability::Process]
+    );
     let output = report.tools[0]
         .call(json!({"text": "配置加载"}), &ToolContext::default())
         .await
