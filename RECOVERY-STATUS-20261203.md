@@ -9,6 +9,7 @@
 - **已建立新的 Git 恢复基线，并且源码已能整体编译。** 混合工程已初始化为 `recovery-2026-12-03` 分支；最新一轮把 `agent.rs` 骨架、`planner.rs`、`aux_stream.rs` 接回，补齐 Agent 路由与状态字段，`cargo check --workspace` 已通过，`cargo build -p dimworld-cli` 已生成可执行文件，并从恢复源码启动了 `8014` 服务。这是恢复仓库，不是原始 `.git` 历史。
 - **第二轮补强（2026-12-03 下午）**：Agent 四内置工具、写工具逐次审批、运行时取消、沙箱策略闸门、真实进程内生成租约、MCP 客户端与全量测试已接通；`cargo test --workspace` 249 passed。最新状态与缺口以第七节和 `SOURCE-RECOVERY-AUDIT-20261203.md` 为准，第二至六节保留第一轮取证快照。
 - **第四轮重写（2026-12-03 深夜）**：不再等 `creator.rs` / `ensemble.rs` 的逐字节恢复，按当前运行时契约重写请求、超时、配额预扣和 usage 记账层，并把 `aux_stream.rs` 接入模块树。`cargo test --workspace` 264 passed、0 failed、1 ignored doctest；最终二进制 SHA256 `A15E844E...`；设定师与群像都已用真实模型跑通。第十节为详细记录。
+- **第五轮原生工具闭环（2026-12-03 晚）**：`ChatRequest.tools`、OpenAI/Anthropic/Gemini 三类原生工具请求与流式解析、`NativeToolPlanner`/`LayeredPlanner`、assistant `tool_call` + `tool` 结果回喂全部接通；上游无 usage 时本地估算兜底。新增 10 线程配额压测和锁文件复用测试。`cargo test --workspace` 278 个单测/集成测试 + 1 个 doctest 通过；最终二进制 SHA256 `0A22EA53...`；8014 PID `36716`。第十一节为详细记录。
 
 ## 二、已经落地的恢复物
 
@@ -258,8 +259,49 @@ cargo build -p dimworld-cli             -> Finished
 
 1. 这轮重写的是 `creator/ensemble` 的请求、超时、配额和 usage 层；最新版提示词体系、细节分支和完整业务逻辑仍以 2026-12-01 旧后端为底，不是逐字节副本。
 2. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺；现有 41 chats / 3,401 messages 只是旧页与 WAL 候选。
-3. `planner.rs` 仍是类型别名；`tests.rs` 仍空；`aux_stream.rs` 只有统一流消费主体。
+3. `planner.rs` 仍是类型别名；`tests.rs` 仍空；`aux_stream.rs` 只有统一流消费主体。（第 11 节已补原生工具规划与测试，历史描述保留。）
 4. MCP 只有静态配置文件入口，没有运行时增删/重连/刷新/OAuth 交互授权。
-5. 配额账本没有多进程压力测试；hold TTL 20 分钟，进程崩溃最多占用 20 分钟额度。
-6. `locks/` 下锁文件只增不减，尚无清理策略。
+5. 配额账本没有多进程压力测试；hold TTL 20 分钟，进程崩溃最多占用 20 分钟额度。（第 11 节已补 10 线程并发测试；同步文件锁仍在 async 上下文调用，属于残余风险。）
+6. `locks/` 下锁文件只增不减，尚无清理策略。（第 11 节已验证同一 key 复用、目录规模由会话数决定；仍不做删除，避免 inode 竞态。）
 7. 原始 `.git` 仍为 0%。
+
+## 11. 2026-12-03 第五轮：Agent 原生工具闭环、usage 兜底与配额/锁压力测试
+
+### 11.1 已闭合
+
+- **LLM 原生工具协议**：`ChatRequest.tools` 携带 `ChatToolSpec`；`ChatToolCall` 增加 `index` 用于流式分片归并。OpenAI 兼容、Anthropic、Gemini 三类请求体和 SSE 解析都已实现；`ModelPort::supports_native_tools()` 由各协议实现返回，`RetryingModel` 透传。
+- **原生历史闭环**：`InMessage` 增加 `tool_calls` / `tool_call_id`；`build_native_messages` 把每个已完成工具步骤重建为 `assistant tool_call` + `tool` 结果消息。OpenAI 输出 `tool_calls/tool_call_id`，Anthropic 输出 `tool_use/tool_result` 块，Gemini 输出 `functionCall/functionResponse`。模型不再只看到文字摘要，重复调用同一工具的问题从协议层解决。
+- **规划器**：新增 `NativeToolPlanner` 和 `LayeredPlanner`。原生请求失败（非 `InvalidDecision`）时本运行内回退 JSON 协议；纯文本 finish、多个工具拒绝、JSON 兼容路径都有测试。`tests.rs` 从空模块变为 8 个回归测试。
+- **Agent usage 兜底**：上游没有返回 usage 时，按 prompt 消息和输出文本本地估算，避免 `AgentRun.usage=0` 导致配额少记。真实探针的 usage 已从 0 变为 659/25、1,128/55、1,087/64。
+- **配额并发压力测试**：新增真实 10 个 OS 线程同时预扣的测试，上限 100、每笔 30，结果固定为 3 成功、7 拒绝；原有顺序预扣和跨 `ApiState` 共享账本测试保留。
+- **锁文件复用验证**：新增同一会话 50 次加锁/释放测试，`locks/` 下只保留 1 个 `lease-*.lock`。锁文件按 key 固定复用，不随请求次数增长；目录规模由会话/群数量决定。仍不删除锁文件，避免解锁与新建文件之间的 inode 竞态。
+- **验证口径修正**：全量测试从 264 提升到 278 个单测/集成测试 + 1 个 doctest 通过，1 个 doctest ignored。
+
+### 11.2 验证
+
+```text
+cargo fmt --all -- --check             -> exit 0
+cargo clippy --workspace --all-targets -> exit 0，零 warning
+cargo test --workspace                 -> 278 passed; 0 failed; 1 doctest passed; 1 ignored doctest
+cargo build -p dimworld-cli            -> Finished
+```
+
+最终二进制：`E:\cysj-target-api\debug\dimworld-cli.exe`，26,994,688 字节，SHA256 `0A22EA53BE65B7C7D642B95C499983AAC824D9D397FB3A2CE154733FB412B45A`。
+
+8014 用该二进制、`--director --director-mode full` 启动，PID `36716`；4 个内置工具、10 个恢复群、2 个角色。
+
+真实模型回归：
+
+- 单工具：`dice.roll` 一次，`status=completed`，答复“掷出的二十面骰结果是 4 点。”，usage 659 / 25。
+- 多步工具链：`chat.search` → `dice.roll`，2 次工具调用，答复同时总结 0 条搜索结果和 1d6=2，usage 1,128 / 55。
+- 同一工具重复调用：连续两次 `dice.roll(1d6)` 都真实执行，答复分别给出两次点数，usage 1,087 / 64。
+- `service.err.log` 没有“原生工具调用失败/回退 JSON”记录，三次回归都走原生路径。
+
+### 11.3 仍然缺
+
+1. `creator/ensemble` 仍只重写了请求、超时、配额和 usage 层；最新版提示词体系、细节分支和完整业务逻辑仍是 2026-12-01 旧后端加补强。
+2. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺；现有 41 chats / 3,401 messages 只是旧页与 WAL 候选。
+3. MCP 仍只有静态配置文件入口，没有运行时增删、重连、刷新和 OAuth 交互授权。
+4. 配额账本的 `with_quota_ledger` 仍是同步 `std::fs::File::lock()`，在 async 上下文直接调用；10 线程压测通过，但高并发下仍可能阻塞 tokio worker，后续应改为 `spawn_blocking` 或独立锁线程。
+5. 锁文件已证明按 key 复用、不随请求增长，但仍没有安全的自动删除策略；当前策略是保留，接受目录随会话数缓慢增长。
+6. 原始 `.git` 仍为 0%。

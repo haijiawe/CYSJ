@@ -1,24 +1,25 @@
-# CYSJ 恢复工程验收（2026-12-03 第四轮）
+# CYSJ 恢复工程验收（2026-12-03 第五轮）
 
 ## 结论
 
-`E:\GitHub\CYSJ-hybrid-20261203` 已从“能编译、能启动、能读恢复数据、运行层缺口已收口”继续推进到“**设定师与群像场景按当前运行时契约重写完成，并经过真实模型验证**”。
+`E:\GitHub\CYSJ-hybrid-20261203` 已从“设定师与群像按当前运行时契约重写完成”继续推进到“**Agent 原生工具协议、原生历史回喂、usage 兜底、配额与锁压力测试全部收口**”。
 
-这一轮没有继续等 `creator.rs` / `ensemble.rs` 的逐字节恢复，而是把这两个旧模块最关键的请求、超时、配额预扣和 usage 记账层重写，保留原有提示词、结构校验和业务行为。`aux_stream.rs` 也从孤儿文件正式接入模块树。
+这一轮不再只依赖文本摘要回喂，而是给 `InMessage` 增加 `tool_calls/tool_call_id`，让 OpenAI 兼容、Anthropic、Gemini 三类协议都能把上一轮 assistant tool_call 和工具结果原样带回模型；同时补上上游 usage 缺失时的本地估算，避免 Agent 运行记 0 用量。
 
 当前可以确认：
 
 - 恢复分支：`recovery-2026-12-03`
-- 本轮代码提交：`af4c0b3 recover: rewrite creator and ensemble request/quota layers`
-- `cargo fmt --all` 通过
+- 本轮代码提交：`3a3bc1d recover: native tool planning, usage fallback, quota stress and lease reuse`
+- 本轮文档提交：`51d17fc docs: record native tool closure, usage fallback and quota stress results`
+- `cargo fmt --all -- --check` 通过
 - `cargo check --workspace --all-targets` 通过
-- `cargo test --workspace` 通过：**264 passed，0 failed，1 ignored doctest**
+- `cargo test --workspace` 通过：**278 个单测/集成测试 + 1 个 doctest 通过，0 failed，1 ignored doctest**
 - `cargo clippy --workspace --all-targets` 退出码 0，零 warning
 - `cargo build -p dimworld-cli` 通过
-- 8014 已用本轮最终二进制启动：4 个内置工具、10 个恢复群、2 个角色
-- 设定师真实调用成功，usage 记为 `kind:"creator"` 402 / 227
-- 群像真实调用成功，两个演员 usage 分别 884 / 3、924 / 3，导演 1,488 / 68
-- 临时群与探针文件已清理，8014 恢复为 10 个群
+- 8014 已用本轮最终二进制启动：4 个内置工具、10 个恢复群、2 个角色，PID `36716`
+- 单工具、多步工具链、同一工具重复调用三次真实模型回归都走原生路径
+- 10 线程配额压测：上限 100、每笔 30，3 成功 7 拒绝
+- 同一会话 50 次加锁/释放只保留 1 个 `lease-*.lock`
 
 它仍然不是原始 `.git` 的无损还原，也不是最新版 `creator/ensemble` 的逐字节副本。当前重写的是请求与结算层，提示词体系和更细的业务分支仍以 2026-12-01 旧后端为底。
 
@@ -213,12 +214,22 @@ cargo run -p dimworld-cli -- `
 
 ## 8. 本轮实际验证
 
-- `cargo fmt --all`：通过。
+- `cargo fmt --all -- --check`：通过。
 - `cargo check --workspace --all-targets`：通过。
-- `cargo test --workspace`：264 passed、0 failed、1 ignored doctest。
+- `cargo test --workspace`：278 个单测/集成测试 + 1 个 doctest 通过、0 failed、1 ignored doctest。
 - `cargo clippy --workspace --all-targets`：退出码 0，零 warning。
-- `cargo build -p dimworld-cli`：通过；二进制 SHA256 `A15E844EE54A3301023D21F1DA236C340B5DBD387C6CDFB6B28110F9CC29A9D8`。
-- 设定师：8014 真实调用 `auto/deepseek-v4.1-flash`，HTTP 200，返回结构化角色草稿，usage `kind:"creator"` 402 / 227。
-- 群像：8014 真实调用两个演员，SSE `scene_done`，`spoke=2`、`failed=0`；usage 884 / 3、924 / 3，导演 1,488 / 68。
-- 清理：临时群、探针请求/响应文件和 SSE 文件已删除；8014 恢复为 10 个群、2 个角色。
-- 跨进程租约、跨进程配额、MCP 能力位、Agent 审批/取消等第三轮证据仍有效，见 `RECOVERY-STATUS-20261203.md` 第 8、9 节。
+- `cargo build -p dimworld-cli`：通过；二进制 26,994,688 字节，SHA256 `0A22EA53BE65B7C7D642B95C499983AAC824D9D397FB3A2CE154733FB412B45A`。
+- 8014 用该二进制启动，PID `36716`；4 个内置工具、10 个恢复群、2 个角色。
+- 单工具真实回归：`dice.roll` 一次，`status=completed`，答复“掷出的二十面骰结果是 4 点。”，usage 659 / 25。
+- 多步工具链：`chat.search` → `dice.roll`，2 次工具调用，usage 1,128 / 55；答复同时总结 0 条搜索结果和 1d6=2。
+- 同一工具重复调用：连续两次 `dice.roll(1d6)` 都真实执行，usage 1,087 / 64；证明原生历史回喂后不会误把合法的重复调用去重。
+- `service.err.log` 没有“原生工具调用失败/回退 JSON”记录，三次回归都走原生路径。
+- 设定师/群像第三、四轮证据仍有效，见 `RECOVERY-STATUS-20261203.md` 第 9、10 节。
+
+## 9. 原生工具与配额收口
+
+- `dimworld-llm`：`ChatRequest.tools`、`ChatToolSpec`、`ChatToolCall.index`；OpenAI/Anthropic/Gemini 请求体与 SSE tool call 解析；`InMessage` 增加 `tool_calls/tool_call_id`，三类协议都支持工具历史回喂。
+- `dimworld-agent`：`NativeToolPlanner`、`LayeredPlanner`；原生失败回退 JSON；`tests.rs` 8 个回归测试；上游无 usage 时本地估算兜底。
+- `dimworld-api`：Agent 两处 planner 改为 `LayeredPlanner`；新增真实 10 线程并发预扣测试，上限 100、每笔 30，固定 3 成功 7 拒绝。
+- `dimworld-store`：同一会话 50 次加锁/释放只保留 1 个 `lease-*.lock`，证明锁文件按 key 复用、不随请求次数增长。
+- 残余风险：配额账本仍用同步 `std::fs::File::lock()` 包住读改写，在 async 上下文直接调用；高并发下可能阻塞 tokio worker。锁文件仍不自动删除，避免 inode 竞态。
