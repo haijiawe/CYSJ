@@ -265,7 +265,7 @@ pub(crate) async fn run(
     if !should_run(mode, &state, turn, user_input) {
         return DirectorTurn::default();
     }
-    if enforce_token_quota(api).is_err() {
+    if enforce_token_quota(api).await.is_err() {
         tracing::warn!("暗场导演：日额度已到，跳过本轮");
         return DirectorTurn::default();
     }

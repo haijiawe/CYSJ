@@ -536,31 +536,36 @@ impl IntoResponse for ApiError {
 
 /// 生成前检查按 UTC 天累计的 token 配额。已用量、其他进程的预扣和本进程
 /// 在途请求一起算，避免两个服务实例同时看到“还有余量”后一起穿透限额。
-pub(crate) fn enforce_token_quota(state: &ApiState) -> Result<(), ApiError> {
+pub(crate) async fn enforce_token_quota(state: &Arc<ApiState>) -> Result<(), ApiError> {
     let Some(limit) = state.limits.daily_token_limit else {
         return Ok(());
     };
     let day = current_day_index();
-    with_quota_ledger(state, |ledger| {
-        let used = state
-            .engine
-            .store
-            .usage_summary(day)
-            .map_err(ApiError::from_store)?
-            .total_tokens;
-        let reserved = ledger
-            .holds
-            .values()
-            .fold(0u64, |sum, hold| sum.saturating_add(hold.tokens));
-        let committed = used.saturating_add(reserved);
-        if committed >= limit {
-            return Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                format!("今日 token 配额已用完：{committed}/{limit}（已含在途预扣）"),
-            ));
-        }
-        Ok(())
-    })
+    // 账本读写是同步文件锁，放到阻塞线程池，避免占住 async worker。
+    state
+        .blocking(move |state| {
+            with_quota_ledger(state, |ledger| {
+                let used = state
+                    .engine
+                    .store
+                    .usage_summary(day)
+                    .map_err(ApiError::from_store)?
+                    .total_tokens;
+                let reserved = ledger
+                    .holds
+                    .values()
+                    .fold(0u64, |sum, hold| sum.saturating_add(hold.tokens));
+                let committed = used.saturating_add(reserved);
+                if committed >= limit {
+                    return Err(ApiError::new(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        format!("今日 token 配额已用完：{committed}/{limit}（已含在途预扣）"),
+                    ));
+                }
+                Ok(())
+            })
+        })
+        .await
 }
 
 /// 跨进程预扣凭据持久化在 `usage/quota-reservations.json`，用
@@ -678,14 +683,14 @@ pub(crate) struct QuotaReservation {
 
 impl Drop for QuotaReservation {
     fn drop(&mut self) {
-        self.release();
+        self.release_blocking();
     }
 }
 
 impl QuotaReservation {
     /// 只释放预扣，不写用量。调用方已经自己记账时用这个（例如单聊/群聊）。
     pub async fn settle(&self) {
-        self.release();
+        self.release_async().await;
     }
 
     /// 释放预扣，并把本次实际 token 记为 `agent` 用量。
@@ -698,10 +703,36 @@ impl QuotaReservation {
         if let Some(tokens) = actual.filter(|tokens| *tokens > 0) {
             record_generation_usage_tokens(&self.state.engine, "agent", "", "", tokens, 0, 0).await;
         }
-        self.release();
+        self.release_async().await;
     }
 
-    fn release(&self) {
+    /// 显式结算走这里：文件锁读写放到阻塞线程池。
+    async fn release_async(&self) {
+        let id = self
+            .hold_id
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        let Some(id) = id else {
+            return;
+        };
+        let state = Arc::clone(&self.state);
+        let hold_id = id.clone();
+        let result = state
+            .blocking(move |state| {
+                with_quota_ledger(state, |ledger| {
+                    ledger.holds.remove(&hold_id);
+                    Ok::<(), ApiError>(())
+                })
+            })
+            .await;
+        if let Err(err) = result {
+            tracing::warn!(error = %err.message, hold = id, "释放 token 预扣失败");
+        }
+    }
+
+    /// Drop 不能 await，只能同步兜底；正常结算路径都应先走 `release_async`。
+    fn release_blocking(&self) {
         let id = self
             .hold_id
             .lock()
@@ -735,44 +766,49 @@ pub(crate) async fn reserve_token_quota_for(
     let day = current_day_index();
     let estimate = estimated.max(1);
     let id = uuid::Uuid::new_v4().to_string();
-    let hold_id = id.clone();
-    with_quota_ledger(state, |ledger| {
-        let used = state
-            .engine
-            .store
-            .usage_summary(day)
-            .map_err(ApiError::from_store)?
-            .total_tokens;
-        let active = ledger
-            .holds
-            .values()
-            .fold(0u64, |sum, hold| sum.saturating_add(hold.tokens));
-        let Some(committed) = used
-            .checked_add(active)
-            .and_then(|value| value.checked_add(estimate))
-        else {
-            return Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "token 配额预扣溢出",
-            ));
-        };
-        if committed > limit {
-            return Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                format!(
-                    "今日 token 配额不足：已用 {used}，在途 {active}，本次预估 {estimate}，上限 {limit}"
-                ),
-            ));
-        }
-        ledger.holds.insert(
-            hold_id,
-            QuotaHold {
-                tokens: estimate,
-                expires_at_ms: current_time_ms().saturating_add(QUOTA_HOLD_TTL_MS),
-            },
-        );
-        Ok(())
-    })?;
+    let hold_id_for_ledger = id.clone();
+    // 账本用同步文件锁；放到阻塞线程池，避免高并发预扣把 tokio worker 占住。
+    state
+        .blocking(move |state| {
+            with_quota_ledger(state, |ledger| {
+                let used = state
+                    .engine
+                    .store
+                    .usage_summary(day)
+                    .map_err(ApiError::from_store)?
+                    .total_tokens;
+                let active = ledger
+                    .holds
+                    .values()
+                    .fold(0u64, |sum, hold| sum.saturating_add(hold.tokens));
+                let Some(committed) = used
+                    .checked_add(active)
+                    .and_then(|value| value.checked_add(estimate))
+                else {
+                    return Err(ApiError::new(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        "token 配额预扣溢出",
+                    ));
+                };
+                if committed > limit {
+                    return Err(ApiError::new(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        format!(
+                            "今日 token 配额不足：已用 {used}，在途 {active}，本次预估 {estimate}，上限 {limit}"
+                        ),
+                    ));
+                }
+                ledger.holds.insert(
+                    hold_id_for_ledger,
+                    QuotaHold {
+                        tokens: estimate,
+                        expires_at_ms: current_time_ms().saturating_add(QUOTA_HOLD_TTL_MS),
+                    },
+                );
+                Ok(())
+            })
+        })
+        .await?;
     *reservation
         .hold_id
         .lock()
@@ -1678,11 +1714,30 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn enforce_token_quota_counts_active_holds_without_blocking_worker() {
+        let app = test_app_with_limits(ApiLimits::daily_token_limit(100));
+        enforce_token_quota(&app.state).await.expect("空账本应放行");
+
+        let reservation = reserve_token_quota_for(&app.state, 100)
+            .await
+            .expect("整额预扣应成功");
+        let err = enforce_token_quota(&app.state)
+            .await
+            .expect_err("在途预扣占满额度后应拒绝");
+        assert_eq!(err.status, StatusCode::TOO_MANY_REQUESTS);
+
+        reservation.settle().await;
+        enforce_token_quota(&app.state)
+            .await
+            .expect("结算后应恢复放行");
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn quota_reservation_concurrent_requests_stay_under_limit() {
         let app = test_app_with_limits(ApiLimits::daily_token_limit(100));
         // 用独立 OS 线程并发打同一个账本：每个线程自带 current_thread runtime，
-        // 避免同步文件锁把 tokio worker 全部堵死，能真实压到跨线程竞争。
+        // 压真实跨线程竞争；预扣和显式结算内部已切到 spawn_blocking。
         let start = Arc::new(std::sync::Barrier::new(10));
         let after = Arc::new(std::sync::Barrier::new(10));
         let (tx, rx) = std::sync::mpsc::channel();

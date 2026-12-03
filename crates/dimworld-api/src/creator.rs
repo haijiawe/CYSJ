@@ -94,7 +94,7 @@ pub(crate) async fn draft(
             ));
         }
     };
-    enforce_token_quota(&state)?;
+    enforce_token_quota(&state).await?;
     let ensemble = kind == "ensemble";
     let max_tokens = if ensemble { 8_000 } else { 1_200 };
     let mut messages = vec![

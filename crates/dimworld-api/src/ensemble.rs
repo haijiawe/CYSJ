@@ -107,7 +107,7 @@ pub(crate) async fn generate_group_scene(
     if raw_input.is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "用户输入不能为空"));
     }
-    enforce_token_quota(&state)?;
+    enforce_token_quota(&state).await?;
     // 群场景和单轮群聊共用同一把会话锁：`/generate` 与 `/scene`
     // 不能同时改同一个群 chat 的 header 和消息。
     let lease_group = group_id.clone();

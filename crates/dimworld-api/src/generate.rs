@@ -66,7 +66,7 @@ pub(crate) async fn generate(
     let started_at = std::time::Instant::now();
     // 先做一次便宜的已用量检查；真正的并发预扣要等上下文编译出来后再按
     // 实际 prompt 大小做，避免低额度配置下连错误类型都变成 404/500。
-    enforce_token_quota(&state)?;
+    enforce_token_quota(&state).await?;
 
     let character_id = request.character_id.clone();
     let chat_id = request.chat_id.clone();

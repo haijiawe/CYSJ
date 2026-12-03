@@ -744,7 +744,7 @@ pub(crate) async fn generate_group(
             "自动连发不能同时指定悄悄话对象",
         ));
     }
-    enforce_token_quota(&state)?;
+    enforce_token_quota(&state).await?;
     // 和单聊共用同一套生成租约：同一群会话的两次生成不能同时改 chat header。
     // 群聊的 owner 是 group_id，避免不同群里同名 chat 互相阻塞。
     let lease_group = group_id.clone();
