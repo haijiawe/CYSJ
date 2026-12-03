@@ -1,23 +1,24 @@
-# CYSJ 恢复工程验收（2026-12-03 第七轮）
+# CYSJ 恢复工程验收（2026-12-03 第八轮）
 
 ## 结论
 
-`E:\GitHub\CYSJ-hybrid-20261203` 已从“配额账本移出 async worker”继续推进到“**MCP 运行时状态可查、配置可热重载**”。
+`E:\GitHub\CYSJ-hybrid-20261203` 已从“MCP 状态可查、配置可热重载”继续推进到“**MCP server 可在运行时增删**”。
 
-这一轮把 MCP 工具从 `ApiState` 里一个不可变的 `Vec` 拆成独立的可替换注册表：`mcp_tools: Arc<RwLock<Vec<Arc<dyn Tool>>>>`，并加上启动时配置路径和最近一次加载摘要。新增 `GET /api/agent/mcp` 与 `POST /api/agent/mcp/reload`；只有所有 server 都连接成功才整体替换，任一失败保留旧工具，避免一次网络抖动把所有 MCP 能力清空。
+这一轮新增 `POST /api/agent/mcp/servers` 和 `DELETE /api/agent/mcp/servers/{name}`。接口不直接改工具表，而是先改配置 JSON，在临时文件上完成一次真实连接；全部 server 连接成功后才原子替换配置和工具。新增坏 server 会返回 400，配置文件保持不变，旧工具继续可用。`GET /api/agent/mcp` 也补了安全的 server 摘要，Agent 设置面板可以直接列出、新增和删除 server。
 
 当前可以确认：
 
 - 恢复分支：`recovery-2026-12-03`
-- 本轮代码提交：`598ce81 recover: add MCP runtime status and reload`、`50eac6b recover: show MCP runtime status in agent settings`
-- 本轮代码改动：MCP 工具注册表、状态接口、热重载接口、Agent 设置面板；新增运行时替换和失败保留旧工具测试
+- 本轮代码提交：`8cd50be recover: add runtime MCP server management`
+- 本轮代码改动：运行时增删 server、配置原子替换、状态 server 摘要、Agent 设置面板增删表单
 - `cargo fmt --all -- --check` 通过
 - `cargo check --workspace --all-targets` 通过
-- `cargo test --workspace` 通过：**281 个单测/集成测试 + 1 个 doctest 通过，0 failed，1 ignored doctest**
+- `cargo test --workspace` 通过：**289 个单测/集成测试 + 1 个 doctest 通过，0 failed，1 ignored doctest**
 - `cargo clippy --workspace --all-targets` 退出码 0，零 warning
 - `cargo build -p dimworld-cli` 通过
-- 8014 已用本轮最终二进制启动：4 个内置工具、10 个恢复群、2 个角色，PID `32452`
-- 独立 8015 真实 MCP 回归：`test.echo` 启动加载 1 个工具，工具目录 5 个；热重载成功；配置清空后回落到 4 个；恢复配置后回到 5 个
+- 8014 已用本轮最终二进制启动：4 个内置工具、10 个恢复群、2 个角色，PID `35160`
+- 独立 8015 真实 MCP 回归：空配置 4 个工具；新增 `test` 后 5 个；再加 `test2` 后 6 个；删除 `test2` 后 5 个；坏 server 返回 400 且配置未变；最后删除 `test` 回到 4 个
+- Agent 设置面板真实浏览器回归：新增、删除、状态刷新和失败保留都可用
 - 单工具、多步工具链、同一工具重复调用三次真实模型回归仍走原生路径
 - 10 线程配额压测：上限 100、每笔 30，3 成功 7 拒绝
 - 同一会话 50 次加锁/释放只保留 1 个 `lease-*.lock`
@@ -102,7 +103,7 @@
 ```text
 cargo fmt --all                         -> ok
 cargo check --workspace --all-targets   -> Finished
-cargo test --workspace                  -> 281 passed; 0 failed; 1 ignored doctest
+cargo test --workspace                  -> 289 passed; 0 failed; 1 ignored doctest
 cargo clippy --workspace --all-targets  -> exit 0，零 warning
 cargo build -p dimworld-cli             -> Finished
 ```
@@ -111,8 +112,8 @@ cargo build -p dimworld-cli             -> Finished
 
 ```text
 E:\cysj-target-api\debug\dimworld-cli.exe
-27,120,640 bytes
-SHA256 C28471C1EF46EB24E00FF04B6476A8B46AD97F0760B908C26C61BAC696335128
+27,207,680 bytes
+SHA256 7E3BB9081C9F4412CB44D5D83014F3C06A24E749CE8F623B36C843FF9E0E2DB9
 ```
 
 ### 3.2 实际运行
@@ -121,7 +122,7 @@ SHA256 C28471C1EF46EB24E00FF04B6476A8B46AD97F0760B908C26C61BAC696335128
 
 ```text
 URL:      http://127.0.0.1:8014/
-PID:      32452
+PID:      35160
 数据目录: E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui
 Web 目录: E:\GitHub\CYSJ\web
 参数:     --director --director-mode full
@@ -154,14 +155,15 @@ Web 目录: E:\GitHub\CYSJ\web
 
 | 指标 | 数值 |
 |---|---:|
-| Rust 文件 | 53 |
-| Rust 行数 | 40,030 |
+| Rust 文件 | 58 |
+| Rust 行数 | 40,926 |
 | `dimworld-api/src/creator.rs` | 611 行 |
 | `dimworld-api/src/ensemble.rs` | 1,434 行 |
 | `dimworld-api/src/aux_stream.rs` | 42 行 |
-| `dimworld-api/src/lib.rs` | 3,407 行 |
-| `dimworld-api/src/agent.rs` | 1,214 行 |
-| 全工作区测试 | 281 passed、0 failed、1 ignored doctest |
+| `dimworld-api/src/lib.rs` | 3,482 行 |
+| `dimworld-api/src/agent.rs` | 1,223 行 |
+| `dimworld-api/src/mcp_admin.rs` | 442 行 |
+| 全工作区测试 | 289 passed、0 failed、1 ignored doctest |
 
 ## 5. 仍然缺什么
 
@@ -169,7 +171,7 @@ Web 目录: E:\GitHub\CYSJ\web
 
 1. **最新版 `creator.rs` / `ensemble.rs` 的提示词与细节业务没有逐字恢复**：当前保留了 2026-12-01 旧后端的提示词体系，请求、超时、配额和 usage 已按现契约重写，但不能称为最新版逐字节副本。
 2. **原始聊天数据不是完整恢复**：41 chats / 3,401 messages 是 SQLite 旧页与 WAL 的候选；角色卡、群配置、世界书、swipes 和完整 header 仍缺。
-3. **MCP 有状态与热重载，但没有运行时增删 server**：`GET /api/agent/mcp` 和 `POST /api/agent/mcp/reload` 已可用；增删 server 仍需改配置文件后重载，OAuth 交互式授权和前端按钮未做。
+3. **MCP 运行时增删已可用，但授权与外部并发未完成**：`POST /api/agent/mcp/servers`、`DELETE /api/agent/mcp/servers/{name}` 和设置面板已可用；OAuth 交互式授权仍未做，增删用进程内锁串行化，外部手改配置仍可能与 API 写配置竞争，`servers` 数组里没有 `name` 的条目前端无法按名删除。
 4. **原始 `.git` 仍为 0%**：当前是 `recovery-2026-12-03` 上的新历史，不能冒充原始仓库。
 5. **锁文件目录仍不自动清理**：短名和复用已验证，`locks/` 规模由会话/群数量决定；不做自动删除是为了避开解锁与新建文件之间的 inode 竞态。
 6. **配额路径已移出 async worker，但 `Drop` 仍是同步兜底**：正常预扣、检查和显式结算都走 `spawn_blocking`；取消/断流时若来不及显式结算，`Drop` 会在当前线程做一次短文件锁。极端取消风暴尚未单独压测。
@@ -306,8 +308,62 @@ cargo build -p dimworld-cli                       -> Finished
 
 8014 已换新二进制：27,120,640 字节，SHA256 `C28471C1EF46EB24E00FF04B6476A8B46AD97F0760B908C26C61BAC696335128`；PID `32452`，4 个内置工具、10 个恢复群、2 个角色，主舞台和 Agent 页均 200。当前未配置 `--mcp-config`，因此 `/api/agent/mcp` 返回 `configured:false`，重载返回 400；这是预期行为。
 
-### 11.3 仍缺
+### 11.3 第七轮当时仍缺
 
 - 运行时增删 server 还没有独立 API：现在要改配置文件再调 `reload`，没有“把某个 server 写回配置/删除某个 server”的接口。
 - OAuth 交互式授权仍未做；当前 OAuth 只在配置里给 token_url/client 信息，不能弹授权页、接收回调或刷新 token。
+- `creator/ensemble` 最新版提示词、原始聊天 JSONL/角色卡/世界书/swipes、原始 `.git` 仍未找回。
+
+## 12. 第八轮：MCP server 运行时增删
+
+### 12.1 改了什么
+
+- 新增 `crates/dimworld-api/src/mcp_admin.rs`：`upsert_server`、`delete_server`、配置规范化、`servers` 数组与 `mcpServers` 对象两种形态的增删、安全摘要。
+- 新增 `POST /api/agent/mcp/servers`：请求体就是 server 配置对象，必须有非空 `name`；同名更新，不同名追加。
+- 新增 `DELETE /api/agent/mcp/servers/{name}`：同时按 `servers[].name`、`mcpServers` 的 key 和显式 `name` 匹配删除，名称不存在返回 404。
+- 写配置采用“预览连接 → 原子替换”：
+  1. 读当前配置到内存；
+  2. 写入同目录临时文件 `.<name>.<pid>.<seq>.tmp`；
+  3. 调 `load_mcp_config` 对临时文件做一次完整连接；
+  4. 任一 server 失败返回 400，删除临时文件，实际配置和旧工具不变；
+  5. 全部成功才 `rename` 覆盖实际配置，再整体替换 `mcp_tools` 和 `mcp_status`。
+- `GET /api/agent/mcp` 增加 `servers` 摘要和 `config_error`。摘要只返回 `name`、`enabled`、`transport`、`permission`、`tool_prefix`，不返回 command/url/headers/env/oauth。
+- `ApiError` 增加 `message()`，供状态摘要取错误文本。
+- Agent 设置面板“可用工具”下新增 server 列表和删除按钮；“新增 / 更新 server”JSON 文本域默认折叠，未配置 `--mcp-config` 时整个表单隐藏。
+- 前端新增 `renderMcpServers`、`addMcpServer`、`removeMcpServer`；保存或删除后同时刷新工具目录和 MCP 状态。
+
+### 12.2 验证
+
+```text
+cargo fmt --all                                   -> ok
+cargo check --workspace --all-targets             -> Finished
+cargo test --workspace                            -> 289 passed; 0 failed; 1 ignored doctest
+cargo clippy --workspace --all-targets            -> exit 0，零 warning
+cargo build -p dimworld-cli                       -> Finished
+```
+
+真实 8015 回归（临时数据目录 + `mcp_test_server.exe`）：
+
+- 空配置：工具 4 个。
+- 新增 `test`（`test.` 前缀、`process` 能力）：返回 `applied:true`、`tools:5`，工具列表出现 `test.echo`。
+- 新增 `test2`：工具 6 个。
+- 删除 `test2`：工具 5 个。
+- 新增不存在的命令 `bad`：HTTP 400，错误含 `系统找不到指定的文件。 (os error 2)`，配置文件逐字不变，工具仍 5 个。
+- 删除 `test`：工具 4 个，配置回到 `{"servers":[]}`。
+
+Agent 设置面板真实浏览器回归：
+
+- 新增 `test` 后显示“MCP 1 个工具 · 1/1 个 server”、工具 5/5，server 行含 `test`、stdio、启用、读、`test.` 和删除按钮。
+- 点击删除后显示“MCP 0 个工具 · 0/0 个 server”、工具 4/4，toast 为“MCP server test 已删除”。
+- 通过 JSON 文本域重新添加成功，toast 为“MCP server test 已保存”。
+- 未配置 `--mcp-config` 的 8014 上，表单隐藏，状态显示“MCP 未配置”，工具 4/4。
+
+8014 已换本轮最终二进制：27,207,680 字节，SHA256 `7E3BB9081C9F4412CB44D5D83014F3C06A24E749CE8F623B36C843FF9E0E2DB9`；PID `35160`，4 个内置工具、10 个恢复群、2 个角色，主舞台和 Agent 页均 200。
+
+### 12.3 仍缺
+
+- OAuth 交互式授权仍未做；当前 OAuth 只在配置里给 token_url/client 信息，不能弹授权页、接收回调或刷新 token。
+- 增删用进程内 `tokio::sync::Mutex` 串行化；外部同时手改配置文件仍可能与 API 写配置竞争，没有跨进程配置锁。
+- `GET /api/agent/mcp` 在 async handler 里同步读配置文件生成 `servers` 摘要；文件很小，但严格说仍在 async worker 上做同步 IO。
+- `servers` 数组里没有 `name` 的条目前端无法按名删除；加载器会生成 `server-N`，但删除接口目前只匹配显式名称。
 - `creator/ensemble` 最新版提示词、原始聊天 JSONL/角色卡/世界书/swipes、原始 `.git` 仍未找回。

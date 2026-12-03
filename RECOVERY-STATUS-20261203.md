@@ -7,9 +7,10 @@
 - **从本会话轨迹里补回了相当一部分最新源码。** 共重建 101 个文件；另外用完整 Read 记录补齐 49 个缺失文件。仍有 447 处 Edit 冲突，说明这份“最新源码”是尽力重建，不是无损快照。
 - **前端可用，后端二进制可用，用户聊天数据恢复出了一批候选内容，但原始聊天文件没有回来。** 当前 `E:\GitHub\CYSJ\web` 的 38 个文件是浏览器缓存恢复版；`dimworld-cli.exe` 还能启动 8012 服务；从 `index.sqlite3` 主库和 36 MB WAL 页帧中解析出 41 个 chats、3,401 条 messages，已导出为 JSONL/CSV，并做了一个离线查看器。数据库当前逻辑表仍是 `chats=0`、`messages=0`，说明这些内容来自旧页/WAL，不是可直接使用的原聊天 JSONL。
 - **已建立新的 Git 恢复基线，并且源码已能整体编译。** 混合工程已初始化为 `recovery-2026-12-03` 分支；最新一轮把 `agent.rs` 骨架、`planner.rs`、`aux_stream.rs` 接回，补齐 Agent 路由与状态字段，`cargo check --workspace` 已通过，`cargo build -p dimworld-cli` 已生成可执行文件，并从恢复源码启动了 `8014` 服务。这是恢复仓库，不是原始 `.git` 历史。
-- **第二轮补强（2026-12-03 下午）**：Agent 四内置工具、写工具逐次审批、运行时取消、沙箱策略闸门、真实进程内生成租约、MCP 客户端与全量测试已接通；`cargo test --workspace` 249 passed。最新状态与缺口以第七节和 `SOURCE-RECOVERY-AUDIT-20261203.md` 为准，第二至六节保留第一轮取证快照。
+- **第二轮补强（2026-12-03 下午）**：Agent 四内置工具、写工具逐次审批、运行时取消、沙箱策略闸门、真实进程内生成租约、MCP 客户端与全量测试已接通；`cargo test --workspace` 249 passed。最新状态与缺口以第十四节和 `SOURCE-RECOVERY-AUDIT-20261203.md` 为准，第二至六节保留第一轮取证快照。
 - **第四轮重写（2026-12-03 深夜）**：不再等 `creator.rs` / `ensemble.rs` 的逐字节恢复，按当前运行时契约重写请求、超时、配额预扣和 usage 记账层，并把 `aux_stream.rs` 接入模块树。`cargo test --workspace` 264 passed、0 failed、1 ignored doctest；最终二进制 SHA256 `A15E844E...`；设定师与群像都已用真实模型跑通。第十节为详细记录。
 - **第五轮原生工具闭环（2026-12-03 晚）**：`ChatRequest.tools`、OpenAI/Anthropic/Gemini 三类原生工具请求与流式解析、`NativeToolPlanner`/`LayeredPlanner`、assistant `tool_call` + `tool` 结果回喂全部接通；上游无 usage 时本地估算兜底。新增 10 线程配额压测和锁文件复用测试。`cargo test --workspace` 278 个单测/集成测试 + 1 个 doctest 通过；最终二进制 SHA256 `0A22EA53...`；8014 PID `36716`。第十一节为详细记录。
+- **第八轮 MCP 运行时增删（2026-12-03 晚）**：新增 `POST /api/agent/mcp/servers` 和 `DELETE /api/agent/mcp/servers/{name}`，配置先写临时文件做真实连接预览，全部成功才原子替换并整体换工具；坏 server 返回 400 且保留旧配置/旧工具。`GET /api/agent/mcp` 增加安全 server 摘要，Agent 设置面板可直接新增和删除。`cargo test --workspace` 289 个单测/集成测试 + 1 个 doctest 通过；二进制 27,207,680 字节，SHA256 `7E3BB908...`；8014 PID `35160`。第十四节为详细记录。
 
 ## 二、已经落地的恢复物
 
@@ -29,7 +30,7 @@
   - 当前 `E:\GitHub\CYSJ\web` 前端；
   - 从轨迹 Write/Read 重建的最新文件覆盖层；
   - 旧工程真实 `dimworld-cli` / `dimworld-sdk` 入口已恢复，避免被兼容层误覆盖。
-- 当前 Rust 文件数：54 个、36,874 行；**全部进入可编译工程**。`cargo check --workspace` 通过；`cargo build -p dimworld-cli` 通过；从源码启动的 `8014` 已能返回恢复世界、角色、场景和会话。最新 `agent.rs` 仍是 634 行骨架（原 1,461 行），尾部内置工具未回来；详细盘点见 `SOURCE-RECOVERY-AUDIT-20261203.md`。
+- 当前 Rust 文件数：58 个、40,926 行；**全部进入可编译工程**。`cargo check --workspace` 通过；`cargo build -p dimworld-cli` 通过；从源码启动的 `8014` 已能返回恢复世界、角色、场景和会话。`agent.rs` 已恢复到 1,223 行，内置工具、审批、取消、MCP 状态与增删入口均已接回；`mcp_admin.rs` 442 行；详细盘点见 `SOURCE-RECOVERY-AUDIT-20261203.md`。
 
 ### 3. 当前可运行兜底
 
@@ -376,7 +377,7 @@ cargo build -p dimworld-cli                      -> Finished
 
 8014 新二进制：27,120,640 字节，SHA256 `C28471C1EF46EB24E00FF04B6476A8B46AD97F0760B908C26C61BAC696335128`；PID `32452`，4 个内置工具、10 个恢复群、2 个角色，主舞台和 Agent 页均 200。当前未配置 `--mcp-config`，状态为 `configured:false`，重载返回 400。
 
-### 13.3 仍然缺
+### 13.3 第七轮当时仍缺
 
 1. 运行时增删 server 仍要改配置文件再重载，没有独立的新增/删除 API。
 2. OAuth 交互式授权未做，不能弹授权页、接回调或刷新 token。
@@ -384,3 +385,43 @@ cargo build -p dimworld-cli                      -> Finished
 4. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺。
 5. 原始 `.git` 仍为 0%。
 6. 锁文件仍不自动删除，当前策略是保留以避免 inode 竞态。
+
+## 14. 2026-12-03 第八轮：MCP server 运行时增删
+
+### 14.1 已闭合
+
+- 新增 `POST /api/agent/mcp/servers`：请求体是完整 server 配置对象，必须有非空 `name`；同名更新，不同名追加。
+- 新增 `DELETE /api/agent/mcp/servers/{name}`：同时匹配 `servers[].name`、`mcpServers` 的 key 和显式 `name`；找不到返回 404。
+- 写配置走“临时文件预览连接 → 全部成功 → 原子 rename → 整体替换 `mcp_tools`/`mcp_status`”。任一 server 失败返回 400，临时文件删除，实际配置和旧工具不变。
+- `GET /api/agent/mcp` 增加 `servers` 摘要和 `config_error`。摘要只返回 `name`、`enabled`、`transport`、`permission`、`tool_prefix`，不暴露 command/url/headers/env/oauth。
+- Agent 设置抽屉新增 server 列表、删除按钮和“新增 / 更新 server”JSON 文本域；未配置 `--mcp-config` 时表单隐藏。
+- 代码提交：`8cd50be recover: add runtime MCP server management`。
+
+### 14.2 验证
+
+```text
+cargo fmt --all                                  -> ok
+cargo check --workspace --all-targets            -> Finished
+cargo test --workspace                           -> 289 passed; 0 failed; 1 ignored doctest
+cargo clippy --workspace --all-targets           -> exit 0，零 warning
+cargo build -p dimworld-cli                      -> Finished
+```
+
+真实 8015 回归：空配置 4 个工具；新增 `test` 后 5 个；再加 `test2` 后 6 个；删除 `test2` 后 5 个；新增不存在命令 `bad` 返回 400、配置文件逐字不变；删除 `test` 后 4 个、配置回到 `{"servers":[]}`。
+
+真实浏览器回归：8015 设置抽屉新增 `test` 后显示“MCP 1 个工具 · 1/1 个 server”、工具 5/5；点击删除后回到 0/0、4/4，toast 为“MCP server test 已删除”；通过 JSON 文本域重新添加成功，toast 为“MCP server test 已保存”。8014 未配置 MCP 时表单隐藏，状态“MCP 未配置”，工具 4/4。
+
+8014 新二进制：27,207,680 字节，SHA256 `7E3BB9081C9F4412CB44D5D83014F3C06A24E749CE8F623B36C843FF9E0E2DB9`；PID `35160`，4 个内置工具、10 个恢复群、2 个角色，主舞台和 Agent 页均 200。
+
+8015、临时配置目录和 `mcp_test_server` 子进程已清理。
+
+### 14.3 仍然缺
+
+1. OAuth 交互式授权未做，不能弹授权页、接回调或刷新 token。
+2. 增删用进程内 `tokio::sync::Mutex` 串行化；外部同时手改配置文件仍可能与 API 写配置竞争，没有跨进程配置锁。
+3. `GET /api/agent/mcp` 在 async handler 里同步读配置文件生成摘要；文件很小，但严格说仍是 async worker 上的同步 IO。
+4. `servers` 数组里没有 `name` 的条目前端无法按名删除；加载器会生成 `server-N`，删除接口目前只匹配显式名称。
+5. `creator/ensemble` 最新版提示词和细节业务不是逐字副本。
+6. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺。
+7. 原始 `.git` 仍为 0%。
+8. 锁文件仍不自动删除，当前策略是保留以避免 inode 竞态。
