@@ -527,7 +527,7 @@ cargo build -p dimworld-cli                            -> Finished
 - 15 秒后日志出现自动续期并重载，mock 收到新 refresh，MCP 重新 initialize / tools/list；未人工点重载。
 - 在 token 只剩 2 秒过期时，启动 4 秒后直接 `POST /api/agent/run`（未等 15 秒后台周期），mock 立即收到新一轮 refresh 并重新 initialize / tools/list；run 前检查生效。
 - 配置最终写回 `access-10` / `refresh-10`，工具仍 5/5，`connected=refreshprobe`。
-- 8014 用新二进制重启（PID `38216`），MCP 未配置，4/4 内置工具，健康检查 200；后台周期无报错。
+- 8014 用新二进制重启（PID `32704`），MCP 未配置，4/4 内置工具，健康检查 200；后台周期无报错。
 
 ### 17.3 仍然缺
 
@@ -535,3 +535,11 @@ cargo build -p dimworld-cli                            -> Finished
 2. 后台轮询间隔 15 秒，但每次 Agent run 启动前会额外检查一次，新 run 不会撞窗口；只有 run 执行中途 token 过期时，本次 run 的后续工具调用可能失败，下一次 run 自动恢复。
 3. 锁文件按上一轮策略保留，不自动删除。
 
+## 18. 2026-12-03 第十二轮：前端打包与 native 实验
+
+- 新增 `web/build-bundles.ps1`，把 31 个 JS / 5 个 CSS 打成 2 个 JS + 2 个 CSS；HTML 已切到 `assets/dist/`，原始模块保留。
+- 首页和 Agent 页静态请求都降到 4 个，控制台无报错；1440 与 390 截图已归档到 `E:\GitHub\CYSJ\target\`。
+- 额外构建了 `target-cpu=native` 的本地专用二进制，20,249,088 字节，SHA256 `4322391A58EC18D001E0D79509A7C6606285304DE5273987D936B895EA7C810D`；健康检查 200、4/4 工具。
+- `/api/agent/tools` 600 次对比：默认 p50 0.217 ms，native p50 0.224 ms，没有可测优势；8014 继续跑默认 release，native 仅归档，不切换。
+- 8014 当前 PID `32704`，健康检查 200，MCP 未配置，4/4 工具。
+- 边界：改前端源文件后必须重跑打包脚本；没有 source map；native 不能跨 CPU 保证。

@@ -512,7 +512,7 @@ cargo build -p dimworld-cli                            -> Finished
 - 在 token 只剩 2 秒过期时，启动 4 秒后直接 `POST /api/agent/run`（未等 15 秒后台周期），mock 立即收到新一轮 refresh 并重新 initialize / tools/list；模型请求因测试地址不可用而失败，但 MCP 刷新发生在构建注册表之前。
 - 再等一轮后配置写回 `access_token=access-10`、`refresh_token=refresh-10`，`/api/agent/tools` 仍为 5，`/api/agent/mcp` 显示 `connected=refreshprobe (1 个工具)`。
 - 验证后 8017、mock 9098/9099 和 `auto-refresh-smoke` 临时目录均已清理。
-- 8014 用新二进制重启（PID `38216`），MCP 未配置，4/4 内置工具，`/api/health` 200；等待一个后台周期后 stderr 为空。
+- 8014 用新二进制重启（PID `32704`），MCP 未配置，4/4 内置工具，`/api/health` 200；等待一个后台周期后 stderr 为空。
 
 ### 15.3 仍然存在的限制
 
@@ -520,3 +520,27 @@ cargo build -p dimworld-cli                            -> Finished
 2. 后台检查间隔 15 秒；每次 Agent run 启动前会额外检查一次，因此新 run 不会撞上两次轮询之间的窗口。只有 run 已经开始、token 又在执行中途过期时，本次 run 的后续工具调用仍可能失败，下一次 run 会自动恢复。
 3. 配置写锁文件按上一轮策略保留，不自动删除。
 
+## 16. 2026-12-03 第十二轮：前端打包与本地 native 构建
+
+### 16.1 前端打包
+
+- 新增 `web/build-bundles.ps1`，固定使用 `esbuild 0.25.0`，输出 4 个文件：`app.bundle.js`、`agent.bundle.js`、`base.bundle.css`、`agent.bundle.css`。
+- `index.html` / `agent.html` 已切到 `assets/dist/`；原始模块文件全部保留，没有删除源码，也没有引入 React/Vue/Webpack。
+- `app/admin.js` 的 `../backstage/main.js` 和 `app/agent-stage.js` 的 `../agent.js` 保持 external，打包后路径仍落在 `assets/` 下。
+- 实测首页静态请求 4 个（viewport + base css + app js + agent css），总请求 20 个；Agent 页静态请求 4 个，总请求 8 个，控制台无报错。原先生效的是 31 个 JS 源文件和 5 个 CSS，分开发出。
+- 打包体积：`app.bundle.js` 148,514；`agent.bundle.js` 48,563；`base.bundle.css` 139,566；`agent.bundle.css` 44,706。源文件合计 315,067 JS + 215,891 CSS，dist 合计 381,349。
+- 1440 首页、1440 Agent、390 Agent 三张验收图已归档到 `E:\GitHub\CYSJ\target\`。
+
+### 16.2 本地 native 构建
+
+- 用独立 target 目录和 `RUSTFLAGS=-C target-cpu=native` 构建，不改 `Cargo.toml`、不改默认发布配置：20,249,088 字节，SHA256 `4322391A58EC18D001E0D79509A7C6606285304DE5273987D936B895EA7C810D`。
+- 8018 冒烟：健康检查 200，4/4 内置工具；单次启动到健康约 537 ms（100 ms 轮询粒度，不是精确基准）。
+- `/api/agent/tools` 600 次 keep-alive 对比：默认 release p50 `0.217 ms`、p95 `0.284 ms`；native p50 `0.224 ms`、p95 `0.309 ms`。native 在这个轻接口上没有优势，因此 8014 继续跑默认 release，没有切换。
+- native 二进制仅适用于这台 i5-14600KF，归档在 `E:\GitHub\CYSJ-recovery-20261203\bin\dimworld-cli-native.exe`；换 CPU 可能直接 illegal instruction。
+
+### 16.3 仍然存在的边界
+
+1. 改 `web/assets` 源文件后必须重跑 `web/build-bundles.ps1`，否则页面仍用旧 bundle。
+2. 没有 source map；线上排错仍要对照源模块。
+3. native 构建没有做 tokenizer/长上下文这类 CPU 密集基准，不能声称端到端加速。
+4. 8014 当前 PID `32704`，默认 release，健康检查 200，MCP 未配置，4/4 工具。

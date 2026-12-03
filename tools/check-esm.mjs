@@ -14,6 +14,7 @@ import vm from "node:vm";
 const ROOT = resolve(import.meta.dirname, "..");
 const ENTRIES = [
   "web/assets/app.js",
+  "web/assets/agent.js",
   "web/assets/backstage/main.js",
   "web/assets/backstage-redirect.js",
   "web/assets/ui-layout.js",
@@ -45,6 +46,7 @@ function load(file) {
 
 function walkJs(dir, out = []) {
   for (const name of readdirSync(dir)) {
+    if (name === "dist") continue;
     const full = join(dir, name);
     if (statSync(full).isDirectory()) walkJs(full, out);
     else if (name.endsWith(".js")) out.push(full);

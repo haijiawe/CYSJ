@@ -25,6 +25,8 @@ cargo fmt --all
 cargo check --workspace --all-targets
 cargo test --workspace
 Get-ChildItem web/assets/*.js, web/assets/app/*.js, web/assets/backstage/*.js | ForEach-Object { node --check $_.FullName }
+# 改动 web/assets 后重打前端；产物在 web/assets/dist
+powershell -ExecutionPolicy Bypass -File web/build-bundles.ps1
 node --experimental-vm-modules tools/check-esm.mjs
 # 许可与来源边界：MIT、无 vendored 前端、无 copyleft 依赖、无上游源码版权头
 node tools/check-boundary.mjs
@@ -47,4 +49,3 @@ CI 在 `.github/workflows/ci.yml`；接口契约见 [`docs/openapi.yaml`](docs/o
 ## 10. 许可
 
 本仓库代码与素材均由本项目自行编写。许可是 `MIT`，可以自由嵌入闭源项目、商用或对外提供服务，保留版权声明即可。
-
