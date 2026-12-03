@@ -5,7 +5,7 @@
 - **本地原始 `.git` 没有找回。** `E:\GitHub\CYSJ` 目前只有 `web` 和 `target`，`crates`、`Cargo.toml`、`Cargo.lock`、`.git` 都不存在。
 - **找到了一份真实后端源码备份，但不是最新版。** 云主机 `/home/user/troupe-src` 是 2026-12-01 00:59 左右的旧 `troupe-*` 工程，已下载并解压到 `E:\GitHub\CYSJ-recovery-20261203\backend-troupe`。
 - **从本会话轨迹里补回了相当一部分最新源码。** 共重建 101 个文件；另外用完整 Read 记录补齐 49 个缺失文件。仍有 447 处 Edit 冲突，说明这份“最新源码”是尽力重建，不是无损快照。
-- **前端可用，后端二进制可用，但用户数据没有恢复。** 当前 `E:\GitHub\CYSJ\web` 的 38 个文件是浏览器缓存恢复版；`dimworld-cli.exe` 还能启动 8012 服务；数据库 `chats=0`、`messages=0`。
+- **前端可用，后端二进制可用，用户聊天数据恢复出了一批候选内容，但原始聊天文件没有回来。** 当前 `E:\GitHub\CYSJ\web` 的 38 个文件是浏览器缓存恢复版；`dimworld-cli.exe` 还能启动 8012 服务；从 `index.sqlite3` 主库和 36 MB WAL 页帧中解析出 41 个 chats、3,401 条 messages，已导出为 JSONL/CSV，并做了一个离线查看器。数据库当前逻辑表仍是 `chats=0`、`messages=0`，说明这些内容来自旧页/WAL，不是可直接使用的原聊天 JSONL。
 - **已建立新的 Git 恢复基线。** 混合工程已初始化为 `recovery-2026-12-03` 分支，提交 `bd1dfd1`，共 199 个纳入版本控制的文件、70,599 行新增；这是恢复仓库，不是原始 `.git` 历史。
 
 ## 二、已经落地的恢复物
@@ -46,7 +46,21 @@
 - 表：`chats`、`messages`、`messages_fts`、`message_bigrams`、`chat_grams`、`meta`。
 - 记录：`chats=0`、`messages=0`、`messages_fts=0`、`meta=2`。
 - 原始字节扫描：大量重复的 `勇者新手村出发日` 等测试场景名；未检出 `assistant`、`user`、`role`、`content` 形式的聊天正文。
-- 结论：这更像测试/种子库，不是用户聊天库；**没有证据表明用户聊天记录还能从该库直接恢复**。WAL 同样没有检出聊天正文。
+- 结论：逻辑表本身是空的；但主库旧页和 WAL 页帧里仍保留着大量旧记录，不能只看 `chats=0`、`messages=0` 就判断聊天内容已经彻底不存在。
+
+### 3.1 WAL / 旧页恢复结果（本轮新增）
+
+- 扫描 `index.sqlite3` 的 12,410 个页和 WAL 的 8,799 个帧，按 b-tree table leaf 页解析，并按 `chats`（9 列）和 `messages`（5 列）结构分类。
+- 得到 **41 个 chats、3,401 条 messages**；其中 36 个会话至少有一条可读消息。
+- 内容以 `勇者新手村出发日` 的 `pilot-resume*`、`eval-100`、`scene-test*` 等测试/评测记录为主，另有 `白石凛` 在 2026-12-03 08:23–08:25 的 3 个会话、以及若干 starter-pack 场景的单条开场。
+- 这些记录来自旧页/WAL，**不是原始聊天 JSONL 文件**；不能保证消息顺序、角色归属、swipes 和 chat header 与原始文件完全一致。
+- 导出位置：`E:\GitHub\CYSJ-recovery-20261203\data-recovered`
+  - `chats.jsonl`、`messages.jsonl`、`messages.csv`
+  - `index.sqlite3`（仅含恢复记录的独立副本）
+  - `recovered-chats.html`（离线查看器，支持会话筛选、全文搜索）
+  - `RECOVERY-DATA-REPORT.json`
+- 另建了一个可运行的恢复数据目录：`E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui`，补了 world/group/character/chat JSONL sidecar，8013 服务可显示 10 个场景和最近会话；它不是原始数据目录，也没有写回 `E:\GitHub\CYSJ`。
+- 已打包：`E:\GitHub\CYSJ-recovered-chats-20261203.zip`（约 1.61 MB，含 41 个会话、3,401 条消息、离线查看器、恢复 SQLite 和 1440 截图）。
 
 只读取证副本在：
 
@@ -74,7 +88,7 @@
 1. **最新版 `crates/dimworld-api/src/lib.rs`**：当前混合工程用的是旧 `troupe-api` 的 `lib.rs`，不包含 Agent 路由。
 2. **`crates/dimworld-api/src/agent.rs`**：轨迹里只有 Read/Edit，没有完整 Write，尚无法无损重建。
 3. **原始 `.git` 历史**：没有找到；只能新建一个恢复仓库，不能冒充原历史。
-4. **用户聊天数据**：当前库业务表为空，未找到可恢复的聊天正文。
+4. **用户聊天数据**：已从主库旧页和 WAL 恢复出 41 个 chats、3,401 条候选 messages；但原始聊天 JSONL、角色卡、群配置和世界书没有找回，当前 8012 数据库逻辑表仍为空。恢复内容中大部分是测试/评测记录，不能直接等同于用户平时的聊天。
 5. **完整编译验证**：核心 crate（`dimworld-domain`、`dimworld-contract`、`dimworld-prompt`、`dimworld-store`、`dimworld-ext`）的 `cargo check` 已通过；`dimworld-api` 仍被 Windows 的 `aws-lc-sys`/NASM/MSVC 环境卡住，错误发生在 C/汇编构建阶段，不是 Rust 语法错误。
 
 ## 六、建议的下一步
