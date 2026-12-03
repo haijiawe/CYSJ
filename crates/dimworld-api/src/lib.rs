@@ -2571,6 +2571,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn state_extract_rejects_non_json_without_saving() {
+        let app = new_lyra_app(Arc::new(JsonModel {
+            output: "这不是 JSON".into(),
+            seen: Default::default(),
+        }));
+        seed_chat(
+            &app,
+            vec![dimworld_domain::ChatMessage::user("user", "我走进旅店。")],
+        );
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/chats/lyra/default/state/extract",
+            Some(json!({ "limit": 10 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert!(chat.scene_state().is_none());
+        assert!(chat.actor_beliefs().is_empty());
+    }
+
+    #[tokio::test]
     async fn generate_normal_streams_reply_and_persists_both_messages() {
         let app = new_lyra_app(Arc::new(JsonModel {
             output: "风从北边来。".into(),
