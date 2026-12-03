@@ -43,8 +43,12 @@ export async function speakLast() {
   const audio = $("#ttsAudio");
   audio.src = assetUrl(result.url);
   audio.hidden = false;
-  await audio.play().catch((err) => console.warn("音频播放被浏览器拦截", err));
-  toast("语音已生成");
+  let blocked = false;
+  await audio.play().catch((err) => {
+    blocked = true;
+    console.warn("音频播放被浏览器拦截", err);
+  });
+  toast(blocked ? "语音已生成；浏览器拦截了自动播放，请点音频控件播放" : "语音已生成");
 }
 
 export async function translateLast() {

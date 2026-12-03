@@ -25,13 +25,21 @@ pub enum ExtensionScope {
 pub struct ExtensionManifest {
     pub id: String,
     pub label: String,
+    #[serde(default)]
     pub description: String,
     pub scope: ExtensionScope,
     /// 这个扩展负责的 API 前缀或页面，前端据此生成入口。
+    #[serde(default)]
     pub endpoints: Vec<String>,
+    #[serde(default = "default_true")]
     pub enabled: bool,
-    /// 内置扩展不可删除，但可以开关。
+    /// 内置扩展不可删除，但可以开关；外部 manifest 恒为 false。
+    #[serde(default)]
     pub builtin: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl ExtensionManifest {
@@ -66,14 +74,30 @@ pub enum ExtensionError {
 
 pub struct ExtensionHost {
     path: PathBuf,
+    external_dir: PathBuf,
     manifests: RwLock<Vec<ExtensionManifest>>,
 }
 
 impl ExtensionHost {
     pub fn new(root: impl AsRef<Path>) -> Self {
-        let path = root.as_ref().join("extensions.json");
+        let root = root.as_ref();
+        let path = root.join("extensions.json");
+        let external_dir = root.join("extensions");
+        let host = Self {
+            path,
+            external_dir,
+            manifests: RwLock::new(Vec::new()),
+        };
+        host.reload();
+        host
+    }
+
+    /// 重新扫描内置清单与 `data/extensions/*.json`。后台保存外部 manifest
+    /// 后无需重启进程；动态执行仍不在这一层，外部 manifest 只负责声明与开关。
+    pub fn reload(&self) -> usize {
         let mut manifests = builtin_manifests();
-        if let Ok(raw) = std::fs::read_to_string(&path)
+        manifests.extend(read_external_manifests(&self.external_dir));
+        if let Ok(raw) = std::fs::read_to_string(&self.path)
             && let Ok(saved) = serde_json::from_str::<BTreeMap<String, bool>>(&raw)
         {
             for manifest in &mut manifests {
@@ -82,10 +106,9 @@ impl ExtensionHost {
                 }
             }
         }
-        Self {
-            path,
-            manifests: RwLock::new(manifests),
-        }
+        let count = manifests.len();
+        *self.manifests.write().expect("扩展清单锁") = manifests;
+        count
     }
 
     pub fn list(&self) -> Vec<ExtensionManifest> {
@@ -135,6 +158,94 @@ impl ExtensionHost {
             "frontend": manifests.iter().filter(|m| matches!(m.scope, ExtensionScope::Frontend | ExtensionScope::Both) && m.enabled).count(),
         })
     }
+}
+
+fn valid_extension_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 80
+        && id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.')
+}
+
+/// 读取 `data/extensions/*.json`。每个文件可以是一个 manifest，也可以是
+/// manifest 数组，或 `{ "extensions": [...] }`。坏文件只告警，不影响内置扩展。
+fn read_external_manifests(dir: &Path) -> Vec<ExtensionManifest> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(err) => {
+            tracing::warn!(dir = %dir.display(), error = %err, "读取外部扩展目录失败");
+            return Vec::new();
+        }
+    };
+    let builtin_ids: Vec<String> = builtin_manifests()
+        .into_iter()
+        .map(|manifest| manifest.id)
+        .collect();
+    let mut manifests: Vec<ExtensionManifest> = Vec::new();
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(err) => {
+                tracing::warn!(error = %err, "跳过无法读取的外部扩展目录项");
+                continue;
+            }
+        };
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(err) => {
+                tracing::warn!(path = %path.display(), error = %err, "跳过无法读取的外部扩展 manifest");
+                continue;
+            }
+        };
+        let value: Value = match serde_json::from_str(&raw) {
+            Ok(value) => value,
+            Err(err) => {
+                tracing::warn!(path = %path.display(), error = %err, "外部扩展 manifest JSON 无效");
+                continue;
+            }
+        };
+        let items = match value {
+            Value::Array(items) => items,
+            Value::Object(mut object) => match object.remove("extensions") {
+                Some(Value::Array(items)) => items,
+                _ => vec![Value::Object(object)],
+            },
+            _ => {
+                tracing::warn!(path = %path.display(), "外部扩展 manifest 必须是对象或数组");
+                continue;
+            }
+        };
+        for item in items {
+            let mut manifest: ExtensionManifest = match serde_json::from_value(item) {
+                Ok(manifest) => manifest,
+                Err(err) => {
+                    tracing::warn!(path = %path.display(), error = %err, "外部扩展字段不完整");
+                    continue;
+                }
+            };
+            if !valid_extension_id(&manifest.id) {
+                tracing::warn!(path = %path.display(), id = %manifest.id, "外部扩展 id 非法");
+                continue;
+            }
+            if builtin_ids.iter().any(|id| id == &manifest.id) {
+                tracing::warn!(path = %path.display(), id = %manifest.id, "外部扩展不能覆盖内置扩展");
+                continue;
+            }
+            manifest.builtin = false;
+            if let Some(existing) = manifests.iter_mut().find(|m| m.id == manifest.id) {
+                *existing = manifest;
+            } else {
+                manifests.push(manifest);
+            }
+        }
+    }
+    manifests
 }
 
 pub fn builtin_manifests() -> Vec<ExtensionManifest> {
@@ -271,5 +382,28 @@ mod tests {
         let host = ExtensionHost::new(std::env::temp_dir().join("dimworld-ext-test-2"));
         assert!(!host.is_enabled("nope"));
         assert!(host.set_enabled("nope", true).is_err());
+    }
+
+    #[test]
+    fn external_manifest_is_discovered_and_reloadable() {
+        let root =
+            std::env::temp_dir().join(format!("dimworld-ext-external-{}", std::process::id()));
+        let dir = root.join("extensions");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("sample.json"),
+            r#"{"id":"sample","label":"示例","description":"外部声明","scope":"backend","endpoints":["/api/sample"]}"#,
+        )
+        .unwrap();
+        let host = ExtensionHost::new(&root);
+        let manifest = host.get("sample").expect("外部扩展应被发现");
+        assert!(!manifest.builtin);
+        assert!(manifest.enabled);
+        assert!(host.is_enabled("sample"));
+
+        std::fs::remove_file(dir.join("sample.json")).unwrap();
+        assert_eq!(host.reload(), builtin_manifests().len());
+        assert!(host.get("sample").is_none());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

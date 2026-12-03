@@ -1,51 +1,138 @@
-`dimworld-api::router(state)` 仍然是普通 `Router`，可以 `nest` 进已有 axum 服务；低层装配示例见 `examples/embed`，一条依赖示例见 `examples/host-sdk`，只拿提示词见 `examples/prompt-only`：
+# Dimworld · 次元世界
 
-```powershell
-cargo run -p embed-example
-# http://127.0.0.1:18001/host/ping
-# http://127.0.0.1:18001/Dimworld/
+一个本地优先的角色扮演工作台：单聊、群聊、世界书、长期记忆、向量召回、Agent 工作台和后台管理在同一个 Rust 服务里。后端是 Axum，前端是无框架的原生 ES module，数据落在本地文件目录，不依赖数据库。
 
-cargo run -p host-sdk-example
-# http://127.0.0.1:18002/
+当前定位是**单用户、单实例**：一个 `dimworld-cli` 进程、一个数据目录、一个访问令牌。多租户网关、RBAC、`/api/admin/*`、`/metrics` 已从代码中移除。
 
-cargo run -p prompt-only-example
-# messages=7 tokens=96 tokenizer=o200k_base exact=true
+## 1. 能力概览
+
+- **单聊 / 群聊**：角色卡导入、会话分支、滑动重生成、群成员发言策略、悄悄话与在场过滤。
+- **世界书**：关键词/常量触发、递归扫描、位置注入、角色内嵌世界书。
+- **记忆**：长期记忆增删改查、作用域隔离（global / character / chat / group / member / world）、抽取、摘要、向量召回、后台治理。
+- **Agent 工作台**：Plan-Act-Observe-Reflect 循环、工具注册表、MCP stdio 客户端、审批、取消、SSE 恢复、运行轨迹分页/删除/保留。
+- **媒体服务**：OpenAI 兼容 TTS、翻译、图像生成、Embedding；未配置时对应接口返回 503，不影响核心聊天。
+- **后台**：角色、群像、世界书、记忆、预设、快捷回复/正则、扩展七块资源管理，支持导入导出。
+- **部署**：单二进制 + 静态前端；systemd、Docker Compose、Caddy 反代。
+
+## 2. 目录结构
+
+```text
+crates/
+  dimworld-cli/       可执行入口、参数与环境变量
+  dimworld-api/       HTTP/SSE 路由、鉴权、限流、备份、MCP 管理
+  dimworld-core/      提示词编译、生成编排、群聊/记忆/摘要
+  dimworld-agent/     Agent 运行时、工具、审批、运行轨迹
+  dimworld-domain/    领域模型（角色卡、聊天、记忆、群像、预设）
+  dimworld-store/     文件存储、索引、备份、向量持久化
+  dimworld-llm/       四种协议族的流式客户端
+  dimworld-services/  TTS / 图像 / Embedding / 向量
+  dimworld-prompt/    tokenizer 与预算
+  dimworld-ext/       扩展 manifest 与开关
+  dimworld-sdk/       嵌入宿主用的 SDK
+  dimworld-contract/  API 请求/响应契约
+web/                  主舞台、Agent 页、后台与构建产物
+deploy/               systemd / Compose / Caddy / 环境变量样例
+docs/                 架构、接入、评测、设计文档
+examples/             embed / host-sdk / prompt-only 示例
 ```
 
-这条“导出包离开原仓库”的路径已经用工作区外的临时 Cargo 项目验证：只依赖导出的 `dimworld-sdk`，编译、health 和首页 200 都通过；`dimworld-prompt` 导出包也在另一个临时项目里跑通。
+## 3. 快速开始
 
-接入细节、数据兼容、自定义 `ModelPort`、许可边界见 [`docs/共享层接入指南.md`](docs/共享层接入指南.md)。
-
----
-
-## 9. 开发命令
+要求 Rust `1.100.1`（见 `rust-toolchain.toml`）和 Node 22（只用于前端检查/构建）。
 
 ```powershell
-cargo fmt --all
-cargo check --workspace --all-targets
-cargo test --workspace
-Get-ChildItem web/assets/*.js, web/assets/app/*.js, web/assets/backstage/*.js | ForEach-Object { node --check $_.FullName }
-# 改动 web/assets 后重打前端；产物在 web/assets/dist
+cargo run -p dimworld-cli -- `
+  --data-dir data `
+  --web-dir web `
+  --host 127.0.0.1 `
+  --port 8000
+```
+
+打开 `http://127.0.0.1:8000/`。首次启动会在 `data/` 下创建角色、会话、记忆、索引等目录。
+
+最低配置：
+
+```powershell
+$env:DIMWORLD_API_KEY="sk-..."
+$env:DIMWORLD_API_BASE="https://api.openai.com/v1"
+$env:DIMWORLD_MODEL="gpt-4.1-mini"
+$env:DIMWORLD_TOKEN="换成随机令牌"
+cargo run -p dimworld-cli
+```
+
+`DIMWORLD_TOKEN` 为空表示不校验访问令牌；只监听 `127.0.0.1` 时可以这样用，暴露到网络前必须设置。设置后，页面会提示输入令牌，API 用 `Authorization: Bearer <token>` 或 `?token=`（仅媒体/下载场景建议）。
+
+## 4. 环境变量
+
+大写 `DIMWORLD_*` 优先，历史小写 `dimworld_*` 仍然兼容。完整清单见 [`deploy/.env.example`](deploy/.env.example)。
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `DIMWORLD_PROVIDER` | `openai` | `openai` / `deepseek` / `claude` / `makersuite` / `custom` 等 |
+| `DIMWORLD_API_BASE` | `https://api.openai.com/v1` | 兼容 `OPENAI_BASE_URL` |
+| `DIMWORLD_API_KEY` | 空 | 兼容 `OPENAI_API_KEY` |
+| `DIMWORLD_MODEL` | `gpt-4o-mini` | 上游模型名 |
+| `DIMWORLD_MAX_CONTEXT` | `8192` | 上下文预算 |
+| `DIMWORLD_TOKEN` | 空 | 访问令牌；空=不校验 |
+| `DIMWORLD_DAILY_TOKEN_LIMIT` | `0` | 每日 token 上限；0=不限 |
+| `DIMWORLD_RATE_LIMIT_PER_MINUTE` | `0` | 每令牌每分钟请求上限；0=不限 |
+| `DIMWORLD_AGENT_RUN_RETENTION` | `500` | Agent 运行轨迹保留条数；0=不自动清理 |
+| `DIMWORLD_TTS_*` / `DIMWORLD_IMAGE_*` / `DIMWORLD_EMBEDDING_*` | 空 | 可选媒体/向量服务 |
+| `DIMWORLD_MCP_CONFIG` | 空 | MCP server 配置文件路径 |
+
+## 5. 前端构建
+
+`web/index.html`、`web/agent.html` 加载 `web/assets/dist/*.bundle.js`。改 `web/assets/**` 后必须重打：
+
+```powershell
 powershell -ExecutionPolicy Bypass -File web/build-bundles.ps1
 node --experimental-vm-modules tools/check-esm.mjs
-# 许可与来源边界：MIT、无 vendored 前端、无 copyleft 依赖、无上游源码版权头
-node tools/check-boundary.mjs
-# 起好服务后，用真浏览器跑一遍首屏 / 发一轮 / 刷新落盘（需要本机有 Chrome 或 Edge）
-node tools/browser-smoke.mjs --base http://127.0.0.1:8000
-# 带上样式基线，颜色 / 字体 / 圆角 / 布局方式变了就报差异
-node tools/browser-smoke.mjs --base http://127.0.0.1:8000 --digest tests/ui-style-baseline.json
 ```
 
-样式基线的口径：只比 `background-color`、`color`、`font-family`、`font-size`、`line-height`、`border-radius`、`display`、`padding`、`gap`、`flex-direction`，**不比宽高和像素截图**——后者随系统字体和 Chrome 小版本漂移，基线会天天红。基线文件是 `tests/ui-style-baseline.json`，故意不改就重跑一次即可重写。
+`check-esm` 会从三个入口遍历模块图，检查导入路径、循环依赖和未引用模块。后台入口是 `web/backstage.html`，会跳到主舞台的 `#admin/characters`。
 
-CI 三个 job：`test` 跑 fmt / check / clippy / 可移植清单 / cargo test / 前端语法 / 模块图 / 许可边界；`test-windows` 在 Windows 原生跑 fmt / check / clippy / cargo test；`ui` 用 `tools/ui-fixture.mjs` 造固定夹具、`tools/mock_openai.mjs` 当假模型，起真 `dimworld-cli` 之后用 headless Chrome 跑冒烟和样式基线，截图作为 artifact 上传。三条都不需要真实模型 key。
+## 6. 测试与门禁
 
-CI 在 `.github/workflows/ci.yml`；接口契约见 [`docs/openapi.yaml`](docs/openapi.yaml)。当前测试分布：API 124、contract 2、core 29、domain 20、ext 3、llm 17、prompt 40、SDK 4、services 12、store 47、CLI 3、agent 15（14 个单测 + 1 个 20 任务评测，共 316），另有 1 个 SDK 文档测试（共 317 passed）；唯一 ignored 是 core 的 1 个文档测试。
+```powershell
+cargo fmt --all -- --check
+cargo check --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+node tests/sse.test.mjs
+node --experimental-vm-modules tools/check-esm.mjs
+node tools/check-boundary.mjs
+```
 
-> 恢复说明：以上 317 条是原始工程口径。当前恢复工程可运行测试为 **302 passed、0 failed、1 ignored doctest**；差额主要来自 `dimworld-agent/src/tests.rs` 等测试文件未恢复，不代表原测试全部通过。以 `cargo test --workspace` 和 `RECOVERY-STATUS-20261203.md` 为准。MCP 管理已支持运行时增删改查、OAuth 授权码 + PKCE、配置路径持久化、refresh token 回写、resources/prompts 客户端复用、OAuth token 后台与 Agent 启动前自动续期；细节见 `SOURCE-RECOVERY-AUDIT-20261203.md` 第 13、14、15 节。
+当前恢复工程的测试数以 `cargo test --workspace` 为准；`RECOVERY-STATUS-20261203.md` 记录了恢复范围与差额。
 
-进一步的设计说明见 [`docs/共享层与协议架构.md`](docs/共享层与协议架构.md)、[`docs/共享层接入指南.md`](docs/共享层接入指南.md)、[`docs/UI布局方案.md`](docs/UI布局方案.md)、[`docs/许可与来源说明.md`](docs/许可与来源说明.md)。
+角色扮演基线见 [`docs/角色扮演评测基线.md`](docs/角色扮演评测基线.md)，Agent 运行层基线见 [`docs/Agent运行层评测基线.md`](docs/Agent运行层评测基线.md)。
 
-## 10. 许可
+## 7. 部署
 
-本仓库代码与素材均由本项目自行编写。许可是 `MIT`，可以自由嵌入闭源项目、商用或对外提供服务，保留版权声明即可。
+单用户部署说明在 [`deploy/README.md`](deploy/README.md)：
+
+- systemd：`deploy/dimworld.service`
+- Compose：`deploy/docker-compose.yml`
+- Caddy：`deploy/Caddyfile`
+- 环境变量：`deploy/.env.example`
+
+`deploy/` 下的 `docker-compose.tenants.yml`、`docker-compose.infra.yml`、`Caddyfile.tenants`、`postgres-users.sql`、`prometheus.example.yml`、`tenants/` 是历史多租户方案，当前二进制已不支持，不要照抄启动。
+
+## 8. API 与嵌入
+
+- 核心 HTTP 契约：[`docs/openapi.yaml`](docs/openapi.yaml)
+- 共享层接入：[`docs/共享层接入指南.md`](docs/共享层接入指南.md)
+- 协议架构：[`docs/共享层与协议架构.md`](docs/共享层与协议架构.md)
+- 嵌入示例：
+
+```powershell
+cargo run -p embed-example        # http://127.0.0.1:18001/Dimworld/
+cargo run -p host-sdk-example     # http://127.0.0.1:18002/
+cargo run -p prompt-only-example  # 只构建提示词，不起服务
+```
+
+`dimworld-api::router(state)` 是普通 Axum `Router`，可以 `nest` 进已有服务；低层装配看 `examples/embed`，SDK 看 `examples/host-sdk`。
+
+## 9. 许可
+
+MIT。代码与素材由本项目自行编写；不包含 vendored 前端框架或上游源码版权头。第三方依赖许可见 `Cargo.lock` 与 [`docs/许可与来源说明.md`](docs/许可与来源说明.md)。

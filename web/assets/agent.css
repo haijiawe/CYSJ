@@ -564,6 +564,23 @@ body.agent-page .agent-role-wrap { display: none; }
   box-shadow: inset 2px 0 0 var(--anime-pink);
 }
 .history-item:disabled { cursor: not-allowed; opacity: .55; }
+.history-row { position: relative; display: flex; align-items: stretch; gap: 2px; }
+.history-row .history-item { flex: 1 1 auto; }
+.history-del {
+  flex: 0 0 24px; align-self: center; height: 24px; padding: 0;
+  border: 1px solid transparent; border-radius: 6px; background: transparent;
+  color: var(--faint); font-size: 14px; line-height: 1; cursor: pointer; opacity: .35;
+}
+.history-row:hover .history-del { opacity: .8; }
+.history-del:hover { color: var(--anime-pink); border-color: rgba(255, 92, 158, .4); background: rgba(255, 92, 158, .08); }
+.history-more {
+  margin: 4px 2px 0; padding: 7px 8px; border: 1px dashed rgba(116, 240, 255, .22);
+  border-radius: 6px; background: transparent; color: var(--anime-cyan);
+  font: inherit; font-size: 10px; cursor: pointer;
+}
+.history-more:hover { background: rgba(116, 240, 255, .06); }
+.history-more:disabled { opacity: .5; cursor: wait; }
+.history-end { margin: 6px 2px 0; color: var(--faint); font-size: 9.5px; text-align: center; }
 .history-dot {
   width: 6px;
   height: 6px;

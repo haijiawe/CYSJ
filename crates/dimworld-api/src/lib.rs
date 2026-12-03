@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
@@ -53,8 +54,10 @@ use dimworld_store::{
     ChatSearchHit, StoreError, UsageRecord, UsageSummary, current_day_index, current_time_ms,
     safe_id,
 };
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::RwLock as AsyncRwLock;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tower_http::cors::CorsLayer;
@@ -105,6 +108,11 @@ pub struct ApiState {
     /// 局域网，就该给它一个值——否则同网段任何人能读写全部数据、还能调用
     /// 模型消耗额度。
     pub auth_token: Option<String>,
+    /// 整库维护闸：备份恢复持写锁，普通 API 请求持读锁。
+    ///
+    /// 恢复会删掉并重写整个 data 目录；没有这把锁时，生成、保存角色或写记忆
+    /// 的请求可以和恢复并发，出现“刚写入又被覆盖”的状态不一致。
+    pub maintenance: Arc<AsyncRwLock<()>>,
     /// 允许跨域调用 API 的前端来源白名单，例如 `http://localhost:5173`。
     ///
     /// 默认空 = 不发任何 CORS 头，只有本服务自己托管的页面（同源）能调。
@@ -155,14 +163,121 @@ impl ApiState {
 pub struct ApiLimits {
     /// 按 UTC 天累计的成功生成 prompt+completion token 上限；0/None 关闭。
     pub daily_token_limit: Option<u64>,
+    /// 每 token（取不到时按来源）每分钟允许的 API 请求数；0/None 关闭。
+    pub rate_limit_per_minute: Option<u32>,
 }
 
 impl ApiLimits {
     pub fn daily_token_limit(limit: u64) -> Self {
         Self {
             daily_token_limit: (limit > 0).then_some(limit),
+            rate_limit_per_minute: None,
         }
     }
+
+    pub fn with_rate_limit_per_minute(mut self, limit: u32) -> Self {
+        self.rate_limit_per_minute = (limit > 0).then_some(limit);
+        self
+    }
+}
+
+#[derive(Debug)]
+struct RateWindow {
+    started: Instant,
+    hits: u32,
+}
+
+/// 进程内固定窗口限流。只保护 HTTP 入口，不替代上游配额；
+/// 多进程部署时每个进程各自计数，若要全局额度应在反向代理层再做一层。
+#[derive(Debug)]
+struct RateLimiter {
+    limit: u32,
+    windows: Mutex<HashMap<String, RateWindow>>,
+}
+
+impl RateLimiter {
+    fn new(limit: u32) -> Option<Arc<Self>> {
+        (limit > 0).then(|| {
+            Arc::new(Self {
+                limit,
+                windows: Mutex::new(HashMap::new()),
+            })
+        })
+    }
+
+    fn allow(&self, key: &str) -> bool {
+        let now = Instant::now();
+        let mut windows = self.windows.lock().expect("限流窗口锁");
+        if windows.len() > 10_000 {
+            windows.retain(|_, window| now.duration_since(window.started).as_secs() < 60);
+        }
+        let window = windows.entry(key.to_string()).or_insert(RateWindow {
+            started: now,
+            hits: 0,
+        });
+        if now.duration_since(window.started).as_secs() >= 60 {
+            window.started = now;
+            window.hits = 0;
+        }
+        if window.hits >= self.limit {
+            return false;
+        }
+        window.hits += 1;
+        true
+    }
+}
+
+fn rate_limit_key(request: &Request) -> String {
+    let authorization = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.trim())
+        .and_then(|value| {
+            value
+                .strip_prefix("Bearer ")
+                .or_else(|| value.strip_prefix("bearer "))
+        });
+    let header_token = request
+        .headers()
+        .get("x-dimworld-token")
+        .and_then(|value| value.to_str().ok());
+    let query_token = request.uri().query().and_then(|query| {
+        query.split('&').find_map(|pair| {
+            let (key, value) = pair.split_once('=')?;
+            (key == "token").then_some(value)
+        })
+    });
+    if let Some(token) = authorization.or(header_token).or(query_token) {
+        return format!("token:{token}");
+    }
+    // 未带令牌的请求仍会被 require_token 拒绝；这里单独计数，避免匿名请求
+    // 把某个真实 token 的窗口打满。
+    let peer = request
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("anonymous");
+    format!("peer:{peer}")
+}
+
+async fn rate_limit(limiter: Arc<RateLimiter>, request: Request, next: Next) -> Response {
+    // 探活不能被限流：负载均衡/容器健康检查频率高，429 会被当成实例不健康。
+    if request.uri().path() == "/api/health" {
+        return next.run(request).await;
+    }
+    if !limiter.allow(&rate_limit_key(&request)) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, "60")],
+            Json(json!({"error": "请求过于频繁，请稍后再试"})),
+        )
+            .into_response();
+    }
+    next.run(request).await
 }
 
 /// 最近一次 MCP 配置加载的结果摘要。只保存可展示信息，不持有工具句柄。
@@ -268,7 +383,12 @@ pub fn spawn_mcp_token_refresh(state: Arc<ApiState>) {
 pub fn router(state: Arc<ApiState>) -> Router {
     let web_dir = state.web_dir.clone();
     let media_dir = state.engine.store.media_dir();
-    Router::new()
+    // `/media` 里的 TTS 音频和生成图也是用户数据，不能因为不是 `/api` 就裸奔。
+    // 单独挂一层，避免把 OAuth 回调和静态页面一起拦掉。
+    let media = Router::new()
+        .nest_service("/media", ServeDir::new(media_dir))
+        .layer(middleware::from_fn_with_state(state.clone(), require_token));
+    let mut api = Router::new()
         .route("/", get(index_page))
         .route("/index.html", get(index_page))
         .route("/backstage", get(backstage_page))
@@ -276,6 +396,8 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/agent", get(agent_page))
         .route("/agent.html", get(agent_page))
         .route("/manage.html", get(legacy_manage_page))
+        .route("/admin", get(legacy_admin_page))
+        .route("/admin.html", get(legacy_admin_page))
         .route("/ui-layout.html", get(layout_page))
         .route("/api/health", get(health))
         .route("/api/server", get(server_info))
@@ -327,7 +449,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(mcp_admin::get_prompt),
         )
         .route("/api/agent/runs", get(agent::list_runs))
-        .route("/api/agent/runs/{id}", get(agent::get_run))
+        .route(
+            "/api/agent/runs/{id}",
+            get(agent::get_run).delete(agent::delete_run),
+        )
         .route("/api/agent/runs/{id}/cancel", post(agent::cancel_run))
         .route("/api/agent/runs/{id}/approvals", get(agent::list_approvals))
         .route(
@@ -342,6 +467,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/creator/draft", post(creator::draft))
         .route("/api/providers", get(list_providers))
         .route("/api/extensions", get(list_extensions))
+        .route("/api/extensions/reload", post(reload_extensions))
         .route(
             "/api/extensions/{id}",
             axum::routing::post(toggle_extension),
@@ -554,11 +680,21 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/settings", get(get_settings))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), require_token))
-        // OAuth 回调由浏览器直接打开，拿不到自定义鉴权头；靠一次性 state 防伪。
-        .route("/oauth/mcp/callback", get(mcp_admin::oauth_callback))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            maintenance_gate,
+        ));
+    if let Some(limiter) = RateLimiter::new(state.limits.rate_limit_per_minute.unwrap_or(0)) {
+        api = api.layer(middleware::from_fn(move |request, next| {
+            let limiter = Arc::clone(&limiter);
+            async move { rate_limit(limiter, request, next).await }
+        }));
+    }
+    // OAuth 回调由浏览器直接打开，拿不到自定义鉴权头；靠一次性 state 防伪。
+    api.route("/oauth/mcp/callback", get(mcp_admin::oauth_callback))
         .layer(build_cors(&state.cors_origins))
         .layer(TraceLayer::new_for_http())
-        .nest_service("/media", ServeDir::new(media_dir))
+        .merge(media)
         .with_state(state)
         .fallback_service(ServeDir::new(web_dir))
 }
@@ -988,16 +1124,48 @@ pub(crate) async fn record_generation_usage_tokens(
     }
 }
 
+/// 整库维护闸：除了正在执行的备份恢复，所有 API 请求先拿读锁。
+///
+/// 恢复接口自己拿写锁，所以这里必须跳过它，否则会自己等自己。普通请求
+/// 从进入 handler 到响应体被读完都持读锁；SSE 生成在 handler 返回后仍由
+/// 响应体继续持有读锁。
+async fn maintenance_gate(
+    State(state): State<Arc<ApiState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if is_restore_request(&req) || req.uri().path() == "/api/health" {
+        return next.run(req).await;
+    }
+    let guard = Arc::clone(&state.maintenance).read_owned().await;
+    let response = next.run(req).await;
+    // 把读锁挂到响应体上：SSE 生成会在 handler 返回后继续跑，只有等响应体
+    // 被客户端读完/断开，恢复才能拿到写锁。只守 handler 会留下一个空窗。
+    let (parts, body) = response.into_parts();
+    let body = axum::body::Body::from_stream(body.into_data_stream().map(move |chunk| {
+        let _hold = &guard;
+        chunk
+    }));
+    Response::from_parts(parts, body)
+}
+
+fn is_restore_request(req: &Request) -> bool {
+    req.method() == Method::POST
+        && req.uri().path().starts_with("/api/backups/")
+        && req.uri().path().ends_with("/restore")
+}
+
 /// 配了令牌才校验的中间件。
 ///
-/// 只拦 `/api/*`：健康检查放过（探活不该先配凭据），静态资源和 `/media`
-/// 也放过（页面得先加载出来，才谈得上输入令牌）。
+/// 拦 `/api/*` 和 `/media/*`：健康检查放过（探活不该先配凭据），静态页面
+/// 也放过（页面得先加载出来，才谈得上输入令牌）。`/media` 单独挂了这层。
 async fn require_token(State(state): State<Arc<ApiState>>, req: Request, next: Next) -> Response {
     let Some(expected) = state.auth_token.as_deref() else {
         return next.run(req).await;
     };
     let path = req.uri().path();
-    if !path.starts_with("/api/") || path == "/api/health" {
+    let protected = path.starts_with("/api/") || path == "/media" || path.starts_with("/media/");
+    if !protected || path == "/api/health" {
         return next.run(req).await;
     }
     let bearer = req
@@ -1084,6 +1252,12 @@ async fn agent_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, 
 /// 旧管理台入口只做永久跳转；后台已并入舞台内的 `#admin` 模式。
 /// 用相对路径，`router()` 被 nest 到 `/Dimworld/` 时也能回到宿主下的舞台。
 async fn legacy_manage_page() -> Redirect {
+    Redirect::permanent("./#admin/characters")
+}
+
+/// 旧多租户控制台的入口。源码文件保留作历史参考，但运行时不再加载它，
+/// 也不让它去请求已经不存在的 `/api/admin/*`。
+async fn legacy_admin_page() -> Redirect {
     Redirect::permanent("./#admin/characters")
 }
 
@@ -1175,6 +1349,7 @@ mod tests {
     use dimworld_llm::{ChatDelta, ChatRequest, ChatStream, LlmError, ModelPort};
     use dimworld_store::Store;
     use http_body_util::BodyExt;
+    use std::time::Duration;
     use tower::ServiceExt;
 
     struct EmptyModel;
@@ -1345,6 +1520,7 @@ mod tests {
             extensions: Arc::new(ExtensionHost::new(&root)),
             limits,
             auth_token,
+            maintenance: Arc::new(AsyncRwLock::new(())),
             cors_origins,
             agent_tools: Vec::new(),
             mcp_tools: Arc::new(RwLock::new(Vec::new())),
@@ -1432,6 +1608,23 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .uri("/manage.html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT);
+        assert_eq!(
+            response.headers()[axum::http::header::LOCATION],
+            "./#admin/characters"
+        );
+
+        let response = app
+            .router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/admin.html")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -1679,6 +1872,81 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let (status, _) = call(&gated, Method::GET, "/api/characters?token=wrong", None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn maintenance_gate_holds_read_lock_until_stream_body_is_dropped() {
+        let app = test_app();
+        let state = Arc::clone(&app.state);
+        let router = Router::new()
+            .route(
+                "/api/hold",
+                get(|| async {
+                    (
+                        StatusCode::OK,
+                        axum::body::Body::from_stream(futures_util::stream::pending::<
+                            Result<Bytes, Infallible>,
+                        >()),
+                    )
+                }),
+            )
+            .layer(middleware::from_fn_with_state(
+                Arc::clone(&state),
+                maintenance_gate,
+            ));
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .uri("/api/hold")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        // 响应体还开着时，恢复写锁必须拿不到。
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), state.maintenance.write())
+                .await
+                .is_err(),
+            "未读完的响应体必须继续持有读锁"
+        );
+        drop(response);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), state.maintenance.write())
+                .await
+                .is_ok(),
+            "响应体释放后写锁必须可获取"
+        );
+    }
+
+    #[tokio::test]
+    async fn media_files_follow_the_same_token_gate() {
+        // TTS 音频和生成图也在 /media 下，不能因为不是 /api 就绕过令牌。
+        let gated = test_app_with_token("s3cret");
+        let media = gated.store.media_dir();
+        std::fs::create_dir_all(&media).unwrap();
+        std::fs::write(media.join("auth-probe.txt"), "media-body").unwrap();
+
+        let (status, _) = call(&gated, Method::GET, "/media/auth-probe.txt", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let (status, body) = call(
+            &gated,
+            Method::GET,
+            "/media/auth-probe.txt?token=s3cret",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["raw"], "media-body");
+
+        let open = test_app();
+        let open_media = open.store.media_dir();
+        std::fs::create_dir_all(&open_media).unwrap();
+        std::fs::write(open_media.join("auth-probe.txt"), "open-body").unwrap();
+        let (status, _) = call(&open, Method::GET, "/media/auth-probe.txt", None).await;
+        assert_eq!(status, StatusCode::OK);
     }
 
     #[tokio::test]
@@ -2025,6 +2293,18 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
         assert!(body["error"].as_str().unwrap_or("").contains("配额"));
+    }
+
+    #[tokio::test]
+    async fn request_rate_limit_returns_429_after_budget() {
+        let app = test_app_with_limits(ApiLimits::default().with_rate_limit_per_minute(2));
+        for _ in 0..2 {
+            let (status, body) = call(&app, Method::GET, "/api/usage", None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+        let (status, body) = call(&app, Method::GET, "/api/usage", None).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        assert!(body["error"].as_str().unwrap_or("").contains("频繁"));
     }
 
     #[tokio::test]

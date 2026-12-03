@@ -1,5 +1,5 @@
 {
-  "schema": "troupe.scene_grounding.v1",
+  "schema": "dimworld.scene_grounding.v1",
   "scenes": [
     {
       "base_slug": "hero-newbie-village",

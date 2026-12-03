@@ -1869,7 +1869,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use dimworld_domain::{FloorEvent, Persona, TimedWorldEffect, TimedWorldInfo, WorldInfoBook};
+    use dimworld_domain::{
+        FloorEvent, MemoryHit, MemoryRecord, Persona, TimedWorldEffect, TimedWorldInfo,
+        WorldInfoBook,
+    };
 
     struct NullModel;
 
@@ -2626,6 +2629,73 @@ mod tests {
         assert_eq!(
             store.load_global_variables().unwrap()["weather"],
             serde_json::json!("snow")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn roleplay_contract_benchmark_keeps_identity_memory_and_recent_turns() {
+        let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        store
+            .save_character_json(&CharacterCard {
+                id: "lyra".into(),
+                name: "Lyra".into(),
+                description: "IDENTITY_LYRA 是北境旅店老板，不知道现代科技。".into(),
+                personality: "PERSONA_LYRA 克制、警觉，先观察再回答。".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut chat = ChatFile::default();
+        for index in 0..60 {
+            chat.messages
+                .push(ChatMessage::user("User", format!("turn {index}")));
+            chat.messages
+                .push(ChatMessage::assistant("Lyra", format!("reply {index}")));
+        }
+        chat.messages
+            .push(ChatMessage::user("User", "BENCH_LAST_USER 我回来了"));
+        store.save_chat("lyra", "bench", &chat).unwrap();
+
+        let memory = MemoryBundle {
+            character: vec![MemoryHit {
+                record: MemoryRecord {
+                    text: "BENCH_MEMORY_FEAR 用户害怕海。".into(),
+                    kind: MemoryKind::Fact,
+                    importance: 90,
+                    ..Default::default()
+                },
+                score: 1.0,
+                reason: "benchmark".into(),
+            }],
+            ..Default::default()
+        };
+        let engine = Engine::new(store.clone(), Arc::new(NullModel), EngineConfig::default());
+        let build = engine
+            .build_context_from_chat_memory(ChatContextInput {
+                character_id: "lyra",
+                chat: &chat,
+                user_input: "我回来了",
+                author_note: None,
+                continue_mode: false,
+                memory: &memory,
+                extra_memory: &[],
+            })
+            .unwrap();
+        let prompt = build
+            .plan
+            .messages
+            .iter()
+            .map(|message| message.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(prompt.contains("IDENTITY_LYRA"), "{prompt}");
+        assert!(prompt.contains("PERSONA_LYRA"), "{prompt}");
+        assert!(prompt.contains("BENCH_MEMORY_FEAR"), "{prompt}");
+        assert!(prompt.contains("BENCH_LAST_USER"), "{prompt}");
+        assert!(
+            prompt.contains("不知道现代科技"),
+            "知识边界应进入角色设定：{prompt}"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

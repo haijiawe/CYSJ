@@ -44,6 +44,8 @@ export function setStreaming(value) {
   $$(".msg-action").forEach((button) => { button.disabled = value; });
   const generate = $("#summarizeMemoryBtn");
   if (generate) generate.disabled = value || state.memoryGenerating || !state.character || !state.chatId;
+  const extract = $("#extractMemoryBtn");
+  if (extract) extract.disabled = value || state.memoryExtracting || !state.character || !state.chatId;
   setStatus(value ? "生成中…" : state.server ? `${state.server.model} · 已连接` : "已连接", false);
 }
 

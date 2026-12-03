@@ -352,7 +352,21 @@ impl Store {
     }
 
     pub fn backup_path(&self, backup_id: &str) -> PathBuf {
-        self.backups_dir().join(safe_id(backup_id))
+        let id = safe_id(backup_id);
+        // safe_id 对纯符号会返回空串；直接 join("") 会落到 backups/ 根目录，
+        // 后续删除/恢复就会把整个备份库当成目标。空 ID 永远指向一个不存在的
+        // 哨兵路径，让所有调用方一致地得到 NotFound。
+        if id.is_empty() {
+            return self.backups_dir().join(".invalid-backup-id");
+        }
+        self.backups_dir().join(id)
+    }
+
+    /// 备份摘要的旁车文件，放在 `backups/` 内；恢复复制时整个备份目录会被排除，
+    /// 不会把摘要当成数据复制回 data 根目录。
+    fn backup_meta_path(&self, backup_id: &str) -> PathBuf {
+        self.backups_dir()
+            .join(format!("{}.json", safe_id(backup_id)))
     }
 
     pub fn quick_replies_path(&self) -> PathBuf {
@@ -844,7 +858,15 @@ impl Store {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(safe_id)
-            .unwrap_or_else(|| format!("{}_branch", safe_id(chat_id)));
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                let chat = safe_id(chat_id);
+                if chat.is_empty() {
+                    "branch".to_string()
+                } else {
+                    format!("{chat}_branch")
+                }
+            });
         let mut name = base_name.clone();
         let mut n = 2;
         while existing.iter().any(|id| id == &name) {
@@ -980,7 +1002,11 @@ impl Store {
                 from_name
             }
         } else {
-            safe_id(&group.id)
+            let clean = safe_id(&group.id);
+            if clean.is_empty() {
+                return Err(StoreError::Conflict("群聊 ID 清洗后为空".into()));
+            }
+            clean
         };
         // 同 save_character_json：群名里的符号被 safe_id 去掉后可能撞上已有群，
         // 静默覆盖会让老群的成员和会话设置凭空变成新群的。
@@ -1002,14 +1028,18 @@ impl Store {
     }
 
     pub fn delete_group(&self, id: &str) -> Result<(), StoreError> {
-        let path = self.group_path(id);
+        let id = safe_id(id);
+        if id.is_empty() {
+            return Err(StoreError::NotFound("群聊 ID 清洗后为空".into()));
+        }
+        let path = self.group_path(&id);
         if !path.exists() {
             return Err(StoreError::NotFound(format!("群聊 {id}")));
         }
         fs::remove_file(path)?;
         // 群定义没了，群会话也不该作为孤儿留在磁盘上；同一群名重建时不会
         // 突然捡回上一次的旧对话。
-        let chats = self.group_chats_dir_all().join(safe_id(id));
+        let chats = self.group_chats_dir_all().join(&id);
         if chats.exists() {
             fs::remove_dir_all(chats)?;
         }
@@ -1138,13 +1168,23 @@ impl Store {
         let target = self.backup_path(&id);
         fs::create_dir_all(&target)?;
         let (files, bytes) = copy_tree(&self.root, &target, Some(&self.backups_dir()))?;
-        Ok(BackupInfo {
+        let info = BackupInfo {
             id,
             label: label.trim().to_string(),
             created_at_ms: now,
             files,
             bytes,
-        })
+        };
+        self.write_backup_meta(&info)?;
+        Ok(info)
+    }
+
+    fn write_backup_meta(&self, info: &BackupInfo) -> Result<(), StoreError> {
+        let path = self.backup_meta_path(&info.id);
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, serde_json::to_vec(info)?)?;
+        fs::rename(&tmp, &path)?;
+        Ok(())
     }
 
     pub fn list_backups(&self) -> Result<Vec<BackupInfo>, StoreError> {
@@ -1166,19 +1206,31 @@ impl Store {
                 .and_then(|rest| rest.split_once('-').map(|(_, label)| label))
                 .unwrap_or("")
                 .replace('_', " ");
-            let (files, bytes) = path_stats(&path)?;
             let created_at_ms = id
                 .strip_prefix("backup-")
                 .and_then(|rest| rest.split('-').next())
                 .and_then(|value| value.parse::<u64>().ok())
                 .unwrap_or(0);
-            out.push(BackupInfo {
-                id: id.to_string(),
-                label,
-                created_at_ms,
-                files,
-                bytes,
-            });
+            // 新备份会写旁车摘要，列表不必每次递归扫全部文件；旧备份或
+            // 摘要损坏时退回 path_stats，保证兼容和可自愈。
+            let cached = fs::read(self.backup_meta_path(id))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<BackupInfo>(&bytes).ok())
+                .filter(|info| info.id == id);
+            let info = match cached {
+                Some(info) => info,
+                None => {
+                    let (files, bytes) = path_stats(&path)?;
+                    BackupInfo {
+                        id: id.to_string(),
+                        label,
+                        created_at_ms,
+                        files,
+                        bytes,
+                    }
+                }
+            };
+            out.push(info);
         }
         out.sort_by(|a, b| {
             b.created_at_ms
@@ -1237,6 +1289,11 @@ impl Store {
             fs::remove_dir_all(path)?;
         } else {
             fs::remove_file(path)?;
+        }
+        match fs::remove_file(self.backup_meta_path(backup_id)) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
         }
         Ok(())
     }
@@ -1636,7 +1693,11 @@ impl Store {
                 from_name
             }
         } else {
-            safe_id(&profile.id)
+            let clean = safe_id(&profile.id);
+            if clean.is_empty() {
+                return Err(StoreError::Conflict("actor ID 清洗后为空".into()));
+            }
+            clean
         };
         let mut saved = profile.clone();
         saved.id = id;
@@ -2054,7 +2115,15 @@ pub fn safe_id(input: &str) -> String {
             out.push('_');
         }
     }
-    out.truncate(64);
+    // 64 是字节上限，不能直接 String::truncate：中文/emoji 跨过边界时
+    // truncate 会 panic。向前退到最近的字符边界，保留完整字符。
+    if out.len() > 64 {
+        let mut end = 64;
+        while end > 0 && !out.is_char_boundary(end) {
+            end -= 1;
+        }
+        out.truncate(end);
+    }
     out.trim_matches('_').to_string()
 }
 
@@ -2210,10 +2279,86 @@ mod tests {
     }
 
     #[test]
+    fn backup_list_uses_meta_and_falls_back() {
+        let root = std::env::temp_dir().join(format!("dimworld-backup-meta-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        let backup = store.create_backup("meta").unwrap();
+        let meta = store.backup_meta_path(&backup.id);
+        assert!(meta.exists(), "新备份应写旁车摘要");
+
+        let listed = store
+            .list_backups()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == backup.id)
+            .unwrap();
+        assert_eq!(listed.files, backup.files);
+        assert_eq!(listed.bytes, backup.bytes);
+
+        // 摘要损坏时必须回退到真实目录统计，而不是让整个列表失败。
+        fs::write(&meta, b"not-json").unwrap();
+        let listed = store
+            .list_backups()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == backup.id)
+            .unwrap();
+        assert_eq!(listed.files, backup.files);
+        assert_eq!(listed.bytes, backup.bytes);
+
+        // 删除备份时要同时清掉旁车文件，避免留下幽灵摘要。
+        let second = store.create_backup("meta2").unwrap();
+        let second_meta = store.backup_meta_path(&second.id);
+        store.delete_backup(&second.id).unwrap();
+        assert!(!second_meta.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn safe_id_keeps_chinese() {
         assert_eq!(safe_id("白露"), "白露");
         assert_eq!(safe_id("../etc/passwd"), "etcpasswd");
         assert_eq!(safe_id("%E5%8C%97%E5%A2%83%E6%97%85%E5%BA%97"), "北境旅店");
+    }
+
+    #[test]
+    fn safe_id_truncates_on_char_boundary() {
+        let long = "汉".repeat(30);
+        let cleaned = safe_id(&long);
+        assert_eq!(cleaned, "汉".repeat(21));
+        assert!(cleaned.len() <= 64);
+    }
+
+    #[test]
+    fn empty_or_symbol_only_ids_never_target_backup_root() {
+        let root = std::env::temp_dir().join(format!("dimworld-backup-id-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        let backup = store.create_backup("probe").unwrap();
+
+        // safe_id("...") 是空串；过去 join("") 会指到 backups/ 根目录，
+        // delete_backup 因而把整库备份删光。
+        assert!(matches!(
+            store.delete_backup("..."),
+            Err(StoreError::NotFound(_))
+        ));
+        assert!(store.backup_path(&backup.id).exists());
+        assert!(matches!(
+            store.restore_backup("..."),
+            Err(StoreError::NotFound(_))
+        ));
+        assert!(store.backup_path(&backup.id).exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_group_rejects_symbol_only_id() {
+        let root = std::env::temp_dir().join(format!("dimworld-group-id-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        assert!(matches!(
+            store.delete_group("..."),
+            Err(StoreError::NotFound(_))
+        ));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

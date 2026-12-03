@@ -633,7 +633,7 @@ fn initialize(api: &ApiState, group: &Group, state: &mut DirectorState) {
 }
 
 fn director_system_prompt() -> &'static str {
-    r#"你是《Troupe》的暗场导演。你不直接对玩家说话，只决定“下一拍舞台要不要变”。
+    r#"你是《次元世界》的暗场导演。你不直接对玩家说话，只决定“下一拍舞台要不要变”。
 
 你的目标：让世界更真实、更有随机性、更好玩，但不抢角色的戏，不替玩家做决定。
 

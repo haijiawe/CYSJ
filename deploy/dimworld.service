@@ -1,5 +1,5 @@
 [Unit]
-Description=dimworld multi-user service
+Description=Dimworld single-user roleplay service
 After=network-online.target
 Wants=network-online.target
 
@@ -9,13 +9,13 @@ User=dimworld
 Group=dimworld
 WorkingDirectory=/opt/dimworld
 EnvironmentFile=/etc/dimworld/env
+# 当前二进制是单用户模式：一个数据目录、一个访问令牌。
+# 旧版的 --tenants-dir / --upstream-template 已移除，照抄会直接启动失败。
 ExecStart=/opt/dimworld/dimworld-cli \
-  --tenants-dir /var/lib/dimworld/tenants \
+  --data-dir /var/lib/dimworld \
   --web-dir /opt/dimworld/web \
   --host 127.0.0.1 \
-  --port 8000 \
-  --provider openai \
-  --api-base https://api.openai.com/v1
+  --port 8000
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=20

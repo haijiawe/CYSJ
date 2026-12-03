@@ -261,22 +261,22 @@
 
 | 能力 | 当前 | 说明 |
 |---|---|---|
-| 工具调用（function calling） | ❌ | `dimworld-llm` 没有 `tool_calls` / `tool_choice` / 工具结果消息；模型只能出文本 |
-| 工具注册表 / MCP | ❌ | 没有 `ToolRegistry`、工具 schema、MCP 适配；现有“工具”是固定 TTS/翻译/图像/向量入口 |
-| 权限与沙箱 | ❌ | 没有工具级 scope、读写权限、危险操作确认、执行沙箱 |
-| 任务规划 | ❌ | 设定师是“结构化生成 + 一次自修”，不是任务分解器；群聊的 actor plan 是发言调度，不是任务规划 |
-| 执行—观察—反思循环 | ❌ | 没有 plan → act → observe → reflect 的状态机；没有多步工具调用和失败重规划 |
-| 长任务状态 / checkpoint | ❌ | 只有聊天记录和生成租约；没有 agent run、步骤、中间结果、恢复点 |
-| 多 Agent 协作 | 🟡 | 群聊有编排式多角色；`AgentTeam` 可把同一目标 fan-out 给多个独立成员并行执行并按成员顺序合并答案，限制并发和重名；仍没有成员间协商、共享黑板或递归委派 |
-| 任务级评测 | 🟡 | 有单元/集成测试，但没有“20 个任务、工具选择、成功率、恢复率”的 Agent 评测 |
-| 成本/预算控制 | ✅ | token 预扣、结算、每日限额、请求限流；但还没有“工具调用预算/步数预算” |
-| 多用户/远程部署 | 🟡 | `--tenants-dir` 支持同进程多 Store 和 `--upstream-template` 独立进程/容器两种后端：每租户独立数据目录、令牌、索引、记忆、媒体、Agent 轨迹、锁、限流桶和每日配额；`<id>.roles.json` 提供 viewer/editor/admin RBAC，`/admin` 管理页、`/api/admin/overview`、`/metrics` 提供集中观测；Docker Compose 每租户一个容器和独立网络；TLS 由反向代理终止 | 同一租户的多副本共享存储/会话未实现；没有租户热加载、令牌轮换接口和审计日志后台 |
+| 工具调用（function calling） | ✅ | `dimworld-llm` 支持原生 `tool_calls` / 工具结果消息；Agent 层同时保留 JSON 工具协议回退 |
+| 工具注册表 / MCP | ✅ | `ToolRegistry`、工具 schema、stdio MCP 客户端、运行时增删改查、OAuth + PKCE、resources/prompts |
+| 权限与沙箱 | ✅ | 工具级 `ToolPermission`、读写/网络/进程/文件系统策略、危险操作审批、Windows Job Object 进程沙箱 |
+| 任务规划 | ✅ | `Planner` / `LayeredPlanner` 做任务分解与重规划；群聊 actor plan 仍是发言调度，不混为一谈 |
+| 执行—观察—反思循环 | ✅ | `AgentRuntime` 的 Plan-Act-Observe-Reflect 状态机，支持多步工具调用、失败重规划、取消 |
+| 长任务状态 / checkpoint | ✅ | `AgentRun` 每步落盘、SSE 恢复、审批恢复、并发租约、分页/删除/保留策略 |
+| 多 Agent 协作 | ✅ | 群聊编排 + `AgentTeam` fan-out/合并；仍没有成员间协商、共享黑板或递归委派 |
+| 任务级评测 | ✅ | `agent_bench` 20 个固定任务；角色扮演 prompt 合同测试见 `docs/角色扮演评测基线.md` |
+| 成本/预算控制 | ✅ | token 预扣、结算、每日限额、每令牌每分钟请求限流（`DIMWORLD_RATE_LIMIT_PER_MINUTE`）、步数/工具预算 |
+| 多用户/远程部署 | ❌ | 已收敛为单用户：一个数据目录、一个令牌；旧 `--tenants-dir`、`--upstream-template`、RBAC、`/api/admin/*`、`/metrics` 已移除。单实例远程部署仍可用 systemd / Compose / Caddy |
 
 **判断：**
 
 - 如果“Agent”指角色本身：当前已经过了“能演、能记、能群聊”的门槛，属于可用的角色扮演 Agent。
-- 如果“Agent”指通用任务智能体：当前只有上下文、记忆、多角色调度三块，**行动层是空的**。
-- 设定师是“窄工作流 Agent”：生成 → 校验 → 一次自修 → 预览 → CRUD 落盘。它证明项目能做结构化 Agent 工作流，但不能证明通用 Agent 能力。
+- 如果“Agent”指通用任务智能体：工具、规划、权限、运行状态、MCP、评测都已落地；仍缺的是更强的真实模型质量评测和产品级实时语音/场景状态。
+- 设定师是“窄工作流 Agent”：生成 → 校验 → 一次自修 → 预览 → CRUD 落盘，和通用 Agent 运行时是两条链。
 
 ---
 
@@ -288,33 +288,27 @@
 
 #### P0-1 角色扮演评测基线
 
-现在有 287 个测试，但大多是工程测试：API、存储、并发、SSE、提示词编译。缺的是“角色扮演质量”的回归。
+已落地第一版，见 [`角色扮演评测基线.md`](角色扮演评测基线.md)。当前是**确定性 prompt 合同测试**：60 轮固定剧本、角色设定/知识边界、长期记忆召回、最近输入；真实模型的 30/100 轮质量评分仍按文档里的量规模板人工执行，不冒充自动通过。
 
-建议最小评测集：
+后续扩展方向：
 
 - 20–30 个固定场景：单聊、群聊、冲突、秘密、时间跳跃、分支、长会话。
 - 每个场景 20–30 轮，固定用户输入脚本。
-- 指标：
-  - 角色一致性：用词、立场、行为逻辑是否漂移。
-  - 知识边界：是否说了角色不该知道的事。
-  - 记忆召回：关键事实在 30/100 轮后是否还在。
-  - 叙事连贯：是否出现无因果跳转、重复、复读。
-  - 多角色隔离：悄悄话是否泄漏。
+- 指标：角色一致性、知识边界、记忆召回、叙事连贯、多角色隔离。
 - 先跑 mock 模型做确定性回归，再用真实模型做抽样评分。
 
 没有这条基线，后面加记忆、世界状态、Agent 循环都无法判断“是否变好”。
 
 #### P0-2 类型化记忆与可见性
 
-当前 `MemoryRecord` 已有 scope、kind、subject、importance、confidence 等字段，但还缺“来源、时间有效性、访问边界、可审计更新”。
+当前 `MemoryRecord` 已有 `scope`、`kind`、`subject`、`importance`、`confidence`、`visibility`、`source`、`in_world_time`、`supersedes`；后台记忆表单也能编辑这些字段。
 
-建议增加：
+仍缺：
 
-- `source`：来自哪条消息/哪次抽取/哪个用户操作。
 - `valid_from` / `valid_to`：这条记忆在剧情时间里的有效期。
-- `visibility`：public / private / faction / character-only。
-- `status`：active / superseded / deleted / disputed。
-- `supersedes` 已有，但需要和 `status`、检索过滤、审计日志打通。
+- `status`：active / superseded / deleted / disputed 的显式状态机。
+- 审计日志：谁在什么时候改了什么，而不只是看 `updated_at_ms`。
+- 更细的可见性：public / private / faction / character-only；当前只有 shared/private。
 
 验收：
 

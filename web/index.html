@@ -7,8 +7,8 @@
   <script src="assets/viewport.js?v=1796269076"></script>
   <title>次元世界 · 角色扮演工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261203perf1">
-  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261203perf1" media="not all">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261203impl1">
+  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261203impl1" media="not all">
   </head>
 <body class="theme-anime">
   <div class="app">
@@ -285,6 +285,7 @@
             <div class="field-note">摘要会作为单独的系统消息，放在示例之后、聊天历史之前；原始聊天记录不会被删除。内容建议只写已发生的事实，不写新的剧情指令。</div>
             <div class="memory-actions">
               <button class="memory-generate" id="summarizeMemoryBtn" type="button" disabled>用当前模型生成摘要</button>
+              <button class="memory-generate" id="extractMemoryBtn" type="button" disabled>从最近对话抽取长期记忆</button>
               <span id="memoryGenerateHint">合并已保存摘要，保留最近 6 条原文</span>
             </div>
           </div>
@@ -567,6 +568,8 @@
       </div>
       <div class="inter-tabs" id="interTabs" role="tablist">
         <button type="button" data-inter="reel" class="on" role="tab">回看</button>
+        <button type="button" data-inter="bookmarks" role="tab">书签</button>
+        <button type="button" data-inter="timeline" role="tab">时间线</button>
         <button type="button" data-inter="branch" role="tab">分支</button>
         <button type="button" data-inter="summary" role="tab">小结</button>
       </div>
@@ -590,6 +593,6 @@
 
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
-  <script type="module" src="assets/dist/app.bundle.js?v=20261203perf1"></script>
+  <script type="module" src="assets/dist/app.bundle.js?v=20261203impl1"></script>
 </body>
 </html>

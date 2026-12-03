@@ -1,0 +1,39 @@
+# 当前单用户部署。旧的多租户 compose 文件（docker-compose.tenants.yml、
+# docker-compose.infra.yml、postgres-users.sql 等）仅作历史参考，不要直接启动。
+#
+# 用法：
+#   cp .env.example .env
+#   docker compose up -d --build
+#   curl -H "Authorization: Bearer $DIMWORLD_TOKEN" http://127.0.0.1:8000/api/health
+#
+# 只绑定 127.0.0.1；公网入口交给 Caddy（见 deploy/Caddyfile）。
+services:
+  dimworld:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    command:
+      - --data-dir
+      - /var/lib/dimworld
+      - --web-dir
+      - /opt/dimworld/web
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - dimworld_data:/var/lib/dimworld
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  dimworld_data:

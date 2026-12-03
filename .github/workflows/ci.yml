@@ -50,7 +50,7 @@ jobs:
             node --check "$f"
           done
           # 工作台与后台都靠 module 拆分，没人引用入口就说明拆坏了
-          grep -q 'type="module" src="assets/app.js"' web/index.html
+          grep -q 'type="module" src="assets/dist/app.bundle.js' web/index.html
           grep -q '#admin/' web/backstage.html
 
       - name: Test frontend SSE parser
@@ -102,7 +102,7 @@ jobs:
           node-version: 22
 
       - name: Seed UI fixture
-        run: node tools/ui-fixture.mjs "$RUNNER_TEMP/troupe-ui"
+        run: node tools/ui-fixture.mjs "$RUNNER_TEMP/dimworld-ui"
 
       - name: Start mock model
         run: |
@@ -112,10 +112,10 @@ jobs:
             sleep 0.5
           done
 
-      - name: Start troupe-cli
+      - name: Start dimworld-cli
         run: |
-          cargo build -p troupe-cli
-          ./target/debug/troupe-cli --port 8081 --data-dir "$RUNNER_TEMP/troupe-ui" \
+          cargo build -p dimworld-cli
+          ./target/debug/dimworld-cli --port 8081 --data-dir "$RUNNER_TEMP/dimworld-ui" \
             --web-dir web --api-base http://127.0.0.1:18081/v1 --api-key mock --model mock &
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8081/api/health > /dev/null; then break; fi

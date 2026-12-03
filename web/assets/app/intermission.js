@@ -1,15 +1,25 @@
-// 工作台 · 幕间：回看 / 分支 / 小结。
+// 工作台 · 幕间：回看 / 书签 / 时间线 / 分支 / 小结。
 //
 // 只读当前会话，不改盘；分支按钮调现有 branch 接口，然后切到新会话。
-import { escapeHtml, postJSON, toast } from "./api.js";
+import { deleteJSON, escapeHtml, getJSON, postJSON, toast } from "./api.js";
 import { state } from "./state.js";
 import { $ } from "./dom.js";
-import { messageText } from "./format.js";
+import { chatPath, messageText } from "./format.js";
 import { loadChat } from "./chats.js";
 
-const TITLES = { reel: "本场回看", branch: "分叉点", summary: "本场小结" };
+const TITLES = {
+  reel: "本场回看",
+  bookmarks: "书签",
+  timeline: "时间线",
+  branch: "分叉点",
+  summary: "本场小结",
+};
 let currentTab = "reel";
 let lastFocus = null;
+let bookmarksCache = null;
+let timelineCache = null;
+let bookmarksLoading = false;
+let timelineLoading = false;
 
 function messages() {
   return state.chat?.messages || [];
@@ -61,7 +71,92 @@ function renderReel() {
   if (!list.length) {
     return `<div class="inter-empty"><b>还没有可回看的镜头</b>先在本场说一句话，或者点“继续”让角色开口。</div>`;
   }
-  return `<div class="inter-list">${list.map((msg, index) => shotHtml(msg, index)).join("")}</div>`;
+  return `<div class="inter-list">${list
+    .map((msg, index) =>
+      shotHtml(
+        msg,
+        index,
+        `<div class="draft-actions"><button class="continue-btn" type="button" data-bookmark-index="${index}">加书签</button><span class="ghost-link">书签不进入上下文</span></div>`,
+      ),
+    )
+    .join("")}</div>`;
+}
+
+function canUseChatMeta() {
+  return Boolean(state.character && state.chatId);
+}
+
+function renderBookmarks() {
+  if (!canUseChatMeta()) {
+    return `<div class="inter-empty"><b>书签只支持单聊</b>群聊没有单会话消息索引；切到角色单聊后可以在这里跳回。</div>`;
+  }
+  if (bookmarksLoading) {
+    return `<div class="inter-empty"><b>正在读取书签</b>书签存在会话元数据里，不改聊天正文。</div>`;
+  }
+  if (bookmarksCache === null) {
+    void loadBookmarks();
+    return `<div class="inter-empty"><b>正在读取书签</b>书签存在会话元数据里，不改聊天正文。</div>`;
+  }
+  if (!bookmarksCache.length) {
+    return `<div class="inter-empty"><b>还没有书签</b>在“回看”里给任意镜头加书签，之后可以在这里跳回。</div>`;
+  }
+  return `<div class="inter-list">${bookmarksCache
+    .map((item) => {
+      const index = Number(item.message_index) || 0;
+      const label = item.label ? ` · ${item.label}` : "";
+      return `<div class="shot inter-bookmark">
+        <div class="shot-time">#${index}</div>
+        <div class="shot-card">
+          <div class="shot-speaker"><span class="shot-name">${escapeHtml(item.label || "书签")}</span><span class="shot-role">${escapeHtml(formatBookmarkTime(item.created_at))}${label}</span></div>
+          <div class="shot-text">${escapeHtml(item.preview || "（没有预览）")}</div>
+          <div class="draft-actions">
+            <button class="continue-btn" type="button" data-bookmark-jump="${index}">跳到这条</button>
+            <button class="ghost-link" type="button" data-bookmark-delete="${escapeHtml(item.id || "")}">删除书签</button>
+          </div>
+        </div>
+      </div>`;
+    })
+    .join("")}</div>`;
+}
+
+function renderTimeline() {
+  if (!canUseChatMeta()) {
+    return `<div class="inter-empty"><b>时间线只支持单聊</b>群聊按角色各自保存消息时间，暂不聚合。</div>`;
+  }
+  if (timelineLoading) {
+    return `<div class="inter-empty"><b>正在读取时间线</b>按消息里的故事日聚合，不调用模型。</div>`;
+  }
+  if (timelineCache === null) {
+    void loadTimeline();
+    return `<div class="inter-empty"><b>正在读取时间线</b>按消息里的故事日聚合，不调用模型。</div>`;
+  }
+  const days = timelineCache.days || [];
+  if (!days.length) {
+    return `<div class="inter-empty"><b>还没有故事日</b>消息带上 story day 标记后，这里会按天聚合。</div>`;
+  }
+  const current = timelineCache.current_day;
+  return `<div class="inter-list">
+    <div class="inter-timeline-head">共 ${Number(timelineCache.total) || 0} 条消息${current != null ? ` · 当前第 ${escapeHtml(String(current))} 天` : ""}</div>
+    ${days
+      .map(
+        (day) => `<div class="shot inter-timeline" data-timeline-from="${Number(day.from) || 0}">
+          <div class="shot-time">DAY ${escapeHtml(String(day.day))}</div>
+          <div class="shot-card">
+            <div class="shot-speaker"><span class="shot-name">第 ${escapeHtml(String(day.day))} 天</span><span class="shot-role">${Number(day.count) || 0} 条</span></div>
+            <div class="shot-text">${escapeHtml(day.preview || "（没有预览）")}</div>
+            <div class="draft-actions"><button class="continue-btn" type="button" data-timeline-jump="${Number(day.from) || 0}">跳到当天开头</button></div>
+          </div>
+        </div>`,
+      )
+      .join("")}
+  </div>`;
+}
+
+function formatBookmarkTime(value) {
+  const raw = Number(value);
+  if (!Number.isFinite(raw) || raw <= 0) return "已保存";
+  const ms = raw < 1_000_000_000_000 ? raw * 1000 : raw;
+  return new Date(ms).toLocaleString("zh-CN", { hour12: false });
 }
 
 function renderBranch() {
@@ -119,12 +214,88 @@ function render() {
   const body = $("#interBody");
   if (!body) return;
   $("#interTitle").textContent = TITLES[currentTab] || TITLES.reel;
-  body.innerHTML = currentTab === "branch" ? renderBranch() : currentTab === "summary" ? renderSummary() : renderReel();
+  body.innerHTML =
+    currentTab === "branch"
+      ? renderBranch()
+      : currentTab === "summary"
+        ? renderSummary()
+        : currentTab === "bookmarks"
+          ? renderBookmarks()
+          : currentTab === "timeline"
+            ? renderTimeline()
+            : renderReel();
   document.querySelectorAll("#interTabs [data-inter]").forEach((button) => {
     button.classList.toggle("on", button.dataset.inter === currentTab);
     button.setAttribute("aria-selected", String(button.dataset.inter === currentTab));
   });
 }
+
+async function loadBookmarks() {
+  if (!canUseChatMeta()) {
+    bookmarksCache = [];
+    return;
+  }
+  if (bookmarksLoading) return;
+  if (currentTab === "bookmarks") render();
+  try {
+    const data = await getJSON(`${chatPath()}/bookmarks`);
+    bookmarksCache = Array.isArray(data.bookmarks) ? data.bookmarks : [];
+  } catch (err) {
+    bookmarksCache = [];
+    toast(`读取书签失败：${err.message}`, true);
+  } finally {
+    bookmarksLoading = false;
+    if (currentTab === "bookmarks") render();
+  }
+}
+
+async function loadTimeline() {
+  if (!canUseChatMeta()) {
+    timelineCache = { days: [], total: 0, current_day: null };
+    return;
+  }
+  if (timelineLoading) return;
+  if (currentTab === "timeline") render();
+  try {
+    timelineCache = await getJSON(`${chatPath()}/timeline`);
+  } catch (err) {
+    timelineCache = { days: [], total: 0, current_day: null };
+    toast(`读取时间线失败：${err.message}`, true);
+  } finally {
+    timelineLoading = false;
+    if (currentTab === "timeline") render();
+  }
+}
+
+async function addBookmark(index) {
+  if (!state.character || !state.chatId) return;
+  try {
+    await postJSON(`${chatPath()}/bookmarks`, { message_index: index });
+    bookmarksCache = null;
+    toast("已加书签，可在幕间“书签”里跳回");
+  } catch (err) {
+    toast(`加书签失败：${err.message}`, true);
+  }
+}
+
+async function removeBookmark(id) {
+  if (!state.character || !state.chatId || !id) return;
+  if (!confirm("删除这条书签？")) return;
+  try {
+    await deleteJSON(`${chatPath()}/bookmarks/${encodeURIComponent(id)}`);
+    bookmarksCache = null;
+    await loadBookmarks();
+    toast("书签已删除");
+  } catch (err) {
+    toast(`删除书签失败：${err.message}`, true);
+  }
+}
+
+export function invalidateIntermissionCaches() {
+  bookmarksCache = null;
+  timelineCache = null;
+}
+
 
 export function isIntermissionOpen() {
   const el = $("#intermission");
@@ -178,6 +349,7 @@ function jumpToShot(index) {
 
 export function initIntermission() {
   document.addEventListener("dimworld:chat-loaded", () => {
+    invalidateIntermissionCaches();
     if (isIntermissionOpen()) render();
   });
   $("#interTabs")?.addEventListener("click", (event) => {
@@ -188,6 +360,28 @@ export function initIntermission() {
   });
   $("#interCloseBtn")?.addEventListener("click", closeIntermission);
   $("#interBody")?.addEventListener("click", (event) => {
+    const bookmark = event.target.closest("[data-bookmark-index]");
+    if (bookmark) {
+      event.stopPropagation();
+      addBookmark(Number(bookmark.dataset.bookmarkIndex)).catch((err) => toast(`加书签失败：${err.message}`, true));
+      return;
+    }
+    const remove = event.target.closest("[data-bookmark-delete]");
+    if (remove) {
+      event.stopPropagation();
+      removeBookmark(remove.dataset.bookmarkDelete);
+      return;
+    }
+    const jumpBookmark = event.target.closest("[data-bookmark-jump]");
+    if (jumpBookmark) {
+      jumpToShot(Number(jumpBookmark.dataset.bookmarkJump));
+      return;
+    }
+    const timeline = event.target.closest("[data-timeline-jump], [data-timeline-from]");
+    if (timeline) {
+      jumpToShot(Number(timeline.dataset.timelineJump ?? timeline.dataset.timelineFrom));
+      return;
+    }
     const branch = event.target.closest("[data-branch-index]");
     if (branch) {
       event.stopPropagation();

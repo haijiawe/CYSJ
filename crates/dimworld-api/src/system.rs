@@ -217,6 +217,18 @@ pub(crate) async fn list_extensions(
     })
 }
 
+pub(crate) async fn reload_extensions(
+    State(state): State<Arc<ApiState>>,
+) -> Json<ExtensionsResponse> {
+    let count = state.extensions.reload();
+    tracing::info!(count, "扩展清单已重新扫描");
+    let manifests = state.extensions.list();
+    Json(ExtensionsResponse {
+        extensions: manifests.iter().map(extension_info).collect(),
+        summary: state.extensions.summary(),
+    })
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct ExtensionToggle {
     enabled: bool,
@@ -270,6 +282,7 @@ pub(crate) async fn get_settings(State(state): State<Arc<ApiState>>) -> Json<Set
         world_info_min_activations_depth_max: config.world_info_min_activations_depth_max,
         world_info_group_scoring: config.world_info_use_group_scoring,
         daily_token_limit: state.limits.daily_token_limit,
+        rate_limit_per_minute: state.limits.rate_limit_per_minute,
         prompt_order: DEFAULT_PROMPT_ORDER.to_vec(),
         prompt_sections: sections,
         instruct: InstructSettings::default(),
@@ -344,10 +357,14 @@ pub(crate) async fn list_backups(
     State(state): State<Arc<ApiState>>,
 ) -> Result<Json<BackupListResponse>, ApiError> {
     let backups = state
-        .engine
-        .store
-        .list_backups()
-        .map_err(ApiError::from_store)?;
+        .blocking(|state| {
+            state
+                .engine
+                .store
+                .list_backups()
+                .map_err(ApiError::from_store)
+        })
+        .await?;
     Ok(Json(BackupListResponse {
         backups: backups.iter().map(backup_summary).collect(),
     }))
@@ -357,12 +374,16 @@ pub(crate) async fn create_backup(
     State(state): State<Arc<ApiState>>,
     Json(body): Json<BackupCreateRequest>,
 ) -> Result<Json<BackupResponse>, ApiError> {
-    let label = body.label.as_deref().unwrap_or("manual");
+    let label = body.label.unwrap_or_else(|| "manual".into());
     let backup = state
-        .engine
-        .store
-        .create_backup(label)
-        .map_err(ApiError::from_store)?;
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .create_backup(&label)
+                .map_err(ApiError::from_store)
+        })
+        .await?;
     Ok(Json(BackupResponse {
         backup: backup_summary(&backup),
     }))
@@ -385,11 +406,18 @@ pub(crate) async fn restore_backup(
             "恢复会覆盖当前数据，必须传 confirm=true",
         ));
     }
+    // 恢复期间禁止新的 API 请求进入（middleware 拿读锁），这里独占写锁。
+    let _maintenance = state.maintenance.write().await;
+    let restore_id = id.clone();
     let safety = state
-        .engine
-        .store
-        .restore_backup(&id)
-        .map_err(ApiError::from_store)?;
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .restore_backup(&restore_id)
+                .map_err(ApiError::from_store)
+        })
+        .await?;
     // 恢复会整库覆盖，必须留痕：谁、从哪份备份、覆盖前存了哪份。
     tracing::warn!(
         backup = id.as_str(),
@@ -406,10 +434,15 @@ pub(crate) async fn delete_backup(
     State(state): State<Arc<ApiState>>,
     Path(id): Path<String>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    let backup_id = id;
     state
-        .engine
-        .store
-        .delete_backup(&id)
-        .map_err(ApiError::from_store)?;
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .delete_backup(&backup_id)
+                .map_err(ApiError::from_store)
+        })
+        .await?;
     Ok(Json(OkResponse::default()))
 }

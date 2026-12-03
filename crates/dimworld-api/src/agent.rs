@@ -19,6 +19,7 @@ use dimworld_agent::{
     LayeredPlanner, RunStoreError, SandboxPolicy, Tool, ToolContext, ToolError, ToolPermission,
     ToolRegistry, ToolSpec,
 };
+use dimworld_contract::OkResponse;
 use dimworld_domain::{MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility};
 use dimworld_store::Store;
 use serde::Deserialize;
@@ -438,6 +439,8 @@ async fn prepare_run(
 pub struct ListRunsQuery {
     #[serde(default)]
     pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -749,17 +752,59 @@ pub async fn list_runs(
     Query(query): Query<ListRunsQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let offset = query.offset.unwrap_or(0);
     let store = agent_run_store(&state);
-    let runs = tokio::task::spawn_blocking(move || store.list(limit))
+    let (runs, total) = tokio::task::spawn_blocking(move || {
+        let runs = store.list_page(limit, offset)?;
+        let total = store.count()?;
+        Ok::<_, RunStoreError>((runs, total))
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("读取运行轨迹失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    Ok(Json(json!({
+        "count": runs.len(),
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "runs": runs,
+    })))
+}
+
+pub async fn delete_run(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<OkResponse>, ApiError> {
+    if state
+        .agent_cancellations
+        .lock()
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "取消注册表不可用"))?
+        .contains_key(&id)
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "该运行仍在进行中，先取消再删除",
+        ));
+    }
+    let store = agent_run_store(&state);
+    let deleted = tokio::task::spawn_blocking(move || store.delete(&id))
         .await
         .map_err(|err| {
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("读取运行轨迹失败: {err}"),
+                format!("删除运行轨迹失败: {err}"),
             )
         })?
         .map_err(run_store_error)?;
-    Ok(Json(json!({"count": runs.len(), "runs": runs})))
+    if !deleted {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "agent run 不存在"));
+    }
+    Ok(Json(OkResponse::default()))
 }
 
 pub async fn get_run(

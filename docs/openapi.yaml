@@ -1,0 +1,453 @@
+openapi: 3.1.0
+info:
+  title: Dimworld API
+  version: 0.1.0
+  description: |
+    单用户 Dimworld 服务的核心 HTTP 契约。完整路由以 `crates/dimworld-api/src/lib.rs`
+    为准；这里覆盖健康检查、设置、角色/会话、书签/时间线、记忆、预设/世界书导入导出、
+    Agent 运行历史和扩展清单。
+servers:
+  - url: http://127.0.0.1:8000
+security:
+  - bearerAuth: []
+  - {}
+paths:
+  /api/health:
+    get:
+      summary: 探活
+      security: []
+      responses:
+        "200":
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /api/settings:
+    get:
+      summary: 读取服务设置
+      responses:
+        "200":
+          description: 设置
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/characters:
+    get:
+      summary: 角色列表
+      responses:
+        "200":
+          description: 角色摘要数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      summary: 新建角色
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: 保存后的角色
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/characters/{id}/chats:
+    get:
+      summary: 列出角色的会话 id
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      responses:
+        "200":
+          description: 会话 id 数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /api/chats/{character}/{chat}/timeline:
+    get:
+      summary: 按故事日聚合的时间线
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/ChatId"
+      responses:
+        "200":
+          description: 时间线
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Timeline"
+  /api/chats/{character}/{chat}/bookmarks:
+    get:
+      summary: 书签列表
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/ChatId"
+      responses:
+        "200":
+          description: 书签
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bookmarks]
+                properties:
+                  bookmarks:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Bookmark"
+    post:
+      summary: 给一条消息加书签
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/ChatId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_index]
+              properties:
+                message_index:
+                  type: integer
+                  minimum: 0
+                label:
+                  type: string
+      responses:
+        "200":
+          description: 更新后的书签列表
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/chats/{character}/{chat}/bookmarks/{bookmark}:
+    delete:
+      summary: 删除书签
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/ChatId"
+        - name: bookmark
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 已删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ok"
+  /api/chats/{character}/{chat}/memory/extract:
+    post:
+      summary: 从最近对话抽取长期记忆
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/ChatId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limit:
+                  type: integer
+                  minimum: 10
+                  maximum: 100
+                  default: 40
+                scope_type:
+                  type: string
+                  enum: [chat, character]
+                  default: chat
+      responses:
+        "200":
+          description: 抽取结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                  transcript_messages:
+                    type: integer
+                  facts:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  records:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+  /api/presets/import:
+    post:
+      summary: 导入预设 JSON
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                name:
+                  type: string
+                data:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "200":
+          description: 已保存
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/worlds/{name}/export:
+    get:
+      summary: 导出世界书
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: WorldInfoBook JSON
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/agent/runs:
+    get:
+      summary: 分页读取 Agent 运行历史
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: 运行历史
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count, total, limit, offset, runs]
+                properties:
+                  count:
+                    type: integer
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                  runs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AgentRun"
+  /api/agent/runs/{id}:
+    get:
+      summary: 读取单条运行轨迹
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: 运行轨迹
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRun"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      summary: 删除一条已结束的运行轨迹
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: 已删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ok"
+        "409":
+          description: 运行仍在进行
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/extensions:
+    get:
+      summary: 扩展清单
+      responses:
+        "200":
+          description: 扩展与摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/extensions/reload:
+    post:
+      summary: 重新扫描 data/extensions/*.json
+      responses:
+        "200":
+          description: 刷新后的扩展与摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 也接受 `X-Dimworld-Token` 或 `?token=`。
+  parameters:
+    CharacterId:
+      name: character
+      in: path
+      required: true
+      schema:
+        type: string
+    ChatId:
+      name: chat
+      in: path
+      required: true
+      schema:
+        type: string
+    RunId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Health:
+      type: object
+      required: [ok, service]
+      properties:
+        ok:
+          type: boolean
+        service:
+          type: string
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    Ok:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+    Bookmark:
+      type: object
+      required: [id, message_index]
+      properties:
+        id:
+          type: string
+        message_index:
+          type: integer
+        label:
+          type: string
+        preview:
+          type: string
+        created_at:
+          type: integer
+          description: Unix 秒
+    TimelineDay:
+      type: object
+      required: [day, from, to, count]
+      properties:
+        day:
+          type: number
+        from:
+          type: integer
+        to:
+          type: integer
+        count:
+          type: integer
+        preview:
+          type: string
+    Timeline:
+      type: object
+      required: [character_id, chat_id, total, days]
+      properties:
+        character_id:
+          type: string
+        chat_id:
+          type: string
+        current_day:
+          type: [number, "null"]
+        total:
+          type: integer
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimelineDay"
+    AgentRun:
+      type: object
+      additionalProperties: true
+      required: [id, goal, status]
+      properties:
+        id:
+          type: string
+        goal:
+          type: string
+        status:
+          type: string
+          enum: [running, completed, cancelled, max_steps, max_tool_calls, failed, timeout]
+        answer:
+          type: [string, "null"]
+        steps:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        started_at_ms:
+          type: integer
+        finished_at_ms:
+          type: integer

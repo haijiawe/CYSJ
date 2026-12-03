@@ -48,6 +48,8 @@ export function setDisabledState() {
   });
   const generate = $("#summarizeMemoryBtn");
   if (generate) generate.disabled = !enabled || state.streaming || state.memoryGenerating;
+  const extract = $("#extractMemoryBtn");
+  if (extract) extract.disabled = !enabled || state.streaming || state.memoryExtracting;
 }
 
 export async function generateMemorySummary() {
@@ -78,6 +80,34 @@ export async function generateMemorySummary() {
   } finally {
     state.memoryGenerating = false;
     if (button) button.textContent = "用当前模型生成摘要";
+    setDisabledState();
+  }
+}
+
+export async function extractChatMemory() {
+  if (!state.character || !state.chatId || state.memoryExtracting || state.streaming) return;
+  const button = $("#extractMemoryBtn");
+  const hint = $("#memoryGenerateHint");
+  state.memoryExtracting = true;
+  if (button) {
+    button.disabled = true;
+    button.textContent = "抽取中…";
+  }
+  try {
+    const result = await postJSON(`${chatPath()}/memory/extract`, {
+      limit: 60,
+      scope_type: "chat",
+    });
+    const count = Number(result.count) || 0;
+    if (hint) {
+      hint.textContent = `从最近 ${Number(result.transcript_messages) || 0} 条消息抽取，写入 ${count} 条长期记忆；可在后台“记忆”里治理`;
+    }
+    toast(count ? `已抽取 ${count} 条长期记忆` : "本轮没有发现可写入的新事实");
+  } catch (err) {
+    toast(`抽取记忆失败：${err.message}`, true);
+  } finally {
+    state.memoryExtracting = false;
+    if (button) button.textContent = "从最近对话抽取长期记忆";
     setDisabledState();
   }
 }

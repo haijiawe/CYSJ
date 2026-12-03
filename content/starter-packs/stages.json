@@ -1,5 +1,5 @@
 {
-  "schema": "troupe.stage_pack.v1",
+  "schema": "dimworld.stage_pack.v1",
   "stages": [
     {
       "base_slug": "hero-newbie-village",

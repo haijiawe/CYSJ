@@ -3,7 +3,7 @@
 //
 //   node tools/browser-smoke.mjs --base http://127.0.0.1:8000
 //
-// 前提：troupe-cli 已经在跑，data 里至少有一个角色和一个会话，模型能出字。
+// 前提：dimworld-cli 已经在跑，data 里至少有一个角色和一个会话，模型能出字。
 // 不负责 seed 数据，也不负责启动服务；只负责「打开页面、点发送、看结果」。
 // Chrome 路径可用 --chrome 指定，默认走 Windows 上常见的安装位置。
 
@@ -18,9 +18,12 @@ const argOf = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
 
-const BASE = argOf("base", process.env.TROUPE_UI_BASE || "http://127.0.0.1:8000").replace(/\/$/, "");
+const BASE = argOf(
+  "base",
+  process.env.DIMWORLD_UI_BASE || process.env.TROUPE_UI_BASE || "http://127.0.0.1:8000",
+).replace(/\/$/, "");
 const CHROME =
-  argOf("chrome", process.env.TROUPE_CHROME) ||
+  argOf("chrome", process.env.DIMWORLD_CHROME || process.env.TROUPE_CHROME) ||
   [
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
@@ -48,7 +51,7 @@ if (!CHROME) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const profile = mkdtempSync(join(tmpdir(), "troupe-smoke-"));
+const profile = mkdtempSync(join(tmpdir(), "dimworld-smoke-"));
 let chrome;
 
 function connect(url) {

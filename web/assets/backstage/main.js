@@ -9,6 +9,7 @@ import {
   withToken,
   toast,
 } from "./core.js";
+import { downloadFile } from "../shared.js";
 
 const esc = escapeHtml;
 
@@ -222,13 +223,58 @@ function shell({ kicker, title, count, rows, detail }) {
     </div>`;
 }
 
-function field(label, name, value, { textarea = false, rows = 3, type = "text" } = {}) {
+function field(label, name, value, { textarea = false, rows = 3, type = "text", placeholder = "" } = {}) {
   const v = esc(value ?? "");
   const id = `bsx-${name}`;
   if (textarea) {
     return `<div class="bsx-field"><label for="${id}">${esc(label)}</label><textarea id="${id}" name="${esc(name)}" rows="${rows}">${v}</textarea></div>`;
   }
-  return `<div class="bsx-field"><label for="${id}">${esc(label)}</label><input id="${id}" name="${esc(name)}" type="${esc(type)}" value="${v}" autocomplete="off" /></div>`;
+  return `<div class="bsx-field"><label for="${id}">${esc(label)}</label><input id="${id}" name="${esc(name)}" type="${esc(type)}" value="${v}" placeholder="${esc(placeholder)}" autocomplete="off" /></div>`;
+}
+
+function formatStamp(value) {
+  const ms = Number(value);
+  if (!Number.isFinite(ms) || ms <= 0) return "—";
+  return new Date(ms).toLocaleString("zh-CN", { hour12: false });
+}
+
+/// 用户点按钮时选择一个 JSON 文件；取消返回 null。调用必须发生在
+/// 点击手势里，否则浏览器会拦掉 file picker。
+function pickJsonFile() {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "application/json,.json";
+    input.hidden = true;
+    input.addEventListener("change", () => {
+      const file = input.files?.[0] || null;
+      input.remove();
+      resolve(file);
+    });
+    input.addEventListener("cancel", () => {
+      input.remove();
+      resolve(null);
+    });
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
+async function readJsonFile(file) {
+  const text = await file.text();
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error(`JSON 解析失败：${err.message}`);
+  }
+}
+
+function safeFilename(name, fallback) {
+  const base = String(name || "")
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .slice(0, 80);
+  return `${base || fallback}.json`;
 }
 
 function empty(text) {
@@ -384,6 +430,8 @@ function renderWorlds(panel) {
         <div><h3>${esc(worlds.name)}</h3><span class="sub">JSON · 保存时按 entries 对象写入</span></div>
         <div class="bsx-actions">
           <button class="bsx-btn" type="button" data-act="world-new">新建</button>
+          <button class="bsx-btn" type="button" data-act="world-import">导入 JSON</button>
+          <button class="bsx-btn" type="button" data-act="world-export">导出</button>
           <button class="bsx-btn danger" type="button" data-act="world-delete">删除</button>
           <button class="bsx-btn primary" type="button" data-act="world-save">保存</button>
         </div>
@@ -421,6 +469,39 @@ function bindWorlds(panel) {
       return;
     }
     const act = event.target.closest("[data-act]")?.dataset.act;
+    if (act === "world-import") {
+      try {
+        const file = await pickJsonFile();
+        if (!file) return;
+        const raw = await readJsonFile(file);
+        const entries = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw.entries ?? raw) : null;
+        if (!entries || typeof entries !== "object" || Array.isArray(entries)) {
+          throw new Error("世界书 JSON 必须是 { entries: {...} } 或条目对象");
+        }
+        const fallbackName = file.name.replace(/\.json$/i, "");
+        const name = String(raw.name || fallbackName || "导入世界书").trim();
+        if (worlds.list?.some((item) => item.name === name) && !confirm(`世界书「${name}」已存在，覆盖？`)) {
+          return;
+        }
+        await postJSON(`api/worlds/${encodeURIComponent(name)}`, { entries });
+        worlds.name = name;
+        worlds.book = { entries };
+        await loadWorlds(panel);
+        toast(`世界书「${name}」已导入 ${Object.keys(entries).length} 条`);
+      } catch (err) {
+        toast(`导入世界书失败：${err.message}`, true);
+      }
+    }
+    if (act === "world-export" && worlds.name) {
+      try {
+        await downloadFile(
+          `api/worlds/${encodeURIComponent(worlds.name)}/export`,
+          safeFilename(worlds.name, "world"),
+        );
+      } catch (err) {
+        toast(`导出世界书失败：${err.message}`, true);
+      }
+    }
     if (act === "world-new") {
       const name = prompt("世界书名称");
       if (!name || !name.trim()) return;
@@ -524,16 +605,21 @@ function memoryForm(record, isNew) {
         <div class="bsx-field"><label for="bsx-memory-kind">类型</label><select id="bsx-memory-kind" name="kind">${kinds.map((kind) => `<option value="${kind}" ${record.kind === kind ? "selected" : ""}>${kind}</option>`).join("")}</select></div>
         ${field("主体", "subject", record.subject || "")}
         ${field("重要度 0-100", "importance", record.importance ?? 50, { type: "number" })}
+        ${field("可信度 0-1", "confidence", record.confidence ?? 0.8, { type: "number" })}
+        ${field("故事内时间", "in_world_time", record.in_world_time || "", { placeholder: "第 3 天傍晚" })}
         <div class="bsx-field"><label for="bsx-memory-visibility">可见性</label><select id="bsx-memory-visibility" name="visibility"><option value="shared" ${record.visibility !== "private" ? "selected" : ""}>shared</option><option value="private" ${record.visibility === "private" ? "selected" : ""}>private</option></select></div>
       </div>
       ${field("正文", "text", record.text || "", { textarea: true, rows: 5 })}
       ${field("标签（逗号分隔）", "tags", (record.tags || []).join(", "))}
+      ${field("覆盖的旧记忆 id（逗号分隔）", "supersedes", (record.supersedes || []).join(", "))}
+      ${field("来源 source（JSON，可修正）", "source", JSON.stringify(record.source || {}, null, 2), { textarea: true, rows: 4 })}
+      <p class="bsx-note">现实时钟 created_at ${esc(formatStamp(record.created_at_ms))} · updated_at ${esc(formatStamp(record.updated_at_ms))}。source 记录抽取来源，supersedes 用于人工合并。</p>
     </form>`;
 }
 
 async function loadMemory(panel) {
   panel.innerHTML = `<div class="bsx-loading">读取记忆库…</div>`;
-  const overview = await getJSON("api/memory/overview");
+  const overview = await getJSON("api/memory/overview?all=true");
   memory.scopes = overview.scopes || [];
   if (!memory.scope && memory.scopes.length) memory.scope = memory.scopes[0].scope;
   if (!memory.scope) {
@@ -591,15 +677,32 @@ function bindMemory(panel) {
     if (event.target.dataset.form !== "memory") return;
     event.preventDefault();
     const data = new FormData(event.target);
+    let source;
+    try {
+      source = JSON.parse(String(data.get("source") || "{}"));
+    } catch (err) {
+      toast(`来源 source 不是合法 JSON：${err.message}`, true);
+      return;
+    }
+    if (!source || typeof source !== "object" || Array.isArray(source)) {
+      toast("来源 source 必须是 JSON 对象", true);
+      return;
+    }
+    const confidence = Number(data.get("confidence") ?? 0.8);
+    const importance = Number(data.get("importance") ?? 50);
     const record = {
       ...memory.record,
       scope: memory.scope,
       kind: String(data.get("kind") || "fact"),
       subject: String(data.get("subject") || "").trim() || null,
       text: String(data.get("text") || "").trim(),
-      importance: Number(data.get("importance") || 50),
+      importance: Math.max(0, Math.min(100, Number.isFinite(importance) ? importance : 50)),
+      confidence: Math.max(0, Math.min(1, Number.isFinite(confidence) ? confidence : 0.8)),
       visibility: String(data.get("visibility") || "shared"),
       tags: String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean),
+      supersedes: String(data.get("supersedes") || "").split(",").map((v) => v.trim()).filter(Boolean),
+      in_world_time: String(data.get("in_world_time") || "").trim() || null,
+      source,
     };
     try {
       const saved = record.id
@@ -633,6 +736,8 @@ function renderPresets(panel) {
         <div><h3>${esc(presets.name)}</h3><span class="sub">JSON · 保存后覆盖同名预设</span></div>
         <div class="bsx-actions">
           <button class="bsx-btn" type="button" data-act="preset-new">新建</button>
+          <button class="bsx-btn" type="button" data-act="preset-import">导入 JSON</button>
+          <button class="bsx-btn" type="button" data-act="preset-export">导出</button>
           <button class="bsx-btn danger" type="button" data-act="preset-delete">删除</button>
           <button class="bsx-btn primary" type="button" data-act="preset-save">保存</button>
         </div>
@@ -670,6 +775,34 @@ function bindPresets(panel) {
       return;
     }
     const act = event.target.closest("[data-act]")?.dataset.act;
+    if (act === "preset-import") {
+      try {
+        const file = await pickJsonFile();
+        if (!file) return;
+        const data = await readJsonFile(file);
+        const name = String(data?.name || file.name.replace(/\.json$/i, "") || "导入预设").trim();
+        if (presets.list?.some((item) => item.name === name) && !confirm(`预设「${name}」已存在，覆盖？`)) {
+          return;
+        }
+        const saved = await postJSON("api/presets/import", { name, data });
+        presets.name = saved.name || name;
+        presets.preset = await getJSON(`api/presets/${encodeURIComponent(presets.name)}`);
+        await loadPresets(panel);
+        toast(`预设「${presets.name}」已导入`);
+      } catch (err) {
+        toast(`导入预设失败：${err.message}`, true);
+      }
+    }
+    if (act === "preset-export" && presets.name) {
+      try {
+        await downloadFile(
+          `api/presets/${encodeURIComponent(presets.name)}/export`,
+          safeFilename(presets.name, "preset"),
+        );
+      } catch (err) {
+        toast(`导出预设失败：${err.message}`, true);
+      }
+    }
     if (act === "preset-new") {
       const name = prompt("预设名称");
       if (!name || !name.trim()) return;
@@ -727,6 +860,8 @@ function renderGroups(panel) {
       <div class="bsx-detail-head">
         <div><h3>${esc(groups.group.name || groups.id)}</h3><span class="sub">群像 · ${esc(groups.id)}</span></div>
         <div class="bsx-actions">
+          <button class="bsx-btn" type="button" data-act="group-import">导入群像</button>
+          <button class="bsx-btn" type="button" data-act="group-export">导出群像</button>
           <button class="bsx-btn danger" type="button" data-act="group-delete">删除</button>
           <button class="bsx-btn primary" type="button" data-act="group-save">保存</button>
         </div>
@@ -764,6 +899,30 @@ function bindGroups(panel) {
       return;
     }
     const act = event.target.closest("[data-act]")?.dataset.act;
+    if (act === "group-import") {
+      try {
+        const file = await pickJsonFile();
+        if (!file) return;
+        const raw = await readJsonFile(file);
+        const saved = await postJSON("api/groups/import", raw);
+        groups.id = saved.id || "";
+        groups.group = saved;
+        await loadGroups(panel);
+        toast(`群像「${saved.name || saved.id}」已导入`);
+      } catch (err) {
+        toast(`导入群像失败：${err.message}`, true);
+      }
+    }
+    if (act === "group-export" && groups.id) {
+      try {
+        await downloadFile(
+          `api/groups/${encodeURIComponent(groups.id)}/export`,
+          safeFilename(groups.group?.name || groups.id, "group"),
+        );
+      } catch (err) {
+        toast(`导出群像失败：${err.message}`, true);
+      }
+    }
     if (act === "group-save" && groups.id) {
       try {
         const raw = panel.querySelector('[data-role="group-json"]')?.value || "{}";
@@ -860,7 +1019,7 @@ function renderExtensions(panel) {
     ? items.map((item) => `
       <article class="bsx-ext ${item.enabled ? "" : "off"}">
         <header>
-          <div><b>${esc(item.label || item.id)}</b><br><code>${esc(item.id)}</code></div>
+          <div><b>${esc(item.label || item.id)}</b><br><code>${esc(item.id)}</code> <span class="bsx-tag">${item.builtin ? "内置" : "外部"}</span></div>
           <button class="bsx-btn ${item.enabled ? "" : "primary"}" type="button" data-ext="${esc(item.id)}" data-enabled="${item.enabled ? "1" : "0"}">${item.enabled ? "停用" : "启用"}</button>
         </header>
         <p>${esc(item.description || "")}</p>
@@ -870,6 +1029,7 @@ function renderExtensions(panel) {
   panel.innerHTML = `
     <div class="bsx-detail-head">
       <div><h3>扩展</h3><span class="sub">${esc(String(summary.enabled ?? ""))} 启用 / ${esc(String(summary.total ?? items.length))} 总计 · 改动即时生效</span></div>
+      <div class="bsx-actions"><button class="bsx-btn" type="button" data-act="ext-reload">重新扫描 data/extensions</button></div>
     </div>
     <div class="bsx-ext-grid">${cards}</div>`;
 }
@@ -884,6 +1044,17 @@ function bindExtensions(panel) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event) => {
+    const act = event.target.closest("[data-act]")?.dataset.act;
+    if (act === "ext-reload") {
+      try {
+        await postJSON("api/extensions/reload", {});
+        await loadExtensions(panel);
+        toast("扩展清单已重新扫描");
+      } catch (err) {
+        toast(err.message, true);
+      }
+      return;
+    }
     const button = event.target.closest("[data-ext]");
     if (!button || !panel.contains(button)) return;
     const enabled = button.dataset.enabled === "1";

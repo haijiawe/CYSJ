@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
+use dimworld_agent::FileAgentRunStore;
 use dimworld_api::{
     ApiLimits, ApiState, McpRuntimeStatus, MediaServices, parse_cors_origins, router,
 };
@@ -17,6 +18,38 @@ use dimworld_services::{
 };
 use dimworld_store::Store;
 use tracing_subscriber::EnvFilter;
+
+/// 环境变量统一按“大写优先、小写兼容”读取。历史版本只认 `dimworld_*`，
+/// 部署文档写的是 `DIMWORLD_*`；两种都保留，避免升级后配置静默失效。
+fn env_any(names: &[&str]) -> Option<String> {
+    names.iter().find_map(|name| {
+        std::env::var(name)
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    })
+}
+
+fn env_or(names: &[&str], default: &str) -> String {
+    env_any(names).unwrap_or_else(|| default.to_string())
+}
+
+fn env_parse<T: std::str::FromStr>(names: &[&str], default: T) -> T {
+    env_any(names)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(default)
+}
+
+fn env_flag(names: &[&str], default: bool) -> bool {
+    env_any(names)
+        .map(|value| {
+            matches!(
+                value.to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(default)
+}
 
 #[derive(Debug)]
 struct Args {
@@ -52,6 +85,10 @@ struct Args {
     retry_attempts: u32,
     retry_base_ms: u64,
     daily_token_limit: u64,
+    /// 每个令牌每分钟允许的 API 请求数；0 表示不限。
+    rate_limit_per_minute: u32,
+    /// 运行历史最多保留多少条；0 表示不自动清理。
+    agent_run_retention: usize,
     /// 访问令牌。空串表示不校验。
     token: String,
     /// 可选的 MCP server 配置文件；启动时连接并注入工具目录。
@@ -72,87 +109,112 @@ impl Default for Args {
             web_dir: cwd.join("web"),
             host: "127.0.0.1".into(),
             port: 8000,
-            provider: std::env::var("dimworld_PROVIDER").unwrap_or_else(|_| "openai".into()),
-            api_base: std::env::var("OPENAI_BASE_URL")
-                .unwrap_or_else(|_| "https://api.openai.com/v1".into()),
-            api_key: std::env::var("OPENAI_API_KEY").unwrap_or_default(),
-            model: std::env::var("dimworld_MODEL").unwrap_or_else(|_| "gpt-4o-mini".into()),
-            max_context: 8192,
-            tokenizer: std::env::var("dimworld_TOKENIZER").unwrap_or_else(|_| "auto".into()),
-            recursive_world_info: std::env::var("dimworld_WI_RECURSIVE")
-                .map(|v| matches!(v.as_str(), "1" | "true" | "yes"))
-                .unwrap_or(false),
-            max_recursion_steps: std::env::var("dimworld_WI_MAX_RECURSION_STEPS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(3),
-            world_info_min_activations: std::env::var("dimworld_WI_MIN_ACTIVATIONS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0),
-            world_info_min_activations_depth_max: std::env::var(
-                "dimworld_WI_MIN_ACTIVATIONS_DEPTH_MAX",
-            )
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0),
-            world_info_group_scoring: std::env::var("dimworld_WI_GROUP_SCORING")
-                .map(|v| !matches!(v.as_str(), "0" | "false" | "no"))
-                .unwrap_or(true),
+            provider: env_or(&["DIMWORLD_PROVIDER", "dimworld_PROVIDER"], "openai"),
+            api_base: env_or(
+                &["DIMWORLD_API_BASE", "OPENAI_BASE_URL", "dimworld_API_BASE"],
+                "https://api.openai.com/v1",
+            ),
+            api_key: env_any(&["DIMWORLD_API_KEY", "OPENAI_API_KEY", "dimworld_API_KEY"])
+                .unwrap_or_default(),
+            model: env_or(&["DIMWORLD_MODEL", "dimworld_MODEL"], "gpt-4o-mini"),
+            max_context: env_parse(&["DIMWORLD_MAX_CONTEXT", "dimworld_MAX_CONTEXT"], 8192usize),
+            tokenizer: env_or(&["DIMWORLD_TOKENIZER", "dimworld_TOKENIZER"], "auto"),
+            recursive_world_info: env_flag(
+                &["DIMWORLD_WI_RECURSIVE", "dimworld_WI_RECURSIVE"],
+                false,
+            ),
+            max_recursion_steps: env_parse(
+                &[
+                    "DIMWORLD_WI_MAX_RECURSION_STEPS",
+                    "dimworld_WI_MAX_RECURSION_STEPS",
+                ],
+                3usize,
+            ),
+            world_info_min_activations: env_parse(
+                &["DIMWORLD_WI_MIN_ACTIVATIONS", "dimworld_WI_MIN_ACTIVATIONS"],
+                0usize,
+            ),
+            world_info_min_activations_depth_max: env_parse(
+                &[
+                    "DIMWORLD_WI_MIN_ACTIVATIONS_DEPTH_MAX",
+                    "dimworld_WI_MIN_ACTIVATIONS_DEPTH_MAX",
+                ],
+                0usize,
+            ),
+            world_info_group_scoring: env_flag(
+                &["DIMWORLD_WI_GROUP_SCORING", "dimworld_WI_GROUP_SCORING"],
+                true,
+            ),
             user_name: "User".into(),
             persona_description: String::new(),
             author_note_depth: 4,
-            tts_base: std::env::var("dimworld_TTS_BASE_URL").unwrap_or_default(),
-            tts_key: std::env::var("dimworld_TTS_API_KEY").unwrap_or_default(),
-            tts_model: std::env::var("dimworld_TTS_MODEL")
-                .unwrap_or_else(|_| "gpt-4o-mini-tts".into()),
-            tts_voice: std::env::var("dimworld_TTS_VOICE").unwrap_or_else(|_| "alloy".into()),
-            image_base: std::env::var("dimworld_IMAGE_BASE_URL").unwrap_or_default(),
-            image_key: std::env::var("dimworld_IMAGE_API_KEY").unwrap_or_default(),
-            image_model: std::env::var("dimworld_IMAGE_MODEL")
-                .unwrap_or_else(|_| "gpt-image-1".into()),
-            embedding_base: std::env::var("dimworld_EMBEDDING_BASE_URL").unwrap_or_default(),
-            embedding_key: std::env::var("dimworld_EMBEDDING_API_KEY").unwrap_or_default(),
-            embedding_model: std::env::var("dimworld_EMBEDDING_MODEL")
-                .unwrap_or_else(|_| "text-embedding-3-small".into()),
-            local_embedding: std::env::var("dimworld_LOCAL_EMBEDDING")
-                .map(|v| matches!(v.as_str(), "1" | "true" | "yes"))
-                .unwrap_or(false),
-            retry_attempts: std::env::var("dimworld_RETRY_ATTEMPTS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(3),
-            retry_base_ms: std::env::var("dimworld_RETRY_BASE_MS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(500),
-            daily_token_limit: std::env::var("dimworld_DAILY_TOKEN_LIMIT")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0),
-            token: std::env::var("DIMWORLD_TOKEN")
-                .or_else(|_| std::env::var("dimworld_TOKEN"))
+            tts_base: env_or(&["DIMWORLD_TTS_BASE_URL", "dimworld_TTS_BASE_URL"], ""),
+            tts_key: env_any(&["DIMWORLD_TTS_API_KEY", "dimworld_TTS_API_KEY"]).unwrap_or_default(),
+            tts_model: env_or(
+                &["DIMWORLD_TTS_MODEL", "dimworld_TTS_MODEL"],
+                "gpt-4o-mini-tts",
+            ),
+            tts_voice: env_or(&["DIMWORLD_TTS_VOICE", "dimworld_TTS_VOICE"], "alloy"),
+            image_base: env_or(&["DIMWORLD_IMAGE_BASE_URL", "dimworld_IMAGE_BASE_URL"], ""),
+            image_key: env_any(&["DIMWORLD_IMAGE_API_KEY", "dimworld_IMAGE_API_KEY"])
                 .unwrap_or_default(),
-            mcp_config: std::env::var("DIMWORLD_MCP_CONFIG")
-                .ok()
+            image_model: env_or(
+                &["DIMWORLD_IMAGE_MODEL", "dimworld_IMAGE_MODEL"],
+                "gpt-image-1",
+            ),
+            embedding_base: env_or(
+                &["DIMWORLD_EMBEDDING_BASE_URL", "dimworld_EMBEDDING_BASE_URL"],
+                "",
+            ),
+            embedding_key: env_any(&["DIMWORLD_EMBEDDING_API_KEY", "dimworld_EMBEDDING_API_KEY"])
+                .unwrap_or_default(),
+            embedding_model: env_or(
+                &["DIMWORLD_EMBEDDING_MODEL", "dimworld_EMBEDDING_MODEL"],
+                "text-embedding-3-small",
+            ),
+            local_embedding: env_flag(
+                &["DIMWORLD_LOCAL_EMBEDDING", "dimworld_LOCAL_EMBEDDING"],
+                false,
+            ),
+            retry_attempts: env_parse(
+                &["DIMWORLD_RETRY_ATTEMPTS", "dimworld_RETRY_ATTEMPTS"],
+                3u32,
+            ),
+            retry_base_ms: env_parse(
+                &["DIMWORLD_RETRY_BASE_MS", "dimworld_RETRY_BASE_MS"],
+                500u64,
+            ),
+            daily_token_limit: env_parse(
+                &["DIMWORLD_DAILY_TOKEN_LIMIT", "dimworld_DAILY_TOKEN_LIMIT"],
+                0u64,
+            ),
+            rate_limit_per_minute: env_parse(
+                &[
+                    "DIMWORLD_RATE_LIMIT_PER_MINUTE",
+                    "dimworld_RATE_LIMIT_PER_MINUTE",
+                ],
+                0u32,
+            ),
+            agent_run_retention: env_parse(
+                &[
+                    "DIMWORLD_AGENT_RUN_RETENTION",
+                    "dimworld_AGENT_RUN_RETENTION",
+                ],
+                500usize,
+            ),
+            token: env_any(&["DIMWORLD_TOKEN", "dimworld_TOKEN"]).unwrap_or_default(),
+            mcp_config: env_any(&["DIMWORLD_MCP_CONFIG", "dimworld_MCP_CONFIG"])
                 .map(PathBuf::from)
                 .filter(|path| !path.as_os_str().is_empty()),
-            director: std::env::var("dimworld_DIRECTOR")
+            director: env_flag(&["DIMWORLD_DIRECTOR", "dimworld_DIRECTOR"], false),
+            director_mode: env_any(&["DIMWORLD_DIRECTOR_MODE", "dimworld_DIRECTOR_MODE"]),
+            cors_origin: env_any(&["DIMWORLD_CORS_ORIGIN", "dimworld_CORS_ORIGIN"])
                 .map(|value| {
-                    matches!(
-                        value.trim().to_ascii_lowercase().as_str(),
-                        "1" | "true" | "on" | "yes"
-                    )
-                })
-                .unwrap_or(false),
-            director_mode: std::env::var("dimworld_DIRECTOR_MODE")
-                .ok()
-                .filter(|value| !value.trim().is_empty()),
-            cors_origin: std::env::var("dimworld_CORS_ORIGIN")
-                .map(|v| {
-                    v.split(',')
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
+                    value
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|origin| !origin.is_empty())
+                        .map(str::to_string)
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -236,6 +298,15 @@ fn parse_args() -> anyhow::Result<Args> {
             "--daily-token-limit" => {
                 args.daily_token_limit = value()?.parse().context("--daily-token-limit 需要数字")?
             }
+            "--rate-limit-per-minute" => {
+                args.rate_limit_per_minute = value()?
+                    .parse()
+                    .context("--rate-limit-per-minute 需要数字")?
+            }
+            "--agent-run-retention" => {
+                args.agent_run_retention =
+                    value()?.parse().context("--agent-run-retention 需要数字")?
+            }
             "--help" | "-h" => {
                 println!(
                     "Dimworld · server\n\n\
@@ -252,18 +323,19 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--image-base URL] [--image-key KEY] [--image-model NAME]\n\
                      \x20             [--embedding-base URL] [--embedding-key KEY] [--embedding-model NAME]\n\
                      \x20             [--local-embedding] [--retry-attempts 3] [--retry-base-ms 500]\n\
-                     \x20             [--daily-token-limit 0] [--token SECRET]\n\
+                     \x20             [--daily-token-limit 0] [--rate-limit-per-minute 0]\n\
+                     \x20             [--agent-run-retention 500] [--token SECRET]\n\
                      \x20             [--mcp-config PATH]\n\
                      \x20             [--director|--no-director] [--director-mode full|economy|off]\n\
                      \x20             [--cors-origin http://localhost:5173 ...]\n\n\
-                     环境变量: OPENAI_API_KEY / OPENAI_BASE_URL / dimworld_MODEL /\n\
-                     \x20         dimworld_PROVIDER / dimworld_TOKENIZER / dimworld_WI_RECURSIVE /\n\
-                     \x20         dimworld_WI_MAX_RECURSION_STEPS / dimworld_WI_GROUP_SCORING /\n\
-                     \x20         dimworld_WI_MIN_ACTIVATIONS / dimworld_WI_MIN_ACTIVATIONS_DEPTH_MAX /\n\
-                     \x20         dimworld_RETRY_ATTEMPTS / dimworld_RETRY_BASE_MS /\n\
-                     \x20         dimworld_DAILY_TOKEN_LIMIT / DIMWORLD_TOKEN / dimworld_CORS_ORIGIN /\n\
-                     \x20         DIMWORLD_MCP_CONFIG / dimworld_DIRECTOR / dimworld_DIRECTOR_MODE\n\
-                     \x20         dimworld_TTS_* / dimworld_IMAGE_* / dimworld_EMBEDDING_*\n\n\
+                     环境变量（大写优先，小写 dimworld_* 兼容）:\n\
+                     \x20         DIMWORLD_API_KEY / DIMWORLD_API_BASE / OPENAI_API_KEY / OPENAI_BASE_URL /\n\
+                     \x20         DIMWORLD_MODEL / DIMWORLD_PROVIDER / DIMWORLD_MAX_CONTEXT /\n\
+                     \x20         DIMWORLD_TOKENIZER / DIMWORLD_WI_* / DIMWORLD_RETRY_* /\n\
+                     \x20         DIMWORLD_DAILY_TOKEN_LIMIT / DIMWORLD_RATE_LIMIT_PER_MINUTE /\n\
+                     \x20         DIMWORLD_AGENT_RUN_RETENTION / DIMWORLD_TOKEN / DIMWORLD_CORS_ORIGIN /\n\
+                     \x20         DIMWORLD_MCP_CONFIG / DIMWORLD_DIRECTOR / DIMWORLD_DIRECTOR_MODE /\n\
+                     \x20         DIMWORLD_TTS_* / DIMWORLD_IMAGE_* / DIMWORLD_EMBEDDING_*\n\n\
                      协议族: openai-compatible / text-completion / anthropic / gemini；\n\
                      provider 可用 openai、deepseek、moonshot、openrouter、mistralai、groq、\n\
                      xai、fireworks、siliconflow、claude、makersuite、text-generation-webui、\n\
@@ -292,6 +364,15 @@ async fn main() -> anyhow::Result<()> {
 
     let store = Store::new(&args.data_dir)
         .with_context(|| format!("无法初始化数据目录 {}", args.data_dir.display()))?;
+
+    if args.agent_run_retention > 0 {
+        let run_store = FileAgentRunStore::new(args.data_dir.join("agent_runs"));
+        match run_store.prune(args.agent_run_retention) {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!("已清理 {removed} 条旧 Agent 运行轨迹"),
+            Err(err) => tracing::warn!(error = %err, "清理 Agent 运行轨迹失败，保留现有文件"),
+        }
+    }
 
     let provider = dimworld_llm::provider_info(&args.provider);
     let resolved_base = if args.api_base.trim().is_empty() {
@@ -441,8 +522,10 @@ async fn main() -> anyhow::Result<()> {
         provider_id: args.provider.clone(),
         services,
         extensions: Arc::new(ExtensionHost::new(&args.data_dir)),
-        limits: ApiLimits::daily_token_limit(args.daily_token_limit),
+        limits: ApiLimits::daily_token_limit(args.daily_token_limit)
+            .with_rate_limit_per_minute(args.rate_limit_per_minute),
         auth_token: (!args.token.trim().is_empty()).then(|| args.token.clone()),
+        maintenance: Arc::new(tokio::sync::RwLock::new(())),
         cors_origins: parse_cors_origins(&args.cors_origin),
         agent_tools: Vec::new(),
         mcp_tools: Arc::new(std::sync::RwLock::new(mcp_tools)),

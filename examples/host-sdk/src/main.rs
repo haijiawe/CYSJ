@@ -13,14 +13,26 @@ use std::error::Error;
 
 use dimworld_sdk::{DimworldBuilder, tokio};
 
+fn env_any(keys: &[&str], fallback: &str) -> String {
+    keys.iter()
+        .find_map(|key| {
+            std::env::var(key)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .unwrap_or_else(|| fallback.to_string())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let api_base = std::env::var("OPENAI_BASE_URL")
-        .unwrap_or_else(|_| "https://api.openai.com/v1".to_string());
-    let api_key = std::env::var("OPENAI_API_KEY").unwrap_or_default();
-    let model = std::env::var("dimworld_MODEL").unwrap_or_else(|_| "gpt-4o-mini".to_string());
-    let data_dir = std::env::var("dimworld_DATA_DIR").unwrap_or_else(|_| "./data".to_string());
-    let web_dir = std::env::var("dimworld_WEB_DIR").unwrap_or_else(|_| "./web".to_string());
+    let api_base = env_any(
+        &["OPENAI_BASE_URL", "DIMWORLD_API_BASE"],
+        "https://api.openai.com/v1",
+    );
+    let api_key = env_any(&["OPENAI_API_KEY", "DIMWORLD_API_KEY"], "");
+    let model = env_any(&["DIMWORLD_MODEL", "dimworld_MODEL"], "gpt-4o-mini");
+    let data_dir = env_any(&["DIMWORLD_DATA_DIR", "dimworld_DATA_DIR"], "./data");
+    let web_dir = env_any(&["DIMWORLD_WEB_DIR", "dimworld_WEB_DIR"], "./web");
 
     let dimworld = DimworldBuilder::new(data_dir)
         .provider("openai", api_base, api_key)

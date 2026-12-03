@@ -127,6 +127,10 @@ const state = {
   epoch: 0,
   cancelRequested: false,
   isResume: false,
+  history: [],
+  historyOffset: 0,
+  historyTotal: 0,
+  historyLoading: false,
 };
 
 let composerObserver = null;
@@ -1232,17 +1236,20 @@ function renderToolCatalog() {
 function historyItemHtml(run) {
   const active = run.id === state.selectedRunId;
   return `
-    <button class="history-item" type="button" data-run-id="${escapeHtml(run.id)}" aria-current="${active}" ${state.streaming ? "disabled" : ""}>
-      <span class="history-dot ${escapeHtml(statusClass(run.status))}"></span>
-      <span class="history-copy">
-        <span class="history-goal">${escapeHtml(run.goal || "未命名运行")}</span>
-        <span class="history-meta">
-          <span>${escapeHtml(statusLabel(run.status))}</span>
-          <span>${Number(run.steps?.length || 0)} 步</span>
-          <span>${escapeHtml(formatTime(run.started_at_ms))}</span>
+    <div class="history-row">
+      <button class="history-item" type="button" data-run-id="${escapeHtml(run.id)}" aria-current="${active}" ${state.streaming ? "disabled" : ""}>
+        <span class="history-dot ${escapeHtml(statusClass(run.status))}"></span>
+        <span class="history-copy">
+          <span class="history-goal">${escapeHtml(run.goal || "未命名运行")}</span>
+          <span class="history-meta">
+            <span>${escapeHtml(statusLabel(run.status))}</span>
+            <span>${Number(run.steps?.length || 0)} 步</span>
+            <span>${escapeHtml(formatTime(run.started_at_ms))}</span>
+          </span>
         </span>
-      </span>
-    </button>`;
+      </button>
+      <button class="history-del" type="button" data-history-delete="${escapeHtml(run.id)}" title="删除这条运行轨迹" aria-label="删除这条运行轨迹">×</button>
+    </div>`;
 }
 
 function renderHistory() {
@@ -1251,17 +1258,55 @@ function renderHistory() {
     el.historyList.innerHTML = '<p class="muted">还没有任务记录。</p>';
     return;
   }
-  el.historyList.innerHTML = state.history.map(historyItemHtml).join("");
+  const more = state.history.length < state.historyTotal
+    ? `<button class="history-more" type="button" data-history-more ${state.historyLoading ? "disabled" : ""}>${state.historyLoading ? "加载中…" : `加载更多（${state.history.length}/${state.historyTotal}）`}</button>`
+    : `<p class="history-end">已显示全部 ${state.historyTotal} 条</p>`;
+  el.historyList.innerHTML = state.history.map(historyItemHtml).join("") + more;
 }
 
-async function loadHistory() {
+async function loadHistory({ append = false } = {}) {
+  if (state.historyLoading) return;
+  state.historyLoading = true;
+  if (append) renderHistory();
   try {
-    const data = await getJSON("/api/agent/runs?limit=30");
-    state.history = Array.isArray(data.runs) ? data.runs : [];
+    const offset = append ? state.history.length : 0;
+    const data = await getJSON(`/api/agent/runs?limit=30&offset=${offset}`);
+    const runs = Array.isArray(data.runs) ? data.runs : [];
+    state.history = append ? [...(state.history || []), ...runs] : runs;
+    state.historyOffset = state.history.length;
+    state.historyTotal = Number(data.total) || state.history.length;
+    state.historyLoading = false;
     renderHistory();
   } catch (err) {
+    state.historyLoading = false;
     el.historyList.innerHTML = `<p class="muted">运行历史读取失败：${escapeHtml(err.message || err)}</p>`;
+    if (append) toast(`加载更多失败：${err.message || err}`, true);
   }
+}
+
+async function deleteHistoryRun(id) {
+  if (!id || state.streaming) {
+    toast("当前运行还在继续；先取消或等它结束，再删除历史。", true);
+    return;
+  }
+  if (!confirm(`删除运行「${shortId(id)}」？轨迹文件会从磁盘移除，不可恢复。`)) return;
+  try {
+    await deleteJSON(`/api/agent/runs/${encodeURIComponent(id)}`);
+    if (state.selectedRunId === id) {
+      state.selectedRunId = null;
+      state.run = null;
+    }
+    await loadHistory();
+    setPageStatus(`已删除 ${shortId(id)}`, "ok");
+    toast("运行轨迹已删除");
+  } catch (err) {
+    toast(`删除运行失败：${err.message || err}`, true);
+  }
+}
+
+async function loadMoreHistory() {
+  if (state.historyLoading || state.history.length >= state.historyTotal) return;
+  await loadHistory({ append: true });
 }
 
 async function loadRun(id) {
@@ -1836,6 +1881,16 @@ function bind() {
   });
 
   el.historyList.addEventListener("click", (event) => {
+    const remove = event.target.closest("button[data-history-delete]");
+    if (remove && !remove.disabled) {
+      void deleteHistoryRun(remove.dataset.historyDelete);
+      return;
+    }
+    const more = event.target.closest("button[data-history-more]");
+    if (more && !more.disabled) {
+      void loadMoreHistory();
+      return;
+    }
     const button = event.target.closest("button[data-run-id]");
     if (!button || button.disabled) return;
     if (document.querySelector(".app.creator-from-agent")) {

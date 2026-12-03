@@ -1,3 +1,5 @@
+# ⚠️ 历史文件：对应已移除的多租户网关；当前单用户入口见 deploy/Caddyfile。
+#
 # 把 world.example.com 换成你的域名；也可在 deploy/.env 里设置 DIMWORLD_DOMAIN。
 # Caddy 负责 TLS，网关只监听容器网络的 8000，不直接暴露到宿主机。
 {$DIMWORLD_DOMAIN:world.example.com} {

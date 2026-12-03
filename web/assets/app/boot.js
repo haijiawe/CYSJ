@@ -38,6 +38,7 @@ import { showEmptyChat } from "./messages.js";
 import { closeModal, handleMessageAction, openModal } from "./actions.js";
 import { renderCharacterInspector, toggleWorld } from "./inspector.js";
 import {
+  extractChatMemory,
   generateMemorySummary,
   updateMemoryMeta,
 } from "./memory.js";
@@ -172,6 +173,9 @@ export function bind() {
   });
   $("#summarizeMemoryBtn").addEventListener("click", () => {
     generateMemorySummary().catch((err) => toast(err.message, true));
+  });
+  $("#extractMemoryBtn").addEventListener("click", () => {
+    extractChatMemory().catch((err) => toast(err.message, true));
   });
   $("#refreshBtn").addEventListener("click", () => {
     if (state.sceneMode === "group" && state.scene?.group && state.groupChatId) {

@@ -427,6 +427,9 @@ pub struct SettingsResponse {
     pub world_info_min_activations_depth_max: usize,
     pub world_info_group_scoring: bool,
     pub daily_token_limit: Option<u64>,
+    /// 每令牌每分钟请求上限；null 表示不限。
+    #[serde(default)]
+    pub rate_limit_per_minute: Option<u32>,
     pub prompt_order: Vec<PromptSection>,
     pub prompt_sections: Vec<PromptSectionInfo>,
     pub instruct: InstructSettings,

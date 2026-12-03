@@ -1,5 +1,5 @@
 {
-  "schema": "troupe.character_bible.v1",
+  "schema": "dimworld.character_bible.v1",
   "characters": [
     {
       "name": "艾琳",
