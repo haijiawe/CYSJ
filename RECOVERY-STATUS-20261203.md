@@ -8,6 +8,7 @@
 - **前端可用，后端二进制可用，用户聊天数据恢复出了一批候选内容，但原始聊天文件没有回来。** 当前 `E:\GitHub\CYSJ\web` 的 38 个文件是浏览器缓存恢复版；`dimworld-cli.exe` 还能启动 8012 服务；从 `index.sqlite3` 主库和 36 MB WAL 页帧中解析出 41 个 chats、3,401 条 messages，已导出为 JSONL/CSV，并做了一个离线查看器。数据库当前逻辑表仍是 `chats=0`、`messages=0`，说明这些内容来自旧页/WAL，不是可直接使用的原聊天 JSONL。
 - **已建立新的 Git 恢复基线，并且源码已能整体编译。** 混合工程已初始化为 `recovery-2026-12-03` 分支；最新一轮把 `agent.rs` 骨架、`planner.rs`、`aux_stream.rs` 接回，补齐 Agent 路由与状态字段，`cargo check --workspace` 已通过，`cargo build -p dimworld-cli` 已生成可执行文件，并从恢复源码启动了 `8014` 服务。这是恢复仓库，不是原始 `.git` 历史。
 - **第二轮补强（2026-12-03 下午）**：Agent 四内置工具、写工具逐次审批、运行时取消、沙箱策略闸门、真实进程内生成租约、MCP 客户端与全量测试已接通；`cargo test --workspace` 249 passed。最新状态与缺口以第七节和 `SOURCE-RECOVERY-AUDIT-20261203.md` 为准，第二至六节保留第一轮取证快照。
+- **第四轮重写（2026-12-03 深夜）**：不再等 `creator.rs` / `ensemble.rs` 的逐字节恢复，按当前运行时契约重写请求、超时、配额预扣和 usage 记账层，并把 `aux_stream.rs` 接入模块树。`cargo test --workspace` 264 passed、0 failed、1 ignored doctest；最终二进制 SHA256 `A15E844E...`；设定师与群像都已用真实模型跑通。第十节为详细记录。
 
 ## 二、已经落地的恢复物
 
@@ -218,6 +219,46 @@ cargo build -p dimworld-cli             -> Finished
 1. `creator.rs` / `ensemble.rs` 仍是 2026-12-01 旧版；`director/generate` 只是局部补强。
 2. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺。
 3. `planner.rs` 仍是类型别名；`tests.rs` 仍空；`aux_stream.rs` 只有主体。
+4. MCP 只有静态配置文件入口，没有运行时增删/重连/刷新/OAuth 交互授权。
+5. 配额账本没有多进程压力测试；hold TTL 20 分钟，进程崩溃最多占用 20 分钟额度。
+6. `locks/` 下锁文件只增不减，尚无清理策略。
+7. 原始 `.git` 仍为 0%。
+
+## 10. 2026-12-03 第四轮：重写设定师与群像
+
+### 10.1 已闭合
+
+- `creator.rs`：每轮尝试单独按 `estimate_prompt_tokens + max_tokens` 预扣；首轮超额返回 429，自修轮超额保留首轮草稿。`run_model` 改用 `aux_stream::collect_stream`，统一 120 秒超时；成功调用按上游 `ChatUsage` 记账，缺失时回退本地估算，记录 `kind:"creator"`、`character:"设定师"`。
+- `ensemble.rs`：构建全部演员计划后按 `prompt_tokens + min(max_tokens, ACTOR_MAX_TOKENS)` 汇总预扣整轮配额；演员与落盘完成、记忆回写任务启动后、导演后置前 `settle`，避免挡住导演。`collect_actor_reply` 返回 `ChatUsage`，演员优先按上游 prompt/completion/cached 记账，缺失时回退计划估算和本地文本估算。
+- `lib.rs`：新增 `mod aux_stream;`，让此前未编译的 `aux_stream.rs` 进入模块树；删除旧的 `record_generation_usage` 软记账函数；新增 creator 配额 429、creator usage、群场景 usage、群场景配额 429 测试。
+- 保留原有提示词、结构校验、自修一次、raw 回退和群像多演员/悄悄话/失败跳过行为，避免整文件推倒造成大面积回归。
+- 代码提交：`af4c0b3 recover: rewrite creator and ensemble request/quota layers`。
+
+### 10.2 验证
+
+```text
+cargo fmt --all                         -> ok
+cargo check --workspace --all-targets   -> Finished
+cargo test --workspace                  -> 264 passed; 0 failed; 1 ignored doctest
+cargo clippy --workspace --all-targets  -> exit 0，零 warning
+cargo build -p dimworld-cli             -> Finished
+```
+
+最终二进制：`E:\cysj-target-api\debug\dimworld-cli.exe`，26,852,864 字节，SHA256 `A15E844EE54A3301023D21F1DA236C340B5DBD387C6CDFB6B28110F9CC29A9D8`。
+
+8014 用该二进制、`--director --director-mode full` 启动，PID `24972`；4 个内置工具、10 个恢复群、2 个角色。
+
+运行层实测：
+
+- 设定师真实调用：HTTP 200，返回“深夜便利店夜班店员”结构化角色草稿，usage `kind:"creator"` 402 / 227。
+- 群像真实调用：SSE `scene_done`，`spoke=2`、`failed=0`，白石凛和顾长川都返回“收到。”；usage 884 / 3、924 / 3，导演 1,488 / 68。
+- 临时群、设定师/群像探针文件和 SSE 文件已清理；8014 恢复为 10 个群、2 个角色。
+
+### 10.3 仍然缺
+
+1. 这轮重写的是 `creator/ensemble` 的请求、超时、配额和 usage 层；最新版提示词体系、细节分支和完整业务逻辑仍以 2026-12-01 旧后端为底，不是逐字节副本。
+2. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺；现有 41 chats / 3,401 messages 只是旧页与 WAL 候选。
+3. `planner.rs` 仍是类型别名；`tests.rs` 仍空；`aux_stream.rs` 只有统一流消费主体。
 4. MCP 只有静态配置文件入口，没有运行时增删/重连/刷新/OAuth 交互授权。
 5. 配额账本没有多进程压力测试；hold TTL 20 分钟，进程崩溃最多占用 20 分钟额度。
 6. `locks/` 下锁文件只增不减，尚无清理策略。
