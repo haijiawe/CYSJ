@@ -401,7 +401,21 @@ async fn main() -> anyhow::Result<()> {
         embedding_model: args.embedding_model.clone(),
     };
     let engine = Engine::new(store, model, config);
-    let (mcp_tools, mcp_status) = match args.mcp_config.as_deref() {
+    let mcp_config_path = args
+        .mcp_config
+        .clone()
+        .or_else(|| dimworld_api::load_persisted_mcp_config(&args.data_dir));
+    if args.mcp_config.is_none()
+        && let Some(path) = &mcp_config_path
+    {
+        tracing::info!(path = %path.display(), "沿用上次在界面里选择的 MCP 配置路径");
+    }
+    if let Some(path) = &mcp_config_path
+        && let Err(err) = dimworld_api::refresh_mcp_config_oauth_tokens(path).await
+    {
+        tracing::warn!(path = %path.display(), error = %err, "MCP OAuth 刷新写回失败，继续启动");
+    }
+    let (mcp_tools, mcp_status) = match mcp_config_path.as_deref() {
         Some(path) => {
             let report = dimworld_agent::load_mcp_config(path)
                 .await
@@ -432,7 +446,7 @@ async fn main() -> anyhow::Result<()> {
         cors_origins: parse_cors_origins(&args.cors_origin),
         agent_tools: Vec::new(),
         mcp_tools: Arc::new(std::sync::RwLock::new(mcp_tools)),
-        mcp_config_path: Arc::new(std::sync::RwLock::new(args.mcp_config.clone())),
+        mcp_config_path: Arc::new(std::sync::RwLock::new(mcp_config_path)),
         mcp_status: Arc::new(std::sync::Mutex::new(mcp_status)),
         mcp_oauth_pending: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),

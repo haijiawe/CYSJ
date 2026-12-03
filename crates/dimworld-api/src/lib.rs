@@ -201,7 +201,16 @@ mod mcp_admin;
 mod recall;
 
 pub use agent_approval::AgentApprovalHub;
+pub use mcp_admin::{clear_mcp_client_cache, load_persisted_mcp_config, save_persisted_mcp_config};
 use recall::rank_memory_records;
+
+/// 启动或重载前刷新配置里的 OAuth token，并把轮换后的 token 写回磁盘。
+/// 返回实际写回的 server 数；错误以字符串返回，调用方可以降级为只记日志。
+pub async fn refresh_mcp_config_oauth_tokens(path: &FsPath) -> Result<usize, String> {
+    mcp_admin::refresh_all_oauth_tokens(path)
+        .await
+        .map_err(|err| err.message().to_string())
+}
 
 pub fn router(state: Arc<ApiState>) -> Router {
     let web_dir = state.web_dir.clone();

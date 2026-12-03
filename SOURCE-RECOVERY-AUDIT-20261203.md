@@ -440,7 +440,47 @@ API 单测 112；`mcp_admin` 模块 8 个测试。最终二进制 `E:\cysj-targe
 
 ### 13.7 仍然存在的限制
 
+> 下面第 1–3 项已在第 14 节（第十轮）补齐；本节保留当时的交付状态。
+
 1. `PUT /api/agent/mcp/config` 的路径只在当前进程有效；8014 重启后仍回到启动参数状态，不会自动恢复上次 UI 设置的路径。
 2. OAuth refresh token 换到的新 token 在运行时内存中使用，未把轮换后的 refresh token 回写磁盘。
 3. resources/prompts 每次请求重新连接 server（stdio 会启动子进程），没有复用 `McpClient` 缓存；功能可用，但高频浏览有启动成本。
 4. 原始聊天 JSONL、角色卡、世界书、swipes、完整 header 和原始 `.git` 仍未找回；`creator/ensemble` 不是最新版逐字副本。
+
+## 14. 2026-12-03 第十轮：补齐 MCP 三个技术边界
+
+### 14.1 已落地
+
+- 配置路径持久化：数据目录新增 `mcp-config-path.json`。`PUT /api/agent/mcp/config` 成功切换后写入，清空路径时删除；CLI 未显式传 `--mcp-config` 时读取该指针并加载。显式 `--mcp-config` 仍优先，指针失效时按未配置启动，不会阻塞启动。
+- OAuth token 回写：`dimworld-agent` 新增公开的 `refresh_mcp_oauth_token` 与 `mcp_oauth_token_is_fresh`。API 在切换配置、重载、单 server 测试和 resources/prompts 重连前，把过期且带 refresh token 的 server 刷新一次，并将 `access_token`、轮换后的 `refresh_token`、`expires_at_ms` 原子写回配置；写回前自动备份。
+- resources/prompts 连接复用：`mcp_admin` 增加进程内 `McpClient` 缓存，key 为配置路径 + server 名 + 配置修改时间；命中直接复用，配置写入/路径切换/备份恢复/清空时整体失效；单次请求失败会驱逐该 server，下一次重连。缓存上限 32 个，超过后淘汰最早插入项。
+- 兼容性：不改变已有 API 形状，不改变 `GET /export` 的根配置返回，不回退上一轮 MCP 增删改查能力。
+
+### 14.2 验证
+
+```text
+cargo fmt --all                                  -> ok
+cargo test --workspace                           -> 302 passed; 0 failed; 0 ignored
+cargo clippy --workspace --all-targets -- -D warnings -> exit 0，零 warning
+cargo build -p dimworld-cli                      -> Finished
+```
+
+新二进制：`E:\cysj-target-api\debug\dimworld-cli.exe`，27,923,456 字节，SHA256 `3A172C0F9F92A6E7BEC21DFC6CED504BDF4544B61356D8D339F1B0F089B133FE`。
+
+真实 API 回归（8017，独立数据目录 + Python MCP 探针 + OAuth HTTP mock）：
+
+- 通过 `PUT /api/agent/mcp/config` 切到过期 token 配置：mock 收到 `refresh_token=refresh-1`，配置写回 `access_token=access-2`、`refresh_token=refresh-2`、新的 `expires_at_ms`；数据目录出现 `mcp-config-path.json`。
+- 停止 8017，把配置改回过期 `refresh-2`，不带 `--mcp-config` 重启：日志出现“沿用上次在界面里选择的 MCP 配置路径”，mock 收到 `refresh_token=refresh-2`，配置写回 `access-3` / `refresh-3`；`GET /api/agent/mcp` 显示 `configured:true` 和该路径。
+- 切到 stdio 探针配置后，连续两次 `GET /resources`、两次 `GET /prompts`：探针启动日志只增加 1 次（`starts_before=1 -> starts_after=2`），说明后三次复用了同一个 `McpClient`。
+- 手工改写 stdio 配置后再取 resources：探针启动日志再增加 1 次，说明配置修改时间变化会让缓存失效。
+- `PUT /api/agent/mcp/config` 传空路径：返回 `configured:false`，`mcp-config-path.json` 被删除。
+
+验证后已停止 8017、OAuth mock，清理探针进程和 `three-boundaries-smoke` 临时目录。8014 用新二进制重启（PID `35844`），仍保持未配置 MCP，4/4 内置工具，`/api/health` 200。
+
+### 14.3 仍然存在的限制
+
+1. 原始聊天 JSONL、角色卡、世界书、swipes、完整 header 和原始 `.git` 仍未找回；这不是本轮代码能补回的内容。
+2. resources/prompts 缓存只覆盖这两个只读接口；Agent 工具调用仍使用启动/重载时注册的 `McpClient`，长时间运行后 token 过期需要重载 MCP 才会换新 token。
+3. SQLite/文件级多进程配置写锁仍按上一轮策略工作；锁文件不自动删除。
+
+

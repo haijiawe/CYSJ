@@ -28,7 +28,7 @@ mod tests;
 
 pub use mcp::{
     McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpOAuthTokens, McpServerConfig,
-    exchange_mcp_authorization_code,
+    exchange_mcp_authorization_code, mcp_oauth_token_is_fresh, refresh_mcp_oauth_token,
 };
 pub use mcp_config::{McpConfigError, McpLoadReport, connect_configured_server, load_mcp_config};
 pub use planner::{JsonModelPlanner, LayeredPlanner, NativeToolPlanner};

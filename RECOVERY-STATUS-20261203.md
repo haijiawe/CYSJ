@@ -458,7 +458,45 @@ cargo build -p dimworld-cli                      -> Finished
 
 ### 15.3 已知限制
 
+> 下面第 1–3 项已在第 16 节（第十轮）补齐；本节保留当时的交付状态。
+
 1. 配置路径不持久化，8014 重启后回到启动参数状态。
 2. OAuth refresh 轮换后的 refresh token 未回写磁盘。
 3. resources/prompts 每次请求重连 server，不缓存 client。
 4. 原始聊天 JSONL、角色卡、世界书、swipes、完整 header 和原始 `.git` 仍未找回。
+
+## 16. 2026-12-03 第十轮：三个 MCP 技术边界补齐
+
+### 16.1 已落地
+
+1. 配置路径跨重启持久化：数据目录写入 `mcp-config-path.json`；API 切换/清除路径时同步写入/删除；CLI 无 `--mcp-config` 时回退读取；显式参数优先，指针失效按未配置启动。
+2. OAuth refresh token 回写：agent 暴露刷新函数与新鲜度判断；API 在切换配置、重载、单 server 测试、resources/prompts 重连前刷新过期 token，把 access/refresh/expires 原子写回配置并自动备份。
+3. resources/prompts 复用 `McpClient`：按“配置路径 + server 名 + 配置修改时间”缓存；配置写入、路径切换、备份恢复、清空时失效；请求失败驱逐并下次重连。
+
+### 16.2 验证
+
+```text
+cargo fmt --all                                        -> ok
+cargo test --workspace                                 -> 302 passed; 0 failed; 0 ignored
+cargo clippy --workspace --all-targets -- -D warnings  -> exit 0，零 warning
+cargo build -p dimworld-cli                            -> Finished
+```
+
+新二进制 `E:\cysj-target-api\debug\dimworld-cli.exe`：27,923,456 字节，SHA256 `3A172C0F9F92A6E7BEC21DFC6CED504BDF4544B61356D8D339F1B0F089B133FE`。
+
+真实回归（8017 + Python stdio 探针 + OAuth HTTP mock）：
+
+- 过期 token 配置经 API 切换后，mock 收到 `refresh-1`，配置写回 `access-2` / `refresh-2` / 新过期时间。
+- 停掉 8017，把配置改回过期 `refresh-2`，不带 `--mcp-config` 重启：日志显示沿用记住的路径，mock 收到 `refresh-2`，配置写回 `access-3` / `refresh-3`。
+- stdio 探针连续两次 resources + 两次 prompts，只新增 1 个探针进程；手工改配置后再请求，新增 1 个探针进程，证明复用与失效都生效。
+- 空路径清除后 `mcp-config-path.json` 消失，`configured:false`。
+
+验证后 8017、OAuth mock、探针进程和临时目录已清理。8014 用新二进制重启（PID `35844`），MCP 未配置，4/4 内置工具，`/api/health` 200。
+
+### 16.3 仍然缺
+
+1. 原始聊天 JSONL、角色卡、世界书、swipes、完整 header、原始 `.git` 仍缺，无法由代码补回。
+2. Agent 工具执行使用的 MCP client 仍是启动/重载时注册的那一批；长时间运行后 token 过期需要重载 MCP 才会换新 token。
+3. 锁文件按上一轮策略保留，不自动删除。
+
+

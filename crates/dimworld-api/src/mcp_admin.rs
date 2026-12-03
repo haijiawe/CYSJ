@@ -4,11 +4,12 @@
 //! 连接成功后才原子替换配置和工具。这样新增一个坏 server 不会破坏当前进程里
 //! 已经可用的 MCP 工具。
 
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, LazyLock, Mutex as StdMutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use axum::Json;
 use axum::extract::{Path as RoutePath, Query, State};
@@ -26,6 +27,16 @@ use crate::{ApiError, ApiState, McpRuntimeStatus, PendingMcpOAuth};
 
 static CONFIG_LOCK: Mutex<()> = Mutex::const_new(());
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// resources/prompts 的进程内连接缓存。stdio server 每次重连都要拉子进程，
+/// 这里按“配置路径 + server 名 + 配置修改时间”复用已经握手的客户端。
+struct CachedMcpClient {
+    client: Arc<dimworld_agent::McpClient>,
+    modified: Option<SystemTime>,
+}
+
+static CLIENT_CACHE: LazyLock<StdMutex<HashMap<String, CachedMcpClient>>> =
+    LazyLock::new(|| StdMutex::new(HashMap::new()));
 
 /// 一个进程内 + 进程外的配置写锁。进程内先由 `CONFIG_LOCK` 串行化，
 /// 进程外再用配置文件旁的 `.lock` 文件做短临界区，避免两个 dimworld
@@ -230,6 +241,9 @@ pub async fn test_named_server(
     RoutePath(name): RoutePath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let path = config_path(&state)?;
+    if let Err(err) = refresh_oauth_tokens_for_server(&path, name.trim()).await {
+        tracing::warn!(server = %name, error = err.message(), "MCP OAuth 刷新写回失败，继续测试");
+    }
     let root = read_config(&path)?;
     let Some((effective, server)) = find_server_value(&root, name.trim())? else {
         return Err(ApiError::new(
@@ -281,13 +295,18 @@ pub async fn set_config_path(
     State(state): State<Arc<ApiState>>,
     Json(body): Json<SetConfigBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let _guard = CONFIG_LOCK.lock().await;
     let Some(raw_path) = body
         .path
         .as_deref()
         .map(str::trim)
         .filter(|path| !path.is_empty())
     else {
+        save_persisted_mcp_config(state.engine.store.root(), None).map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("清除 MCP 配置路径记录失败: {err}"),
+            )
+        })?;
         *state
             .mcp_config_path
             .write()
@@ -301,6 +320,7 @@ pub async fn set_config_path(
             .mcp_status
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = McpRuntimeStatus::default();
+        clear_mcp_client_cache();
         return Ok(Json(
             json!({"ok": true, "configured": false, "tools": 0, "servers": []}),
         ));
@@ -336,9 +356,22 @@ pub async fn set_config_path(
         read_config(&path)?;
     }
 
+    // 切换前的旧 token 先在锁外刷新写回；失败只记日志，真正连接时仍有
+    // client credentials 兜底。
+    if let Err(err) = refresh_all_oauth_tokens(&path).await {
+        tracing::warn!(path = %path.display(), error = err.message(), "MCP OAuth 刷新写回失败");
+    }
+
+    let _guard = CONFIG_LOCK.lock().await;
     let report = dimworld_agent::load_mcp_config(&path)
         .await
         .map_err(|err| bad_request(format!("MCP 配置加载失败: {err}")))?;
+    save_persisted_mcp_config(state.engine.store.root(), Some(&path)).map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("保存 MCP 配置路径记录失败: {err}"),
+        )
+    })?;
     let tools = report.tools.len();
     *state
         .mcp_config_path
@@ -356,6 +389,7 @@ pub async fn set_config_path(
         report.failures.clone(),
         Some(dimworld_store::current_time_ms()),
     );
+    clear_mcp_client_cache();
     Ok(Json(json!({
         "ok": true,
         "configured": true,
@@ -778,16 +812,21 @@ fn write_config_atomic(path: &Path, root: &Value) -> Result<Option<String>, ApiE
             format!("替换 MCP 配置失败: {err}"),
         ));
     }
+    clear_mcp_client_cache();
     Ok(backup)
 }
 
-/// 列出某个 server 的资源。每次请求按需连接，不缓存 stdio 子进程。
+/// 列出某个 server 的资源。复用进程内已经握手的客户端，配置变化后自动失效。
 pub async fn list_resources(
     State(state): State<Arc<ApiState>>,
     RoutePath(name): RoutePath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let client = open_server(&state, &name).await?;
-    let result = client.list_resources().await.map_err(mcp_gateway_error)?;
+    let result = client.list_resources().await;
+    if result.is_err() {
+        drop_cached_server(&state, &name);
+    }
+    let result = result.map_err(mcp_gateway_error)?;
     Ok(Json(json!({"ok": true, "server": name, "result": result})))
 }
 
@@ -802,7 +841,11 @@ pub async fn read_resource(
         return Err(bad_request("资源 uri 不能为空"));
     }
     let client = open_server(&state, &name).await?;
-    let result = client.read_resource(uri).await.map_err(mcp_gateway_error)?;
+    let result = client.read_resource(uri).await;
+    if result.is_err() {
+        drop_cached_server(&state, &name);
+    }
+    let result = result.map_err(mcp_gateway_error)?;
     Ok(Json(
         json!({"ok": true, "server": name, "uri": uri, "result": result}),
     ))
@@ -814,7 +857,11 @@ pub async fn list_prompts(
     RoutePath(name): RoutePath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let client = open_server(&state, &name).await?;
-    let result = client.list_prompts().await.map_err(mcp_gateway_error)?;
+    let result = client.list_prompts().await;
+    if result.is_err() {
+        drop_cached_server(&state, &name);
+    }
+    let result = result.map_err(mcp_gateway_error)?;
     Ok(Json(json!({"ok": true, "server": name, "result": result})))
 }
 
@@ -833,10 +880,11 @@ pub async fn get_prompt(
         return Err(bad_request("提示词 arguments 必须是 JSON 对象"));
     }
     let client = open_server(&state, &name).await?;
-    let result = client
-        .get_prompt(prompt_name, arguments)
-        .await
-        .map_err(mcp_gateway_error)?;
+    let result = client.get_prompt(prompt_name, arguments).await;
+    if result.is_err() {
+        drop_cached_server(&state, &name);
+    }
+    let result = result.map_err(mcp_gateway_error)?;
     Ok(Json(json!({
         "ok": true,
         "server": name,
@@ -857,11 +905,106 @@ pub struct PromptGetBody {
     pub arguments: Option<Value>,
 }
 
-async fn open_server(state: &ApiState, name: &str) -> Result<dimworld_agent::McpClient, ApiError> {
+async fn open_server(
+    state: &ApiState,
+    name: &str,
+) -> Result<Arc<dimworld_agent::McpClient>, ApiError> {
     let path = config_path(state)?;
-    dimworld_agent::connect_configured_server(&path, name.trim())
-        .await
-        .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))
+    let name = name.trim();
+    if let Some(client) = cached_client(&path, name) {
+        return Ok(client);
+    }
+    // 过期 token 先刷新并写回配置；失败不阻塞连接，现有加载器还会回退
+    // client credentials，最终错误由真正连接 server 的那一步给出。
+    if let Err(err) = refresh_oauth_tokens_for_server(&path, name).await {
+        tracing::warn!(
+            server = name,
+            error = err.message(),
+            "MCP OAuth 刷新写回失败，继续连接"
+        );
+    }
+    let modified = config_modified(&path);
+    let client = Arc::new(
+        dimworld_agent::connect_configured_server(&path, name)
+            .await
+            .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))?,
+    );
+    // 连接期间配置被改写时不缓存，避免把旧配置的进程当成新配置复用。
+    if config_modified(&path) == modified {
+        cache_client(&path, name, Arc::clone(&client), modified);
+    }
+    Ok(client)
+}
+
+fn cache_key(path: &Path, name: &str) -> String {
+    format!("{}\u{1f}{name}", path.display())
+}
+
+fn config_modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+}
+
+fn cached_client(path: &Path, name: &str) -> Option<Arc<dimworld_agent::McpClient>> {
+    let key = cache_key(path, name);
+    let modified = config_modified(path);
+    let mut cache = CLIENT_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match cache.get(&key) {
+        Some(entry) if entry.modified == modified => Some(Arc::clone(&entry.client)),
+        Some(_) => {
+            cache.remove(&key);
+            None
+        }
+        None => None,
+    }
+}
+
+fn cache_client(
+    path: &Path,
+    name: &str,
+    client: Arc<dimworld_agent::McpClient>,
+    modified: Option<SystemTime>,
+) {
+    let key = cache_key(path, name);
+    let mut cache = CLIENT_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if cache.len() >= 32
+        && !cache.contains_key(&key)
+        && let Some(oldest) = cache.keys().next().cloned()
+    {
+        cache.remove(&oldest);
+    }
+    cache.insert(key, CachedMcpClient { client, modified });
+}
+
+fn drop_cached_server(state: &ApiState, name: &str) {
+    if let Ok(path) = config_path(state) {
+        evict_cached_client(&path, name.trim());
+    }
+}
+
+fn evict_cached_client(path: &Path, name: &str) {
+    let key = cache_key(path, name);
+    let removed = CLIENT_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(&key);
+    drop(removed);
+}
+
+/// 配置写入、路径切换或恢复备份后清空全部按需连接，避免继续用旧凭据/旧进程。
+pub fn clear_mcp_client_cache() {
+    let old = {
+        let mut cache = CLIENT_CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *cache)
+    };
+    drop(old);
 }
 
 fn mcp_gateway_error(err: dimworld_agent::McpError) -> ApiError {
@@ -889,6 +1032,64 @@ fn config_path(state: &ApiState) -> Result<PathBuf, ApiError> {
                 "启动时未配置 --mcp-config，无法增删 MCP server",
             )
         })
+}
+
+const MCP_POINTER_FILE: &str = "mcp-config-path.json";
+
+fn pointer_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(MCP_POINTER_FILE)
+}
+
+/// 读取数据目录里记住的 MCP 配置路径。文件不存在、格式坏、路径失效时返回
+/// `None`，让启动流程回到“未配置”，而不是因为一个旧指针起不来。
+pub fn load_persisted_mcp_config(data_dir: &Path) -> Option<PathBuf> {
+    let file = pointer_path(data_dir);
+    let text = fs::read_to_string(&file).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let raw = value.get("path")?.as_str()?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    if !path.is_absolute() {
+        tracing::warn!(path = %raw, "忽略非绝对路径的 MCP 配置指针");
+        return None;
+    }
+    if !path.is_file() {
+        tracing::warn!(path = %raw, "记住的 MCP 配置文件已不存在，按未配置启动");
+        return None;
+    }
+    Some(path)
+}
+
+/// 把当前 MCP 配置路径写进数据目录；`None` 表示清除记住的路径。
+pub fn save_persisted_mcp_config(data_dir: &Path, path: Option<&Path>) -> std::io::Result<()> {
+    let file = pointer_path(data_dir);
+    match path {
+        Some(path) => {
+            if !path.is_absolute() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "MCP 配置路径必须是绝对路径",
+                ));
+            }
+            fs::create_dir_all(data_dir)?;
+            let body = serde_json::to_vec_pretty(&json!({"path": path.display().to_string()}))
+                .map_err(std::io::Error::other)?;
+            let temp = temp_path(&file);
+            fs::write(&temp, body)?;
+            if let Err(err) = fs::rename(&temp, &file) {
+                let _ = fs::remove_file(&temp);
+                return Err(err);
+            }
+        }
+        None => match fs::remove_file(&file) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err),
+        },
+    }
+    Ok(())
 }
 
 fn read_config(path: &Path) -> Result<Value, ApiError> {
@@ -1083,6 +1284,159 @@ fn find_server_value(root: &Value, name: &str) -> Result<Option<(String, Value)>
     Ok(None)
 }
 
+fn oauth_config_from_value(value: &Value) -> Option<dimworld_agent::McpOAuthConfig> {
+    let object = value.as_object()?;
+    let text = |key: &str| {
+        object
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    Some(dimworld_agent::McpOAuthConfig {
+        token_url: text("token_url"),
+        client_id: text("client_id"),
+        client_secret: text("client_secret"),
+        scope: text("scope"),
+        authorization_url: text("authorization_url"),
+        redirect_uri: text("redirect_uri"),
+        access_token: text("access_token"),
+        refresh_token: text("refresh_token"),
+        expires_at_ms: object.get("expires_at_ms").and_then(Value::as_u64),
+    })
+}
+
+fn apply_oauth_tokens(value: &mut Value, tokens: &dimworld_agent::McpOAuthTokens) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    object.insert("access_token".into(), json!(tokens.access_token));
+    if let Some(refresh_token) = &tokens.refresh_token {
+        object.insert("refresh_token".into(), json!(refresh_token));
+    }
+    if let Some(expires_at_ms) = tokens.expires_at_ms {
+        object.insert("expires_at_ms".into(), json!(expires_at_ms));
+    }
+}
+
+fn oauth_candidates(
+    root: &Value,
+    only: Option<&str>,
+) -> Result<Vec<(String, dimworld_agent::McpOAuthConfig)>, ApiError> {
+    let object = root
+        .as_object()
+        .ok_or_else(|| bad_request("MCP 配置根节点必须是 JSON 对象"))?;
+    let mut candidates = Vec::new();
+    let mut push = |name: String, server: &Value| {
+        if only.is_some_and(|wanted| wanted != name) {
+            return;
+        }
+        if !server
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+        {
+            return;
+        }
+        let Some(oauth) = server.get("oauth") else {
+            return;
+        };
+        let Some(config) = oauth_config_from_value(oauth) else {
+            return;
+        };
+        if config.refresh_token.trim().is_empty()
+            || dimworld_agent::mcp_oauth_token_is_fresh(&config)
+        {
+            return;
+        }
+        candidates.push((name, config));
+    };
+    if let Some(servers) = object.get("servers") {
+        let servers = servers
+            .as_array()
+            .ok_or_else(|| bad_request("MCP 配置的 servers 必须是数组"))?;
+        for (index, server) in servers.iter().enumerate() {
+            push(server_name(server, Some(index + 1)), server);
+        }
+    }
+    if let Some(servers) = object.get("mcpServers") {
+        let servers = servers
+            .as_object()
+            .ok_or_else(|| bad_request("MCP 配置的 mcpServers 必须是对象"))?;
+        for (key, server) in servers {
+            let explicit = server
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            push(explicit.unwrap_or(key).to_string(), server);
+        }
+    }
+    Ok(candidates)
+}
+
+async fn refresh_config_oauth_tokens_inner(
+    path: &Path,
+    only: Option<&str>,
+) -> Result<usize, ApiError> {
+    let root = read_config(path)?;
+    let candidates = oauth_candidates(&root, only)?;
+    if candidates.is_empty() {
+        return Ok(0);
+    }
+    let mut updates = Vec::new();
+    for (name, config) in candidates {
+        match dimworld_agent::refresh_mcp_oauth_token(&config).await {
+            Ok(tokens) => updates.push((name, tokens)),
+            Err(err) => {
+                if only.is_some() {
+                    return Err(ApiError::new(
+                        StatusCode::BAD_GATEWAY,
+                        format!("MCP OAuth 刷新 token 失败: {err}"),
+                    ));
+                }
+                tracing::warn!(server = %name, error = %err, "MCP OAuth 刷新 token 失败，继续用旧 token");
+            }
+        }
+    }
+    if updates.is_empty() {
+        return Ok(0);
+    }
+    let mut root = read_config(path)?;
+    let mut refreshed = 0;
+    for (name, tokens) in updates {
+        let Some((effective, mut server)) = find_server_value(&root, &name)? else {
+            continue;
+        };
+        let Some(oauth) = server.get_mut("oauth") else {
+            continue;
+        };
+        apply_oauth_tokens(oauth, &tokens);
+        upsert_server_value(&mut root, &effective, server)?;
+        refreshed += 1;
+    }
+    if refreshed > 0 {
+        write_config_atomic(path, &root)?;
+        clear_mcp_client_cache();
+    }
+    Ok(refreshed)
+}
+
+/// 刷新一份配置里所有已过期、且带 refresh token 的 server，并把轮换后的
+/// access/refresh/expires 写回配置。返回实际写回的 server 数。
+pub(crate) async fn refresh_all_oauth_tokens(path: &Path) -> Result<usize, ApiError> {
+    let _guard = CONFIG_LOCK.lock().await;
+    let _file_lock = acquire_config_write_lock(path).await?;
+    refresh_config_oauth_tokens_inner(path, None).await
+}
+
+/// 刷新一个 server 的 OAuth token 并写回；缓存未命中、准备重连时调用。
+async fn refresh_oauth_tokens_for_server(path: &Path, name: &str) -> Result<usize, ApiError> {
+    let _guard = CONFIG_LOCK.lock().await;
+    let _file_lock = acquire_config_write_lock(path).await?;
+    refresh_config_oauth_tokens_inner(path, Some(name)).await
+}
+
 fn remove_server_value(root: &mut Value, name: &str) -> Result<bool, ApiError> {
     let object = root
         .as_object_mut()
@@ -1256,6 +1610,7 @@ async fn preview_commit_and_apply(
         ));
     }
 
+    clear_mcp_client_cache();
     let tools = report.tools.len();
     let connected = report.connected;
     *state
@@ -1616,5 +1971,118 @@ mod tests {
 
         assert!(normalize_import_root(json!({"servers": "bad"})).is_err());
         assert!(normalize_import_root(json!({"ok": true})).is_err());
+    }
+
+    #[test]
+    fn persisted_config_path_roundtrips_and_clears() {
+        let dir =
+            std::env::temp_dir().join(format!("dimworld-mcp-pointer-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("mcp.json");
+        fs::write(&config, r#"{"servers":[]}"#).unwrap();
+
+        assert!(load_persisted_mcp_config(&dir).is_none());
+        save_persisted_mcp_config(&dir, Some(&config)).unwrap();
+        assert_eq!(load_persisted_mcp_config(&dir), Some(config.clone()));
+        assert!(pointer_path(&dir).is_file());
+
+        save_persisted_mcp_config(&dir, None).unwrap();
+        assert!(load_persisted_mcp_config(&dir).is_none());
+        assert!(!pointer_path(&dir).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn persisted_pointer_ignores_missing_or_relative_config() {
+        let dir = std::env::temp_dir().join(format!(
+            "dimworld-mcp-pointer-missing-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing.json");
+        save_persisted_mcp_config(&dir, Some(&missing)).unwrap();
+        assert!(load_persisted_mcp_config(&dir).is_none());
+
+        fs::write(pointer_path(&dir), r#"{"path":"relative/mcp.json"}"#).unwrap();
+        assert!(load_persisted_mcp_config(&dir).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn oauth_candidates_only_take_expired_refreshable_enabled_servers() {
+        let root = json!({
+            "servers": [
+                {
+                    "name": "expired",
+                    "enabled": true,
+                    "oauth": {
+                        "token_url": "http://127.0.0.1/token",
+                        "client_id": "cid",
+                        "access_token": "old",
+                        "refresh_token": "r1",
+                        "expires_at_ms": 1
+                    }
+                },
+                {
+                    "name": "fresh",
+                    "oauth": {
+                        "token_url": "http://127.0.0.1/token",
+                        "client_id": "cid",
+                        "access_token": "new",
+                        "refresh_token": "r2"
+                    }
+                },
+                {
+                    "name": "disabled",
+                    "enabled": false,
+                    "oauth": {
+                        "token_url": "http://127.0.0.1/token",
+                        "client_id": "cid",
+                        "access_token": "old",
+                        "refresh_token": "r3",
+                        "expires_at_ms": 1
+                    }
+                }
+            ]
+        });
+        let all = oauth_candidates(&root, None).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].0, "expired");
+        assert_eq!(all[0].1.refresh_token, "r1");
+
+        assert!(oauth_candidates(&root, Some("fresh")).unwrap().is_empty());
+        assert_eq!(oauth_candidates(&root, Some("expired")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn oauth_token_writeback_keeps_old_refresh_when_response_omits_it() {
+        let mut oauth = json!({
+            "access_token": "old",
+            "refresh_token": "keep-me",
+            "expires_at_ms": 1
+        });
+        apply_oauth_tokens(
+            &mut oauth,
+            &dimworld_agent::McpOAuthTokens {
+                access_token: "new-access".into(),
+                refresh_token: None,
+                expires_at_ms: Some(1234),
+            },
+        );
+        assert_eq!(oauth["access_token"], "new-access");
+        assert_eq!(oauth["refresh_token"], "keep-me");
+        assert_eq!(oauth["expires_at_ms"], 1234);
+
+        apply_oauth_tokens(
+            &mut oauth,
+            &dimworld_agent::McpOAuthTokens {
+                access_token: "rotated-access".into(),
+                refresh_token: Some("rotated-refresh".into()),
+                expires_at_ms: None,
+            },
+        );
+        assert_eq!(oauth["access_token"], "rotated-access");
+        assert_eq!(oauth["refresh_token"], "rotated-refresh");
+        assert_eq!(oauth["expires_at_ms"], 1234);
     }
 }

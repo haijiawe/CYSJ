@@ -1248,6 +1248,11 @@ pub async fn mcp_reload(State(state): State<Arc<ApiState>>) -> Result<Json<Value
             "启动时未配置 --mcp-config，无法重载 MCP",
         ));
     };
+    if let Err(err) = crate::mcp_admin::refresh_all_oauth_tokens(&path).await {
+        tracing::warn!(path = %path.display(), error = err.message(), "MCP OAuth 刷新写回失败，继续重载");
+    }
+    // 重载意味着重新建立 MCP 连接，resources/prompts 的旧按需连接也一并丢掉。
+    crate::mcp_admin::clear_mcp_client_cache();
     let report = dimworld_agent::load_mcp_config(&path)
         .await
         .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, err.to_string()))?;
