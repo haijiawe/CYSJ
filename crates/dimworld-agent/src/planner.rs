@@ -196,4 +196,3 @@ mod tests {
         assert!(extract_json("plain text").is_none());
     }
 }
-

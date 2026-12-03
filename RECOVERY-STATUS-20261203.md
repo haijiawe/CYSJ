@@ -7,6 +7,7 @@
 - **从本会话轨迹里补回了相当一部分最新源码。** 共重建 101 个文件；另外用完整 Read 记录补齐 49 个缺失文件。仍有 447 处 Edit 冲突，说明这份“最新源码”是尽力重建，不是无损快照。
 - **前端可用，后端二进制可用，用户聊天数据恢复出了一批候选内容，但原始聊天文件没有回来。** 当前 `E:\GitHub\CYSJ\web` 的 38 个文件是浏览器缓存恢复版；`dimworld-cli.exe` 还能启动 8012 服务；从 `index.sqlite3` 主库和 36 MB WAL 页帧中解析出 41 个 chats、3,401 条 messages，已导出为 JSONL/CSV，并做了一个离线查看器。数据库当前逻辑表仍是 `chats=0`、`messages=0`，说明这些内容来自旧页/WAL，不是可直接使用的原聊天 JSONL。
 - **已建立新的 Git 恢复基线，并且源码已能整体编译。** 混合工程已初始化为 `recovery-2026-12-03` 分支；最新一轮把 `agent.rs` 骨架、`planner.rs`、`aux_stream.rs` 接回，补齐 Agent 路由与状态字段，`cargo check --workspace` 已通过，`cargo build -p dimworld-cli` 已生成可执行文件，并从恢复源码启动了 `8014` 服务。这是恢复仓库，不是原始 `.git` 历史。
+- **第二轮补强（2026-12-03 下午）**：Agent 四内置工具、写工具逐次审批、运行时取消、沙箱策略闸门、真实进程内生成租约、MCP 客户端与全量测试已接通；`cargo test --workspace` 249 passed。最新状态与缺口以第七节和 `SOURCE-RECOVERY-AUDIT-20261203.md` 为准，第二至六节保留第一轮取证快照。
 
 ## 二、已经落地的恢复物
 
@@ -105,3 +106,45 @@
 - 用 Linux 或补齐 VS Build Tools + NASM 后跑 `cargo check`，把旧后端真正编译起来。
 - 如果还能找到外部备份（另一台电脑、移动硬盘、网盘、GitHub 私有仓库、云主机快照），优先从那里面找 `dimworld-api/src/agent.rs` 和原始 `.git`。
 - 数据方面不要再写当前库；如果用户记得曾经的聊天标题/角色名，我可以按关键词再对原始字节和 WAL 做定向检索。
+
+## 七、第二轮补强与最新状态（2026-12-03 下午）
+
+### 7.1 已闭合
+
+- 四个内置工具：`chat.search`、`memory.search`、`memory.write`、`dice.roll`，`/api/agent/tools` 返回 `source: builtin | host`。
+- 写工具逐次审批：SSE `approval_required`，`GET /api/agent/runs/{id}/approvals`，`POST /api/agent/runs/{id}/approvals/{approval_id}`；批准、拒绝、断线自动拒绝都已实测。
+- 运行时取消：`/api/agent/runs/{id}/cancel` 不只改 token，规划器与工具调用都会 `select!` 响应，运行落 `cancelled`。
+- 沙箱策略闸门：`denied_tools`、`allow_network/process/filesystem`、`allow_write` 在工具执行前生效。
+- 生成租约：`ChatGenerationLease` 从占位改为进程内真实互斥；跨进程文件租约仍缺。
+- MCP：`mcp.rs` 重新进入模块树，stdio / Streamable HTTP / OAuth 白名单 / AppContainer 测试全部通过；CLI 配置加载入口仍缺。
+- 配额：Agent 结束后实际 token 写入用量账本，`settle` 只结算一次；仍是软配额，不是硬预扣。
+
+### 7.2 验证
+
+```text
+cargo check --workspace      -> Finished
+cargo build -p dimworld-cli  -> Finished
+cargo test --workspace       -> 249 passed; 0 failed; 1 ignored doctest
+cargo fmt --all -- --check   -> ok
+```
+
+8014 实测：dice d20、chat.search“远望号”、denied_tools 拒绝、非流式写入、流式审批批准/拒绝、断线自动拒绝、运行取消全部通过。
+
+### 7.3 最新规模
+
+- Rust：50 个文件、37,327 行
+- `agent.rs`：1,131 行（原最终版 1,461 行）
+- `runtime.rs`：671 行
+- `mcp.rs`：1,651 行
+- `planner.rs`：184 行
+- `aux_stream.rs`：42 行
+- `tests.rs`：空模块
+
+### 7.4 仍然缺
+
+1. 最新版 `creator.rs` / `director.rs` / `ensemble.rs` / `generate.rs` 仍是 2026-12-01 旧后端版本。
+2. 原始聊天 JSONL、角色卡、群配置、世界书、swipes 和完整 header 没有找回；现有 41 chats / 3,401 messages 只是旧页与 WAL 候选。
+3. 跨进程生成租约未恢复。
+4. `NativeToolPlanner` / `LayeredPlanner` 仍是类型别名。
+5. MCP 没有 CLI/API 配置加载入口。
+6. 原始 `.git` 仍为 0%。

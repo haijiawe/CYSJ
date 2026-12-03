@@ -104,8 +104,7 @@ async fn http_transport_consumes_get_sse_and_rejects_reverse_request() {
     });
 
     let client = McpClient::connect_http(
-        McpHttpConfig::new(format!("http://{address}/mcp"))
-            .timeout_ms(5_000),
+        McpHttpConfig::new(format!("http://{address}/mcp")).timeout_ms(5_000),
     )
     .await
     .expect("HTTP MCP 握手失败");

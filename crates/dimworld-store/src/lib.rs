@@ -14,21 +14,21 @@
 
 mod png_card;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub use png_card::{read_card_json, update_card_json, write_card_png};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use dimworld_domain::{
     ActorProfile, CharacterCard, ChatFile, ChatMessage, GenerationPreset, Group, MemoryKind,
     MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona, QuickReply, RegexRule,
     VariableStore, WorldInfoBook,
 };
+pub use png_card::{read_card_json, update_card_json, write_card_png};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -45,21 +45,41 @@ pub enum StoreError {
     Conflict(String),
 }
 
-/// 生成期租约的兼容占位。旧版 Store 没有跨请求租约表，这里只提供类型，
-/// 保证恢复工程的生成链路可编译；并发互斥仍需后续补回。
+/// 生成期租约。同一进程内按 `kind:owner:chat` 互斥，Drop 时自动释放。
+/// 这是单机进程内锁；多进程同时打开同一数据目录仍需外部锁或数据库租约。
 #[derive(Debug)]
 pub struct ChatGenerationLease {
-    _private: (),
+    key: String,
 }
+
+impl Drop for ChatGenerationLease {
+    fn drop(&mut self) {
+        if let Some(leases) = GENERATION_LEASES.get() {
+            if let Ok(mut leases) = leases.lock() {
+                leases.remove(&self.key);
+            }
+        }
+    }
+}
+
+static GENERATION_LEASES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 impl Store {
     pub fn try_lock_generation(
         &self,
-        _kind: &str,
-        _owner: &str,
-        _chat: &str,
+        kind: &str,
+        owner: &str,
+        chat: &str,
     ) -> Result<Option<ChatGenerationLease>, StoreError> {
-        Ok(Some(ChatGenerationLease { _private: () }))
+        let key = format!("{kind}:{owner}:{chat}");
+        let leases = GENERATION_LEASES.get_or_init(|| Mutex::new(HashSet::new()));
+        let mut guard = leases
+            .lock()
+            .map_err(|_| StoreError::Conflict("生成租约锁不可用".into()))?;
+        if !guard.insert(key.clone()) {
+            return Ok(None);
+        }
+        Ok(Some(ChatGenerationLease { key }))
     }
 }
 
@@ -2057,8 +2077,8 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     use dimworld_domain::ChatSettings;
+    use serde_json::json;
 
     #[test]
     fn append_chat_line_keeps_header_and_round_trips() {

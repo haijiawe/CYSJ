@@ -265,10 +265,10 @@ mod tests {
     use async_trait::async_trait;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use dimworld_llm::{ChatDelta, ChatRequest, ChatStream, LlmError, ModelPort};
     use futures_util::stream;
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-    use dimworld_llm::{ChatDelta, ChatRequest, ChatStream, LlmError, ModelPort};
 
     use super::*;
 

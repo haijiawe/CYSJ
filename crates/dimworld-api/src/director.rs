@@ -10,9 +10,9 @@
 //! 记忆摘要和当前状态，并按检查点触发，不再每轮调用。默认 `economy`。
 
 use super::*;
+use dimworld_llm::{ChatRequest, InMessage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use dimworld_llm::{ChatRequest, InMessage};
 
 const DIRECTOR_STATE_KEY: &str = "dimworld_director";
 /// 上一轮 burst 结束后导演留下的舞台注，下一轮开场时交给演员。
@@ -1204,4 +1204,3 @@ mod tests {
         assert!(memory.contains("到点就回"));
     }
 }
-

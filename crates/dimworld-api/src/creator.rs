@@ -4,10 +4,10 @@
 //! 不写任何文件，也不进记忆检索。采用与否由前端拿草稿走现有 CRUD 决定。
 
 use super::*;
+use dimworld_llm::{ChatRequest, InMessage};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
-use dimworld_llm::{ChatRequest, InMessage};
 
 #[derive(Debug, Deserialize)]
 #[serde(default)]
@@ -610,4 +610,3 @@ mod tests {
         assert_eq!(value["opening"]["speaker"], "林砚");
     }
 }
-

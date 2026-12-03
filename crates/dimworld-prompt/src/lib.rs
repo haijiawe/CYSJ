@@ -9,12 +9,12 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-use serde::{Deserialize, Serialize};
 use dimworld_domain::{
     CharacterCard, ChatMessage, CustomPrompt, DEFAULT_PROMPT_ORDER, DepthPrompt, GenerationPreset,
     InstructSettings, LEGACY_DEFAULT_PROMPT_ORDER, PromptPosition, PromptSection, TimedWorldInfo,
     VariableStore, WorldInfoEntry,
 };
+use serde::{Deserialize, Serialize};
 
 /// 世界书计时的扫描位置。`current_len` 是算上本轮待发送用户消息后的条数，
 /// `after_len` 是回复落盘后的条数；只有真正提交成功才用它推进 sticky/cooldown。

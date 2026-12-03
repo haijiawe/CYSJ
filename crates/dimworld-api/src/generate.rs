@@ -604,4 +604,3 @@ pub(crate) async fn send_event(tx: &SseSender, event: StreamEvent) {
 pub(crate) fn sse_event(event: &StreamEvent) -> Event {
     Event::default().data(serde_json::to_string(event).unwrap_or_else(|_| "{}".into()))
 }
-

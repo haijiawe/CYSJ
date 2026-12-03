@@ -10,7 +10,6 @@
 
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
 use dimworld_domain::{
     CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER, GenerationPreset,
     Group, InstructSettings, MemoryBundle, MemoryKind, MemoryScope, PromptSection, RegexRule,
@@ -22,6 +21,7 @@ use dimworld_prompt::{
     compile_continue_with_memory, compile_with_memory, count_tokens,
 };
 use dimworld_store::{Store, StoreError};
+use serde::{Deserialize, Serialize};
 
 pub mod story_time;
 
@@ -2133,8 +2133,10 @@ mod tests {
 
     #[test]
     fn preset_prompt_order_applies_until_chat_saves_its_own_order() {
+        use dimworld_domain::{
+            CustomPrompt, PromptPosition, StPromptOrderEntry, StPromptOrderGroup,
+        };
         use serde_json::json;
-        use dimworld_domain::{CustomPrompt, PromptPosition, StPromptOrderEntry, StPromptOrderGroup};
 
         let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
         let store = Store::new(&root).unwrap();

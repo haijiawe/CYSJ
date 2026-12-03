@@ -2052,7 +2052,10 @@ impl ChatFile {
         metadata
             .as_object_mut()
             .expect("chat_metadata 已确保为对象")
-            .insert("dimworld_auto_summary_count".into(), serde_json::json!(count));
+            .insert(
+                "dimworld_auto_summary_count".into(),
+                serde_json::json!(count),
+            );
     }
 
     /// 写回 `chat_metadata.timedWorldInfo`，其他 header 字段保持不动。

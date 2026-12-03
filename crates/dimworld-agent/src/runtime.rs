@@ -10,15 +10,18 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::timeout;
 
 use crate::{
-    AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentPolicy, AgentRun,
-    AgentRunLimits, AgentRunRequest, AgentStatus, AgentStep, AgentUsage, PlannerRequest,
-    ToolContext, ToolRegistry, now_ms,
+    AgentAction, AgentCancellation, AgentDecision, AgentError, AgentEvent, AgentPlanner,
+    AgentPolicy, AgentRun, AgentRunLimits, AgentRunRequest, AgentStatus, AgentStep, AgentUsage,
+    ApprovalGate, ApprovalRequest, PlannerRequest, ToolCapability, ToolContext, ToolRegistry,
+    now_ms,
 };
 
 pub struct AgentRuntime {
     planner: Arc<dyn AgentPlanner>,
     registry: Arc<ToolRegistry>,
     policy: AgentPolicy,
+    cancellation: Option<AgentCancellation>,
+    approval_gate: Option<Arc<dyn ApprovalGate>>,
 }
 
 struct RunSeed {
@@ -40,6 +43,35 @@ impl AgentRuntime {
             planner,
             registry,
             policy,
+            cancellation: None,
+            approval_gate: None,
+        }
+    }
+
+    /// 绑定逐次人工确认钩子；只对 `Write` 工具生效。未绑定时沿用原有
+    /// `allow_write` 行为。
+    pub fn with_approval_gate(mut self, gate: Arc<dyn ApprovalGate>) -> Self {
+        self.approval_gate = Some(gate);
+        self
+    }
+
+    /// 绑定一个取消令牌。运行开始、每步之间、模型调用和工具调用都会响应它。
+    pub fn with_cancellation(mut self, cancellation: AgentCancellation) -> Self {
+        self.cancellation = Some(cancellation);
+        self
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancellation
+            .as_ref()
+            .is_some_and(AgentCancellation::is_cancelled)
+    }
+
+    async fn wait_cancelled(&self) {
+        if let Some(cancellation) = &self.cancellation {
+            cancellation.cancelled().await;
+        } else {
+            std::future::pending::<()>().await;
         }
     }
 
@@ -121,7 +153,11 @@ impl AgentRuntime {
                     true,
                 ),
                 None => (
-                    uuid::Uuid::new_v4().to_string(),
+                    request
+                        .run_id
+                        .clone()
+                        .filter(|id| !id.trim().is_empty())
+                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
                     Vec::new(),
                     AgentUsage::default(),
                     0,
@@ -130,9 +166,9 @@ impl AgentRuntime {
                         max_steps: self.policy.max_steps,
                         max_tool_calls: self.policy.max_tool_calls,
                         allow_write: self.policy.allow_write,
-                        allow_network: false,
-                        allow_process: false,
-                        allow_filesystem: false,
+                        allow_network: self.policy.sandbox.allow_network,
+                        allow_process: self.policy.sandbox.allow_process,
+                        allow_filesystem: self.policy.sandbox.allow_filesystem,
                     },
                     false,
                 ),
@@ -186,6 +222,11 @@ impl AgentRuntime {
         }
 
         for index in steps.len()..limits.max_steps.max(1) {
+            if self.is_cancelled() {
+                status = Some(AgentStatus::Cancelled);
+                error = Some("运行已取消".into());
+                break;
+            }
             if started.elapsed() >= deadline {
                 status = Some(AgentStatus::Timeout);
                 error = Some("运行超时".into());
@@ -201,7 +242,13 @@ impl AgentRuntime {
             };
             let step_started = Instant::now();
             let remaining = deadline.saturating_sub(started.elapsed());
-            let decided = timeout(remaining, self.planner.decide(&planner_request)).await;
+            let decided = timeout(remaining, async {
+                tokio::select! {
+                    result = self.planner.decide(&planner_request) => Some(result),
+                    _ = self.wait_cancelled() => None,
+                }
+            })
+            .await;
 
             let output = match decided {
                 Err(_) => {
@@ -209,7 +256,12 @@ impl AgentRuntime {
                     error = Some("规划器超时".into());
                     break;
                 }
-                Ok(Err(AgentError::InvalidDecision(message))) => {
+                Ok(None) => {
+                    status = Some(AgentStatus::Cancelled);
+                    error = Some("运行已取消".into());
+                    break;
+                }
+                Ok(Some(Err(AgentError::InvalidDecision(message)))) => {
                     parse_errors += 1;
                     push_step(
                         &mut steps,
@@ -238,12 +290,12 @@ impl AgentRuntime {
                     }
                     continue;
                 }
-                Ok(Err(err)) => {
+                Ok(Some(Err(err))) => {
                     status = Some(AgentStatus::Failed);
                     error = Some(err.to_string());
                     break;
                 }
-                Ok(Ok(output)) => output,
+                Ok(Some(Ok(output))) => output,
             };
             usage.add(output.usage);
 
@@ -316,6 +368,63 @@ impl AgentRuntime {
                     };
 
                     let spec = tool_impl.spec();
+                    if let Some(reason) = self.policy.tool_block_reason(&tool) {
+                        push_step(
+                            &mut steps,
+                            &events,
+                            AgentStep {
+                                index,
+                                thought,
+                                action: AgentAction::Denied {
+                                    name: tool.clone(),
+                                    reason: reason.to_string(),
+                                },
+                                observation: None,
+                                error: Some(format!("工具 {tool} 被运行策略拒绝：{reason}")),
+                                duration_ms: step_started.elapsed().as_millis() as u64,
+                            },
+                            &run_id,
+                            &request.goal,
+                            started_at_ms,
+                            &limits,
+                            &usage,
+                            tool_calls,
+                        );
+                        continue;
+                    }
+                    if let Some(capability) = spec
+                        .capabilities
+                        .iter()
+                        .find(|capability| !self.policy.sandbox.allows(**capability))
+                    {
+                        let reason = match capability {
+                            ToolCapability::Network => "运行策略未允许网络能力",
+                            ToolCapability::Process => "运行策略未允许子进程能力",
+                            ToolCapability::Filesystem => "运行策略未允许文件系统能力",
+                        };
+                        push_step(
+                            &mut steps,
+                            &events,
+                            AgentStep {
+                                index,
+                                thought,
+                                action: AgentAction::Denied {
+                                    name: tool.clone(),
+                                    reason: reason.to_string(),
+                                },
+                                observation: None,
+                                error: Some(format!("工具 {tool} 被能力闸门拒绝：{reason}")),
+                                duration_ms: step_started.elapsed().as_millis() as u64,
+                            },
+                            &run_id,
+                            &request.goal,
+                            started_at_ms,
+                            &limits,
+                            &usage,
+                            tool_calls,
+                        );
+                        continue;
+                    }
                     if spec.permission.is_write() && !limits.allow_write {
                         push_step(
                             &mut steps,
@@ -347,21 +456,88 @@ impl AgentRuntime {
                         actor_id: request.actor_id.clone(),
                         chat_id: request.chat_id.clone(),
                     };
+                    if spec.permission.is_write()
+                        && let Some(gate) = &self.approval_gate
+                    {
+                        let approval = ApprovalRequest {
+                            tool: tool.clone(),
+                            arguments: arguments.clone(),
+                            run_id: run_id.clone(),
+                            step: index,
+                            actor_id: request.actor_id.clone(),
+                            chat_id: request.chat_id.clone(),
+                        };
+                        let remaining = deadline.saturating_sub(started.elapsed());
+                        let decision = timeout(remaining, async {
+                            tokio::select! {
+                                result = gate.approve(&approval) => Some(result),
+                                _ = self.wait_cancelled() => None,
+                            }
+                        })
+                        .await;
+                        let reason = match decision {
+                            Err(_) => {
+                                status = Some(AgentStatus::Timeout);
+                                error = Some(format!("工具 {tool} 的人工确认超时"));
+                                break;
+                            }
+                            Ok(None) => {
+                                status = Some(AgentStatus::Cancelled);
+                                error = Some("运行已取消".into());
+                                break;
+                            }
+                            Ok(Some(Ok(true))) => None,
+                            Ok(Some(Ok(false))) => Some("人工确认未通过".to_string()),
+                            Ok(Some(Err(err))) => Some(format!("人工确认通道失败: {err}")),
+                        };
+                        if let Some(reason) = reason {
+                            push_step(
+                                &mut steps,
+                                &events,
+                                AgentStep {
+                                    index,
+                                    thought,
+                                    action: AgentAction::Denied {
+                                        name: tool.clone(),
+                                        reason: reason.clone(),
+                                    },
+                                    observation: None,
+                                    error: Some(format!("工具 {tool} 被人工确认拒绝: {reason}")),
+                                    duration_ms: step_started.elapsed().as_millis() as u64,
+                                },
+                                &run_id,
+                                &request.goal,
+                                started_at_ms,
+                                &limits,
+                                &usage,
+                                tool_calls,
+                            );
+                            continue;
+                        }
+                    }
                     let remaining = deadline.saturating_sub(started.elapsed());
                     let tool_started = Instant::now();
-                    let result = timeout(
-                        remaining,
-                        self.registry.call(&tool, arguments.clone(), &context),
-                    )
+                    let result = timeout(remaining, async {
+                        tokio::select! {
+                            result = self.registry.call(&tool, arguments.clone(), &context) => Some(result),
+                            _ = self.wait_cancelled() => None,
+                        }
+                    })
                     .await;
-                    tool_calls += 1;
                     match result {
                         Err(_) => {
+                            tool_calls += 1;
                             status = Some(AgentStatus::Timeout);
                             error = Some(format!("工具 {tool} 超时"));
                             break;
                         }
-                        Ok(Ok(result)) => {
+                        Ok(None) => {
+                            status = Some(AgentStatus::Cancelled);
+                            error = Some("运行已取消".into());
+                            break;
+                        }
+                        Ok(Some(Ok(result))) => {
+                            tool_calls += 1;
                             let observation = result.output.clone();
                             let tool_error = result.error.clone();
                             push_step(
@@ -386,7 +562,8 @@ impl AgentRuntime {
                                 tool_calls,
                             );
                         }
-                        Ok(Err(err)) => {
+                        Ok(Some(Err(err))) => {
+                            tool_calls += 1;
                             push_step(
                                 &mut steps,
                                 &events,

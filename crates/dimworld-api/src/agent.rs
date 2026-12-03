@@ -14,18 +14,21 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use dimworld_agent::{
-    AgentError, AgentEvent, AgentPolicy, AgentRun, AgentRunLimits, AgentRunRequest, AgentRuntime,
-    FileAgentRunStore, JsonModelPlanner, RunStoreError, Tool, ToolContext, ToolError, ToolRegistry,
-    ToolSpec,
+    AgentCancellation, AgentError, AgentEvent, AgentPolicy, AgentRun, AgentRunLimits,
+    AgentRunRequest, AgentRuntime, ApprovalGate, ApprovalRequest, FileAgentRunStore,
+    JsonModelPlanner, RunStoreError, SandboxPolicy, Tool, ToolContext, ToolError, ToolPermission,
+    ToolRegistry, ToolSpec,
 };
 use dimworld_domain::{MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility};
 use dimworld_store::Store;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::{ApiError, ApiState, QuotaReservation, reserve_token_quota_for};
+use crate::agent_approval::{DecideApprovalError, PendingAgentApproval};
+use crate::{AgentApprovalHub, ApiError, ApiState, QuotaReservation, reserve_token_quota_for};
 
 #[derive(Debug, Deserialize)]
 pub struct RunAgentRequest {
@@ -39,6 +42,14 @@ pub struct RunAgentRequest {
     #[serde(default)]
     pub max_tool_calls: Option<usize>,
     #[serde(default)]
+    pub allow_network: Option<bool>,
+    #[serde(default)]
+    pub allow_process: Option<bool>,
+    #[serde(default)]
+    pub allow_filesystem: Option<bool>,
+    #[serde(default)]
+    pub denied_tools: Vec<String>,
+    #[serde(default)]
     pub actor_id: Option<String>,
     #[serde(default)]
     pub chat_id: Option<String>,
@@ -48,12 +59,15 @@ pub async fn run(
     State(state): State<Arc<ApiState>>,
     Json(body): Json<RunAgentRequest>,
 ) -> Result<Json<AgentRun>, ApiError> {
-    let prepared = prepare_run(&state, body).await?;
+    let prepared = prepare_run(&state, body, false).await?;
     let PreparedAgentRun {
         runtime,
         request,
+        run_id,
+        cancellation,
         quota,
     } = prepared;
+    let _guard = register_agent_cancellation(&state, &run_id, cancellation);
     let mut quota = quota;
     let run_store = agent_run_store(&state);
     let run = match drive_run(runtime, request, run_store.clone()).await {
@@ -69,44 +83,150 @@ pub async fn run(
     Ok(Json(run))
 }
 
+/// 把运行层的审批请求送到当前进程的审批信箱。只有流式运行会挂接它，
+/// 因为需要一个仍然打开的 SSE 连接来展示 `approval_required`。
+struct HttpApprovalGate {
+    hub: Arc<AgentApprovalHub>,
+}
+
+#[async_trait]
+impl ApprovalGate for HttpApprovalGate {
+    async fn approve(&self, request: &ApprovalRequest) -> Result<bool, String> {
+        self.hub
+            .request(PendingAgentApproval {
+                approval_id: uuid::Uuid::new_v4().to_string(),
+                run_id: request.run_id.clone(),
+                tool: request.tool.clone(),
+                arguments: request.arguments.clone(),
+                step: request.step,
+                actor_id: request.actor_id.clone(),
+                chat_id: request.chat_id.clone(),
+                requested_at_ms: approval_now_ms(),
+            })
+            .await
+    }
+}
+
+fn approval_now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+/// 把运行事件与审批请求合流到同一条 SSE。审批请求来自独立信箱，
+/// 不能塞进 `AgentEvent`，否则运行层要反向依赖 HTTP。
+async fn forward_events(
+    mut event_rx: mpsc::UnboundedReceiver<AgentEvent>,
+    mut approval_rx: broadcast::Receiver<PendingAgentApproval>,
+    tx: &mpsc::Sender<Result<Event, Infallible>>,
+    run_store: &FileAgentRunStore,
+    run_id: &str,
+    hub: &AgentApprovalHub,
+) -> (bool, Option<AgentEvent>) {
+    let mut client_gone = false;
+    let mut finished_event = None;
+    let mut approvals_open = true;
+
+    loop {
+        tokio::select! {
+            event = event_rx.recv() => {
+                let Some(event) = event else { break };
+                if let AgentEvent::Checkpoint { run } = &event {
+                    save_agent_run(run_store, run).await;
+                    continue;
+                }
+                if matches!(&event, AgentEvent::Finished { .. }) {
+                    finished_event = Some(event);
+                    continue;
+                }
+                if client_gone {
+                    continue;
+                }
+                let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
+                if tx.send(Ok(Event::default().data(data))).await.is_err() {
+                    client_gone = true;
+                }
+            }
+            approval = approval_rx.recv(), if approvals_open => {
+                match approval {
+                    Ok(request) => {
+                        if request.run_id != run_id {
+                            continue;
+                        }
+                        if client_gone {
+                            // 页面已经断开，没人能点批准；按拒绝处理，避免运行挂到 deadline。
+                            let _ = hub.decide(run_id, &request.approval_id, false);
+                            continue;
+                        }
+                        let data = json!({
+                            "type": "approval_required",
+                            "approval_id": &request.approval_id,
+                            "run_id": &request.run_id,
+                            "tool": &request.tool,
+                            "arguments": &request.arguments,
+                            "step": request.step,
+                            "actor_id": &request.actor_id,
+                            "chat_id": &request.chat_id,
+                            "requested_at_ms": request.requested_at_ms,
+                        })
+                        .to_string();
+                        if tx.send(Ok(Event::default().data(data))).await.is_err() {
+                            client_gone = true;
+                            let _ = hub.decide(run_id, &request.approval_id, false);
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        tracing::warn!(run_id = %run_id, skipped, "Agent 审批事件订阅落后，已跳过部分事件");
+                    }
+                    Err(broadcast::error::RecvError::Closed) => {
+                        approvals_open = false;
+                    }
+                }
+            }
+            // 浏览器断开时响应体会被丢弃，closed() 立刻返回；此时没有谁能点批准，
+            // 主动拒绝所有待审批，避免运行一直挂到审批 deadline。
+            _ = tx.closed(), if !client_gone => {
+                client_gone = true;
+                for pending in hub.list(run_id) {
+                    let _ = hub.decide(run_id, &pending.approval_id, false);
+                }
+                break;
+            }
+        }
+    }
+
+    (client_gone, finished_event)
+}
+
 /// SSE 版本：运行事件实时推送，结束后仍落盘并按实际 usage 结算。
 pub async fn run_stream(
     State(state): State<Arc<ApiState>>,
     Json(body): Json<RunAgentRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let prepared = prepare_run(&state, body).await?;
+    let prepared = prepare_run(&state, body, true).await?;
     let run_store = agent_run_store(&state);
+    let approvals = Arc::clone(&state.agent_approvals);
+    // 先订阅再启动 runner，避免第一条审批请求在订阅建立前被广播丢掉。
+    let approval_rx = approvals.subscribe();
+    let guard =
+        register_agent_cancellation(&state, &prepared.run_id, prepared.cancellation.clone());
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     tokio::spawn(async move {
+        let _guard = guard;
         let PreparedAgentRun {
             runtime,
             request,
+            run_id,
             quota,
+            ..
         } = prepared;
-        let (event_tx, mut event_rx) = mpsc::unbounded_channel::<AgentEvent>();
+        let (event_tx, event_rx) = mpsc::unbounded_channel::<AgentEvent>();
         let runner =
             tokio::spawn(async move { runtime.run_with_events(request, Some(event_tx)).await });
 
-        let mut client_gone = false;
-        let mut finished_event = None;
-        while let Some(event) = event_rx.recv().await {
-            if let AgentEvent::Checkpoint { run } = &event {
-                save_agent_run(&run_store, run).await;
-                continue;
-            }
-            if client_gone {
-                continue;
-            }
-            // finished 事件等落盘和结算完成后再发，客户端收到后立刻查轨迹也能查到。
-            if matches!(&event, AgentEvent::Finished { .. }) {
-                finished_event = Some(event);
-                continue;
-            }
-            let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
-            if tx.send(Ok(Event::default().data(data))).await.is_err() {
-                client_gone = true;
-            }
-        }
+        let (client_gone, finished_event) =
+            forward_events(event_rx, approval_rx, &tx, &run_store, &run_id, &approvals).await;
 
         let run = match runner.await {
             Ok(run) => run,
@@ -118,7 +238,7 @@ pub async fn run_stream(
                             .to_string(),
                     )))
                     .await;
-                let mut quota = quota;
+                let quota = quota;
                 quota.settle().await;
                 return;
             }
@@ -201,12 +321,46 @@ async fn drive_resume(
 struct PreparedAgentRun {
     runtime: AgentRuntime,
     request: AgentRunRequest,
+    run_id: String,
+    cancellation: AgentCancellation,
     quota: QuotaReservation,
+}
+
+struct AgentCancellationGuard {
+    state: Arc<ApiState>,
+    run_id: String,
+}
+
+impl Drop for AgentCancellationGuard {
+    fn drop(&mut self) {
+        if let Ok(mut registry) = self.state.agent_cancellations.lock() {
+            registry.remove(&self.run_id);
+        }
+    }
+}
+
+/// 在运行开始前登记取消令牌。守卫在运行结束（包括错误路径）时移除，
+/// 避免进程内注册表无限增长。
+fn register_agent_cancellation(
+    state: &Arc<ApiState>,
+    run_id: &str,
+    cancellation: AgentCancellation,
+) -> AgentCancellationGuard {
+    state
+        .agent_cancellations
+        .lock()
+        .expect("agent cancellation registry poisoned")
+        .insert(run_id.to_string(), cancellation);
+    AgentCancellationGuard {
+        state: Arc::clone(state),
+        run_id: run_id.to_string(),
+    }
 }
 
 async fn prepare_run(
     state: &Arc<ApiState>,
     body: RunAgentRequest,
+    interactive_approval: bool,
 ) -> Result<PreparedAgentRun, ApiError> {
     let goal = body.goal.trim();
     if goal.is_empty() {
@@ -227,12 +381,18 @@ async fn prepare_run(
         max_parse_errors: 2,
         allow_write: body.allow_write.unwrap_or(false),
         allowed_tools: Vec::new(),
-        denied_tools: Vec::new(),
-        sandbox: Default::default(),
+        denied_tools: body.denied_tools,
+        sandbox: SandboxPolicy {
+            allow_network: body.allow_network.unwrap_or(false),
+            allow_process: body.allow_process.unwrap_or(false),
+            allow_filesystem: body.allow_filesystem.unwrap_or(false),
+        },
         timeout_ms: 120_000,
     };
     let estimated = 900u64.saturating_mul(max_steps as u64);
     let quota = reserve_token_quota_for(state, estimated).await?;
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let cancellation = AgentCancellation::new();
 
     let registry = build_registry(state)?;
     let planner = JsonModelPlanner::new(
@@ -240,7 +400,16 @@ async fn prepare_run(
         state.engine.config.model.clone(),
     )
     .with_limits(900, 0.2);
-    let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy);
+    let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
+        .with_cancellation(cancellation.clone());
+    // 流式运行把写工具审批交给浏览器；非流式运行没有承接方，不挂 gate。
+    let runtime = if interactive_approval {
+        runtime.with_approval_gate(Arc::new(HttpApprovalGate {
+            hub: Arc::clone(&state.agent_approvals),
+        }))
+    } else {
+        runtime
+    };
     let system = body
         .system
         .filter(|value| !value.trim().is_empty())
@@ -252,8 +421,10 @@ async fn prepare_run(
             system,
             actor_id: body.actor_id,
             chat_id: body.chat_id,
-            run_id: None,
+            run_id: Some(run_id.clone()),
         },
+        run_id,
+        cancellation,
         quota,
     })
 }
@@ -275,6 +446,14 @@ pub struct ResumeAgentRequest {
     #[serde(default)]
     pub max_tool_calls: Option<usize>,
     #[serde(default)]
+    pub allow_network: Option<bool>,
+    #[serde(default)]
+    pub allow_process: Option<bool>,
+    #[serde(default)]
+    pub allow_filesystem: Option<bool>,
+    #[serde(default)]
+    pub denied_tools: Vec<String>,
+    #[serde(default)]
     pub actor_id: Option<String>,
     #[serde(default)]
     pub chat_id: Option<String>,
@@ -285,6 +464,7 @@ struct PreparedResume {
     request: AgentRunRequest,
     prior: AgentRun,
     prior_usage: u64,
+    cancellation: AgentCancellation,
     quota: QuotaReservation,
 }
 
@@ -316,6 +496,7 @@ async fn prepare_resume(
     state: &Arc<ApiState>,
     id: &str,
     body: ResumeAgentRequest,
+    interactive_approval: bool,
 ) -> Result<PreparedResume, ApiError> {
     let run_store = agent_run_store(state);
     let load_store = run_store.clone();
@@ -366,17 +547,22 @@ async fn prepare_resume(
     let estimated = 900u64.saturating_mul(remaining_steps as u64);
     let prior_usage = prior.usage.total();
     let allow_write = body.allow_write.unwrap_or(prior_limits.allow_write);
+    let allow_network = body.allow_network.unwrap_or(prior_limits.allow_network);
+    let allow_process = body.allow_process.unwrap_or(prior_limits.allow_process);
+    let allow_filesystem = body
+        .allow_filesystem
+        .unwrap_or(prior_limits.allow_filesystem);
     // 恢复运行时以轨迹里的 limits 为准；这里把本次请求覆盖后的预算写回快照，
     // 否则 runtime 会继续沿用旧 max_steps / max_tool_calls，API 的覆盖参数就失效了。
     prior.limits = Some(AgentRunLimits {
         max_steps,
         max_tool_calls,
         allow_write,
-        allow_network: false,
-        allow_process: false,
-        allow_filesystem: false,
+        allow_network,
+        allow_process,
+        allow_filesystem,
     });
-    let mut quota = reserve_token_quota_for(state, estimated).await?;
+    let quota = reserve_token_quota_for(state, estimated).await?;
 
     let policy = AgentPolicy {
         max_steps,
@@ -384,8 +570,12 @@ async fn prepare_resume(
         max_parse_errors: 2,
         allow_write,
         allowed_tools: Vec::new(),
-        denied_tools: Vec::new(),
-        sandbox: Default::default(),
+        denied_tools: body.denied_tools,
+        sandbox: SandboxPolicy {
+            allow_network,
+            allow_process,
+            allow_filesystem,
+        },
         timeout_ms: 120_000,
     };
     let registry = match build_registry(state) {
@@ -400,7 +590,16 @@ async fn prepare_resume(
         state.engine.config.model.clone(),
     )
     .with_limits(900, 0.2);
-    let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy);
+    let cancellation = AgentCancellation::new();
+    let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
+        .with_cancellation(cancellation.clone());
+    let runtime = if interactive_approval {
+        runtime.with_approval_gate(Arc::new(HttpApprovalGate {
+            hub: Arc::clone(&state.agent_approvals),
+        }))
+    } else {
+        runtime
+    };
     let system = body
         .system
         .filter(|value| !value.trim().is_empty())
@@ -417,6 +616,7 @@ async fn prepare_resume(
         request,
         prior,
         prior_usage,
+        cancellation,
         quota,
     })
 }
@@ -427,14 +627,16 @@ pub async fn resume_run(
     Json(body): Json<ResumeAgentRequest>,
 ) -> Result<Json<AgentRun>, ApiError> {
     let _lease = acquire_resume_lease(&state, &id).await?;
-    let prepared = prepare_resume(&state, &id, body).await?;
+    let prepared = prepare_resume(&state, &id, body, false).await?;
     let PreparedResume {
         runtime,
         request,
         prior,
         prior_usage,
+        cancellation,
         quota,
     } = prepared;
+    let _guard = register_agent_cancellation(&state, &id, cancellation);
     let mut quota = quota;
     let run_store = agent_run_store(&state);
     let run = match drive_resume(runtime, request, prior, run_store.clone()).await {
@@ -457,45 +659,33 @@ pub async fn resume_run_stream(
     Json(body): Json<ResumeAgentRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let lease = acquire_resume_lease(&state, &id).await?;
-    let prepared = prepare_resume(&state, &id, body).await?;
+    let prepared = prepare_resume(&state, &id, body, true).await?;
+    let approvals = Arc::clone(&state.agent_approvals);
+    let approval_rx = approvals.subscribe();
+    let guard = register_agent_cancellation(&state, &id, prepared.cancellation.clone());
     let run_store = agent_run_store(&state);
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     tokio::spawn(async move {
         let _lease = lease;
+        let _guard = guard;
         let PreparedResume {
             runtime,
             request,
             prior,
             prior_usage,
             quota,
+            ..
         } = prepared;
-        let (event_tx, mut event_rx) = mpsc::unbounded_channel::<AgentEvent>();
+        let run_id = request.run_id.clone().unwrap_or_else(|| id.clone());
+        let (event_tx, event_rx) = mpsc::unbounded_channel::<AgentEvent>();
         let runner = tokio::spawn(async move {
             runtime
                 .resume_with_events(request, prior, Some(event_tx))
                 .await
         });
 
-        let mut client_gone = false;
-        let mut finished_event = None;
-        while let Some(event) = event_rx.recv().await {
-            if let AgentEvent::Checkpoint { run } = &event {
-                save_agent_run(&run_store, run).await;
-                continue;
-            }
-            if client_gone {
-                continue;
-            }
-            // finished 等落盘和结算完成后再发，客户端收到后立刻查轨迹也能查到。
-            if matches!(&event, AgentEvent::Finished { .. }) {
-                finished_event = Some(event);
-                continue;
-            }
-            let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
-            if tx.send(Ok(Event::default().data(data))).await.is_err() {
-                client_gone = true;
-            }
-        }
+        let (client_gone, finished_event) =
+            forward_events(event_rx, approval_rx, &tx, &run_store, &run_id, &approvals).await;
 
         let run = match runner.await {
             Ok(run) => run,
@@ -507,7 +697,7 @@ pub async fn resume_run_stream(
                             .to_string(),
                     )))
                     .await;
-                let mut quota = quota;
+                let quota = quota;
                 quota.settle().await;
                 return;
             }
@@ -522,7 +712,7 @@ pub async fn resume_run_stream(
                         json!({"type": "error", "message": api_err.message}).to_string(),
                     )))
                     .await;
-                let mut quota = quota;
+                let quota = quota;
                 quota.settle().await;
                 return;
             }
@@ -618,6 +808,281 @@ pub async fn cancel_run(
     Ok(Json(json!({"id": id, "cancelled": true})))
 }
 
+struct ChatSearchTool {
+    store: Store,
+}
+
+#[async_trait]
+impl Tool for ChatSearchTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "chat.search",
+            "在当前数据目录里搜索单聊/群聊正文；query 为空时返回最近会话。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "要搜索的正文关键词，可留空"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 20}
+                }
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let query = arguments
+            .get("query")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let limit = arguments
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(8)
+            .clamp(1, 20) as usize;
+        let hits = if query.is_empty() {
+            self.store.recent_chats(limit)
+        } else {
+            self.store.search_chats(&query, limit)
+        }
+        .map_err(|err| ToolError::Failed(err.to_string()))?;
+        Ok(json!({"query": query, "count": hits.len(), "hits": hits}))
+    }
+}
+
+struct MemorySearchTool {
+    store: Store,
+}
+
+#[async_trait]
+impl Tool for MemorySearchTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "memory.search",
+            "搜索全局、当前角色和当前会话的长期记忆；只读。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "记忆关键词；留空返回高重要度记忆"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 20}
+                }
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
+        let query = arguments
+            .get("query")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        let limit = arguments
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(8)
+            .clamp(1, 20) as usize;
+        let mut scopes = vec![MemoryScope::Global];
+        if let Some(actor_id) = context.actor_id.as_deref().filter(|id| !id.is_empty()) {
+            scopes.push(MemoryScope::Character {
+                character_id: actor_id.to_string(),
+            });
+            if let Some(chat_id) = context.chat_id.as_deref().filter(|id| !id.is_empty()) {
+                scopes.push(MemoryScope::Chat {
+                    character_id: actor_id.to_string(),
+                    chat_id: chat_id.to_string(),
+                });
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut records = Vec::new();
+        for scope in scopes {
+            let items = self
+                .store
+                .load_memory(&scope)
+                .map_err(|err| ToolError::Failed(err.to_string()))?;
+            for item in items {
+                if !seen.insert(item.id.clone()) {
+                    continue;
+                }
+                let haystack = format!("{} {}", item.text, item.tags.join(" ")).to_lowercase();
+                if query.is_empty() || haystack.contains(&query) {
+                    records.push(item);
+                }
+            }
+        }
+        records.sort_by(|left, right| {
+            right
+                .importance
+                .cmp(&left.importance)
+                .then(right.updated_at_ms.cmp(&left.updated_at_ms))
+        });
+        records.truncate(limit);
+        Ok(json!({"query": query, "count": records.len(), "records": records}))
+    }
+}
+
+struct MemoryWriteTool {
+    store: Store,
+}
+
+#[async_trait]
+impl Tool for MemoryWriteTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "memory.write",
+            "把一条明确的长期记忆写入当前会话/角色/全局记忆；写操作需要 allow_write。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "要记住的事实，尽量短而明确"},
+                    "kind": {"type": "string", "enum": ["fact", "event", "relationship", "promise", "preference", "secret", "world_state", "summary"]},
+                    "importance": {"type": "integer", "minimum": 0, "maximum": 100},
+                    "subject": {"type": "string", "description": "可选：这条记忆关于谁"}
+                },
+                "required": ["text"]
+            }),
+            ToolPermission::Write,
+        )
+    }
+
+    async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
+        let text = arguments
+            .get("text")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .ok_or_else(|| ToolError::InvalidArguments("text 不能为空".into()))?;
+        let kind = arguments
+            .get("kind")
+            .and_then(Value::as_str)
+            .map(memory_kind_from_str)
+            .unwrap_or(MemoryKind::Fact);
+        let importance = arguments
+            .get("importance")
+            .and_then(Value::as_u64)
+            .unwrap_or(60)
+            .min(100) as u8;
+        let subject = arguments
+            .get("subject")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let (scope, source) = match (
+            context.actor_id.as_deref().filter(|id| !id.is_empty()),
+            context.chat_id.as_deref().filter(|id| !id.is_empty()),
+        ) {
+            (Some(actor_id), Some(chat_id)) => (
+                MemoryScope::Chat {
+                    character_id: actor_id.to_string(),
+                    chat_id: chat_id.to_string(),
+                },
+                MemorySource {
+                    chat_kind: "chat".into(),
+                    character_id: Some(actor_id.to_string()),
+                    chat_id: chat_id.to_string(),
+                    ..Default::default()
+                },
+            ),
+            (Some(actor_id), None) => (
+                MemoryScope::Character {
+                    character_id: actor_id.to_string(),
+                },
+                MemorySource {
+                    chat_kind: "character".into(),
+                    character_id: Some(actor_id.to_string()),
+                    ..Default::default()
+                },
+            ),
+            _ => (MemoryScope::Global, MemorySource::default()),
+        };
+        let saved = self
+            .store
+            .save_memory_record(&MemoryRecord {
+                scope,
+                subject,
+                kind,
+                text: text.to_string(),
+                importance,
+                confidence: 0.8,
+                visibility: MemoryVisibility::Shared,
+                source,
+                ..Default::default()
+            })
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        Ok(json!({
+            "id": saved.id,
+            "scope": saved.scope,
+            "kind": saved.kind,
+            "text": saved.text
+        }))
+    }
+}
+
+fn memory_kind_from_str(value: &str) -> MemoryKind {
+    match value {
+        "event" => MemoryKind::Event,
+        "relationship" => MemoryKind::Relationship,
+        "promise" => MemoryKind::Promise,
+        "preference" => MemoryKind::Preference,
+        "secret" => MemoryKind::Secret,
+        "world_state" => MemoryKind::WorldState,
+        "summary" => MemoryKind::Summary,
+        _ => MemoryKind::Fact,
+    }
+}
+
+struct DiceRollTool;
+
+#[async_trait]
+impl Tool for DiceRollTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "dice.roll",
+            "掷骰子。支持多颗、多面，返回每颗点数和总和。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "sides": {"type": "integer", "minimum": 2, "maximum": 1000},
+                    "count": {"type": "integer", "minimum": 1, "maximum": 20}
+                }
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let sides = arguments
+            .get("sides")
+            .and_then(Value::as_u64)
+            .unwrap_or(20)
+            .clamp(2, 1000);
+        let count = arguments
+            .get("count")
+            .and_then(Value::as_u64)
+            .unwrap_or(1)
+            .clamp(1, 20) as usize;
+        let mut seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos() as u64)
+            .unwrap_or(0x9E37_79B9_7F4A_7C15);
+        let mut rolls = Vec::with_capacity(count);
+        for _ in 0..count {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            rolls.push(seed % sides + 1);
+        }
+        let total: u64 = rolls.iter().sum();
+        Ok(json!({
+            "notation": format!("{count}d{sides}"),
+            "rolls": rolls,
+            "total": total
+        }))
+    }
+}
+
 fn agent_run_store(state: &ApiState) -> FileAgentRunStore {
     FileAgentRunStore::new(state.engine.store.root().join("agent_runs"))
 }
@@ -629,6 +1094,24 @@ fn build_registry(state: &ApiState) -> Result<ToolRegistry, ApiError> {
             .register(Arc::clone(tool))
             .map_err(agent_config_error)?;
     }
+    let store = state.engine.store.clone();
+    let builtins: Vec<Arc<dyn Tool>> = vec![
+        Arc::new(ChatSearchTool {
+            store: store.clone(),
+        }),
+        Arc::new(MemorySearchTool {
+            store: store.clone(),
+        }),
+        Arc::new(MemoryWriteTool { store }),
+        Arc::new(DiceRollTool),
+    ];
+    for tool in builtins {
+        let name = tool.spec().name;
+        if registry.contains(&name) {
+            continue;
+        }
+        registry.register(tool).map_err(agent_config_error)?;
+    }
     Ok(registry)
 }
 
@@ -638,10 +1121,83 @@ fn agent_config_error(err: dimworld_agent::AgentError) -> ApiError {
 
 pub async fn list_tools(State(state): State<Arc<ApiState>>) -> Result<Json<Value>, ApiError> {
     let registry = build_registry(&state)?;
-    let specs: Vec<_> = registry.specs();
-    Ok(Json(json!({"count": specs.len(), "tools": specs})))
+    let mut tools = Vec::new();
+    for spec in registry.specs() {
+        let source = if state
+            .agent_tools
+            .iter()
+            .any(|tool| tool.spec().name == spec.name)
+        {
+            "host"
+        } else if is_builtin_tool(&spec.name) {
+            "builtin"
+        } else {
+            "host"
+        };
+        tools.push(json!({
+            "name": spec.name,
+            "description": spec.description,
+            "permission": spec.permission,
+            "capabilities": spec.capabilities,
+            "source": source,
+        }));
+    }
+    Ok(Json(json!({"count": tools.len(), "tools": tools})))
 }
 
 fn is_builtin_tool(name: &str) -> bool {
-    matches!(name, "chat.search" | "memory.search" | "memory.write" | "dice.roll")
+    matches!(
+        name,
+        "chat.search" | "memory.search" | "memory.write" | "dice.roll"
+    )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ApprovalDecision {
+    pub approve: bool,
+}
+
+pub async fn list_approvals(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let approvals = state.agent_approvals.list(&id);
+    Ok(Json(
+        json!({"run_id": id, "count": approvals.len(), "approvals": approvals}),
+    ))
+}
+
+pub async fn decide_approval(
+    State(state): State<Arc<ApiState>>,
+    Path((run_id, approval_id)): Path<(String, String)>,
+    Json(body): Json<ApprovalDecision>,
+) -> Result<Json<Value>, ApiError> {
+    match state
+        .agent_approvals
+        .decide(&run_id, &approval_id, body.approve)
+    {
+        Ok(approval) => Ok(Json(json!({
+            "run_id": approval.run_id,
+            "approval_id": approval.approval_id,
+            "approve": body.approve,
+        }))),
+        Err(err) => {
+            let (status, message) = match err {
+                DecideApprovalError::NotFound => {
+                    (StatusCode::NOT_FOUND, "审批请求不存在或已经结束")
+                }
+                DecideApprovalError::RunMismatch => {
+                    (StatusCode::CONFLICT, "审批请求不属于这个 run")
+                }
+                DecideApprovalError::AlreadyDecided => (StatusCode::CONFLICT, "审批请求已经处理过"),
+                DecideApprovalError::RunGone => {
+                    (StatusCode::CONFLICT, "运行已经结束，审批没有再送达")
+                }
+                DecideApprovalError::Unavailable => {
+                    (StatusCode::INTERNAL_SERVER_ERROR, "审批信箱不可用")
+                }
+            };
+            Err(ApiError::new(status, message))
+        }
+    }
 }

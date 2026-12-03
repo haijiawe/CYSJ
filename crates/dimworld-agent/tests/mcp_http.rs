@@ -44,10 +44,9 @@ async fn handle(
                 }
             }))
             .into_response();
-            response.headers_mut().insert(
-                "Mcp-Session-Id",
-                HeaderValue::from_static("session-1"),
-            );
+            response
+                .headers_mut()
+                .insert("Mcp-Session-Id", HeaderValue::from_static("session-1"));
             response
         }
         "notifications/initialized" => StatusCode::ACCEPTED.into_response(),

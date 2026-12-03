@@ -19,13 +19,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, Request, State},
     middleware::{self, Next},
 };
-use serde::Deserialize;
-use serde_json::json;
-use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
-use tower_http::cors::CorsLayer;
-use tower_http::services::ServeDir;
-use tower_http::trace::TraceLayer;
+use dimworld_agent::{AgentCancellation, Tool};
 use dimworld_contract::{
     BackupListResponse, BackupResponse, BackupSummary, BookmarksResponse, BranchChatResponse,
     CharacterImportResponse, CharacterSummary, ChatIdResponse, ChatWriteResponse, CountResponse,
@@ -49,7 +43,6 @@ use dimworld_domain::{
     MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona, PromptSection,
     QuickReply, RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
 };
-use dimworld_agent::{AgentCancellation, Tool};
 use dimworld_ext::{ExtensionError, ExtensionHost, ExtensionManifest};
 use dimworld_llm::{ChatDelta, provider_catalog, provider_info};
 use dimworld_services::{
@@ -60,6 +53,13 @@ use dimworld_store::{
     ChatSearchHit, StoreError, UsageRecord, UsageSummary, current_day_index, current_time_ms,
     safe_id,
 };
+use serde::Deserialize;
+use serde_json::json;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tower_http::cors::CorsLayer;
+use tower_http::services::ServeDir;
+use tower_http::trace::TraceLayer;
 
 /// 媒体/记忆能力集合。任一端口为 `None` 时对应接口返回 503，
 /// 不会让核心聊天因为没配 TTS key 而启动失败。
@@ -183,6 +183,11 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/agent/runs", get(agent::list_runs))
         .route("/api/agent/runs/{id}", get(agent::get_run))
         .route("/api/agent/runs/{id}/cancel", post(agent::cancel_run))
+        .route("/api/agent/runs/{id}/approvals", get(agent::list_approvals))
+        .route(
+            "/api/agent/runs/{id}/approvals/{approval_id}",
+            post(agent::decide_approval),
+        )
         .route("/api/agent/runs/{id}/resume", post(agent::resume_run))
         .route(
             "/api/agent/runs/{id}/resume/stream",
@@ -544,34 +549,46 @@ pub(crate) fn enforce_token_quota(state: &ApiState) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// 旧版软配额占位。当前实现只在请求前检查总额度，`settle` 不再预扣，
-/// 因此这里保留与新版调用方一致的异步接口，避免生成链路编译断裂。
-#[derive(Debug, Default)]
+/// 运行期配额凭据：请求前做软检查，结束后把实际 token 写入用量账本。
+///
+/// 现在的实现仍然是“先查总量、后记账”，不是并发安全的硬预扣；`actual`
+/// 用 `Mutex` 取走，保证 `settle` 重复调用也不会重复记账。
 pub(crate) struct QuotaReservation {
-    reserved: u64,
+    state: Arc<ApiState>,
+    actual: Mutex<Option<u64>>,
 }
 
 impl QuotaReservation {
-    pub async fn settle(&self) {}
+    pub async fn settle(&self) {
+        let actual = self
+            .actual
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        let Some(tokens) = actual.filter(|tokens| *tokens > 0) else {
+            return;
+        };
+        record_generation_usage_tokens(&self.state.engine, "agent", "", "", tokens, 0, 0).await;
+    }
 
-    pub fn record_actual(&mut self, _tokens: u64) {}
-}
-
-pub(crate) async fn reserve_token_quota(
-    state: &ApiState,
-) -> Result<QuotaReservation, ApiError> {
-    enforce_token_quota(state)?;
-    Ok(QuotaReservation::default())
+    pub fn record_actual(&mut self, tokens: u64) {
+        *self
+            .actual
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(tokens);
+    }
 }
 
 pub(crate) async fn reserve_token_quota_for(
-    state: &ApiState,
-    estimated: u64,
+    state: &Arc<ApiState>,
+    _estimated: u64,
 ) -> Result<QuotaReservation, ApiError> {
     enforce_token_quota(state)?;
-    Ok(QuotaReservation { reserved: estimated })
+    Ok(QuotaReservation {
+        state: Arc::clone(state),
+        actual: Mutex::new(None),
+    })
 }
-
 
 pub(crate) fn record_generation_usage(
     engine: &Engine,
@@ -803,12 +820,12 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Method, Request};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
     use dimworld_core::EngineConfig;
     use dimworld_domain::{ActorKind, ActorMemoryPolicy};
     use dimworld_llm::{ChatDelta, ChatRequest, ChatStream, LlmError, ModelPort};
     use dimworld_store::Store;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
 
     struct EmptyModel;
 

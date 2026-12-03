@@ -13,11 +13,11 @@
 //! schema（`dimworld-ext` 的扩展摘要、token 账本的按模型分组）。硬包一层只会把
 //! 兼容性搞坏。
 
-use serde::{Deserialize, Serialize};
 use dimworld_domain::{
     CharacterCard, ChatSettings, GenerationPreset, InstructSettings, MemoryHit, MemoryRecord,
     MemoryScope, PromptSection,
 };
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CharacterSummary {

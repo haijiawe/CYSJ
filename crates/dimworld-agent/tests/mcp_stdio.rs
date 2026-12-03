@@ -30,10 +30,8 @@ async fn spawn_stdio_server_handshakes_lists_and_calls_tool() {
 #[tokio::test]
 async fn spawn_stdio_app_container_handshakes_lists_and_calls_tool() {
     let executable = env!("CARGO_BIN_EXE_mcp_test_server");
-    let work_dir = std::env::temp_dir().join(format!(
-        "dimworld-mcp-appcontainer-{}",
-        std::process::id()
-    ));
+    let work_dir =
+        std::env::temp_dir().join(format!("dimworld-mcp-appcontainer-{}", std::process::id()));
     let bin_dir = std::env::temp_dir().join(format!(
         "dimworld-mcp-appcontainer-bin-{}",
         std::process::id()

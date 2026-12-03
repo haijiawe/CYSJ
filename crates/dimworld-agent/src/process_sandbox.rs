@@ -1046,7 +1046,7 @@ mod platform {
 
     impl ProcessSandbox {
         pub fn attach(_child: &Child, _config: ProcessSandboxConfig) -> io::Result<Self> {
-        Ok(Self)
+            Ok(Self)
         }
     }
 }

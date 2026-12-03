@@ -31,8 +31,7 @@ use tokio::time::timeout;
 use url::Url;
 
 use crate::{
-    ProcessSandbox, ProcessSandboxConfig, Tool, ToolCapability, ToolContext, ToolError,
-    ToolPermission, ToolSpec,
+    ProcessSandbox, ProcessSandboxConfig, Tool, ToolContext, ToolError, ToolPermission, ToolSpec,
 };
 
 #[derive(Debug, Error)]
@@ -117,6 +116,10 @@ pub struct McpServerConfig {
     /// 可选的 OS 级进程约束。Windows 默认绑定一个空 Job Object（只保证
     /// 句柄关闭时终止进程树）；`None` 表示连这个默认约束也不要。
     pub process_sandbox: Option<ProcessSandboxConfig>,
+    /// 仅 HTTP 传输使用的 OAuth 配置；stdio 配置保留字段以统一构造器。
+    pub oauth: Option<McpOAuthConfig>,
+    /// 仅 HTTP 传输使用的主机白名单；stdio 配置保留字段以统一构造器。
+    pub allowed_hosts: Vec<String>,
 }
 
 impl McpServerConfig {
@@ -129,6 +132,9 @@ impl McpServerConfig {
             tool_prefix: String::new(),
             protocol_version: DEFAULT_MCP_PROTOCOL_VERSION.into(),
             timeout_ms: 10_000,
+            work_dir: None,
+            clear_env: false,
+            process_sandbox: default_process_sandbox(),
             oauth: None,
             allowed_hosts: Vec::new(),
         }
@@ -190,9 +196,7 @@ impl McpServerConfig {
         let sandbox = self
             .process_sandbox
             .get_or_insert_with(ProcessSandboxConfig::new);
-        sandbox
-            .app_container
-            .get_or_insert_with(Default::default);
+        sandbox.app_container.get_or_insert_with(Default::default);
         self
     }
 
@@ -327,6 +331,7 @@ impl McpHttpConfig {
             protocol_version: DEFAULT_MCP_PROTOCOL_VERSION.into(),
             timeout_ms: 10_000,
             oauth: None,
+            allowed_hosts: Vec::new(),
         }
     }
 
@@ -341,14 +346,33 @@ impl McpHttpConfig {
         self
     }
 
+    /// 只允许访问指定主机（可带端口）。非空时 endpoint、OAuth token URL 和
+    /// 重定向都必须命中，否则连接在发出请求前就被拒绝。
+    pub fn allowed_host(mut self, host: impl Into<String>) -> Self {
+        self.allowed_hosts.push(host.into());
+        self
+    }
+
+    pub fn allowed_hosts<I, S>(mut self, hosts: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.allowed_hosts.extend(hosts.into_iter().map(Into::into));
+        self
+    }
+
     pub fn headers<I, K, V>(mut self, headers: I) -> Self
     where
         I: IntoIterator<Item = (K, V)>,
         K: Into<String>,
         V: Into<String>,
     {
-        self.headers
-            .extend(headers.into_iter().map(|(key, value)| (key.into(), value.into())));
+        self.headers.extend(
+            headers
+                .into_iter()
+                .map(|(key, value)| (key.into(), value.into())),
+        );
         self
     }
 
@@ -364,6 +388,11 @@ impl McpHttpConfig {
 
     pub fn timeout_ms(mut self, timeout_ms: u64) -> Self {
         self.timeout_ms = timeout_ms;
+        self
+    }
+
+    pub fn protocol_version(mut self, version: impl Into<String>) -> Self {
+        self.protocol_version = version.into();
         self
     }
 }
@@ -616,7 +645,8 @@ fn host_allowed(url: &Url, allowed: &[String]) -> bool {
     })
 }
 
-fn form_encode(value: &str) -> String {    let mut encoded = String::with_capacity(value.len());
+fn form_encode(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
             encoded.push(byte as char);
@@ -631,7 +661,8 @@ fn form_encode(value: &str) -> String {    let mut encoded = String::with_capaci
 async fn fetch_oauth_token(
     client: &reqwest::Client,
     oauth: &McpOAuthConfig,
-) -> Result<String, McpError> {    if oauth.token_url.trim().is_empty() || oauth.client_id.trim().is_empty() {
+) -> Result<String, McpError> {
+    if oauth.token_url.trim().is_empty() || oauth.client_id.trim().is_empty() {
         return Err(McpError::Protocol(
             "MCP OAuth 需要非空 token_url 和 client_id".into(),
         ));
@@ -715,8 +746,7 @@ async fn listen_sse_once(
     }
     let response = request.send().await?;
     let status = response.status();
-    if status == reqwest::StatusCode::METHOD_NOT_ALLOWED
-        || status == reqwest::StatusCode::NOT_FOUND
+    if status == reqwest::StatusCode::METHOD_NOT_ALLOWED || status == reqwest::StatusCode::NOT_FOUND
     {
         // server 不支持 GET 长连接，属于合法的降级路径，不重连。
         return Ok(false);
@@ -960,14 +990,11 @@ impl McpClient {
             },
             timeout: timeout.max(Duration::from_millis(1)),
             child: Mutex::new(child),
+            _sandbox: Mutex::new(sandbox),
+            handler: None,
         };
         client.initialize().await?;
-        client
-            .transport
-            .lock()
-            .await
-            .start_background()
-            .await?;
+        client.transport.lock().await.start_background().await?;
         client.refresh_tools().await?;
         Ok(client)
     }
@@ -1058,6 +1085,11 @@ impl McpClient {
     }
 
     /// 把发现的工具包装成运行层 `Tool`，供宿主注册到 `ToolRegistry`。
+    /// 绑定 MCP 反向请求处理器；必须在 `Arc` 共享前调用。
+    pub fn set_handler(&mut self, handler: Arc<dyn McpServerHandler>) {
+        self.handler = Some(handler);
+    }
+
     pub fn into_tools(self: &Arc<Self>) -> Vec<Arc<dyn Tool>> {
         self.discovered_tools()
             .into_iter()
@@ -1073,10 +1105,7 @@ impl McpClient {
 
     async fn call_tool(&self, name: &str, arguments: Value) -> Result<Value, ToolError> {
         let result = self
-            .request(
-                "tools/call",
-                json!({"name": name, "arguments": arguments}),
-            )
+            .request("tools/call", json!({"name": name, "arguments": arguments}))
             .await
             .map_err(|err| ToolError::Failed(err.to_string()))?;
         if result
@@ -1101,12 +1130,9 @@ impl McpClient {
             "params": params
         });
         let mut transport = self.transport.lock().await;
-        let sent = timeout(
-            self.timeout,
-            transport.send_line(&message.to_string()),
-        )
-        .await
-        .map_err(|_| McpError::Timeout)?;
+        let sent = timeout(self.timeout, transport.send_line(&message.to_string()))
+            .await
+            .map_err(|_| McpError::Timeout)?;
         sent
     }
 
@@ -1119,12 +1145,9 @@ impl McpClient {
             "params": params
         });
         let mut transport = self.transport.lock().await;
-        let sent = timeout(
-            self.timeout,
-            transport.send_line(&message.to_string()),
-        )
-        .await
-        .map_err(|_| McpError::Timeout)?;
+        let sent = timeout(self.timeout, transport.send_line(&message.to_string()))
+            .await
+            .map_err(|_| McpError::Timeout)?;
         sent?;
 
         loop {
@@ -1261,7 +1284,16 @@ impl McpTransport for StdioTransport {
     }
 }
 
-fn parse_tools(result: &Value, permission: ToolPermission) -> Result<Vec<ToolSpec>, McpError> {
+struct McpToolsPage {
+    tools: Vec<DiscoveredTool>,
+    next_cursor: Option<String>,
+}
+
+fn parse_tools(
+    result: &Value,
+    permission: ToolPermission,
+    tool_prefix: &str,
+) -> Result<McpToolsPage, McpError> {
     let tools = result
         .get("tools")
         .and_then(Value::as_array)
@@ -1287,14 +1319,42 @@ fn parse_tools(result: &Value, permission: ToolPermission) -> Result<Vec<ToolSpe
                 "MCP 工具 {name} 的 inputSchema 不是对象"
             )));
         }
-        specs.push(ToolSpec::new(
-            name,
-            description,
-            input_schema,
-            permission,
-        ));
+        let annotations = tool.get("annotations");
+        let read_only = annotations
+            .and_then(|value| value.get("readOnlyHint"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let destructive = annotations
+            .and_then(|value| value.get("destructiveHint"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let permission = if read_only {
+            ToolPermission::Read
+        } else if destructive {
+            ToolPermission::Write
+        } else {
+            permission
+        };
+        specs.push(DiscoveredTool {
+            remote_name: name.to_string(),
+            spec: ToolSpec::new(
+                format!("{tool_prefix}{name}"),
+                description,
+                input_schema,
+                permission,
+            ),
+        });
     }
-    Ok(specs)
+    let next_cursor = result
+        .get("nextCursor")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|cursor| !cursor.is_empty())
+        .map(str::to_string);
+    Ok(McpToolsPage {
+        tools: specs,
+        next_cursor,
+    })
 }
 
 fn content_text(result: &Value) -> String {
@@ -1379,9 +1439,7 @@ mod tests {
         })
     }
 
-    async fn connect_with(
-        responses: Vec<Value>,
-    ) -> (Arc<McpClient>, Arc<StdMutex<Vec<Value>>>) {
+    async fn connect_with(responses: Vec<Value>) -> (Arc<McpClient>, Arc<StdMutex<Vec<Value>>>) {
         let sent = Arc::new(StdMutex::new(Vec::new()));
         let transport = MemoryTransport {
             incoming: responses
@@ -1394,6 +1452,30 @@ mod tests {
             Box::new(transport),
             ToolPermission::Read,
             Duration::from_secs(1),
+        )
+        .await
+        .expect("MCP 握手应成功");
+        (Arc::new(client), sent)
+    }
+
+    async fn connect_with_options(
+        responses: Vec<Value>,
+        permission: ToolPermission,
+        prefix: &str,
+    ) -> (Arc<McpClient>, Arc<StdMutex<Vec<Value>>>) {
+        let sent = Arc::new(StdMutex::new(Vec::new()));
+        let transport = MemoryTransport {
+            incoming: responses
+                .into_iter()
+                .map(|value| value.to_string())
+                .collect(),
+            sent: Arc::clone(&sent),
+        };
+        let client = McpClient::connect_with_prefix(
+            Box::new(transport),
+            permission,
+            Duration::from_secs(1),
+            prefix,
         )
         .await
         .expect("MCP 握手应成功");
@@ -1426,9 +1508,7 @@ mod tests {
             .expect("工具调用应成功");
         assert_eq!(output["content"][0]["text"], "hi");
 
-        let sent = sent
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let sent = sent.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         assert_eq!(sent.len(), 4);
         assert_eq!(sent[0]["method"], "initialize");
         assert_eq!(sent[1]["method"], "notifications/initialized");
@@ -1469,7 +1549,10 @@ mod tests {
         assert!(stdio.clear_env);
         #[cfg(windows)]
         assert!(stdio.process_sandbox.is_some());
-        assert_eq!(stdio.work_dir.as_deref(), Some(std::path::Path::new("sandbox")));
+        assert_eq!(
+            stdio.work_dir.as_deref(),
+            Some(std::path::Path::new("sandbox"))
+        );
         let http = McpHttpConfig::new("http://127.0.0.1/mcp").protocol_version("2025-03-26");
         assert_eq!(http.protocol_version, "2025-03-26");
     }
@@ -1565,9 +1648,7 @@ mod tests {
             "",
         )
         .await;
-        assert!(
-            matches!(result, Err(McpError::Protocol(message)) if message.contains("游标重复"))
-        );
+        assert!(matches!(result, Err(McpError::Protocol(message)) if message.contains("游标重复")));
     }
 
     #[tokio::test]

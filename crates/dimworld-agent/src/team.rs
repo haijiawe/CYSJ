@@ -105,8 +105,7 @@ impl AgentTeam {
         let results = stream::iter(members.into_iter().enumerate().map(|(index, member)| {
             let goal = goal.clone();
             async move {
-                let runtime =
-                    AgentRuntime::new(member.planner, member.registry, member.policy);
+                let runtime = AgentRuntime::new(member.planner, member.registry, member.policy);
                 let mut request = AgentRunRequest::new(goal);
                 request.system = member.system;
                 let run = runtime.run(request).await;
@@ -152,7 +151,9 @@ impl AgentTeam {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AgentDecision, AgentError, AgentPolicy, PlannerOutput, PlannerRequest, ToolRegistry};
+    use crate::{
+        AgentDecision, AgentError, AgentPolicy, PlannerOutput, PlannerRequest, ToolRegistry,
+    };
 
     struct FixedPlanner(&'static str);
 

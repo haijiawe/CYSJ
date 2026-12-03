@@ -380,11 +380,7 @@ fn prior_running_run() -> AgentRun {
 fn builtin_tasks() -> Vec<EvalTask> {
     let mut tasks = Vec::new();
 
-    let mut task = case(
-        "finish_only",
-        "直接回答",
-        vec![finish("直接回答完成。")],
-    );
+    let mut task = case("finish_only", "直接回答", vec![finish("直接回答完成。")]);
     task.expected_steps = 1;
     task.expected_answer = Some("直接回答完成。");
     tasks.push(task);
@@ -423,10 +419,7 @@ fn builtin_tasks() -> Vec<EvalTask> {
     let mut task = case(
         "math_add",
         "算 2 加 3",
-        vec![
-            tool("math.add", json!({"a": 2, "b": 3})),
-            finish("5"),
-        ],
+        vec![tool("math.add", json!({"a": 2, "b": 3})), finish("5")],
     );
     task.expected_steps = 2;
     task.expected_tool_calls = 1;
@@ -482,10 +475,7 @@ fn builtin_tasks() -> Vec<EvalTask> {
     task.expected_tool_calls = 2;
     task.expected_answer = Some("重试成功。");
     task.expected_tools = vec!["flaky.read", "flaky.read"];
-    task.expected_values = vec![
-        (1, "ok", json!(true)),
-        (1, "attempt", json!(2)),
-    ];
+    task.expected_values = vec![(1, "ok", json!(true)), (1, "attempt", json!(2))];
     task.recoverable = true;
     tasks.push(task);
 
@@ -510,11 +500,7 @@ fn builtin_tasks() -> Vec<EvalTask> {
     let mut task = case(
         "parse_error_exhaustion",
         "连续非法决策耗尽",
-        vec![
-            invalid("坏决策一"),
-            invalid("坏决策二"),
-            finish("不应到达"),
-        ],
+        vec![invalid("坏决策一"), invalid("坏决策二"), finish("不应到达")],
     );
     task.expected_status = AgentStatus::Failed;
     task.expected_steps = 2;
@@ -591,7 +577,10 @@ fn builtin_tasks() -> Vec<EvalTask> {
     let mut task = case(
         "zero_tool_budget",
         "工具预算为零",
-        vec![tool("echo", json!({"text": "不应执行"})), finish("不应到达")],
+        vec![
+            tool("echo", json!({"text": "不应执行"})),
+            finish("不应到达"),
+        ],
     );
     task.policy = policy(3, 0, false);
     task.expected_status = AgentStatus::MaxToolCalls;
@@ -600,11 +589,7 @@ fn builtin_tasks() -> Vec<EvalTask> {
     task.expected_error_contains = Some("工具调用次数达到上限 0");
     tasks.push(task);
 
-    let mut task = case(
-        "empty_goal",
-        "   ",
-        vec![finish("不应到达")],
-    );
+    let mut task = case("empty_goal", "   ", vec![finish("不应到达")]);
     task.expected_status = AgentStatus::Failed;
     task.expected_steps = 0;
     task.expected_error_contains = Some("目标不能为空");
@@ -663,10 +648,7 @@ fn builtin_tasks() -> Vec<EvalTask> {
     let mut task = case(
         "unknown_tool_then_finish",
         "未知工具后直接结束",
-        vec![
-            tool("missing.tool", json!({})),
-            finish("无法完成。"),
-        ],
+        vec![tool("missing.tool", json!({})), finish("无法完成。")],
     );
     task.expected_steps = 2;
     task.expected_tool_calls = 0;
@@ -741,10 +723,7 @@ async fn run_case(task: EvalTask) -> EvalCaseResult {
     run_case_with_planner(task, planner).await
 }
 
-async fn run_case_with_planner(
-    task: EvalTask,
-    planner: Arc<dyn AgentPlanner>,
-) -> EvalCaseResult {
+async fn run_case_with_planner(task: EvalTask, planner: Arc<dyn AgentPlanner>) -> EvalCaseResult {
     let world = World::default();
     let registry = registry(&world);
     let runtime = AgentRuntime::new(planner, Arc::clone(&registry), task.policy.clone());
@@ -797,11 +776,7 @@ async fn run_case_with_planner(
         None => true,
     };
     let error_ok = match task.expected_error_contains {
-        Some(expected) => run
-            .error
-            .as_deref()
-            .unwrap_or_default()
-            .contains(expected),
+        Some(expected) => run.error.as_deref().unwrap_or_default().contains(expected),
         None => true,
     };
     let steps_ok = run.steps.len() == task.expected_steps;
@@ -866,7 +841,9 @@ async fn run_case_with_planner(
         ));
     }
     if !notes_ok {
-        failure.push(format!("笔记状态不符: 实际 {notes:?}，期望 {expected_notes:?}"));
+        failure.push(format!(
+            "笔记状态不符: 实际 {notes:?}，期望 {expected_notes:?}"
+        ));
     }
 
     EvalCaseResult {
@@ -913,10 +890,7 @@ async fn run_suite() -> EvalReport {
     }
     let total = cases.len();
     let passed = cases.iter().filter(|case| case.passed).count();
-    let tool_selection = cases
-        .iter()
-        .filter(|case| case.tool_sequence_ok)
-        .count();
+    let tool_selection = cases.iter().filter(|case| case.tool_sequence_ok).count();
     let parameter = cases.iter().filter(|case| case.values_ok).count();
     let recoveries_total = cases.iter().filter(|case| case.recoverable).count();
     let recoveries_passed = cases
@@ -937,11 +911,7 @@ async fn run_suite() -> EvalReport {
         average_tool_calls: if total == 0 {
             0.0
         } else {
-            cases
-                .iter()
-                .map(|case| case.tool_calls as f64)
-                .sum::<f64>()
-                / total as f64
+            cases.iter().map(|case| case.tool_calls as f64).sum::<f64>() / total as f64
         },
         recoveries_total,
         recoveries_passed,
@@ -974,11 +944,7 @@ async fn agent_task_benchmark_baseline() {
         .iter()
         .filter(|case| !case.passed)
         .collect::<Vec<_>>();
-    let mut ids = report
-        .cases
-        .iter()
-        .map(|case| case.id)
-        .collect::<Vec<_>>();
+    let mut ids = report.cases.iter().map(|case| case.id).collect::<Vec<_>>();
     ids.sort_unstable();
     ids.dedup();
     assert_eq!(report.total, 20);

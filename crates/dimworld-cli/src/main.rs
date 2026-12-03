@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
-use tracing_subscriber::EnvFilter;
 use dimworld_api::{ApiLimits, ApiState, MediaServices, parse_cors_origins, router};
 use dimworld_core::{Engine, EngineConfig};
 use dimworld_ext::ExtensionHost;
@@ -15,6 +14,7 @@ use dimworld_services::{
     VectorStore,
 };
 use dimworld_store::Store;
+use tracing_subscriber::EnvFilter;
 
 #[derive(Debug)]
 struct Args {
@@ -416,4 +416,3 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
     tracing::info!("收到 Ctrl+C，正在退出");
 }
-

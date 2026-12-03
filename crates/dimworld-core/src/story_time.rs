@@ -6,9 +6,9 @@
 
 use std::sync::OnceLock;
 
+use dimworld_domain::ChatMessage;
 use regex::Regex;
 use serde_json::Value;
-use dimworld_domain::ChatMessage;
 
 /// 消息 `extra` 上的时间标记键。
 pub const STORY_DAY_KEY: &str = "story_day";
