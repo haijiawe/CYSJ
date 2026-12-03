@@ -26,8 +26,11 @@ pub mod team;
 #[cfg(test)]
 mod tests;
 
-pub use mcp::{McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpServerConfig};
-pub use mcp_config::{McpConfigError, McpLoadReport, load_mcp_config};
+pub use mcp::{
+    McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpOAuthTokens, McpServerConfig,
+    exchange_mcp_authorization_code,
+};
+pub use mcp_config::{McpConfigError, McpLoadReport, connect_configured_server, load_mcp_config};
 pub use planner::{JsonModelPlanner, LayeredPlanner, NativeToolPlanner};
 pub use process_sandbox::{ProcessSandbox, ProcessSandboxConfig};
 pub use run_store::{FileAgentRunStore, RunStoreError};

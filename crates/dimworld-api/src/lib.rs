@@ -13,7 +13,7 @@ use axum::body::Bytes;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Query, Request, State},
@@ -115,10 +115,12 @@ pub struct ApiState {
     pub agent_tools: Vec<Arc<dyn Tool>>,
     /// 运行时可替换的 MCP 工具；`/api/agent/mcp/reload` 会整体换掉这一组。
     pub mcp_tools: Arc<RwLock<Vec<Arc<dyn Tool>>>>,
-    /// 启动时传入的 MCP 配置文件；运行时应答只读这个路径，不接受请求方临时指定。
-    pub mcp_config_path: Option<PathBuf>,
+    /// 启动时传入的 MCP 配置文件；运行时可切换，切换成功才生效。
+    pub mcp_config_path: Arc<RwLock<Option<PathBuf>>>,
     /// 最近一次 MCP 加载的连接与失败摘要。
     pub mcp_status: Arc<Mutex<McpRuntimeStatus>>,
+    /// 正在等待 OAuth 回调的授权请求，按 state 索引。
+    pub mcp_oauth_pending: Arc<Mutex<HashMap<String, PendingMcpOAuth>>>,
     /// 当前进程内正在运行的 Agent 取消令牌。
     pub agent_cancellations: Arc<Mutex<HashMap<String, AgentCancellation>>>,
     /// 写工具审批信箱；仅流式运行会挂 gate。
@@ -181,6 +183,15 @@ impl McpRuntimeStatus {
     }
 }
 
+/// 一次等待回调的 MCP OAuth 授权。只保存短生命周期状态，不落盘。
+#[derive(Debug, Clone)]
+pub struct PendingMcpOAuth {
+    pub server: String,
+    pub verifier: String,
+    pub redirect_uri: String,
+    pub created_ms: u64,
+}
+
 mod agent;
 mod agent_approval;
 mod aux_stream;
@@ -213,9 +224,45 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/agent/mcp", get(agent::mcp_status))
         .route("/api/agent/mcp/reload", post(agent::mcp_reload))
         .route("/api/agent/mcp/servers", post(mcp_admin::upsert_server))
+        .route("/api/agent/mcp/test", post(mcp_admin::test_server))
+        .route("/api/agent/mcp/import", post(mcp_admin::import_config))
+        .route("/api/agent/mcp/export", get(mcp_admin::export_config))
+        .route("/api/agent/mcp/config", put(mcp_admin::set_config_path))
+        .route("/api/agent/mcp/backups", get(mcp_admin::list_backups))
+        .route(
+            "/api/agent/mcp/backups/{name}/restore",
+            post(mcp_admin::restore_backup),
+        )
         .route(
             "/api/agent/mcp/servers/{name}",
-            delete(mcp_admin::delete_server),
+            get(mcp_admin::get_server)
+                .put(mcp_admin::put_server)
+                .patch(mcp_admin::patch_server)
+                .delete(mcp_admin::delete_server),
+        )
+        .route(
+            "/api/agent/mcp/servers/{name}/test",
+            post(mcp_admin::test_named_server),
+        )
+        .route(
+            "/api/agent/mcp/servers/{name}/oauth/start",
+            post(mcp_admin::start_oauth),
+        )
+        .route(
+            "/api/agent/mcp/servers/{name}/resources",
+            get(mcp_admin::list_resources),
+        )
+        .route(
+            "/api/agent/mcp/servers/{name}/resources/read",
+            post(mcp_admin::read_resource),
+        )
+        .route(
+            "/api/agent/mcp/servers/{name}/prompts",
+            get(mcp_admin::list_prompts),
+        )
+        .route(
+            "/api/agent/mcp/servers/{name}/prompts/get",
+            post(mcp_admin::get_prompt),
         )
         .route("/api/agent/runs", get(agent::list_runs))
         .route("/api/agent/runs/{id}", get(agent::get_run))
@@ -445,6 +492,8 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/settings", get(get_settings))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), require_token))
+        // OAuth 回调由浏览器直接打开，拿不到自定义鉴权头；靠一次性 state 防伪。
+        .route("/oauth/mcp/callback", get(mcp_admin::oauth_callback))
         .layer(build_cors(&state.cors_origins))
         .layer(TraceLayer::new_for_http())
         .nest_service("/media", ServeDir::new(media_dir))
@@ -1237,8 +1286,9 @@ mod tests {
             cors_origins,
             agent_tools: Vec::new(),
             mcp_tools: Arc::new(RwLock::new(Vec::new())),
-            mcp_config_path,
+            mcp_config_path: Arc::new(RwLock::new(mcp_config_path)),
             mcp_status: Arc::new(Mutex::new(McpRuntimeStatus::default())),
+            mcp_oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
             agent_approvals: Arc::new(AgentApprovalHub::new()),
             director_enabled: false,
@@ -3717,6 +3767,203 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert!(body["error"].as_str().unwrap().contains("连接失败"));
         assert_eq!(std::fs::read_to_string(&config).unwrap(), before);
+        std::fs::remove_file(config).ok();
+    }
+
+    #[tokio::test]
+    async fn mcp_server_admin_can_get_edit_rename_and_patch() {
+        let config =
+            std::env::temp_dir().join(format!("dimworld-mcp-edit-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&config, r#"{"servers":[]}"#).unwrap();
+        let app = test_app_with_mcp_config(config.clone());
+        let created = json!({
+            "name": "off",
+            "enabled": false,
+            "command": "dimworld-mcp-server-that-does-not-exist",
+            "permission": "read"
+        });
+        let (status, body) =
+            call(&app, Method::POST, "/api/agent/mcp/servers", Some(created)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let (status, body) = call(&app, Method::GET, "/api/agent/mcp/servers/off", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["server"]["command"],
+            "dimworld-mcp-server-that-does-not-exist"
+        );
+
+        let renamed = json!({
+            "name": "off2",
+            "enabled": false,
+            "command": "dimworld-mcp-server-that-does-not-exist",
+            "permission": "read"
+        });
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            "/api/agent/mcp/servers/off",
+            Some(renamed),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["server"], "off2");
+        let (status, _) = call(&app, Method::GET, "/api/agent/mcp/servers/off", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let (status, body) = call(
+            &app,
+            Method::PATCH,
+            "/api/agent/mcp/servers/off2",
+            Some(json!({"permission": "write"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, body) = call(&app, Method::GET, "/api/agent/mcp/servers/off2", None).await;
+        assert_eq!(body["server"]["permission"], "write");
+
+        let (status, body) = call(&app, Method::GET, "/api/agent/mcp/export", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["servers"][0]["name"], "off2");
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/agent/mcp/import",
+            Some(json!({"ok": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        std::fs::remove_file(config).ok();
+    }
+
+    #[tokio::test]
+    async fn mcp_server_admin_import_backup_and_config_path_switch() {
+        let config =
+            std::env::temp_dir().join(format!("dimworld-mcp-import-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&config, r#"{"servers":[]}"#).unwrap();
+        let app = test_app_with_mcp_config(config.clone());
+        let imported = json!({
+            "servers": [{
+                "name": "off",
+                "enabled": false,
+                "command": "dimworld-mcp-server-that-does-not-exist"
+            }]
+        });
+        let (status, body) =
+            call(&app, Method::POST, "/api/agent/mcp/import", Some(imported)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["connected"], json!([]));
+
+        // 先改成空配置，再从“改成空配置”前自动留下的备份恢复。
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/agent/mcp/import",
+            Some(json!({"servers": []})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = call(&app, Method::GET, "/api/agent/mcp/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let backups = body["backups"].as_array().unwrap();
+        assert!(!backups.is_empty(), "{body}");
+        let backup = backups[0]["name"].as_str().unwrap().to_string();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &format!("/api/agent/mcp/backups/{backup}/restore"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let saved = std::fs::read_to_string(&config).unwrap();
+        assert!(saved.contains("\"off\""), "{saved}");
+
+        let backups_dir = config
+            .parent()
+            .unwrap()
+            .join("mcp-backups")
+            .join(config.file_stem().unwrap());
+        let next =
+            std::env::temp_dir().join(format!("dimworld-mcp-next-{}.json", uuid::Uuid::new_v4()));
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            "/api/agent/mcp/config",
+            Some(json!({"path": next, "create": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["configured"], true);
+        let (status, body) = call(&app, Method::GET, "/api/agent/mcp", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["path"], next.to_string_lossy().to_string());
+        assert_eq!(body["servers"], json!([]));
+
+        std::fs::remove_file(config).ok();
+        std::fs::remove_file(next).ok();
+        let _ = std::fs::remove_dir_all(backups_dir);
+    }
+
+    #[tokio::test]
+    async fn mcp_server_admin_unnamed_delete_and_probe() {
+        let config = std::env::temp_dir().join(format!(
+            "dimworld-mcp-unnamed-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&config, r#"{"servers":[{"enabled":false,"command":"x"}]}"#).unwrap();
+        let app = test_app_with_mcp_config(config.clone());
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/agent/mcp/test",
+            Some(json!({"name": "bad", "command": "dimworld-mcp-server-that-does-not-exist"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["ok"], false);
+        assert!(!body["failures"].as_array().unwrap().is_empty());
+
+        let (status, body) = call(
+            &app,
+            Method::DELETE,
+            "/api/agent/mcp/servers/server-1",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&config).unwrap(),)
+                .unwrap()["servers"],
+            json!([])
+        );
+        std::fs::remove_file(config).ok();
+    }
+
+    #[tokio::test]
+    async fn mcp_oauth_start_uses_pkce_s256() {
+        let config =
+            std::env::temp_dir().join(format!("dimworld-mcp-oauth-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &config,
+            r#"{"servers":[{"name":"remote","enabled":false,"url":"https://example.com/mcp","oauth":{"authorization_url":"https://example.com/authorize","token_url":"https://example.com/token","client_id":"client","redirect_uri":"http://127.0.0.1:8014/oauth/mcp/callback"}}]}"#,
+        )
+        .unwrap();
+        let app = test_app_with_mcp_config(config.clone());
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/agent/mcp/servers/remote/oauth/start",
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["pkce"], "S256");
+        let url = body["authorization_url"].as_str().unwrap();
+        assert!(url.contains("code_challenge_method=S256"), "{url}");
+        assert!(url.contains("code_challenge="), "{url}");
+        assert!(!url.contains("oauth-secret"), "{url}");
         std::fs::remove_file(config).ok();
     }
 

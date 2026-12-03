@@ -425,3 +425,40 @@ cargo build -p dimworld-cli                      -> Finished
 6. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺。
 7. 原始 `.git` 仍为 0%。
 8. 锁文件仍不自动删除，当前策略是保留以避免 inode 竞态。
+
+## 15. 2026-12-03 第九轮：MCP 管理全量补齐
+
+### 15.1 已落地
+
+- 配置锁：进程内 `tokio::sync::Mutex` + 配置旁 `.lock` 文件，5 秒超时返回 409；加锁在 `spawn_blocking`。
+- 单 server：`GET/PUT/PATCH/DELETE /api/agent/mcp/servers/{name}`，PUT 支持安全改名，PATCH 支持启停/局部字段。
+- 测试：`POST /api/agent/mcp/test` 临时目录真实试连；`POST /api/agent/mcp/servers/{name}/test` 测当前 server。
+- 导入导出：`POST /import` 全部试连成功才替换；`GET /export` 直接返回根配置；无 `servers`/`mcpServers` 的对象返回 400。
+- 配置路径：`PUT /api/agent/mcp/config` 支持运行时切换/创建/清除；路径只在当前进程有效。
+- 备份：`GET /backups`、`POST /backups/{name}/restore`；每个配置保留最近 20 份。
+- 非具名 server：按 `server-{index}` 查找、删除、摘要。
+- OAuth：授权码 + PKCE S256；`POST /servers/{name}/oauth/start`；`GET /oauth/mcp/callback` 一次性 state 防伪；token 写回配置。
+- resources/prompts：列出/读取资源、列出/取提示词，四个 API + 前端只读弹窗。
+- 前端：状态点、编辑、测试、启停、重新授权、资源、提示词、删除、路径切换、导入导出、备份恢复全部接入。
+
+### 15.2 验证
+
+```text
+cargo fmt --all                                  -> ok
+cargo test --workspace                           -> 298 passed; 0 failed; 0 ignored
+cargo clippy --workspace --all-targets           -> exit 0，零 warning
+cargo build -p dimworld-cli                      -> Finished
+```
+
+最终二进制：`E:\cysj-target-api\debug\dimworld-cli.exe`，27,837,440 字节，SHA256 `65F38DA1379AC770FC74A72FEE58099D2B858F5AF0A830AAEFEB30A4BD9C221A`。
+
+8016 最终冒烟（PID `26348`）：2 个 server、1 个工具；`/export` 顶层 `servers` 2 条；用导出的根配置 `/import` 成功；`{"ok":true}` 被 400 拒绝；OAuth start 为 PKCE S256，无效 state 回调返回错误页。1440 和 1024 设置面板、资源/提示词弹窗、启停、路径切换和真实 UI 文件导入均已验证。
+
+8014 最终实例（PID `29556`）：仍为未配置 MCP，4/4 内置工具，`MCP 未配置`，页面加载 `agent.js?v=1796301000`，控制台无报错。
+
+### 15.3 已知限制
+
+1. 配置路径不持久化，8014 重启后回到启动参数状态。
+2. OAuth refresh 轮换后的 refresh token 未回写磁盘。
+3. resources/prompts 每次请求重连 server，不缓存 client。
+4. 原始聊天 JSONL、角色卡、世界书、swipes、完整 header 和原始 `.git` 仍未找回。

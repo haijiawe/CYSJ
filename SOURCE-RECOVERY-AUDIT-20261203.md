@@ -367,3 +367,78 @@ Agent 设置面板真实浏览器回归：
 - `GET /api/agent/mcp` 在 async handler 里同步读配置文件生成 `servers` 摘要；文件很小，但严格说仍在 async worker 上做同步 IO。
 - `servers` 数组里没有 `name` 的条目前端无法按名删除；加载器会生成 `server-N`，但删除接口目前只匹配显式名称。
 - `creator/ensemble` 最新版提示词、原始聊天 JSONL/角色卡/世界书/swipes、原始 `.git` 仍未找回。
+
+## 13. 第九轮：MCP 管理全量补齐（2026-12-03）
+
+这一轮把上一节列出的 MCP 缺口全部落到可运行代码，不再只做“最小三块”。
+
+### 13.1 配置写入与并发
+
+- `ApiState.mcp_config_path` 改为 `Arc<RwLock<Option<PathBuf>>>`，运行时可以切换配置文件。
+- `ApiState.mcp_oauth_pending` 保存一次性 OAuth state / PKCE verifier，10 分钟过期。
+- 新增 `ConfigWriteLock`：进程内 `tokio::sync::Mutex` 串行化，配置旁 `.lock` 文件做跨进程短临界区；最多等 5 秒，超时返回 409；加锁放在 `spawn_blocking`。
+- 每次写配置前自动备份到 `<配置父目录>/mcp-backups/<配置文件名去扩展名>/`，每个配置保留最近 20 份；恢复前再备份当前配置。
+
+### 13.2 单 server 与批量配置
+
+- `GET/PUT/PATCH/DELETE /api/agent/mcp/servers/{name}`；PUT 支持安全改名，重名 409；PATCH 用于启停和局部字段，禁止改 `name`。
+- `POST /api/agent/mcp/test` 接收任意 server JSON，在临时目录写单 server 配置做真实连接，不写实际配置。
+- `POST /api/agent/mcp/servers/{name}/test` 测当前配置中的某个 server。
+- `POST /api/agent/mcp/import` 接受 `servers` 数组、`mcpServers` 对象，以及旧版导出接口包了一层 `{config: ...}` 的形态；全部连接成功才替换。无 `servers` / `mcpServers` 的对象返回 400，避免误清空配置。
+- `GET /api/agent/mcp/export` 直接返回可再导入的根配置，不再包 `{ok,path,config}`。最终真实 UI 导入验证发现旧包装会被当成配置写回，已在本轮修正。
+- `PUT /api/agent/mcp/config`，body `{path, create}`；路径为空清除配置路径和工具；不存在且 `create=true` 时创建 `{"servers":[]}`。
+- `servers` 数组里没有 `name` 的条目使用 `server-{index}` 作为有效名称，查找、删除、摘要都按生成名工作。
+
+### 13.3 OAuth 授权码 + PKCE
+
+- `McpOAuthConfig` / `RawOAuth` 增加 `authorization_url`、`redirect_uri`、`access_token`、`refresh_token`、`expires_at_ms`。
+- `fetch_oauth_token` 优先使用未过期 access token；过期且有 refresh token 时走 `grant_type=refresh_token`，失败回退 client_credentials。
+- `POST /api/agent/mcp/servers/{name}/oauth/start` 生成 state + verifier，返回带 `response_type=code`、`state`、`code_challenge`、`code_challenge_method=S256`、scope 的授权 URL。
+- 回调 `GET /oauth/mcp/callback` 在 `require_token` 层之后注册，浏览器直接打开不需要自定义鉴权头；靠一次性 state 防伪。换到 token 后写回该 server 的 `oauth` 对象并重载配置。
+- 新增 `sha2`、`base64` 直接依赖，`url` 改为直接依赖。
+
+### 13.4 resources / prompts
+
+- `McpClient` 增加 `list_resources`、`read_resource`、`list_prompts`、`get_prompt`。
+- `mcp_config.rs` 增加 `connect_configured_server(path, name)`，按配置找 server 并复用 `connect_server`；禁用的 server 拒绝连接。
+- API：`GET /servers/{name}/resources`、`POST /resources/read`、`GET /servers/{name}/prompts`、`POST /prompts/get`。每次请求按需连接，不缓存 client。
+
+### 13.5 前端 MCP 面板
+
+- server 行显示连接状态点、名称、transport/启用/权限/tool_prefix/tool_count/oauth 状态；操作：编辑、测试、启停、重新授权、资源、提示词、删除；失败显示 `last_error`。
+- 配置路径输入 + “切换 / 创建” + “清除”，解决 8014 启动时未配置 `--mcp-config` 时表单不可用的问题。
+- 导出配置、导入配置、刷新备份、备份列表/恢复。
+- 编辑入口 GET 完整 server JSON 预填 textarea，按钮变“保存修改”；取消编辑恢复新增状态。
+- 资源/提示词只读弹窗，支持读取资源、按参数 JSON 取提示词。
+- 真实 UI 导入用 `DataTransfer` + `File` 走完整 change 事件，确认弹窗、试连、状态刷新和 toast 都验证过。
+
+### 13.6 验证
+
+```text
+cargo fmt --all                                  -> ok
+cargo test --workspace                           -> 298 passed; 0 failed; 0 ignored
+cargo clippy --workspace --all-targets           -> exit 0，零 warning
+cargo build -p dimworld-cli                      -> Finished
+```
+
+API 单测 112；`mcp_admin` 模块 8 个测试。最终二进制 `E:\cysj-target-api\debug\dimworld-cli.exe`，27,837,440 字节，SHA256 `65F38DA1379AC770FC74A72FEE58099D2B858F5AF0A830AAEFEB30A4BD9C221A`。
+
+真实 API 回归（8016，最终二进制）：
+
+- `GET /export` 顶层只有 `servers`，2 个 server。
+- 用导出的根配置 `POST /import` 返回 `applied:true`、`tools:1`、`connected:["probe (1 个工具)"]`，状态恢复 1 个工具 / 2 个 server。
+- `POST /import` 传 `{"ok":true}` 返回 400，配置未被清空。
+- OAuth start 返回 `pkce=S256`，授权 URL 含 `code_challenge_method=S256`；无效 state 回调返回 200 错误页，含“不存在或已经使用过”。
+
+真实浏览器回归：
+
+- 8016 1440 设置面板：`MCP 1 个工具 · 1/1 个 server`，工具 5/5；`probe` 与 `oauthprobe` 两行操作按钮齐全；资源弹窗可读 `mem://welcome`；提示词 `greet` 可用 `{"who":"UI"}` 取到 `hello UI`；停用/启用、配置路径切换均正常。
+- 8016 1024×768：设置面板宽 758px，MCP 路径/导入/导出/备份可见，server 行在滚动区完整显示，无横向溢出。
+- 8014 1440 未配置态：`MCP 未配置`、工具 4/4、路径输入为空、无 server 行；页面加载 `agent.js?v=1796301000`，控制台无报错。
+
+### 13.7 仍然存在的限制
+
+1. `PUT /api/agent/mcp/config` 的路径只在当前进程有效；8014 重启后仍回到启动参数状态，不会自动恢复上次 UI 设置的路径。
+2. OAuth refresh token 换到的新 token 在运行时内存中使用，未把轮换后的 refresh token 回写磁盘。
+3. resources/prompts 每次请求重新连接 server（stdio 会启动子进程），没有复用 `McpClient` 缓存；功能可用，但高频浏览有启动成本。
+4. 原始聊天 JSONL、角色卡、世界书、swipes、完整 header 和原始 `.git` 仍未找回；`creator/ensemble` 不是最新版逐字副本。

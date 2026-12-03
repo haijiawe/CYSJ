@@ -5,9 +5,12 @@ import {
   apiUrl,
   clearToken,
   deleteJSON,
+  downloadFile,
   escapeHtml,
   getJSON,
+  patchJSON,
   postJSON,
+  putJSON,
   readToken,
   askToken,
   toast,
@@ -56,11 +59,31 @@ const el = {
   mcpDot: $("mcpDot"),
   mcpStatusText: $("mcpStatusText"),
   mcpStatusHint: $("mcpStatusHint"),
+  mcpConfigError: $("mcpConfigError"),
+  mcpConfigPath: $("mcpConfigPath"),
+  setMcpConfigPath: $("setMcpConfigPath"),
+  clearMcpConfigPath: $("clearMcpConfigPath"),
+  refreshMcpStatus: $("refreshMcpStatus"),
+  exportMcp: $("exportMcp"),
+  importMcp: $("importMcp"),
+  mcpBackups: $("mcpBackups"),
+  mcpBackupCount: $("mcpBackupCount"),
+  mcpBackupList: $("mcpBackupList"),
+  refreshMcpBackups: $("refreshMcpBackups"),
   reloadMcp: $("reloadMcp"),
   mcpServerList: $("mcpServerList"),
   mcpAdd: $("mcpAdd"),
+  mcpEditorSummary: $("mcpEditorSummary"),
   mcpServerJson: $("mcpServerJson"),
   addMcpServer: $("addMcpServer"),
+  cancelMcpEdit: $("cancelMcpEdit"),
+  mcpInspectDialog: $("mcpInspectDialog"),
+  mcpInspectTitle: $("mcpInspectTitle"),
+  mcpInspectSub: $("mcpInspectSub"),
+  mcpInspectBody: $("mcpInspectBody"),
+  closeMcpInspect: $("closeMcpInspect"),
+  mcpTabResources: $("mcpTabResources"),
+  mcpTabPrompts: $("mcpTabPrompts"),
   agentStatus: $("agentStatus"),
   agentThread: $("agentThread"),
   threadEmpty: $("threadEmpty"),
@@ -97,6 +120,10 @@ const state = {
   mcpBusy: false,
   mcpError: "",
   mcpReloadFailures: [],
+  mcpEditingName: "",
+  mcpInspectServer: "",
+  mcpInspectTab: "resources",
+  mcpBackups: [],
   epoch: 0,
   cancelRequested: false,
   isResume: false,
@@ -621,28 +648,44 @@ function formatMcpTime(ms) {
 
 function renderMcpStatus() {
   if (!el.mcpStatusText || !el.mcpStatusHint || !el.mcpDot || !el.reloadMcp) return;
-  renderMcpServers();
+  const data = state.mcp;
+  const configured = Boolean(data?.configured);
+  if (el.mcpConfigPath && data?.path && document.activeElement !== el.mcpConfigPath) {
+    el.mcpConfigPath.value = data.path;
+  }
+  if (el.mcpConfigError) {
+    el.mcpConfigError.hidden = !data?.config_error;
+    el.mcpConfigError.textContent = data?.config_error ? `配置读取失败：${data.config_error}` : "";
+  }
+  if (el.mcpAdd) el.mcpAdd.hidden = !configured;
+  if (!configured && state.mcpEditingName) resetMcpEditor();
   el.reloadMcp.textContent = state.mcpBusy ? "重载中…" : "重载";
+  el.reloadMcp.disabled = !configured || state.mcpBusy;
+  if (el.setMcpConfigPath) el.setMcpConfigPath.disabled = state.mcpBusy;
+  if (el.clearMcpConfigPath) el.clearMcpConfigPath.disabled = !configured || state.mcpBusy;
+  if (el.exportMcp) el.exportMcp.disabled = !configured;
+  if (el.importMcp) el.importMcp.disabled = state.mcpBusy;
+  if (el.refreshMcpBackups) el.refreshMcpBackups.disabled = !configured;
+
+  renderMcpServers();
+  renderMcpBackups();
+
   if (state.mcpError) {
     el.mcpDot.className = "mcp-dot warn";
     el.mcpStatusText.textContent = "MCP 状态读取失败";
     el.mcpStatusHint.textContent = state.mcpError;
-    el.reloadMcp.disabled = true;
     return;
   }
-  const data = state.mcp;
   if (!data) {
     el.mcpDot.className = "mcp-dot";
     el.mcpStatusText.textContent = "MCP 状态读取中…";
-    el.mcpStatusHint.textContent = "可在这里新增或删除 MCP server，保存前会真实连接。";
-    el.reloadMcp.disabled = true;
+    el.mcpStatusHint.textContent = "正在读取运行时 MCP 配置。";
     return;
   }
-  if (!data.configured) {
+  if (!configured) {
     el.mcpDot.className = "mcp-dot";
     el.mcpStatusText.textContent = "MCP 未配置";
-    el.mcpStatusHint.textContent = "启动时加 --mcp-config 后可在这里查看并热重载。";
-    el.reloadMcp.disabled = true;
+    el.mcpStatusHint.textContent = "在下方填写配置文件绝对路径，点“切换 / 创建”即可启用 MCP。";
     return;
   }
   const connected = Array.isArray(data.connected) ? data.connected.length : 0;
@@ -652,7 +695,6 @@ function renderMcpStatus() {
     el.mcpDot.className = "mcp-dot warn";
     el.mcpStatusText.textContent = `MCP ${data.tools || 0} 个工具 · 重载失败，已保留旧工具`;
     el.mcpStatusHint.textContent = `失败：${state.mcpReloadFailures.slice(0, 2).join("；")}`;
-    el.reloadMcp.disabled = state.mcpBusy;
     return;
   }
   el.mcpDot.className = failures.length ? "mcp-dot warn" : "mcp-dot ok";
@@ -661,9 +703,8 @@ function renderMcpStatus() {
   el.mcpStatusHint.textContent = failures.length
     ? `失败：${failures.slice(0, 2).join("；")}`
     : loaded
-      ? `最近加载 ${loaded}；可在下方新增或删除 server。`
-      : "可在这里新增或删除 MCP server，保存前会真实连接。";
-  el.reloadMcp.disabled = state.mcpBusy;
+      ? `最近加载 ${loaded}；可编辑、测试或启停单个 server。`
+      : "可编辑、测试或启停单个 server。";
 }
 
 async function loadMcpStatus() {
@@ -676,41 +717,134 @@ async function loadMcpStatus() {
     state.mcpError = err.message || String(err);
   }
   renderMcpStatus();
+  if (state.mcp?.configured) void loadMcpBackups();
+}
+
+function mcpServerMeta(server) {
+  return [
+    server.transport || "stdio",
+    server.enabled === false ? "停用" : "启用",
+    server.permission === "write" ? "写" : "读",
+    server.tool_prefix ? String(server.tool_prefix) : "",
+    Number(server.tool_count) ? `${server.tool_count} 工具` : "",
+    server.oauth ? (server.oauth_authorized ? "已授权" : "待授权") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function renderMcpServers() {
   if (!el.mcpServerList) return;
   const data = state.mcp;
   const configured = Boolean(data?.configured);
-  if (el.mcpAdd) el.mcpAdd.hidden = !configured;
   if (!configured) {
     el.mcpServerList.innerHTML = "";
     return;
   }
   const servers = Array.isArray(data.servers) ? data.servers : [];
   if (!servers.length) {
-    el.mcpServerList.innerHTML = '<p class="mcp-server-empty">还没有 MCP server。</p>';
+    el.mcpServerList.innerHTML = '<p class="mcp-server-empty">还没有 MCP server，展开下方“新增 server”添加。</p>';
     return;
   }
   el.mcpServerList.innerHTML = servers
     .map((server) => {
       const name = String(server.name || "").trim();
-      const meta = [
-        server.transport || "stdio",
-        server.enabled === false ? "停用" : "启用",
-        server.permission === "write" ? "写" : "读",
-        server.tool_prefix ? String(server.tool_prefix) : "",
+      const enabled = server.enabled !== false;
+      const stateClass = !enabled ? "" : server.connected ? "ok" : server.last_error ? "warn" : "";
+      const title = name || "未命名";
+      const buttons = [
+        `<button class="text-btn" type="button" data-mcp-edit="${escapeHtml(name)}">编辑</button>`,
+        `<button class="text-btn" type="button" data-mcp-test="${escapeHtml(name)}">测试</button>`,
+        `<button class="text-btn" type="button" data-mcp-toggle="${escapeHtml(name)}" data-enabled="${enabled ? "false" : "true"}">${enabled ? "停用" : "启用"}</button>`,
+        server.oauth
+          ? `<button class="text-btn" type="button" data-mcp-oauth="${escapeHtml(name)}">${server.oauth_authorized ? "重新授权" : "授权"}</button>`
+          : "",
+        `<button class="text-btn" type="button" data-mcp-inspect="${escapeHtml(name)}" data-mcp-tab="resources">资源</button>`,
+        `<button class="text-btn" type="button" data-mcp-inspect="${escapeHtml(name)}" data-mcp-tab="prompts">提示词</button>`,
+        `<button class="text-btn" type="button" data-mcp-delete="${escapeHtml(name)}">删除</button>`,
       ]
         .filter(Boolean)
-        .join(" · ");
+        .join("");
       return `
         <div class="mcp-server-item">
-          <span class="mcp-server-name" title="${escapeHtml(name || "未命名")}">${escapeHtml(name || "未命名")}</span>
-          <span class="mcp-server-meta">${escapeHtml(meta)}</span>
-          ${name ? `<button class="text-btn" type="button" data-mcp-delete="${escapeHtml(name)}">删除</button>` : ""}
+          <div class="mcp-server-main">
+            <span class="mcp-server-state ${stateClass}" title="${server.connected ? "已连接" : server.last_error ? "连接失败" : enabled ? "未连接" : "已停用"}"></span>
+            <span class="mcp-server-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+            <span class="mcp-server-meta">${escapeHtml(mcpServerMeta(server))}</span>
+          </div>
+          <div class="mcp-server-actions">${buttons}</div>
+          ${server.last_error ? `<p class="mcp-server-error">${escapeHtml(server.last_error)}</p>` : ""}
         </div>`;
     })
     .join("");
+}
+
+function renderMcpBackups() {
+  if (!el.mcpBackupList || !el.mcpBackupCount) return;
+  const backups = Array.isArray(state.mcpBackups) ? state.mcpBackups : [];
+  el.mcpBackupCount.textContent = String(backups.length);
+  if (!state.mcp?.configured) {
+    el.mcpBackupList.innerHTML = "";
+    return;
+  }
+  if (!backups.length) {
+    el.mcpBackupList.innerHTML = '<p class="mcp-server-empty">还没有备份；每次写配置前会自动备份。</p>';
+    return;
+  }
+  el.mcpBackupList.innerHTML = backups
+    .map((backup) => {
+      const name = String(backup.name || "");
+      const time = formatMcpTime(backup.modified_ms);
+      const size = Number(backup.bytes) ? `${Math.max(1, Math.round(Number(backup.bytes) / 1024))} KB` : "";
+      return `
+        <div class="mcp-backup-item">
+          <span title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+          <small>${escapeHtml([time, size].filter(Boolean).join(" · "))}</small>
+          <button class="text-btn" type="button" data-mcp-restore="${escapeHtml(name)}">恢复</button>
+        </div>`;
+    })
+    .join("");
+}
+
+async function loadMcpBackups() {
+  if (!state.mcp?.configured) {
+    state.mcpBackups = [];
+    renderMcpBackups();
+    return;
+  }
+  try {
+    const data = await getJSON("/api/agent/mcp/backups");
+    state.mcpBackups = Array.isArray(data.backups) ? data.backups : [];
+  } catch (_) {
+    state.mcpBackups = [];
+  }
+  renderMcpBackups();
+}
+
+function resetMcpEditor() {
+  state.mcpEditingName = "";
+  if (el.mcpServerJson) el.mcpServerJson.value = "";
+  if (el.mcpEditorSummary) el.mcpEditorSummary.textContent = "新增 server";
+  if (el.addMcpServer) el.addMcpServer.textContent = "校验并保存";
+  if (el.cancelMcpEdit) el.cancelMcpEdit.hidden = true;
+}
+
+function editMcpServer(name) {
+  if (!name) return;
+  void (async () => {
+    try {
+      const data = await getJSON(`/api/agent/mcp/servers/${encodeURIComponent(name)}`);
+      state.mcpEditingName = name;
+      if (el.mcpServerJson) el.mcpServerJson.value = JSON.stringify(data.server, null, 2);
+      if (el.mcpEditorSummary) el.mcpEditorSummary.textContent = `编辑 ${name}`;
+      if (el.addMcpServer) el.addMcpServer.textContent = "保存修改";
+      if (el.cancelMcpEdit) el.cancelMcpEdit.hidden = false;
+      if (el.mcpAdd) el.mcpAdd.open = true;
+      el.mcpServerJson?.focus();
+    } catch (err) {
+      toast(`读取 MCP server 失败：${err.message || err}`, true);
+    }
+  })();
 }
 
 async function addMcpServer() {
@@ -732,21 +866,24 @@ async function addMcpServer() {
   }
   const button = el.addMcpServer;
   if (button?.disabled) return;
+  const editing = state.mcpEditingName;
   if (button) {
     button.disabled = true;
-    button.textContent = "连接中…";
+    button.textContent = editing ? "保存中…" : "连接中…";
   }
   try {
-    const data = await postJSON("/api/agent/mcp/servers", body);
-    toast(`MCP server ${data.server || body.name} 已保存。`);
-    el.mcpServerJson.value = "";
+    const data = editing
+      ? await putJSON(`/api/agent/mcp/servers/${encodeURIComponent(editing)}`, body)
+      : await postJSON("/api/agent/mcp/servers", body);
+    toast(editing ? `MCP server ${data.server || body.name} 已更新。` : `MCP server ${data.server || body.name} 已保存。`);
+    resetMcpEditor();
     await Promise.all([loadTools(), loadMcpStatus()]);
   } catch (err) {
-    toast(`保存 MCP server 失败：${err.message || err}`, true);
+    toast(`${editing ? "更新" : "保存"} MCP server 失败：${err.message || err}`, true);
   } finally {
     if (button) {
       button.disabled = false;
-      button.textContent = "校验并保存";
+      button.textContent = editing ? "保存修改" : "校验并保存";
     }
   }
 }
@@ -756,10 +893,246 @@ async function removeMcpServer(name) {
   if (!window.confirm(`删除 MCP server「${name}」？`)) return;
   try {
     await deleteJSON(`/api/agent/mcp/servers/${encodeURIComponent(name)}`);
+    if (state.mcpEditingName === name) resetMcpEditor();
     toast(`MCP server ${name} 已删除。`);
     await Promise.all([loadTools(), loadMcpStatus()]);
   } catch (err) {
     toast(`删除 MCP server 失败：${err.message || err}`, true);
+  }
+}
+
+async function toggleMcpServer(name, enabled) {
+  if (!name) return;
+  try {
+    await patchJSON(`/api/agent/mcp/servers/${encodeURIComponent(name)}`, { enabled });
+    toast(`MCP server ${name} 已${enabled ? "启用" : "停用"}。`);
+    await Promise.all([loadTools(), loadMcpStatus()]);
+  } catch (err) {
+    toast(`切换 MCP server 失败：${err.message || err}`, true);
+  }
+}
+
+async function testMcpServer(name) {
+  if (!name) return;
+  toast(`正在测试 ${name}…`);
+  try {
+    const data = await postJSON(`/api/agent/mcp/servers/${encodeURIComponent(name)}/test`, {});
+    if (data.ok) {
+      toast(`${name} 连接成功：${data.tools || 0} 个工具。`);
+    } else {
+      const failures = Array.isArray(data.failures) ? data.failures : [];
+      toast(`${name} 连接失败：${failures[0] || "未知错误"}`, true);
+    }
+  } catch (err) {
+    toast(`测试 MCP server 失败：${err.message || err}`, true);
+  }
+}
+
+async function startMcpOAuth(name) {
+  if (!name) return;
+  const popup = window.open("about:blank", "dimworld-mcp-oauth");
+  try {
+    const data = await postJSON(`/api/agent/mcp/servers/${encodeURIComponent(name)}/oauth/start`, {});
+    if (!data.authorization_url) throw new Error("后端没有返回授权地址");
+    if (popup) popup.location.href = data.authorization_url;
+    else window.location.href = data.authorization_url;
+    toast(`已打开 ${name} 的授权页面，完成后回到这里刷新。`);
+  } catch (err) {
+    if (popup) popup.close();
+    toast(`发起 MCP 授权失败：${err.message || err}`, true);
+  }
+}
+
+async function setMcpConfigPath() {
+  const path = el.mcpConfigPath?.value.trim() || "";
+  if (!path) {
+    toast("先填写 MCP 配置文件绝对路径。", true);
+    return;
+  }
+  if (el.setMcpConfigPath?.disabled) return;
+  if (el.setMcpConfigPath) {
+    el.setMcpConfigPath.disabled = true;
+    el.setMcpConfigPath.textContent = "切换中…";
+  }
+  try {
+    const data = await putJSON("/api/agent/mcp/config", { path, create: true });
+    toast(`MCP 配置已切换到 ${data.path || path}。`);
+    state.mcpEditingName = "";
+    await Promise.all([loadTools(), loadMcpStatus()]);
+  } catch (err) {
+    toast(`切换 MCP 配置失败：${err.message || err}`, true);
+  } finally {
+    if (el.setMcpConfigPath) {
+      el.setMcpConfigPath.disabled = false;
+      el.setMcpConfigPath.textContent = "切换 / 创建";
+    }
+  }
+}
+
+async function clearMcpConfigPath() {
+  if (!state.mcp?.configured) return;
+  if (!window.confirm("清除当前 MCP 配置路径？已加载的 MCP 工具会一并移除。")) return;
+  try {
+    await putJSON("/api/agent/mcp/config", { path: null });
+    toast("MCP 配置路径已清除。");
+    state.mcpBackups = [];
+    if (el.mcpConfigPath) el.mcpConfigPath.value = "";
+    resetMcpEditor();
+    await Promise.all([loadTools(), loadMcpStatus()]);
+  } catch (err) {
+    toast(`清除 MCP 配置失败：${err.message || err}`, true);
+  }
+}
+
+async function exportMcpConfig() {
+  if (!state.mcp?.configured) return;
+  try {
+    await downloadFile("/api/agent/mcp/export", "mcp-config.json");
+    toast("MCP 配置已导出。");
+  } catch (err) {
+    toast(`导出 MCP 配置失败：${err.message || err}`, true);
+  }
+}
+
+async function importMcpConfig(file) {
+  if (!file) return;
+  let root;
+  try {
+    root = JSON.parse(await file.text());
+  } catch (err) {
+    toast(`导入文件不是有效 JSON：${err.message || err}`, true);
+    return;
+  }
+  const configRoot =
+    root && typeof root === "object" && root.config && typeof root.config === "object"
+      ? root.config
+      : root;
+  const count = Array.isArray(configRoot?.servers)
+    ? configRoot.servers.length
+    : configRoot?.mcpServers && typeof configRoot.mcpServers === "object"
+      ? Object.keys(configRoot.mcpServers).length
+      : 0;
+  if (!count && !window.confirm("这份配置没有 server，仍要导入并清空当前配置吗？")) return;
+  if (!window.confirm(`导入 ${count} 个 MCP server？导入前会先全部试连，失败不会改配置。`)) return;
+  try {
+    const data = await postJSON("/api/agent/mcp/import", root);
+    toast(`MCP 配置已导入：${data.tools || 0} 个工具。`);
+    resetMcpEditor();
+    await Promise.all([loadTools(), loadMcpStatus()]);
+  } catch (err) {
+    toast(`导入 MCP 配置失败：${err.message || err}`, true);
+  }
+}
+
+async function restoreMcpBackup(name) {
+  if (!name) return;
+  if (!window.confirm(`恢复备份「${name}」？当前配置会先自动备份。`)) return;
+  try {
+    await postJSON(`/api/agent/mcp/backups/${encodeURIComponent(name)}/restore`, {});
+    toast("MCP 配置已从备份恢复。");
+    await Promise.all([loadTools(), loadMcpStatus()]);
+  } catch (err) {
+    toast(`恢复 MCP 备份失败：${err.message || err}`, true);
+  }
+}
+
+function openMcpInspect(name, tab = "resources") {
+  state.mcpInspectServer = name;
+  state.mcpInspectTab = tab === "prompts" ? "prompts" : "resources";
+  if (!el.mcpInspectDialog) return;
+  if (!el.mcpInspectDialog.open) el.mcpInspectDialog.showModal();
+  if (el.mcpInspectTitle) el.mcpInspectTitle.textContent = `${name} · ${state.mcpInspectTab === "prompts" ? "提示词" : "资源"}`;
+  if (el.mcpInspectSub) el.mcpInspectSub.textContent = "每次打开都按需连接 server，结果只读。";
+  el.mcpTabResources?.classList.toggle("is-active", state.mcpInspectTab === "resources");
+  el.mcpTabPrompts?.classList.toggle("is-active", state.mcpInspectTab === "prompts");
+  void loadMcpInspect();
+}
+
+async function loadMcpInspect() {
+  if (!el.mcpInspectBody) return;
+  const name = state.mcpInspectServer;
+  if (!name) return;
+  const tab = state.mcpInspectTab;
+  if (el.mcpInspectTitle) el.mcpInspectTitle.textContent = `${name} · ${tab === "prompts" ? "提示词" : "资源"}`;
+  el.mcpInspectBody.innerHTML = '<p class="muted">正在连接 server…</p>';
+  try {
+    const data = await getJSON(
+      `/api/agent/mcp/servers/${encodeURIComponent(name)}/${tab === "prompts" ? "prompts" : "resources"}`,
+    );
+    const items = tab === "prompts" ? data.result?.prompts : data.result?.resources;
+    if (!Array.isArray(items) || !items.length) {
+      el.mcpInspectBody.innerHTML = `<p class="muted">这个 server 没有暴露${tab === "prompts" ? "提示词" : "资源"}。</p>`;
+      return;
+    }
+    el.mcpInspectBody.innerHTML = items
+      .map((item) => {
+        const title = item.name || item.uri || "未命名";
+        const description = item.description || item.mimeType || "";
+        const argumentNote = tab === "prompts" && Array.isArray(item.arguments)
+          ? item.arguments.map((arg) => arg.name).filter(Boolean).join(", ")
+          : "";
+        const action = tab === "prompts"
+          ? `<button class="text-btn" type="button" data-mcp-get-prompt="${escapeHtml(item.name || "")}">取提示词</button>`
+          : `<button class="text-btn" type="button" data-mcp-read-resource="${escapeHtml(item.uri || "")}">读取</button>`;
+        return `
+          <div class="mcp-inspect-item">
+            <h4>${escapeHtml(title)}</h4>
+            ${description ? `<p>${escapeHtml(description)}</p>` : ""}
+            ${argumentNote ? `<p>参数：${escapeHtml(argumentNote)}</p>` : ""}
+            ${item.uri ? `<p>${escapeHtml(item.uri)}</p>` : ""}
+            ${action}
+          </div>`;
+      })
+      .join("");
+  } catch (err) {
+    el.mcpInspectBody.innerHTML = `<p class="mcp-error">${escapeHtml(err.message || String(err))}</p>`;
+  }
+}
+
+async function readMcpResource(uri) {
+  if (!uri || !state.mcpInspectServer) return;
+  if (el.mcpInspectBody) el.mcpInspectBody.innerHTML = '<p class="muted">正在读取资源…</p>';
+  try {
+    const data = await postJSON(
+      `/api/agent/mcp/servers/${encodeURIComponent(state.mcpInspectServer)}/resources/read`,
+      { uri },
+    );
+    if (el.mcpInspectBody) {
+      el.mcpInspectBody.innerHTML = `
+        <button class="text-btn" type="button" data-mcp-inspect-back="1">← 返回列表</button>
+        <h4 class="mcp-inspect-title">${escapeHtml(uri)}</h4>
+        <pre class="mcp-inspect-pre">${escapeHtml(JSON.stringify(data.result, null, 2))}</pre>`;
+    }
+  } catch (err) {
+    toast(`读取资源失败：${err.message || err}`, true);
+    if (el.mcpInspectBody) el.mcpInspectBody.innerHTML = `<p class="mcp-error">${escapeHtml(err.message || String(err))}</p>`;
+  }
+}
+
+async function getMcpPrompt(name) {
+  if (!name || !state.mcpInspectServer) return;
+  const raw = window.prompt(`提示词「${name}」的参数 JSON：`, "{}");
+  if (raw === null) return;
+  let args;
+  try {
+    args = JSON.parse(raw || "{}");
+  } catch (err) {
+    toast(`参数 JSON 无效：${err.message || err}`, true);
+    return;
+  }
+  try {
+    const data = await postJSON(
+      `/api/agent/mcp/servers/${encodeURIComponent(state.mcpInspectServer)}/prompts/get`,
+      { name, arguments: args },
+    );
+    if (el.mcpInspectBody) {
+      el.mcpInspectBody.innerHTML = `
+        <button class="text-btn" type="button" data-mcp-inspect-back="1">← 返回列表</button>
+        <h4 class="mcp-inspect-title">${escapeHtml(name)}</h4>
+        <pre class="mcp-inspect-pre">${escapeHtml(JSON.stringify(data.result, null, 2))}</pre>`;
+    }
+  } catch (err) {
+    toast(`取提示词失败：${err.message || err}`, true);
   }
 }
 
@@ -1300,11 +1673,77 @@ function bind() {
     void loadMcpStatus();
   });
   el.reloadMcp?.addEventListener("click", () => void reloadMcpConfig());
+  el.refreshMcpStatus?.addEventListener("click", () => {
+    void loadMcpStatus();
+    void loadMcpBackups();
+  });
+  el.setMcpConfigPath?.addEventListener("click", () => void setMcpConfigPath());
+  el.clearMcpConfigPath?.addEventListener("click", () => void clearMcpConfigPath());
+  el.exportMcp?.addEventListener("click", () => void exportMcpConfig());
+  el.importMcp?.addEventListener("change", () => {
+    const file = el.importMcp.files?.[0];
+    el.importMcp.value = "";
+    if (file) void importMcpConfig(file);
+  });
+  el.refreshMcpBackups?.addEventListener("click", () => void loadMcpBackups());
   el.addMcpServer?.addEventListener("click", () => void addMcpServer());
+  el.cancelMcpEdit?.addEventListener("click", resetMcpEditor);
   el.mcpServerList?.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-mcp-delete]");
+    const button = event.target.closest("button");
     if (!button || button.disabled) return;
-    void removeMcpServer(button.dataset.mcpDelete || "");
+    if (button.dataset.mcpDelete !== undefined) {
+      void removeMcpServer(button.dataset.mcpDelete || "");
+      return;
+    }
+    if (button.dataset.mcpEdit !== undefined) {
+      editMcpServer(button.dataset.mcpEdit || "");
+      return;
+    }
+    if (button.dataset.mcpTest !== undefined) {
+      void testMcpServer(button.dataset.mcpTest || "");
+      return;
+    }
+    if (button.dataset.mcpToggle !== undefined) {
+      void toggleMcpServer(button.dataset.mcpToggle || "", button.dataset.enabled === "true");
+      return;
+    }
+    if (button.dataset.mcpOauth !== undefined) {
+      void startMcpOAuth(button.dataset.mcpOauth || "");
+      return;
+    }
+    if (button.dataset.mcpInspect !== undefined) {
+      openMcpInspect(button.dataset.mcpInspect || "", button.dataset.mcpTab || "resources");
+    }
+  });
+  el.mcpBackupList?.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-mcp-restore]");
+    if (!button || button.disabled) return;
+    void restoreMcpBackup(button.dataset.mcpRestore || "");
+  });
+  el.closeMcpInspect?.addEventListener("click", () => el.mcpInspectDialog?.close());
+  el.mcpTabResources?.addEventListener("click", () => {
+    state.mcpInspectTab = "resources";
+    openMcpInspect(state.mcpInspectServer, "resources");
+  });
+  el.mcpTabPrompts?.addEventListener("click", () => {
+    state.mcpInspectTab = "prompts";
+    openMcpInspect(state.mcpInspectServer, "prompts");
+  });
+  el.mcpInspectBody?.addEventListener("click", (event) => {
+    const back = event.target.closest("button[data-mcp-inspect-back]");
+    if (back) {
+      void loadMcpInspect();
+      return;
+    }
+    const read = event.target.closest("button[data-mcp-read-resource]");
+    if (read) {
+      void readMcpResource(read.dataset.mcpReadResource || "");
+      return;
+    }
+    const prompt = event.target.closest("button[data-mcp-get-prompt]");
+    if (prompt) {
+      void getMcpPrompt(prompt.dataset.mcpGetPrompt || "");
+    }
   });
 
   el.goal.addEventListener("input", autosizeGoal);

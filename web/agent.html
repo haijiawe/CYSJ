@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="assets/tokens.css?v=1796210685">
   <link rel="stylesheet" href="assets/stage.css?v=1796269495">
   <link rel="stylesheet" href="assets/anime.css?v=1796227138">
-  <link rel="stylesheet" href="assets/agent.css?v=1796258569">
+  <link rel="stylesheet" href="assets/agent.css?v=1796271200">
 </head>
 <body class="theme-anime agent-page">
   <div class="agent-shell">
@@ -325,16 +325,36 @@
           <div class="mcp-status-row">
             <span class="mcp-dot" id="mcpDot"></span>
             <span id="mcpStatusText">MCP 状态读取中…</span>
+            <button class="text-btn" id="refreshMcpStatus" type="button">刷新</button>
             <button class="text-btn" id="reloadMcp" type="button" disabled>重载</button>
           </div>
-          <p class="hint" id="mcpStatusHint">可在这里新增或删除 MCP server，保存前会真实连接。</p>
+          <p class="hint" id="mcpStatusHint">可在这里新增、编辑、测试或启停 MCP server，保存前会真实连接。</p>
+          <p class="mcp-error" id="mcpConfigError" hidden></p>
+          <div class="mcp-config-path">
+            <label for="mcpConfigPath">配置文件</label>
+            <div class="mcp-path-input">
+              <input id="mcpConfigPath" type="text" spellcheck="false" placeholder="E:\path\to\mcp.json">
+              <button class="text-btn" id="setMcpConfigPath" type="button">切换 / 创建</button>
+              <button class="text-btn" id="clearMcpConfigPath" type="button">清除</button>
+            </div>
+          </div>
+          <div class="mcp-toolbar">
+            <button class="text-btn" id="exportMcp" type="button">导出配置</button>
+            <label class="text-btn mcp-import">导入配置<input id="importMcp" type="file" accept=".json,application/json" hidden></label>
+            <button class="text-btn" id="refreshMcpBackups" type="button">刷新备份</button>
+          </div>
           <div class="mcp-server-list" id="mcpServerList"></div>
+          <details class="mcp-backups" id="mcpBackups">
+            <summary>配置备份 <span id="mcpBackupCount">0</span></summary>
+            <div class="mcp-backup-list" id="mcpBackupList"></div>
+          </details>
           <details class="mcp-add" id="mcpAdd" hidden>
-            <summary>新增 / 更新 server</summary>
-            <p class="hint">粘贴完整 server JSON。保存前会先真实连接，失败不会改配置。</p>
-            <textarea id="mcpServerJson" rows="6" spellcheck="false" placeholder='{"name":"filesystem","command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","E:/workspace"],"permission":"read","tool_prefix":"fs."}'></textarea>
+            <summary id="mcpEditorSummary">新增 server</summary>
+            <p class="hint">粘贴完整 server JSON。编辑时只提交这一个 server；保存前会先真实连接，失败不会改配置。</p>
+            <textarea id="mcpServerJson" rows="7" spellcheck="false" placeholder='{"name":"filesystem","command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","E:/workspace"],"permission":"read","tool_prefix":"fs."}'></textarea>
             <div class="mcp-add-foot">
               <button class="text-btn" id="addMcpServer" type="button">校验并保存</button>
+              <button class="text-btn" id="cancelMcpEdit" type="button" hidden>取消编辑</button>
             </div>
           </details>
         </section>
@@ -358,7 +378,29 @@
   </dialog>
   </div>
 
+  <dialog class="agent-dialog mcp-inspect-dialog" id="mcpInspectDialog" aria-labelledby="mcpInspectTitle">
+    <div class="dialog-card">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow">MCP</p>
+          <h2 id="mcpInspectTitle">资源与提示词</h2>
+          <p id="mcpInspectSub">按需连接 server，只读浏览。</p>
+        </div>
+        <button class="icon-btn dialog-close" id="closeMcpInspect" type="button" aria-label="关闭">×</button>
+      </header>
+      <div class="dialog-body">
+        <div class="mcp-inspect-tabs" role="tablist">
+          <button class="text-btn is-active" id="mcpTabResources" type="button" data-mcp-tab="resources">资源</button>
+          <button class="text-btn" id="mcpTabPrompts" type="button" data-mcp-tab="prompts">提示词</button>
+        </div>
+        <div class="mcp-inspect-body" id="mcpInspectBody">
+          <p class="muted">正在连接…</p>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/agent.js?v=1796258813"></script>
+  <script type="module" src="assets/agent.js?v=1796301000"></script>
 </body>
 </html>

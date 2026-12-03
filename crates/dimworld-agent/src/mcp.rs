@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -289,14 +289,19 @@ impl McpServerConfig {
     }
 }
 
-/// OAuth 2.0 client credentials 配置。适用于网关已经给出固定 token 端点的
-/// MCP 部署；不做 RFC 9728 元数据发现和交互式授权码流程。
+/// OAuth 2.0 配置。支持 client credentials、已经拿到的 access token，以及
+/// authorization code 回调后写入的 access/refresh token；不做 RFC 9728 元数据发现。
 #[derive(Debug, Clone)]
 pub struct McpOAuthConfig {
     pub token_url: String,
     pub client_id: String,
     pub client_secret: String,
     pub scope: String,
+    pub authorization_url: String,
+    pub redirect_uri: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_at_ms: Option<u64>,
 }
 
 impl McpOAuthConfig {
@@ -310,6 +315,11 @@ impl McpOAuthConfig {
             client_id: client_id.into(),
             client_secret: client_secret.into(),
             scope: String::new(),
+            authorization_url: String::new(),
+            redirect_uri: String::new(),
+            access_token: String::new(),
+            refresh_token: String::new(),
+            expires_at_ms: None,
         }
     }
 
@@ -321,8 +331,8 @@ impl McpOAuthConfig {
 
 /// 连接 Streamable HTTP MCP server 的宿主配置。
 ///
-/// 支持 JSON/SSE 响应、GET 长连接、OAuth client credentials 和宿主自定义
-/// 请求头；交互式授权码、动态客户端注册和 token 刷新仍需宿主或后续实现。
+/// 支持 JSON/SSE 响应、GET 长连接、OAuth client credentials/授权码 token 和
+/// 宿主自定义请求头；动态客户端注册和 RFC 9728 元数据发现仍需后续实现。
 #[derive(Debug, Clone)]
 pub struct McpHttpConfig {
     pub url: String,
@@ -684,13 +694,87 @@ fn form_encode(value: &str) -> String {
     encoded
 }
 
+/// authorization code / refresh token 换回的一组 token。
+#[derive(Debug, Clone)]
+pub struct McpOAuthTokens {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub expires_at_ms: Option<u64>,
+}
+
+#[derive(Debug)]
+struct OAuthTokenResponse {
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_at_ms: Option<u64>,
+}
+
+impl OAuthTokenResponse {
+    fn into_tokens(self) -> McpOAuthTokens {
+        McpOAuthTokens {
+            access_token: self.access_token,
+            refresh_token: self.refresh_token,
+            expires_at_ms: self.expires_at_ms,
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn oauth_token_is_fresh(oauth: &McpOAuthConfig) -> bool {
+    if oauth.access_token.trim().is_empty() {
+        return false;
+    }
+    match oauth.expires_at_ms {
+        // 留 30 秒余量，避免请求发出时刚好过期。
+        Some(expires_at_ms) => expires_at_ms > now_ms().saturating_add(30_000),
+        None => true,
+    }
+}
+
 async fn fetch_oauth_token(
     client: &reqwest::Client,
     oauth: &McpOAuthConfig,
 ) -> Result<String, McpError> {
+    if oauth_token_is_fresh(oauth) {
+        return Ok(oauth.access_token.clone());
+    }
+    if !oauth.refresh_token.trim().is_empty() {
+        let mut form = vec![
+            ("grant_type", "refresh_token".to_string()),
+            ("refresh_token", oauth.refresh_token.clone()),
+            ("client_id", oauth.client_id.clone()),
+        ];
+        if !oauth.client_secret.is_empty() {
+            form.push(("client_secret", oauth.client_secret.clone()));
+        }
+        match request_oauth_token(client, oauth, form).await {
+            Ok(response) => {
+                let token = response.access_token.clone();
+                return Ok(token);
+            }
+            Err(err) => {
+                tracing::warn!(
+                    target: "dimworld_agent::mcp",
+                    error = %err,
+                    "MCP OAuth refresh token 失败，尝试 client credentials"
+                );
+            }
+        }
+    }
     if oauth.token_url.trim().is_empty() || oauth.client_id.trim().is_empty() {
         return Err(McpError::Protocol(
-            "MCP OAuth 需要非空 token_url 和 client_id".into(),
+            "MCP OAuth 需要先完成授权，或配置 token_url 和 client_id".into(),
+        ));
+    }
+    if oauth.client_secret.is_empty() {
+        return Err(McpError::Protocol(
+            "MCP OAuth 没有可用 access token，且未配置 client_secret".into(),
         ));
     }
     let mut form = vec![
@@ -701,6 +785,49 @@ async fn fetch_oauth_token(
     if !oauth.scope.trim().is_empty() {
         form.push(("scope", oauth.scope.clone()));
     }
+    let response = request_oauth_token(client, oauth, form).await?;
+    Ok(response.access_token)
+}
+
+/// 用授权码换取 token。回调处理在 API 层，这里只负责协议细节。
+pub async fn exchange_mcp_authorization_code(
+    oauth: &McpOAuthConfig,
+    code: &str,
+    code_verifier: &str,
+    redirect_uri: &str,
+) -> Result<McpOAuthTokens, McpError> {
+    if oauth.token_url.trim().is_empty() || oauth.client_id.trim().is_empty() {
+        return Err(McpError::Protocol(
+            "MCP OAuth 授权码换取 token 需要 token_url 和 client_id".into(),
+        ));
+    }
+    if code.trim().is_empty() {
+        return Err(McpError::Protocol("MCP OAuth 授权码为空".into()));
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let mut form = vec![
+        ("grant_type", "authorization_code".to_string()),
+        ("code", code.to_string()),
+        ("redirect_uri", redirect_uri.to_string()),
+        ("client_id", oauth.client_id.clone()),
+    ];
+    if !oauth.client_secret.is_empty() {
+        form.push(("client_secret", oauth.client_secret.clone()));
+    }
+    if !code_verifier.trim().is_empty() {
+        form.push(("code_verifier", code_verifier.to_string()));
+    }
+    let response = request_oauth_token(&client, oauth, form).await?;
+    Ok(response.into_tokens())
+}
+
+async fn request_oauth_token(
+    client: &reqwest::Client,
+    oauth: &McpOAuthConfig,
+    form: Vec<(&str, String)>,
+) -> Result<OAuthTokenResponse, McpError> {
     let body = form
         .iter()
         .map(|(key, value)| format!("{}={}", form_encode(key), form_encode(value)))
@@ -720,11 +847,23 @@ async fn fetch_oauth_token(
         )));
     }
     let body: Value = response.json().await?;
-    let token = body["access_token"]
+    let access_token = body["access_token"]
         .as_str()
         .filter(|token| !token.is_empty())
-        .ok_or_else(|| McpError::Protocol("MCP OAuth 响应缺少 access_token".into()))?;
-    Ok(token.to_string())
+        .ok_or_else(|| McpError::Protocol("MCP OAuth 响应缺少 access_token".into()))?
+        .to_string();
+    let refresh_token = body["refresh_token"]
+        .as_str()
+        .filter(|token| !token.is_empty())
+        .map(str::to_string);
+    let expires_at_ms = body["expires_in"]
+        .as_u64()
+        .map(|seconds| now_ms().saturating_add(seconds.saturating_mul(1000)));
+    Ok(OAuthTokenResponse {
+        access_token,
+        refresh_token,
+        expires_at_ms,
+    })
 }
 
 #[async_trait]
@@ -1141,6 +1280,27 @@ impl McpClient {
                 }) as Arc<dyn Tool>
             })
             .collect()
+    }
+
+    /// 列出 server 暴露的资源。只读，不改变工具注册表。
+    pub async fn list_resources(&self) -> Result<Value, McpError> {
+        self.request("resources/list", json!({})).await
+    }
+
+    /// 读取一个资源。`uri` 由 resources/list 返回。
+    pub async fn read_resource(&self, uri: &str) -> Result<Value, McpError> {
+        self.request("resources/read", json!({"uri": uri})).await
+    }
+
+    /// 列出 server 暴露的提示词。
+    pub async fn list_prompts(&self) -> Result<Value, McpError> {
+        self.request("prompts/list", json!({})).await
+    }
+
+    /// 取一个提示词。`arguments` 是提示词参数对象。
+    pub async fn get_prompt(&self, name: &str, arguments: Value) -> Result<Value, McpError> {
+        self.request("prompts/get", json!({"name": name, "arguments": arguments}))
+            .await
     }
 
     async fn call_tool(&self, name: &str, arguments: Value) -> Result<Value, ToolError> {

@@ -17,6 +17,9 @@ dimworld-ext = { path = "../dimworld-ext" }
 dimworld-agent = { path = "../dimworld-agent" }
 async-trait = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
+url = "2"
+base64 = "0.22"
+sha2 = "0.10"
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "io-util"] }
 tokio-stream = { version = "0.1", features = ["sync"] }

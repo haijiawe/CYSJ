@@ -127,13 +127,18 @@ impl Default for RawServer {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Clone, Deserialize)]
 #[serde(default)]
 struct RawOAuth {
     token_url: String,
+    authorization_url: String,
+    redirect_uri: String,
     client_id: String,
     client_secret: String,
     scope: String,
+    access_token: String,
+    refresh_token: String,
+    expires_at_ms: Option<u64>,
 }
 
 /// 读取并连接配置文件里的所有 enabled server。
@@ -189,6 +194,59 @@ pub async fn load_mcp_config(path: &Path) -> Result<McpLoadReport, McpConfigErro
         }
     }
     Ok(report)
+}
+
+/// 只连接配置里的一个 server，供 resources/prompts 的按需读取使用。
+/// 找不到时返回 `Invalid`；禁用的 server 也拒绝连接。
+pub async fn connect_configured_server(
+    path: &Path,
+    name: &str,
+) -> Result<McpClient, McpConfigError> {
+    let text = std::fs::read_to_string(path)?;
+    let config: RawConfig = serde_json::from_str(&text)?;
+    for (index, server) in config.servers.into_iter().enumerate() {
+        let effective = if server.name.trim().is_empty() {
+            format!("server-{}", index + 1)
+        } else {
+            server.name.clone()
+        };
+        if effective == name {
+            if !server.enabled {
+                return Err(McpConfigError::Invalid(format!(
+                    "MCP server 已停用: {name}"
+                )));
+            }
+            return connect_server(&effective, server).await.map_err(|source| {
+                McpConfigError::Connect {
+                    server: effective,
+                    source,
+                }
+            });
+        }
+    }
+    for (key, server) in config.mcp_servers {
+        let effective = if server.name.trim().is_empty() {
+            key
+        } else {
+            server.name.clone()
+        };
+        if effective == name {
+            if !server.enabled {
+                return Err(McpConfigError::Invalid(format!(
+                    "MCP server 已停用: {name}"
+                )));
+            }
+            return connect_server(&effective, server).await.map_err(|source| {
+                McpConfigError::Connect {
+                    server: effective,
+                    source,
+                }
+            });
+        }
+    }
+    Err(McpConfigError::Invalid(format!(
+        "MCP server 不存在: {name}"
+    )))
 }
 
 async fn connect_server(name: &str, server: RawServer) -> Result<McpClient, McpError> {
@@ -308,6 +366,11 @@ impl From<RawOAuth> for McpOAuthConfig {
     fn from(value: RawOAuth) -> Self {
         let mut config = McpOAuthConfig::new(value.token_url, value.client_id, value.client_secret);
         config.scope = value.scope;
+        config.authorization_url = value.authorization_url;
+        config.redirect_uri = value.redirect_uri;
+        config.access_token = value.access_token;
+        config.refresh_token = value.refresh_token;
+        config.expires_at_ms = value.expires_at_ms;
         config
     }
 }
@@ -345,6 +408,39 @@ mod tests {
         assert!(server.enabled);
         assert_eq!(server.timeout_ms, 10_000);
         assert!(!server.app_container);
+    }
+
+    #[test]
+    fn oauth_authorization_code_fields_are_loaded() {
+        let raw: RawConfig = serde_json::from_str(
+            r#"{
+              "servers": [{
+                "name": "remote",
+                "url": "https://mcp.example.com/mcp",
+                "oauth": {
+                  "token_url": "https://example.com/token",
+                  "authorization_url": "https://example.com/authorize",
+                  "redirect_uri": "http://127.0.0.1:8014/oauth/mcp/callback",
+                  "client_id": "client",
+                  "client_secret": "secret",
+                  "scope": "mcp.read",
+                  "access_token": "access",
+                  "refresh_token": "refresh",
+                  "expires_at_ms": 123
+                }
+              }]
+            }"#,
+        )
+        .unwrap();
+        let oauth: McpOAuthConfig = raw.servers[0].oauth.clone().expect("oauth 应被解析").into();
+        assert_eq!(oauth.authorization_url, "https://example.com/authorize");
+        assert_eq!(
+            oauth.redirect_uri,
+            "http://127.0.0.1:8014/oauth/mcp/callback"
+        );
+        assert_eq!(oauth.access_token, "access");
+        assert_eq!(oauth.refresh_token, "refresh");
+        assert_eq!(oauth.expires_at_ms, Some(123));
     }
 
     #[test]

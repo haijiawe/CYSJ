@@ -200,6 +200,15 @@ export function putJSONWithMeta(path, body, options = {}) {
   });
 }
 
+export function patchJSON(path, body, options = {}) {
+  return getJSON(path, {
+    ...options,
+    method: "PATCH",
+    headers: { "content-type": "application/json", ...(options.headers || {}) },
+    body: JSON.stringify(body ?? {}),
+  });
+}
+
 export function deleteJSON(path, body) {
   return getJSON(path, {
     method: "DELETE",

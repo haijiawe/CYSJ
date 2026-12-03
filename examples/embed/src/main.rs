@@ -45,10 +45,11 @@ async fn main() -> anyhow::Result<()> {
         cors_origins: Vec::new(),
         agent_tools: Vec::new(),
         mcp_tools: Arc::new(std::sync::RwLock::new(Vec::new())),
-        mcp_config_path: None,
+        mcp_config_path: Arc::new(std::sync::RwLock::new(None)),
         mcp_status: Arc::new(std::sync::Mutex::new(
             dimworld_api::McpRuntimeStatus::default(),
         )),
+        mcp_oauth_pending: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
         director_enabled: false,
