@@ -1,0 +1,31 @@
+[Unit]
+Description=dimworld multi-user service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dimworld
+Group=dimworld
+WorkingDirectory=/opt/dimworld
+EnvironmentFile=/etc/dimworld/env
+ExecStart=/opt/dimworld/dimworld-cli \
+  --tenants-dir /var/lib/dimworld/tenants \
+  --web-dir /opt/dimworld/web \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --provider openai \
+  --api-base https://api.openai.com/v1
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/dimworld
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

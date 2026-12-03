@@ -1,0 +1,2950 @@
+//! HTTP/SSE 层。
+//!
+//! 两种复用方式：
+//! 1. 单独跑：`dimworld-cli` 调 [`router`] + `axum::serve`；
+//! 2. 挂进已有服务：`app.nest("/Dimworld", dimworld_api::router(state))`。
+
+use std::convert::Infallible;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::routing::{delete, get, post};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
+    middleware::{self, Next},
+};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tower_http::cors::CorsLayer;
+use tower_http::services::ServeDir;
+use tower_http::trace::TraceLayer;
+use dimworld_contract::{
+    BackupListResponse, BackupResponse, BackupSummary, BookmarksResponse, BranchChatResponse,
+    CharacterImportResponse, CharacterSummary, ChatIdResponse, ChatWriteResponse, CountResponse,
+    CreatedChatResponse, ExtensionInfo, ExtensionScope, ExtensionsResponse, ExtractMemoryResponse,
+    GenerateMode, GenerateRequest, GroupGreetingItem, GroupGreetingsResponse,
+    GroupSummarizeResponse, GroupVectorIndexResponse, Health, ImageResponse, ImportResponse,
+    MemoryListResponse, MemoryOverviewResponse, MemoryRecordResponse, MemoryScopeSummary,
+    OkResponse, PresetSavedResponse, PromptSectionInfo, ProviderSummary, ProvidersResponse,
+    RecallResponse, RestoreBackupResponse, ServerInfo, ServiceFlags, SettingsResponse, StreamEvent,
+    SummarizeResponse, TimelineDay, TimelineResponse, TranslateResponse, TtsResponse,
+    UsageResponse, VectorHitSummary, VectorHitsResponse, VectorIndexResponse, VectorIndexState,
+    VectorStatus, WorldCreatedResponse, WorldSavedResponse,
+};
+use dimworld_core::{
+    ChatContextInput, Engine, EngineError, ExtractedFact, GroupContextInput,
+    apply_character_regex_scripts, apply_regex_rules, strip_leading_assistant_tag, validate_regex,
+};
+use dimworld_domain::{
+    ActorProfile, CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER,
+    GenerationPreset, Group, GroupMemberProfile, InstructSettings, MemoryBundle, MemoryHit,
+    MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona, PromptSection,
+    QuickReply, RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
+};
+use dimworld_ext::{ExtensionError, ExtensionHost, ExtensionManifest};
+use dimworld_llm::{ChatDelta, provider_catalog, provider_info};
+use dimworld_services::{
+    EmbeddingPort, EmbeddingRequest, ImagePort, ImageRequest, ServiceError, TtsPort, TtsRequest,
+    VectorEntry, VectorStore,
+};
+use dimworld_store::{
+    ChatSearchHit, StoreError, UsageRecord, UsageSummary, current_day_index, current_time_ms,
+    safe_id,
+};
+
+/// 媒体/记忆能力集合。任一端口为 `None` 时对应接口返回 503，
+/// 不会让核心聊天因为没配 TTS key 而启动失败。
+#[derive(Clone)]
+pub struct MediaServices {
+    pub tts: Option<Arc<dyn TtsPort>>,
+    pub image: Option<Arc<dyn ImagePort>>,
+    pub embedding: Option<Arc<dyn EmbeddingPort>>,
+    pub vectors: Arc<VectorStore>,
+    pub tts_voice: String,
+    pub image_model: String,
+    pub embedding_model: String,
+}
+
+impl MediaServices {
+    pub fn disabled(root: impl Into<PathBuf>) -> Self {
+        Self {
+            tts: None,
+            image: None,
+            embedding: None,
+            vectors: Arc::new(VectorStore::new(root)),
+            tts_voice: "alloy".into(),
+            image_model: "gpt-image-1".into(),
+            embedding_model: "text-embedding-3-small".into(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ApiState {
+    pub engine: Arc<Engine>,
+    pub web_dir: PathBuf,
+    /// 当前厂商 id，用于 `/api/server` 和设置页展示。
+    pub provider_id: String,
+    pub services: MediaServices,
+    /// 内置扩展清单与开关；请求处理前用它做能力闸门。
+    pub extensions: Arc<ExtensionHost>,
+    /// 进程级预算。默认不限额，CLI 可通过 `--daily-token-limit` 打开。
+    pub limits: ApiLimits,
+    /// 可选的访问令牌。`None` 表示不校验，请求直接放行。
+    ///
+    /// 默认不设是刻意的：本机单人用不该先配凭据才能开。但只要端口暴露到
+    /// 局域网，就该给它一个值——否则同网段任何人能读写全部数据、还能调用
+    /// 模型消耗额度。
+    pub auth_token: Option<String>,
+    /// 允许跨域调用 API 的前端来源白名单，例如 `http://localhost:5173`。
+    ///
+    /// 默认空 = 不发任何 CORS 头，只有本服务自己托管的页面（同源）能调。
+    /// 之前是 `CorsLayer::permissive()`：任何网页都能读 `/api/characters`
+    /// 这类响应，配合关掉鉴权的默认值等于把数据摆在公网上。
+    pub cors_origins: Vec<HeaderValue>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ApiLimits {
+    /// 按 UTC 天累计的成功生成 prompt+completion token 上限；0/None 关闭。
+    pub daily_token_limit: Option<u64>,
+}
+
+impl ApiLimits {
+    pub fn daily_token_limit(limit: u64) -> Self {
+        Self {
+            daily_token_limit: (limit > 0).then_some(limit),
+        }
+    }
+}
+
+mod creator;
+mod ensemble;
+mod recall;
+
+use recall::rank_memory_records;
+
+pub fn router(state: Arc<ApiState>) -> Router {
+    let web_dir = state.web_dir.clone();
+    let media_dir = state.engine.store.media_dir();
+    Router::new()
+        .route("/", get(index_page))
+        .route("/index.html", get(index_page))
+        .route("/backstage", get(backstage_page))
+        .route("/backstage.html", get(backstage_page))
+        .route("/manage.html", get(legacy_manage_page))
+        .route("/ui-layout.html", get(layout_page))
+        .route("/api/health", get(health))
+        .route("/api/server", get(server_info))
+        .route("/api/usage", get(get_usage))
+        .route("/api/creator/draft", post(creator::draft))
+        .route("/api/providers", get(list_providers))
+        .route("/api/extensions", get(list_extensions))
+        .route(
+            "/api/extensions/{id}",
+            axum::routing::post(toggle_extension),
+        )
+        .route(
+            "/api/characters",
+            get(list_characters).post(create_character),
+        )
+        .route("/api/characters/import", post(import_character))
+        .route("/api/characters/import-json", post(import_character_json))
+        .route(
+            "/api/characters/{id}",
+            get(get_character)
+                .put(update_character)
+                .delete(delete_character),
+        )
+        .route("/api/characters/{id}/avatar", get(get_avatar))
+        .route("/api/characters/{id}/export", get(export_character))
+        .route("/api/characters/{id}/chats", get(list_chats))
+        .route("/api/characters/{id}/world-info", get(list_world_info))
+        .route("/api/backups", get(list_backups).post(create_backup))
+        .route("/api/backups/{id}/restore", post(restore_backup))
+        .route("/api/backups/{id}", axum::routing::delete(delete_backup))
+        .route("/api/actors", get(list_actors))
+        .route("/api/actors/{id}", get(get_actor).put(save_actor))
+        .route("/api/chats/search", get(search_chats))
+        .route("/api/chats/recent", get(recent_chats))
+        .route(
+            "/api/chats/{character}/{chat}/settings",
+            get(get_chat_settings).put(save_chat_settings),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/context",
+            post(context_preview),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/memory/summarize",
+            post(summarize_memory),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/memory/extract",
+            post(extract_chat_memory),
+        )
+        .route(
+            "/api/memory",
+            get(list_memory).post(create_memory).delete(delete_memory),
+        )
+        .route("/api/memory/recall", post(recall_memory_api))
+        .route("/api/memory/overview", get(memory_overview))
+        .route("/api/memory/{id}", axum::routing::put(update_memory))
+        .route("/api/chats/{character}/{chat}/branch", post(branch_chat))
+        .route(
+            "/api/chats/{character}/{chat}/vectors/index",
+            post(index_vectors),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/vectors/search",
+            post(search_vectors),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/vectors/status",
+            get(vector_status),
+        )
+        .route("/api/chats/{character}/{chat}/timeline", get(chat_timeline))
+        .route(
+            "/api/chats/{character}/{chat}/messages/{index}",
+            axum::routing::patch(update_message).delete(delete_message),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/messages",
+            axum::routing::put(batch_update_messages),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/messages/system",
+            post(append_system_message),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/messages/{index}/swipe",
+            post(set_swipe),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/messages/{index}/story-day",
+            axum::routing::put(set_message_story_day),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/messages/{index}/swipes",
+            post(add_swipe),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/messages/{index}/swipes/{swipe}",
+            delete(delete_swipe),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/bookmarks",
+            get(list_bookmarks).post(add_bookmark),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/bookmarks/{bookmark}",
+            delete(remove_bookmark),
+        )
+        .route(
+            "/api/chats/{character}/{chat}",
+            get(get_chat).post(save_chat).delete(delete_chat),
+        )
+        .route("/api/chats/{character}/{chat}/export", get(export_chat))
+        .route("/api/chats/{character}/{chat}/import", post(import_chat))
+        .route("/api/chats/{character}/{chat}/rename", post(rename_chat))
+        .route("/api/groups", get(list_groups).post(create_group))
+        .route("/api/groups/import", post(import_group))
+        .route(
+            "/api/groups/{id}",
+            get(get_group).put(update_group).delete(delete_group),
+        )
+        .route("/api/groups/{id}/export", get(export_group))
+        .route("/api/groups/{id}/greetings", get(list_group_greetings))
+        .route(
+            "/api/groups/{id}/chats",
+            get(list_group_chats).post(create_group_chat),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}",
+            get(get_group_chat)
+                .put(save_group_chat)
+                .delete(delete_group_chat),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/export",
+            get(export_group_chat),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/import",
+            post(import_group_chat),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/rename",
+            post(rename_group_chat),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/generate",
+            post(generate_group),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/scene",
+            post(ensemble::generate_group_scene),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/context",
+            post(group_context_preview),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/settings",
+            get(get_group_chat_settings).put(save_group_chat_settings),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/messages/system",
+            post(append_group_system_message),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/vectors/index",
+            post(index_group_vectors),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/vectors/status",
+            get(group_vector_status),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/vectors/search",
+            post(search_group_vectors),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/memory/summarize",
+            post(summarize_group_memory),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/memory/extract",
+            post(extract_group_memory),
+        )
+        .route(
+            "/api/quick-replies",
+            get(list_quick_replies).put(save_quick_replies),
+        )
+        .route(
+            "/api/regex-rules",
+            get(list_regex_rules).put(save_regex_rules),
+        )
+        .route("/api/personas", get(list_personas).put(save_personas))
+        .route("/api/worlds", get(list_worlds))
+        .route(
+            "/api/worlds/{name}",
+            get(get_world)
+                .post(create_world)
+                .put(save_world)
+                .delete(delete_world),
+        )
+        .route("/api/worlds/{name}/export", get(export_world))
+        .route("/api/presets", get(list_presets).post(create_preset))
+        .route("/api/presets/import", post(import_preset))
+        .route(
+            "/api/presets/{name}",
+            get(get_preset)
+                .post(save_preset)
+                .put(save_preset)
+                .delete(delete_preset),
+        )
+        .route("/api/presets/{name}/export", get(export_preset))
+        .route("/api/tts", post(tts))
+        .route("/api/translate", post(translate))
+        .route("/api/images/generate", post(generate_image))
+        .route("/api/generate", post(generate))
+        .route("/api/settings", get(get_settings))
+        .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
+        .layer(middleware::from_fn_with_state(state.clone(), require_token))
+        .layer(build_cors(&state.cors_origins))
+        .layer(TraceLayer::new_for_http())
+        .nest_service("/media", ServeDir::new(media_dir))
+        .with_state(state)
+        .fallback_service(ServeDir::new(web_dir))
+}
+
+/// 跨域策略：没配白名单就一条 CORS 头都不发（同源页面照常用），
+/// 配了才放行那几个来源，并且只放 API 需要的头和动作。
+fn build_cors(origins: &[HeaderValue]) -> CorsLayer {
+    if origins.is_empty() {
+        return CorsLayer::new();
+    }
+    CorsLayer::new()
+        .allow_origin(origins.to_vec())
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            HeaderName::from_static("x-dimworld-token"),
+        ])
+}
+
+/// 把 `--cors-origin http://localhost:5173` 这类字符串解析成白名单。
+/// 解析不了的跳过并告警：一个写错的来源不该让整个服务起不来。
+pub fn parse_cors_origins(origins: &[String]) -> Vec<HeaderValue> {
+    origins
+        .iter()
+        .filter_map(|raw| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            match HeaderValue::from_str(trimmed) {
+                Ok(value) => Some(value),
+                Err(_) => {
+                    tracing::warn!(origin = trimmed, "忽略无法解析的 CORS 来源");
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+pub struct ApiError {
+    status: StatusCode,
+    message: String,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+
+    fn from_store(err: StoreError) -> Self {
+        if matches!(err, StoreError::Io(_)) {
+            tracing::error!(error = %err, "存储 IO 失败");
+        }
+        match err {
+            StoreError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, err.to_string()),
+            StoreError::Conflict(_) => Self::new(StatusCode::CONFLICT, err.to_string()),
+            StoreError::Card(_) | StoreError::Json(_) => {
+                Self::new(StatusCode::BAD_REQUEST, err.to_string())
+            }
+            StoreError::Io(_) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+        }
+    }
+
+    fn from_engine(err: EngineError) -> Self {
+        match err {
+            EngineError::Store(inner) => Self::from_store(inner),
+            EngineError::Model(inner) => Self::new(StatusCode::BAD_GATEWAY, inner.to_string()),
+            EngineError::NotEnoughHistory
+            | EngineError::EmptyTranslation
+            | EngineError::GroupMemberNotFound(_) => {
+                Self::new(StatusCode::BAD_REQUEST, err.to_string())
+            }
+            EngineError::EmptySummary | EngineError::BadMemoryOutput(_) => {
+                Self::new(StatusCode::BAD_GATEWAY, err.to_string())
+            }
+        }
+    }
+
+    fn from_service(err: ServiceError) -> Self {
+        match err {
+            ServiceError::Upstream(_, _) | ServiceError::Http(_) => {
+                Self::new(StatusCode::BAD_GATEWAY, err.to_string())
+            }
+            ServiceError::Io(_) | ServiceError::Json(_) => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
+            }
+            ServiceError::Protocol(_) => Self::new(StatusCode::BAD_GATEWAY, err.to_string()),
+        }
+    }
+
+    fn from_extension(err: ExtensionError) -> Self {
+        match err {
+            ExtensionError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, err.to_string()),
+            ExtensionError::Io(_) | ExtensionError::Json(_) => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
+            }
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.status, Json(json!({ "error": self.message }))).into_response()
+    }
+}
+
+/// 生成前检查按 UTC 天累计的 token 配额。限额是“成功落盘后记账”的软闸门，
+/// 不做请求级预扣，避免流失败/断开也消耗额度。
+pub(crate) fn enforce_token_quota(state: &ApiState) -> Result<(), ApiError> {
+    let Some(limit) = state.limits.daily_token_limit else {
+        return Ok(());
+    };
+    let used = state
+        .engine
+        .store
+        .usage_summary(current_day_index())
+        .map_err(ApiError::from_store)?
+        .total_tokens;
+    if used >= limit {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("今日 token 配额已用完：{used}/{limit}"),
+        ));
+    }
+    Ok(())
+}
+
+/// 成功落盘后记账。写账本失败只留 tracing 告警，不把已经成功的生成改判成失败。
+pub(crate) fn record_generation_usage(
+    engine: &Engine,
+    kind: &str,
+    character: &str,
+    chat: &str,
+    prompt_tokens: usize,
+    completion_text: &str,
+) {
+    let record = UsageRecord {
+        day_index: current_day_index(),
+        kind: kind.into(),
+        model: engine.config.model.clone(),
+        character: character.into(),
+        chat: chat.into(),
+        prompt_tokens: prompt_tokens as u64,
+        completion_tokens: engine.count_tokens(completion_text) as u64,
+        ..Default::default()
+    };
+    if let Err(err) = engine.store.append_usage(&record) {
+        tracing::warn!(error = %err, kind, character, chat, "写入 token 用量账本失败");
+    }
+}
+
+/// 配了令牌才校验的中间件。
+///
+/// 只拦 `/api/*`：健康检查放过（探活不该先配凭据），静态资源和 `/media`
+/// 也放过（页面得先加载出来，才谈得上输入令牌）。
+async fn require_token(State(state): State<Arc<ApiState>>, req: Request, next: Next) -> Response {
+    let Some(expected) = state.auth_token.as_deref() else {
+        return next.run(req).await;
+    };
+    let path = req.uri().path();
+    if !path.starts_with("/api/") || path == "/api/health" {
+        return next.run(req).await;
+    }
+    let bearer = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    let header_token = req
+        .headers()
+        .get("x-dimworld-token")
+        .and_then(|v| v.to_str().ok());
+    // 头像这类 <img src> 没法带自定义头，只认查询串里的令牌。
+    // 也只在 GET 上收，避免写操作把令牌落在 URL 记录里。
+    let query_token = (req.method() == Method::GET)
+        .then(|| query_param(req.uri().query(), "token"))
+        .flatten();
+    match bearer.or(header_token).or(query_token.as_deref()) {
+        Some(token) if token == expected => next.run(req).await,
+        _ => ApiError::new(StatusCode::UNAUTHORIZED, "需要访问令牌").into_response(),
+    }
+}
+
+/// 从 `a=1&b=2` 里取一个值，只处理 `%XX` 与 `+`，够 `?token=` 用。
+fn query_param(query: Option<&str>, key: &str) -> Option<String> {
+    for pair in query?.split('&') {
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if name != key {
+            continue;
+        }
+        let bytes = value.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut index = 0;
+        while index < bytes.len() {
+            match bytes[index] {
+                b'%' if index + 2 < bytes.len() => {
+                    let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).ok();
+                    match hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                        Some(byte) => {
+                            out.push(byte);
+                            index += 3;
+                        }
+                        None => {
+                            out.push(bytes[index]);
+                            index += 1;
+                        }
+                    }
+                }
+                b'+' => {
+                    out.push(b' ');
+                    index += 1;
+                }
+                byte => {
+                    out.push(byte);
+                    index += 1;
+                }
+            }
+        }
+        return Some(String::from_utf8_lossy(&out).into_owned());
+    }
+    None
+}
+
+async fn health() -> Json<Health> {
+    Json(Health {
+        ok: true,
+        service: "dimworld-rust".into(),
+    })
+}
+
+/// 显式给 `/` 一个 handler：`nest` 之后内层 fallback 不保证生效，
+/// 首页由这里读文件，静态资源仍交给 ServeDir。
+async fn index_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
+    page_with_versions(&state.web_dir, "index.html").await
+}
+
+async fn backstage_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
+    page_with_versions(&state.web_dir, "backstage.html").await
+}
+
+/// 旧管理台入口只做永久跳转；后台已并入舞台内的 `#admin` 模式。
+/// 用相对路径，`router()` 被 nest 到 `/Dimworld/` 时也能回到宿主下的舞台。
+async fn legacy_manage_page() -> Redirect {
+    Redirect::permanent("./#admin/characters")
+}
+
+async fn layout_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
+    page_with_versions(&state.web_dir, "ui-layout.html").await
+}
+
+/// 读一个页面，并给里面引用的本地 js/css 拼上 mtime 版本号。
+async fn page_with_versions(
+    web_dir: &std::path::Path,
+    file: &str,
+) -> Result<Html<String>, ApiError> {
+    let path = web_dir.join(file);
+    let html = tokio::fs::read_to_string(&path).await.map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("读取 {} 失败: {e}", path.display()),
+        )
+    })?;
+    Ok(Html(versioned_html(web_dir, &html).await))
+}
+
+/// 把 `href="assets/app.css"` 改写成 `assets/app.css?v=<mtime 秒>`。
+///
+/// 前端没有构建步骤，改完 js/css 浏览器还在用旧缓存是最容易自我怀疑的一类
+/// 问题：效果不对，却看不出代码有问题。按文件修改时间拼版本号，改完就失效，
+/// 不用人记着去改常量。mtime 读不到时原样返回，不加版本不会让页面打不开。
+async fn versioned_html(web_dir: &std::path::Path, html: &str) -> String {
+    let mut out = String::with_capacity(html.len() + 64);
+    let mut rest = html;
+    while let Some(at) = rest.find("assets/") {
+        let (head, tail) = rest.split_at(at);
+        out.push_str(head);
+        let end = tail
+            .find(|c: char| c == '"' || c == '\'' || c == '>' || c == '?' || c.is_whitespace())
+            .unwrap_or(tail.len());
+        let asset = &tail[..end];
+        out.push_str(asset);
+        let has_query = tail[end..].starts_with('?');
+        if !has_query
+            && (asset.ends_with(".js") || asset.ends_with(".css"))
+            && let Some(version) = asset_version(web_dir, asset).await
+        {
+            out.push_str("?v=");
+            out.push_str(&version);
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+async fn asset_version(web_dir: &std::path::Path, asset: &str) -> Option<String> {
+    let path = web_dir.join(asset.trim_start_matches('/'));
+    let modified = tokio::fs::metadata(&path).await.ok()?.modified().ok()?;
+    let secs = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some(secs.to_string())
+}
+mod characters;
+mod director;
+mod generate;
+mod groups;
+mod media;
+mod memory;
+mod messages;
+mod prefs;
+mod system;
+mod vectors;
+
+use characters::*;
+use generate::*;
+use groups::*;
+use media::*;
+use memory::*;
+use messages::*;
+use prefs::*;
+use system::*;
+use vectors::*;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Method, Request};
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    use dimworld_core::EngineConfig;
+    use dimworld_domain::{ActorKind, ActorMemoryPolicy};
+    use dimworld_llm::{ChatDelta, ChatRequest, ChatStream, LlmError, ModelPort};
+    use dimworld_store::Store;
+
+    struct EmptyModel;
+
+    #[async_trait::async_trait]
+    impl ModelPort for EmptyModel {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            Ok(ChatStream::new(futures_util::stream::empty()))
+        }
+    }
+
+    struct JsonModel {
+        output: String,
+        seen: Arc<std::sync::Mutex<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for JsonModel {
+        async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+            if let Some(user) = request.messages.last() {
+                *self.seen.lock().unwrap() = user.content.clone();
+            }
+            Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                ChatDelta::Content(self.output.clone()),
+            )])))
+        }
+    }
+
+    struct SequenceModel {
+        outputs: Vec<String>,
+        seen: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for SequenceModel {
+        async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+            let index = {
+                let mut seen = self.seen.lock().unwrap();
+                let index = seen.len();
+                if let Some(user) = request.messages.last() {
+                    seen.push(user.content.clone());
+                }
+                index
+            };
+            let output = self
+                .outputs
+                .get(index)
+                .or_else(|| self.outputs.last())
+                .cloned()
+                .unwrap_or_default();
+            Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                ChatDelta::Content(output),
+            )])))
+        }
+    }
+
+    struct SceneAuditModel {
+        outputs: Vec<String>,
+        seen: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for SceneAuditModel {
+        async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+            let joined = request
+                .messages
+                .iter()
+                .map(|message| message.content.clone())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let index = {
+                let mut seen = self.seen.lock().unwrap();
+                let index = seen.len();
+                seen.push(joined);
+                index
+            };
+            let output = self
+                .outputs
+                .get(index)
+                .or_else(|| self.outputs.last())
+                .cloned()
+                .unwrap_or_default();
+            Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                ChatDelta::Content(output),
+            )])))
+        }
+    }
+
+    struct TestApp {
+        router: Router,
+        store: Store,
+        _root: PathBuf,
+    }
+
+    impl Drop for TestApp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self._root);
+        }
+    }
+
+    fn test_app() -> TestApp {
+        test_app_with_limits(ApiLimits::default())
+    }
+
+    fn test_app_with_limits(limits: ApiLimits) -> TestApp {
+        test_app_with_model(Arc::new(EmptyModel), limits)
+    }
+
+    fn test_app_with_model(model: Arc<dyn ModelPort>, limits: ApiLimits) -> TestApp {
+        test_app_full(model, limits, None, Vec::new())
+    }
+
+    /// 只放行指定来源的实例，用来验证跨域策略确实按白名单工作。
+    fn test_app_with_cors(origin: &str) -> TestApp {
+        test_app_full(
+            Arc::new(EmptyModel),
+            ApiLimits::default(),
+            None,
+            vec![HeaderValue::from_str(origin).unwrap()],
+        )
+    }
+
+    fn test_app_with_token(token: &str) -> TestApp {
+        test_app_full(
+            Arc::new(EmptyModel),
+            ApiLimits::default(),
+            Some(token.into()),
+            Vec::new(),
+        )
+    }
+
+    fn test_app_full(
+        model: Arc<dyn ModelPort>,
+        limits: ApiLimits,
+        auth_token: Option<String>,
+        cors_origins: Vec<HeaderValue>,
+    ) -> TestApp {
+        let root = std::env::temp_dir().join(format!("dimworld-api-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = Store::new(&root).unwrap();
+        let engine = Arc::new(Engine::new(store.clone(), model, EngineConfig::default()));
+        let state = Arc::new(ApiState {
+            engine,
+            web_dir: root.join("web"),
+            provider_id: "openai".into(),
+            services: MediaServices::disabled(&root),
+            extensions: Arc::new(ExtensionHost::new(&root)),
+            limits,
+            auth_token,
+            cors_origins,
+        });
+        TestApp {
+            router: router(state),
+            store,
+            _root: root,
+        }
+    }
+
+    async fn call(
+        app: &TestApp,
+        method: Method,
+        uri: &str,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, serde_json::Value) {
+        call_with_headers(app, method, uri, body, &[]).await
+    }
+
+    async fn call_with_headers(
+        app: &TestApp,
+        method: Method,
+        uri: &str,
+        body: Option<serde_json::Value>,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, serde_json::Value) {
+        let mut request = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let body = match body {
+            Some(value) => {
+                request = request.header("content-type", "application/json");
+                Body::from(value.to_string())
+            }
+            None => Body::empty(),
+        };
+        let response = app
+            .router
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let value = if bytes.is_empty() {
+            json!({})
+        } else {
+            serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| json!({ "raw": String::from_utf8_lossy(&bytes) }))
+        };
+        (status, value)
+    }
+
+    #[tokio::test]
+    async fn backstage_page_serves_redirect_stub_and_legacy_manage_redirects() {
+        let app = test_app();
+        let web = app._root.join("web");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(
+            web.join("backstage.html"),
+            "<!doctype html><html><body>后台已并入舞台</body></html>",
+        )
+        .unwrap();
+
+        let (status, body) = call(&app, Method::GET, "/backstage", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["raw"].as_str().unwrap().contains("后台已并入舞台"));
+
+        let (status, _) = call(&app, Method::GET, "/backstage.html", None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let response = app
+            .router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/manage.html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT);
+        assert_eq!(
+            response.headers()[axum::http::header::LOCATION],
+            "./#admin/characters"
+        );
+    }
+
+    #[tokio::test]
+    async fn creator_draft_returns_structured_json_without_writing_assets() {
+        let seen = Arc::new(std::sync::Mutex::new(String::new()));
+        let model = Arc::new(JsonModel {
+            output: "```json\n{\"name\":\"林砚\",\"tagline\":\"旧书店老板\"}\n```".into(),
+            seen: seen.clone(),
+        });
+        let app = test_app_with_model(model, ApiLimits::default());
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/draft",
+            Some(json!({
+                "kind": "character",
+                "brief": "雨夜书店的老板，克制一点",
+                "context": { "scene": "打烊后的书店", "cast": ["林砚"] }
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["draft"]["name"], "林砚");
+        assert!(body["notes"].as_str().unwrap().contains("草稿"));
+        assert!(body.get("raw").is_none());
+        let prompt = seen.lock().unwrap().clone();
+        assert!(prompt.contains("雨夜书店的老板"));
+        assert!(prompt.contains("打烊后的书店"));
+        assert!(app.store.list_characters().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn creator_draft_rejects_empty_brief_and_unknown_kind() {
+        let app = test_app();
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/api/creator/draft",
+            Some(json!({ "kind": "character", "brief": "  " })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/api/creator/draft",
+            Some(json!({ "kind": "costume", "brief": "一件戏服" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn creator_ensemble_returns_world_cast_and_opening_without_writing_assets() {
+        let seen = Arc::new(std::sync::Mutex::new(String::new()));
+        let model = Arc::new(JsonModel {
+            output: r#"{
+                "world": {"book_name": "雪灯旅店", "entries": [
+                    {"keys": ["雪灯", "旅店"], "content": "灯芯里封着旧年的风，谁提着灯进门，谁就欠旅店一段旧事。"},
+                    {"keys": ["门缝", "雪"], "content": "雪从门缝里进来，落到柜台上会化成一行小字，写的是来客没说完的话。"},
+                    {"keys": ["账本", "名字"], "content": "账本只认亲笔，写错名字的人第二天会忘了自己为何来。"}
+                ]},
+                "characters": [
+                    {"name": "林砚", "tagline": "守夜人", "description": "守了七年夜的老门房", "personality": "话少，先看鞋上的雪", "scenario": "从门后出来，手里提着那盏雪灯", "first_mes": "门没关，雪先进来了。"},
+                    {"name": "阿栖", "tagline": "跑腿的", "description": "替人送信的姑娘", "personality": "嘴快，遇到秘密反而沉默", "scenario": "抱着湿透的信袋冲进门", "first_mes": "你也在等那盏灯？"},
+                    {"name": "白鹭", "tagline": "账房", "description": "替旅店记账的年轻人", "personality": "客气，句句不离名字", "scenario": "从柜台后抬起头，笔尖还滴着墨", "first_mes": "名字写在簿上了吗？"}
+                ],
+                "opening": {"speaker": "林砚", "summary": "雪夜来客", "scene": "北境旅店，午夜，林砚在门后，阿栖刚进门，白鹭在柜台后。", "text": "雪压住门缝，灯芯响了一声。林砚把灯往柜台上放，光里浮着细雪。", "beats": ["写下名字", "问灯从哪里来", "翻开账本"]}
+            }"#
+            .into(),
+            seen: seen.clone(),
+        });
+        let app = test_app_with_model(model, ApiLimits::default());
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/draft",
+            Some(json!({
+                "kind": "ensemble",
+                "brief": "雪原旅店，三个各怀秘密的人",
+                "constraints": { "language": "zh", "max_words": 1200 }
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["kind"], "ensemble");
+        assert_eq!(body["draft"]["characters"].as_array().unwrap().len(), 3);
+        assert_eq!(body["draft"]["opening"]["speaker"], "林砚");
+        assert!(
+            body["notes"]
+                .as_str()
+                .unwrap()
+                .contains("世界、角色和第一幕")
+        );
+        assert!(
+            body.get("issues").is_none(),
+            "完整草稿不应带检查问题：{body}"
+        );
+        let prompt = seen.lock().unwrap().clone();
+        assert!(prompt.contains("雪原旅店"));
+        assert!(app.store.list_characters().unwrap().is_empty());
+        assert!(
+            !app.store
+                .worlds_dir()
+                .read_dir()
+                .unwrap()
+                .any(|entry| entry.is_ok())
+        );
+    }
+
+    #[tokio::test]
+    async fn creator_repairs_a_truncated_draft_once() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let model = Arc::new(SequenceModel {
+            outputs: vec![
+                r#"{"world":{"book_name":"雪灯","entries":[{"keys":["灯"],"content":"灯亮时说的话会被记下来"#.into(),
+                r#"{
+                    "world": {"book_name": "雪灯", "entries": [
+                        {"keys": ["灯"], "content": "灯亮时说的话会被记下来，成为一笔要还的债。"},
+                        {"keys": ["门"], "content": "雪从门缝进来，落到柜台上会化成一行小字。"},
+                        {"keys": ["账"], "content": "账本只认亲笔，写错名字的人会忘了自己为何来。"}
+                    ]},
+                    "characters": [
+                        {"name": "林砚", "tagline": "守夜人", "description": "守了七年夜的老门房", "personality": "话少，先看鞋上的雪", "scenario": "从门后出来，手里提着雪灯", "first_mes": "门没关，雪先进来了。"},
+                        {"name": "阿栖", "tagline": "跑腿的", "description": "替人送信的姑娘", "personality": "嘴快，遇到秘密反而沉默", "scenario": "抱着湿透的信袋冲进门", "first_mes": "你也在等那盏灯？"},
+                        {"name": "白鹭", "tagline": "账房", "description": "替旅店记账的年轻人", "personality": "客气，句句不离名字", "scenario": "从柜台后抬起头，笔尖滴墨", "first_mes": "名字写在簿上了吗？"}
+                    ],
+                    "opening": {"speaker": "林砚", "summary": "雪夜来客", "scene": "北境旅店，午夜，林砚在门后。", "text": "雪压住门缝，灯芯响了一声。", "beats": ["写名字", "问灯", "翻账本"]}
+                }"#
+                .into(),
+            ],
+            seen: seen.clone(),
+        });
+        let app = test_app_with_model(model, ApiLimits::default());
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/draft",
+            Some(json!({
+                "kind": "ensemble",
+                "brief": "雪原旅店，三个各怀秘密的人",
+                "constraints": { "language": "zh", "max_words": 1200 }
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["draft"]["characters"].as_array().unwrap().len(), 3);
+        assert!(body["notes"].as_str().unwrap().contains("自修"));
+        assert!(
+            body.get("issues").is_none(),
+            "自修后应该没有检查问题：{body}"
+        );
+        let prompts = seen.lock().unwrap().clone();
+        assert_eq!(prompts.len(), 2, "应该只自修一次");
+        assert!(prompts[1].contains("上一版不是完整 JSON"));
+        assert!(prompts[1].contains("上一版原文"));
+    }
+
+    #[tokio::test]
+    async fn token_gate_covers_api_but_not_health() {
+        // 没配令牌时一切照旧，不能因为加了闸门就让本地单机用户先配凭据。
+        let open = test_app();
+        let (status, _) = call(&open, Method::GET, "/api/characters", None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let gated = test_app_with_token("s3cret");
+        let (status, _) = call(&gated, Method::GET, "/api/characters", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) = call_with_headers(
+            &gated,
+            Method::GET,
+            "/api/characters",
+            None,
+            &[("x-dimworld-token", "wrong")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let (status, _) = call_with_headers(
+            &gated,
+            Method::GET,
+            "/api/characters",
+            None,
+            &[("x-dimworld-token", "s3cret")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = call_with_headers(
+            &gated,
+            Method::GET,
+            "/api/characters",
+            None,
+            &[("authorization", "Bearer s3cret")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        // 探活不该要凭据，否则外部健康检查全废。
+        let (status, _) = call(&gated, Method::GET, "/api/health", None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        // 头像这类 <img src> 只能把令牌放查询串。
+        let (status, _) = call(&gated, Method::GET, "/api/characters?token=s3cret", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = call(&gated, Method::GET, "/api/characters?token=wrong", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn cors_stays_shut_unless_an_origin_is_configured() {
+        // 默认不发表头：同源页面照常用，别人的网页读不到响应体。
+        let closed = test_app();
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("/api/health")
+            .header("origin", "http://evil.example")
+            .body(Body::empty())
+            .unwrap();
+        let response = closed.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response
+                .headers()
+                .get("access-control-allow-origin")
+                .is_none(),
+            "没配白名单时不该出现 allow-origin"
+        );
+
+        // 配了白名单才放行那一个来源。
+        let allowed = test_app_with_cors("http://localhost:5173");
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("/api/health")
+            .header("origin", "http://localhost:5173")
+            .body(Body::empty())
+            .unwrap();
+        let response = allowed.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response
+                .headers()
+                .get("access-control-allow-origin")
+                .unwrap(),
+            "http://localhost:5173"
+        );
+    }
+
+    #[tokio::test]
+    async fn creating_with_a_name_that_cleans_into_an_existing_file_is_a_conflict() {
+        let app = test_app();
+
+        // 预设：POST 是新建，撞名要 409；PUT 是覆盖，照旧 200。
+        let (status, value) = call(
+            &app,
+            Method::POST,
+            "/api/presets",
+            Some(json!({ "name": "我的预设~", "preset": {} })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        assert_eq!(value["name"], "我的预设");
+
+        let (status, value) = call(
+            &app,
+            Method::POST,
+            "/api/presets",
+            Some(json!({ "name": "我的预设!", "preset": {} })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{value}");
+
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            "/api/presets/%E6%88%91%E7%9A%84%E9%A2%84%E8%AE%BE",
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        // 世界书：POST 一个清洗后同名的名字要 409，PUT 覆盖才能过。
+        let book = json!({ "entries": {} });
+        let (status, value) = call(
+            &app,
+            Method::POST,
+            "/api/worlds/%E5%8C%97%E5%A2%83~",
+            Some(book.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        assert_eq!(value["name"], "北境");
+
+        let (status, value) = call(
+            &app,
+            Method::POST,
+            "/api/worlds/%E5%8C%97%E5%A2%83%21",
+            Some(book.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{value}");
+
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            "/api/worlds/%E5%8C%97%E5%A2%83",
+            Some(book),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        // 会话：已有 ab 时，a.b 会被 safe_id 改写成 ab，必须拦住而不是覆盖。
+        app.store
+            .save_chat("Lyra", "ab", &ChatFile::default())
+            .unwrap();
+        let empty_chat = serde_json::to_value(ChatFile::default()).unwrap();
+        let (status, value) = call(
+            &app,
+            Method::POST,
+            "/api/chats/Lyra/a.b",
+            Some(empty_chat.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{value}");
+
+        // 改写后不撞名的还能建。
+        let (status, value) =
+            call(&app, Method::POST, "/api/chats/Lyra/c.d", Some(empty_chat)).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+    }
+
+    #[tokio::test]
+    async fn chat_rename_delete_over_http() {
+        let app = test_app();
+        app.store
+            .save_chat("Lyra", "default", &ChatFile::default())
+            .unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/chats/Lyra/default/rename",
+            Some(json!({ "name": "snow-road" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["chat_id"], "snow-road");
+        assert_eq!(app.store.list_chats("Lyra").unwrap(), vec!["snow-road"]);
+
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/api/chats/Lyra/snow-road/rename",
+            Some(json!({ "name": "default" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, _) = call(&app, Method::DELETE, "/api/chats/Lyra/default", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(app.store.list_chats("Lyra").unwrap().is_empty());
+
+        let (status, _) = call(&app, Method::DELETE, "/api/chats/Lyra/default", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn quick_replies_and_regex_rules_validate_over_http() {
+        let app = test_app();
+        let replies = json!([
+            { "id": "continue", "label": "继续", "message": "请继续。" }
+        ]);
+        let (status, _) = call(&app, Method::PUT, "/api/quick-replies", Some(replies)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, body) = call(&app, Method::GET, "/api/quick-replies", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body[0]["label"], "继续");
+
+        let bad = json!([
+            { "id": "oops", "name": "坏规则", "pattern": "(", "replacement": "", "enabled": true, "target": "both" }
+        ]);
+        let (status, _) = call(&app, Method::PUT, "/api/regex-rules", Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let good = json!([
+            { "id": "strip-ooc", "name": "去旁白", "pattern": "（OOC：.*?）", "replacement": "", "enabled": true, "target": "assistant" }
+        ]);
+        let (status, _) = call(&app, Method::PUT, "/api/regex-rules", Some(good)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, body) = call(&app, Method::GET, "/api/regex-rules", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body[0]["target"], "assistant");
+    }
+
+    #[tokio::test]
+    async fn usage_endpoint_reports_today_and_quota_blocks_generation() {
+        let app = test_app();
+        let (status, body) = call(&app, Method::GET, "/api/usage", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["summary"]["total_tokens"], 0);
+        assert!(body["daily_token_limit"].is_null());
+
+        app.store
+            .append_usage(&UsageRecord {
+                kind: "chat".into(),
+                model: "gpt-4o-mini".into(),
+                character: "Lyra".into(),
+                chat: "default".into(),
+                prompt_tokens: 100,
+                completion_tokens: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        let (_, body) = call(&app, Method::GET, "/api/usage", None).await;
+        assert_eq!(body["summary"]["total_tokens"], 120);
+        assert_eq!(body["summary"]["by_model"]["gpt-4o-mini"]["requests"], 1);
+
+        let limited = test_app_with_limits(ApiLimits::daily_token_limit(10));
+        limited
+            .store
+            .append_usage(&UsageRecord {
+                prompt_tokens: 11,
+                ..Default::default()
+            })
+            .unwrap();
+        let (status, body) = call(
+            &limited,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "Lyra",
+                "chat_id": "default",
+                "user_input": "hi"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        assert!(body["error"].as_str().unwrap_or("").contains("配额"));
+    }
+
+    #[tokio::test]
+    async fn group_generate_requires_speaker_when_manual() {
+        let app = test_app();
+        app.store
+            .save_group(&Group {
+                id: "inn".into(),
+                name: "北境旅店".into(),
+                members: vec!["Lyra".into(), "Rowan".into()],
+                ..Group::default()
+            })
+            .unwrap();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night-1/generate",
+            Some(json!({ "speaker_id": null, "user_input": "有人吗？" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body["error"].as_str().unwrap_or("").contains("speaker_id"));
+    }
+
+    /// 按调用顺序吐不同文本，用来验证「一轮没推进、下一轮推进一天」。
+    struct SeqModel {
+        outputs: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for SeqModel {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            let text = self
+                .outputs
+                .lock()
+                .map(|mut queue| queue.pop_front().unwrap_or_default())
+                .unwrap_or_default();
+            Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                ChatDelta::Content(text),
+            )])))
+        }
+    }
+
+    #[tokio::test]
+    async fn generate_stamps_story_day_and_timeline_reads_it() {
+        let outputs = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(
+            vec![
+                "她擦着杯子，抬头看了一眼门口。".to_string(),
+                "第二天清晨，雪停了，路上没有人。".to_string(),
+            ],
+        )));
+        let app = test_app_with_model(
+            std::sync::Arc::new(SeqModel { outputs }),
+            ApiLimits::default(),
+        );
+        app.store
+            .save_character_json(&dimworld_domain::CharacterCard {
+                id: "lyra".into(),
+                name: "Lyra".into(),
+                ..Default::default()
+            })
+            .unwrap();
+
+        for input in ["你好", "今天怎么样"] {
+            let (status, body) = call(
+                &app,
+                Method::POST,
+                "/api/generate",
+                Some(json!({
+                    "character_id": "lyra",
+                    "chat_id": "default",
+                    "user_input": input,
+                })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        let days: Vec<Option<f64>> = chat
+            .messages
+            .iter()
+            .map(dimworld_core::story_time::story_day)
+            .collect();
+        // 「第二天」出现在最后一轮回复里，所以前三条都停在第 0 天。
+        assert_eq!(days, vec![Some(0.0), Some(0.0), Some(0.0), Some(1.0)]);
+
+        let (status, body) =
+            call(&app, Method::GET, "/api/chats/lyra/default/timeline", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["current_day"], 1.0);
+        let slices = body["days"].as_array().unwrap();
+        assert_eq!(slices.len(), 2);
+        assert_eq!(slices[0]["day"], 0.0);
+        assert_eq!(slices[0]["count"], 3);
+        assert_eq!(slices[1]["day"], 1.0);
+        assert_eq!(slices[1]["from"], 3);
+    }
+
+    /// 上游直接失败：SSE 里要有 error 帧，已经落盘的用户消息不能回滚。
+    struct FailingModel;
+
+    #[async_trait::async_trait]
+    impl ModelPort for FailingModel {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            Err(LlmError::Upstream(500, "上游炸了".into()))
+        }
+    }
+
+    /// 推理与正文分帧：推理只进 reasoning，正文才进 mes。
+    struct ReasoningModel;
+
+    #[async_trait::async_trait]
+    impl ModelPort for ReasoningModel {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            Ok(ChatStream::new(futures_util::stream::iter(vec![
+                Ok(ChatDelta::Reasoning("先想想".into())),
+                Ok(ChatDelta::Content("那就这样。".into())),
+            ])))
+        }
+    }
+
+    fn new_lyra_app(model: Arc<dyn ModelPort>) -> TestApp {
+        let app = test_app_with_model(model, ApiLimits::default());
+        app.store
+            .save_character_json(&dimworld_domain::CharacterCard {
+                id: "lyra".into(),
+                name: "Lyra".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        app
+    }
+
+    fn seed_chat(app: &TestApp, messages: Vec<dimworld_domain::ChatMessage>) {
+        let chat = dimworld_domain::ChatFile {
+            messages,
+            ..Default::default()
+        };
+        app.store.save_chat("lyra", "default", &chat).unwrap();
+    }
+
+    #[tokio::test]
+    async fn generate_normal_streams_reply_and_persists_both_messages() {
+        let app = new_lyra_app(Arc::new(JsonModel {
+            output: "风从北边来。".into(),
+            seen: Default::default(),
+        }));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "  你好  ",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let raw = body["raw"].as_str().unwrap_or_default();
+        assert!(raw.contains("\"type\":\"delta\""), "{raw}");
+        assert!(raw.contains("风从北边来。"), "{raw}");
+        assert!(raw.contains("\"type\":\"done\""), "{raw}");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 2);
+        assert!(chat.messages[0].is_user);
+        assert_eq!(chat.messages[0].active_text(), "你好");
+        assert!(!chat.messages[1].is_user);
+        assert_eq!(chat.messages[1].active_text(), "风从北边来。");
+    }
+
+    #[tokio::test]
+    async fn generate_regenerate_appends_swipe_and_keeps_previous_text() {
+        let app = new_lyra_app(Arc::new(JsonModel {
+            output: "新回复".into(),
+            seen: Default::default(),
+        }));
+        seed_chat(
+            &app,
+            vec![
+                dimworld_domain::ChatMessage::user("你", "旧提问"),
+                dimworld_domain::ChatMessage::assistant("Lyra", "旧回复"),
+            ],
+        );
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "mode": "regenerate",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 2, "重生成不该新增消息");
+        let reply = &chat.messages[1];
+        assert_eq!(
+            reply.swipes,
+            vec!["旧回复".to_string(), "新回复".to_string()]
+        );
+        assert_eq!(reply.swipe_id, 1);
+        assert_eq!(reply.active_text(), "新回复");
+    }
+
+    #[tokio::test]
+    async fn generate_continue_merges_into_last_assistant_message() {
+        let app = new_lyra_app(Arc::new(JsonModel {
+            output: "后半".into(),
+            seen: Default::default(),
+        }));
+        seed_chat(
+            &app,
+            vec![
+                dimworld_domain::ChatMessage::user("你", "旧提问"),
+                dimworld_domain::ChatMessage::assistant("Lyra", "前半"),
+            ],
+        );
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "mode": "continue",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 2);
+        assert_eq!(chat.messages[1].active_text(), "前半后半");
+    }
+
+    #[tokio::test]
+    async fn generate_continue_does_not_duplicate_tail_message() {
+        let app = new_lyra_app(Arc::new(JsonModel {
+            output: "后半".into(),
+            seen: Default::default(),
+        }));
+        // 先把 story_day 补齐：否则 persist 会走「整份保存」分支，盖住追加路径。
+        let mut messages = vec![
+            dimworld_domain::ChatMessage::user("你", "旧提问"),
+            dimworld_domain::ChatMessage::assistant("Lyra", "前半"),
+        ];
+        dimworld_core::story_time::stamp_story_days(&mut messages);
+        seed_chat(&app, messages);
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "mode": "continue",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 2, "继续不该多出一条消息");
+        assert_eq!(chat.messages[1].active_text(), "前半后半");
+    }
+
+    #[tokio::test]
+    async fn generate_regenerate_does_not_duplicate_tail_message() {
+        let app = new_lyra_app(Arc::new(JsonModel {
+            output: "新回复".into(),
+            seen: Default::default(),
+        }));
+        let mut messages = vec![
+            dimworld_domain::ChatMessage::user("你", "旧提问"),
+            dimworld_domain::ChatMessage::assistant("Lyra", "旧回复"),
+        ];
+        dimworld_core::story_time::stamp_story_days(&mut messages);
+        seed_chat(&app, messages);
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "mode": "regenerate",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 2, "重生成不该多出一条消息");
+        assert_eq!(chat.messages[1].active_text(), "新回复");
+    }
+
+    #[tokio::test]
+    async fn generate_reports_upstream_failure_after_user_message_is_saved() {
+        let app = new_lyra_app(Arc::new(FailingModel));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "在吗",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let raw = body["raw"].as_str().unwrap_or_default();
+        assert!(raw.contains("\"type\":\"error\""), "{raw}");
+        assert!(raw.contains("上游炸了"), "{raw}");
+
+        // 用户输入在开流前落盘：上游挂掉只丢回复，不丢输入。
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 1);
+        assert!(chat.messages[0].is_user);
+        assert_eq!(chat.messages[0].active_text(), "在吗");
+    }
+
+    #[tokio::test]
+    async fn generate_keeps_reasoning_out_of_message_text() {
+        let app = new_lyra_app(Arc::new(ReasoningModel));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "说说看",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let raw = body["raw"].as_str().unwrap_or_default();
+        assert!(raw.contains("\"type\":\"reasoning\""), "{raw}");
+        assert!(raw.contains("\"type\":\"done\""), "{raw}");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        let reply = &chat.messages[1];
+        assert_eq!(reply.active_text(), "那就这样。");
+        assert_eq!(reply.reasoning(), Some("先想想"));
+    }
+
+    /// 计次模型：生成一次、抽取一次，用调用次数证明后台任务真的跑了。
+    struct CountingModel {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+        output: String,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for CountingModel {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                ChatDelta::Content(self.output.clone()),
+            )])))
+        }
+    }
+
+    /// 断开连接后，流被 drop 时把旗子立起来。
+    struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
+
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// 每 20ms 吐一个字，永不结束：客户端一走，任务必须自己收摊。
+    struct DripModel {
+        dropped: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for DripModel {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            let guard = DropFlag(self.dropped.clone());
+            let stream = futures_util::stream::unfold((guard, 0usize), |(guard, i)| async move {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                Some((Ok(ChatDelta::Content(format!("{i}"))), (guard, i + 1)))
+            });
+            Ok(ChatStream::new(stream))
+        }
+    }
+
+    #[tokio::test]
+    async fn generate_records_sticky_world_info_into_chat_header() {
+        let app = new_lyra_app(Arc::new(JsonModel {
+            output: "灯芯还够三夜。".into(),
+            seen: Default::default(),
+        }));
+        let mut entries = std::collections::BTreeMap::new();
+        entries.insert(
+            "0".to_string(),
+            dimworld_domain::WorldInfoEntry {
+                uid: 1,
+                key: vec!["灯".into()],
+                content: "灯塔的灯油只剩三夜。".into(),
+                sticky: 3,
+                ..Default::default()
+            },
+        );
+        app.store
+            .save_world("lighthouse", &dimworld_domain::WorldInfoBook { entries })
+            .unwrap();
+        app.store
+            .save_actor(&dimworld_domain::ActorProfile {
+                id: "lyra".into(),
+                world_id: Some("lighthouse".into()),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "灯还亮着吗",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert!(
+            chat.timed_world_info().sticky.contains_key(&1),
+            "sticky 没有写进 header: {:?}",
+            chat.timed_world_info()
+        );
+    }
+
+    #[tokio::test]
+    async fn generate_runs_auto_extract_in_background_without_touching_the_chat() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let app = new_lyra_app(Arc::new(CountingModel {
+            calls: calls.clone(),
+            output: "风小了。".into(),
+        }));
+        app.store
+            .save_actor(&dimworld_domain::ActorProfile {
+                id: "lyra".into(),
+                memory_policy: dimworld_domain::ActorMemoryPolicy {
+                    auto_extract: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "外面怎么样",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        // 生成一次 + 后台抽取一次；抽取自己失败也只该 warn，不该回写聊天。
+        let mut extracted = false;
+        for _ in 0..100 {
+            if calls.load(std::sync::atomic::Ordering::SeqCst) >= 2 {
+                extracted = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(extracted, "自动抽取没有调用模型");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 2, "后台抽取不该往聊天里写消息");
+    }
+
+    #[tokio::test]
+    async fn generate_stops_when_client_disconnects() {
+        let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let app = new_lyra_app(Arc::new(DripModel {
+            dropped: dropped.clone(),
+        }));
+        let response = app
+            .router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/generate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "character_id": "lyra",
+                            "chat_id": "default",
+                            "user_input": "一直说下去",
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        // 拿到响应就撒手：body 被 drop，接收端消失，生成任务应当自行结束。
+        drop(response);
+
+        let mut stopped = false;
+        for _ in 0..150 {
+            if dropped.load(std::sync::atomic::Ordering::SeqCst) {
+                stopped = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(stopped, "客户端断开后上游流没有被 drop");
+    }
+
+    #[tokio::test]
+    async fn memory_crud_and_scope_isolation_over_http() {
+        let app = test_app();
+        let global = json!({
+            "scope": { "type": "global" },
+            "subject": "user",
+            "kind": "preference",
+            "text": "用户偏好慢热。",
+            "importance": 80,
+            "confidence": 0.9,
+            "visibility": "shared",
+            "tags": ["preference"],
+            "source": {}
+        });
+        let (status, body) = call(&app, Method::POST, "/api/memory", Some(global)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let id = body["record"]["id"].as_str().unwrap().to_string();
+
+        let (status, body) = call(&app, Method::GET, "/api/memory?scope_type=global", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["records"][0]["text"], "用户偏好慢热。");
+
+        let member = json!({
+            "scope": { "type": "group_member", "group_id": "night", "character_id": "lyra" },
+            "subject": "character:rowan",
+            "kind": "relationship",
+            "text": "Lyra 欠 Rowan 一次。",
+            "importance": 90,
+            "confidence": 0.8,
+            "visibility": "private",
+            "tags": [],
+            "source": {}
+        });
+        let (status, body) = call(&app, Method::POST, "/api/memory", Some(member)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let (status, body) = call(
+            &app,
+            Method::GET,
+            "/api/memory?scope_type=group_member&group_id=night&character_id=lyra&subject=character%3Arowan",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["records"].as_array().unwrap().len(), 1);
+
+        let (status, body) = call(
+            &app,
+            Method::GET,
+            "/api/memory?scope_type=group&group_id=night",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["records"].as_array().unwrap().len(), 0);
+
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            &format!("/api/memory/{id}"),
+            Some(json!({
+                "scope": { "type": "global" },
+                "subject": "user",
+                "kind": "preference",
+                "text": "用户偏好慢热，也喜欢雪。",
+                "importance": 80,
+                "confidence": 0.9,
+                "visibility": "shared",
+                "tags": [],
+                "source": {}
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["record"]["text"], "用户偏好慢热，也喜欢雪。");
+
+        let (status, body) = call(
+            &app,
+            Method::DELETE,
+            "/api/memory",
+            Some(json!({ "scope": { "type": "global" }, "id": id })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = call(&app, Method::GET, "/api/memory?scope_type=global", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["records"].as_array().unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn memory_overview_all_lists_every_container() {
+        let app = test_app();
+        app.store
+            .save_character_json(&CharacterCard {
+                id: "lyra".into(),
+                name: "Lyra".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        app.store
+            .save_group(&Group {
+                id: "night".into(),
+                name: "夜谈".into(),
+                members: vec!["lyra".into()],
+                ..Default::default()
+            })
+            .unwrap();
+        app.store
+            .save_world("rain", &WorldInfoBook::default())
+            .unwrap();
+        app.store
+            .save_chat("lyra", "default", &ChatFile::default())
+            .unwrap();
+
+        for (scope, text) in [
+            (json!({ "type": "global" }), "全局事实"),
+            (
+                json!({ "type": "character", "character_id": "lyra" }),
+                "角色事实",
+            ),
+            (json!({ "type": "group", "group_id": "night" }), "群事实"),
+            (
+                json!({ "type": "group_member", "group_id": "night", "character_id": "lyra" }),
+                "成员事实",
+            ),
+            (json!({ "type": "world", "world_id": "rain" }), "世界事实"),
+        ] {
+            let (status, body) = call(
+                &app,
+                Method::POST,
+                "/api/memory",
+                Some(json!({
+                    "scope": scope,
+                    "kind": "fact",
+                    "text": text,
+                    "importance": 50,
+                    "confidence": 0.9,
+                })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+
+        let (status, body) = call(&app, Method::GET, "/api/memory/overview", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["scopes"][0]["label"], "全局");
+
+        let (status, body) = call(&app, Method::GET, "/api/memory/overview?all=true", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let scopes = body["scopes"].as_array().unwrap();
+        let count_of = |label: &str| {
+            scopes
+                .iter()
+                .find(|scope| scope["label"] == label)
+                .and_then(|scope| scope["count"].as_u64())
+        };
+        assert_eq!(count_of("全局"), Some(1));
+        assert_eq!(count_of("角色 · Lyra"), Some(1));
+        assert_eq!(count_of("会话 · Lyra / default"), Some(0));
+        assert_eq!(count_of("群 · 夜谈"), Some(1));
+        assert_eq!(count_of("成员 · Lyra @ 夜谈"), Some(1));
+        assert_eq!(count_of("世界 · rain"), Some(1));
+    }
+
+    #[tokio::test]
+    async fn group_greetings_selector_and_chat_settings_roundtrip() {
+        let app = test_app();
+        app.store
+            .save_character_json(&CharacterCard {
+                id: "lyra".into(),
+                name: "Lyra".into(),
+                group_only_greetings: vec!["Lyra 的群开场".into(), "Lyra 的第二条群开场".into()],
+                ..Default::default()
+            })
+            .unwrap();
+        app.store
+            .save_character_json(&CharacterCard {
+                id: "rowan".into(),
+                name: "Rowan".into(),
+                group_only_greetings: vec!["Rowan 的群开场".into()],
+                ..Default::default()
+            })
+            .unwrap();
+        app.store
+            .save_group(&Group {
+                id: "inn".into(),
+                name: "北境旅店".into(),
+                members: vec!["lyra".into(), "rowan".into()],
+                ..Default::default()
+            })
+            .unwrap();
+
+        let (status, body) = call(&app, Method::GET, "/api/groups/inn/greetings", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["items"].as_array().unwrap().len(), 3);
+
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats",
+            Some(json!({
+                "chat_id": "chosen",
+                "greeting": "Rowan 的群开场",
+                "speaker_id": "rowan",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let chat = app.store.load_group_chat("inn", "chosen").unwrap();
+        assert_eq!(chat.messages.len(), 1);
+        assert_eq!(chat.messages[0].name, "Rowan");
+        assert_eq!(chat.messages[0].mes, "Rowan 的群开场");
+        assert_eq!(chat.messages[0].extra["speaker_id"], "rowan");
+
+        let (status, body) = call(
+            &app,
+            Method::GET,
+            "/api/groups/inn/chats/chosen/settings",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["auto_summarize_after"].is_null());
+
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            "/api/groups/inn/chats/chosen/settings",
+            Some(json!({ "auto_summarize_after": 6, "auto_vector_index": false })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["auto_summarize_after"], 6);
+        let chat = app.store.load_group_chat("inn", "chosen").unwrap();
+        let settings = chat.settings();
+        assert_eq!(settings.auto_summarize_after, Some(6));
+        assert_eq!(settings.auto_vector_index, Some(false));
+    }
+
+    #[tokio::test]
+    async fn extract_group_facts_dedupes_and_keeps_private_out() {
+        let seen = Arc::new(std::sync::Mutex::new(String::new()));
+        let model = Arc::new(JsonModel {
+            output: r#"[{"kind":"fact","text":"Lyra 欠 Rowan 一枚银币。","subject":"character:lyra","importance":82,"confidence":0.9}]"#.into(),
+            seen: seen.clone(),
+        });
+        let app = test_app_with_model(model, ApiLimits::default());
+        for (id, name) in [("lyra", "Lyra"), ("rowan", "Rowan")] {
+            app.store
+                .save_character_json(&CharacterCard {
+                    id: id.into(),
+                    name: name.into(),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let group = Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            members: vec!["lyra".into(), "rowan".into()],
+            ..Default::default()
+        };
+        app.store.save_group(&group).unwrap();
+        let mut secret = ChatMessage::user("User", "我只告诉 Lyra：钥匙在钟楼。");
+        secret.set_visibility(true, &["lyra".to_string()]);
+        let chat = ChatFile {
+            header: json!({ "user_name": "User", "character_name": "北境旅店" }),
+            messages: vec![
+                ChatMessage::user("User", "今晚住店，Lyra 欠 Rowan 一枚银币。"),
+                secret,
+            ],
+            ..Default::default()
+        };
+        app.store.save_group_chat("inn", "night", &chat).unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/memory/extract",
+            Some(json!({ "limit": 40 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["count"], 1);
+        assert!(!seen.lock().unwrap().contains("钥匙在钟楼"));
+        let shared = app
+            .store
+            .load_memory(&MemoryScope::Group {
+                group_id: "inn".into(),
+            })
+            .unwrap();
+        assert_eq!(shared.len(), 1);
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/memory/extract",
+            Some(json!({ "limit": 40 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["count"], 1);
+        let shared = app
+            .store
+            .load_memory(&MemoryScope::Group {
+                group_id: "inn".into(),
+            })
+            .unwrap();
+        assert_eq!(shared.len(), 1);
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/memory/extract",
+            Some(json!({ "limit": 40, "member_id": "lyra" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["count"], 1);
+        assert!(seen.lock().unwrap().contains("钥匙在钟楼"));
+        let private = app
+            .store
+            .load_memory(&MemoryScope::GroupMember {
+                group_id: "inn".into(),
+                character_id: "lyra".into(),
+            })
+            .unwrap();
+        assert_eq!(private.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn actors_sidecar_roundtrip_over_http() {
+        let app = test_app();
+        let card = CharacterCard {
+            id: "lyra".into(),
+            name: "Lyra".into(),
+            ..Default::default()
+        };
+        app.store.save_character_json(&card).unwrap();
+
+        let (status, body) = call(&app, Method::GET, "/api/actors", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert_eq!(body[0]["display_name"], "Lyra");
+
+        let profile = json!({
+            "id": "lyra",
+            "kind": "npc",
+            "display_name": "Lyra",
+            "world_id": "frost",
+            "faction": "inn",
+            "auto_speak": false,
+            "memory_policy": {
+                "allow_global": true,
+                "allow_character": true,
+                "allow_group_shared": true,
+                "allow_group_private": true,
+                "auto_extract": false
+            }
+        });
+        let (status, saved) = call(&app, Method::PUT, "/api/actors/lyra", Some(profile)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(saved["kind"], "npc");
+        assert_eq!(saved["auto_speak"], false);
+
+        let (status, loaded) = call(&app, Method::GET, "/api/actors/lyra", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(loaded["world_id"], "frost");
+        assert_eq!(loaded["auto_speak"], false);
+        let actor: ActorProfile = serde_json::from_value(loaded).unwrap();
+        assert_eq!(actor.kind, ActorKind::Npc);
+        assert!(!actor.memory_policy.auto_extract);
+        assert_eq!(actor.memory_policy, ActorMemoryPolicy::default());
+
+        let book = json!({
+            "entries": {
+                "0": { "uid": 1, "key": ["frost"], "content": "Frost gate.", "position": 0, "depth": 4 }
+            }
+        });
+        let (status, saved) = call(&app, Method::PUT, "/api/worlds/frost", Some(book)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let (status, body) = call(&app, Method::GET, "/api/characters/lyra/world-info", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            body.as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["content"] == "Frost gate.")
+        );
+    }
+
+    #[tokio::test]
+    async fn group_auto_continue_does_not_add_user_message() {
+        let app = test_app();
+        for (id, name) in [("lyra", "Lyra"), ("rowan", "Rowan")] {
+            app.store
+                .save_character_json(&CharacterCard {
+                    id: id.into(),
+                    name: name.into(),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let group = Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            members: vec!["lyra".into(), "rowan".into()],
+            speaker_strategy: dimworld_domain::GroupSpeakerStrategy::RoundRobin,
+            ..Default::default()
+        };
+        app.store.save_group(&group).unwrap();
+        let chat = ChatFile {
+            messages: vec![ChatMessage::assistant("Lyra", "炉火很旺。")],
+            ..Default::default()
+        };
+        app.store.save_group_chat("inn", "night", &chat).unwrap();
+
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/generate",
+            Some(json!({ "user_input": "", "continue_group": true })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        let chat = app.store.load_group_chat("inn", "night").unwrap();
+        assert_eq!(chat.messages.len(), 2);
+        assert!(!chat.messages[1].is_user);
+        assert_eq!(chat.messages[1].speaker_id(), Some("rowan"));
+    }
+
+    fn group_app(model: Arc<dyn ModelPort>) -> TestApp {
+        let app = test_app_with_model(model, ApiLimits::default());
+        for (id, name) in [("lyra", "Lyra"), ("rowan", "Rowan")] {
+            app.store
+                .save_character_json(&CharacterCard {
+                    id: id.into(),
+                    name: name.into(),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        app.store
+            .save_group(&Group {
+                id: "inn".into(),
+                name: "北境旅店".into(),
+                members: vec!["lyra".into(), "rowan".into()],
+                speaker_strategy: dimworld_domain::GroupSpeakerStrategy::RoundRobin,
+                ..Default::default()
+            })
+            .unwrap();
+        app.store
+            .save_group_chat("inn", "night", &ChatFile::default())
+            .unwrap();
+        app
+    }
+
+    #[tokio::test]
+    async fn generate_group_persists_user_turn_and_speaker_reply() {
+        let app = group_app(Arc::new(JsonModel {
+            output: "炉火很旺。".into(),
+            seen: Default::default(),
+        }));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/generate",
+            Some(json!({ "speaker_id": "lyra", "user_input": "今晚怎么样" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let raw = body["raw"].as_str().unwrap_or_default();
+        assert!(raw.contains("\"type\":\"delta\""), "{raw}");
+        assert!(raw.contains("\"type\":\"done\""), "{raw}");
+
+        let chat = app.store.load_group_chat("inn", "night").unwrap();
+        assert_eq!(chat.messages.len(), 2);
+        assert!(chat.messages[0].is_user);
+        assert_eq!(chat.messages[0].active_text(), "今晚怎么样");
+        assert_eq!(chat.messages[1].speaker_id(), Some("lyra"));
+        assert_eq!(chat.messages[1].active_text(), "炉火很旺。");
+    }
+
+    #[tokio::test]
+    async fn generate_group_scene_fans_out_and_persists_speaker_messages() {
+        let app = group_app(Arc::new(JsonModel {
+            output: "炉火很旺。".into(),
+            seen: Default::default(),
+        }));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/scene",
+            Some(json!({ "user_input": "今晚怎么样" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let raw = body["raw"].as_str().unwrap_or_default();
+        assert!(raw.contains("\"type\":\"scene_start\""), "{raw}");
+        assert!(raw.contains("\"type\":\"actor_done\""), "{raw}");
+        assert!(raw.contains("\"type\":\"scene_done\""), "{raw}");
+
+        let chat = app.store.load_group_chat("inn", "night").unwrap();
+        assert_eq!(chat.messages.len(), 3);
+        assert!(chat.messages[0].is_user);
+        assert_eq!(chat.messages[0].active_text(), "今晚怎么样");
+        let speakers: Vec<_> = chat.messages[1..]
+            .iter()
+            .filter_map(|message| message.speaker_id())
+            .collect();
+        assert_eq!(speakers, vec!["lyra", "rowan"]);
+    }
+
+    #[test]
+    fn memory_transcript_skips_messages_from_absent_members() {
+        let mut chat = ChatFile::default();
+        let mut absent = ChatMessage::assistant("Rowan", "ROWAN_ONLY");
+        absent.extra = json!({"present": ["rowan"]});
+        let mut both = ChatMessage::assistant("Rowan", "BOTH_PRESENT");
+        both.extra = json!({"present": ["lyra", "rowan"]});
+        chat.messages = vec![absent, both];
+        let transcript = memory_transcript(&chat, "User", Some("lyra"), 40);
+        assert!(
+            transcript.text().contains("BOTH_PRESENT"),
+            "{}",
+            transcript.text()
+        );
+        assert!(
+            !transcript.text().contains("ROWAN_ONLY"),
+            "{}",
+            transcript.text()
+        );
+    }
+
+    #[tokio::test]
+    async fn generate_group_scene_lets_later_actors_hear_earlier_lines() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let app = group_app(Arc::new(SceneAuditModel {
+            outputs: vec![
+                r#"{"speak":true,"text":"我先说。"}"#.into(),
+                r#"{"speak":false}"#.into(),
+            ],
+            seen: seen.clone(),
+        }));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/scene",
+            Some(json!({ "user_input": "今晚怎么样" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let raw = body["raw"].as_str().unwrap_or_default();
+        assert!(raw.contains("\"type\":\"actor_pass\""), "{raw}");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen[0].contains("今晚怎么样"), "{}", seen[0]);
+        assert!(seen[1].contains("[本轮已说]"), "{}", seen[1]);
+        assert!(seen[1].contains("Lyra：我先说。"), "{}", seen[1]);
+    }
+
+    #[tokio::test]
+    async fn generate_group_scene_writes_actor_private_memory_when_enabled() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let app = group_app(Arc::new(SequenceModel {
+            outputs: vec![
+                r#"{"speak":true,"text":"我记住了。"}"#.into(),
+                r#"[{"kind":"fact","text":"玩家把铜钥匙埋在井台第三块石板下面。","importance":90,"confidence":0.95}]"#.into(),
+            ],
+            seen: seen.clone(),
+        }));
+        let mut actor = ActorProfile {
+            id: "lyra".into(),
+            ..Default::default()
+        };
+        actor.memory_policy.auto_extract = true;
+        app.store.save_actor(&actor).unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/scene",
+            Some(json!({
+                "user_input": "记住：我把铜钥匙埋在井台第三块石板下面。",
+                "speaker_ids": ["lyra"],
+                "max_messages": 1
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let memories = app
+            .store
+            .load_memory(&dimworld_domain::MemoryScope::GroupMember {
+                group_id: "inn".into(),
+                character_id: "lyra".into(),
+            })
+            .unwrap();
+        assert!(
+            memories.iter().any(|memory| memory.text.contains("铜钥匙")),
+            "{memories:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn generate_group_scene_skips_memory_writeback_for_private_turns() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let app = group_app(Arc::new(SequenceModel {
+            outputs: vec![r#"{"speak":true,"text":"我不会说出去。"}"#.into()],
+            seen: seen.clone(),
+        }));
+        let mut actor = ActorProfile {
+            id: "lyra".into(),
+            ..Default::default()
+        };
+        actor.memory_policy.auto_extract = true;
+        app.store.save_actor(&actor).unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/scene",
+            Some(json!({
+                "user_input": "别告诉别人，钥匙在井台下面。",
+                "private_to": "lyra",
+                "max_messages": 1
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let memories = app
+            .store
+            .load_memory(&dimworld_domain::MemoryScope::GroupMember {
+                group_id: "inn".into(),
+                character_id: "lyra".into(),
+            })
+            .unwrap();
+        assert!(memories.is_empty(), "{memories:?}");
+    }
+
+    #[tokio::test]
+    async fn generate_group_scene_explicit_speakers_ignore_message_cap() {
+        let app = group_app(Arc::new(JsonModel {
+            output: "炉火很旺。".into(),
+            seen: Default::default(),
+        }));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/scene",
+            Some(json!({
+                "user_input": "你们都说说。",
+                "speaker_ids": ["lyra", "rowan"],
+                "max_messages": 1
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let chat = app.store.load_group_chat("inn", "night").unwrap();
+        let speakers: Vec<_> = chat.messages[1..]
+            .iter()
+            .filter_map(|message| message.speaker_id())
+            .collect();
+        assert_eq!(speakers, vec!["lyra", "rowan"]);
+    }
+
+    #[tokio::test]
+    async fn generate_group_records_timed_world_info() {
+        let app = group_app(Arc::new(JsonModel {
+            output: "灯芯还够三夜。".into(),
+            seen: Default::default(),
+        }));
+        let mut entries = std::collections::BTreeMap::new();
+        entries.insert(
+            "0".to_string(),
+            dimworld_domain::WorldInfoEntry {
+                uid: 2,
+                key: vec!["灯".into()],
+                content: "灯油只剩三夜。".into(),
+                sticky: 3,
+                ..Default::default()
+            },
+        );
+        app.store
+            .save_world("lighthouse", &dimworld_domain::WorldInfoBook { entries })
+            .unwrap();
+        let mut group = app.store.load_group("inn").unwrap();
+        group.world_id = Some("lighthouse".into());
+        app.store.save_group(&group).unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/generate",
+            Some(json!({ "speaker_id": "lyra", "user_input": "灯还亮着吗" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let chat = app.store.load_group_chat("inn", "night").unwrap();
+        assert!(
+            chat.timed_world_info().sticky.contains_key(&2),
+            "群聊没有把 sticky 写进 header: {:?}",
+            chat.timed_world_info()
+        );
+    }
+
+    #[tokio::test]
+    async fn generate_group_reports_failure_after_saving_user_turn() {
+        let app = group_app(Arc::new(FailingModel));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/generate",
+            Some(json!({ "speaker_id": "lyra", "user_input": "在吗" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let raw = body["raw"].as_str().unwrap_or_default();
+        assert!(raw.contains("\"type\":\"error\""), "{raw}");
+        assert!(raw.contains("上游炸了"), "{raw}");
+
+        let chat = app.store.load_group_chat("inn", "night").unwrap();
+        assert_eq!(chat.messages.len(), 1, "失败时不该留下空的角色回复");
+        assert!(chat.messages[0].is_user);
+        assert_eq!(chat.messages[0].active_text(), "在吗");
+    }
+
+    #[tokio::test]
+    async fn group_private_message_is_only_visible_to_target() {
+        let app = test_app();
+        for (id, name) in [("lyra", "Lyra"), ("rowan", "Rowan")] {
+            let card = CharacterCard {
+                id: id.into(),
+                name: name.into(),
+                description: format!("{name} 是北境旅店的常客。"),
+                ..Default::default()
+            };
+            app.store.save_character_json(&card).unwrap();
+        }
+        let group = Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            members: vec!["lyra".into(), "rowan".into()],
+            ..Default::default()
+        };
+        app.store.save_group(&group).unwrap();
+        app.store
+            .save_group_chat("inn", "night-1", &ChatFile::default())
+            .unwrap();
+
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night-1/generate",
+            Some(json!({
+                "speaker_id": null,
+                "user_input": "我只告诉你一个人：钥匙在钟楼。",
+                "private_to": "lyra"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+        let chat = app.store.load_group_chat("inn", "night-1").unwrap();
+        assert_eq!(chat.messages.len(), 2);
+        let user = &chat.messages[0];
+        assert!(user.is_user);
+        assert!(user.is_visible_to("lyra"));
+        assert!(!user.is_visible_to("rowan"));
+        let assistant = &chat.messages[1];
+        assert_eq!(assistant.speaker_id(), Some("lyra"));
+        assert!(assistant.is_visible_to("lyra"));
+        assert!(!assistant.is_visible_to("rowan"));
+
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night-1/generate",
+            Some(json!({ "user_input": "", "continue_group": true })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        let chat = app.store.load_group_chat("inn", "night-1").unwrap();
+        assert_eq!(chat.messages.len(), 3);
+        let continued = &chat.messages[2];
+        assert!(!continued.is_user);
+        assert_eq!(continued.speaker_id(), Some("lyra"));
+        assert!(continued.is_visible_to("lyra"));
+        assert!(!continued.is_visible_to("rowan"));
+    }
+
+    #[tokio::test]
+    async fn imports_native_preset_and_exports_it() {
+        let app = test_app();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/presets/import",
+            Some(json!({
+                    "name": "导入 预设",
+                    "data": {
+                        "temperature": 0.42,
+                        "system_prompt": "IMPORTED MAIN",
+                        "post_history_instructions": "IMPORTED JAIL",
+                        "chat_start": "***",
+                        "prompts": [
+                            { "identifier": "main", "name": "Main", "content": "IMPORTED MAIN" },
+                            { "identifier": "jailbreak", "name": "Jailbreak", "content": "IMPORTED JAIL" }
+                        ],
+                        "prompt_order_groups": [
+                            { "character_id": 100001, "order": [
+                                { "identifier": "main", "enabled": true },
+                                { "identifier": "jailbreak", "enabled": true }
+                            ] }
+                        ]
+                    }
+                }
+            )),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["name"], "导入_预设");
+        assert_eq!(body["preset"]["chat_start"], "***");
+        assert_eq!(body["preset"]["system_prompt"], "IMPORTED MAIN");
+        assert_eq!(body["preset"]["post_history_instructions"], "IMPORTED JAIL");
+
+        let (status, exported) = call(
+            &app,
+            Method::GET,
+            "/api/presets/%E5%AF%BC%E5%85%A5_%E9%A2%84%E8%AE%BE/export",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(exported["chat_start"], "***");
+        assert_eq!(exported["system_prompt"], "IMPORTED MAIN");
+        assert_eq!(exported["prompts"].as_array().unwrap().len(), 2);
+        assert!(
+            !exported["prompt_order_groups"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_legacy_preset_shape() {
+        let app = test_app();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/presets/import",
+            Some(json!({
+                "name": "旧预设",
+                "data": { "max_tokens": "300", "story_string_position": 1 }
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+
+    #[tokio::test]
+    async fn group_export_uses_native_fields() {
+        let app = test_app();
+        app.store
+            .save_group(&dimworld_domain::Group {
+                id: "inn".into(),
+                name: "北境旅店".into(),
+                members: vec!["Lyra".into(), "Rowan".into()],
+                avatar: Some("/img/inn.png".into()),
+                speaker_strategy: dimworld_domain::GroupSpeakerStrategy::Smart,
+                generation_mode: dimworld_domain::GroupGenerationMode::AppendDisabled,
+                generation_mode_join_prefix: "{{char}}：".into(),
+                generation_mode_join_suffix: "（END）".into(),
+                fav: true,
+                hide_muted_sprites: true,
+                auto_mode_delay_ms: 5000,
+                ..Default::default()
+            })
+            .unwrap();
+        let (status, exported) = call(&app, Method::GET, "/api/groups/inn/export", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(exported["speaker_strategy"], "smart");
+        assert_eq!(exported["generation_mode"], "append_disabled");
+        assert_eq!(exported["auto_mode_delay_ms"], 5000);
+        assert_eq!(exported["avatar"], "/img/inn.png");
+        assert_eq!(exported["generation_mode_join_prefix"], "{{char}}：");
+        assert_eq!(exported["hide_muted_sprites"], true);
+    }
+
+    #[tokio::test]
+    async fn saving_settings_keeps_macro_written_chat_variables() {
+        let app = test_app();
+        let mut chat = ChatFile::default();
+        chat.set_variables(&std::collections::BTreeMap::from([(
+            "mood".to_string(),
+            serde_json::json!("calm"),
+        )]));
+        app.store.save_chat("Lyra", "default", &chat).unwrap();
+
+        let (status, saved) = call(
+            &app,
+            Method::PUT,
+            "/api/chats/Lyra/default/settings",
+            Some(serde_json::json!({ "temperature": 0.55 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(saved["temperature"], 0.55);
+        assert_eq!(saved["variables"]["mood"], "calm");
+
+        let (status, loaded) =
+            call(&app, Method::GET, "/api/chats/Lyra/default/settings", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(loaded["variables"]["mood"], "calm");
+    }
+
+    #[tokio::test]
+    async fn system_narration_is_persisted_for_single_and_group() {
+        let app = test_app();
+        app.store
+            .save_chat("Lyra", "default", &ChatFile::default())
+            .unwrap();
+        app.store
+            .save_group(&dimworld_domain::Group::new("inn", "旅店"))
+            .unwrap();
+        app.store
+            .save_group_chat("inn", "night-1", &ChatFile::default())
+            .unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/chats/Lyra/default/messages/system",
+            Some(json!({ "text": "风雪压低了屋顶。" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let last = body["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["is_system"], true);
+        assert_eq!(last["mes"], "风雪压低了屋顶。");
+        let stored = app.store.load_chat("Lyra", "default").unwrap();
+        assert!(stored.messages.last().unwrap().is_system);
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night-1/messages/system",
+            Some(json!({ "text": "壁炉里的火忽然暗了一下。", "name": "旁白" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let last = body["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["is_system"], true);
+        assert_eq!(last["name"], "旁白");
+        let stored = app.store.load_group_chat("inn", "night-1").unwrap();
+        assert!(stored.messages.last().unwrap().is_system);
+    }
+
+    #[test]
+    fn memory_near_duplicate_requires_high_overlap() {
+        assert!(memory_texts_near_duplicate(
+            "阿尔答应过lyra春天前还清酒钱",
+            "阿尔答应过lyra在春天前还清酒钱"
+        ));
+        assert!(memory_texts_near_duplicate(
+            "钟楼的钥匙丢了一把",
+            "钟楼的钥匙丢了一把"
+        ));
+        assert!(!memory_texts_near_duplicate(
+            "阿尔明天去北门",
+            "阿尔明天不去北门"
+        ));
+        assert!(!memory_texts_near_duplicate("阿尔怕火", "阿尔不怕火"));
+    }
+
+    #[tokio::test]
+    async fn group_chat_rename_delete_over_http() {
+        let app = test_app();
+        app.store
+            .save_group_chat("inn", "night-1", &ChatFile::default())
+            .unwrap();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night-1/rename",
+            Some(json!({ "name": "first-night" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["chat_id"], "first-night");
+        let (status, _) = call(
+            &app,
+            Method::DELETE,
+            "/api/groups/inn/chats/first-night",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn versioned_html_only_stamps_real_assets() {
+        let dir = std::env::temp_dir().join(format!("dimworld-ver-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("assets/app.js"), "x").unwrap();
+
+        let html = r#"<link href="assets/app.css"><script src="assets/app.js"></script><a href="https://cdn/x.js">"#;
+        let out = versioned_html(&dir, html).await;
+        assert!(out.contains("assets/app.js?v="), "{out}");
+        // 文件不存在时不加版本，不能因为一个资源缺失就让页面打不开。
+        assert!(out.contains("assets/app.css\""), "{out}");
+        // 外部链接不碰。
+        assert!(out.contains("https://cdn/x.js"), "{out}");
+        let version = out
+            .split("app.js?v=")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap();
+        assert!(!version.is_empty() && version.chars().all(|c| c.is_ascii_digit()));
+
+        // 已经带查询串的原样保留，不叠第二层。
+        let marked = r#"<script src="assets/app.js?v=1"></script>"#;
+        assert_eq!(versioned_html(&dir, marked).await, marked);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

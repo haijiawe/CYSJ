@@ -1,0 +1,393 @@
+// 工作台 · 事件绑定与启动
+import { escapeAttr, escapeHtml, getJSON, setStatus, toast } from "./api.js";
+import { state } from "./state.js";
+import { $, $$ } from "./dom.js";
+import { chatLabel, effective, messageText } from "./format.js";
+import {
+  addCustomPrompt,
+  addPromptSection,
+  collectCustomPromptsFromDom,
+  moveCustomPrompt,
+  movePromptSection,
+  removeCustomPrompt,
+  removePromptSection,
+  resetPromptOrder,
+} from "./presets.js";
+import { persistSettings, saveActorSettings } from "./settings.js";
+import { loadCharacters, renderCharacters, selectCharacter } from "./characters.js";
+import {
+  initScenes,
+  insertSceneNarration,
+  loadGroupChat,
+  loadSceneCatalog,
+  newSceneChat,
+  renderSceneNav,
+  runFreeScene,
+  selectSceneSpeaker,
+  sendSceneMessage,
+} from "./scenes.js";
+import {
+  deleteCurrentChat,
+  loadChat,
+  loadRecentChats,
+  newChat,
+  openSearchHit,
+  renameCurrentChat,
+} from "./chats.js";
+import { showEmptyChat } from "./messages.js";
+import { closeModal, handleMessageAction, openModal } from "./actions.js";
+import { renderCharacterInspector, toggleWorld } from "./inspector.js";
+import {
+  generateMemorySummary,
+  updateMemoryMeta,
+} from "./memory.js";
+import { refreshContext, renderContext } from "./context.js";
+import { insertNarration, send, stopGeneration } from "./generate.js";
+import { loadPersonas, loadQuickReplies, openDataModal, openPersonaManager } from "./data.js";
+import { initShell } from "./shell.js";
+import { initAdmin } from "./admin.js";
+import { initView } from "./view.js";
+import { initCreator } from "./creator.js";
+import { initIntermission } from "./intermission.js";
+import {
+  generateSceneImage,
+  indexVectors,
+  lastAssistantMessage,
+  renderServiceBadges,
+  speakLast,
+  translateLast,
+  vectorSearch,
+  vectorStatus,
+} from "./services.js";
+
+export function bind() {
+  $("#charSearch").addEventListener("input", () => {
+    renderCharacters();
+  });
+  $("#chatSearchResults")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-search-index]");
+    if (!button) return;
+    const hit = state.chatSearchHits[Number(button.dataset.searchIndex)];
+    openSearchHit(hit).catch((err) => toast(err.message, true));
+  });
+  $("#recentChatList")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-recent-index]");
+    if (!button) return;
+    const hit = state.recentChats[Number(button.dataset.recentIndex)];
+    openSearchHit(hit).catch((err) => toast(err.message, true));
+  });
+  $("#characterInspector").addEventListener("change", (event) => {
+    if (event.target.id !== "greetingSelect") return;
+    state.greetingIndex = Number(event.target.value) || 0;
+    renderCharacterInspector();
+  });
+  $("#characterInspector").addEventListener("click", (event) => {
+    const button = event.target.closest('[data-action="new-chat-greeting"]');
+    if (button) newChat(state.greetingIndex).catch((err) => toast(err.message, true));
+    const actorButton = event.target.closest('[data-action="save-actor"]');
+    if (actorButton) saveActorSettings().catch((err) => toast(err.message, true));
+  });
+  $("#charList").addEventListener("click", (event) => {
+    const card = event.target.closest(".char");
+    if (!card) return;
+    if (state.sceneMode === "group") {
+      selectSceneSpeaker(card.dataset.characterId);
+      return;
+    }
+    selectCharacter(card.dataset.characterId).catch((err) => toast(err.message, true));
+  });
+  $("#messages").addEventListener("click", (event) => {
+    handleMessageAction(event).catch((err) => toast(err.message, true));
+  });
+  $("#sendBtn").addEventListener("click", () => {
+    if (state.sceneMode === "group") {
+      sendSceneMessage("normal").catch((err) => toast(err.message, true));
+      return;
+    }
+    send("normal");
+  });
+  $("#narrateBtn").addEventListener("click", () => {
+    if (state.sceneMode === "group") {
+      insertSceneNarration().catch((err) => toast(err.message, true));
+      return;
+    }
+    insertNarration();
+  });
+  $("#continueBtn").addEventListener("click", () => {
+    if (state.sceneMode === "group" && (state.scene?.castIds?.length || 0) > 1) {
+      runFreeScene().catch((err) => toast(err.message, true));
+      return;
+    }
+    if (state.sceneMode === "group") {
+      sendSceneMessage("continue").catch((err) => toast(err.message, true));
+      return;
+    }
+    send("continue");
+  });
+  $("#stopBtn").addEventListener("click", stopGeneration);
+  $("#composerInput").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (state.sceneMode === "group") {
+        sendSceneMessage("normal").catch((err) => toast(err.message, true));
+      } else {
+        send("normal");
+      }
+    }
+  });
+  $("#composerInput").addEventListener("input", () => refreshContext());
+  $("#saveSettingsBtn").addEventListener("click", () => persistSettings(true));
+  $("#setPresetSelect")?.addEventListener("change", () => persistSettings(false));
+  $("#promptOrderList").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-order-action]");
+    const row = button?.closest("[data-section]");
+    if (!button || !row) return;
+    event.preventDefault();
+    const id = row.dataset.section;
+    const action = button.dataset.orderAction;
+    if (action === "up") movePromptSection(id, -1);
+    if (action === "down") movePromptSection(id, 1);
+    if (action === "remove") removePromptSection(id);
+  });
+  $("#promptAddBtn").addEventListener("click", addPromptSection);
+  $("#promptResetBtn").addEventListener("click", resetPromptOrder);
+  $("#customPromptAddBtn").addEventListener("click", addCustomPrompt);
+  $("#customPromptList").addEventListener("click", (event) => {
+    const row = event.target.closest(".custom-prompt-item");
+    if (!row) return;
+    const id = row.dataset.customId;
+    const remove = event.target.closest("[data-custom-remove]");
+    const move = event.target.closest("[data-custom-move]");
+    if (remove) removeCustomPrompt(id);
+    if (move) moveCustomPrompt(id, Number(move.dataset.customMove) || 0);
+  });
+  $("#customPromptList").addEventListener("input", () => {
+    state.customPromptDraft = collectCustomPromptsFromDom();
+  });
+  $("#setMemorySummary").addEventListener("input", updateMemoryMeta);
+  $("#clearMemoryBtn").addEventListener("click", () => {
+    const area = $("#setMemorySummary");
+    if (area) area.value = "";
+    updateMemoryMeta();
+  });
+  $("#summarizeMemoryBtn").addEventListener("click", () => {
+    generateMemorySummary().catch((err) => toast(err.message, true));
+  });
+  $("#refreshBtn").addEventListener("click", () => {
+    if (state.sceneMode === "group" && state.scene?.group && state.groupChatId) {
+      loadGroupChat(state.scene.group.id, state.groupChatId).catch((err) => toast(err.message, true));
+      return;
+    }
+    if (state.character) loadChat(state.character.id, state.chatId).catch((err) => toast(err.message, true));
+  });
+  $("#chatSelect").addEventListener("change", (event) => {
+    if (state.sceneMode === "group" && state.scene?.group) {
+      loadGroupChat(state.scene.group.id, event.target.value).catch((err) => toast(err.message, true));
+      return;
+    }
+    loadChat(state.character.id, event.target.value).catch((err) => toast(err.message, true));
+  });
+  $("#newChatBtn").addEventListener("click", () => {
+    newSceneChat().catch((err) => toast(err.message, true));
+  });
+  $("#quickStrip").addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-quick-index]");
+    if (!chip) return;
+    const item = state.quickReplies[Number(chip.dataset.quickIndex)];
+    if (!item) return;
+    const input = $("#composerInput");
+    input.value = item.message;
+    input.focus();
+    input.dispatchEvent(new Event("input"));
+  });
+  $("#refreshContext").addEventListener("click", () => refreshContext(true));
+  $("#ttsLastBtn").addEventListener("click", () => speakLast().catch((err) => toast(err.message, true)));
+  $("#translateLastBtn").addEventListener("click", () => translateLast().catch((err) => toast(err.message, true)));
+  $("#imageFromLastBtn").addEventListener("click", () => {
+    const msg = lastAssistantMessage();
+    if (msg) $("#imagePrompt").value = messageText(msg).slice(0, 1200);
+  });
+  $("#imageGenerateBtn").addEventListener("click", () => generateSceneImage().catch((err) => toast(err.message, true)));
+  $("#vectorIndexBtn").addEventListener("click", () => indexVectors().catch((err) => toast(err.message, true)));
+  $("#vectorStatusBtn").addEventListener("click", () => vectorStatus().catch((err) => toast(err.message, true)));
+  $("#vectorSearchBtn").addEventListener("click", () => vectorSearch().catch((err) => toast(err.message, true)));
+
+  $$("[data-tab-jump]").forEach((button) => {
+    button.addEventListener("click", () => setTab(button.dataset.tabJump));
+  });
+  $$(".tab").forEach((tab) => tab.addEventListener("click", () => setTab(tab.dataset.tab)));
+  $("#topSettingsBtn").addEventListener("click", () => setTab("preset"));
+  $("#rightCloseBtn")?.addEventListener("click", () => $(".right")?.classList.remove("open"));
+  $("#personaEditBtn").addEventListener("click", () => {
+    // 手机上单独打开预设面板很容易找不到“备用显示名”；这里直接改当前会话的“你”。
+    const currentName = effective("user_name") || "";
+    const currentDesc = effective("persona_description") || "";
+    openModal({
+      title: "你的身份",
+      body: `
+        <label class="field-input-label">你的显示名<input class="field-input" id="personaNameInput" type="text" maxlength="64" placeholder="例如：旅人" value="${escapeAttr(currentName)}"></label>
+        <label class="field-input-label" style="display:block;margin-top:10px">你的描述（可选）<textarea class="field-input" id="personaDescInput" rows="4" placeholder="身份、立场、说话方式……">${escapeHtml(currentDesc)}</textarea></label>
+        <div class="modal-note">只改当前对话里的“你”，不会改角色卡。未绑定 Persona 时，对话和输入框都用这个名字。</div>`,
+      confirmText: "保存",
+      onOpen: () => {
+        setTimeout(() => {
+          const input = $("#personaNameInput");
+          input?.focus();
+          input?.select();
+        }, 120);
+      },
+      onConfirm: async () => {
+        const name = $("#personaNameInput").value.trim();
+        const desc = $("#personaDescInput").value.trim();
+        if (!name) throw new Error("名字不能为空");
+        if (!state.chatReady || !state.chatId) throw new Error("先选中一个对话，再改名字");
+        if (state.chatSettings?.persona_id) {
+          throw new Error("当前绑定了 Persona，名字由 Persona 管理；先在预设里取消绑定或改 Persona 名称");
+        }
+        const nameField = $("#setUserName");
+        const descField = $("#setPersona");
+        if (!nameField || !descField) throw new Error("设置面板还没有准备好");
+        nameField.value = name;
+        descField.value = desc;
+        const ok = await persistSettings(false);
+        if (!ok) throw new Error("保存失败，请重试");
+        toast("名字已更新");
+      },
+    });
+  });
+  $("#chatMoreBtn").addEventListener("click", () => {
+    if (state.sceneMode === "group") {
+      const group = state.scene?.group;
+      openModal({
+        title: "当前场景对话",
+        body: `<div><b>场景</b>：${escapeHtml(state.scene?.title || "—")}</div>
+          <div><b>群组</b>：${escapeHtml(group?.name || "—")}</div>
+          <div><b>对话</b>：${escapeHtml(chatLabel(state.groupChatId) || "—")}</div>
+          <div><b>在场</b>：${state.scene?.castIds?.length || 0} 位</div>
+          <div class="modal-note">多人场景的群组、成员和对话管理仍在「后台 → 群聊」；这里只切换和演出。</div>`,
+        confirmText: "关闭",
+        onConfirm: async () => closeModal(),
+      });
+      return;
+    }
+    openModal({
+      title: "当前会话",
+      body: `<div><b>角色</b>：${escapeHtml(state.character?.name || "—")}</div>
+          <div><b>会话 ID</b>：${escapeHtml(state.chatId || "—")}</div>
+          <div><b>消息数</b>：${state.chat?.messages?.length ?? 0}</div>
+          <div class="chat-action-row">
+            <button class="ghost-btn" id="renameChatAction">重命名会话</button>
+            <button class="ghost-btn danger" id="deleteChatAction">删除会话</button>
+          </div>
+          <div class="modal-note">会话文件在 data/chats/${escapeHtml(state.character?.id || "角色")}/${escapeHtml(state.chatId || "会话")}.jsonl。删除会同时移除向量索引。</div>`,
+      confirmText: "关闭",
+      onOpen: () => {
+        $("#renameChatAction").addEventListener("click", async () => {
+          closeModal();
+          await renameCurrentChat();
+        });
+        $("#deleteChatAction").addEventListener("click", async () => {
+          closeModal();
+          await deleteCurrentChat();
+        });
+      },
+      onConfirm: async () => closeModal(),
+    });
+  });
+  $("#topMoreBtn").addEventListener("click", openDataModal);
+  $("#managePersonaBtn").addEventListener("click", openPersonaManager);
+
+  $("#worldList").addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-world-toggle]");
+    if (toggle) toggleWorld(Number(toggle.dataset.worldToggle)).catch((err) => toast(err.message, true));
+  });
+
+  $("#gridBtn")?.addEventListener("click", () => {
+    document.body.classList.toggle("show-grid");
+    $("#gridBtn")?.classList.toggle("active", document.body.classList.contains("show-grid"));
+  });
+
+  $("#importBtn").addEventListener("click", () => $("#cardFile").click());
+  $("#cardFile").addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      setStatus("导入中…");
+      const result = await getJSON("api/characters/import", {
+        method: "POST",
+        headers: { "content-type": "image/png" },
+        body: await file.arrayBuffer(),
+      });
+      toast(`已导入：${result.name}`);
+      await loadCharacters();
+      await loadSceneCatalog();
+      renderSceneNav();
+      await selectCharacter(result.id);
+    } catch (err) {
+      toast(`导入失败：${err.message}`, true);
+      setStatus("导入失败", true);
+    } finally {
+      event.target.value = "";
+    }
+  });
+
+  $("#modalClose").addEventListener("click", closeModal);
+  $("#modalCancel").addEventListener("click", closeModal);
+  $("#modal").addEventListener("click", (event) => {
+    if (event.target === $("#modal")) closeModal();
+  });
+  $("#modalConfirm").addEventListener("click", async () => {
+    if (!state.modalConfirm) return;
+    const button = $("#modalConfirm");
+    button.disabled = true;
+    try {
+      await state.modalConfirm();
+      closeModal();
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+export function setTab(name) {
+  state.activeTab = name;
+  $$(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
+  $$(".panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === name));
+  $(".right")?.classList.add("open");
+}
+
+export async function boot() {
+  bind();
+  initShell();
+  initAdmin();
+  initView();
+  initCreator();
+  initIntermission();
+  try {
+    setStatus("连接中…");
+    const [server, settings, usage, presets] = await Promise.all([
+      getJSON("api/server"),
+      getJSON("api/settings"),
+      getJSON("api/usage").catch(() => null),
+      getJSON("api/presets").catch(() => []),
+    ]);
+    state.server = server;
+    state.globalSettings = settings;
+    state.usage = usage;
+    state.presets = presets;
+    setStatus(`${server.model} · 已连接`);
+    await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats()]);
+    await initScenes();
+    renderServiceBadges();
+    const requestedTab = new URLSearchParams(location.search).get("tab");
+    if (["character", "world", "memory", "preset", "tools"].includes(requestedTab)) setTab(requestedTab);
+  } catch (err) {
+    setStatus("连接失败", true);
+    showEmptyChat("后端没有响应", "确认 dimworld-cli 正在运行，并且页面和 API 同源。");
+    toast(`加载失败：${err.message}`, true);
+    renderContext();
+    renderCharacterInspector();
+  }
+}

@@ -1,0 +1,8 @@
+target
+data
+.git
+.github
+docs/benchmarks
+*.log
+*.pid
+*.tmp

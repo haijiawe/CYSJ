@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="description" content="次元世界：角色扮演、世界书与舞台群像的本地工作台。">
+  <script src="assets/viewport.js?v=1796269076"></script>
+  <title>次元世界 · 角色扮演工作台</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/app.css?v=1796269344">
+  <link rel="stylesheet" href="assets/tokens.css?v=1796210685">
+  <link rel="stylesheet" href="assets/stage.css?v=1796269495">
+  <link rel="stylesheet" href="assets/anime.css?v=1796227138">
+  <link id="agentStyles" rel="stylesheet" href="assets/agent.css?v=1796258569" media="not all">
+  </head>
+<body class="theme-anime">
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-mark">次</div>
+        <div>
+          <div class="brand-word">次元世界</div>
+          <div class="brand-tag">赛璐璐剧场</div>
+        </div>
+      </div>
+      <div class="topbar-scene">
+        <span class="scene-kicker">本场</span>
+        <span class="scene-title" id="sceneTitle">未选择角色</span>
+        <span class="scene-dot"></span>
+        <span class="scene-meta">
+          <span id="crumbCharacter">未选择角色</span>
+          <span class="slash">/</span>
+          <span id="crumbChat">未选择会话</span>
+        </span>
+      </div>
+      <div class="topbar-actions">
+        <button class="tb-btn cast-toggle" id="castToggle" type="button" title="打开舞台导航">导航</button>
+        <div class="view-switch" role="group" aria-label="视图切换">
+          <button id="stageViewBtn" class="on" type="button">演出</button>
+          <button id="readViewBtn" type="button">阅读</button>
+        </div>
+        <button class="tb-btn" id="interBtn" type="button" aria-haspopup="dialog">幕间</button>
+        <a class="tb-btn agent-entry" id="agentBtn" href="./agent" title="进入 Agent 工作台" aria-expanded="false">Agent</a>
+        <div class="tb-split">
+          <a class="tb-btn" id="backstageBtn" href="#admin/characters" title="进入后台">后台</a>
+          <button class="tb-split-caret" id="panelMenuBtn" type="button" aria-label="舞台面板" aria-haspopup="true" aria-expanded="false" aria-controls="backstageMenu" title="舞台面板：角色档案 / 世界书 / 预设 / 工具">▾</button>
+        </div>
+        <span class="status" id="statusPill"><i class="dot" id="statusDot"></i><span id="statusText">连接中…</span></span>
+
+        <div class="backstage-menu" id="backstageMenu" hidden role="group" aria-label="舞台面板">
+          <div class="menu-label">人</div>
+          <button type="button" data-backstage-tab="character">角色档案</button>
+          <div class="menu-label">世界</div>
+          <button type="button" data-backstage-tab="world">世界书</button>
+          <button type="button" data-backstage-tab="memory">记忆摘要</button>
+          <div class="menu-label">腔调</div>
+          <button type="button" id="topSettingsBtn">预设与采样</button>
+          <div class="menu-label">装置</div>
+          <button type="button" data-backstage-tab="tools">工具与服务</button>
+          <a href="./agent" class="menu-agent-link">Agent 工作台</a>
+          <button type="button" id="topMoreBtn">数据与服务</button>
+          <div class="menu-sep"></div>
+          <div class="menu-foot">
+            <span class="menu-hint">舞台快捷 · Esc 关闭</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="scrim" id="castScrim" hidden></div>
+    <aside class="left cast stage-nav">
+      <button class="icon-btn cast-close" id="castCloseBtn" type="button" aria-label="收起舞台导航">×</button>
+      <div class="left-head cast-head stage-nav-head">
+        <div class="eyebrow">舞台导航</div>
+        <div class="left-title-row cast-title-row">
+          <div class="left-title cast-title">世界与场景</div>
+          <div class="count cast-count" id="sceneCount">加载中…</div>
+        </div>
+        <label class="world-picker">
+          <span class="world-picker-label">世界</span>
+          <select id="worldSelect" class="world-select" aria-label="切换世界"></select>
+          <button class="world-book-link" id="worldBookBtn" type="button" title="打开世界书">世界书</button>
+        </label>
+        <div class="world-picker-meta" id="worldMeta">选择世界后，场景和在场角色会跟着切换。</div>
+        <button class="new-btn stage-new-scene" id="newSceneBtn" type="button">
+          <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm48-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,176,128Z"/></svg>
+          ＋ 新建场景
+        </button>
+      </div>
+      <div class="stage-nav-scroll">
+        <div class="rail-label"><span>场景</span><span id="sceneCountLabel">—</span></div>
+        <div class="scene-list" id="sceneList"></div>
+
+        <div class="rail-label"><span>在场角色</span><span id="charCount">加载中…</span></div>
+        <label class="search cast-search">
+          <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+          <input type="search" id="charSearch" placeholder="筛选在场角色" aria-label="筛选在场角色">
+        </label>
+        <div class="char-list stage-cast-list" id="charList"></div>
+        <button class="nav-mini" id="importBtn" type="button">＋ 导入角色卡</button>
+
+        <div class="rail-label scene-chat-label"><span>对话</span><span class="rail-meta" id="sceneChatCount">—</span><button class="rail-action" id="newSceneChatBtn" type="button">＋ 新对话</button></div>
+        <div class="scene-chat-list" id="sceneChatList"></div>
+
+        <div class="chat-search-results" id="chatSearchResults" hidden></div>
+        <div class="recent-block" id="recentBlock" hidden>
+          <div class="rail-label"><span>最近会话</span><span id="recentCount">—</span></div>
+          <div class="recent-chat-list" id="recentChatList"></div>
+        </div>
+        <div class="rail-context">
+          <div class="rail-label" style="padding:0"><span>本场资料</span><span id="worldCountLabel">—</span></div>
+          <div class="context-mini"><span>世界书</span><b id="worldActiveLabel">—</b></div>
+          <div class="chips" id="worldChips"></div>
+          <div class="context-mini"><span>记忆摘要</span><b id="memoryActiveLabel">—</b></div>
+        </div>
+      </div>
+      <div class="left-foot">
+        <div class="persona">
+          <span class="avatar avatar-small avatar-fallback" id="userAvatar">旅</span>
+          <span>
+            <div class="persona-name" id="personaName">旅人 · 你</div>
+            <div class="persona-sub" id="personaSub">persona 未设置</div>
+          </span>
+          <button class="icon-btn" id="personaEditBtn" title="编辑 persona" aria-label="编辑 persona">
+            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg>
+          </button>
+        </div>
+        <a class="stage-nav-agent" id="drawerAgentBtn" href="./agent" title="打开 Agent 工作台">
+          <span>Agent 工作台</span><span>打开 →</span>
+        </a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="chat-head">
+        <img class="chat-avatar" id="chatAvatar" alt="" hidden>
+        <span class="chat-avatar chat-avatar-fallback" id="chatAvatarFallback" hidden>R</span>
+        <div>
+          <div class="chat-title" id="chatTitle">未选择角色</div>
+          <div class="chat-sub" id="chatSub"><span>先从左侧选择一张角色卡</span></div>
+        </div>
+        <div class="chat-actions">
+          <button class="ghost-btn" data-tab-jump="world">
+            <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg>
+            世界书
+          </button>
+          <button class="ghost-btn" data-tab-jump="preset">
+            <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1-16,16A16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0H216a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></svg>
+            预设
+          </button>
+          <button class="icon-btn" id="chatMoreBtn" title="会话操作" aria-label="会话操作">
+            <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="scene-strip">
+        <span class="place" id="scenePlace">未设置场景</span><span class="rule"></span>
+        <span id="sceneChat">—</span><span class="rule"></span>
+        <span id="sceneWorld">世界书 —</span>
+        <div class="scene-right">
+          <select id="chatSelect" class="chat-select" aria-label="切换会话"></select>
+          <button class="icon-btn new-chat-btn" id="newChatBtn" title="新建对话" aria-label="新对话">
+            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm48-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,176,128Z"/></svg>
+            <span class="new-chat-label">新对话</span>
+          </button>
+          <span class="usage-chip" id="usageChip" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="usagePopover" aria-expanded="false" title="统计日 token 用量，点击查看完整明细">Token —</span>
+          <span class="weather" id="sceneModel">—</span>
+        </div>
+
+        <div class="usage-popover" id="usagePopover" role="dialog" aria-label="Token 用量明细" hidden>
+          <div class="usage-pop-head"><strong>Token 用量</strong><button type="button" class="icon-btn" id="usageClose" aria-label="关闭用量详情">×</button></div>
+          <div class="usage-pop-body" id="usagePopBody"></div>
+        </div>
+      </div>
+
+      <div class="messages" id="messages" aria-live="polite"></div>
+
+      <div class="composer-wrap">
+        <div class="composer">
+          <div class="composer-top">
+            <span class="mode">
+              <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M197.58,129.06L146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144Z"/></svg>
+              叙事模式
+            </span>
+            <span class="mode scene-mode-chip" id="sceneModeChip">单人场景</span>
+            <label class="mode speaker-mode" id="sceneSpeakerWrap" hidden>
+              本轮
+              <select id="sceneSpeaker" aria-label="选择本轮发言者"></select>
+            </label>
+            <span class="mode">中文</span>
+            <span class="spacer"></span>
+            <span class="composer-hint" style="font-size:10px;color:var(--faint)">Enter 发送 · Shift+Enter 换行</span>
+          </div>
+          <div class="quick-strip" id="quickStrip" hidden></div>
+          <textarea id="composerInput" placeholder="写下你的动作或对白…" aria-label="输入消息"></textarea>
+          <div class="composer-bottom">
+            <div class="token-meter">
+              <span class="meter"><span id="meterFill"></span></span>
+              <span id="tokenText">上下文 —</span>
+            </div>
+            <span class="spacer"></span>
+            <button class="continue-btn" id="narrateBtn" title="把输入框内容作为 system 旁白插入聊天，不触发回复">
+              旁白
+            </button>
+            <button class="continue-btn" id="continueBtn" title="让角色接着上一句继续">
+              <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg>
+              <span id="continueLabel">继续</span>
+            </button>
+            <button class="send-btn" id="sendBtn">
+              <svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+              发送
+            </button>
+            <button class="stop-btn" id="stopBtn" hidden>
+              <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM160,88H96a8,8,0,0,0-8,8v64a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V96A8,8,0,0,0,160,88Zm-8,64H104V104h48Z"/></svg>
+              停止
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <section class="agent-stage agent-page" id="agentStage" hidden aria-label="Agent 工作台"></section>
+
+    <div class="scrim" id="backstageScrim" hidden></div>
+    <aside class="right" id="backstagePanel">
+      <div class="right-head">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="character" role="tab">角色</button>
+          <button class="tab" data-tab="world" role="tab">世界</button>
+          <button class="tab" data-tab="memory" role="tab">记忆</button>
+          <button class="tab" data-tab="preset" role="tab">预设</button>
+          <button class="tab" data-tab="tools" role="tab">工具</button>
+        </div>
+        <button class="icon-btn right-close" id="rightCloseBtn" title="关闭设置" aria-label="关闭设置">×</button>
+      </div>
+      <div class="right-scroll">
+        <section class="panel active" data-panel="character">
+          <div id="characterInspector">
+            <div class="empty-state small"><span>选择角色后显示角色卡内容。</span></div>
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">上下文预算</span><span class="spacer"></span><span class="badge" id="contextPercent">—</span></div>
+            <div class="context-card">
+              <div class="context-top"><span>已用 <b id="contextUsed">—</b> / <span id="contextMax">—</span></span><span id="contextRemaining">—</span></div>
+              <div class="context-bar" id="contextBar">
+                <i class="sys" id="ctxSystem" style="width:0"></i>
+                <i class="memory" id="ctxMemory" style="width:0"></i>
+                <i class="world" id="ctxWorld" style="width:0"></i>
+                <i class="hist" id="ctxHistory" style="width:0"></i>
+              </div>
+              <div class="context-legend">
+                <span class="legend"><i style="background:#b98d55"></i>系统 <b id="ctxSystemText">—</b></span>
+                <span class="legend"><i style="background:#a98b6c"></i>记忆 <b id="ctxMemoryText">—</b></span>
+                <span class="legend"><i style="background:#8fa98f"></i>世界 <b id="ctxWorldText">—</b></span>
+                <span class="legend"><i style="background:#7c6a58"></i>历史 <b id="ctxHistoryText">—</b></span>
+              </div>
+              <div class="context-foot"><span id="contextHint">输入消息后计算</span><button id="refreshContext">刷新</button></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" data-panel="world">
+          <div class="field">
+            <div class="field-head"><span class="field-label">世界书条目</span><span class="spacer"></span><span class="badge" id="worldPanelCount">—</span></div>
+            <label class="field-input-label">会话世界 ID（留空跟随角色卡 / Actor）
+              <input class="field-input" id="setChatWorldId" type="text" maxlength="128" placeholder="例如：frost">
+            </label>
+            <div class="field-text dim">设置后优先加载这本文世界书，并按条目的角色名/标签过滤。</div>
+            <div id="worldList"><div class="empty-state small"><span>选择角色后显示世界书。</span></div></div>
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">扫描参数</span><span class="spacer"></span><span class="badge">当前会话</span></div>
+            <div class="model-rows" id="worldParams"></div>
+          </div>
+        </section>
+
+        <section class="panel" data-panel="memory">
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">剧情摘要</span><span class="spacer"></span><span class="badge" id="memoryBadge">未启用</span>
+            </div>
+            <textarea class="field-input memory-textarea" id="setMemorySummary" rows="8" maxlength="4000" placeholder="把更早的剧情压缩成一段事实摘要，例如：旅人在林间旅店遇见塞拉菲娜，得知北境封锁的消息……"></textarea>
+            <div class="memory-meta">
+              <span id="memoryCharCount">0 / 4000</span>
+              <button class="memory-clear" id="clearMemoryBtn" type="button">清空</button>
+            </div>
+            <div class="field-note">摘要会作为单独的系统消息，放在示例之后、聊天历史之前；原始聊天记录不会被删除。内容建议只写已发生的事实，不写新的剧情指令。</div>
+            <div class="memory-actions">
+              <button class="memory-generate" id="summarizeMemoryBtn" type="button" disabled>用当前模型生成摘要</button>
+              <span id="memoryGenerateHint">合并已保存摘要，保留最近 6 条原文</span>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">长期记忆</span><span class="spacer"></span>
+              <a class="memory-clear" href="#admin/memory">在后台管理 →</a>
+            </div>
+            <div class="field-text dim">全局 / 角色 / 会话 / 群 / 世界的长期记忆统一在后台「世界 → 记忆」维护；这里只保留摘要与本轮注入预览。</div>
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">本轮注入</span><span class="spacer"></span><span class="badge" id="memoryInjectedCount">—</span></div>
+            <div class="memory-injected" id="memoryInjected"><div class="field-text dim">刷新上下文后显示本轮实际带进 prompt 的记忆。</div></div>
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">上下文策略</span><span class="spacer"></span><span class="badge">按预算</span></div>
+            <div class="model-rows" id="memoryRows">
+              <div class="model-row"><span>记忆</span><span>按作用域召回，硬预算截断</span></div>
+              <div class="model-row"><span>近期原文</span><span>从最新往前保留</span></div>
+              <div class="model-row"><span>超出预算</span><span>优先丢更早历史</span></div>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">提示词顺序</span><span class="spacer"></span><span class="badge">只读</span></div>
+            <div class="field-text dim prompt-order">示例 → 记忆 → 聊天历史 → 后置指令</div>
+          </div>
+        </section>
+
+        <section class="panel" data-panel="preset">
+          <form id="presetForm" novalidate>
+            <div class="field">
+              <div class="field-head"><span class="field-label">模型</span><span class="spacer"></span><span class="badge" id="modelBadge">—</span></div>
+              <div class="model-rows" id="modelRows"></div>
+            </div>
+            <div class="field">
+              <div class="field-head"><span class="field-label">生成预设</span><span class="spacer"></span><span class="badge">会话级</span></div>
+              <label class="field-input-label">预设<select class="field-input" id="setPresetSelect"><option value="">服务默认预设</option></select></label>
+              <div class="field-text dim">预设提供采样默认值、story string、上下文模板和预设提示词；会话级字段仍可覆盖。</div>
+            </div>
+            <div class="field">
+              <div class="field-head"><span class="field-label">采样</span><span class="spacer"></span><span class="badge">会话级</span></div>
+              <label class="check-inline" style="margin-bottom:8px"><input type="checkbox" id="setSamplingFollowPreset"> 采样跟随预设</label>
+              <div class="field-text dim" style="margin-bottom:8px">勾选时不写入会话覆盖，直接使用当前预设或服务默认值；取消后可逐项手填。</div>
+              <div class="form-grid">
+                <label class="field-input-label">温度<input class="field-input" id="setTemperature" type="number" min="0" max="2" step="0.05" inputmode="decimal"></label>
+                <label class="field-input-label">Top P<input class="field-input" id="setTopP" type="number" min="0" max="1" step="0.01" inputmode="decimal"></label>
+                <label class="field-input-label">Top K<input class="field-input" id="setTopK" type="number" min="0" step="1" inputmode="numeric" placeholder="0=关闭"></label>
+                <label class="field-input-label">Min P<input class="field-input" id="setMinP" type="number" min="0" max="1" step="0.01" inputmode="decimal"></label>
+                <label class="field-input-label">重复惩罚<input class="field-input" id="setRepPenalty" type="number" min="0" max="4" step="0.01" inputmode="decimal" placeholder="1=关闭"></label>
+                <label class="field-input-label">动态温度范围<input class="field-input" id="setDynatemp" type="number" min="0" max="5" step="0.05" inputmode="decimal" placeholder="0=关闭"></label>
+                <label class="field-input-label">动态温度指数<input class="field-input" id="setDynatempExp" type="number" min="0" max="10" step="0.05" inputmode="decimal"></label>
+                <label class="field-input-label">推理强度<select class="field-input" id="setReasoningEffort"><option value="">跟随预设</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></label>
+                <label class="field-input-label">最大回复<input class="field-input" id="setMaxTokens" type="number" min="1" step="1" inputmode="numeric"></label>
+                <label class="field-input-label">频率惩罚<input class="field-input" id="setFrequency" type="number" min="0" max="2" step="0.05" inputmode="decimal"></label>
+                <label class="field-input-label">存在惩罚<input class="field-input" id="setPresence" type="number" min="0" max="2" step="0.05" inputmode="decimal"></label>
+                <label class="field-input-label">作者注释深度<input class="field-input" id="setAuthorDepth" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+              </div>
+              <label class="field-input-label" style="display:block;margin-top:8px">logit_bias（JSON 对象：token → -100..100）<textarea class="field-input" id="setLogitBias" rows="3" placeholder='{"token_id": -20}'></textarea></label>
+            </div>
+            <div class="field">
+              <div class="field-head"><span class="field-label">Persona</span><span class="spacer"></span><span class="badge">会话级</span></div>
+              <label class="field-input-label">Persona 库<select class="field-input" id="setPersonaSelect"><option value="">使用会话手填</option></select></label>
+              <div class="tool-row" style="margin-top:8px">
+                <button type="button" class="ghost-btn" id="managePersonaBtn">管理 Persona</button>
+              </div>
+              <label class="field-input-label">你的显示名<input class="field-input" id="setUserName" type="text" maxlength="64" placeholder="User"></label>
+              <div class="field-text dim">未绑定 Persona 时，对话里显示这个名字。</div>
+              <label class="field-input-label" style="margin-top:8px">你的描述（可选）<textarea class="field-input" id="setPersona" rows="3" placeholder="未绑定 Persona 时，填写你的身份、立场、说话方式…"></textarea></label>
+            </div>
+            <div class="field">
+              <div class="field-head"><span class="field-label">作者注释</span><span class="spacer"></span><span class="badge">插入历史</span></div>
+              <textarea class="field-input" id="setAuthorNote" rows="3" placeholder="例如：让塞拉菲娜保持克制，不要替旅人做决定。"></textarea>
+              <div class="form-grid">
+                <label class="field-input-label">生效间隔<input class="field-input" id="setAuthorNoteInterval" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="0=关闭，1=每轮"></label>
+                <label class="field-input-label">位置<select class="field-input" id="setAuthorNotePosition"><option value="0">剧情内（AN 区块）</option><option value="1">聊天深度</option><option value="2">主提示词前</option></select></label>
+                <label class="field-input-label">角色<select class="field-input" id="setAuthorNoteRole"><option value="0">system</option><option value="1">user</option><option value="2">assistant</option></select></label>
+              </div>
+              <div class="field-text dim">位置=聊天深度时，使用上方采样里的“作者注释深度”。间隔 0 关闭，N 表示每 N 轮插入一次。</div>
+            </div>
+            <div class="field">
+              <div class="field-head"><span class="field-label">会话覆盖</span><span class="spacer"></span><span class="badge">只改本会话</span></div>
+              <label class="field-input-label">场景（留空使用角色卡）<textarea class="field-input" id="setScenarioOverride" rows="3" placeholder="例如：暴风雪封住了旅店，所有人被困在大厅。"></textarea></label>
+              <label class="field-input-label" style="margin-top:8px">系统提示词（留空使用预设/角色卡）<textarea class="field-input" id="setSystemPromptOverride" rows="3" placeholder="例如：You are {{char}}. Stay in character."></textarea></label>
+              <div class="field-text dim">覆盖只写进 chat_metadata，不改磁盘上的角色卡；清空即可恢复。</div>
+            </div>
+            <div class="field">
+              <div class="field-head"><span class="field-label">提示词顺序</span><span class="spacer"></span><span class="badge" id="promptOrderBadge">会话级</span></div>
+              <div class="prompt-order-list" id="promptOrderList"></div>
+              <div class="prompt-order-add">
+                <select class="field-input" id="promptAddSelect" aria-label="选择要加入的提示词区块"></select>
+                <button type="button" class="ghost-btn" id="promptAddBtn">加入</button>
+                <button type="button" class="ghost-btn" id="promptResetBtn">默认顺序</button>
+              </div>
+              <div class="field-text dim">用户输入始终在最后；移除区块等于关闭该区块。世界书 before / after 的位置也按这里的顺序。</div>
+            </div>
+            <div class="field">
+              <div class="field-head"><span class="field-label">自定义提示词</span><span class="spacer"></span><span class="badge" id="customPromptBadge">会话级</span></div>
+              <div class="custom-prompt-list" id="customPromptList"></div>
+              <div class="prompt-order-add">
+                <button type="button" class="ghost-btn" id="customPromptAddBtn">添加一条</button>
+              </div>
+              <div class="field-text dim">可插到任意内置区块前/后，或填深度注入最近消息。内容支持 {{char}}、{{user}}、{{time}}、{{random::A::B}} 等宏；角色可选 system / user / assistant。</div>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label">Instruct 包装</span><span class="spacer"></span>
+                <label class="check-inline"><input type="checkbox" id="setInstructEnabled"> 启用</label>
+              </div>
+              <div class="form-grid instruct-grid">
+                <label class="field-input-label">system 前缀<input class="field-input" id="setInstructSystemPrefix" type="text" maxlength="1000" placeholder="例如：System:\n"></label>
+                <label class="field-input-label">system 后缀<input class="field-input" id="setInstructSystemSuffix" type="text" maxlength="1000" placeholder="例如：\n\n"></label>
+                <label class="field-input-label">user 前缀<input class="field-input" id="setInstructUserPrefix" type="text" maxlength="1000" placeholder="例如：### Instruction:\n"></label>
+                <label class="field-input-label">user 后缀<input class="field-input" id="setInstructUserSuffix" type="text" maxlength="1000" placeholder="例如：\n\n"></label>
+                <label class="field-input-label">assistant 前缀<input class="field-input" id="setInstructAssistantPrefix" type="text" maxlength="1000" placeholder="例如：### Response:\n"></label>
+                <label class="field-input-label">assistant 后缀<input class="field-input" id="setInstructAssistantSuffix" type="text" maxlength="1000" placeholder="例如：\n\n"></label>
+              </div>
+              <div class="field-text dim">只给正文加前后缀，不改变 system / user / assistant 角色；用 \n 表示换行，前缀和后缀支持 {{char}} / {{user}}。</div>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel" data-panel="tools">
+          <div class="field">
+            <div class="field-head"><span class="field-label">语音朗读</span><span class="spacer"></span><span class="badge" id="ttsBadge">—</span></div>
+            <div class="tool-row">
+              <select class="field-input" id="ttsVoice">
+                <option value="alloy">alloy</option>
+                <option value="echo">echo</option>
+                <option value="fable">fable</option>
+                <option value="onyx">onyx</option>
+                <option value="nova">nova</option>
+                <option value="shimmer">shimmer</option>
+              </select>
+              <button class="ghost-btn" id="ttsLastBtn" type="button">朗读最后一条</button>
+            </div>
+            <div class="field-text dim">调用 /api/tts，生成的文件保存在 data/media/tts，不覆盖聊天记录。</div>
+            <audio id="ttsAudio" controls hidden></audio>
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">翻译</span><span class="spacer"></span><span class="badge">不写回原文</span></div>
+            <div class="tool-row">
+              <select class="field-input" id="translateTarget">
+                <option value="简体中文">简体中文</option>
+                <option value="English">English</option>
+                <option value="日本語">日本語</option>
+                <option value="한국어">한국어</option>
+              </select>
+              <button class="ghost-btn" id="translateLastBtn" type="button">翻译最后一条</button>
+            </div>
+            <textarea class="field-input" id="translateOutput" rows="8" readonly placeholder="译文会出现在这里；原文不会被改写。"></textarea>
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">场景图</span><span class="spacer"></span><span class="badge" id="imageBadge">—</span></div>
+            <label class="field-input-label">提示词<textarea class="field-input" id="imagePrompt" rows="3" placeholder="例如：雨夜的林间旅店，壁炉暖光，半写实厚涂"></textarea></label>
+            <div class="tool-row">
+              <button class="ghost-btn" id="imageFromLastBtn" type="button">用最后一条回复</button>
+              <button class="primary" id="imageGenerateBtn" type="button">生成图像</button>
+            </div>
+            <div class="image-result" id="imageResult" hidden><img id="imageOutput" alt="生成的场景图"></div>
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">向量记忆</span><span class="spacer"></span><span class="badge" id="vectorBadge">—</span></div>
+            <div class="tool-row">
+              <label class="field-input-label">自动摘要阈值（累计消息数，0=关闭）<input class="field-input" id="setAutoSummary" type="number" min="0" max="500" step="1" inputmode="numeric"></label>
+              <label class="field-input-label">自动索引<input type="checkbox" id="setAutoVector" class="field-check"></label>
+            </div>
+            <div class="tool-row">
+              <button class="ghost-btn" id="vectorIndexBtn" type="button">重建本会话索引</button>
+              <button class="ghost-btn" id="vectorStatusBtn" type="button">查看状态</button>
+            </div>
+            <div class="tool-row">
+              <input class="field-input" id="vectorQuery" type="text" placeholder="检索一句旧剧情，例如“北境封锁”">
+              <button class="ghost-btn" id="vectorSearchBtn" type="button">检索</button>
+            </div>
+            <div class="vector-hits" id="vectorHits"></div>
+            <div class="field-text dim">索引保存在 data/vectors；生成时会自动召回最相关的 4 段，作为记忆块注入。</div>
+          </div>
+        </section>
+      </div>
+      <div class="right-foot">
+        <button class="primary" id="saveSettingsBtn">
+          <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg>
+          保存设置
+        </button>
+        <button id="refreshBtn">
+          <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"/></svg>
+          刷新
+        </button>
+      </div>
+    </aside>
+
+    <aside class="creator" id="creatorPanel" aria-label="设定师" aria-hidden="true" inert>
+      <div class="creator-head">
+        <div class="creator-head-main">
+          <div class="creator-workspace-name">设定师</div>
+          <div class="creator-scope">世界观 · 角色 · 场景，只做这三件事</div>
+        </div>
+        <button class="icon-btn" id="creatorCloseBtn" type="button" aria-label="收起设定师">×</button>
+      </div>
+      <div class="creator-tabs" id="creatorTabs" role="tablist" aria-label="设定师工作面">
+        <button class="on" data-kind="ensemble" role="tab" type="button">成团</button>
+        <button data-kind="character" role="tab" type="button">角色</button>
+        <button data-kind="world" role="tab" type="button">世界</button>
+        <button data-kind="plot" role="tab" type="button">场景</button>
+      </div>
+      <div class="creator-hint">草稿不会直接写入，采用后才落盘。</div>
+      <div class="creator-scroll" id="creatorThread">
+        <div class="creator-empty"><b>先定世界，再定人，最后开第一幕。</b>只设计世界观、角色和场景：世界要有规矩，角色要有想要的东西，第一幕要能直接开口。不写小说，也不聊天。</div>
+      </div>
+      <div class="creator-compose">
+        <div class="creator-chips" id="creatorChips"></div>
+        <textarea id="creatorBrief" placeholder="雪原旅店，三个各怀秘密的人…"></textarea>
+        <div class="creator-foot">
+          <span class="hint" id="creatorHint">Ctrl+Enter 生成一组</span>
+          <button class="send-btn" id="creatorGo" type="button">生成一组</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <section class="admin-view" id="adminView" hidden role="dialog" aria-modal="true" aria-labelledby="adminHeading" tabindex="-1">
+    <header class="manage-top">
+      <div class="manage-brand">
+        <button class="manage-back" id="adminCloseBtn" type="button" title="回到舞台" aria-label="回到舞台">←</button>
+        <div>
+          <div class="manage-kicker">次元世界 · 制作委员会</div>
+          <h1 id="adminHeading">后台 <span id="crumb">角色库</span></h1>
+        </div>
+      </div>
+      <div class="manage-runtime">
+        <span class="manage-pill">provider <b id="providerName">—</b></span>
+        <span class="manage-pill">embedding <b id="tokenizerName">—</b></span>
+        <span class="manage-pill">data <b id="serverData">—</b></span>
+        <span class="manage-pill model">model <b id="serverModel">—</b></span>
+      </div>
+    </header>
+    <div class="backstage-shell">
+      <nav class="backstage-nav" aria-label="后台分区">
+        <section class="bs-group" data-group="people">
+          <div class="bs-label"><span>人</span><small>Cast</small></div>
+          <button class="bs-item active" type="button" data-tab="characters"><span>角色库</span><i>→</i></button>
+          <button class="bs-item" type="button" data-tab="groups"><span>群像</span><i>→</i></button>
+        </section>
+        <section class="bs-group" data-group="world">
+          <div class="bs-label"><span>世界</span><small>World</small></div>
+          <button class="bs-item" type="button" data-tab="worlds"><span>世界书</span><i>→</i></button>
+          <button class="bs-item" type="button" data-tab="memory"><span>记忆</span><i>→</i></button>
+        </section>
+        <section class="bs-group" data-group="tone">
+          <div class="bs-label"><span>腔调</span><small>Tone</small></div>
+          <button class="bs-item" type="button" data-tab="presets"><span>预设</span><i>→</i></button>
+          <button class="bs-item" type="button" data-tab="actions"><span>快捷与规则</span><i>→</i></button>
+        </section>
+        <section class="bs-group" data-group="gear">
+          <div class="bs-label"><span>装置</span><small>Gear</small></div>
+          <button class="bs-item" type="button" data-tab="extensions"><span>扩展</span><i>→</i></button>
+        </section>
+        <div class="bs-foot">
+          <button class="bs-back" id="adminBackBtn" type="button">← 回到舞台</button>
+          <span>改完即存，无需重启</span>
+        </div>
+      </nav>
+      <main class="manage-main">
+        <section id="panel-characters" class="manage-panel"></section>
+        <section id="panel-worlds" class="manage-panel" hidden></section>
+        <section id="panel-memory" class="manage-panel" hidden></section>
+        <section id="panel-presets" class="manage-panel" hidden></section>
+        <section id="panel-groups" class="manage-panel" hidden></section>
+        <section id="panel-actions" class="manage-panel" hidden></section>
+        <section id="panel-extensions" class="manage-panel" hidden></section>
+      </main>
+    </div>
+  </section>
+
+  <section class="intermission" id="intermission" hidden aria-hidden="true" aria-label="幕间">
+    <div class="inter-head">
+      <div>
+        <div class="eyebrow">幕间</div>
+        <div class="inter-title" id="interTitle">本场回看</div>
+      </div>
+      <div class="inter-tabs" id="interTabs" role="tablist">
+        <button type="button" data-inter="reel" class="on" role="tab">回看</button>
+        <button type="button" data-inter="branch" role="tab">分支</button>
+        <button type="button" data-inter="summary" role="tab">小结</button>
+      </div>
+      <button class="icon-btn inter-close" id="interCloseBtn" type="button" aria-label="关闭幕间">×</button>
+    </div>
+    <div class="inter-body" id="interBody"></div>
+  </section>
+
+  <div class="grid-overlay" id="gridOverlay">
+    <div class="label">LAYOUT GRID · 286 / fluid / 336</div>
+    <div class="cols"><div></div><div></div><div></div></div>
+  </div>
+
+  <div class="modal-backdrop" id="modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head"><h3 id="modalTitle">操作</h3><button class="icon-btn" id="modalClose" aria-label="关闭"></button></div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot"><button class="ghost-btn" id="modalCancel">取消</button><button class="send-btn" id="modalConfirm">确认</button></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <input id="cardFile" type="file" accept="image/png" hidden>
+  <script type="module" src="assets/app.js?v=1796206834"></script>
+</body>
+</html>

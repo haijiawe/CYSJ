@@ -1,0 +1,140 @@
+// 工作台 · 右侧角色与世界书面板
+import { clampText, escapeAttr, escapeHtml, firstChar } from "./api.js";
+import { state } from "./state.js";
+import { $ } from "./dom.js";
+import { avatarUrl } from "./format.js";
+import { persistSettings } from "./settings.js";
+import { greetingList } from "./chats.js";
+import { renderChatHeader } from "./render.js";
+import { refreshContext, renderRailContext } from "./context.js";
+
+export function fieldBlock(label, text, extra = "") {
+  const empty = !String(text || "").trim();
+  return `
+      <div class="field">
+        <div class="field-head"><span class="field-label">${escapeHtml(label)}</span><span class="spacer"></span>${extra}</div>
+        <div class="field-text${empty ? " dim" : " clamp"}">${empty ? "未填写" : escapeHtml(text)}</div>
+      </div>`;
+}
+
+export function renderCharacterInspector() {
+  const root = $("#characterInspector");
+  if (!root) return;
+  const character = state.character;
+  if (!character) {
+    root.innerHTML = `<div class="empty-state small"><span>选择角色后显示角色卡内容。</span></div>`;
+    return;
+  }
+  const tags = (character.tags || []).slice(0, 4);
+  const avatar = avatarUrl(character);
+  const depth = character.depth_prompt;
+  const greetings = greetingList(character);
+  const greetingIndex = Math.max(0, Math.min(state.greetingIndex, Math.max(0, greetings.length - 1)));
+  const greeting = greetings[greetingIndex];
+  root.innerHTML = `
+      <div class="portrait-card${avatar ? "" : " portrait-card-fallback"}">
+        ${avatar
+          ? `<img src="${escapeAttr(avatar)}" alt="">`
+          : `<div class="portrait-fallback" aria-hidden="true"><span>${escapeHtml(firstChar(character.name))}</span><small>NO KEY VISUAL</small></div>`}
+        <div class="portrait-copy">
+          <div class="portrait-name">${escapeHtml(character.name)}</div>
+          <div class="portrait-tags">
+            <span class="pill brass">${escapeHtml(tags[0] || "角色卡")}</span>
+            ${tags.slice(1).map((tag) => `<span class="pill">${escapeHtml(tag)}</span>`).join("")}
+          </div>
+        </div>
+      </div>
+      ${greetings.length ? `
+      <div class="field">
+        <div class="field-head"><span class="field-label">开场白</span><span class="spacer"></span><span class="badge">${greetings.length} 条</span></div>
+        <div class="greeting-picker">
+          <select id="greetingSelect" class="chat-select greeting-select" aria-label="选择开场白">
+            ${greetings.map((item, index) => `<option value="${index}"${index === greetingIndex ? " selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+          </select>
+          <button class="ghost-btn" type="button" data-action="new-chat-greeting">用此开场新建</button>
+        </div>
+        <div class="field-text dim">${escapeHtml(clampText(greeting?.text || "", 140))}</div>
+      </div>` : ""}
+      ${fieldBlock("角色描述", character.description, `<span class="badge">${(character.description || "").length} 字符</span>`)}
+      ${fieldBlock("人格", character.personality)}
+      ${fieldBlock("场景", character.scenario)}
+      ${depth ? fieldBlock("深度提示", depth.prompt, `<span class="badge">深度 ${depth.depth} · ${escapeHtml(depth.role || "system")}</span>`) : '<div class="field"><div class="field-head"><span class="field-label">深度提示</span><span class="spacer"></span></div><div class="field-text dim">角色卡没有 depth_prompt。</div></div>'}
+      ${fieldBlock("后置指令", character.post_history_instructions, `<span class="badge">末尾注入</span>`)}
+      <div class="field">
+        <div class="field-head"><span class="field-label">Actor 设置</span><span class="spacer"></span><span class="badge">${state.actor?.kind || "character"}</span></div>
+        <label class="check-inline"><input type="checkbox" id="actorAutoExtract" ${state.actor?.memory_policy?.auto_extract ? "checked" : ""}> 生成后自动抽取记忆</label>
+        <label class="check-inline"><input type="checkbox" id="actorAutoSpeak" ${state.actor?.auto_speak === false ? "" : "checked"}> 允许群聊自动选中</label>
+        <label class="field-input-label" style="margin-top:8px">世界 ID<input class="field-input" id="actorWorldId" type="text" value="${escapeAttr(state.actor?.world_id || "")}" placeholder="frost"></label>
+        <div class="tool-row" style="margin-top:8px">
+          <button class="ghost-btn" type="button" data-action="save-actor">保存 Actor</button>
+        </div>
+        <div class="field-text dim">自动抽取默认关闭，开启后每轮生成会在后台调用模型抽取事实，会产生 token 费用。</div>
+      </div>
+      <div class="field">
+        <div class="field-head"><span class="field-label">世界书</span><span class="spacer"></span><span class="badge">${state.worldEntries.length} 条</span></div>
+        <div class="field-text dim">${state.worldEntries.length ? `当前可用 ${state.worldEntries.length} 条（含默认书与角色书），见“世界”页。` : "当前没有可用世界书条目。"}</div>
+      </div>`;
+}
+
+export function renderWorld() {
+  const list = $("#worldList");
+  const count = $("#worldPanelCount");
+  if (!list) return;
+  if (!state.character) {
+    list.innerHTML = `<div class="empty-state small"><span>选择角色后显示世界书。</span></div>`;
+    if (count) count.textContent = "—";
+    renderWorldParams();
+    return;
+  }
+  const entries = state.worldEntries || [];
+  const disabled = new Set(state.chatSettings?.disabled_world_info || []);
+  const active = entries.filter((entry) => !entry.disable && !disabled.has(entry.uid));
+  if (count) count.textContent = `${active.length} / ${entries.length}`;
+  if (!entries.length) {
+    list.innerHTML = `<div class="empty-state small"><span>没有可用的世界书条目。角色卡内嵌书或 data/worlds 里放 JSON。</span></div>`;
+    renderWorldParams();
+    return;
+  }
+  list.innerHTML = entries.map((entry) => {
+    const on = !entry.disable && !disabled.has(entry.uid);
+    const keys = (entry.key || []).join(" / ");
+    const title = entry.comment || (entry.key || [])[0] || `条目 ${entry.uid}`;
+    return `
+        <div class="world-item${on ? "" : " off"}" data-world-uid="${entry.uid}">
+          <span class="world-dot"></span>
+          <div class="world-copy">
+            <div class="world-title">${escapeHtml(title)}</div>
+            <div class="world-keys">${escapeHtml(keys || "无关键词")}${entry.constant ? " · 常驻" : ""}</div>
+          </div>
+          ${entry.disable ? '<span class="world-badge">角色卡禁用</span>' : `<span class="switch${on ? " on" : ""}" role="switch" aria-checked="${on}" data-world-toggle="${entry.uid}"></span>`}
+        </div>`;
+  }).join("");
+  renderWorldParams();
+}
+
+export function renderWorldParams() {
+  const root = $("#worldParams");
+  if (!root) return;
+  const defaults = state.globalSettings || {};
+  const disabled = state.chatSettings?.disabled_world_info?.length || 0;
+  root.innerHTML = `
+      <div class="model-row"><span>扫描深度（最近消息）</span><span>${escapeHtml(defaults.scan_depth ?? "—")} 条</span></div>
+      ${defaults.world_info_min_activations > 0 ? `<div class="model-row"><span>世界书最小激活</span><span>${escapeHtml(defaults.world_info_min_activations)} 条${defaults.world_info_min_activations_depth_max > 0 ? ` · 最深 ${escapeHtml(defaults.world_info_min_activations_depth_max)} 条` : ""}</span></div>` : ""}
+      <div class="model-row"><span>世界书预算</span><span>${Math.round((defaults.world_info_budget_ratio ?? 0) * 100)}%</span></div>
+      <div class="model-row"><span>注入顺序</span><span>before → after → depth</span></div>
+      <div class="model-row"><span>本会话关闭</span><span>${disabled} 条</span></div>`;
+}
+
+export async function toggleWorld(uid) {
+  if (!state.chatId) return;
+  const entry = state.worldEntries.find((item) => item.uid === uid);
+  if (!entry || entry.disable) return;
+  const disabled = new Set(state.chatSettings?.disabled_world_info || []);
+  if (disabled.has(uid)) disabled.delete(uid); else disabled.add(uid);
+  state.chatSettings = { ...state.chatSettings, disabled_world_info: [...disabled] };
+  renderWorld();
+  renderRailContext();
+  renderChatHeader();
+  await persistSettings(false);
+  refreshContext(true);
+}

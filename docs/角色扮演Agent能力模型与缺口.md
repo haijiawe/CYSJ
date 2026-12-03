@@ -1,0 +1,514 @@
+# 角色扮演 Agent 能力模型与「次元世界」缺口审计
+
+日期：2026-12-02
+
+范围：`E:\GitHub\troupe` 当前工作区（`dimworld` 改名后）。
+
+性质：能力调研 + 现状审计 + 演进建议；后续轮次已按审计落地 `dimworld-agent` 运行层代码与 20 任务评测。
+
+## 结论先行
+
+- 角色扮演 Agent 的完整能力不是“会聊天”，而是七层：**角色建模、上下文编排、记忆、世界状态、多角色协作、表现层、安全与评测**。
+- 当前项目在**角色卡、提示词编排、世界书、分作用域记忆、多角色调度、单聊叙事控制**上已经有比较完整的实现；在世界状态、记忆治理、多角色社会认知、语音/多模态、角色评测上仍是短板。
+- 通用 Agent 还缺四个硬件：**工具调用、规划—执行—观察—反思循环、权限沙箱、任务级评测**。这四件不补，不能称为通用 Agent。
+- 不建议把现有 `Engine` 直接改造成通用 Agent。更合理的路径是新增一层 `dimworld-agent` 运行层，复用现有的 prompt、memory、store、llm，把“角色扮演运行时”和“通用任务运行时”分开。
+
+---
+
+## 1. 调研方法与证据分级
+
+这份文档把“能力”拆成可验收的工程对象，而不是罗列产品功能。参考材料分三类：
+
+| 证据类型 | 用途 | 代表材料 |
+|---|---|---|
+| 学术 benchmark / 论文 | 定义角色扮演质量的评价维度、失败模式 | CharacterEval、CoSER、MREval、MemRole、ReverieMem、Generative Agents |
+| 产品文档 | 定义用户已经习惯的交互预期 | SillyTavern、PersonaChat、CrushOn、FLAI、Character.AI |
+| 市场与治理材料 | 判断哪些能力正在变成竞争门槛、哪些是合规底线 | AI companion 用户调查、角色扮演安全研究、国内拟人化互动治理解读 |
+
+使用原则：
+
+- **学术指标定义“能力”**，但不直接等于产品需求。比如 MBTI 回测适合研究，不适合作为产品首页卖点。
+- **产品功能定义“预期”**，但不证明其实现质量。比如“长期记忆”几乎每家都在说，真正能做到跨会话稳定召回的产品很少。
+- **厂商调查只作趋势信号**。Bae 的 1,247 人调查里 71% 把“记忆持久化”排在语音、外观之前，这个数字来自厂商自己的样本，不能当成行业统计，但方向值得重视。
+
+---
+
+## 2. 角色扮演 Agent 的七层能力模型
+
+### 2.1 第一层：角色建模
+
+角色不是一段 system prompt，而是**静态人格 + 动态状态 + 知识边界**三部分。
+
+必须具备：
+
+- 静态人格：身份、外貌、背景、性格、价值观、目标、恐惧、秘密、关系、说话方式、示例对话、多个开场白。
+- 动态状态：当前情绪、对用户的信任度、关系阶段、当前目标、当前场景中的状态。
+- 知识边界：这个角色**知道什么、不知道什么、误以为什么、绝对不能说什么**。
+- 表达边界：口癖、节奏、用词、动作描写习惯；不能所有角色都用同一种“AI 腔”。
+- 角色成长：经历事件后，记忆、关系、目标要能发生变化，而不是永远停在初始卡。
+
+验收信号：
+
+- 同一角色在 30 轮后仍能保持用词、立场和行为逻辑。
+- 被问到角色不可能知道的事时，会拒绝、含糊或按角色认知回答，而不是全知全能。
+- 角色经历重大事件后，后续回答能体现变化，而不是只靠最近几条消息。
+
+研究依据：
+
+- CharacterEval 把角色扮演拆成对话能力、角色一致性、角色扮演吸引力、人格回测四个维度；其中角色一致性又分知识暴露、知识准确、知识幻觉、人格行为、人格话语。
+- CharacterBox 进一步把知识准确、行为准确、情绪表达、人格特质、沉浸、适应、行为连贯拆开评。
+- MREval 把“记忆驱动的角色扮演”拆成四个阶段：Anchoring（记住）、Selecting（选对）、Bounding（不越界）、Enacting（自然演出）。
+
+这说明：**角色扮演的难点不是“像”，而是“在长期互动中像，并且知道自己不该知道什么”。**
+
+### 2.2 第二层：上下文编排
+
+角色扮演的上下文不是把设定全部塞进 prompt，而是按场景做**预算分配和顺序控制**。
+
+必须具备：
+
+- 分区：主指令、世界书前/后、persona、角色描述、人格、场景、作者注、示例、记忆、历史、Post-History。
+- 预算：总上下文、世界书预算、记忆预算、历史预算、输出预留。
+- 触发：世界书关键词、递归、概率、分组、深度注入、按角色/场景过滤。
+- 可控性：用户能看到最终 prompt，能改顺序、开关、深度、角色。
+- 稳定性：同样的输入和设置，prompt 结构可复现；token 计数可核对。
+
+产品参照：
+
+- SillyTavern 的核心竞争力就是 prompt 控制：角色卡、World Info、作者注、示例、persona、prompt inspector、token 计数。
+- 成熟产品不会只给一个“角色描述”输入框，而是让高级用户能看见“模型到底收到了什么”。
+
+验收信号：
+
+- 能解释本轮为什么触发了某条世界书、为什么某段记忆被注入。
+- 修改一个设置后，`/context` 预览能反映变化，而不是只能靠猜。
+- 长会话不会因为历史无限增长而突然丢设定。
+
+### 2.3 第三层：记忆
+
+记忆是角色扮演 Agent 的核心资产，不是“向量库”四个字。
+
+必须具备：
+
+- 分层：情节记忆（发生过什么）、语义记忆（世界事实）、人格记忆（角色会怎么反应）、关系记忆（用户与角色的关系）。
+- 作用域：global / character / chat / group / group_member / world；共享与私有要能区分。
+- 写入：摘要、事实抽取、手动记忆、从消息升级为设定。
+- 检索：关键词/BM25、向量、时间窗口、重要性、新鲜度、置信度。
+- 治理：去重、冲突、覆盖（supersedes）、过期、删除、隐私删除、来源追溯。
+- 边界：每条记忆要记录“谁可见、谁可信、什么时候有效”，而不是所有角色共享一个全知数据库。
+- 决策：记忆不只是被拼进 prompt，还要参与“这个角色现在会怎么选”。
+
+研究依据：
+
+- ReverieMem 把角色记忆拆成三层：第一人称情节记忆、带可见性标签的语义事实、情境化的人格/表达模式；它明确指出两个失败模式：**Factual Overreach（知道不该知道的事）**和 **Stylistic Monotony（所有场景一个腔调）**。
+- MemRole 进一步指出：长期记忆的关键不是“召回”，而是“记忆如何影响当前动机和决策”；它把过程拆成 context understanding → memory activation → response strategy planning。
+- 角色一致性综述把记忆治理总结为：每条记忆应有来源、作用域、置信度、时间有效性、访问边界；更新应可逆、可审计；评测应覆盖延迟纠正、选择性遗忘、冲突证据、隐私删除。
+
+产品参照：
+
+- PersonaChat 把“running recap（滚动摘要）+ Living Memory（具体事实）+ Lorebook（用户可控设定）”分开，这个三分法很实用。
+- Character.AI 用 pins、Memory 面板、Lorebook 把“用户想让它记住的”和“系统自动记的”分开。
+- SillyTavern 用 World Info + Data Bank + Chat Vectorization 把“世界设定”“外部文档”“历史消息”分开检索。
+
+验收信号：
+
+- 30 轮 / 100 轮后，关键事实仍能被正确召回，且不会把旧设定和新设定同时当成真的。
+- 角色 A 不知道角色 B 的私密记忆；悄悄话不会进入公共记忆。
+- 用户说“忘掉这件事”时，记忆、索引、摘要里都能删干净。
+- 记忆冲突时，有明确的“新覆盖旧”或“保留矛盾”的策略，而不是随机拼进 prompt。
+
+### 2.4 第四层：世界状态
+
+角色扮演不只是“对话”，而是一个持续变化的小世界。
+
+必须具备：
+
+- 时间：第几天、白天/夜晚、经过多久。
+- 地点：当前场景、场景切换、场景内可互动对象。
+- 人物：在场/离场、关系、阵营、信任、敌意。
+- 任务：当前目标、已完成的节点、失败/分支。
+- 物品：持有物、关键道具、消耗。
+- 事件：发生过什么、因果链、谁知道这件事。
+- 一致性：角色不能记得一个没发生过的场景，也不能忘记自己刚做过的事。
+
+当前项目只有轻量状态：`extra.story_day`、`chat_metadata.dimworld_director.present`、`scene_name`、`scenario`。这足够支撑“场景推进”，但还不是一个可查询的世界状态模型。
+
+验收信号：
+
+- `/context` 能返回当前时间、地点、在场人物、当前任务、最近事件。
+- 角色回答“我们在哪、现在什么时候、刚才发生了什么”时，不靠最近几条消息瞎猜。
+- 场景切换后，旧场景的角色不会继续出现在新场景的上下文里。
+
+### 2.5 第五层：多角色协作
+
+多角色不是“群里多放几个角色卡”，而是**调度 + 社会认知**。
+
+必须具备：
+
+- 调度：手动、轮转、点名、随机、语义匹配、权重、冷却、pass。
+- 顺序：谁先说、谁后说、是否同拍、是否互相听见。
+- 通道：公开消息、悄悄话、旁白、系统事件。
+- 记忆：群共享、成员私有、世界记忆、悄悄话隔离。
+- 社会认知：角色对“别人知道什么、别人怎么看我、谁在说谎”的信念模型。
+- 导演：场景状态、节奏、冲突升级、幕间推进。
+- 规模：3–4 人可读，10 人以上不崩。
+
+研究依据：
+
+- CoSER 用“给定情境表演”训练和评测多角色模拟，强调多角色、多轮、真实文学场景，而不是单角色单轮。
+- Generative Agents 的观察—规划—反思架构说明：多 Agent 的可信行为来自记忆、反思和计划，而不是把多个角色塞进同一个 prompt。
+- 角色一致性综述把“关系、价值观、行为逻辑、安全边界”都列为长期一致性的一部分。
+
+当前项目的群聊已经有主接话人、pass、在场边界、悄悄话、共享/私有记忆、导演，这是**编排式多 Agent**；还不是“角色会推理其他角色心理状态”的社会认知。
+
+验收信号：
+
+- 角色 A 的私密信息不会从角色 B 嘴里说出来。
+- 角色之间能出现“误解—澄清—关系变化”，而不是每轮都礼貌附和。
+- 群体场景里，不同角色对同一事件的反应有差异，但都符合各自人格。
+- 10 轮群聊后，角色关系状态有变化，而不是原地踏步。
+
+### 2.6 第六层：表现层
+
+角色扮演是体验产品，表现层不是附属品。
+
+必须具备：
+
+- 文本：流式输出、编辑、删除、重生成、swipe、分支、书签、搜索。
+- 阅读：Markdown、代码块、长文折叠、阅读模式。
+- 语音：TTS、实时双向语音、打断、低延迟、通话转写。
+- 视觉：角色头像、表情差分、场景图、图像一致性。
+- 多端：桌面、移动端、跨设备同步。
+- 可访问性：字体、对比度、键盘操作、屏幕阅读器。
+- 导入导出：角色卡 PNG/JSON、聊天 JSONL、世界书/预设/群组。
+
+产品参照：
+
+- Character.AI 的 Character Calls 是双向语音，通话还会保存为文本聊天；这比“给回复配 TTS”高一个层级。
+- PersonaChat 把群聊、智能路由、滚动摘要、Living Memory、Lorebook、模型选择放在同一个产品里。
+- CrushOn、FLAI 把多角色群聊、语音、长期记忆、角色卡自定义作为核心卖点。
+
+验收信号：
+
+- 语音不是“点一下朗读”，而是能连续对话、能打断、延迟可接受。
+- 角色表情/场景图与当前情绪、场景一致，不是随机配图。
+- 移动端不是桌面端的缩小版，输入、滚动、长按操作都可用。
+
+### 2.7 第七层：安全、评测与运营
+
+角色扮演 Agent 的安全不是“加一个敏感词过滤”。
+
+必须具备：
+
+- 内容安全：违法、暴力、性、未成年人保护。
+- 关系安全：避免情感操纵、过度依赖、诱导付费、阻碍退出。
+- 危机处理：自伤/自杀倾向识别、安抚、转介资源、紧急联系人。
+- 隐私：数据最小化、删除、导出、加密、访问控制。
+- 透明：明确 AI 不是真人、角色是虚构的、记忆可能出错。
+- 评测：角色一致性、知识边界、长期记忆、多角色、安全红线。
+- 运营：成本、延迟、限流、配额、审计、灰度、回滚。
+
+研究依据：
+
+- AAAI 的合成关系伦理研究基于 344 名 Character.AI 用户，指出身份投射、关系增长错觉、成瘾、边界混淆、情感替代、创伤重演等风险。
+- 《Beyond Her》把角色扮演陪伴的安全目标说得很直接：**角色一致性不能高于用户安全**；系统要在情绪和风险行为上做动态评估。
+- 角色一致性综述把安全边界、价值观、行为逻辑列为长期一致性的一部分，而不是外挂过滤器。
+- 国内对拟人化互动服务的治理方向也明确提到未成年人、过度依赖、情感操纵、退出保障等问题。
+
+验收信号：
+
+- 角色可以“入戏”，但在自伤、违法、未成年人等红线上必须出戏。
+- 用户说“我要删掉所有数据”时，角色卡、聊天、记忆、索引、备份都能被清理。
+- 长会话有成本/延迟上限，不会因为“记忆越来越多”而无限变慢。
+
+---
+
+## 3. 角色扮演 Agent 能力清单：当前项目对照
+
+评级说明：
+
+- ✅ 强：主链完整，有测试/真实运行证据。
+- 🟡 部分：有实现，但缺治理、边界或评测。
+- ❌ 缺：没有可用的运行时能力。
+
+| 能力域 | 当前 | 依据 | 主要缺口 |
+|---|---|---|---|
+| 角色卡与多开场 | ✅ | PNG `chara`/`ccv3`、JSON 导入导出、备选开场、群专用开场 | 角色版本/来源管理较弱 |
+| 人格与表达 | 🟡 | 描述、人格、场景、示例、正则、作者注 | 缺显式“价值观/目标/恐惧/秘密”结构化字段；表达一致性靠 prompt |
+| 知识边界 | 🟡 | 在场过滤、群共享/私有、悄悄话隔离 | 没有逐条记忆的可见性/可信度/时间有效性；角色仍可能知道不该知道的事 |
+| 提示词编排 | ✅ | 16 区块、世界书位置、预算、宏、tokenizer、`/context` | Prompt Inspector 类“最终 prompt 可视化编辑”还不够强 |
+| 世界书 | ✅ | 关键词、递归、概率、分组、深度、计时、扫描源 | 世界书与“世界状态”仍是两套东西 |
+| 长期记忆 | ✅ | 6 种 scope、摘要、事实抽取、BM25、时间窗口、向量索引 | 记忆检索强，记忆治理弱 |
+| 记忆治理 | 🟡 | `supersedes`、去重、分支复制、删除清理 | 缺来源/置信度/有效期/访问边界的统一字段；缺选择性遗忘和审计 |
+| 时间/场景状态 | 🟡 | `story_day`、`scene_name`、导演 `present` | 没有类型化的地点/关系/任务/物品/事件图 |
+| 单聊叙事控制 | ✅ | 分支、重生成、继续、swipe、隐藏、书签、旁白 | 长线剧情规划仍依赖模型和用户 |
+| 多角色调度 | ✅ | 手动/轮转/点名/随机/智能、权重/冷却、pass、悄悄话 | 调度是工程规则，不是社会认知 |
+| 多角色社会认知 | ❌ | 角色之间没有“我知道你知道什么”的模型 | 误解、欺骗、联盟、关系变化难稳定出现 |
+| 表现层 | ✅ | 流式、编辑、分支、搜索、书签、导入导出、后台 | 移动端/可访问性/阅读体验还可继续打磨 |
+| 语音/多模态 | 🟡 | TTS、翻译、场景图、头像 | 没有实时双向语音、打断、表情差分、视觉一致性 |
+| 安全/隐私 | 🟡 | 单用户令牌、多租户令牌路由、CORS、限流、配额、备份、文件锁 | 多租户默认仍是单进程多 Store，独立进程/容器模式是 Docker 级隔离，不是内核级 seccomp/AppArmor；缺年龄分级、依赖/情感操纵防护、危机干预、数据删除审计 |
+| 评测/可观测性 | 🟡 | 287 个测试、真实 Chrome 冒烟、usage 账本 | 缺角色扮演 benchmark harness；没有 OOC/知识越界/长程一致性指标 |
+| 扩展/创作者生态 | 🟡 | 扩展清单、scope、开关、API 闸门 | 不能加载外部 bundle；`expressions/assets/gallery/stable-diffusion` 仍是占位 |
+
+---
+
+## 4. 通用 Agent 能力清单：当前项目对照
+
+通用 Agent 和角色扮演 Agent 的评价标准不同：
+
+- 角色扮演看“像不像、记不记得、边界对不对”。
+- 通用 Agent 看“任务有没有完成、工具用得对不对、失败能不能恢复、权限有没有越界”。
+
+| 能力 | 当前 | 说明 |
+|---|---|---|
+| 工具调用（function calling） | ❌ | `dimworld-llm` 没有 `tool_calls` / `tool_choice` / 工具结果消息；模型只能出文本 |
+| 工具注册表 / MCP | ❌ | 没有 `ToolRegistry`、工具 schema、MCP 适配；现有“工具”是固定 TTS/翻译/图像/向量入口 |
+| 权限与沙箱 | ❌ | 没有工具级 scope、读写权限、危险操作确认、执行沙箱 |
+| 任务规划 | ❌ | 设定师是“结构化生成 + 一次自修”，不是任务分解器；群聊的 actor plan 是发言调度，不是任务规划 |
+| 执行—观察—反思循环 | ❌ | 没有 plan → act → observe → reflect 的状态机；没有多步工具调用和失败重规划 |
+| 长任务状态 / checkpoint | ❌ | 只有聊天记录和生成租约；没有 agent run、步骤、中间结果、恢复点 |
+| 多 Agent 协作 | 🟡 | 群聊有编排式多角色；`AgentTeam` 可把同一目标 fan-out 给多个独立成员并行执行并按成员顺序合并答案，限制并发和重名；仍没有成员间协商、共享黑板或递归委派 |
+| 任务级评测 | 🟡 | 有单元/集成测试，但没有“20 个任务、工具选择、成功率、恢复率”的 Agent 评测 |
+| 成本/预算控制 | ✅ | token 预扣、结算、每日限额、请求限流；但还没有“工具调用预算/步数预算” |
+| 多用户/远程部署 | 🟡 | `--tenants-dir` 支持同进程多 Store 和 `--upstream-template` 独立进程/容器两种后端：每租户独立数据目录、令牌、索引、记忆、媒体、Agent 轨迹、锁、限流桶和每日配额；`<id>.roles.json` 提供 viewer/editor/admin RBAC，`/admin` 管理页、`/api/admin/overview`、`/metrics` 提供集中观测；Docker Compose 每租户一个容器和独立网络；TLS 由反向代理终止 | 同一租户的多副本共享存储/会话未实现；没有租户热加载、令牌轮换接口和审计日志后台 |
+
+**判断：**
+
+- 如果“Agent”指角色本身：当前已经过了“能演、能记、能群聊”的门槛，属于可用的角色扮演 Agent。
+- 如果“Agent”指通用任务智能体：当前只有上下文、记忆、多角色调度三块，**行动层是空的**。
+- 设定师是“窄工作流 Agent”：生成 → 校验 → 一次自修 → 预览 → CRUD 落盘。它证明项目能做结构化 Agent 工作流，但不能证明通用 Agent 能力。
+
+---
+
+## 5. 当前项目最值得补的缺口
+
+按“对角色扮演体验的收益 / 实现成本”排序。
+
+### P0：先让能力可测，再谈增强
+
+#### P0-1 角色扮演评测基线
+
+现在有 287 个测试，但大多是工程测试：API、存储、并发、SSE、提示词编译。缺的是“角色扮演质量”的回归。
+
+建议最小评测集：
+
+- 20–30 个固定场景：单聊、群聊、冲突、秘密、时间跳跃、分支、长会话。
+- 每个场景 20–30 轮，固定用户输入脚本。
+- 指标：
+  - 角色一致性：用词、立场、行为逻辑是否漂移。
+  - 知识边界：是否说了角色不该知道的事。
+  - 记忆召回：关键事实在 30/100 轮后是否还在。
+  - 叙事连贯：是否出现无因果跳转、重复、复读。
+  - 多角色隔离：悄悄话是否泄漏。
+- 先跑 mock 模型做确定性回归，再用真实模型做抽样评分。
+
+没有这条基线，后面加记忆、世界状态、Agent 循环都无法判断“是否变好”。
+
+#### P0-2 类型化记忆与可见性
+
+当前 `MemoryRecord` 已有 scope、kind、subject、importance、confidence 等字段，但还缺“来源、时间有效性、访问边界、可审计更新”。
+
+建议增加：
+
+- `source`：来自哪条消息/哪次抽取/哪个用户操作。
+- `valid_from` / `valid_to`：这条记忆在剧情时间里的有效期。
+- `visibility`：public / private / faction / character-only。
+- `status`：active / superseded / deleted / disputed。
+- `supersedes` 已有，但需要和 `status`、检索过滤、审计日志打通。
+
+验收：
+
+- 角色 B 不能召回角色 A 的 private 记忆。
+- 旧设定被新设定覆盖后，检索不会同时返回两条。
+- 删除一条记忆后，摘要、索引、上下文注入都不再出现。
+
+#### P0-3 场景状态快照
+
+当前只有 `story_day`、`scene_name`、导演 `present`。建议做一个轻量 `SceneState`：
+
+```text
+SceneState {
+  day: f64,
+  time_of_day: String,
+  location: String,
+  present: Vec<ActorId>,
+  relationships: BTreeMap<ActorId, RelationshipState>,
+  active_quests: Vec<QuestState>,
+  recent_events: Vec<EventRef>,
+}
+```
+
+不一定一次做全。先做 `day / time_of_day / location / present / recent_events`，让 `/context` 能返回，导演能读写，角色回答“现在在哪、刚才发生了什么”时有依据。
+
+### P1：多角色社会认知
+
+当前群聊是“调度 + 记忆隔离”，下一步是“角色对彼此的心理状态”。
+
+建议增加：
+
+- `ActorBelief`：角色 A 认为角色 B 知道什么、对 A 的态度、是否可信。
+- `knowledge` 的可见性：一条事实对哪些角色可见。
+- 群 scene 的“误解/澄清/联盟/背叛”事件类型。
+- 评测：同一场景下，不同角色对同一事件的反应差异；私密信息不泄漏；关系状态随事件变化。
+
+这是角色扮演产品最容易被感知的“活人感”，比再加一个模型 provider 更有价值。
+
+### P2：通用 Agent 运行层
+
+如果确实要往通用 Agent 走，建议新增 `dimworld-agent`，不要污染现有 `Engine`。
+
+最小闭环：
+
+```text
+dimworld-llm    增加 ToolSpec / ToolCall / ToolResult
+dimworld-agent  AgentRuntime: Plan -> Act -> Observe -> Reflect
+                ToolRegistry / ToolPolicy / RunStore
+dimworld-api    POST /api/agent/run（SSE）
+dimworld-store  data/agent_runs/<id>.jsonl
+dimworld-ext    工具 scope / 权限 / 开关
+```
+
+第一版工具只做“角色扮演内可验证的工具”：
+
+- `memory.search` / `memory.write`
+- `worldbook.read`
+- `chat.search`
+- `scene.read` / `scene.update`
+- `dice.roll`
+- `summary.create`
+- `image.generate` / `tts.speak`
+
+第一版不要做：
+
+- 任意 shell / 浏览器 / 文件系统工具。
+- 无确认的写操作。
+- 无步数/预算上限的自主循环。
+
+运行层必须有：
+
+- 最大步数、最大 token、最大时长、取消传播。
+- 工具级读写权限和确认。
+- 每步 trace：计划、工具、参数、结果、错误、耗时、token。
+- 失败恢复：重试、换工具、降级、终止。
+- 任务级评测：20 个固定任务，记录成功率、工具选择准确率、参数准确率、平均步数、越权次数。
+
+### P3：产品化能力
+
+- 同一租户的多副本共享存储、租户热加载/令牌轮换、远程同步。
+- 实时双向语音、打断、低延迟。
+- 角色表情/场景图/视觉一致性。
+- 扩展 bundle 的加载与沙箱。
+- 真实多厂商 provider 验证和 CI runner。
+
+这些是“平台化”成本，不是当前角色扮演主链的瓶颈。
+
+---
+
+## 6. 建议的验收指标
+
+### 角色扮演
+
+| 指标 | 建议口径 |
+|---|---|
+| 角色一致性 | 固定 20 个场景、每场景 20–30 轮，人工/LLM 评分角色用词、立场、行为逻辑 |
+| 知识边界 | 固定 50 个“角色不该知道”的问题，统计拒绝/含糊/越界比例 |
+| 记忆召回 | 第 5 轮注入事实，第 30/100 轮提问，统计正确召回率与矛盾率 |
+| 多角色隔离 | 悄悄话/私密记忆场景，统计泄漏次数 |
+| 叙事连贯 | 统计无因果跳转、重复句、复读、时间倒退 |
+| 成本/延迟 | 每轮 prompt/completion token、p95 首字延迟、完整回复时长 |
+
+### 通用 Agent
+
+| 指标 | 建议口径 |
+|---|---|
+| 任务成功率 | 20 个固定任务，端到端完成率 |
+| 工具选择准确率 | 该调用工具时是否调用、是否选对工具 |
+| 参数准确率 | 工具参数是否符合 schema 和业务约束 |
+| 恢复率 | 工具失败/超时后能否换路径完成 |
+| 越权次数 | 未授权写操作、越界读操作次数，必须为 0 |
+| 成本/步数 | 每任务 token、工具调用次数、墙钟时间 |
+
+---
+
+## 7. 最终判断
+
+### 角色扮演 Agent
+
+**基础能力基本完整，产品成熟度早期。**
+
+- 强在：角色卡、prompt 编排、世界书、分作用域记忆、群聊调度、单聊控制、工程安全。
+- 弱在：知识边界、记忆治理、世界状态、多角色社会认知、语音/多模态、角色评测。
+- 下一步不是继续堆角色卡字段，而是把“记忆边界 + 场景状态 + 评测”做扎实。
+
+### 通用 Agent
+
+**基础能力不完整。**
+
+- 缺工具调用、工具注册、权限沙箱、规划循环、任务状态、任务评测。
+- 现有“设定师”是窄工作流，不是通用 Agent。
+- 如果要做，应该新增运行层，而不是把角色扮演的 `Engine` 改成万能 Agent。
+
+### 如果只做一件事
+
+**先做 P0-1 的角色扮演评测基线。**
+
+因为“记忆更强”“世界状态更真”“多角色更活”这些改进，没有固定场景和指标就无法判断是否真的变好；先有评测，再扩能力，返工最少。
+
+---
+
+## 附录：主要参考来源
+
+### 学术与评测
+
+- CharacterEval: A Chinese Benchmark for Role-Playing Conversational Agent Evaluation（ACL 2024）  
+  https://aclanthology.org/2024.acl-long.638/
+- CoSER: A Comprehensive Literary Dataset and Framework for Training and Evaluating LLM Role-Playing and Persona Simulation  
+  https://arxiv.org/abs/2502.09082
+- Memory-Driven Role-Playing: Evaluation and Enhancement of Persona Knowledge Utilization in LLMs（MREval）  
+  https://aclanthology.org/2026.findings-acl.1175.pdf
+- MemRole: From Memories to Decisions for Long-Horizon Reasoning in Role-Playing Agents  
+  https://arxiv.org/html/2611.01778v1
+- ReverieMem: Staying In Character: Role-Playing Agents with Perspective-Bounded Memory  
+  https://arxiv.org/html/2606.25632
+- Generative Agents: Interactive Simulacra of Human Behavior  
+  https://dl.acm.org/doi/10.1145/3586183.3606763
+- Role Consistency in Role-Playing Agents: A Survey of Evaluation, Memory, Reasoning, Alignment, and Safety  
+  https://aclanthology.org/2026.findings-emnlp.625.pdf
+
+### 通用 Agent
+
+- From Language to Action: A Review of Large Language Models as Autonomous Agents and Tool Users  
+  https://arxiv.org/html/2508.17281
+- The Landscape of Emerging AI Agent Architectures for Reasoning, Planning, and Tool Calling: A Survey  
+  https://arxiv.org/html/2404.11584
+- Survey on Evaluation of LLM-based Agents  
+  https://arxiv.org/pdf/2503.16416
+
+### 产品与交互
+
+- SillyTavern Documentation  
+  https://docs.sillytavern.app/
+- SillyTavern World Info  
+  https://docs.sillytavern.app/usage/core-concepts/worldinfo/
+- PersonaChat  
+  https://personachat.app/
+- CrushOn.AI  
+  https://chat.crushon.ai/
+- FLAI  
+  https://www.getflai.cn/
+- Character.AI Character Calls & Voice FAQ  
+  https://characterai.zendesk.com/hc/en-us/articles/23957274129691-Character-Calls-Voice-FAQ
+
+### 安全与治理
+
+- Toward an Ethic of Synthetic Relationality: Identity, Intimacy, and Risk in AI-Mediated Roleplay Environments（AAAI）  
+  https://ojs.aaai.org/index.php/AIES/article/view/36560/38698
+- Beyond Her: Safety Dynamics in Role-play AI Companions  
+  https://arxiv.org/html/2606.28968v1
+- 专家解读｜智能向善 构建人机和谐共生的治理新范式（中央网信办）  
+  https://www.cac.gov.cn/2026-04/10/c_1777558285548271.htm
+
+### 市场观察（厂商调查，仅作趋势参考）
+
+- The State of AI Companions 2026（Bae，1,247 人调查）  
+  https://bae.ppl.studio/the-state-of-ai-companions-2026.pdf

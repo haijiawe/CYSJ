@@ -1,0 +1,27 @@
+[package]
+name = "dimworld-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "组合根/门面：Store + Prompt + ModelPort 装成一个 Engine，别的项目拿这一层就能用。"
+
+[dependencies]
+dimworld-domain = { path = "../dimworld-domain" }
+dimworld-prompt = { path = "../dimworld-prompt" }
+dimworld-store = { path = "../dimworld-store" }
+dimworld-llm = { path = "../dimworld-llm" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+regex = "1"
+
+# 宏里的「现在几点」要本地时间；Unix 上没有标准库 API，借 libc 调 localtime_r。
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+async-trait = "0.1"
+futures-util = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "io-util"] }
+uuid = { version = "1", features = ["v4", "serde"] }

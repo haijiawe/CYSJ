@@ -1,0 +1,1268 @@
+//! 暗场导演：决定群聊的舞台要不要变。
+//!
+//! 它不是角色，不直接对用户说话。它只输出一个动作和一条舞台注。普通
+//! `/generate` 在选发言者前跑，注直接给当前发言者；多演员 `/scene` 在一轮
+//! burst 之后跑，注写进 `troupe_ensemble_note` 留给下一轮演员。导演状态写回
+//! `chat_metadata.troupe_director`。默认关闭，`TROUPE_DIRECTOR=1` 才启用。
+//!
+//! 启用后有两种预算模式：`TROUPE_DIRECTOR_MODE=full|economy|off`。
+//! `full` 保留完整导演记忆和更多最近对话；`economy` 只看最近几条消息、
+//! 记忆摘要和当前状态，并按检查点触发，不再每轮调用。默认 `economy`。
+
+use super::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use troupe_domain::WorldInfoBook;
+use troupe_llm::{ChatRequest, InMessage};
+
+const DIRECTOR_STATE_KEY: &str = "troupe_director";
+/// 上一轮 burst 结束后导演留下的舞台注，下一轮开场时交给演员。
+const PENDING_NOTE_KEY: &str = "troupe_ensemble_note";
+const ECONOMY_INTERVAL: u32 = 4;
+const DONE_RECHECK_INTERVAL: u32 = 8;
+const ECONOMY_INPUT_BUDGET: usize = 6_000;
+const FULL_INPUT_BUDGET: usize = 20_000;
+const ECONOMY_OUTPUT_BUDGET: u32 = 600;
+const FULL_OUTPUT_BUDGET: u32 = 1_600;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DirectorMode {
+    Off,
+    Economy,
+    Full,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct DirectorState {
+    #[serde(default)]
+    time: String,
+    #[serde(default)]
+    scene: String,
+    #[serde(default)]
+    present: Vec<String>,
+    #[serde(default)]
+    clocks: Vec<ClockState>,
+    #[serde(default)]
+    clues: Vec<String>,
+    #[serde(default)]
+    rumors: Vec<Value>,
+    #[serde(default)]
+    events: Vec<String>,
+    #[serde(default)]
+    scenes: Vec<Value>,
+    #[serde(default)]
+    runtime_characters: Vec<RuntimeCharacter>,
+    #[serde(default)]
+    last_actions: Vec<String>,
+    #[serde(default)]
+    turns_in_scene: u32,
+    #[serde(default)]
+    turns_since_addition: u32,
+    /// 当前导演任务的目标；用于在“任务完成”后停止每轮巡场。
+    #[serde(default)]
+    task_goal: String,
+    /// active / done / idle。旧状态没有这个字段时按 active 处理。
+    #[serde(default = "default_task_status")]
+    task_status: String,
+    /// 下一次允许自动巡场的用户轮次；economy 模式用。
+    #[serde(default)]
+    next_check_turn: u32,
+    /// 导演自己的滚动记忆，不是演员上下文。
+    #[serde(default)]
+    memory_summary: String,
+    #[serde(default)]
+    memory_beats: Vec<String>,
+}
+
+fn default_task_status() -> String {
+    "active".into()
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct ClockState {
+    name: String,
+    value: u32,
+    #[serde(default)]
+    steps: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct RuntimeCharacter {
+    name: String,
+    #[serde(default)]
+    scene: String,
+    /// 落地后的角色卡 id；旧导演状态没有这个字段时为空的临时客。
+    #[serde(default)]
+    character_id: String,
+    surface_role: String,
+    visible_trait: String,
+    goal: String,
+    secret: String,
+    relationship: String,
+    entrance: String,
+    exit_condition: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct DirectorTurn {
+    pub note: Option<String>,
+    pub changed: bool,
+    /// 本轮新落地、并已加进群成员的角色 `(id, name)`。
+    /// 调用方拿它同步当前请求里的内存 group，避免这一轮还按旧 cast 选人。
+    pub added_cast: Vec<(String, String)>,
+}
+
+/// 导演生成的来客统一带这个标签，方便用户在角色库里识别和清理。
+const DIRECTOR_GUEST_TAG: &str = "暗场来客";
+const DIRECTOR_GUEST_CREATOR: &str = "暗场导演";
+/// 一个场景最多容纳的导演来客数，防止长聊后 cast 无限膨胀。
+const MAX_DIRECTOR_CAST: usize = 8;
+
+/// 把导演刚写进 runtime state 的临时来客落成真正的角色卡、演员档案和群成员。
+///
+/// 这里故意不碰 `state.runtime_characters` 里旧轮次的遗留项：只处理
+/// `start_index` 之后新增的那一条，避免旧状态里的临时客在升级后被批量灌进场景。
+fn materialize_cast(
+    store: &dimworld_store::Store,
+    group: &Group,
+    state: &mut DirectorState,
+    start_index: usize,
+) -> Vec<(String, String)> {
+    let mut added = Vec::new();
+    let new_items = state.runtime_characters.get(start_index..).unwrap_or_default();
+    if new_items.is_empty() {
+        return added;
+    }
+    // 先看群当前人数，避免已经满员的场景继续造卡。
+    let mut latest_group = match store.load_group(&group.id) {
+        Ok(group) => group,
+        Err(err) => {
+            tracing::warn!(error = %err, group = %group.id, "暗场导演：读取群失败，来客不落地");
+            return added;
+        }
+    };
+    if latest_group.members.len() >= MAX_DIRECTOR_CAST {
+        tracing::info!(group = %group.id, "暗场导演：场景 cast 已满，来客不落地");
+        return added;
+    }
+
+    let scene_name = latest_group
+        .scene_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(latest_group.name.as_str());
+    for runtime in state
+        .runtime_characters
+        .get_mut(start_index..)
+        .unwrap_or_default()
+    {
+        if !runtime.character_id.trim().is_empty() {
+            continue;
+        }
+        if runtime.name.trim().is_empty() {
+            continue;
+        }
+        let id = Uuid::new_v4().to_string();
+        let card = CharacterCard {
+            id: id.clone(),
+            name: runtime.name.trim().to_string(),
+            description: join_non_empty(&[
+                runtime.surface_role.as_str(),
+                runtime.visible_trait.as_str(),
+                runtime.relationship.as_str(),
+                runtime.goal.as_str(),
+            ]),
+            personality: join_non_empty(&[
+                runtime.surface_role.as_str(),
+                runtime.visible_trait.as_str(),
+            ]),
+            scenario: scene_name.to_string(),
+            creator_notes: "由暗场导演在本场景自动生成；可以在角色库里编辑或删除。"
+                .to_string(),
+            tags: vec![DIRECTOR_GUEST_TAG.to_string()],
+            creator: DIRECTOR_GUEST_CREATOR.to_string(),
+            character_version: "1.0".to_string(),
+            ..Default::default()
+        };
+        if let Err(err) = store.save_character_json(&card) {
+            tracing::warn!(error = %err, name = %runtime.name, "暗场导演：角色卡落盘失败");
+            continue;
+        }
+        let actor = ActorProfile {
+            id: id.clone(),
+            display_name: runtime.name.trim().to_string(),
+            world_id: latest_group
+                .world_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToString::to_string),
+            auto_speak: true,
+            ..Default::default()
+        };
+        if let Err(err) = store.save_actor(&actor) {
+            tracing::warn!(error = %err, name = %runtime.name, "暗场导演：演员档案落盘失败");
+            let _ = store.delete_character(&id);
+            continue;
+        }
+        if !latest_group.members.iter().any(|member| member == &id) {
+            latest_group.members.push(id.clone());
+        }
+        latest_group
+            .member_config
+            .entry(id.clone())
+            .or_insert_with(dimworld_domain::GroupMemberConfig::default);
+        if let Err(err) = store.save_group(&latest_group) {
+            tracing::warn!(error = %err, name = %runtime.name, "暗场导演：加入群成员失败");
+            let _ = store.delete_actor(&id);
+            let _ = store.delete_character(&id);
+            continue;
+        }
+        runtime.character_id = id.clone();
+        if !state
+            .present
+            .iter()
+            .any(|name| name.as_str() == runtime.name.trim())
+        {
+            state.present.push(runtime.name.trim().to_string());
+        }
+        added.push((id, runtime.name.trim().to_string()));
+    }
+    added
+}
+
+fn join_non_empty(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("；")
+}
+
+pub(crate) async fn run(
+    api: &Arc<ApiState>,
+    group: &Group,
+    chat: &mut ChatFile,
+    chat_id: &str,
+    user_input: &str,
+    turn: u32,
+) -> DirectorTurn {
+    let mode = mode();
+    if mode == DirectorMode::Off {
+        return DirectorTurn::default();
+    }
+
+    let mut state = load_state(chat);
+    // initialize 会补读成员角色卡，放到阻塞池，避免生成路径在 async worker 上读盘。
+    state = api
+        .blocking({
+            let group = group.clone();
+            let mut state = state;
+            move |api| {
+                initialize(api, &group, &mut state);
+                Ok(state)
+            }
+        })
+        .await
+        .unwrap_or_default();
+    // 任务被标成 done 后，只有新目标/明确推进才重新开工；否则按检查点低频巡场。
+    let new_task = task_status_of(&state) == "done" && is_director_trigger(user_input);
+    if new_task {
+        state.task_status = "active".into();
+        state.task_goal = clip(user_input, 120);
+    }
+    if !should_run(mode, &state, turn, user_input) {
+        return DirectorTurn::default();
+    }
+    if let Err(err) = enforce_token_quota(api) {
+        tracing::warn!(error = ?err, "暗场导演：日额度已到，跳过本轮");
+        return DirectorTurn::default();
+    }
+
+    let recent_limit = if mode == DirectorMode::Full { 12 } else { 4 };
+    let recent_chars = if mode == DirectorMode::Full { 420 } else { 140 };
+    let recent = recent_turns_clipped(chat, recent_limit, recent_chars);
+    if state.memory_summary.trim().is_empty() {
+        state.memory_summary = bootstrap_memory(group, &recent);
+    }
+    if state.task_goal.trim().is_empty() {
+        state.task_goal = clip(user_input, 120);
+    }
+
+    let members = member_lines(
+        api,
+        group,
+        if mode == DirectorMode::Full { 140 } else { 60 },
+    );
+    let scenario_limit = if mode == DirectorMode::Full { 2_600 } else { 600 };
+    let runtime_here: Vec<&RuntimeCharacter> = state
+        .runtime_characters
+        .iter()
+        .filter(|character| character.scene == state.scene)
+        .collect();
+    let state_payload = state_payload(mode, &state, &runtime_here);
+    let state_json = json!({
+        "group": group.name,
+        "scene": &state.scene,
+        "time": &state.time,
+        "present": &state.present,
+        "members": members,
+        "scenario": clip(group.scenario.as_deref().unwrap_or(""), scenario_limit),
+        "recent": recent,
+        "user_input": user_input,
+        "memory": {
+            "summary": &state.memory_summary,
+            "beats": &state.memory_beats,
+        },
+        "task": {
+            "goal": &state.task_goal,
+            "status": task_status_of(&state),
+        },
+        "state": state_payload,
+    });
+
+    let system = format!("{}\n\n{}", director_system_prompt(), mode_note(mode));
+    let body = serde_json::to_string_pretty(&state_json).unwrap_or_else(|_| "{}".into());
+    let prompt_tokens = api.engine.count_tokens(&format!("{system}\n{body}"));
+    let budget = if mode == DirectorMode::Full {
+        FULL_INPUT_BUDGET
+    } else {
+        ECONOMY_INPUT_BUDGET
+    };
+    if prompt_tokens > budget {
+        tracing::warn!(
+            prompt_tokens,
+            budget,
+            mode = ?mode,
+            "暗场导演上下文超过预算，跳过本轮"
+        );
+        return DirectorTurn::default();
+    }
+
+    let messages = vec![
+        InMessage::new("system", system),
+        InMessage::new("user", body),
+    ];
+    let max_tokens = if mode == DirectorMode::Full { 1_200 } else { 400 };
+    let (text, usage) = match ask_model(api, messages, max_tokens).await {
+        Ok(result) => result,
+        Err(err) => {
+            tracing::warn!(error = %err, "暗场导演调用失败，本轮按无动作处理");
+            return DirectorTurn::default();
+        }
+    };
+    // 导演也是真实调用：不管后面 JSON 是否解析成功，先记账。上游给了
+    // 最终 usage 就用上游的输入/输出/缓存，没给才退回本地估算。
+    let prompt_tokens = usage
+        .map(|value| value.prompt_tokens as usize)
+        .unwrap_or(prompt_tokens);
+    let completion_tokens = usage
+        .map(|value| value.completion_tokens as usize)
+        .unwrap_or_else(|| api.engine.count_tokens(&text));
+    let cached_tokens = usage
+        .map(|value| value.cached_tokens as usize)
+        .unwrap_or(0);
+    record_generation_usage_tokens(
+        api.engine.as_ref(),
+        "director",
+        "导演",
+        chat_id,
+        prompt_tokens as u64,
+        completion_tokens as u64,
+        cached_tokens as u64,
+    )
+    .await;
+    quota.record_actual(prompt_tokens as u64 + completion_tokens as u64);
+
+    let Some(value) = parse_json(&text) else {
+        tracing::warn!(output = %clip(&text, 240), "暗场导演返回的不是 JSON，本轮跳过");
+        quota.settle().await;
+        return DirectorTurn::default();
+    };
+
+    let action = value
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("no_op")
+        .to_string();
+    let runtime_start = state.runtime_characters.len();
+    let mut note = apply_action(&mut state, &value);
+    // 导演说“来客”后，把它落成真的角色卡、演员档案和群成员。单人群场景
+    // 也走这条路：加完人后 cast 会从 1 变 2，下一轮就能选中新来客发言。
+    let state_for_task = state.clone();
+    let materialized = api
+        .blocking({
+            let group = group.clone();
+            move |api| {
+                let mut state = state_for_task;
+                let added = materialize_cast(&api.engine.store, &group, &mut state, runtime_start);
+                Ok((state, added))
+            }
+        })
+        .await;
+    let added_cast = match materialized {
+        Ok((next_state, added)) => {
+            state = next_state;
+            added
+        }
+        Err(err) => {
+            tracing::warn!(error = ?err, "暗场导演：来客落地任务失败");
+            Vec::new()
+        }
+    };
+    if !added_cast.is_empty() {
+        note = note.map(|text| {
+            format!(
+                "{} 已加入本场景（{}），可直接点名发言。",
+                text,
+                added_cast
+                    .iter()
+                    .map(|(_, name)| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("、")
+            )
+        });
+    }
+    if action == "close_scene" {
+        state.task_status = "done".into();
+    } else if task_status_of(&state) == "done" && is_director_trigger(user_input) {
+        state.task_status = "active".into();
+    }
+    if let Some(note_text) = note.as_deref() {
+        let summary = format!("{}；{}", state.memory_summary.trim(), note_text);
+        state.memory_summary = clip(&summary, 600);
+        state.memory_beats.push(clip(note_text, 160));
+        keep_last(&mut state.memory_beats, 8);
+    }
+    state.next_check_turn = if task_status_of(&state) == "done" {
+        turn.saturating_add(DONE_RECHECK_INTERVAL)
+    } else if mode == DirectorMode::Economy {
+        turn.saturating_add(ECONOMY_INTERVAL)
+    } else {
+        0
+    };
+    let note = merge_notes(state_context_note(group, &state), note);
+    save_state(chat, &state);
+    quota.settle().await;
+    DirectorTurn {
+        note,
+        changed: true,
+        added_cast,
+    }
+}
+
+fn mode() -> DirectorMode {
+    if !enabled() {
+        return DirectorMode::Off;
+    }
+    match std::env::var("TROUPE_DIRECTOR_MODE")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "full" | "quality" => DirectorMode::Full,
+        "off" | "none" | "0" => DirectorMode::Off,
+        "economy" | "eco" | "cheap" => DirectorMode::Economy,
+        // 没显式选模式时先走省钱档；要完整记忆再显式设 full。
+        _ => DirectorMode::Economy,
+    }
+}
+
+fn task_status_of(state: &DirectorState) -> &str {
+    match state.task_status.as_str() {
+        "done" | "idle" | "active" => state.task_status.as_str(),
+        _ => "active",
+    }
+}
+
+fn should_run(mode: DirectorMode, state: &DirectorState, turn: u32, user_input: &str) -> bool {
+    if mode == DirectorMode::Off {
+        return false;
+    }
+    let done = task_status_of(state) == "done";
+    if done && !is_director_trigger(user_input) {
+        return turn >= state.next_check_turn;
+    }
+    if mode == DirectorMode::Full {
+        return true;
+    }
+    turn >= state.next_check_turn || is_director_trigger(user_input)
+}
+
+fn is_director_trigger(input: &str) -> bool {
+    let input = input.trim();
+    if input.is_empty() {
+        return false;
+    }
+    const TRIGGERS: &[&str] = &[
+        "等", "留", "不走", "继续", "时间", "天亮", "天黑", "失败", "找", "查", "去", "回",
+        "完成", "结束", "出发", "走", "任务", "帮", "救", "换", "离开", "回来", "多久",
+        "什么时候",
+    ];
+    TRIGGERS.iter().any(|trigger| input.contains(trigger))
+}
+
+fn mode_note(mode: DirectorMode) -> &'static str {
+    match mode {
+        DirectorMode::Full => {
+            "本模式会给你完整导演记忆和较多最近对话；只判断舞台动作，不要复述原文。"
+        }
+        DirectorMode::Economy => {
+            "本模式只给你最近几条对话和压缩记忆，不是全量历史。没看到的事不要补写；不确定就 no_op。"
+        }
+        DirectorMode::Off => "",
+    }
+}
+
+fn scene_digest(state: &DirectorState, compact: bool) -> Vec<Value> {
+    let take = if compact { 1 } else { 3 };
+    state
+        .scenes
+        .iter()
+        .rev()
+        .take(take)
+        .map(|scene| {
+            let field = |key: &str, max: usize| {
+                clip(
+                    scene.get(key).and_then(Value::as_str).unwrap_or(""),
+                    max,
+                )
+            };
+            json!({
+                "name": field("name", 60),
+                "entrance": field("entrance", 80),
+                "prop": field("prop", 80),
+                "sensory": field("sensory", 100),
+                "danger": field("danger", 80),
+            })
+        })
+        .collect()
+}
+
+fn state_payload(
+    mode: DirectorMode,
+    state: &DirectorState,
+    runtime_here: &[&RuntimeCharacter],
+    compact: bool,
+) -> Value {
+    if compact {
+        let start = state.last_actions.len().saturating_sub(2);
+        return json!({
+            "clocks": state
+                .clocks
+                .iter()
+                .take(1)
+                .map(|clock| json!({"name": clock.name, "value": clock.value}))
+                .collect::<Vec<_>>(),
+            "clues": state.clues.iter().take(3).collect::<Vec<_>>(),
+            "events": state.events.iter().take(3).collect::<Vec<_>>(),
+            "scenes": scene_digest(state, true),
+            "last_actions": &state.last_actions[start..],
+            "runtime_characters": runtime_here
+                .iter()
+                .take(1)
+                .map(|character| {
+                    json!({
+                        "name": character.name,
+                        "surface_role": character.surface_role,
+                    })
+                })
+                .collect::<Vec<_>>(),
+            "turns_in_scene": state.turns_in_scene,
+        });
+    }
+    match mode {
+        DirectorMode::Full => json!({
+            "clocks": &state.clocks,
+            "clues": &state.clues,
+            "rumors": &state.rumors,
+            "events": &state.events,
+            "scenes": scene_digest(state, false),
+            "runtime_characters": runtime_here,
+            "last_actions": &state.last_actions,
+            "turns_in_scene": state.turns_in_scene,
+            "turns_since_addition": state.turns_since_addition,
+        }),
+        DirectorMode::Economy => {
+            let start = state.last_actions.len().saturating_sub(3);
+            json!({
+                "clocks": state
+                    .clocks
+                    .iter()
+                    .take(2)
+                    .map(|clock| json!({"name": clock.name, "value": clock.value}))
+                    .collect::<Vec<_>>(),
+                "scenes": scene_digest(state, true),
+                "last_actions": &state.last_actions[start..],
+                "runtime_characters": runtime_here
+                    .iter()
+                    .take(2)
+                    .map(|character| {
+                        json!({
+                            "name": character.name,
+                            "surface_role": character.surface_role,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+                "turns_in_scene": state.turns_in_scene,
+            })
+        }
+        DirectorMode::Off => json!({}),
+    }
+}
+
+fn bootstrap_memory(group: &Group, recent: &[Value]) -> String {
+    let scene = group
+        .scene_name
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(group.name.as_str());
+    let mut parts = vec![format!("场景：{}", scene)];
+    let start = recent.len().saturating_sub(4);
+    for item in &recent[start..] {
+        let who = item.get("who").and_then(Value::as_str).unwrap_or("");
+        let text = item.get("text").and_then(Value::as_str).unwrap_or("");
+        if !text.trim().is_empty() {
+            parts.push(format!("{who}：{}", clip(text, 80)));
+        }
+    }
+    clip(&parts.join("；"), 500)
+}
+
+/// 当前已落盘的用户轮次。群聊在用户消息写入后调用；`/generate` 在写入前调用时要加 1。
+pub(crate) fn current_turn(chat: &ChatFile) -> u32 {
+    chat.messages.iter().filter(|message| message.is_user).count() as u32
+}
+
+fn enabled() -> bool {
+    matches!(
+        std::env::var("TROUPE_DIRECTOR")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "on" | "yes"
+    )
+}
+
+fn initialize(api: &ApiState, group: &Group, state: &mut DirectorState) {
+    if state.scene.trim().is_empty() {
+        state.scene = group
+            .scene_name
+            .clone()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| group.name.clone());
+    }
+    if state.time.trim().is_empty() || state.time.trim() == "未标注" {
+        // 场景名通常自带“清晨/第一夜/黎明前”这类时间锚点。先用它，
+        // 比“未标注”更能防止角色把已经过去的时间说回来。
+        state.time = state.scene.clone();
+    }
+    if state.present.is_empty() {
+        for id in &group.members {
+            if let Ok(card) = api.engine.store.load_character(id)
+                && !state.present.contains(&card.name)
+            {
+                state.present.push(card.name);
+            }
+        }
+    }
+    // 旧状态没有 scene 字段；按当前场景补上，避免同一场景又塞一个临时角色。
+    let scene = state.scene.clone();
+    for character in &mut state.runtime_characters {
+        if character.scene.trim().is_empty() {
+            character.scene = scene.clone();
+        }
+    }
+    drop_stale_runtime_present(state);
+}
+
+fn director_system_prompt() -> &'static str {
+    r#"你是《Troupe》的暗场导演。你不直接对玩家说话，只决定“下一拍舞台要不要变”。
+
+你的目标：让世界更真实、更有随机性、更好玩，但不抢角色的戏，不替玩家做决定。
+
+每轮只选一个动作：
+- no_op：不变，让当前对话继续。
+- add_event：加一个可被五感察觉的事件，不加人。
+- add_character：加一个临时来客，必须与在场角色有关系。
+- add_scene：开一个与当前地点相邻的可进入空间。
+- add_worldbuilding：加一条只能以“传闻/假说”出现的地方知识，canon 必须是 false。
+- reveal_clue：让一条已有线索通过某个人/物/现象露出来。
+- advance_clock：推进一条势力时钟一格，先给征兆再给后果。
+- close_scene：这一幕收束，给下一个钩子。
+
+硬规则：
+1. 大多数轮次应该 no_op。只有玩家拖延、追问、验证、冷落、失败，或当前空间已经用尽时才动。
+2. 一次最多新增一个主要东西；新角色/新场景/新世界观之后至少冷却 2 轮。
+3. 能 add_event 就不 add_character，能 add_character 就不 add_scene，能 no_op 就不 add_event。
+4. 新角色必须有：名字、表面身份、一个可见特征、目的、秘密、与至少一个在场角色的关系、入场方式、离场条件。不能抢三名主演的戏。
+5. 新场景必须与当前地点相邻，有入口、出口、一个可互动道具、一个感官细节、一个危险或代价。
+6. 新世界观只能写成“传闻/假说”，不能改写已定事实；payload.canon 必须是 false。
+7. 不能说出核心真相；只能给可观察迹象、错误答案或代价。
+8. 不要重复最近 3 轮已经加过的东西。
+9. 玩家说“如果/假如/要不要/会不会”时，是在假设，不是已经拖延；不要因为假设推进时钟。只有玩家明确选择留下、不走、继续等，才推进。
+10. 同一场景最多新增 1 个有名字的角色；只有玩家明确点名要找第二个，才允许例外。
+11. 只要动作改变了时间、在场人物或场景，就必须在 state_patch 里写清楚；advance_clock 必须把 time 往前推。角色只能看到更新后的世界状态。
+12. 写具体动作、声音、物件、代价，不写“气氛凝固”“仿佛时间静止”“命运的齿轮”这类套话。每条变化都要有因，有可验证的后果。
+13. 只输出 JSON，不要 markdown，不要解释 JSON 之外的内容。
+
+输出格式：
+{
+  "action": "no_op|add_event|add_character|add_scene|add_worldbuilding|reveal_clue|advance_clock|close_scene",
+  "reason": "一句话，为什么现在动/不动",
+  "visibility": "player_senses|character_line|environment",
+  "payload": {},
+  "state_patch": {
+    "time": "可选，新的时间描述",
+    "scene": "可选，新的当前场景名",
+    "present_add": ["可选，新进场人物"],
+    "present_remove": ["可选，离场人物"]
+  }
+}
+
+payload 按动作填写：
+- no_op: {}
+- add_event: {"event":"...","observable":"...","pressure":"..."}
+- add_character: {"name":"...","surface_role":"...","visible_trait":"...","goal":"...","secret":"...","relationship":"...","entrance":"...","exit_condition":"..."}
+- add_scene: {"name":"...","adjacent_to":"...","entrance":"...","exit":"...","prop":"...","sensory":"...","danger":"..."}
+- add_worldbuilding: {"claim":"...","source":"...","canon":false}
+- reveal_clue: {"clue":"...","carrier":"...","evidence":"..."}
+- advance_clock: {"clock":"...","step":1,"omen":"...","consequence":"..."}
+- close_scene: {"outcome":"...","next_hook":"..."}"#
+}
+
+fn member_lines(api: &ApiState, group: &Group, max_chars: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for id in &group.members {
+        if let Ok(card) = api.engine.store.load_character(id) {
+            lines.push(format!("{}：{}", card.name, clip(&card.description, max_chars)));
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+fn recent_turns(chat: &ChatFile, limit: usize) -> Vec<Value> {
+    recent_turns_clipped(chat, limit, 420)
+}
+
+fn recent_turns_clipped(chat: &ChatFile, limit: usize, max_chars: usize) -> Vec<Value> {
+    let start = chat.messages.len().saturating_sub(limit);
+    chat.messages[start..]
+        .iter()
+        .filter(|m| {
+            !m.is_hidden()
+                && m.extra.get("visibility").and_then(Value::as_str) != Some("private")
+                && !m.mes.trim().is_empty()
+        })
+        .map(|m| {
+            json!({
+                "who": if m.is_user { "玩家" } else if m.is_system { "旁白" } else { m.name.as_str() },
+                "text": clip(&m.mes, max_chars),
+            })
+        })
+        .collect()
+}
+
+fn clip(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+fn merge_notes(context: Option<String>, action: Option<String>) -> Option<String> {
+    match (context, action) {
+        (Some(context), Some(action)) => Some(format!("{context}\n{action}")),
+        (Some(context), None) => Some(context),
+        (None, action) => action,
+    }
+}
+
+fn clear_runtime_present(state: &mut DirectorState) {
+    let runtime: Vec<String> = state
+        .runtime_characters
+        .iter()
+        .map(|character| character.name.clone())
+        .collect();
+    state
+        .present
+        .retain(|name| !runtime.iter().any(|runtime_name| runtime_name == name));
+}
+
+fn drop_stale_runtime_present(state: &mut DirectorState) {
+    let stale: Vec<String> = state
+        .runtime_characters
+        .iter()
+        .filter(|character| character.scene != state.scene)
+        .map(|character| character.name.clone())
+        .collect();
+    state
+        .present
+        .retain(|name| !stale.iter().any(|stale_name| stale_name == name));
+}
+
+/// 开场场景是静态的，导演改过时间/地点/在场人之后，演员如果看不到这些变化，
+/// 就会继续按“出发日清晨”说话。这里把已经漂移的状态压成一条短注，哪怕本轮
+/// 导演选择 no_op 也一起给当前发言者。
+fn state_context_note(group: &Group, state: &DirectorState) -> Option<String> {
+    let anchor = group
+        .scene_name
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(group.name.as_str());
+    let mut parts = Vec::new();
+    if !state.time.trim().is_empty() && state.time.trim() != anchor {
+        parts.push(format!("当前时间：{}", state.time.trim()));
+    }
+    if !state.scene.trim().is_empty() && state.scene.trim() != anchor {
+        parts.push(format!("当前场景：{}", state.scene.trim()));
+    }
+    let runtime_names: Vec<&str> = state
+        .runtime_characters
+        .iter()
+        .map(|character| character.name.as_str())
+        .collect();
+    let present_runtime: Vec<&str> = state
+        .present
+        .iter()
+        .map(String::as_str)
+        .filter(|name| runtime_names.contains(name))
+        .collect();
+    if !present_runtime.is_empty() {
+        parts.push(format!("在场还有：{}", present_runtime.join("、")));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "[暗场] {}。只按这个状态演，不要倒回开场的时间/场景。",
+            parts.join("；")
+        ))
+    }
+}
+
+async fn ask_model(
+    api: &ApiState,
+    messages: Vec<InMessage>,
+    max_tokens: u32,
+) -> Result<(String, Option<troupe_llm::ChatUsage>), String> {
+    let request = ChatRequest {
+        model: api.engine.config.model.clone(),
+        messages,
+        tools: Vec::new(),
+        temperature: 0.65,
+        top_p: 0.95,
+        max_tokens: Some(max_tokens),
+        frequency_penalty: 0.0,
+        presence_penalty: 0.0,
+        top_k: None,
+        min_p: 0.0,
+        repetition_penalty: 1.0,
+        dynatemp_range: 0.0,
+        dynatemp_exponent: 1.0,
+        logit_bias: Default::default(),
+        reasoning_effort: None,
+        stop: vec![],
+    };
+    let model = std::sync::Arc::clone(&api.engine.model);
+    let result = tokio::time::timeout(std::time::Duration::from_secs(180), async move {
+        let mut stream = model.stream_chat(request).await.map_err(|err| err.to_string())?;
+        let mut out = String::new();
+        let mut usage = None;
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(ChatDelta::Content(text)) => out.push_str(&text),
+                Ok(ChatDelta::Reasoning(_)) => {}
+                Ok(ChatDelta::Usage(value)) => usage = Some(value),
+                Err(err) => return Err(err.to_string()),
+            }
+        }
+        Ok((out, usage))
+    })
+    .await;
+    match result {
+        Ok(result) => result,
+        Err(_) => Err("导演请求超时".into()),
+    }
+}
+
+fn parse_json(text: &str) -> Option<Value> {
+    let trimmed = text.trim();
+    if let Ok(value) = serde_json::from_str(trimmed) {
+        return Some(value);
+    }
+    let start = trimmed.find('{')?;
+    let end = trimmed.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    serde_json::from_str(&trimmed[start..=end]).ok()
+}
+
+fn load_state(chat: &ChatFile) -> DirectorState {
+    chat.header
+        .pointer(&format!("/chat_metadata/{DIRECTOR_STATE_KEY}"))
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .unwrap_or_default()
+}
+
+fn save_state(chat: &mut ChatFile, state: &DirectorState) {
+    if !chat.header.is_object() {
+        chat.header = json!({ "chat_metadata": {} });
+    }
+    let header = chat.header.as_object_mut().expect("header 已确保为对象");
+    let metadata = header
+        .entry("chat_metadata".into())
+        .or_insert_with(|| json!({}));
+    if !metadata.is_object() {
+        *metadata = json!({});
+    }
+    metadata
+        .as_object_mut()
+        .expect("chat_metadata 已确保为对象")
+        .insert(
+            DIRECTOR_STATE_KEY.into(),
+            serde_json::to_value(state).unwrap_or_else(|_| json!({})),
+        );
+}
+
+fn is_addition(action: &str) -> bool {
+    matches!(action, "add_character" | "add_scene" | "add_worldbuilding")
+}
+
+fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
+    let mut action = value
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("no_op")
+        .to_string();
+    // 提示词里的“冷却”不能只靠模型自觉：刚加过角色/场景/传闻，接下来两轮
+    // 强制 no_op。这样不会因为模型兴奋，一回合接一回合地往台上塞东西。
+    if is_addition(&action)
+        && state
+            .last_actions
+            .iter()
+            .rev()
+            .take(2)
+            .any(|last| is_addition(last))
+    {
+        action = "no_op".into();
+    }
+    // 同一场景只放一个有名字的临时角色。玩家真要点名找第二个人，
+    // 也应该先换场景，或者由用户直接建角色，而不是导演连续塞人。
+    if action == "add_character"
+        && state
+            .runtime_characters
+            .iter()
+            .any(|character| character.scene == state.scene)
+    {
+        action = "no_op".into();
+    }
+    let payload = value.get("payload").cloned().unwrap_or_else(|| json!({}));
+    let patch = value
+        .get("state_patch")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+
+    state.turns_in_scene = state.turns_in_scene.saturating_add(1);
+    state.turns_since_addition = state.turns_since_addition.saturating_add(1);
+    state.last_actions.push(action.clone());
+    if state.last_actions.len() > 5 {
+        state.last_actions.remove(0);
+    }
+
+    let note = match action.as_str() {
+        "add_event" => {
+            let event = text_field(&payload, "event", "一个没有名字的动静");
+            let observable = text_field(&payload, "observable", "");
+            state.events.push(event.clone());
+            // 给演员的注只写可观察事实；pressure 留给导演自己判断，
+            // 不要变成“米拉必须……艾琳会注意……”这种提词。
+            let observable = observable.trim().trim_end_matches(['。', '！', '？', '.', '!', '?']);
+            let event = event.trim().trim_end_matches(['。', '！', '？', '.', '!', '?']);
+            Some(format!("[暗场] 可观察：{observable}。事件：{event}。"))
+        }
+        "add_character" => {
+            let character = RuntimeCharacter {
+                name: text_field(&payload, "name", "无名来客"),
+                scene: state.scene.clone(),
+                character_id: String::new(),
+                surface_role: text_field(&payload, "surface_role", "临时来客"),
+                visible_trait: text_field(&payload, "visible_trait", ""),
+                goal: text_field(&payload, "goal", ""),
+                secret: text_field(&payload, "secret", ""),
+                relationship: text_field(&payload, "relationship", ""),
+                entrance: text_field(&payload, "entrance", ""),
+                exit_condition: text_field(&payload, "exit_condition", ""),
+            };
+            let name = character.name.clone();
+            let role = character.surface_role.clone();
+            let trait_text = character.visible_trait.clone();
+            let relation = character.relationship.clone();
+            let entrance = character.entrance.clone();
+            state.runtime_characters.push(character);
+            if entrance.contains('进')
+                || entrance.contains('走')
+                || entrance.contains('到')
+                || entrance.contains('出现')
+                || entrance.contains("门口")
+            {
+                if !state.present.contains(&name) {
+                    state.present.push(name.clone());
+                }
+            }
+            state.turns_since_addition = 0;
+            Some(format!(
+                "[暗场] 新来客：{name}（{role}）。可见：{trait_text}。和在场者的关系：{relation}。入场：{entrance}。"
+            ))
+        }
+        "add_scene" => {
+            let name = text_field(&payload, "name", "附近的新地方");
+            let entrance = text_field(&payload, "entrance", "");
+            let prop = text_field(&payload, "prop", "");
+            let sensory = text_field(&payload, "sensory", "");
+            let danger = text_field(&payload, "danger", "");
+            state.scenes.push(payload.clone());
+            state.turns_since_addition = 0;
+            Some(format!(
+                "[暗场] 附近空间：{name}。入口：{entrance}。道具：{prop}。感官：{sensory}。危险：{danger}。"
+            ))
+        }
+        "add_worldbuilding" => {
+            let claim = text_field(&payload, "claim", "");
+            let source = text_field(&payload, "source", "村里人");
+            let mut rumor = payload.clone();
+            if let Some(object) = rumor.as_object_mut() {
+                object.insert("canon".into(), Value::Bool(false));
+            }
+            state.rumors.push(rumor);
+            state.turns_since_addition = 0;
+            Some(format!(
+                "[暗场] 地方传闻：{claim}。来源：{source}。只是传闻，不是确定事实。"
+            ))
+        }
+        "reveal_clue" => {
+            let clue = text_field(&payload, "clue", "");
+            let carrier = text_field(&payload, "carrier", "现场");
+            let evidence = text_field(&payload, "evidence", "");
+            state.clues.push(clue.clone());
+            Some(format!(
+                "[暗场] 线索：{clue}。承载者：{carrier}。证据：{evidence}。不要直接说破。"
+            ))
+        }
+        "advance_clock" => {
+            let name = text_field(&payload, "clock", "压力");
+            let step = payload
+                .get("step")
+                .and_then(Value::as_u64)
+                .unwrap_or(1)
+                .max(1) as u32;
+            let omen = text_field(&payload, "omen", "一个征兆");
+            let consequence = text_field(&payload, "consequence", "压力更近了");
+            let clock = if let Some(clock) = state.clocks.iter_mut().find(|c| c.name == name) {
+                clock
+            } else {
+                state.clocks.push(ClockState {
+                    name: name.clone(),
+                    value: 0,
+                    steps: vec![],
+                });
+                state.clocks.last_mut().expect("刚插入")
+            };
+            clock.value = (clock.value + step).min(3);
+            let value = clock.value;
+            state.events.push(omen.clone());
+            Some(format!(
+                "[暗场] 时钟「{name}」推进到 {value}/3。征兆：{omen}。后果：{consequence}。"
+            ))
+        }
+        "close_scene" => {
+            let outcome = text_field(&payload, "outcome", "事情告一段落");
+            let next_hook = text_field(&payload, "next_hook", "有人在外面等");
+            state.events.push(outcome.clone());
+            clear_runtime_present(state);
+            Some(format!(
+                "[暗场] 这一幕收束：{outcome}。下一个钩子：{next_hook}。"
+            ))
+        }
+        _ => None,
+    };
+
+    if let Some(time) = patch.get("time").and_then(Value::as_str)
+        && !time.trim().is_empty()
+    {
+        state.time = time.trim().to_string();
+    }
+    if let Some(scene) = patch.get("scene").and_then(Value::as_str)
+        && !scene.trim().is_empty()
+    {
+        state.scene = scene.trim().to_string();
+        state.turns_in_scene = 0;
+        drop_stale_runtime_present(state);
+    }
+    if let Some(add) = patch.get("present_add").and_then(Value::as_array) {
+        for name in add.iter().filter_map(Value::as_str) {
+            if !state.present.iter().any(|n| n == name) {
+                state.present.push(name.to_string());
+            }
+        }
+    }
+    if let Some(remove) = patch.get("present_remove").and_then(Value::as_array) {
+        let removed: Vec<&str> = remove.iter().filter_map(Value::as_str).collect();
+        state.present.retain(|name| !removed.contains(&name.as_str()));
+    }
+
+    note
+}
+
+fn text_field(value: &Value, key: &str, fallback: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use troupe_domain::WorldInfoEntry;
+
+    #[test]
+    fn parse_json_accepts_code_fence() {
+        let text = "```json\n{\"action\":\"no_op\"}\n```";
+        let value = parse_json(text).expect("应该能剥掉代码围栏");
+        assert_eq!(value["action"], "no_op");
+    }
+
+    #[test]
+    fn add_event_note_does_not_double_period() {
+        let mut state = DirectorState::default();
+        let note = apply_action(
+            &mut state,
+            &json!({
+                "action": "add_event",
+                "payload": {
+                    "event": "桥下响了一声。",
+                    "observable": "井水在荡。"
+                }
+            }),
+        )
+        .expect("add_event 应该产生舞台注");
+        assert!(note.contains("井水在荡。事件：桥下响了一声。"));
+        assert!(!note.contains("。。"));
+    }
+
+    #[test]
+    fn recent_turns_skip_private_messages() {
+        let mut chat = ChatFile::default();
+        let mut secret = ChatMessage::user("User", "只告诉米拉");
+        secret.set_visibility(true, &["米拉".into()]);
+        chat.messages.push(secret);
+        chat.messages
+            .push(ChatMessage::user("User", "公开消息"));
+        let turns = recent_turns(&chat, 6);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0]["text"], "公开消息");
+    }
+
+    #[test]
+    fn add_character_enters_when_entrance_says_so() {
+        let mut state = DirectorState::default();
+        let note = apply_action(
+            &mut state,
+            &json!({
+                "action": "add_character",
+                "payload": {
+                    "name": "托克",
+                    "surface_role": "旧货贩子",
+                    "visible_trait": "左耳缺一角",
+                    "goal": "找人接账册",
+                    "secret": "秤杆里缝着账册",
+                    "relationship": "认识巴伦的师父",
+                    "entrance": "推门进来，先看了一圈桌边的人",
+                    "exit_condition": "账册被接过，或有人拔剑"
+                },
+                "state_patch": {"present_add": ["托克"]}
+            }),
+        )
+        .expect("add_character 应该产生舞台注");
+        assert!(note.contains("托克"));
+        assert_eq!(state.runtime_characters.len(), 1);
+        assert!(state.present.contains(&"托克".to_string()));
+        assert_eq!(state.turns_since_addition, 0);
+    }
+
+    #[test]
+    fn advance_clock_updates_existing_clock_and_patch_time() {
+        let mut state = DirectorState {
+            clocks: vec![ClockState {
+                name: "雾涨".into(),
+                value: 1,
+                steps: vec![],
+            }],
+            ..Default::default()
+        };
+        let note = apply_action(
+            &mut state,
+            &json!({
+                "action": "advance_clock",
+                "payload": {
+                    "clock": "雾涨",
+                    "step": 1,
+                    "omen": "井口开始冒白气",
+                    "consequence": "石桥那头的路看不见了"
+                },
+                "state_patch": {"time": "午后，雾比早上高了一截"}
+            }),
+        )
+        .expect("advance_clock 应该产生舞台注");
+        assert!(note.contains("2/3"));
+        assert_eq!(state.clocks[0].value, 2);
+        assert_eq!(state.time, "午后，雾比早上高了一截");
+    }
+
+    #[test]
+    fn state_round_trips_through_chat_header() {
+        let mut chat = ChatFile::default();
+        let state = DirectorState {
+            time: "清晨".into(),
+            scene: "雾溪村·出发日清晨".into(),
+            present: vec!["艾琳".into(), "巴伦".into()],
+            last_actions: vec!["add_event".into()],
+            turns_in_scene: 2,
+            ..Default::default()
+        };
+        save_state(&mut chat, &state);
+        let loaded = load_state(&chat);
+        assert_eq!(loaded.time, "清晨");
+        assert_eq!(loaded.scene, "雾溪村·出发日清晨");
+        assert_eq!(loaded.present, vec!["艾琳", "巴伦"]);
+        assert_eq!(loaded.turns_in_scene, 2);
+        assert!(chat.header.to_string().contains(DIRECTOR_STATE_KEY));
+    }
+
+    #[test]
+    fn addition_cooldown_blocks_two_turns_then_allows() {
+        let mut state = DirectorState {
+            last_actions: vec!["add_character".into()],
+            turns_since_addition: 0,
+            ..Default::default()
+        };
+        let add_scene = json!({
+            "action": "add_scene",
+            "payload": {"name": "铁匠铺后的窄巷", "entrance": "从炉子后面绕过去"}
+        });
+        assert!(apply_action(&mut state, &add_scene).is_none());
+        assert_eq!(state.last_actions.last().map(String::as_str), Some("no_op"));
+        assert!(apply_action(&mut state, &add_scene).is_none());
+        assert_eq!(state.last_actions.last().map(String::as_str), Some("no_op"));
+        assert!(apply_action(&mut state, &add_scene).is_some());
+        assert_eq!(state.last_actions.last().map(String::as_str), Some("add_scene"));
+    }
+}

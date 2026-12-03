@@ -1,0 +1,178 @@
+# Agent 前后端完善方案
+
+> 范围：Windows 本机单用户版本。本文定义本轮要补齐的 Agent 工作台闭环，
+> 以及明确不在本轮扩张的部分，避免把“通用 Agent”误做成一个没有边界的远程执行器。
+
+## 1. 目标
+
+让 `/api/agent/*` 从“能用 curl 调用的运行层”变成“能在浏览器里完成一次完整任务”的产品入口：
+
+1. 用户能在页面里描述目标、选择协议、预算和本次放行的能力。
+2. 页面能实时看到运行步骤、工具调用、观察结果和错误。
+3. 写工具在执行前弹出审批；用户可以逐次批准或拒绝，而不是靠 `allow_write` 一揽子授权。
+4. 运行结束后能查看历史轨迹，能取消正在跑的任务，能对 `running` 轨迹发起恢复。
+5. 工具目录可查询，用户知道这次运行到底有哪些工具、哪些需要额外能力。
+
+非目标（本轮不做）：
+
+- 不在 API 层接受任意 MCP 命令、URL 或环境变量；MCP 工具仍由宿主进程显式注入。
+- 不把 `AgentTeam` 直接暴露成“多 Agent 编排器”；本轮先把单 Agent 的审批与可观测闭环做扎实。
+- 不新增任意 shell、浏览器、文件系统工具。工具越权不是靠提示词约束，必须走能力声明和审批。
+- 不处理 Linux/macOS 沙箱；Windows AppContainer 之外的平台仍按能力闸门拒绝。
+
+## 2. 现状与缺口
+
+| 层 | 现状 | 缺口 |
+| --- | --- | --- |
+| 运行层 | 步骤循环、工具注册、取消、checkpoint、恢复、`ApprovalGate` trait 已存在 | API 没有实现并注入 gate |
+| HTTP | `run` / `run_stream` / `runs` / `runs/{id}` / `cancel` / `resume` 已有 | 没有审批提交端点，没有工具目录端点 |
+| SSE | `started` / `step` / `finished` 已推送 | 审批请求无法到达浏览器 |
+| 前端 | 只有角色聊天与后台 | 没有 Agent 入口、运行表单、时间线、审批、历史 |
+| 安全 | 沙箱能力闸门 + 写权限闸门 | `allow_write` 是整轮开关，缺少逐次确认 |
+
+## 3. 后端合同
+
+### 3.1 工具目录
+
+`GET /api/agent/tools`
+
+返回本次进程实际可用的工具（内置工具 + 宿主注入的 MCP 工具）：
+
+```json
+{
+  "count": 5,
+  "tools": [
+    {
+      "name": "memory.write",
+      "description": "写入一条受控记忆",
+      "permission": "write",
+      "capabilities": [],
+      "source": "builtin"
+    }
+  ]
+}
+```
+
+- `permission` 为 `read` / `write`；`write` 工具在开启审批时逐次请求确认。
+- `capabilities` 为 `network` / `process` / `filesystem`；运行请求里的同名开关必须放行，否则运行层直接拒绝。
+- `source` 仅用于界面区分 `builtin` 与 `host`，不参与权限判断。
+- 不返回 `input_schema` 的完整内容也可用；如果返回，必须是工具真实 schema，不能在前端伪造。
+
+### 3.2 审批
+
+运行流在需要审批时推送：
+
+```json
+{
+  "type": "approval_required",
+  "approval_id": "uuid",
+  "run_id": "uuid",
+  "tool": "memory.write",
+  "arguments": {"content": "..."},
+  "step": 2,
+  "requested_at_ms": 1760000000000
+}
+```
+
+提交决定：
+
+`POST /api/agent/runs/{run_id}/approvals/{approval_id}`
+
+```json
+{"approve": true}
+```
+
+- 成功返回 `{"run_id":"...","approval_id":"...","approve":true}`。
+- 审批只对当前进程内挂起的请求有效；页面刷新后可通过
+  `GET /api/agent/runs/{run_id}/approvals` 重新拿到待审批列表。
+- 审批请求受运行 deadline 与取消信号约束：运行取消、超时或页面断开后，
+  挂起项必须被清理，不能留下永远等待的 responder。
+- 非流式 `POST /api/agent/run` 不注入交互 gate：没有浏览器承接审批时，
+  写工具仍由 `allow_write` 决定，避免请求无声挂起。
+- `run/stream` 与 `resume/stream` 注入 gate；`allow_write=false` 时写工具在执行前
+  仍会被运行层拒绝，不会进入审批。
+
+### 3.3 SSE 事件
+
+沿用现有标签，新增：
+
+| type | 关键字段 | 用途 |
+| --- | --- | --- |
+| `started` | `run_id`, `goal`, `resumed` | 建立本轮时间线 |
+| `step` | `step` | 渲染思考、动作、观察、错误 |
+| `approval_required` | `approval_id`, `tool`, `arguments`, `step` | 打开审批卡 |
+| `finished` | `run` | 结束并展示最终答案/统计 |
+| `error` | `message` | 运行任务异常或恢复失败 |
+
+`checkpoint` 仍只在服务端落盘，不推给浏览器。
+
+### 3.4 页面路由
+
+- `GET /agent` 与 `GET /agent.html` 返回 `web/agent.html`。
+- 静态资源仍由现有 `ServeDir` 提供，并沿用 `page_with_versions` 的资源版本替换。
+- 主界面顶栏增加 `Agent` 入口；Agent 页提供返回工作台的链接。
+
+## 4. 前端工作台
+
+页面采用现有静态 HTML + 原生 ES module，不引入框架。
+
+### 4.1 布局
+
+- 顶栏：品牌、`返回工作台`、连接状态。
+- 左栏：运行表单 + 运行历史。
+- 主栏：运行时间线 + 最终答案。
+- 右栏（窄屏折叠）：工具与权限摘要、当前审批卡。
+
+### 4.2 运行表单
+
+字段：
+
+- `goal`（必填，多行）
+- `system`（可选）
+- `protocol`：`json` / `native` / `plan`
+- `max_steps`：1–12
+- `max_tool_calls`：0–12
+- 能力开关：`allow_write`、`allow_network`、`allow_process`、`allow_filesystem`
+- 工具多选：默认全选；取消勾选后写入 `denied_tools`，避免出现“只选了一个工具却不知道其余工具仍可用”的歧义。
+
+提交前校验：
+
+- 空 goal 不发请求。
+- `max_steps` / `max_tool_calls` 必须在范围内。
+- 打开 `allow_process` 或 `allow_network` 时显示风险提示，但不阻止提交。
+
+### 4.3 时间线
+
+- 每个 `step` 显示序号、耗时、thought、动作类型。
+- 工具动作显示工具名和格式化后的 arguments；观察结果折叠展示，错误用高对比色。
+- `approval_required` 显示为阻塞卡：工具名、参数 JSON、批准/拒绝。提交后按钮进入等待态，防止重复提交。
+- 运行中禁用“开始运行”，显示“取消”。
+- 收到 `finished` 后展示最终答案、状态、步数、工具调用数、token 用量。
+- 连接异常时给出可重试提示；迟到事件必须按 `run_id` 校验，不能污染新运行。
+
+### 4.4 历史与恢复
+
+- 首屏加载 `GET /api/agent/runs?limit=30`。
+- 历史项显示目标、状态、开始时间、步数；点击加载 `GET /api/agent/runs/{id}`。
+- `running` 轨迹提供“恢复”和“取消”；恢复走 `/resume/stream`，协议等参数沿用表单。
+- 结束后刷新列表；取消后刷新详情，状态以服务端返回为准。
+
+## 5. 安全与失败边界
+
+- 审批只放行当前 `approval_id`，不能复用为整轮写权限。
+- 审批参数只做展示，不在前端改写后回传；服务端不信任前端提供的工具名或参数。
+- 工具目录不暴露宿主凭据、MCP 命令、环境变量或文件路径。
+- 运行流断开不自动等于取消；但审批挂起时如果页面已经断开，事件转发层会按
+  拒绝处理并清理挂起项，不把“无人审批”误判为批准，也不让运行无声挂到 deadline。
+- 所有新增 API 仍走现有 `auth_token` / CORS / 限流中间件。
+
+## 6. 验收
+
+1. `GET /api/agent/tools` 返回内置工具与宿主注入工具，权限/能力字段正确。
+2. 开启 `allow_write` 的流式运行在写工具前收到 `approval_required`；批准后工具执行，
+   拒绝后运行收到拒绝观察且不产生写入。
+3. 审批提交重复、过期、run 不匹配时返回 4xx，不误放行。
+4. Agent 页面能完成：新建运行 → 看步骤 → 审批 → 看结果 → 历史详情 → 取消/恢复。
+5. 页面在 1280px、900px 和手机宽度下可用；键盘可操作审批按钮与表单。
+6. `cargo fmt --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、
+   `cargo test --locked --workspace` 通过；前端静态资源可被服务端正确返回。

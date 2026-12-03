@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.100.0
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.100.0
+          components: rustfmt, clippy
+          cache: true
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Check
+        run: cargo check --workspace --all-targets
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Check portable manifests
+        run: |
+          if grep -R "workspace = true" crates examples --include=Cargo.toml; then
+            echo "可复用 crate 不能继承 workspace，否则单层复制到别的项目会解析失败"
+            exit 1
+          fi
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Check frontend modules
+        run: |
+          for f in web/assets/*.js web/assets/app/*.js web/assets/backstage/*.js; do
+            node --check "$f"
+          done
+          # 工作台与后台都靠 module 拆分，没人引用入口就说明拆坏了
+          grep -q 'type="module" src="assets/app.js"' web/index.html
+          grep -q '#admin/' web/backstage.html
+
+      - name: Test frontend SSE parser
+        run: node tests/sse.test.mjs
+
+      - name: Check frontend module graph
+        run: node --experimental-vm-modules tools/check-esm.mjs
+
+      - name: Check license boundary
+        run: node tools/check-boundary.mjs
+
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.100.0
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.100.0
+          components: rustfmt, clippy
+          cache: true
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Check
+        run: cargo check --workspace --all-targets
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.100.0
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.100.0
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Seed UI fixture
+        run: node tools/ui-fixture.mjs "$RUNNER_TEMP/troupe-ui"
+
+      - name: Start mock model
+        run: |
+          node tools/mock_openai.mjs 18081 &
+          for i in $(seq 1 20); do
+            curl -fsS -X POST http://127.0.0.1:18081/v1/chat/completions > /dev/null && break
+            sleep 0.5
+          done
+
+      - name: Start troupe-cli
+        run: |
+          cargo build -p troupe-cli
+          ./target/debug/troupe-cli --port 8081 --data-dir "$RUNNER_TEMP/troupe-ui" \
+            --web-dir web --api-base http://127.0.0.1:18081/v1 --api-key mock --model mock &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8081/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8081/api/health
+
+      - name: Browser smoke
+        run: |
+          node tools/browser-smoke.mjs --base http://127.0.0.1:8081 \
+            --digest tests/ui-style-baseline.json --shots "$RUNNER_TEMP/ui-shots"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-shots
+          path: ${{ runner.temp }}/ui-shots
+          if-no-files-found: ignore

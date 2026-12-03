@@ -1,0 +1,21 @@
+[package]
+name = "dimworld-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "可执行入口：组装 store/model/api，起一个本地 HTTP + SSE 服务。"
+
+[dependencies]
+dimworld-api = { path = "../dimworld-api" }
+dimworld-ext = { path = "../dimworld-ext" }
+dimworld-core = { path = "../dimworld-core" }
+dimworld-llm = { path = "../dimworld-llm" }
+dimworld-prompt = { path = "../dimworld-prompt" }
+dimworld-services = { path = "../dimworld-services" }
+dimworld-store = { path = "../dimworld-store" }
+anyhow = "1"
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "io-util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -1,0 +1,84 @@
+# CYSJ 恢复进度与证据（2026-12-03）
+
+## 一、结论先说
+
+- **本地原始 `.git` 没有找回。** `E:\GitHub\CYSJ` 目前只有 `web` 和 `target`，`crates`、`Cargo.toml`、`Cargo.lock`、`.git` 都不存在。
+- **找到了一份真实后端源码备份，但不是最新版。** 云主机 `/home/user/troupe-src` 是 2026-12-01 00:59 左右的旧 `troupe-*` 工程，已下载并解压到 `E:\GitHub\CYSJ-recovery-20261203\backend-troupe`。
+- **从本会话轨迹里补回了相当一部分最新源码。** 共重建 101 个文件；另外用完整 Read 记录补齐 49 个缺失文件。仍有 447 处 Edit 冲突，说明这份“最新源码”是尽力重建，不是无损快照。
+- **前端可用，后端二进制可用，但用户数据没有恢复。** 当前 `E:\GitHub\CYSJ\web` 的 38 个文件是浏览器缓存恢复版；`dimworld-cli.exe` 还能启动 8012 服务；数据库 `chats=0`、`messages=0`。
+
+## 二、已经落地的恢复物
+
+### 1. 云主机旧后端源码
+
+- 原路径：`/home/user/troupe-src`
+- 本地保留：`E:\GitHub\CYSJ-recovery-20261203\backend-troupe`
+- 压缩包：`crates-synced.zip`、`src.zip`、`examples.zip`
+- 特征：11 个 `troupe-*` crate，没有 `web`、没有 `.git`、没有 `dimworld-agent`、没有 `/api/agent`。
+- 已做 `cargo metadata --no-deps --offline`，清单可解析；核心 crate（`dimworld-domain`、`dimworld-contract`、`dimworld-prompt`、`dimworld-store`、`dimworld-ext`）的 `cargo check` 已通过。完整 `cargo check` 在 Windows 上被 `aws-lc-sys` 的 MSVC/NASM 环境卡住，不是 Rust 语法错误。
+
+### 2. 混合恢复工程
+
+- 路径：`E:\GitHub\CYSJ-hybrid-20261203`
+- 组成：
+  - 云主机旧后端，目录和文本标识已替换为 `dimworld-*`；
+  - 当前 `E:\GitHub\CYSJ\web` 前端；
+  - 从轨迹 Write/Read 重建的最新文件覆盖层；
+  - 旧工程真实 `dimworld-cli` / `dimworld-sdk` 入口已恢复，避免被兼容层误覆盖。
+- 当前 Rust 文件数：约 58 个；不是完整最新工程。
+
+### 3. 当前可运行兜底
+
+- 服务：`http://127.0.0.1:8012/`
+- 鉴权头：`x-dimworld-token: <token>`
+- 当前二进制：`E:\GitHub\CYSJ\target\debug\dimworld-cli.exe`（36,297,728 字节）
+- `/api/server`、`/api/settings` 正常；`/api/worlds`、`/api/characters`、`/api/actors`、`/api/chats/recent` 都返回空数组。
+
+## 三、数据库取证结果
+
+样本：`E:\GitHub\CYSJ\target\stage-final-data\index.sqlite3` 及其 WAL。
+
+- 主库大小：50,831,360 字节。
+- `PRAGMA quick_check`：`ok`。
+- `page_count`：12,410。
+- `freelist_count`：11,850，约 95.5% 是空闲页。
+- 表：`chats`、`messages`、`messages_fts`、`message_bigrams`、`chat_grams`、`meta`。
+- 记录：`chats=0`、`messages=0`、`messages_fts=0`、`meta=2`。
+- 原始字节扫描：大量重复的 `勇者新手村出发日` 等测试场景名；未检出 `assistant`、`user`、`role`、`content` 形式的聊天正文。
+- 结论：这更像测试/种子库，不是用户聊天库；**没有证据表明用户聊天记录还能从该库直接恢复**。WAL 同样没有检出聊天正文。
+
+只读取证副本在：
+
+- `E:\GitHub\CYSJ-recovery-20261203\data-state-raw\index.sqlite3`
+- `...\index.sqlite3-wal`
+- `...\index.sqlite3-shm`
+
+不要在原库上做写入、VACUUM 或删 WAL；否则会进一步破坏取证条件。
+
+## 四、没有找到的位置
+
+已检查但仍无 CYSJ 最新源码或原始 Git：
+
+- `E:\GitHub` 下各本地仓库；`E:\GitHub\troupe` 已不存在。
+- `E:\GitHub` 下已无 `.bundle`；此前四个历史 bundle 在早先清理中被删除。
+- Windows 卷影副本 / 还原点：权限拒绝；文件历史未启用。
+- C、D、E 回收站：没有 `ensemble.rs`、`stage.css` 或 CYSJ/troupe/dimworld 源文件。
+- WSL `/home/ai`：没有 CYSJ/troupe/dimworld 目录或 `.git`。
+- Trae CN AI 快照：只有空的 `version_file_first_graph.json`。
+- GitHub 账号 `haijiawe`：仓库列表没有 CYSJ/troupe/dimworld 项目。
+- `D:\`、`C:\Users\MSUser` 下仅找到 `dimworld-api` 的构建目录，不是源码。
+
+## 五、当前仍然缺什么
+
+1. **最新版 `crates/dimworld-api/src/lib.rs`**：当前混合工程用的是旧 `troupe-api` 的 `lib.rs`，不包含 Agent 路由。
+2. **`crates/dimworld-api/src/agent.rs`**：轨迹里只有 Read/Edit，没有完整 Write，尚无法无损重建。
+3. **原始 `.git` 历史**：没有找到；只能新建一个恢复仓库，不能冒充原历史。
+4. **用户聊天数据**：当前库业务表为空，未找到可恢复的聊天正文。
+5. **完整编译验证**：需要修好 Windows 的 NASM/VS Build Tools，或换 Linux 构建；目前只验证到 manifest 可解析。
+
+## 六、建议的下一步
+
+- 先以 `E:\GitHub\CYSJ-hybrid-20261203` 作为“可继续开发的恢复基线”，不要覆盖现有 `E:\GitHub\CYSJ`。
+- 用 Linux 或补齐 VS Build Tools + NASM 后跑 `cargo check`，把旧后端真正编译起来。
+- 如果还能找到外部备份（另一台电脑、移动硬盘、网盘、GitHub 私有仓库、云主机快照），优先从那里面找 `dimworld-api/src/agent.rs` 和原始 `.git`。
+- 数据方面不要再写当前库；如果用户记得曾经的聊天标题/角色名，我可以按关键词再对原始字节和 WAL 做定向检索。

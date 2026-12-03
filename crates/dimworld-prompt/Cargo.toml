@@ -1,0 +1,13 @@
+[package]
+name = "dimworld-prompt"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "纯函数提示词编译器：宏替换、世界书触发、token 预算裁剪。无 IO、无网络。"
+
+[dependencies]
+dimworld-domain = { path = "../dimworld-domain" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiktoken-rs = "0.12"

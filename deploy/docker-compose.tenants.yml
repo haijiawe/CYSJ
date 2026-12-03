@@ -1,0 +1,119 @@
+# 每个租户一个独立容器：独立文件系统、进程和网络命名空间。
+# 租户容器只接入自己的网络，不能直接访问另一个租户；网关同时接入所有
+# 租户网络，按令牌代理请求。Caddy 只暴露 80/443。
+#
+# 使用前：
+#   cp .env.example .env
+#   cp tenants/alice.token.example tenants/alice.token
+#   cp tenants/bob.token.example tenants/bob.token
+#   mkdir -p tenants/alice tenants/bob
+# 并让 .env 里的 ALICE_TOKEN/BOB_TOKEN 与 token 文件内容一致。
+
+x-model-env: &model-env
+  DIMWORLD_PROVIDER: ${PROVIDER:-openai}
+  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  DIMWORLD_MODEL: ${MODEL:-}
+  DIMWORLD_MAX_CONTEXT: ${MAX_CONTEXT:-8192}
+  DIMWORLD_TOKENIZER: ${TOKENIZER:-auto}
+  DIMWORLD_DAILY_TOKEN_LIMIT: ${DAILY_TOKEN_LIMIT:-0}
+  DIMWORLD_RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-0}
+
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *model-env
+    command:
+      - --tenants-dir
+      - /etc/dimworld/tenants
+      - --upstream-template
+      - http://tenant-{id}:8000
+      - --web-dir
+      - /opt/dimworld/web
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    volumes:
+      - ./tenants:/etc/dimworld/tenants:ro
+    networks:
+      - edge
+      - alice_net
+      - bob_net
+    depends_on:
+      - tenant-alice
+      - tenant-bob
+
+  tenant-alice:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *model-env
+    command:
+      - --data-dir
+      - /var/lib/dimworld
+      - --token
+      - ${ALICE_TOKEN:?set ALICE_TOKEN in deploy/.env}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    volumes:
+      - alice_data:/var/lib/dimworld
+    networks:
+      - alice_net
+
+  tenant-bob:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *model-env
+    command:
+      - --data-dir
+      - /var/lib/dimworld
+      - --token
+      - ${BOB_TOKEN:?set BOB_TOKEN in deploy/.env}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    volumes:
+      - bob_data:/var/lib/dimworld
+    networks:
+      - bob_net
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DIMWORLD_DOMAIN: ${DIMWORLD_DOMAIN:-world.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.tenants:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+    depends_on:
+      - gateway
+
+networks:
+  edge:
+  alice_net:
+  bob_net:
+
+volumes:
+  alice_data:
+  bob_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,61 @@
+//! 演示“别的项目怎么把 dimworld 拿走用”：
+//! - 宿主自己的路由 `/host/ping` 不动；
+//! - Dimworld 的完整 HTTP/SSE 能力挂在 `/Dimworld` 下；
+//! - 底层 Engine 也可以不经 HTTP 直接调用（见 dimworld-core 的 API）。
+//!
+//! 先从仓库根目录跑 `cargo run -p embed-example`，然后访问：
+//!   http://127.0.0.1:18001/host/ping
+//!   http://127.0.0.1:18001/Dimworld/
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::Context;
+use axum::{Router, routing::get};
+use tower_http::services::ServeFile;
+use dimworld_api::{ApiState, MediaServices, router};
+use dimworld_core::{Engine, EngineConfig};
+use dimworld_ext::ExtensionHost;
+use dimworld_llm::OpenAiCompatible;
+use dimworld_store::Store;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let store = Store::new("./data").context("初始化数据目录失败")?;
+    let api_base = std::env::var("OPENAI_BASE_URL")
+        .unwrap_or_else(|_| "https://api.openai.com/v1".to_string());
+    let model = Arc::new(OpenAiCompatible::new(
+        api_base.clone(),
+        std::env::var("OPENAI_API_KEY").unwrap_or_default(),
+    ));
+    let config = EngineConfig {
+        api_base,
+        ..Default::default()
+    };
+    let vectors = store.vectors_dir();
+    let engine = Engine::new(store, model, config);
+    let state = Arc::new(ApiState {
+        engine: Arc::new(engine),
+        web_dir: PathBuf::from("./web"),
+        provider_id: "openai".into(),
+        services: MediaServices::disabled(vectors),
+        extensions: Arc::new(ExtensionHost::new("./data")),
+        limits: dimworld_api::ApiLimits::default(),
+        auth_token: None,
+        cors_origins: Vec::new(),
+    });
+
+    let app = router(state);
+    let host = Router::new()
+        .route("/host/ping", get(|| async { "pong" }))
+        // axum 的 nest 把 `/Dimworld` 映射到内层 `/`，但 `/Dimworld/` 不会自动落到内层首页；
+        // 挂在前缀下时，前端首页需要宿主显式提供（API 路由本身不受影响）。
+        .route_service("/Dimworld/", ServeFile::new("./web/index.html"))
+        .nest("/Dimworld", app);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:18001").await?;
+    println!("host:   http://127.0.0.1:18001/host/ping");
+    println!("Dimworld: http://127.0.0.1:18001/Dimworld/");
+    axum::serve(listener, host).await?;
+    Ok(())
+}

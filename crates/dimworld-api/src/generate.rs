@@ -1,0 +1,697 @@
+//! 单聊生成主流程：加载输入 → 编译上下文 → 流式下发 SSE → 收尾落盘。
+
+use super::*;
+use std::time::Duration;
+
+/// 上游连接迟迟不返回首个事件时的上限。
+const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// 两个 SSE 事件之间的最大空闲；超时不能让连接无限挂着。
+const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+/// 单轮生成的总上限，含最后一次落盘前的模型输出。
+const UPSTREAM_TOTAL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+#[derive(Debug, Clone)]
+pub(crate) enum FinishMode {
+    Append,
+    Continue,
+    Swipe { index: usize, previous: String },
+}
+
+/// 开流前就确定的东西：编译好的上下文、怎么收尾、要不要先把用户消息落盘。
+struct PreparedTurn {
+    build: troupe_core::PromptBuild,
+    finish: FinishMode,
+    pending_user: Option<(String, String)>,
+}
+
+/// 三个模式共用的只读入参。参数本来就多，打成一个包省得每处数位置。
+#[derive(Clone, Copy)]
+struct Round<'a> {
+    character_id: &'a str,
+    chat_id: &'a str,
+    author_note: Option<&'a str>,
+    regex_rules: &'a [RegexRule],
+    card: &'a CharacterCard,
+}
+
+/// 开流之后要攥着的全部状态。聊天快照会被后续阶段改写（追加回复、换 swipe），
+/// 所以整份带走，而不是每一步重读磁盘。
+struct Generation {
+    state: Arc<ApiState>,
+    engine: Arc<Engine>,
+    character_id: String,
+    chat_id: String,
+    regex_rules: Vec<RegexRule>,
+    card: CharacterCard,
+    chat: ChatFile,
+    finish: FinishMode,
+    timed_world_info: troupe_domain::TimedWorldInfo,
+    prompt_tokens: usize,
+    auto_extract: bool,
+    started_at: std::time::Instant,
+    mode: GenerateMode,
+    /// 持有到这一轮模型调用和收尾落盘结束；防止同一会话的两次生成互相覆盖。
+    _lease: Option<troupe_store::ChatGenerationLease>,
+    /// 开流前预扣的 token 额度，收尾记账后 drop 退回未用部分。
+    _quota: QuotaReservation,
+}
+
+/// SSE 帧的发送端。断开后发送失败，各阶段据此提前收摊。
+pub(crate) type SseSender = mpsc::Sender<Result<Event, Infallible>>;
+
+pub(crate) async fn generate(
+    State(state): State<Arc<ApiState>>,
+    Json(request): Json<GenerateRequest>,
+) -> Result<impl IntoResponse, ApiError> {
+    let started_at = std::time::Instant::now();
+    let quota = reserve_token_quota(&state).await?;
+
+    let character_id = request.character_id.clone();
+    let chat_id = request.chat_id.clone();
+    let lease_character = character_id.clone();
+    let lease_chat = chat_id.clone();
+    let generation_lease = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .try_lock_generation("chat", &lease_character, &lease_chat)
+                .map_err(ApiError::from_store)
+        })
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "这个会话正在生成，请等当前回复完成后再试",
+            )
+        })?;
+    let read_character = character_id.clone();
+    let read_chat = chat_id.clone();
+    let (regex_rules, card, mut chat, auto_extract) = state
+        .blocking(move |state| {
+            let regex_rules = state
+                .engine
+                .store
+                .load_regex_rules()
+                .map_err(ApiError::from_store)?;
+            let card = state
+                .engine
+                .store
+                .load_character(&read_character)
+                .map_err(ApiError::from_store)?;
+            // 一轮生成只读一次聊天：后面编译上下文、追加用户消息、收尾都用这份内存快照。
+            // 旧实现每轮要读 4～5 次、整文件重写 2～3 次，成本随历史长度线性涨。
+            let chat = state
+                .engine
+                .store
+                .load_chat(&read_character, &read_chat)
+                .map_err(ApiError::from_store)?;
+            let auto_extract = state
+                .engine
+                .store
+                .load_actor(&read_character)
+                .map(|actor| actor.memory_policy.auto_extract)
+                .unwrap_or(false);
+            Ok((regex_rules, card, chat, auto_extract))
+        })
+        .await?;
+
+    let round = Round {
+        character_id: &character_id,
+        chat_id: &chat_id,
+        author_note: request.author_note.as_deref(),
+        regex_rules: &regex_rules,
+        card: &card,
+    };
+
+    let PreparedTurn {
+        build,
+        finish,
+        pending_user,
+    } = prepare_turn(&state, &round, &chat, &request).await?;
+    persist_opening_turn(&state, &round, &mut chat, &build, pending_user)?;
+
+    let chat_request = state.engine.chat_request_for(&build);
+    let generation = Generation {
+        auto_extract,
+        state: state.clone(),
+        engine: state.engine.clone(),
+        timed_world_info: build.plan.timed_world_info.clone(),
+        prompt_tokens: build.plan.stats.total_tokens,
+        chat,
+        finish,
+        character_id,
+        chat_id,
+        regex_rules,
+        card,
+        started_at,
+        mode: request.mode,
+        _lease: Some(generation_lease),
+        _quota: quota,
+    };
+
+    // 生成任务独立于 HTTP 连接：客户端断开后 tx.send 失败，任务自行结束，
+    // 上游 reqwest 流被 drop，等价于取消请求。
+    let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
+    tokio::spawn(run_generation(generation, chat_request, tx));
+    Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
+}
+
+/// 按模式准备这一轮的上下文。三个分支只差「历史怎么截、user_input 是什么、
+/// 收尾怎么落盘」，所以分成三个小函数，主 match 保持一行一个。
+async fn prepare_turn(
+    state: &ApiState,
+    round: &Round<'_>,
+    chat: &ChatFile,
+    request: &GenerateRequest,
+) -> Result<PreparedTurn, ApiError> {
+    match request.mode {
+        GenerateMode::Normal => prepare_normal(state, round, chat, request).await,
+        GenerateMode::Regenerate => prepare_regenerate(state, round, chat, request).await,
+        GenerateMode::Continue => prepare_continue(state, round, chat).await,
+    }
+}
+
+async fn prepare_normal(
+    state: &ApiState,
+    round: &Round<'_>,
+    chat: &ChatFile,
+    request: &GenerateRequest,
+) -> Result<PreparedTurn, ApiError> {
+    if request.user_input.trim().is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "用户输入不能为空"));
+    }
+    let user_input = sanitize_user_input(round, request.user_input.trim());
+    if user_input.trim().is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "用户输入被正则规则清空",
+        ));
+    }
+    let memory = recall_memory_bundle(state, round.character_id, round.chat_id, &user_input).await;
+    let build = compile(state, round, chat, &user_input, false, &memory).await?;
+    // 用户消息在开流前落盘，上游挂掉也不会丢输入。
+    let pending_user = Some((build.settings.user_name.clone(), user_input));
+    Ok(PreparedTurn {
+        build,
+        finish: FinishMode::Append,
+        pending_user,
+    })
+}
+
+async fn prepare_regenerate(
+    state: &ApiState,
+    round: &Round<'_>,
+    chat: &ChatFile,
+    request: &GenerateRequest,
+) -> Result<PreparedTurn, ApiError> {
+    let target = request
+        .regenerate_index
+        .or_else(|| chat.messages.iter().rposition(|m| !m.is_user && !m.is_system))
+        .ok_or_else(|| {
+            ApiError::new(StatusCode::BAD_REQUEST, "没有可重新生成的 assistant 回复")
+        })?;
+    let Some(target_msg) = chat.messages.get(target) else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "重生成下标超出聊天记录范围",
+        ));
+    };
+    if target_msg.is_user || target_msg.is_system {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "只能重新生成 assistant 消息",
+        ));
+    }
+    let Some(previous_user) = chat.messages[..target].iter().rposition(|m| m.is_user) else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "这条回复前面没有用户消息，无法重新生成",
+        ));
+    };
+    if chat.messages[previous_user + 1..target]
+        .iter()
+        .any(|m| !m.is_user && !m.is_system)
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "只能重生成紧跟在用户消息后的第一条回复",
+        ));
+    }
+
+    let previous = target_msg.active_text().to_string();
+    let mut history = chat.clone();
+    history.timing_len_hint = Some(chat.messages.len() + 1);
+    // 排除原用户消息：compile 会把 user_input 重新放到末尾，避免重复。
+    history.messages.truncate(previous_user);
+    let user_input = sanitize_user_input(round, chat.messages[previous_user].active_text());
+    let memory = recall_memory_bundle(state, round.character_id, round.chat_id, &user_input).await;
+    let build = compile(state, round, &history, &user_input, false, &memory).await?;
+    Ok(PreparedTurn {
+        build,
+        finish: FinishMode::Swipe {
+            index: target,
+            previous,
+        },
+        pending_user: None,
+    })
+}
+
+async fn prepare_continue(
+    state: &ApiState,
+    round: &Round<'_>,
+    chat: &ChatFile,
+) -> Result<PreparedTurn, ApiError> {
+    let ends_with_assistant = chat
+        .messages
+        .last()
+        .is_some_and(|m| !m.is_user && !m.is_system);
+    if !ends_with_assistant {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "最后一条消息不是 assistant，无法继续",
+        ));
+    }
+    let query = chat
+        .messages
+        .last()
+        .map(|m| m.active_text())
+        .unwrap_or_default();
+    let memory = recall_memory_bundle(state, round.character_id, round.chat_id, query).await;
+    let build = compile(state, round, chat, "", true, &memory).await?;
+    Ok(PreparedTurn {
+        build,
+        finish: FinishMode::Continue,
+        pending_user: None,
+    })
+}
+
+/// 用户输入先过全局正则，再过角色卡脚本。顺序不能换：角色脚本常依赖全局规则
+/// 清过之后的样子（比如先去掉 OOC 括号，再替换称呼）。
+fn sanitize_user_input(round: &Round<'_>, text: &str) -> String {
+    let text = apply_regex_rules(round.regex_rules, text, RegexTarget::UserInput);
+    apply_character_regex_scripts(round.card, &text, RegexTarget::UserInput)
+}
+
+/// 三个模式只有历史、user_input 和 continue_mode 不同，编译入口收在这里。
+/// 提示词编译要读角色卡、actor、预设、世界书和 persona；放到阻塞池，
+/// 避免大文件读盘卡住 Tokio worker。
+async fn compile(
+    state: &ApiState,
+    round: &Round<'_>,
+    chat: &ChatFile,
+    user_input: &str,
+    continue_mode: bool,
+    memory: &MemoryBundle,
+) -> Result<troupe_core::PromptBuild, ApiError> {
+    let character_id = round.character_id.to_string();
+    let author_note = round.author_note.map(str::to_string);
+    let chat = chat.clone();
+    let user_input = user_input.to_string();
+    let memory = memory.clone();
+    state
+        .blocking(move |state| {
+            state
+                .engine
+                .build_context_from_chat_memory(ChatContextInput {
+                    character_id: &character_id,
+                    chat: &chat,
+                    user_input: &user_input,
+                    author_note: author_note.as_deref(),
+                    continue_mode,
+                    memory: &memory,
+                    extra_memory: &[],
+                    persist_variables: true,
+                })
+                .map_err(ApiError::from_engine)
+        })
+        .await
+}
+
+/// 落盘这一轮的开场：变量、故事内时间轴、用户消息。
+///
+/// 变量只有真的变了才重写 header；多数对话没有变量宏，这一步直接跳过，于是普通
+/// 回合的落盘退化成一次 O(1) 追加。时间轴先幂等补历史（第二次就是 0 条），再给
+/// 这轮的玩家输入打标——标记必须随消息一起写，否则事后补要整份重写。
+fn persist_opening_turn(
+    state: &ApiState,
+    round: &Round<'_>,
+    chat: &mut ChatFile,
+    build: &troupe_core::PromptBuild,
+    pending_user: Option<(String, String)>,
+) -> Result<(), ApiError> {
+    let next_variables = build.chat.variables();
+    let variables_changed = chat.variables() != next_variables;
+    if variables_changed {
+        chat.set_variables(&next_variables);
+    }
+
+    let stamped = troupe_core::story_time::stamp_story_days(&mut chat.messages);
+    let opened_with_user = pending_user.is_some();
+    if let Some((user_name, text)) = pending_user {
+        let mut message = ChatMessage::user(user_name, text);
+        troupe_core::story_time::stamp_next(&chat.messages, &mut message);
+        chat.messages.push(message);
+    }
+
+    if variables_changed || stamped > 0 {
+        state
+            .engine
+            .store
+            .save_chat(round.character_id, round.chat_id, chat)
+            .map_err(ApiError::from_store)?;
+    } else if opened_with_user
+        && let Some(last) = chat.messages.last()
+    {
+        // 只有这一轮真的新加了一条（普通回合的用户输入）才追加。continue /
+        // regenerate 什么都没加，再追加一次会把最后一条复制成两条。
+        state
+            .engine
+            .store
+            .append_chat_line(round.character_id, round.chat_id, last)
+            .map_err(ApiError::from_store)?;
+    }
+    Ok(())
+}
+
+/// 开流之后的正戏：拉上游流、攒正文、按模式落盘、发 done。
+async fn run_generation(
+    mut generation: Generation,
+    request: troupe_llm::ChatRequest,
+    tx: SseSender,
+) {
+    let mut stream = match tokio::time::timeout(
+        UPSTREAM_CONNECT_TIMEOUT,
+        generation.engine.model.stream_chat(request),
+    )
+    .await
+    {
+        Ok(Ok(stream)) => stream,
+        Ok(Err(err)) => {
+            send_event(
+                &tx,
+                StreamEvent::Error {
+                    message: err.to_string(),
+                },
+            )
+            .await;
+            return;
+        }
+        Err(_) => {
+            send_event(
+                &tx,
+                StreamEvent::Error {
+                    message: "上游模型连接超时".into(),
+                },
+            )
+            .await;
+            return;
+        }
+    };
+
+    let Some(reply) = pump(&mut stream, &tx).await else {
+        return;
+    };
+    let text = finalize_text(&generation.regex_rules, &generation.card, &reply.text);
+    let mut reasoning = reply.reasoning;
+    let advance_world_info =
+        matches!(&generation.finish, FinishMode::Append | FinishMode::Continue);
+
+    let completed = match commit_reply(&mut generation, &text, &mut reasoning, advance_world_info) {
+        Ok(completed) => completed,
+        Err(err) => {
+            send_event(&tx, StreamEvent::Error { message: err }).await;
+            return;
+        }
+    };
+    settle(
+        &mut generation,
+        &text,
+        reasoning,
+        completed,
+        advance_world_info,
+        &tx,
+    )
+    .await;
+}
+
+/// 流里攒出来的两段文本。推理不写正文，但要和正文一起攒，收尾时分别处理。
+#[derive(Default)]
+pub(crate) struct Reply {
+    pub text: String,
+    pub reasoning: String,
+    pub usage: Option<troupe_llm::ChatUsage>,
+}
+
+/// 泵完整个上游流：正文和推理分别累积、分别下发。单聊与群聊共用一条。
+///
+/// 返回 `None` 表示这一轮已经结束（对端断开或上游报错），调用方直接收摊。
+pub(crate) async fn pump(stream: &mut troupe_llm::ChatStream, tx: &SseSender) -> Option<Reply> {
+    let mut reply = Reply::default();
+    let deadline = tokio::time::Instant::now() + UPSTREAM_TOTAL_TIMEOUT;
+    loop {
+        let idle = tokio::time::Instant::now() + UPSTREAM_IDLE_TIMEOUT;
+        let item = match tokio::time::timeout_at(idle.min(deadline), stream.next()).await {
+            Ok(Some(item)) => item,
+            Ok(None) => break,
+            Err(_) => {
+                send_event(
+                    tx,
+                    StreamEvent::Error {
+                        message: "上游生成超时".into(),
+                    },
+                )
+                .await;
+                return None;
+            }
+        };
+        match item {
+            Ok(ChatDelta::Content(text)) => {
+                reply.text.push_str(&text);
+                if tx
+                    .send(Ok(sse_event(&StreamEvent::Delta { text })))
+                    .await
+                    .is_err()
+                {
+                    return None;
+                }
+            }
+            Ok(ChatDelta::Reasoning(text)) => {
+                reply.reasoning.push_str(&text);
+                if tx
+                    .send(Ok(sse_event(&StreamEvent::Reasoning { text })))
+                    .await
+                    .is_err()
+                {
+                    return None;
+                }
+            }
+            Ok(ChatDelta::ToolCall(_)) => {}
+            Ok(ChatDelta::Usage(usage)) => {
+                reply.usage = Some(usage);
+            }
+            Err(err) => {
+                send_event(
+                    tx,
+                    StreamEvent::Error {
+                        message: err.to_string(),
+                    },
+                )
+                .await;
+                return None;
+            }
+        }
+    }
+    Some(reply)
+}
+
+/// 上游正文落地前的统一清洗：全局正则 → 角色卡脚本 → 去掉开头的角色名前缀。
+pub(crate) fn finalize_text(rules: &[RegexRule], card: &CharacterCard, text: &str) -> String {
+    let text = apply_regex_rules(rules, text, RegexTarget::Assistant);
+    let text = apply_character_regex_scripts(card, &text, RegexTarget::Assistant);
+    strip_leading_assistant_tag(&text)
+}
+
+/// 按收尾方式落盘，返回整份聊天——只有 continue / swipe 会走整文件保存；
+/// append 已经在里面追加过一行，返回 `None`。
+fn commit_reply(
+    generation: &mut Generation,
+    text: &str,
+    reasoning: &mut String,
+    advance_world_info: bool,
+    prompt_tokens: usize,
+    completion_tokens: usize,
+    cached_tokens: usize,
+) -> Result<Option<ChatFile>, String> {
+    let engine = generation.engine.clone();
+    let character_id = generation.character_id.as_str();
+    let chat_id = generation.chat_id.as_str();
+
+    match &generation.finish {
+        FinishMode::Append => {
+            let mut message = ChatMessage::assistant(generation.card.name.clone(), text);
+            if !reasoning.trim().is_empty() {
+                message.set_reasoning(std::mem::take(reasoning));
+            }
+            troupe_core::story_time::stamp_next(&generation.chat.messages, &mut message);
+            generation.chat.messages.push(message.clone());
+            if advance_world_info && generation.chat.timed_world_info() != generation.timed_world_info
+            {
+                // 计时世界书变了才需要重写 header（整文件一次）。
+                generation
+                    .chat
+                    .set_timed_world_info(&generation.timed_world_info);
+                engine
+                    .store
+                    .save_chat(character_id, chat_id, &generation.chat)
+                    .map_err(|e| e.to_string())?;
+            } else {
+                engine
+                    .store
+                    .append_chat_line(character_id, chat_id, &message)
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(None)
+        }
+        FinishMode::Continue => engine
+            .commit_continuation(character_id, chat_id, text)
+            .map(Some)
+            .map_err(|e| e.to_string()),
+        FinishMode::Swipe { index, previous } => {
+            let index = *index;
+            let previous = previous.clone();
+            let text = text.to_string();
+            engine
+                .store
+                .update_message(character_id, chat_id, index, |message| {
+                    if message.swipes.is_empty() {
+                        message.swipes = vec![previous];
+                    }
+                    message.swipes.push(text.clone());
+                    message.swipe_id = message.swipes.len() - 1;
+                    message.mes = text.clone();
+                })
+                .map(Some)
+                .map_err(|e| e.to_string())
+        }
+    }
+}
+
+/// 收尾：把推理 / 计时世界书写回整份聊天，记用量、打一行日志、发 done，
+/// 再起生成后的后台任务。
+#[allow(clippy::too_many_arguments)]
+async fn settle(
+    generation: &mut Generation,
+    text: &str,
+    reasoning: String,
+    completed: Option<ChatFile>,
+    advance_world_info: bool,
+    prompt_tokens: usize,
+    completion_tokens: usize,
+    cached_tokens: usize,
+    tx: &SseSender,
+) {
+    if let Some(mut done_chat) = completed {
+        if !reasoning.trim().is_empty() {
+            let index = match &generation.finish {
+                FinishMode::Swipe { index, .. } => *index,
+                FinishMode::Append | FinishMode::Continue => {
+                    done_chat.messages.len().saturating_sub(1)
+                }
+            };
+            if let Some(message) = done_chat.messages.get_mut(index) {
+                message.set_reasoning(reasoning);
+            }
+        }
+        if advance_world_info {
+            done_chat.set_timed_world_info(&generation.timed_world_info);
+        }
+        if let Err(err) =
+            generation
+                .engine
+                .store
+                .save_chat(&generation.character_id, &generation.chat_id, &done_chat)
+        {
+            send_event(tx, StreamEvent::Error { message: err.to_string() }).await;
+            return;
+        }
+        generation.chat = done_chat;
+    }
+
+    record_generation_usage_tokens(
+        &generation.engine,
+        "chat",
+        &generation.character_id,
+        &generation.chat_id,
+        prompt_tokens as u64,
+        completion_tokens as u64,
+        cached_tokens as u64,
+    )
+    .await;
+    generation
+        ._quota
+        .record_actual(prompt_tokens as u64 + completion_tokens as u64);
+    // 一轮生成只打这一行：排查「为什么这么慢 / 为什么断了」时要的就是
+    // 角色、会话、耗时和产出规模，不需要逐 token 的噪音。
+    tracing::info!(
+        character = generation.character_id.as_str(),
+        chat = generation.chat_id.as_str(),
+        mode = ?generation.mode,
+        elapsed_ms = generation.started_at.elapsed().as_millis() as u64,
+        prompt_tokens = prompt_tokens,
+        output_chars = text.chars().count(),
+        messages = generation.chat.messages.len(),
+        "单聊生成完成"
+    );
+    send_event(
+        tx,
+        StreamEvent::Done {
+            text: text.to_string(),
+            message_count: generation.chat.messages.len(),
+        },
+    )
+    .await;
+
+    generation._quota.settle().await;
+    spawn_post_generation(generation);
+}
+
+/// 生成后的后台活儿：自动摘要永远尝试，自动抽取记忆按角色策略开。
+fn spawn_post_generation(generation: &Generation) {
+    let state = generation.state.clone();
+    let character_id = generation.character_id.clone();
+    let chat_id = generation.chat_id.clone();
+    spawn_auto_memory_maintenance(state.clone(), character_id.clone(), chat_id.clone());
+    if !generation.auto_extract {
+        return;
+    }
+    tokio::spawn(async move {
+        let result = extract_chat_memory(
+            State(state),
+            Path((character_id.clone(), chat_id.clone())),
+            Json(ExtractMemoryRequest {
+                limit: Some(40),
+                member_id: None,
+                scope_type: Some("chat".into()),
+            }),
+        )
+        .await;
+        if let Err(err) = result {
+            tracing::warn!(
+                error = %err.message,
+                character = %character_id,
+                chat = %chat_id,
+                "生成后自动抽取记忆失败"
+            );
+        }
+    });
+}
+
+/// 发一帧 SSE。发送失败说明对端已经走了，调用方按自己的收摊逻辑处理。
+pub(crate) async fn send_event(tx: &SseSender, event: StreamEvent) {
+    let _ = tx.send(Ok(sse_event(&event))).await;
+}
+
+pub(crate) fn sse_event(event: &StreamEvent) -> Event {
+    Event::default().data(serde_json::to_string(event).unwrap_or_else(|_| "{}".into()))
+}

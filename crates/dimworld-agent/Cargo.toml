@@ -1,0 +1,39 @@
+[package]
+name = "dimworld-agent"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+description = "通用 Agent 运行层：工具协议、权限策略与 Plan-Act-Observe-Reflect 循环。"
+
+[[bin]]
+name = "mcp_test_server"
+path = "tests/fixtures/mcp_server.rs"
+test = false
+bench = false
+doc = false
+
+[dependencies]
+dimworld-llm = { path = "../dimworld-llm" }
+async-trait = "0.1"
+futures-util = "0.3"
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["time", "sync", "process", "io-util"] }
+tracing = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net"] }

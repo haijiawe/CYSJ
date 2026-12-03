@@ -1,0 +1,99 @@
+// 工作台 · 共享服务面板：TTS、翻译、配图与向量
+import { assetUrl, escapeHtml, getJSON, postJSON, toast } from "./api.js";
+import { state } from "./state.js";
+import { $ } from "./dom.js";
+import { chatPath, messageText } from "./format.js";
+
+export function lastAssistantMessage() {
+  const messages = state.chat?.messages || [];
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (!msg.is_user && !msg.is_system && messageText(msg).trim()) return msg;
+  }
+  return null;
+}
+
+export function renderServiceBadges() {
+  const services = state.globalSettings?.services || {};
+  const tts = $("#ttsBadge");
+  const image = $("#imageBadge");
+  const vector = $("#vectorBadge");
+  if (tts) {
+    tts.textContent = services.tts ? "已配置" : "未配置";
+    tts.classList.toggle("warn", !services.tts);
+  }
+  if (image) {
+    image.textContent = services.image ? "已配置" : "未配置";
+    image.classList.toggle("warn", !services.image);
+  }
+  if (vector) {
+    vector.textContent = services.embedding ? "可索引" : "未配置";
+    vector.classList.toggle("warn", !services.embedding);
+  }
+}
+
+export async function speakLast() {
+  const msg = lastAssistantMessage();
+  if (!msg) throw new Error("没有可朗读的回复");
+  const result = await postJSON("api/tts", {
+    text: messageText(msg),
+    voice: $("#ttsVoice")?.value || null,
+    format: "mp3",
+  });
+  const audio = $("#ttsAudio");
+  audio.src = assetUrl(result.url);
+  audio.hidden = false;
+  await audio.play().catch((err) => console.warn("音频播放被浏览器拦截", err));
+  toast("语音已生成");
+}
+
+export async function translateLast() {
+  const msg = lastAssistantMessage();
+  if (!msg) throw new Error("没有可翻译的回复");
+  const result = await postJSON("api/translate", {
+    text: messageText(msg),
+    target_language: $("#translateTarget")?.value || "简体中文",
+  });
+  $("#translateOutput").value = result.text;
+  toast("译文已生成");
+}
+
+export async function generateSceneImage() {
+  let prompt = $("#imagePrompt")?.value?.trim() || "";
+  if (!prompt) {
+    const msg = lastAssistantMessage();
+    prompt = msg ? messageText(msg).slice(0, 600) : "";
+  }
+  if (!prompt) throw new Error("先写提示词，或至少有一条回复");
+  const result = await postJSON("api/images/generate", { prompt, size: "1024x1024" });
+  const wrap = $("#imageResult");
+  const img = $("#imageOutput");
+  img.src = result.remote ? result.url : assetUrl(result.url);
+  wrap.hidden = false;
+  toast("图像已生成");
+}
+
+export async function indexVectors() {
+  if (!state.character || !state.chatId) throw new Error("先选择角色与会话");
+  const result = await postJSON(`${chatPath()}/vectors/index`, {});
+  toast(`已索引 ${result.entries} 段记忆`);
+  await vectorStatus();
+}
+
+export async function vectorStatus() {
+  if (!state.character || !state.chatId) throw new Error("先选择角色与会话");
+  const result = await getJSON(`${chatPath()}/vectors/status`);
+  $("#vectorBadge").textContent = `${result.entries} 段`;
+  toast(`向量索引：${result.entries} 段 · ${result.model || "未建立"}`);
+}
+
+export async function vectorSearch() {
+  if (!state.character || !state.chatId) throw new Error("先选择角色与会话");
+  const query = $("#vectorQuery")?.value?.trim();
+  if (!query) throw new Error("先写检索句");
+  const result = await postJSON(`${chatPath()}/vectors/search`, { query, top_k: 5 });
+  const hits = result.hits || [];
+  $("#vectorHits").innerHTML = hits.length
+    ? hits.map((hit) => `<div class="vector-hit"><b>${(hit.score * 100).toFixed(1)}%</b><span>${escapeHtml(hit.text)}</span></div>`).join("")
+    : '<div class="field-text dim">没有命中；先重建索引。</div>';
+}

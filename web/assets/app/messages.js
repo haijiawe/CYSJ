@@ -1,0 +1,257 @@
+// 工作台 · 消息列表、流式气泡与 reasoning 渲染
+import { escapeAttr, escapeHtml, firstChar } from "./api.js";
+import { state } from "./state.js";
+import { $, $$ } from "./dom.js";
+import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.js";
+
+function assistantAvatar(character) {
+  const url = avatarUrl(character);
+  const initial = escapeHtml(firstChar(character?.name || "角"));
+  if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;
+  return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
+}
+
+function tokenCount(value) {
+  return Number(value || 0).toLocaleString("zh-CN");
+}
+
+function usageHtml(msg) {
+  const usage = msg.extra?.dimworld_usage;
+  if (!usage) return "";
+  const prompt = Number(usage.prompt_tokens) || 0;
+  const completion = Number(usage.completion_tokens) || 0;
+  if (!prompt && !completion) return "";
+  const total = prompt + completion;
+  const cached = Number(usage.cached_tokens) || 0;
+  const cacheText = ` / 缓存命中 ${tokenCount(cached)}`;
+  const cacheBadge = cached > 0 ? ` · 缓 ${tokenCount(cached)}` : "";
+  return `<span class="msg-token" title="输入 ${tokenCount(prompt)} / 输出 ${tokenCount(completion)} / 合计 ${tokenCount(total)}${cacheText} tokens">↑${tokenCount(prompt)} ↓${tokenCount(completion)} = ${tokenCount(total)}${cacheBadge}</span>`;
+}
+
+export function lastAssistantIndex() {
+  if (!state.chat?.messages) return -1;
+  for (let i = state.chat.messages.length - 1; i >= 0; i -= 1) {
+    const msg = state.chat.messages[i];
+    if (!msg.is_user && !msg.is_system) return i;
+  }
+  return -1;
+}
+
+export function canRegenerateMessage(index) {
+  const messages = state.chat?.messages || [];
+  if (!Number.isInteger(index) || !messages[index] || messages[index].is_user || messages[index].is_system) {
+    return false;
+  }
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (messages[i].is_system) continue;
+    if (messages[i].is_user) return true;
+    if (!messages[i].is_user) return false;
+  }
+  return false;
+}
+
+export function messageActions(index, msg) {
+  const storyDay = msg.extra?.story_day;
+  const hasStoryDay = Number.isFinite(storyDay);
+  const storyDayLabel = hasStoryDay ? `D${storyDay}` : "D—";
+  const storyDayTitle = hasStoryDay
+    ? `故事内时间：第 ${storyDay} 天（点击修改）`
+    : "故事内时间：未标记（点击指定）";
+  const storyDayButton = `<button class="msg-action" data-action="story-day" title="${storyDayTitle}">${storyDayLabel}</button>`;
+  const toggle = `<button class="msg-tools-toggle" type="button" data-action="toggle-actions" aria-label="消息操作" aria-haspopup="true" aria-expanded="false">⋯</button>`;
+  // 旁白最常写「第二天」，所以系统消息也要留这个入口；其他操作对它没意义。
+  if (msg.is_system) return `<div class="msg-tools">${toggle}<div class="msg-actions">${storyDayButton}</div></div>`;
+  const swipeCount = msg.swipes?.length || 1;
+  const swipeId = Math.min(msg.swipe_id || 0, Math.max(0, swipeCount - 1));
+  return `
+      <div class="msg-tools">
+        ${toggle}
+        <div class="msg-actions">
+        ${canRegenerateMessage(index) && !state.streaming ? `<button class="msg-action" data-action="regenerate" title="重新生成这条回复"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"/></svg></button>` : ""}
+        <button class="msg-action" data-action="edit" title="编辑"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg></button>
+        <button class="msg-action" data-action="copy" title="复制"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H176a8,8,0,0,0,8-8V176h48a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32Zm-64,176H48V96H152Zm64-64H176V48H96V80h80a8,8,0,0,0,8,8Z"/></svg></button>
+        <button class="msg-action" data-action="bookmark" title="加书签">★</button>
+        <button class="msg-action" data-action="hide" title="${msg.extra?.dimworld_hidden ? "取消隐藏" : "隐藏这条消息"}">${msg.extra?.dimworld_hidden ? "◉" : "◌"}</button>
+        ${storyDayButton}
+        <button class="msg-action" data-action="branch" title="从这条消息创建分支"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a40,40,0,1,0-48,39.2V112a8,8,0,0,1-8,8H80a24,24,0,0,0-24,24v8.8a40,40,0,1,0,16,0V144a8,8,0,0,1,8-8H176a24,24,0,0,0,24-24V103.2A40,40,0,0,0,232,64ZM56,192a24,24,0,1,1,24-24A24,24,0,0,1,56,192Zm144-104a24,24,0,1,1,24-24A24,24,0,0,1,200,88Z"/></svg></button>
+        <button class="msg-action" data-action="delete" title="删除"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></svg></button>
+        ${!msg.is_user ? `
+          <span class="swipe">
+            <button data-action="swipe" data-dir="-1" aria-label="上一条" ${swipeId <= 0 ? "disabled" : ""}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z"/></svg></button>
+            ${swipeId + 1} / ${swipeCount}
+            <button data-action="swipe" data-dir="1" aria-label="下一条" ${swipeId + 1 >= swipeCount ? "disabled" : ""}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg></button>
+            <button data-action="add-swipe" title="新增候选">+</button>
+            ${swipeCount > 1 ? `<button data-action="delete-swipe" title="删除当前候选">×</button>` : ""}
+          </span>` : ""}
+        </div>
+      </div>`;
+}
+
+export function reasoningHtml(text) {
+  if (!text) return "";
+  return `<details class="reasoning-box"><summary>思考过程</summary><div class="reasoning-content">${escapeHtml(text).replace(/\n/g, "<br>")}</div></details>`;
+}
+
+export function renderGroupMessages() {
+  const container = $("#messages");
+  if (!container) return;
+  const messages = state.groupChat?.messages || [];
+  if (!messages.length) {
+    container.innerHTML = `<div class="empty-state"><strong>这个场景还没有对话</strong>${escapeHtml(state.scene?.subtitle || "点左下角「新对话」，或者直接在下方写第一句。")}</div>`;
+    return;
+  }
+  const cast = (state.characters || []).filter((card) => (state.scene?.castIds || []).includes(card.id));
+  const findSpeaker = (msg) => {
+    const id = msg.extra?.speaker_id;
+    return cast.find((card) => card.id === id)
+      || cast.find((card) => card.name === msg.name)
+      || null;
+  };
+  container.innerHTML = messages.map((msg) => {
+    if (msg.is_system) {
+      return `<div class="memory"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div></div>`;
+    }
+    const isUser = !!msg.is_user;
+    const speaker = isUser ? null : findSpeaker(msg);
+    const name = msg.name || (isUser ? effective("user_name") || "User" : speaker?.name || "角色");
+    const avatar = isUser
+      ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
+      : assistantGroupAvatar(speaker, name);
+    return `
+        <div class="msg${isUser ? " user" : ""}">
+          ${avatar}
+          <div class="msg-body">
+            <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span><span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            ${msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : ""}
+            <div class="bubble"><span class="bubble-content">${formatMessage(messageText(msg))}</span></div>
+          </div>
+        </div>`;
+  }).join("");
+  scrollMessagesToBottom();
+}
+
+function assistantGroupAvatar(character, fallbackName) {
+  if (!character) {
+    return `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(fallbackName || "角"))}</span>`;
+  }
+  const url = avatarUrl(character);
+  const initial = escapeHtml(firstChar(character.name || fallbackName || "角"));
+  if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;
+  return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
+}
+
+export function renderMessages() {
+  if (state.sceneMode === "group") {
+    renderGroupMessages();
+    return;
+  }
+  const container = $("#messages");
+  if (!container) return;
+  if (!state.character) {
+    showEmptyChat("先选一个场景", "从左侧世界与场景里选一个场景，或者新建一个。");
+    return;
+  }
+  const messages = state.chat?.messages || [];
+  if (!messages.length) {
+    showEmptyChat("这个会话还没有消息", "在下方写下动作或对白，或者点“继续”让角色先开口。");
+    return;
+  }
+
+  container.innerHTML = messages.map((msg, index) => {
+    if (msg.is_system) {
+      return `<div class="memory" data-index="${index}"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div>${messageActions(index, msg)}</div>`;
+    }
+    const isUser = !!msg.is_user;
+    const hidden = !!msg.extra?.dimworld_hidden;
+    const avatar = isUser
+      ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
+      : assistantAvatar(state.character);
+    return `
+        <div class="msg${isUser ? " user" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
+          ${avatar}
+          <div class="msg-body">
+            <div class="msg-top"><span class="msg-name">${escapeHtml(msg.name || (isUser ? effective("user_name") || "User" : state.character.name))}</span><span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            ${hidden ? "" : reasoningHtml(msg.extra?.dimworld_reasoning)}
+            <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
+            ${messageActions(index, msg)}
+          </div>
+        </div>`;
+  }).join("");
+  scrollMessagesToBottom();
+}
+
+export function showEmptyChat(title, body) {
+  const container = $("#messages");
+  if (!container) return;
+  container.innerHTML = `<div class="empty-state"><strong>${escapeHtml(title)}</strong>${escapeHtml(body)}${state.character ? "" : '<button class="empty-action" type="button" data-action="import-empty">导入角色卡</button>'}</div>`;
+}
+
+export function scrollMessagesToBottom() {
+  const container = $("#messages");
+  if (container) container.scrollTop = container.scrollHeight;
+}
+
+export function ensureReasoning(target) {
+  const body = target?.closest(".msg-body");
+  if (!body) return null;
+  let box = body.querySelector(".reasoning-box");
+  if (!box) {
+    box = document.createElement("details");
+    box.className = "reasoning-box";
+    box.open = true;
+    box.innerHTML = `<summary>思考过程</summary><div class="reasoning-content"></div>`;
+    body.insertBefore(box, body.querySelector(".bubble"));
+  }
+  return box.querySelector(".reasoning-content");
+}
+
+export function renderReasoning(target, text) {
+  if (!text) return;
+  const content = ensureReasoning(target);
+  if (!content) return;
+  content.textContent += text;
+  scrollMessagesToBottom();
+}
+
+export function appendStreamingBubble() {
+  const container = $("#messages");
+  if (!container) return null;
+  const oldEmpty = container.querySelector(".empty-state");
+  if (oldEmpty) oldEmpty.remove();
+  const row = document.createElement("div");
+  row.className = "msg streaming";
+  row.innerHTML = `
+      ${assistantAvatar(state.character)}
+      <div class="msg-body">
+        <div class="msg-top"><span class="msg-name">${escapeHtml(state.character?.name || "角色")}</span><span class="msg-time">生成中…</span></div>
+        <div class="bubble"><span class="bubble-content"></span><span class="typing"><i></i><i></i><i></i></span></div>
+      </div>`;
+  container.appendChild(row);
+  scrollMessagesToBottom();
+  return row;
+}
+
+export function findAssistantContent(index) {
+  if (!Number.isInteger(index)) return null;
+  const row = $(`.msg[data-index="${index}"]`, $("#messages"));
+  if (!row || row.classList.contains("user") || row.classList.contains("streaming")) return null;
+  return row.querySelector(".bubble-content");
+}
+
+export function findLastAssistantContent() {
+  const rows = $$(".msg:not(.user):not(.streaming)", $("#messages"));
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const content = rows[i].querySelector(".bubble-content");
+    if (content) return content;
+  }
+  return null;
+}
+
+export function appendDelta(target, text) {
+  if (!target) return;
+  const typing = target.parentElement?.querySelector(".typing");
+  if (typing) typing.remove();
+  target.appendChild(document.createTextNode(text));
+  scrollMessagesToBottom();
+}
+

@@ -1,0 +1,39 @@
+/* 设计令牌：颜色沿用夜场色板，补上布局尺寸与排版刻度。
+ * 新组件只读这里的变量，不再各写各的像素。
+ */
+:root{
+  /* 骨架 */
+  --topbar-h:64px;
+  --cast-w:288px;
+  --creator-w:388px;
+  --stage-max:720px;
+
+  /* 间距 */
+  --gap-1:4px;
+  --gap-2:6px;
+  --gap-3:8px;
+  --gap-4:12px;
+  --gap-5:16px;
+  --gap-6:24px;
+  --gap-7:32px;
+  --gap-8:40px;
+
+  /* 排版 */
+  --text-2xs:9px;
+  --text-xs:10.5px;
+  --text-sm:11.5px;
+  --text-md:13.5px;
+  --text-lg:16.5px;
+  --text-xl:21px;
+
+  /* 动效 */
+  --ease:.18s ease;
+  --ease-panel:.22s ease;
+}
+
+::selection{background:rgba(211,165,102,.28);color:#fff5e6}
+
+:focus-visible{
+  outline:1px solid rgba(211,165,102,.55);
+  outline-offset:2px;
+}

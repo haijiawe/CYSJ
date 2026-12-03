@@ -1,0 +1,225 @@
+// 在主舞台内打开 Agent，而不是跳到独立页面。
+//
+// 页面主体仍由 /agent 提供，避免两套表单/审批逻辑漂移；这里只把
+// `.agent-shell` 取回来放进舞台层，再把样式与脚本按需启用。
+import { $ } from "./dom.js";
+import { closeStageOverlays } from "./shell.js";
+
+const AGENT_URL = new URL("../../agent", import.meta.url).toString();
+const STYLES_ID = "agentStyles";
+
+let stage = null;
+let agentBtn = null;
+let opening = null;
+let shellLoaded = false;
+let agentLoaded = false;
+
+function setStyles(active) {
+  const link = document.getElementById(STYLES_ID);
+  if (link) link.media = active ? "all" : "not all";
+}
+
+function syncViewButtons() {
+  const read = $(".app")?.classList.contains("is-read");
+  const stageBtn = $("#stageViewBtn");
+  const readBtn = $("#readViewBtn");
+  stageBtn?.classList.toggle("on", !read);
+  readBtn?.classList.toggle("on", read);
+  stageBtn?.setAttribute("aria-pressed", String(!read));
+  readBtn?.setAttribute("aria-pressed", String(read));
+}
+
+function setAgentButton(active) {
+  if (!agentBtn) return;
+  agentBtn.classList.toggle("on", active);
+  agentBtn.setAttribute("aria-expanded", String(active));
+  agentBtn.setAttribute("title", active ? "收起 Agent 工作台" : "进入 Agent 工作台");
+  if (active) agentBtn.setAttribute("aria-current", "page");
+  else agentBtn.removeAttribute("aria-current");
+}
+
+function showLoading() {
+  if (!stage || shellLoaded) return;
+  const note = document.createElement("div");
+  note.className = "agent-stage-loading";
+  const text = document.createElement("p");
+  text.textContent = "正在装载 Agent 工作台…";
+  const fallback = document.createElement("a");
+  fallback.href = "./agent";
+  fallback.textContent = "一直停在这里？在独立页面打开";
+  note.append(text, fallback);
+  stage.replaceChildren(note);
+}
+
+let shellPromise = null;
+
+function loadShell() {
+  if (!stage || shellLoaded) return Promise.resolve();
+  if (shellPromise) return shellPromise;
+  showLoading();
+  shellPromise = (async () => {
+    const response = await fetch(AGENT_URL, {
+      credentials: "same-origin",
+      headers: { accept: "text/html" },
+    });
+    if (!response.ok) throw new Error(`Agent 页面返回 ${response.status}`);
+    const html = await response.text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const shell = doc.querySelector(".agent-shell");
+    if (!shell) throw new Error("Agent 页面缺少 .agent-shell");
+    shell.querySelector(".agent-topbar")?.remove();
+    document.adoptNode(shell);
+    stage.replaceChildren(shell);
+    const headActions = shell.querySelector(".head-actions");
+    if (headActions) {
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "agent-stage-close";
+      close.textContent = "×";
+      close.title = "收起 Agent 工作台";
+      close.setAttribute("aria-label", "收起 Agent 工作台");
+      close.addEventListener("click", closeAgent);
+      headActions.append(close);
+    }
+    shellLoaded = true;
+  })().finally(() => {
+    shellPromise = null;
+  });
+  return shellPromise;
+}
+
+async function loadAgentApp() {
+  if (agentLoaded) return;
+  await import("../agent.js");
+  agentLoaded = true;
+}
+
+function showError(message) {
+  if (!stage) return;
+  shellLoaded = false;
+  const box = document.createElement("div");
+  box.className = "agent-stage-error";
+  const text = document.createElement("p");
+  text.textContent = `Agent 工作台装载失败：${message}`;
+  const fallback = document.createElement("a");
+  fallback.href = "./agent";
+  fallback.textContent = "在独立页面打开";
+  box.append(text, fallback);
+  stage.replaceChildren(box);
+}
+
+export function openAgent() {
+  if (!stage) return;
+  // 打开 Agent 时收起后台/设定师/幕间等浮层；设定师是 Agent 的预设
+  // 角色，回到通用 Agent 时只收起角色浮层，不再切换整列宽度。
+  closeStageOverlays();
+  setAgentButton(true);
+  if (!stage.hidden) {
+    stage.focus({ preventScroll: true });
+    return;
+  }
+  setStyles(true);
+  document.body.classList.add("agent-stage-open");
+  stage.hidden = false;
+  stage.tabIndex = -1;
+  stage.focus({ preventScroll: true });
+  $("#stageViewBtn")?.classList.remove("on");
+  $("#readViewBtn")?.classList.remove("on");
+
+  if (shellLoaded) {
+    if (!agentLoaded) {
+      loadAgentApp().catch((err) => {
+        console.error("Agent 工作台脚本装载失败", err);
+        showError(err.message || String(err));
+      });
+    }
+    return;
+  }
+  if (opening) return;
+  opening = loadShell()
+    .then(() => {
+      if (stage && !stage.hidden) {
+        return loadAgentApp().catch((err) => {
+          console.error("Agent 工作台脚本装载失败", err);
+          showError(err.message || String(err));
+        });
+      }
+    })
+    .catch((err) => {
+      console.error("Agent 工作台页面装载失败", err);
+      showError(err.message || String(err));
+    })
+    .finally(() => {
+      opening = null;
+    });
+}
+
+export function closeAgent() {
+  if (!stage || stage.hidden) return;
+  const hadFocus = stage.contains(document.activeElement)
+    || !!$("#creatorPanel")?.contains(document.activeElement);
+  closeStageOverlays();
+  stage.hidden = true;
+  document.body.classList.remove("agent-stage-open");
+  setStyles(false);
+  setAgentButton(false);
+  syncViewButtons();
+  if (hadFocus) agentBtn?.focus({ preventScroll: true });
+}
+
+function warmShell() {
+  if (!stage || shellLoaded || !stage.hidden) return;
+  const run = () => {
+    if (stage?.hidden && !shellLoaded) loadShell().catch(() => {});
+  };
+  if ("requestIdleCallback" in window) {
+    window.requestIdleCallback(run, { timeout: 2500 });
+  } else {
+    window.setTimeout(run, 1500);
+  }
+}
+
+export function initAgentStage() {
+  stage = $("#agentStage");
+  agentBtn = $("#agentBtn");
+  if (!stage || !agentBtn) return;
+
+  agentBtn.addEventListener("click", (event) => {
+    if (!stage.hidden) {
+      event.preventDefault();
+      closeAgent();
+      return;
+    }
+    // 没有脚本兜底时，保留 href 的独立页入口。
+    event.preventDefault();
+    openAgent();
+  });
+  for (const link of document.querySelectorAll(".menu-agent-link, #drawerAgentBtn")) {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      openAgent();
+    });
+  }
+
+  $("#stageViewBtn")?.addEventListener("click", closeAgent);
+  $("#readViewBtn")?.addEventListener("click", closeAgent);
+  for (const id of ["#interBtn", "#backstageBtn", "#panelMenuBtn"]) {
+    $(id)?.addEventListener("click", closeAgent);
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || stage.hidden) return;
+    if (document.querySelector(".app.creator-from-agent")) {
+      document.dispatchEvent(new CustomEvent("dimworld:close-creator"));
+      return;
+    }
+    closeAgent();
+  });
+  document.addEventListener("dimworld:open-creator", () => {
+    // 设定师复用 Agent 的右侧列，不再关掉 Agent 再单开一列。
+    setAgentButton(true);
+  });
+  document.addEventListener("dimworld:open-agent", () => {
+    if (stage) openAgent();
+  });
+  warmShell();
+}

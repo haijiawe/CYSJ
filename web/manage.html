@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管理台 · Troupe</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/manage.css">
+</head>
+<body class="manage-body">
+<header class="manage-top">
+  <div class="manage-brand">
+    <a class="manage-back" href="index.html" title="回到聊天">←</a>
+    <div>
+      <div class="manage-kicker">Troupe · 本地工作台</div>
+      <h1>管理台 <span id="crumb">角色库</span></h1>
+    </div>
+  </div>
+  <nav class="manage-tabs" aria-label="管理分区">
+    <button class="manage-tab active" data-tab="characters">角色库</button>
+    <button class="manage-tab" data-tab="worlds">世界书</button>
+    <button class="manage-tab" data-tab="presets">预设</button>
+    <button class="manage-tab" data-tab="groups">群聊</button>
+    <button class="manage-tab" data-tab="actions">快捷</button>
+    <button class="manage-tab" data-tab="extensions">扩展</button>
+  </nav>
+  <div class="manage-runtime">
+    <span class="manage-pill">provider <b id="providerName">—</b></span>
+    <span class="manage-pill">embedding <b id="tokenizerName">—</b></span>
+    <span class="manage-pill">data <b id="serverData">—</b></span>
+    <span class="manage-pill model">model <b id="serverModel">—</b></span>
+  </div>
+</header>
+<main class="manage-main">
+  <section id="panel-characters" class="manage-panel"></section>
+  <section id="panel-worlds" class="manage-panel" hidden></section>
+  <section id="panel-presets" class="manage-panel" hidden></section>
+  <section id="panel-groups" class="manage-panel" hidden></section>
+  <section id="panel-actions" class="manage-panel" hidden></section>
+  <section id="panel-extensions" class="manage-panel" hidden></section>
+</main>
+<div id="toast" class="manage-toast" hidden></div>
+<script type="module" src="assets/manage/main.js"></script>
+</body>
+</html>

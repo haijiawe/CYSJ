@@ -1,0 +1,36 @@
+  .right-foot .primary{color:#e0c08a;border-color:rgba(211,165,102,.3);background:var(--brass-soft)}
+
+  /* ── 布局网格遮罩 ───────────────────────────────────── */
+  .grid-overlay{position:fixed;inset:0;z-index:60;pointer-events:none;display:none;background:rgba(0,0,0,.25)}
+  body.show-grid .grid-overlay{display:block}
+  .grid-overlay .cols{position:absolute;inset:64px 0 0 0;display:grid;grid-template-columns:286px minmax(0,1fr) 336px;gap:0}
+  .grid-overlay .cols > div{border-left:1px dashed rgba(211,165,102,.4);border-right:1px dashed rgba(211,165,102,.4)}
+  .grid-overlay .cols > div:nth-child(2){border-left:0;border-right:0}
+  .grid-overlay .cols > div:nth-child(2)::after{content:"";display:block;height:100%;border-left:1px dashed rgba(143,169,143,.35);margin-left:24px}
+  .grid-overlay .label{position:absolute;top:70px;left:12px;font-size:10px;color:rgba(211,165,102,.8);letter-spacing:.12em}
+
+  @media (max-width:1220px){
+    .app,.top{grid-template-columns:248px minmax(0,1fr) 300px}
+    .chat-title{font-size:20px}
+    .chat-head{padding:0 18px}
+    .messages{padding-inline:18px}
+    .composer-wrap{padding-inline:18px}
+  }
+  @media (max-width:1180px){
+    .app{grid-template-columns:248px minmax(0,1fr)}
+    .top{grid-template-columns:248px minmax(0,1fr) auto}
+    .right{display:none}
+  }
+  @media (max-width:960px){
+    body{overflow:auto}
+    .app,.top{display:block;height:auto}
+    .top{position:sticky;top:0;z-index:30;display:flex;height:58px}
+    .brand{border-right:0;padding-right:8px}
+    .crumbs{display:none}
+    .top-actions{margin-left:auto;border-left:0}
+    .left,.right{display:none}
+    .main{min-height:calc(100vh - 58px)}
+    .chat-head{height:70px}
+    .messages{padding-bottom:8px}
+    .composer-wrap{padding-bottom:12px}
+  }

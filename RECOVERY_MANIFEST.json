@@ -1,0 +1,35 @@
+{
+  "created": "2026-12-03",
+  "cloud_source": "/home/user/troupe-src",
+  "cloud_source_time": "2026-12-01 00:59",
+  "live_web": "E:\\GitHub\\CYSJ\\web",
+  "reconstructed_files": 77,
+  "replacements": [
+    [
+      "TROUPE_",
+      "DIMWORLD_"
+    ],
+    [
+      "troupe_",
+      "dimworld_"
+    ],
+    [
+      "troupe-",
+      "dimworld-"
+    ],
+    [
+      "Troupe",
+      "Dimworld"
+    ],
+    [
+      "troupe",
+      "dimworld"
+    ]
+  ],
+  "notes": [
+    "backend baseline is old troupe-* source renamed to dimworld-*",
+    "web is browser-cache recovery, not git source",
+    "track snapshot is best-effort and has 447 edit conflicts",
+    "original .git not recovered"
+  ]
+}

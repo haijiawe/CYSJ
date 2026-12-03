@@ -1,0 +1,607 @@
+//! 通用 Agent 运行层的协议与类型。
+//!
+//! 这一层刻意不依赖角色扮演业务：它只认识目标、工具、决策、观察和运行轨迹。
+//! 角色扮演能力通过注册工具接进来，而不是把 `Engine` 改成万能 Agent。
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use async_trait::async_trait;
+use dimworld_llm::ChatUsage;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+use tokio::sync::Notify;
+
+pub mod mcp;
+pub mod planner;
+pub mod process_sandbox;
+mod run_store;
+mod runtime;
+pub mod team;
+
+#[cfg(test)]
+mod tests;
+
+pub use mcp::{
+    McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpServerConfig, McpServerHandler,
+    McpTransport,
+};
+pub use planner::{JsonModelPlanner, LayeredPlanner, NativeToolPlanner};
+pub use process_sandbox::{ProcessSandbox, ProcessSandboxConfig};
+pub use run_store::{FileAgentRunStore, RunStoreError};
+pub use runtime::AgentRuntime;
+pub use team::{AgentTeam, TeamMember, TeamMemberRun, TeamRun};
+
+/// 工具对运行层的权限声明。运行层不执行未声明的副作用。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolPermission {
+    Read,
+    Write,
+}
+
+impl ToolPermission {
+    pub fn is_write(self) -> bool {
+        matches!(self, Self::Write)
+    }
+}
+
+/// 工具会触及的宿主能力。运行层在 `SandboxPolicy` 未放行时直接拒绝，
+/// 不依赖工具自己遵守；这是能力闸门，不是内核级隔离。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolCapability {
+    Network,
+    Process,
+    Filesystem,
+}
+
+/// 一次运行的沙箱策略。默认全部关闭；内置纯函数工具不声明能力，因此不受影响。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SandboxPolicy {
+    pub allow_network: bool,
+    pub allow_process: bool,
+    pub allow_filesystem: bool,
+}
+
+impl SandboxPolicy {
+    pub fn allows(self, capability: ToolCapability) -> bool {
+        match capability {
+            ToolCapability::Network => self.allow_network,
+            ToolCapability::Process => self.allow_process,
+            ToolCapability::Filesystem => self.allow_filesystem,
+        }
+    }
+}
+
+/// 给模型看的工具定义。`input_schema` 是 JSON Schema 的子集，不要求完整实现。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+    pub permission: ToolPermission,
+    #[serde(default)]
+    pub capabilities: Vec<ToolCapability>,
+}
+
+impl ToolSpec {
+    pub fn new(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: Value,
+        permission: ToolPermission,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+            input_schema,
+            permission,
+            capabilities: Vec::new(),
+        }
+    }
+
+    pub fn with_capabilities(mut self, capabilities: Vec<ToolCapability>) -> Self {
+        self.capabilities = capabilities;
+        self
+    }
+
+    pub fn read(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: Value,
+    ) -> Self {
+        Self::new(name, description, input_schema, ToolPermission::Read)
+    }
+
+    pub fn write(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: Value,
+    ) -> Self {
+        Self::new(name, description, input_schema, ToolPermission::Write)
+    }
+}
+
+/// 一次工具调用。`arguments` 必须是 JSON 对象，由具体工具校验。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub name: String,
+    pub arguments: Value,
+}
+
+/// 工具执行上下文。运行层只传标识，不把整个 `ApiState` 暴露给工具。
+#[derive(Debug, Clone, Default)]
+pub struct ToolContext {
+    pub run_id: String,
+    pub step: usize,
+    pub actor_id: Option<String>,
+    pub chat_id: Option<String>,
+}
+
+/// 写工具执行前交给宿主确认的请求。宿主可以在这里弹窗、发审批消息或查策略。
+#[derive(Debug, Clone)]
+pub struct ApprovalRequest {
+    pub tool: String,
+    pub arguments: Value,
+    pub run_id: String,
+    pub step: usize,
+    pub actor_id: Option<String>,
+    pub chat_id: Option<String>,
+}
+
+/// 逐次人工确认钩子。返回 `Ok(false)` 表示拒绝；`Err` 表示审批通道故障。
+#[async_trait]
+pub trait ApprovalGate: Send + Sync {
+    async fn approve(&self, request: &ApprovalRequest) -> Result<bool, String>;
+}
+
+/// 工具执行结果。失败也保留 `output`，方便模型看到结构化错误并换路径。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolResult {
+    pub tool: String,
+    pub ok: bool,
+    pub output: Value,
+    pub error: Option<String>,
+    pub duration_ms: u64,
+}
+
+impl ToolResult {
+    pub fn success(tool: impl Into<String>, output: Value, duration_ms: u64) -> Self {
+        Self {
+            tool: tool.into(),
+            ok: true,
+            output,
+            error: None,
+            duration_ms,
+        }
+    }
+
+    pub fn failure(
+        tool: impl Into<String>,
+        output: Value,
+        error: impl Into<String>,
+        duration_ms: u64,
+    ) -> Self {
+        Self {
+            tool: tool.into(),
+            ok: false,
+            output,
+            error: Some(error.into()),
+            duration_ms,
+        }
+    }
+}
+
+/// 工具层错误。运行层会把错误转成 observation，让模型有机会换工具/换参数。
+#[derive(Debug, Error)]
+pub enum ToolError {
+    #[error("参数无效: {0}")]
+    InvalidArguments(String),
+    #[error("权限不足: {0}")]
+    Denied(String),
+    #[error("工具不存在: {0}")]
+    NotFound(String),
+    #[error("执行失败: {0}")]
+    Failed(String),
+}
+
+/// 一个可被 Agent 调用的工具。实现方负责参数校验和真实副作用边界。
+#[async_trait]
+pub trait Tool: Send + Sync {
+    fn spec(&self) -> ToolSpec;
+
+    async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError>;
+}
+
+/// 工具注册表。工具名唯一，运行层按名字查权限与实现。
+#[derive(Default, Clone)]
+pub struct ToolRegistry {
+    tools: BTreeMap<String, Arc<dyn Tool>>,
+}
+
+impl ToolRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&mut self, tool: Arc<dyn Tool>) -> Result<(), AgentError> {
+        let spec = tool.spec();
+        let name = spec.name.trim();
+        if name.is_empty() {
+            return Err(AgentError::Config("工具名不能为空".into()));
+        }
+        if self.tools.contains_key(name) {
+            return Err(AgentError::Config(format!("工具重复注册: {name}")));
+        }
+        self.tools.insert(name.to_string(), tool);
+        Ok(())
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Arc<dyn Tool>> {
+        self.tools.get(name)
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.tools.contains_key(name)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tools.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.tools.len()
+    }
+
+    pub fn specs(&self) -> Vec<ToolSpec> {
+        self.tools.values().map(|tool| tool.spec()).collect()
+    }
+
+    pub async fn call(
+        &self,
+        name: &str,
+        arguments: Value,
+        context: &ToolContext,
+    ) -> Result<ToolResult, AgentError> {
+        let tool = self
+            .get(name)
+            .ok_or_else(|| AgentError::UnknownTool(name.to_string()))?;
+        let started = std::time::Instant::now();
+        let result = tool.call(arguments, context).await;
+        let duration_ms = started.elapsed().as_millis() as u64;
+        match result {
+            Ok(output) => Ok(ToolResult::success(name, output, duration_ms)),
+            Err(err) => Ok(ToolResult::failure(
+                name,
+                serde_json::json!({"error": err.to_string()}),
+                err.to_string(),
+                duration_ms,
+            )),
+        }
+    }
+}
+
+/// 模型输出的一步决策。运行层只接受这两种动作。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AgentDecision {
+    #[serde(alias = "call_tool")]
+    Tool {
+        tool: String,
+        #[serde(default)]
+        arguments: Value,
+        #[serde(default)]
+        thought: Option<String>,
+    },
+    Finish {
+        answer: String,
+        #[serde(default)]
+        thought: Option<String>,
+    },
+}
+
+impl AgentDecision {
+    pub fn validate(&self) -> Result<(), AgentError> {
+        match self {
+            Self::Tool {
+                tool, arguments, ..
+            } => {
+                if tool.trim().is_empty() {
+                    return Err(AgentError::InvalidDecision("tool 不能为空".into()));
+                }
+                if !arguments.is_object() {
+                    return Err(AgentError::InvalidDecision(
+                        "arguments 必须是 JSON 对象".into(),
+                    ));
+                }
+            }
+            Self::Finish { answer, .. } => {
+                if answer.trim().is_empty() {
+                    return Err(AgentError::InvalidDecision("finish.answer 不能为空".into()));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 规划器请求。包含目标、工具清单和已经执行的步骤。
+#[derive(Debug, Clone)]
+pub struct PlannerRequest {
+    pub goal: String,
+    pub system: Option<String>,
+    pub tools: Vec<ToolSpec>,
+    pub steps: Vec<AgentStep>,
+    pub step: usize,
+}
+
+/// 规划器输出：决策 + 本轮模型 usage。
+#[derive(Debug, Clone)]
+pub struct PlannerOutput {
+    pub decision: AgentDecision,
+    pub usage: AgentUsage,
+}
+
+/// 决策器。真实实现走模型；测试可以注入脚本化实现。
+#[async_trait]
+pub trait AgentPlanner: Send + Sync {
+    async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError>;
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AgentUsage {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub cached_tokens: u64,
+}
+
+impl AgentUsage {
+    pub fn add(&mut self, other: Self) {
+        self.prompt_tokens = self.prompt_tokens.saturating_add(other.prompt_tokens);
+        self.completion_tokens = self
+            .completion_tokens
+            .saturating_add(other.completion_tokens);
+        self.cached_tokens = self.cached_tokens.saturating_add(other.cached_tokens);
+    }
+
+    pub fn total(&self) -> u64 {
+        self.prompt_tokens.saturating_add(self.completion_tokens)
+    }
+}
+
+impl From<ChatUsage> for AgentUsage {
+    fn from(value: ChatUsage) -> Self {
+        Self {
+            prompt_tokens: value.prompt_tokens,
+            completion_tokens: value.completion_tokens,
+            cached_tokens: value.cached_tokens,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentStatus {
+    Running,
+    Completed,
+    Cancelled,
+    MaxSteps,
+    MaxToolCalls,
+    Failed,
+    Timeout,
+}
+
+impl AgentStatus {
+    pub fn is_success(self) -> bool {
+        matches!(self, Self::Completed)
+    }
+
+    pub fn is_running(self) -> bool {
+        matches!(self, Self::Running)
+    }
+}
+
+/// 一次运行创建时的预算快照，用于中断后按原预算恢复。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRunLimits {
+    pub max_steps: usize,
+    pub max_tool_calls: usize,
+    pub allow_write: bool,
+    #[serde(default)]
+    pub allow_network: bool,
+    #[serde(default)]
+    pub allow_process: bool,
+    #[serde(default)]
+    pub allow_filesystem: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AgentAction {
+    Tool { name: String, arguments: Value },
+    Finish { answer: String },
+    Invalid { message: String },
+    Denied { name: String, reason: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentStep {
+    pub index: usize,
+    pub thought: Option<String>,
+    pub action: AgentAction,
+    pub observation: Option<Value>,
+    pub error: Option<String>,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentRun {
+    pub id: String,
+    pub goal: String,
+    pub status: AgentStatus,
+    pub answer: Option<String>,
+    pub steps: Vec<AgentStep>,
+    pub usage: AgentUsage,
+    pub tool_calls: usize,
+    pub error: Option<String>,
+    pub started_at_ms: u64,
+    pub finished_at_ms: u64,
+    /// 旧轨迹没有这个字段，恢复时回退到调用方策略。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<AgentRunLimits>,
+}
+
+/// 运行过程中可流式转发的事件。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AgentEvent {
+    Started {
+        run_id: String,
+        goal: String,
+        started_at_ms: u64,
+        #[serde(default)]
+        resumed: bool,
+    },
+    Step {
+        step: AgentStep,
+    },
+    /// 内部持久化事件：每步后带一份 `running` 轨迹，HTTP SSE 不转发。
+    Checkpoint {
+        run: AgentRun,
+    },
+    Finished {
+        run: AgentRun,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentRunRequest {
+    pub goal: String,
+    pub system: Option<String>,
+    pub actor_id: Option<String>,
+    pub chat_id: Option<String>,
+    /// 可选：由调用方预分配 run id。HTTP 层用它先注册取消令牌；
+    /// 普通调用留空时由运行层生成 uuid。
+    pub run_id: Option<String>,
+}
+
+impl AgentRunRequest {
+    pub fn new(goal: impl Into<String>) -> Self {
+        Self {
+            goal: goal.into(),
+            system: None,
+            actor_id: None,
+            chat_id: None,
+            run_id: None,
+        }
+    }
+}
+
+/// 运行中取消信号。克隆共享同一状态；`cancel` 后阻塞在模型或工具上的
+/// 运行会被 `select!` 打断，并在轨迹里落到 [`AgentStatus::Cancelled`]。
+#[derive(Debug, Clone, Default)]
+pub struct AgentCancellation {
+    cancelled: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+}
+
+impl AgentCancellation {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        if !self.cancelled.swap(true, Ordering::SeqCst) {
+            self.notify.notify_one();
+        }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// 等到取消信号。已经取消时立即返回。
+    pub async fn cancelled(&self) {
+        if self.is_cancelled() {
+            return;
+        }
+        self.notify.notified().await;
+    }
+
+    /// 两个句柄是否共享同一份取消状态。用于注册表守卫避免误删后来者的令牌。
+    pub fn same_signal(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.notify, &other.notify)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentPolicy {
+    pub max_steps: usize,
+    pub max_tool_calls: usize,
+    pub max_parse_errors: usize,
+    pub allow_write: bool,
+    /// 非空时只允许这里列出的工具；空表示不限制。
+    pub allowed_tools: Vec<String>,
+    /// 永远禁止的工具；优先级高于 `allowed_tools`。
+    pub denied_tools: Vec<String>,
+    /// 工具能力闸门；默认拒绝网络、子进程和文件系统能力。
+    pub sandbox: SandboxPolicy,
+    pub timeout_ms: u64,
+}
+
+impl AgentPolicy {
+    /// 返回工具被本次运行策略拒绝的原因；`None` 表示放行。
+    pub fn tool_block_reason(&self, name: &str) -> Option<&'static str> {
+        if self.denied_tools.iter().any(|tool| tool == name) {
+            return Some("工具在本次运行的禁止清单中");
+        }
+        if !self.allowed_tools.is_empty() && !self.allowed_tools.iter().any(|tool| tool == name) {
+            return Some("工具不在本次运行的允许清单中");
+        }
+        None
+    }
+}
+
+impl Default for AgentPolicy {
+    fn default() -> Self {
+        Self {
+            max_steps: 8,
+            max_tool_calls: 8,
+            max_parse_errors: 2,
+            allow_write: false,
+            allowed_tools: Vec::new(),
+            denied_tools: Vec::new(),
+            sandbox: SandboxPolicy::default(),
+            timeout_ms: 120_000,
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum AgentError {
+    #[error("模型调用失败: {0}")]
+    Model(#[from] dimworld_llm::LlmError),
+    #[error("工具不存在: {0}")]
+    UnknownTool(String),
+    #[error("工具执行失败: {0}")]
+    Tool(#[from] ToolError),
+    #[error("模型没有返回合法决策: {0}")]
+    InvalidDecision(String),
+    #[error("Agent 运行超时")]
+    Timeout,
+    #[error("Agent 配置错误: {0}")]
+    Config(String),
+    #[error("Agent 运行不可恢复: {0}")]
+    NotResumable(String),
+}
+
+pub(crate) fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or_default()
+}

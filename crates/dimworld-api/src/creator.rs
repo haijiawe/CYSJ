@@ -1,0 +1,551 @@
+//! 驻团设定师：把一句 brief 变成结构化草稿。
+//!
+//! 这条管线与演出严格分开：不读聊天历史（只收调用方显式给的场景与在场角色），
+//! 不写任何文件，也不进记忆检索。采用与否由前端拿草稿走现有 CRUD 决定。
+
+use super::*;
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashSet;
+use troupe_llm::{ChatRequest, InMessage};
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub(crate) struct CreatorDraftRequest {
+    kind: String,
+    brief: String,
+    context: CreatorContext,
+    constraints: CreatorConstraints,
+    /// 「改一改」带上的上一版；没提到的字段保持不变。
+    previous: Option<Value>,
+}
+
+impl Default for CreatorDraftRequest {
+    fn default() -> Self {
+        Self {
+            kind: "character".into(),
+            brief: String::new(),
+            context: CreatorContext::default(),
+            constraints: CreatorConstraints::default(),
+            previous: None,
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct CreatorContext {
+    scene: String,
+    cast: Vec<String>,
+    /// 前端截好的最近几条原文，最多 3 条；服务端不再回头读盘。
+    recent: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+struct CreatorConstraints {
+    language: String,
+    max_words: usize,
+}
+
+impl Default for CreatorConstraints {
+    fn default() -> Self {
+        Self {
+            language: "zh".into(),
+            max_words: 220,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct CreatorDraftResponse {
+    kind: String,
+    /// 结构化草稿；模型没吐出合法 JSON 时为 `null`，原文放 `raw`。
+    draft: Option<Value>,
+    notes: String,
+    /// 服务端按“世界 / 角色 / 场景”三块先跑一遍检查；空表示三项齐全。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    issues: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    raw: Option<String>,
+}
+
+pub(crate) async fn draft(
+    State(state): State<Arc<ApiState>>,
+    Json(body): Json<CreatorDraftRequest>,
+) -> Result<Json<CreatorDraftResponse>, ApiError> {
+    let brief = body.brief.trim();
+    if brief.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "先写一句你想要什么"));
+    }
+    let kind = match body.kind.trim() {
+        "" | "character" => "character",
+        "world" => "world",
+        "plot" => "plot",
+        other => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!("不认识的草稿类型：{other}"),
+            ));
+        }
+    };
+
+    let request = ChatRequest {
+        model: state.engine.config.model.clone(),
+        messages: vec![
+            InMessage::new("system", system_prompt(kind, &body.constraints)),
+            InMessage::new("user", user_prompt(brief, &body.context, body.previous.as_ref())),
+        ],
+        temperature: 0.7,
+        top_p: 1.0,
+        max_tokens: Some(1_200),
+        frequency_penalty: 0.0,
+        presence_penalty: 0.0,
+        top_k: None,
+        min_p: 0.0,
+        repetition_penalty: 1.0,
+        dynatemp_range: 0.0,
+        dynatemp_exponent: 1.0,
+        logit_bias: Default::default(),
+        reasoning_effort: None,
+        stop: Vec::new(),
+    };
+
+    let mut stream = state
+        .engine
+        .model
+        .stream_chat(request)
+        .await
+        .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))?;
+
+    let mut text = String::new();
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(ChatDelta::Content(delta)) => text.push_str(&delta),
+            Ok(ChatDelta::Reasoning(_)) => {}
+            Ok(ChatDelta::Usage(_)) => {}
+            Err(err) => {
+                return Err(ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()));
+            }
+        }
+    }
+
+    let parsed = parse_draft(&text);
+    let structured = parsed.is_some();
+    let issues = if kind == "ensemble" {
+        parsed.as_ref().map(ensemble_issues).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let notes = if structured {
+        match kind {
+            "world" => "写了一版世界书条目，确认后再落盘。".to_string(),
+            "plot" => "排了三个节拍，可以挑一段插进本场。".to_string(),
+            "ensemble" if !issues.is_empty() => {
+                format!("搭了一组班底，但有 {} 处没落稳，先改一版。", issues.len())
+            }
+            "ensemble" => "搭了一组班底：世界、角色和第一幕，确认后再落盘。".to_string(),
+            _ => "写了一版角色草稿，确认后再建卡。".to_string(),
+        }
+    } else {
+        "这版没能结构化，原文放在下面，可以手动改。".to_string()
+    };
+
+    let response = CreatorDraftResponse {
+        kind: kind.to_string(),
+        draft: parsed,
+        notes,
+        issues,
+        raw: (!structured).then_some(text),
+    };
+    quota.settle().await;
+    Ok(Json(response))
+}
+
+async fn run_model(
+    state: &ApiState,
+    messages: Vec<InMessage>,
+    max_tokens: u32,
+    temperature: f32,
+) -> Result<(String, Option<troupe_llm::ChatUsage>), ApiError> {
+    let request = ChatRequest {
+        model: state.engine.config.model.clone(),
+        messages,
+        tools: Vec::new(),
+        temperature,
+        top_p: 1.0,
+        // 成团要同时装下世界书、三张角色卡和第一幕；4k 在真实中模上会把
+        // 最后的 opening 截断，JSON 因此永远闭不上。8k 留出足够余量。
+        max_tokens: Some(max_tokens),
+        frequency_penalty: 0.0,
+        presence_penalty: 0.0,
+        top_k: None,
+        min_p: 0.0,
+        repetition_penalty: 1.0,
+        dynatemp_range: 0.0,
+        dynatemp_exponent: 1.0,
+        logit_bias: Default::default(),
+        reasoning_effort: None,
+        stop: Vec::new(),
+    };
+
+    let mut stream = state
+        .engine
+        .model
+        .stream_chat(request)
+        .await
+        .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))?;
+
+    let mut text = String::new();
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(ChatDelta::Content(delta)) => text.push_str(&delta),
+            Ok(ChatDelta::Reasoning(_)) => {}
+            Err(err) => {
+                return Err(ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()));
+            }
+        }
+    }
+    Ok(text)
+}
+
+/// 自修轮的提示：只把上一版的断点/检查问题带回去，要求完整 JSON。
+fn repair_messages(
+    kind: &str,
+    limits: &CreatorConstraints,
+    previous: &str,
+    issues: &[String],
+) -> Vec<InMessage> {
+    let system = format!(
+        "{}\n这是自修轮：只修上一版草稿的问题，保留已经成立的设计，不扩写新方向。",
+        system_prompt(kind, limits)
+    );
+    let mut user = String::new();
+    if issues.is_empty() {
+        user.push_str("上一版不是完整 JSON，可能在中途被截断。保留已有内容，补齐缺少的部分");
+        if kind == "ensemble" {
+            user.push_str("；至少要有世界观、恰好 3 个角色和第一幕");
+        }
+        user.push_str("。\n");
+    } else {
+        user.push_str("上一版按世界 / 角色 / 场景检查出这些问题：\n");
+        for issue in issues {
+            user.push_str("- ");
+            user.push_str(issue);
+            user.push('\n');
+        }
+        user.push_str("只修这些点，其他字段原样保留。\n");
+    }
+    user.push_str("\n上一版原文：\n");
+    user.push_str(previous);
+    user.push_str("\n\n输出：单个完整 JSON，不要 markdown，不要解释。");
+    vec![
+        InMessage::new("system", system),
+        InMessage::new("user", user),
+    ]
+}
+
+fn system_prompt(kind: &str, limits: &CreatorConstraints) -> String {
+    let language = if limits.language.is_empty() {
+        "中文"
+    } else {
+        &limits.language
+    };
+    let max_words = if limits.max_words == 0 {
+        220
+    } else {
+        limits.max_words
+    };
+    let shape = match kind {
+        "world" => r#"{"book_name":"世界书名","entries":[{"keys":["触发词"],"content":"条目正文","comment":"一句话备注","position":0,"depth":4}]}"#,
+        "plot" => r#"{"summary":"本场一句话","beats":[{"kind":"action|dialogue|narration","text":"节拍正文","branch":"可选分支方向"}]}"#,
+        _ => r#"{"name":"名字","tagline":"一句话","description":"外貌、来历、当前处境","personality":"性格与说话方式","scenario":"初次见面的场景","first_mes":"开场白","mes_example":"{{user}}: …\n{{char}}: …","tags":["标签"],"avatar_prompt":"头像提示词"}"#,
+    };
+    format!(
+        "你是剧团驻团编剧，只写角色扮演用的素材，不写解释、不写前言。\n\
+         输出必须是单个 JSON 对象，不要 markdown 代码块，不要注释。\n\
+         语言：{language}。每个字段克制，总量不超过 {max_words} 字，除非字段本身需要更长。\n\
+         字段形状：{shape}\n\
+         角色要能立刻开口说话；世界书条目要能被关键词触发；剧情节拍要能直接演。\n\
+         不要替用户做决定，不要写用户没要求的世界观设定。"
+    )
+}
+
+fn ensemble_issues(draft: &Value) -> Vec<String> {
+    let mut issues = Vec::new();
+    let empty = Value::Null;
+    let world = draft.get("world").unwrap_or(&empty);
+    if world
+        .get("book_name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .is_empty()
+    {
+        issues.push("世界观缺书名".into());
+    }
+    match world.get("entries").and_then(Value::as_array) {
+        Some(entries) => {
+            if entries.len() < 3 {
+                issues.push("世界观少于 3 条规则，场景容易发空".into());
+            }
+            if entries.len() > 6 {
+                issues.push("世界观超过 6 条规则，先把场景收窄".into());
+            }
+            for (index, entry) in entries.iter().enumerate() {
+                let content = entry
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if content.is_empty() {
+                    issues.push(format!("世界观第 {} 条没有正文", index + 1));
+                } else if content.chars().count() < 12 {
+                    issues.push(format!("世界观第 {} 条太空，要写成能触碰或违反的规则", index + 1));
+                }
+                let has_keys = entry
+                    .get("keys")
+                    .and_then(Value::as_array)
+                    .map(|keys| {
+                        keys.iter().any(|key| {
+                            key.as_str().map(|text| !text.trim().is_empty()).unwrap_or(false)
+                        })
+                    })
+                    .unwrap_or(false);
+                if !has_keys {
+                    issues.push(format!("世界观第 {} 条没有触发词", index + 1));
+                }
+            }
+        }
+        None => issues.push("世界观缺条目".into()),
+    }
+
+    let mut names = Vec::new();
+    match draft.get("characters").and_then(Value::as_array) {
+        Some(characters) => {
+            if characters.len() != 3 {
+                issues.push("角色需要恰好 3 个".into());
+            }
+            for character in characters {
+                let name = character
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                let label = if name.is_empty() {
+                    "某个角色".to_string()
+                } else {
+                    names.push(name.to_string());
+                    name.to_string()
+                };
+                if name.is_empty() {
+                    issues.push("有角色缺名字".into());
+                }
+                for (field, label_text) in [
+                    ("tagline", "一句话身份"),
+                    ("description", "身份/处境"),
+                    ("personality", "性格"),
+                    ("scenario", "入场场景"),
+                    ("first_mes", "开场白"),
+                ] {
+                    if character
+                        .get(field)
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .is_empty()
+                    {
+                        issues.push(format!("{label}缺{label_text}"));
+                    }
+                }
+            }
+            let unique: HashSet<&str> = names.iter().map(String::as_str).collect();
+            if unique.len() != names.len() {
+                issues.push("角色名有重复".into());
+            }
+        }
+        None => issues.push("角色需要恰好 3 个".into()),
+    }
+
+    let opening = draft.get("opening").unwrap_or(&empty);
+    let speaker = opening
+        .get("speaker")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if speaker.is_empty() {
+        issues.push("第一幕缺说话人".into());
+    } else if !names.iter().any(|name| name == speaker) {
+        issues.push("第一幕的说话人不在角色表里".into());
+    }
+    for (field, label) in [("scene", "时间地点"), ("text", "可开演的正文")] {
+        if opening
+            .get(field)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .is_empty()
+        {
+            issues.push(format!("第一幕缺{label}"));
+        }
+    }
+    let beat_count = opening
+        .get("beats")
+        .and_then(Value::as_array)
+        .map(|beats| {
+            beats
+                .iter()
+                .filter(|beat| beat.as_str().map(|text| !text.trim().is_empty()).unwrap_or(true))
+                .count()
+        })
+        .unwrap_or(0);
+    if beat_count == 0 {
+        issues.push("第一幕缺可演方向".into());
+    }
+    issues
+}
+
+fn user_prompt(brief: &str, context: &CreatorContext, previous: Option<&Value>) -> String {
+    let mut out = format!("brief：{brief}");
+    if let Some(previous) = previous {
+        out.push_str("\n上一版草稿（只改 brief 提到的部分，其余字段原样保留）：");
+        out.push_str(&previous.to_string());
+    }
+    if !context.scene.trim().is_empty() {
+        out.push_str(&format!("\n当前场景：{}", context.scene.trim()));
+    }
+    if !context.cast.is_empty() {
+        out.push_str(&format!("\n在场角色：{}", context.cast.join("、")));
+    }
+    if !context.recent.is_empty() {
+        out.push_str("\n最近几条（只作语气参考，不要续写）：");
+        for line in context.recent.iter().take(3) {
+            out.push_str(&format!("\n- {line}"));
+        }
+    }
+    out
+}
+
+/// 模型偶尔会裹一层 ```json。剥掉围栏再取第一个 `{` 到最后一个 `}`，
+/// 仍解析不了就返回 `None`，让前端把原文交给人改。
+fn parse_draft(text: &str) -> Option<Value> {
+    let mut body = text.trim();
+    if let Some(rest) = body.strip_prefix("```") {
+        let rest = rest.strip_prefix("json").unwrap_or(rest);
+        body = rest.trim_start();
+        if let Some(end) = body.rfind("```") {
+            body = &body[..end];
+        }
+    }
+    let start = body.find('{')?;
+    let end = body.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    serde_json::from_str(&body[start..=end]).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_fenced_json() {
+        let value = parse_draft("```json\n{\"name\":\"林砚\"}\n```").unwrap();
+        assert_eq!(value["name"], "林砚");
+    }
+
+    #[test]
+    fn keeps_prose_out_of_the_way() {
+        assert!(parse_draft("先说明一下：\n{\"name\":\"林砚\"}\n以上。").is_some());
+        assert!(parse_draft("完全没有 JSON").is_none());
+    }
+
+    #[test]
+    fn prompt_carries_brief_and_context() {
+        let context = CreatorContext {
+            scene: "打烊后的书店".into(),
+            cast: vec!["林砚".into()],
+            recent: vec!["雨这么大".into()],
+        };
+        let text = user_prompt("克制一点", &context, None);
+        assert!(text.contains("克制一点"));
+        assert!(text.contains("打烊后的书店"));
+        assert!(text.contains("林砚"));
+    }
+
+    #[test]
+    fn ensemble_prompt_requires_a_playable_cast_and_opening() {
+        let limits = CreatorConstraints::default();
+        let prompt = system_prompt("ensemble", &limits);
+        assert!(prompt.contains("角色恰好 3 个"));
+        assert!(prompt.contains("first_mes"));
+        assert!(prompt.contains("opening.speaker"));
+        assert!(prompt.contains("单人可开演"));
+        assert!(prompt.contains("1200"));
+    }
+
+    #[test]
+    fn ensemble_issues_checks_world_cast_and_scene() {
+        let valid = serde_json::json!({
+            "world": {
+                "book_name": "雪线",
+                "entries": [
+                    {"keys": ["铜钟"], "content": "当众说谎，铜钟会自己响半声，说谎的人要补写一条真话。"},
+                    {"keys": ["三号房"], "content": "三号房每年换一次房牌，住进去的人第二天会少一个。"},
+                    {"keys": ["铁炉"], "content": "铁炉只烧桦木，烧带字的木头会把上面的字念给全堂听。"}
+                ]
+            },
+            "characters": [
+                {"name": "柳三更", "tagline": "掌柜", "description": "守着账本", "personality": "笑着算账", "scenario": "柜台后擦账本", "first_mes": "住店先写字。"},
+                {"name": "贺兰缺", "tagline": "猎户", "description": "抱着木匣", "personality": "话少", "scenario": "进门坐在炉边", "first_mes": "住到雪停。"},
+                {"name": "阿箬", "tagline": "找哥哥的姑娘", "description": "兜帽滴水", "personality": "先笑后问", "scenario": "推门看房牌", "first_mes": "三号房住过谁？"}
+            ],
+            "opening": {
+                "speaker": "柳三更",
+                "scene": "冬至夜，雪线客栈大堂，三个人先后进门。",
+                "text": "门被风撞开，柳三更把账本推到柜台外沿。",
+                "beats": ["写下真名", "问房牌", "烧掉带字的木头"]
+            }
+        });
+        assert!(ensemble_issues(&valid).is_empty());
+
+        let weak = serde_json::json!({
+            "world": {"book_name": "雪线", "entries": []},
+            "characters": [
+                {"name": "甲", "tagline": "掌柜", "description": "守着账本", "personality": "笑着算账", "scenario": "", "first_mes": ""}
+            ],
+            "opening": {"speaker": "乙", "scene": "", "text": "", "beats": []}
+        });
+        let issues = ensemble_issues(&weak);
+        assert!(issues.iter().any(|issue| issue.contains("世界观少于 3 条")));
+        assert!(issues.iter().any(|issue| issue.contains("角色需要恰好 3 个")));
+        assert!(issues.iter().any(|issue| issue.contains("缺入场场景")));
+        assert!(issues.iter().any(|issue| issue.contains("第一幕缺时间地点")));
+        assert!(issues.iter().any(|issue| issue.contains("说话人不在角色表里")));
+    }
+
+    #[test]
+    fn repair_prompt_carries_the_missing_parts() {
+        let messages = repair_messages(
+            "ensemble",
+            &CreatorConstraints::default(),
+            r#"{"characters":[{"name":"林砚"}]}"#,
+            &["林砚缺入场场景".into(), "第一幕缺时间地点".into()],
+        );
+        assert!(messages[1].content.contains("林砚缺入场场景"));
+        assert!(messages[1].content.contains("第一幕缺时间地点"));
+        assert!(messages[1].content.contains("上一版原文"));
+        assert!(messages[1].content.contains("单个完整 JSON"));
+    }
+
+    #[test]
+    fn parses_ensemble_shape() {
+        let value = parse_draft(
+            r#"{"world":{"book_name":"雪灯"},"characters":[{"name":"林砚"},{"name":"阿栖"},{"name":"白鹭"}],"opening":{"speaker":"林砚","text":"雪落下来。"}}"#,
+        )
+        .unwrap();
+        assert_eq!(value["characters"].as_array().unwrap().len(), 3);
+        assert_eq!(value["opening"]["speaker"], "林砚");
+    }
+}

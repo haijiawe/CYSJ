@@ -1,0 +1,10 @@
+[package]
+name = "host-sdk-example"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "只依赖 dimworld-sdk 一条的最小宿主示例；可以整份复制成新项目骨架。"
+
+[dependencies]
+dimworld-sdk = { path = "../../crates/dimworld-sdk" }

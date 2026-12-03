@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "examples/*"]
+
+# 每个 crate 的 Cargo.toml 都是自包含的：不继承 workspace.package，
+# 也不用 workspace.dependencies。这样单独复制一个 crate 或一整组
+# 依赖闭包到别的项目里，仍然能独立解析；根工作区只负责本地开发。
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.dev]
+debug = 1

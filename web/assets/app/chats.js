@@ -1,0 +1,278 @@
+// 工作台 · 会话列表、搜索、加载与增删改
+import {
+  escapeHtml,
+  getJSON,
+  getJSONWithMeta,
+  postJSON,
+  postJSONWithMeta,
+  putJSONWithMeta,
+  toast,
+} from "./api.js";
+import { state } from "./state.js";
+import { $ } from "./dom.js";
+import { chatPath, dateLabel, settingsPath } from "./format.js";
+import { buildSettingsFromForm } from "./settings.js";
+import { renderCharacters, selectCharacter } from "./characters.js";
+import { renderAll, renderChatHeader } from "./render.js";
+import { scrollMessagesToBottom } from "./messages.js";
+import { refreshContext } from "./context.js";
+
+export function hitLabel(hit) {
+  if (hit.kind === "group") return "群聊";
+  return hit.owner_name || "角色";
+}
+
+export function renderRecentChats() {
+  const box = $("#recentChatList");
+  if (!box) return;
+  const hits = state.recentChats || [];
+  const count = $("#recentCount");
+  if (count) count.textContent = hits.length ? `${hits.length} 条` : "—";
+  box.innerHTML = hits.length
+    ? hits.slice(0, 5).map((hit, index) => `<button type="button" class="recent-chat" data-recent-index="${index}">
+          <span class="recent-owner">${escapeHtml(hitLabel(hit))}</span>
+          <span class="recent-title">${escapeHtml(hit.title || hit.chat_id)}</span>
+          <span class="recent-time">${escapeHtml(dateLabel(hit.updated_at_ms))}</span>
+        </button>`).join("")
+    : '<div class="recent-empty">还没有可显示的会话。</div>';
+}
+
+export function renderChatSearch(query) {
+  const box = $("#chatSearchResults");
+  if (!box) return;
+  const q = String(query || "").trim();
+  box.hidden = !q;
+  if (!q) {
+    box.innerHTML = "";
+    return;
+  }
+  const hits = state.chatSearchHits || [];
+  box.innerHTML = `<div class="search-result-title">聊天记录 <span>${hits.length} 条</span></div>` + (hits.length
+    ? hits.map((hit, index) => `<button type="button" class="search-result" data-search-index="${index}">
+          <span class="search-result-top"><b>${escapeHtml(hitLabel(hit))}</b><small>${escapeHtml(hit.title || hit.chat_id)}</small></span>
+          <span class="search-result-snippet">${escapeHtml(hit.snippet || "（空）")}</span>
+        </button>`).join("")
+    : '<div class="search-empty">没有匹配的聊天。按消息正文搜索，不是角色名。</div>');
+}
+
+export async function performChatSearch(query) {
+  const q = String(query || "").trim();
+  if (!q) {
+    state.chatSearchHits = [];
+    renderChatSearch("");
+    return;
+  }
+  try {
+    state.chatSearchHits = await getJSON(`api/chats/search?q=${encodeURIComponent(q)}&limit=20`);
+  } catch (err) {
+    state.chatSearchHits = [];
+    toast(`搜索失败：${err.message}`, true);
+  }
+  renderChatSearch(q);
+}
+
+export async function loadRecentChats() {
+  try {
+    state.recentChats = await getJSON("api/chats/recent?limit=8");
+  } catch (_) {
+    state.recentChats = [];
+  }
+  renderRecentChats();
+}
+
+export async function openSearchHit(hit) {
+  if (!hit) return;
+  if (hit.kind === "group") {
+    toast("群聊会话请在管理页的群聊标签中打开。");
+    return;
+  }
+  if (!hit.character_id) return;
+  $("#charSearch").value = "";
+  renderCharacters();
+  renderChatSearch("");
+  if (state.character?.id !== hit.character_id) await selectCharacter(hit.character_id);
+  await loadChat(hit.character_id, hit.chat_id);
+}
+
+export async function loadChat(characterId, chatId) {
+  if (!state.character || !characterId) return;
+  state.chatReady = false;
+  state.chatId = chatId || "default";
+  localStorage.setItem(`Dimworld.chat.${state.character.id}`, state.chatId);
+
+  const { data: chat, response } = await getJSONWithMeta(chatPath(characterId, state.chatId));
+  state.chatRevision = response.headers.get("etag");
+  const settingsResult = await getJSONWithMeta(settingsPath(characterId, state.chatId)).catch(() => ({
+    data: {},
+    response: null,
+  }));
+  const chatSettings = settingsResult.data;
+  state.chatSettingsRevision = settingsResult.response?.headers.get("etag") || null;
+  state.chat = await ensureGreeting(chat);
+  state.chatSettings = chatSettings || {};
+  state.promptOrderDraft = null;
+  state.customPromptDraft = null;
+  state.context = null;
+  state.chats = await getJSON(`api/characters/${encodeURIComponent(characterId)}/chats`).catch(() => state.chats);
+  if (state.scene?.type === "character" && state.scene.characterId === characterId) {
+    state.sceneChats = state.chats;
+  }
+  state.chatReady = true;
+  renderAll();
+  scrollMessagesToBottom();
+  document.dispatchEvent(new CustomEvent("dimworld:chat-loaded"));
+  document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
+  refreshContext(true);
+  loadRecentChats().catch((err) => console.warn("刷新最近会话失败", err));
+}
+
+export async function renameCurrentChat() {
+  if (!state.character || !state.chatId) return;
+  const name = prompt("新的会话名", state.chatId);
+  if (!name?.trim() || name.trim() === state.chatId) return;
+  try {
+    const result = await postJSON(
+      `api/chats/${encodeURIComponent(state.character.id)}/${encodeURIComponent(state.chatId)}/rename`,
+      { name: name.trim() },
+    );
+    await loadChat(state.character.id, result.chat_id);
+    toast("会话已重命名");
+  } catch (err) { toast(`重命名失败：${err.message}`, true); }
+}
+
+export async function deleteCurrentChat() {
+  if (!state.character || !state.chatId) return;
+  if (!confirm(`删除会话「${state.chatId}」？消息和向量索引都会移除，且不可恢复。`)) return;
+  try {
+    await getJSON(
+      `api/chats/${encodeURIComponent(state.character.id)}/${encodeURIComponent(state.chatId)}`,
+      { method: "DELETE" },
+    );
+    const remaining = (state.chats || []).filter((id) => id !== state.chatId);
+    await loadChat(state.character.id, remaining[0] || "default");
+    toast("会话已删除");
+  } catch (err) { toast(`删除失败：${err.message}`, true); }
+}
+
+export async function toggleHiddenChat() {
+  if (!state.character || !state.chatId) return;
+  const next = !state.chatSettings?.hidden;
+  try {
+    const settings = { ...buildSettingsFromForm(), hidden: next };
+    const headers = state.chatSettingsRevision
+      ? { "if-match": state.chatSettingsRevision }
+      : {};
+    const { data: saved, response } = await putJSONWithMeta(settingsPath(), settings, { headers });
+    state.chatSettings = saved;
+    state.chatSettingsRevision = response.headers.get("etag") || state.chatSettingsRevision;
+    const hideBtn = $("#dataHideChatBtn");
+    if (hideBtn) hideBtn.textContent = next ? "取消隐藏当前会话" : "隐藏当前会话";
+    toast(next ? "会话已从最近列表隐藏" : "会话已取消隐藏");
+    await loadRecentChats();
+    renderChatHeader();
+  } catch (err) { toast(err.message, true); }
+}
+
+export async function saveChat(chat) {
+  const headers = state.chatRevision
+    ? { "if-match": state.chatRevision }
+    : { "if-none-match": "*" };
+  const { data, response } = await postJSONWithMeta(chatPath(), chat, { headers });
+  state.chatRevision = response.headers.get("etag");
+  return data;
+}
+
+export async function newChat(greetingIndex = state.greetingIndex) {
+  if (!state.character || state.streaming) return;
+  const list = greetingList(state.character);
+  const index = Number.isInteger(greetingIndex)
+    ? Math.max(0, Math.min(greetingIndex, Math.max(0, list.length - 1)))
+    : 0;
+  const stamp = new Date();
+  const date = [
+    stamp.getFullYear(),
+    String(stamp.getMonth() + 1).padStart(2, "0"),
+    String(stamp.getDate()).padStart(2, "0"),
+  ].join("");
+  const time = [
+    String(stamp.getHours()).padStart(2, "0"),
+    String(stamp.getMinutes()).padStart(2, "0"),
+    String(stamp.getSeconds()).padStart(2, "0"),
+  ].join("");
+  const id = `chat-${date}-${time}`;
+  const chat = {
+    header: {
+      chat_metadata: { greeting_index: index },
+      user_name: "unused",
+      character_name: "unused",
+    },
+    messages: [],
+  };
+  const text = greetingText(state.character, index);
+  if (text) {
+    chat.messages.push({
+      name: state.character.name,
+      is_user: false,
+      is_system: false,
+      send_date: new Date().toISOString(),
+      mes: text,
+      extra: {},
+      swipes: [],
+      swipe_id: 0,
+      swipe_info: [],
+    });
+  }
+  state.greetingIndex = index;
+  state.chatId = id;
+  state.chat = chat;
+  state.chatRevision = null;
+  await saveChat(chat);
+  state.chats = await getJSON(`api/characters/${encodeURIComponent(state.character.id)}/chats`);
+  state.sceneChats = state.chats;
+  await loadChat(state.character.id, id);
+  toast(index > 0 ? `已用${list[index].label}新建对话` : "已新建对话");
+  document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
+}
+
+export function greetingList(character) {
+  if (!character) return [];
+  const list = [];
+  if (character.first_mes) list.push({ label: "默认开场", text: character.first_mes });
+  (character.alternate_greetings || []).forEach((text, index) => {
+    if (text) list.push({ label: `备选 ${index + 1}`, text });
+  });
+  return list;
+}
+
+export function greetingText(character, index) {
+  const list = greetingList(character);
+  if (!list.length) return "";
+  const safe = Number.isInteger(index) ? Math.max(0, Math.min(index, list.length - 1)) : 0;
+  return list[safe].text;
+}
+
+export async function ensureGreeting(chat) {
+  if (!state.character || !chat || chat.messages?.length) return chat;
+  const header = chat.header && typeof chat.header === "object"
+    ? chat.header
+    : { chat_metadata: {}, user_name: "unused", character_name: "unused" };
+  const stored = Number(header.chat_metadata?.greeting_index);
+  const index = Number.isInteger(stored) ? stored : state.greetingIndex;
+  const text = greetingText(state.character, index);
+  if (!text) return chat;
+  const greeting = {
+    name: state.character.name,
+    is_user: false,
+    is_system: false,
+    send_date: new Date().toISOString(),
+    mes: text,
+    extra: {},
+    swipes: [],
+    swipe_id: 0,
+    swipe_info: [],
+  };
+  chat.header = header;
+  chat.messages = [greeting];
+  await saveChat(chat);
+  return chat;
+}

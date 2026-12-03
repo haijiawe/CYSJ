@@ -1,0 +1,18 @@
+[package]
+name = "embed-example"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "复用示例：在宿主 axum 服务里 nest dimworld-api，并直接使用 Engine。"
+
+[dependencies]
+dimworld-api = { path = "../../crates/dimworld-api" }
+dimworld-ext = { path = "../../crates/dimworld-ext" }
+dimworld-core = { path = "../../crates/dimworld-core" }
+dimworld-llm = { path = "../../crates/dimworld-llm" }
+dimworld-store = { path = "../../crates/dimworld-store" }
+anyhow = "1"
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "io-util"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }

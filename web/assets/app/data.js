@@ -1,0 +1,250 @@
+// 工作台 · 备份、导入导出、Persona 与首屏数据加载
+import {
+  deleteJSON,
+  downloadFile,
+  escapeAttr,
+  escapeHtml,
+  getJSON,
+  postJSON,
+  putJSON,
+  toast,
+} from "./api.js";
+import { state } from "./state.js";
+import { $, $$ } from "./dom.js";
+import { chatPath } from "./format.js";
+import { renderPreset } from "./presets.js";
+import { renderPersona } from "./settings.js";
+import { loadCharacters } from "./characters.js";
+import { loadChat, loadRecentChats, toggleHiddenChat } from "./chats.js";
+import { renderQuickStrip } from "./render.js";
+import { closeModal, openModal } from "./actions.js";
+
+export function downloadFrom(path, filename) {
+  downloadFile(path, filename).catch((err) => toast(`下载失败：${err.message}`, true));
+}
+
+export async function createBackupNow() {
+  const label = prompt("备份备注（可留空）", "manual");
+  if (label === null) return;
+  try {
+    const result = await postJSON("api/backups", { label: label.trim() || "manual" });
+    const backup = result.backup || {};
+    toast(`备份完成：${backup.files ?? 0} 个文件`);
+  } catch (err) { toast(`备份失败：${err.message}`, true); }
+}
+
+export function openBackupList() {
+  getJSON("api/backups").then((data) => {
+    const backups = data.backups || [];
+    openModal({
+      title: "备份列表",
+      body: backups.length
+        ? `<div class="backup-list">${backups.map((backup) => `<div class="backup-row">
+              <div><b>${escapeHtml(backup.label || backup.id)}</b><small>${escapeHtml(backup.id)} · ${backup.files} 文件 · ${Math.round(Number(backup.bytes || 0) / 1024)} KB</small></div>
+              <div class="backup-actions">
+                <button class="ghost-btn" data-restore-backup="${escapeAttr(backup.id)}">恢复</button>
+                <button class="ghost-btn danger" data-delete-backup="${escapeAttr(backup.id)}">删除</button>
+              </div>
+            </div>`).join("")}</div>`
+        : '<div class="empty-state small"><span>还没有备份。备份会复制整个 data 目录（不含旧备份）。</span></div>',
+      confirmText: "关闭",
+      onOpen: () => {
+        $$("[data-restore-backup]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            const id = button.dataset.restoreBackup;
+            if (!confirm(`恢复备份「${id}」会覆盖当前所有数据，继续？`)) return;
+            if (!confirm("恢复前会自动创建 restore-safety 备份，但仍会覆盖当前角色/聊天/记忆。确定恢复？")) return;
+            try {
+              button.disabled = true;
+              await postJSON(`api/backups/${encodeURIComponent(id)}/restore`, { confirm: true });
+              closeModal();
+              toast("备份已恢复，正在重新加载");
+              await loadCharacters();
+              await loadRecentChats();
+            } catch (err) {
+              toast(`恢复失败：${err.message}`, true);
+            } finally {
+              button.disabled = false;
+            }
+          });
+        });
+        $$("[data-delete-backup]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            const id = button.dataset.deleteBackup;
+            if (!confirm(`删除备份「${id}」？`)) return;
+            try {
+              await deleteJSON(`api/backups/${encodeURIComponent(id)}`);
+              button.closest(".backup-row")?.remove();
+              toast("备份已删除");
+            } catch (err) { toast(err.message, true); }
+          });
+        });
+      },
+      onConfirm: async () => closeModal(),
+    });
+  }).catch((err) => toast(err.message, true));
+}
+
+export function importChatFile() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".jsonl,.json,application/json";
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file || !state.character) return;
+    const target = prompt("导入为新会话 ID（不要覆盖正在聊的会话）", `imported-${Date.now()}`);
+    if (!target?.trim()) return;
+    const id = target.trim();
+    const body = await file.arrayBuffer();
+    try {
+      await getJSON(`api/chats/${encodeURIComponent(state.character.id)}/${encodeURIComponent(id)}/import?overwrite=false`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body,
+      });
+    } catch (err) {
+      if (!confirm(`导入失败：${err.message}\n如果目标已存在，是否覆盖它？`)) return;
+      await getJSON(`api/chats/${encodeURIComponent(state.character.id)}/${encodeURIComponent(id)}/import?overwrite=true`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body,
+      });
+    }
+    toast(`聊天已导入：${id}`);
+    await loadChat(state.character.id, id);
+  };
+  input.click();
+}
+
+export function importCharacterJson() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      await getJSON("api/characters/import-json", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: text,
+      });
+      toast("角色 JSON 已导入");
+      await loadCharacters();
+    } catch (err) { toast(`导入失败：${err.message}`, true); }
+  };
+  input.click();
+}
+
+export function openPersonaManager() {
+  const rows = (state.personas || []).map((persona) => ({ ...persona }));
+  const rowHtml = (persona) => `<div class="persona-row" data-persona-row>
+      <label>ID<input data-persona-field="id" value="${escapeAttr(persona.id)}" placeholder="lyra-player"></label>
+      <label>名称<input data-persona-field="name" value="${escapeAttr(persona.name)}" placeholder="旅人"></label>
+      <label class="wide">描述<textarea data-persona-field="description" rows="3" placeholder="身份、立场、说话方式……">${escapeHtml(persona.description)}</textarea></label>
+      <button type="button" class="manage-icon" data-remove-persona title="删除">×</button>
+    </div>`;
+  const bodyFor = () => `<div class="persona-editor">${rows.map(rowHtml).join("")}</div>
+      <div class="chat-action-row"><button type="button" class="ghost-btn" id="addPersonaRow">新增 Persona</button></div>
+      <div class="modal-note">Persona 是跨会话复用的身份；选中后会覆盖会话里手填的显示名和描述。最多 20 个。</div>`;
+  const collectRows = () => $$("[data-persona-row]", $("#modalBody")).map((row) => ({
+    id: $("[data-persona-field=id]", row).value.trim(),
+    name: $("[data-persona-field=name]", row).value.trim(),
+    description: $("[data-persona-field=description]", row).value.trim(),
+  })).filter((persona) => persona.id || persona.name || persona.description);
+  openModal({
+    title: "Persona 管理",
+    body: bodyFor(),
+    confirmText: "保存",
+    onOpen: () => {
+      $("#modalBody").addEventListener("click", (event) => {
+        const remove = event.target.closest("[data-remove-persona]");
+        if (remove) {
+          remove.closest("[data-persona-row]")?.remove();
+        }
+        if (event.target.id === "addPersonaRow") {
+          const current = collectRows();
+          rows.length = 0;
+          rows.push(...current, { id: `persona-${Date.now()}`, name: "", description: "" });
+          $("#modalBody").innerHTML = bodyFor();
+        }
+      });
+    },
+    onConfirm: async () => {
+      const items = collectRows();
+      if (!items.length) throw new Error("至少保留一个 Persona");
+      await putJSON("api/personas", items);
+      state.personas = items;
+      toast("Persona 已保存");
+      renderPreset();
+    },
+  });
+}
+
+export function openDataModal() {
+  const hasChat = Boolean(state.character && state.chatId);
+  const hasCharacter = Boolean(state.character?.id);
+  openModal({
+    title: "数据与迁移",
+    body: `
+        <div class="data-note">备份复制整个 data 目录（角色、聊天、记忆、世界书、预设），不含旧备份。恢复会覆盖当前数据，但会先自动创建 safety 备份。</div>
+        <div class="chat-action-row">
+          <button class="ghost-btn" id="dataBackupBtn">创建备份</button>
+          <button class="ghost-btn" id="dataBackupListBtn">备份列表</button>
+        </div>
+        <div class="chat-action-row">
+          <button class="ghost-btn" id="dataExportChatBtn" ${hasChat ? "" : "disabled"}>导出当前会话 JSONL</button>
+          <button class="ghost-btn" id="dataImportChatBtn" ${hasCharacter ? "" : "disabled"}>导入聊天到新会话</button>
+        </div>
+        <div class="chat-action-row">
+          <button class="ghost-btn" id="dataExportPngBtn" ${hasCharacter ? "" : "disabled"}>导出角色 PNG</button>
+          <button class="ghost-btn" id="dataExportJsonBtn" ${hasCharacter ? "" : "disabled"}>导出角色 JSON</button>
+          <button class="ghost-btn" id="dataImportJsonBtn">导入角色 JSON</button>
+        </div>
+        <div class="chat-action-row">
+          <button class="ghost-btn" id="dataHideChatBtn" ${hasChat ? "" : "disabled"}>${state.chatSettings?.hidden ? "取消隐藏当前会话" : "隐藏当前会话"}</button>
+        </div>
+        <div class="modal-note">导出文件直接下载；导入聊天默认不覆盖已有会话。</div>`,
+    confirmText: "关闭",
+    onOpen: () => {
+      $("#dataBackupBtn").addEventListener("click", createBackupNow);
+      $("#dataBackupListBtn").addEventListener("click", openBackupList);
+      $("#dataExportChatBtn").addEventListener("click", () => {
+        if (!hasChat) return;
+        downloadFrom(`${chatPath()}/export`, `${state.character.id}-${state.chatId}.jsonl`);
+      });
+      $("#dataImportChatBtn").addEventListener("click", importChatFile);
+      $("#dataExportPngBtn").addEventListener("click", () => {
+        if (!hasCharacter) return;
+        downloadFrom(`api/characters/${encodeURIComponent(state.character.id)}/export?format=png`, `${state.character.id}.png`);
+      });
+      $("#dataExportJsonBtn").addEventListener("click", () => {
+        if (!hasCharacter) return;
+        downloadFrom(`api/characters/${encodeURIComponent(state.character.id)}/export?format=json`, `${state.character.id}.json`);
+      });
+      $("#dataImportJsonBtn").addEventListener("click", importCharacterJson);
+      $("#dataHideChatBtn").addEventListener("click", () => toggleHiddenChat());
+    },
+    onConfirm: async () => closeModal(),
+  });
+}
+
+export async function loadQuickReplies() {
+  try {
+    state.quickReplies = await getJSON("api/quick-replies");
+  } catch (_) {
+    state.quickReplies = [];
+  }
+  renderQuickStrip();
+}
+
+export async function loadPersonas() {
+  try {
+    state.personas = await getJSON("api/personas");
+  } catch (_) {
+    state.personas = [];
+  }
+  renderPersona();
+  renderPreset();
+}

@@ -1,0 +1,1008 @@
+//! 群聊：群定义、成员、群会话、开场白，以及多角色轮流发言的生成。
+
+use super::*;
+
+pub(crate) async fn list_groups(
+    State(state): State<Arc<ApiState>>,
+) -> Result<Json<Vec<Group>>, ApiError> {
+    let groups = state
+        .engine
+        .store
+        .list_groups()
+        .map_err(ApiError::from_store)?;
+    Ok(Json(groups))
+}
+
+pub(crate) async fn create_group(
+    State(state): State<Arc<ApiState>>,
+    Json(mut group): Json<Group>,
+) -> Result<Json<Group>, ApiError> {
+    if group.name.trim().is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "群聊名不能为空"));
+    }
+    if group.members.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "群聊至少需要一个成员",
+        ));
+    }
+    group.id.clear();
+    let saved = state
+        .engine
+        .store
+        .save_group(&group)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(saved))
+}
+
+/// 导入本项目 Group JSON。成员可以是角色 id，也可以是 `characters/Foo.png`
+/// 这样的文件名；文件名会按 id、再去扩展名、再按角色名匹配现有角色卡。
+pub(crate) async fn import_group(
+    State(state): State<Arc<ApiState>>,
+    Json(raw): Json<serde_json::Value>,
+) -> Result<Json<Group>, ApiError> {
+    let mut group: Group = Group::from_json_value(&raw).map_err(|err| {
+        ApiError::new(StatusCode::BAD_REQUEST, format!("群定义 JSON 无效：{err}"))
+    })?;
+    if group.name.trim().is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "群聊名不能为空"));
+    }
+    let cards = state
+        .engine
+        .store
+        .list_characters()
+        .map_err(ApiError::from_store)?;
+    let mut resolved = Vec::new();
+    for raw_member in &group.members {
+        let trimmed = raw_member.trim();
+        let file_name = trimmed.rsplit('/').next().unwrap_or(trimmed).to_string();
+        let stem = file_name
+            .strip_suffix(".png")
+            .or_else(|| file_name.strip_suffix(".json"))
+            .unwrap_or(&file_name);
+        if state.engine.store.load_character(stem).is_ok() {
+            resolved.push(stem.to_string());
+            continue;
+        }
+        if let Some(card) = cards
+            .iter()
+            .find(|card| card.id == stem || card.name == stem || card.name == trimmed)
+        {
+            resolved.push(card.id.clone());
+        }
+    }
+    if resolved.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "群定义里没有能在角色库中找到的成员",
+        ));
+    }
+    group.members = resolved;
+    if group.metadata.is_null() {
+        group.metadata = json!({});
+    }
+    group.id.clear();
+    let saved = state
+        .engine
+        .store
+        .save_group(&group)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(saved))
+}
+
+pub(crate) async fn get_group(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Group>, ApiError> {
+    let group = state
+        .engine
+        .store
+        .load_group(&id)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(group))
+}
+
+pub(crate) async fn update_group(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Json(mut group): Json<Group>,
+) -> Result<Json<Group>, ApiError> {
+    if group.name.trim().is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "群聊名不能为空"));
+    }
+    if group.members.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "群聊至少需要一个成员",
+        ));
+    }
+    group.id = id;
+    let saved = state
+        .engine
+        .store
+        .save_group(&group)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(saved))
+}
+
+pub(crate) async fn delete_group(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state
+        .engine
+        .store
+        .delete_group(&id)
+        .map_err(ApiError::from_store)?;
+    state
+        .engine
+        .store
+        .delete_group_memory(&id)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(OkResponse::default()))
+}
+
+/// 列出群成员可用的群专用开场白，供新建群会话时选择。
+/// `source=group` 是角色卡 `group_only_greetings`；`source=first_mes` 是没有
+/// 群开场时的个人首句回退，前端仍会把回退项呈现为“默认开场”。
+pub(crate) async fn list_group_greetings(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<GroupGreetingsResponse>, ApiError> {
+    let group = state
+        .engine
+        .store
+        .load_group(&id)
+        .map_err(ApiError::from_store)?;
+    let mut items: Vec<GroupGreetingItem> = Vec::new();
+    for member_id in &group.members {
+        let Ok(card) = state.engine.store.load_character(member_id) else {
+            continue;
+        };
+        for (index, text) in card.group_only_greetings.iter().enumerate() {
+            if text.trim().is_empty() {
+                continue;
+            }
+            items.push(GroupGreetingItem {
+                member_id: member_id.clone(),
+                member_name: card.name.clone(),
+                text: text.clone(),
+                index,
+                source: "group".into(),
+            });
+        }
+    }
+    if !items.iter().any(|item| item.source == "group") {
+        for member_id in &group.members {
+            let Ok(card) = state.engine.store.load_character(member_id) else {
+                continue;
+            };
+            if card.first_mes.trim().is_empty() {
+                continue;
+            }
+            items.push(GroupGreetingItem {
+                member_id: member_id.clone(),
+                member_name: card.name.clone(),
+                text: card.first_mes.clone(),
+                index: 0,
+                source: "first_mes".into(),
+            });
+            break;
+        }
+    }
+    Ok(Json(GroupGreetingsResponse { items }))
+}
+
+pub(crate) async fn list_group_chats(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<String>>, ApiError> {
+    let chats = state
+        .engine
+        .store
+        .list_group_chats(&id)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(chats))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+#[derive(Default)]
+pub(crate) struct CreateGroupChatRequest {
+    chat_id: String,
+    /// 可选：指定群专用开场白文本；不传时按成员顺序选第一条群开场。
+    greeting: Option<String>,
+    /// 可选：开场白所属成员的 id；传了就能把首条 assistant 绑定到正确发言者。
+    speaker_id: Option<String>,
+}
+
+/// 新建群会话时写入群专用开场白（角色卡 `group_only_greetings`），
+/// 没有群开场时退回成员的第一条开场白。避免前端只能 PUT 一个空聊天。
+pub(crate) async fn create_group_chat(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Json(body): Json<CreateGroupChatRequest>,
+) -> Result<Json<CreatedChatResponse>, ApiError> {
+    require_extension(&state, "groups")?;
+    let chat_id = body.chat_id.trim();
+    // 只收 safe_id 原样保留的字符。以前允许 `.`，但 safe_id 会把点丢掉，
+    // 「a.b」会安静地落成「ab」，和已有的「ab」撞在一起。
+    if chat_id.is_empty()
+        || !chat_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "群会话 ID 只能包含字母、数字、-、_（落盘时其它符号会被去掉，所以一律不收）",
+        ));
+    }
+    let group = state
+        .engine
+        .store
+        .load_group(&id)
+        .map_err(ApiError::from_store)?;
+    if state
+        .engine
+        .store
+        .list_group_chats(&id)
+        .map_err(ApiError::from_store)?
+        .iter()
+        .any(|name| name == chat_id)
+    {
+        return Err(ApiError::new(StatusCode::CONFLICT, "群会话已存在"));
+    }
+
+    let mut source: Option<(String, String, String)> = None;
+    if let Some(greeting) = body.greeting.filter(|text| !text.trim().is_empty()) {
+        let member_id = body
+            .speaker_id
+            .clone()
+            .or_else(|| group.members.first().cloned())
+            .unwrap_or_default();
+        let name = state
+            .engine
+            .store
+            .load_character(&member_id)
+            .map(|card| card.name)
+            .unwrap_or_else(|_| group.name.clone());
+        source = Some((member_id, name, greeting));
+    } else {
+        for member_id in &group.members {
+            let Ok(card) = state.engine.store.load_character(member_id) else {
+                continue;
+            };
+            if let Some(greeting) = card
+                .group_only_greetings
+                .iter()
+                .find(|text| !text.trim().is_empty())
+            {
+                source = Some((member_id.clone(), card.name.clone(), greeting.clone()));
+                break;
+            }
+        }
+        if source.is_none() {
+            for member_id in &group.members {
+                let Ok(card) = state.engine.store.load_character(member_id) else {
+                    continue;
+                };
+                if !card.first_mes.trim().is_empty() {
+                    source = Some((member_id.clone(), card.name.clone(), card.first_mes.clone()));
+                    break;
+                }
+            }
+        }
+    }
+
+    let mut file = ChatFile {
+        header: json!({
+            "user_name": "User",
+            "character_name": group.name,
+            "chat_metadata": { "group": id },
+        }),
+        ..Default::default()
+    };
+    if let Some((member_id, name, text)) = source {
+        let text = text
+            .replace("{{char}}", &name)
+            .replace("<BOT>", &name)
+            .replace("{{user}}", "User");
+        let mut message = ChatMessage::assistant(name.clone(), text.clone());
+        message.send_date = json!(current_time_ms());
+        message.extra = json!({ "speaker_id": member_id });
+        message.swipes = vec![text];
+        message.swipe_id = 0;
+        file.messages.push(message);
+    }
+    state
+        .engine
+        .store
+        .save_group_chat(&id, chat_id, &file)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(CreatedChatResponse {
+        ok: true,
+        chat_id: chat_id.to_string(),
+        messages: file.messages.len(),
+    }))
+}
+
+pub(crate) async fn get_group_chat(
+    State(state): State<Arc<ApiState>>,
+    Path((id, chat)): Path<(String, String)>,
+) -> Result<Json<ChatFile>, ApiError> {
+    let mut chat = state
+        .engine
+        .store
+        .load_group_chat(&id, &chat)
+        .map_err(ApiError::from_store)?;
+    if let Ok(group) = state.engine.store.load_group(&id) {
+        backfill_group_speakers(&state, &group, &mut chat);
+    }
+    Ok(Json(chat))
+}
+
+/// 旧群消息只有角色名。打开时按“角色名 → 成员 id”回填一次 speaker_id；
+/// 找不到或重名时保留空值，不阻塞旧数据。
+pub(crate) fn backfill_group_speakers(state: &ApiState, group: &Group, chat: &mut ChatFile) {
+    let mut names = std::collections::HashMap::new();
+    for member_id in &group.members {
+        if let Ok(card) = state.engine.store.load_character(member_id) {
+            names
+                .entry(card.name.clone())
+                .or_insert_with(|| member_id.clone());
+        }
+    }
+    for message in &mut chat.messages {
+        if !message.is_user
+            && !message.is_system
+            && message.speaker_id().is_none()
+            && let Some(id) = names.get(&message.name)
+        {
+            message.set_speaker_id(id);
+        }
+    }
+}
+
+pub(crate) async fn save_group_chat(
+    State(state): State<Arc<ApiState>>,
+    Path((id, chat_id)): Path<(String, String)>,
+    Json(chat): Json<ChatFile>,
+) -> Result<Json<ChatWriteResponse>, ApiError> {
+    // 同单聊：只有「新输入的名字被 safe_id 改写后又撞上已有会话」才拦。
+    let canonical = safe_id(&chat_id);
+    if canonical != chat_id && state.engine.store.group_chat_exists(&id, &chat_id) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            format!(
+                "群会话「{canonical}」已存在；ID 里的符号落盘时会被去掉，换个名字或直接用「{canonical}」"
+            ),
+        ));
+    }
+    state
+        .engine
+        .store
+        .save_group_chat(&id, &chat_id, &chat)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(ChatWriteResponse {
+        ok: true,
+        messages: chat.messages.len(),
+    }))
+}
+
+pub(crate) async fn get_group_chat_settings(
+    State(state): State<Arc<ApiState>>,
+    Path((id, chat_id)): Path<(String, String)>,
+) -> Result<Json<ChatSettings>, ApiError> {
+    let chat = state
+        .engine
+        .store
+        .load_group_chat(&id, &chat_id)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(chat.settings()))
+}
+
+pub(crate) async fn save_group_chat_settings(
+    State(state): State<Arc<ApiState>>,
+    Path((id, chat_id)): Path<(String, String)>,
+    Json(settings): Json<ChatSettings>,
+) -> Result<Json<ChatSettings>, ApiError> {
+    let mut chat = state
+        .engine
+        .store
+        .load_group_chat(&id, &chat_id)
+        .map_err(ApiError::from_store)?;
+    let mut settings = settings;
+    if settings.variables.is_none() {
+        settings.variables = chat.settings().variables;
+    }
+    validate_chat_settings(&settings)?;
+    chat.set_settings(&settings);
+    state
+        .engine
+        .store
+        .save_group_chat(&id, &chat_id, &chat)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(settings))
+}
+
+pub(crate) async fn rename_group_chat(
+    State(state): State<Arc<ApiState>>,
+    Path((id, chat)): Path<(String, String)>,
+    Json(body): Json<RenameRequest>,
+) -> Result<Json<ChatIdResponse>, ApiError> {
+    let new_id = state
+        .engine
+        .store
+        .rename_group_chat(&id, &chat, &body.name)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(ChatIdResponse {
+        ok: true,
+        chat_id: new_id,
+    }))
+}
+
+pub(crate) async fn delete_group_chat(
+    State(state): State<Arc<ApiState>>,
+    Path((id, chat)): Path<(String, String)>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state
+        .engine
+        .store
+        .delete_group_chat(&id, &chat)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(OkResponse::default()))
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct GroupGenerateRequest {
+    /// 显式指定发言者；留空时按群策略自动选。
+    #[serde(default)]
+    speaker_id: Option<String>,
+    user_input: String,
+    /// 只对某个成员说的悄悄话；填写时该成员自动成为本轮发言者。
+    #[serde(default)]
+    private_to: Option<String>,
+    /// 让下一位角色接着上一轮说，不追加新的用户消息；用于 NPC/bot 连发。
+    #[serde(default)]
+    continue_group: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ResolvedGroupTurn {
+    speaker_id: String,
+    speaker: CharacterCard,
+    /// 最终生效的悄悄话对象；自动连发会继承上一条私密消息的目标。
+    private_to: Option<String>,
+}
+
+/// 生成与上下文预览共用的“这一轮谁来说”。把点名、悄悄话、静音、
+/// 自动发言开关和群策略都收在这里，避免预览和真实生成选到不同的人。
+pub(crate) fn resolve_group_turn(
+    state: &ApiState,
+    group: &Group,
+    chat: &ChatFile,
+    explicit: Option<&str>,
+    requested_private_to: Option<&str>,
+    user_input: &str,
+    is_continue: bool,
+) -> Result<ResolvedGroupTurn, ApiError> {
+    let mut private_to = requested_private_to
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(ToOwned::to_owned);
+    // 自动连发如果上一条是悄悄话，就留在同一条私密线程里；
+    // 否则下一位会以公开消息接话，把只该某个成员知道的秘密带到群里。
+    if is_continue && private_to.is_none() {
+        private_to = chat
+            .messages
+            .iter()
+            .rev()
+            .find(|message| !message.is_system && !message.mes.trim().is_empty())
+            .and_then(|message| {
+                let is_private = message
+                    .extra
+                    .get("visibility")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|v| v == "private");
+                if !is_private {
+                    return None;
+                }
+                message
+                    .extra
+                    .get("visible_to")
+                    .and_then(|v| v.as_array())
+                    .and_then(|ids| ids.first())
+                    .and_then(|v| v.as_str())
+                    .map(ToOwned::to_owned)
+            });
+    }
+    if let Some(target) = private_to.as_deref() {
+        if !group.contains_member(target) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "悄悄话对象不在这个群聊里",
+            ));
+        }
+        if group.is_member_disabled(target) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "悄悄话对象已被静音，请先取消静音",
+            ));
+        }
+        if let Some(explicit) = explicit
+            && explicit != target
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "悄悄话对象的发言者与 speaker_id 不一致",
+            ));
+        }
+    }
+    let profiles: Vec<GroupMemberProfile> = group
+        .members
+        .iter()
+        .map(|id| match state.engine.store.load_character(id) {
+            Ok(card) => GroupMemberProfile {
+                id: card.id.clone(),
+                name: card.name.clone(),
+                description: card.description,
+                personality: card.personality,
+                scenario: card.scenario,
+                tags: card.tags,
+            },
+            Err(_) => GroupMemberProfile {
+                id: id.clone(),
+                name: id.clone(),
+                ..Default::default()
+            },
+        })
+        .collect();
+    // NPC/bot 可以关闭自动发言；手动点名和悄悄话始终可以覆盖。
+    let auto_members: Vec<String> = group
+        .members
+        .iter()
+        .filter(|id| {
+            !group.is_member_disabled(id)
+                && state
+                    .engine
+                    .store
+                    .load_actor(id)
+                    .map(|actor| actor.auto_speak)
+                    .unwrap_or(true)
+        })
+        .cloned()
+        .collect();
+    let auto_group = Group {
+        members: auto_members.clone(),
+        ..group.clone()
+    };
+    let auto_profiles: Vec<GroupMemberProfile> = profiles
+        .iter()
+        .filter(|profile| auto_members.contains(&profile.id))
+        .cloned()
+        .collect();
+    let speaker_id = if let Some(target) = private_to.as_deref() {
+        target.to_string()
+    } else {
+        match explicit {
+            Some(id) => {
+                if !group.contains_member(id) {
+                    return Err(ApiError::new(
+                        StatusCode::BAD_REQUEST,
+                        "发言者不在这个群聊里",
+                    ));
+                }
+                if group.is_member_disabled(id) {
+                    return Err(ApiError::new(
+                        StatusCode::BAD_REQUEST,
+                        "发言者已被静音，请先取消静音",
+                    ));
+                }
+                id.to_string()
+            }
+            None => auto_group
+                .pick_speaker_profiled(chat, user_input, &auto_profiles)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    ApiError::new(
+                        StatusCode::BAD_REQUEST,
+                        if group.enabled_members().is_empty() {
+                            "这个群没有可用成员，请先取消成员静音"
+                        } else if auto_members.is_empty() {
+                            "这个群没有允许自动发言的成员，请手动指定 speaker_id"
+                        } else {
+                            "当前群策略是手动发言，请先指定 speaker_id"
+                        },
+                    )
+                })?,
+        }
+    };
+    let speaker = state
+        .engine
+        .store
+        .load_character(&speaker_id)
+        .map_err(ApiError::from_store)?;
+    Ok(ResolvedGroupTurn {
+        speaker_id,
+        speaker,
+        private_to,
+    })
+}
+
+/// 群聊 prompt 调试：只构建上下文，不写消息、不调用模型。返回这一轮
+/// 实际选中的发言者、群/成员/世界记忆和激活的世界书条目。
+/// 调试接口，和 `context_preview` 同理：`stats` 是提示词编译的中间结果。
+pub(crate) async fn group_context_preview(
+    State(state): State<Arc<ApiState>>,
+    Path((group_id, chat_id)): Path<(String, String)>,
+    Json(request): Json<GroupGenerateRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let group = state
+        .engine
+        .store
+        .load_group(&group_id)
+        .map_err(ApiError::from_store)?;
+    let mut chat = state
+        .engine
+        .store
+        .load_group_chat(&group_id, &chat_id)
+        .map_err(ApiError::from_store)?;
+    backfill_group_speakers(&state, &group, &mut chat);
+    let rules = state
+        .engine
+        .store
+        .load_regex_rules()
+        .map_err(ApiError::from_store)?;
+    let user_input = if request.continue_group {
+        String::new()
+    } else {
+        apply_regex_rules(&rules, request.user_input.trim(), RegexTarget::UserInput)
+    };
+    let resolved = resolve_group_turn(
+        &state,
+        &group,
+        &chat,
+        request
+            .speaker_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty()),
+        request.private_to.as_deref(),
+        &user_input,
+        request.continue_group,
+    )?;
+    let user_input =
+        apply_character_regex_scripts(&resolved.speaker, &user_input, RegexTarget::UserInput);
+    let memory =
+        recall_group_memory_bundle(&state, &group, &chat_id, &resolved.speaker_id, &user_input)
+            .await;
+    let build = state
+        .engine
+        .build_group_context_with_memory(GroupContextInput {
+            group: &group,
+            speaker_id: &resolved.speaker_id,
+            chat: &chat,
+            user_input: &user_input,
+            author_note: None,
+            continue_mode: request.continue_group,
+            extra_memory: &[],
+            memory: Some(&memory),
+            present_ids: None,
+        })
+        .map_err(ApiError::from_engine)?;
+    let entries = state
+        .engine
+        .group_world_info(&group, &resolved.speaker_id)
+        .map_err(ApiError::from_engine)?;
+    let activated: Vec<_> = build
+        .plan
+        .activated_world_info
+        .iter()
+        .filter_map(|uid| {
+            entries.iter().find(|entry| entry.uid == *uid).map(|entry| {
+                json!({
+                    "uid": entry.uid,
+                    "label": if entry.comment.trim().is_empty() {
+                        entry.key.first().cloned().unwrap_or_else(|| format!("条目 {uid}"))
+                    } else {
+                        entry.comment.clone()
+                    },
+                })
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "speaker_id": resolved.speaker_id,
+        "speaker_name": resolved.speaker.name,
+        "private_to": resolved.private_to,
+        "stats": build.plan.stats,
+        "budget_tokens": build.plan.budget_tokens,
+        "activated_world_info": activated,
+        "memory": memory_hits_json(&state, &build.memory),
+        "settings": {
+            "temperature": build.settings.temperature,
+            "top_p": build.settings.top_p,
+            "max_tokens": build.settings.max_tokens,
+        }
+    })))
+}
+
+pub(crate) async fn generate_group(
+    State(state): State<Arc<ApiState>>,
+    Path((group_id, chat_id)): Path<(String, String)>,
+    Json(request): Json<GroupGenerateRequest>,
+) -> Result<impl IntoResponse, ApiError> {
+    require_extension(&state, "groups")?;
+    let started_at = std::time::Instant::now();
+    let is_continue = request.continue_group;
+    if !is_continue && request.user_input.trim().is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "用户输入不能为空"));
+    }
+    if is_continue && request.private_to.is_some() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "自动连发不能同时指定悄悄话对象",
+        ));
+    }
+    enforce_token_quota(&state)?;
+    let group = state
+        .engine
+        .store
+        .load_group(&group_id)
+        .map_err(ApiError::from_store)?;
+    let mut chat = state
+        .engine
+        .store
+        .load_group_chat(&group_id, &chat_id)
+        .map_err(ApiError::from_store)?;
+    backfill_group_speakers(&state, &group, &mut chat);
+    let rules = state
+        .engine
+        .store
+        .load_regex_rules()
+        .map_err(ApiError::from_store)?;
+    let user_input = if is_continue {
+        String::new()
+    } else {
+        apply_regex_rules(&rules, request.user_input.trim(), RegexTarget::UserInput)
+    };
+    // 暗场导演：默认关闭；DIMWORLD_DIRECTOR=1 时在角色生成前做一次小决策。
+    // 它只改 chat header 里的导演状态，并把一条舞台注交给当前发言者的上下文。
+    let director_turn = if is_continue {
+        Default::default()
+    } else {
+        let turn = super::director::current_turn(&chat).saturating_add(1);
+        super::director::run(
+            state.as_ref(),
+            &group,
+            &mut chat,
+            &chat_id,
+            &user_input,
+            turn,
+        )
+        .await
+    };
+    let director_note = director_turn.note;
+
+    let explicit = request
+        .speaker_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let resolved = resolve_group_turn(
+        &state,
+        &group,
+        &chat,
+        explicit,
+        request.private_to.as_deref(),
+        &user_input,
+        is_continue,
+    )?;
+    let speaker_id = resolved.speaker_id;
+    let speaker = resolved.speaker;
+    let private_to = resolved.private_to;
+    let card_regex = speaker.clone();
+    let user_input = apply_character_regex_scripts(&speaker, &user_input, RegexTarget::UserInput);
+    let memory =
+        recall_group_memory_bundle(&state, &group, &chat_id, &speaker_id, &user_input).await;
+    let build = state
+        .engine
+        .build_group_context_with_memory(GroupContextInput {
+            group: &group,
+            speaker_id: &speaker_id,
+            chat: &chat,
+            user_input: &user_input,
+            author_note: director_note.as_deref(),
+            continue_mode: is_continue,
+            extra_memory: &[],
+            memory: Some(&memory),
+            present_ids: None,
+        })
+        .map_err(ApiError::from_engine)?;
+
+    // 一轮只写一次：变量、用户消息、时间轴合并进同一次保存。变量没变、又是自动
+    // 连发时，开流前根本不用碰磁盘（旧实现固定多读一次、多写一次整份群聊）。
+    let mut saved = chat;
+    let next_variables = build.chat.variables();
+    let mut dirty = director_turn.changed || saved.variables() != next_variables;
+    if dirty {
+        saved.set_variables(&next_variables);
+    }
+    if !is_continue {
+        let mut user_message =
+            ChatMessage::user(build.settings.user_name.clone(), user_input.clone());
+        if let Some(target) = private_to.as_deref() {
+            user_message.set_visibility(true, &[target.to_string()]);
+        }
+        // 群聊和单聊共用一套时间轴：顺手把历史行补齐（幂等）。
+        dimworld_core::story_time::stamp_story_days(&mut saved.messages);
+        dimworld_core::story_time::stamp_next(&saved.messages, &mut user_message);
+        saved.messages.push(user_message);
+        dirty = true;
+    }
+    if dirty {
+        state
+            .engine
+            .store
+            .save_group_chat(&group_id, &chat_id, &saved)
+            .map_err(ApiError::from_store)?;
+    }
+
+    let chat_request = state.engine.chat_request_for(&build);
+    let engine = state.engine.clone();
+    let auto_extract = state
+        .engine
+        .store
+        .load_actor(&speaker_id)
+        .map(|actor| actor.memory_policy.auto_extract)
+        .unwrap_or(false);
+    let auto_state = state.clone();
+    let speaker_name = speaker.name.clone();
+    let speaker_id_for_save = speaker_id.clone();
+    let private_target = private_to.clone();
+    let timed_world_info = build.plan.timed_world_info.clone();
+    let prompt_tokens = build.plan.stats.total_tokens;
+    let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
+    tokio::spawn(async move {
+        let mut stream = match engine.model.stream_chat(chat_request).await {
+            Ok(stream) => stream,
+            Err(err) => {
+                send_event(
+                    &tx,
+                    StreamEvent::Error {
+                        message: err.to_string(),
+                    },
+                )
+                .await;
+                return;
+            }
+        };
+
+        // 取消、上游报错、客户端断开：和单聊走同一条 pump，语义只有一份。
+        let Some(reply) = pump(&mut stream, &tx).await else {
+            return;
+        };
+        let text = finalize_text(&rules, &card_regex, &reply.text);
+        let turn = GroupTurn {
+            group_id: &group_id,
+            chat_id: &chat_id,
+            speaker_id: &speaker_id_for_save,
+            speaker_name: &speaker_name,
+            private_to: private_target.as_deref(),
+            timed_world_info: &timed_world_info,
+        };
+        let chat = match commit_group_reply(&engine, &turn, &text, reply.reasoning) {
+            Ok(chat) => chat,
+            Err(err) => {
+                send_event(&tx, StreamEvent::Error { message: err }).await;
+                return;
+            }
+        };
+
+        record_generation_usage(
+            &engine,
+            "group",
+            &speaker_id_for_save,
+            &chat_id,
+            prompt_tokens,
+            &text,
+        );
+        tracing::info!(
+            group = group_id.as_str(),
+            chat = chat_id.as_str(),
+            speaker = speaker_id_for_save.as_str(),
+            elapsed_ms = started_at.elapsed().as_millis() as u64,
+            prompt_tokens,
+            output_chars = text.chars().count(),
+            "群聊生成完成"
+        );
+        send_event(
+            &tx,
+            StreamEvent::Done {
+                text,
+                message_count: chat.messages.len(),
+            },
+        )
+        .await;
+        spawn_group_post(
+            auto_state,
+            group_id,
+            chat_id,
+            speaker_id_for_save,
+            auto_extract,
+        );
+    });
+    Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
+}
+
+/// 群聊一轮的落盘身份：说话人、悄悄话目标、本轮计时世界书。
+struct GroupTurn<'a> {
+    group_id: &'a str,
+    chat_id: &'a str,
+    speaker_id: &'a str,
+    speaker_name: &'a str,
+    private_to: Option<&'a str>,
+    timed_world_info: &'a dimworld_domain::TimedWorldInfo,
+}
+
+/// 流结束后重新读一遍群聊再追加：生成要几秒，期间可能有别的回合写进来。
+fn commit_group_reply(
+    engine: &Engine,
+    turn: &GroupTurn<'_>,
+    text: &str,
+    reasoning: String,
+) -> Result<ChatFile, String> {
+    let mut chat = engine
+        .store
+        .load_group_chat(turn.group_id, turn.chat_id)
+        .map_err(|err| err.to_string())?;
+    let mut assistant = ChatMessage::assistant(turn.speaker_name, text);
+    assistant.set_speaker_id(turn.speaker_id);
+    assistant.set_reasoning(reasoning);
+    if let Some(target) = turn.private_to {
+        assistant.set_visibility(true, &[target.to_string()]);
+    }
+    dimworld_core::story_time::stamp_next(&chat.messages, &mut assistant);
+    chat.messages.push(assistant);
+    chat.set_timed_world_info(turn.timed_world_info);
+    engine
+        .store
+        .save_group_chat(turn.group_id, turn.chat_id, &chat)
+        .map_err(|err| err.to_string())?;
+    Ok(chat)
+}
+
+/// 生成后的后台活儿：自动摘要总是尝试，自动抽取私有记忆按说话人的策略开。
+fn spawn_group_post(
+    state: Arc<ApiState>,
+    group_id: String,
+    chat_id: String,
+    speaker_id: String,
+    auto_extract: bool,
+) {
+    spawn_group_auto_memory_maintenance(state.clone(), group_id.clone(), chat_id.clone());
+    if !auto_extract {
+        return;
+    }
+    tokio::spawn(async move {
+        let result = extract_group_memory(
+            State(state),
+            Path((group_id.clone(), chat_id.clone())),
+            Json(ExtractMemoryRequest {
+                limit: Some(40),
+                member_id: Some(speaker_id.clone()),
+                scope_type: None,
+            }),
+        )
+        .await;
+        if let Err(err) = result {
+            tracing::warn!(
+                error = %err.message,
+                group = %group_id,
+                chat = %chat_id,
+                speaker = %speaker_id,
+                "群聊生成后自动抽取私有记忆失败"
+            );
+        }
+    });
+}

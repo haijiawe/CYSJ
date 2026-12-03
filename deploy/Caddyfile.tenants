@@ -1,0 +1,9 @@
+# 把 world.example.com 换成你的域名；也可在 deploy/.env 里设置 DIMWORLD_DOMAIN。
+# Caddy 负责 TLS，网关只监听容器网络的 8000，不直接暴露到宿主机。
+{$DIMWORLD_DOMAIN:world.example.com} {
+	encode zstd gzip
+	reverse_proxy gateway:8000 {
+		# SSE / 流式聊天必须关缓冲
+		flush_interval -1
+	}
+}

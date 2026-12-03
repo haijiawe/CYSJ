@@ -1,0 +1,37 @@
+# 本地起 Postgres + Redis，给 troupe-cli 的 --users-postgres / --redis-url 用。
+#   docker compose -f deploy/docker-compose.infra.yml up -d
+# 生产不要照抄密码，也不要把 5432/6379 暴露到公网。
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: troupe
+      POSTGRES_USER: troupe
+      POSTGRES_PASSWORD: troupe-dev-only
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - ./postgres-users.sql:/docker-entrypoint-initdb.d/001-postgres-users.sql:ro
+      - troupe-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U troupe -d troupe"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - troupe-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  troupe-postgres:
+  troupe-redis:

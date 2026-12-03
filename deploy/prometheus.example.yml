@@ -1,0 +1,14 @@
+# 多网关/多租户集中观测示例。把 credentials 换成某个租户的 owner 令牌；
+# 网关的 /metrics 只接受 admin 角色。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: dimworld-gateway
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials: replace-with-admin-token
+    static_configs:
+      - targets: ["gateway:8000"]

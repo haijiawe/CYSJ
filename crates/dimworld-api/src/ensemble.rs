@@ -1,0 +1,1234 @@
+//! 群聊自由接话：玩家发一条，在场演员各自判断要不要开口。
+//!
+//! 和 `/generate` 的区别：那里一轮只选一个发言者；这里把玩家消息广播给一组
+//! 演员，每人独立生成一份 `speak/pass` 草稿。舞台监督先选一个主接话人，其余
+//! 演员默认让话，但仍可自己决定插不插话；最后按被点名优先、延迟/群内顺序
+//! 落盘。演员只负责自己的台词，世界状态仍然只由导演写。
+
+use super::*;
+use serde_json::Value;
+use std::time::Duration;
+use tokio::time::sleep;
+use troupe_contract::SceneCastMember;
+use troupe_domain::{FloorEvent, GroupGenerationMode, TimedWorldInfo};
+use troupe_llm::{ChatDelta, ChatRequest, InMessage, ModelPort};
+
+const DEFAULT_MAX_MESSAGES: usize = 4;
+const MAX_MESSAGES: usize = 6;
+#[allow(dead_code)]
+const MAX_ACTOR_CALLS: usize = 4;const ACTOR_MAX_TOKENS: u32 = 260;
+const REACTION_MAX_TOKENS: u32 = 180;
+
+const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
+这是多人在群里聊天，不是每句话都必须回。先判断你此刻要不要开口：
+1. 被点名、被直接问到，或这件事碰到你在意、隐瞒、害怕的东西，才回。
+2. 别人已经说了你想说的，可以不说；不想说就 pass。
+3. 大多数时候只有一到两个人回。你只是在场、没有必须说的，就 pass；不要为了热闹开口。
+4. 一次只写自己的一到三句短话，像在手机上打字。不要总结，不要解释，不要替别人说话。
+5. 动作最多一句，不要每条都用括号开头；能直接说就直说。
+6. 不要复述别人刚说过的话。
+7. 你只知道角色卡和聊天里已经写明的事。不要替世界补新设定、新历史、新人物；不确定就说不确定，或者把话推回给别人。
+8. 用“我”说话，不要用“她/他”指自己。
+9. 你只能使用自己角色卡里明确属于你的物品和身体特征。不要拿别人的药箱、木剑、铜铃，也不要替别人做动作。
+10. 如果玩家没有点你的名字，而另一个在场角色已经能回答，你默认 pass；只有你要纠正一个确定错误、阻止他暴露你的秘密，才插话；不要补充背景，不要抢答。
+11. 玩家只是“哈哈 / 嗯 / 好 / 收到”这类短反应时，最多一个人接；其他人 pass，除非你要追问。
+12. 你可以回玩家，也可以回另一个角色；`to` 写你要回的人名，不知道就留空。
+13. 本轮有一个主接话人；他先开口。你会在 [本轮已说] 里看到同一轮前面的人说了什么；主接话人已经说了，你默认让话；他没开口，才轮到你判断。
+14. 同一轮已经发生的话以 [本轮已说] 为准；不要和它矛盾，不要重复，也不要假装没听见。
+
+只输出 JSON，不要 markdown，不要在 JSON 外面解释：
+{"speak":true,"text":"...","delay_ms":600,"to":"","interrupt":false}
+不想说就只输出：
+{"speak":false}"#;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct GroupSceneRequest {
+    pub user_input: String,
+    /// 调试/强制指定用；留空表示让所有在场演员自己判断。
+    #[serde(default)]
+    pub speaker_ids: Vec<String>,
+    /// 只对某个成员说悄悄话；填了以后只广播给他。
+    #[serde(default)]
+    pub private_to: Option<String>,
+    /// 本轮最多落盘几条；默认 4。
+    #[serde(default)]
+    pub max_messages: Option<usize>,
+}
+
+struct SceneCast {
+    cast: Vec<String>,
+    present: Vec<String>,
+}
+
+struct SceneActorPlan {
+    id: String,
+    name: String,
+    card: CharacterCard,
+    request: ChatRequest,
+    timed_world_info: TimedWorldInfo,
+    variables: std::collections::BTreeMap<String, Value>,
+    user_name: String,
+    prompt_tokens: usize,
+    order: usize,
+    priority: i32,
+}
+
+struct ActorDraft {
+    id: String,
+    name: String,
+    text: String,
+    reasoning: String,
+    delay_ms: u64,
+    timed_world_info: TimedWorldInfo,
+}
+
+#[derive(Debug, Default)]
+struct ActorDecision {
+    speak: bool,
+    text: String,
+    delay_ms: u64,
+}
+
+enum ActorOutcome {
+    Draft(ActorDraft),
+    Passed,
+    Failed(String),
+}
+
+pub(crate) async fn generate_group_scene(
+    State(state): State<Arc<ApiState>>,
+    Path((group_id, chat_id)): Path<(String, String)>,
+    Json(request): Json<GroupSceneRequest>,
+) -> Result<impl IntoResponse, ApiError> {
+    require_extension(&state, "groups")?;
+    let started_at = std::time::Instant::now();
+    let raw_input = request.user_input.trim();
+    if raw_input.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "用户输入不能为空"));
+    }
+    enforce_token_quota(&state).await?;
+
+    let lease_group = group_id.clone();
+    let lease_chat = chat_id.clone();
+    let group_lease = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .try_lock_generation("group", &lease_group, &lease_chat)
+                .map_err(ApiError::from_store)
+        })
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "这个群聊正在生成，请等当前回复完成后再试",
+            )
+        })?;
+
+    let read_group = group_id.clone();
+    let read_chat = chat_id.clone();
+    let (group, mut chat, rules, revision) = state
+        .blocking(move |state| {
+            let group = state
+                .engine
+                .store
+                .load_group(&read_group)
+                .map_err(ApiError::from_store)?;
+            let (mut chat, revision) = state
+                .engine
+                .store
+                .load_group_chat_with_revision(&read_group, &read_chat)
+                .map_err(ApiError::from_store)?;
+            backfill_group_speakers(state, &group, &mut chat);
+            let rules = state
+                .engine
+                .store
+                .load_regex_rules()
+                .map_err(ApiError::from_store)?;
+            Ok((group, chat, rules, revision))
+        })
+        .await?;
+    let user_input = apply_regex_rules(&rules, raw_input, RegexTarget::UserInput);
+
+    let private_to = request
+        .private_to
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(ToOwned::to_owned);
+    if let Some(target) = private_to.as_deref() {
+        if !group.contains_member(target) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "悄悄话对象不在这个群聊里",
+            ));
+        }
+        if group.is_member_disabled(target) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "悄悄话对象已被静音，请先取消静音",
+            ));
+        }
+    }
+
+    // 上一轮导演的舞台注在下一轮开场时交给演员；取走后 header 会变，
+    // 后面保存用户消息时一起落盘。
+    let pending_note = director::take_pending_note(&mut chat);
+    let cast_group = group.clone();
+    let cast_chat = chat.clone();
+    let cast_requested = request.speaker_ids.clone();
+    let cast_private = private_to.clone();
+    let scene_cast = state
+        .blocking(move |state| {
+            resolve_scene_cast(
+                state,
+                &cast_group,
+                &cast_chat,
+                &cast_requested,
+                cast_private.as_deref(),
+            )
+        })
+        .await?;
+    let cast = scene_cast.cast;
+    let present_ids = scene_cast.present;
+    // `/scene` 永远按“每个演员一份自己的卡”走，不继承群的 append 设置；
+    // 否则 23 个 append 开局在这个端点上又会把三张卡合并进一个人。
+    let mut scene_group = group.clone();
+    scene_group.generation_mode = GroupGenerationMode::Swap;
+    let last_speaker = last_public_speaker(&chat);
+    let max_messages = request
+        .max_messages
+        .unwrap_or(DEFAULT_MAX_MESSAGES)
+        .clamp(1, MAX_MESSAGES);
+    // 群聊不是圆桌轮流表态。先选一个“主接话人”，其他人默认把话让给他；
+    // 这样每个演员仍然独立判断，但不会人人都抢着接一句。
+    let (baton_id, baton_name) = cast
+        .iter()
+        .enumerate()
+        .max_by_key(|(order, id)| actor_priority(&group, &user_input, id, id, *order))
+        .map(|(_, id)| {
+            let name = state
+                .engine
+                .store
+                .load_character(id)
+                .map(|card| card.name)
+                .unwrap_or_else(|_| id.clone());
+            (id.clone(), name)
+        })
+        .unwrap_or_else(|| (cast[0].clone(), cast[0].clone()));
+    let note = ensemble_author_note(pending_note.as_deref(), private_to.is_some());
+
+    let mut plans = Vec::with_capacity(cast.len());
+    for (order, speaker_id) in cast.iter().enumerate() {
+        let card = state
+            .engine
+            .store
+            .load_character(speaker_id)
+            .map_err(ApiError::from_store)?;
+        let actor_input =
+            apply_character_regex_scripts(&card, &user_input, RegexTarget::UserInput);
+        let memory =
+            recall_group_memory_bundle(&state, &group, &chat_id, speaker_id, &actor_input).await;
+        let build = state
+            .engine
+            .build_group_context_with_memory(GroupContextInput {
+                group: &group,
+                speaker_id,
+                chat: &chat,
+                user_input: &actor_input,
+                author_note: Some(&note),
+                continue_mode: false,
+                extra_memory: &[],
+                memory: Some(&memory),
+            })
+            .map_err(ApiError::from_engine)?;
+        let mut chat_request = state.engine.chat_request_for(&build);
+        chat_request.max_tokens = Some(
+            chat_request
+                .max_tokens
+                .unwrap_or(ACTOR_MAX_TOKENS)
+                .clamp(120, ACTOR_MAX_TOKENS),
+        );
+        // 演员只输出一小段 JSON；别把预算全花在 reasoning 上。
+        chat_request.reasoning_effort = None;
+        let card_name = card.name.clone();
+        plans.push(SceneActorPlan {
+            id: speaker_id.clone(),
+            name: card_name.clone(),
+            card,
+            request: chat_request,
+            timed_world_info: build.plan.timed_world_info.clone(),
+            variables: build.chat.variables(),
+            user_name: build.settings.user_name.clone(),
+            prompt_tokens: build.plan.stats.total_tokens,
+            order,
+            priority: actor_priority(&group, &user_input, speaker_id, &card_name, order),
+        });
+    }
+
+    let actor_names: Vec<String> = plans.iter().map(|plan| plan.name.clone()).collect();
+    let addressed_names = addressed_speakers(&user_input, &actor_names);
+    let cast_json: Vec<SceneCastMember> = plans
+        .iter()
+        .map(|plan| SceneCastMember {
+            id: plan.id.clone(),
+            name: plan.name.clone(),
+        })
+        .collect();
+    let user_name = plans[0].user_name.clone();
+    let next_variables = plans[0].variables.clone();
+    let timed_world_info = plans[0].timed_world_info.clone();
+    let mut saved = chat;
+    if pending_note.is_some() || saved.variables() != next_variables {
+        saved.set_variables(&next_variables);
+    }
+    let mut user_message = ChatMessage::user(user_name, user_input.clone());
+    if let Some(target) = private_to.as_deref() {
+        user_message.set_visibility(true, &[target.to_string()]);
+    }
+    set_message_present(&mut user_message, &present_ids);
+    troupe_core::story_time::stamp_story_days(&mut saved.messages);
+    troupe_core::story_time::stamp_next(&saved.messages, &mut user_message);
+    saved.messages.push(user_message);
+    saved.set_timed_world_info(&timed_world_info);
+    let save_engine = state.engine.clone();
+    let save_group_id = group_id.clone();
+    let save_chat_id = chat_id.clone();
+    let saved_for_save = saved.clone();
+    tokio::task::spawn_blocking(move || {
+        save_engine.store.save_group_chat_if_revision(
+            &save_group_id,
+            &save_chat_id,
+            &saved_for_save,
+            revision,
+        )
+    })
+    .await
+    .map_err(|err| {
+        tracing::error!(error = %err, "群聊开场保存任务失败");
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "群聊开场保存任务失败")
+    })?
+    .map_err(ApiError::from_store)?;
+    let message_count = saved.messages.len();
+
+    let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
+    let engine = state.engine.clone();
+    let model = state.engine.model.clone();
+    let rules_for_tasks = rules.clone();
+    let group_id_for_task = group_id.clone();
+    let chat_id_for_task = chat_id.clone();
+    let user_input_for_task = user_input.clone();
+    let group_for_task = group.clone();
+    let state_for_task = state.clone();
+    let private_for_task = private_to.clone();
+    let is_private_scene = private_to.is_some();
+    let present_ids_for_task = present_ids.clone();
+    let baton_id_for_task = baton_id.clone();
+    let baton_name_for_task = baton_name.clone();
+    let max_messages_for_task = max_messages;
+    let force_all_attempts = !request.speaker_ids.is_empty();
+
+    tokio::spawn(async move {
+        spawn_scene_memory(
+            &state_for_task,
+            &group_id_for_task,
+            &chat_id_for_task,
+            spoke_ids,
+            is_private_scene,
+        );
+
+        send_event(&tx, StreamEvent::SceneStart { cast: cast_json }).await;
+        if tx.is_closed() {
+            return;
+        }
+
+        // 主接话人先落盘，后面的演员拿到“本轮已说”再决定插不插话。
+        // 不再让三个人同时从同一份旧 transcript 各写一段：那样看起来像接上了，
+        // 实际经常互相矛盾。顺序只发生在同一轮，不阻塞下一轮玩家输入。
+        let mut plans = plans;
+        let baton_pos = plans
+            .iter()
+            .position(|plan| plan.id == baton_id_for_task)
+            .unwrap_or(0);
+        let baton_plan = plans.remove(baton_pos);
+        let mut attempts = Vec::with_capacity(plans.len() + 1);
+        attempts.push(baton_plan);
+        plans.sort_by(|a, b| b.priority.cmp(&a.priority).then(a.order.cmp(&b.order)));
+        attempts.extend(plans);
+        let max_attempts = scene_max_attempts(
+            force_all_attempts,
+            max_messages_for_task,
+            attempts.len(),
+        );
+
+        let mut said: Vec<(String, String)> = Vec::new();
+        let mut spoke_ids: Vec<String> = Vec::new();
+        let mut passed: Vec<(String, String)> = Vec::new();
+        let mut spoke = 0usize;
+        let mut failed = 0usize;
+        let mut baton_spoke = false;
+
+        for (index, plan) in attempts.into_iter().take(max_attempts).enumerate() {
+            if tx.is_closed() {
+                return;
+            }
+            if !force_all_attempts && spoke >= max_messages_for_task {
+                break;
+            }
+            let is_addressed = addressed_names.is_empty()
+                || addressed_names.iter().any(|name| name == &plan.name);
+            if !is_addressed {
+                // 玩家点名某个人时，其他人不抢答；仍然记一条 pass，
+                // 让 floor log 和 UI 都看得到这次让话。
+                passed.push((plan.id.clone(), plan.name.clone()));
+                send_event(
+                    &tx,
+                    StreamEvent::ActorPass {
+                        speaker_id: plan.id.clone(),
+                        speaker_name: plan.name.clone(),
+                    },
+                )
+                .await;
+                continue;
+            }
+            let is_baton = plan.id == baton_id_for_task;
+            let round_context = if is_baton {
+                None
+            } else if said.is_empty() {
+                Some(fallback_context(&baton_name_for_task))
+            } else {
+                Some(scene_round_context(
+                    &said,
+                    &baton_name_for_task,
+                    baton_spoke,
+                ))
+            };
+            send_event(
+                &tx,
+                StreamEvent::ActorStart {
+                    speaker_id: plan.id.clone(),
+                    speaker_name: plan.name.clone(),
+                    index,
+                },
+            )
+            .await;
+            let plan_id = plan.id.clone();
+            let plan_name = plan.name.clone();
+            let outcome = run_actor_plan(
+                &state_for_task,
+                model.clone(),
+                &rules_for_tasks,
+                &actor_names,
+                &chat_id_for_task,
+                plan,
+                round_context,
+            )
+            .await;
+            match outcome {
+                ActorOutcome::Draft(draft) => {
+                    // 同拍里后一个演员偶尔会把前一个演员的整段话照抄一遍；
+                    // 这种重复对群聊没有信息量，直接记为 pass。
+                    if said
+                        .iter()
+                        .any(|(_, earlier)| text_too_similar(earlier, &draft.text))
+                    {
+                        passed.push((draft.id.clone(), draft.name.clone()));
+                        send_event(
+                            &tx,
+                            StreamEvent::ActorPass {
+                                speaker_id: draft.id,
+                                speaker_name: draft.name,
+                            },
+                        )
+                        .await;
+                        continue;
+                    }
+                    // 第一条尽快出；后面的给一点“正在输入”的节奏。
+                    let delay_ms = if spoke == 0 {
+                        draft.delay_ms.min(250)
+                    } else {
+                        draft.delay_ms.min(1000)
+                    };
+                    if delay_ms > 0 {
+                        sleep(Duration::from_millis(delay_ms)).await;
+                    }
+                    let speaker_id = draft.id.clone();
+                    let speaker_name = draft.name.clone();
+                    let text = draft.text.clone();
+                    match commit_actor_reply(
+                        &engine,
+                        &group_id_for_task,
+                        &chat_id_for_task,
+                        &draft.id,
+                        &draft.name,
+                        private_for_task.as_deref(),
+                        &draft.timed_world_info,
+                        &text,
+                        draft.reasoning,
+                        &present_ids_for_task,
+                    ) {
+                        Ok(chat) => {
+                            message_count = chat.messages.len();
+                            spoke += 1;
+                            if is_baton {
+                                baton_spoke = true;
+                            }
+                            spoke_ids.push(speaker_id.clone());
+                            said.push((speaker_name.clone(), text.clone()));
+                            send_event(
+                                &tx,
+                                StreamEvent::ActorDone {
+                                    speaker_id,
+                                    speaker_name,
+                                    text,
+                                    message_count,
+                                },
+                            )
+                            .await;
+                        }
+                        Err(err) => {
+                            failed += 1;
+                            tracing::warn!(error = %err, "自由接话：演员消息落盘失败");
+                            send_event(
+                                &tx,
+                                StreamEvent::ActorPass {
+                                    speaker_id,
+                                    speaker_name,
+                                },
+                            )
+                            .await;
+                        }
+                    }
+                }
+                ActorOutcome::Passed => {
+                    passed.push((plan_id.clone(), plan_name.clone()));
+                    send_event(
+                        &tx,
+                        StreamEvent::ActorPass {
+                            speaker_id: plan_id,
+                            speaker_name: plan_name,
+                        },
+                    )
+                    .await;
+                }
+                ActorOutcome::Failed(err) => {
+                    failed += 1;
+                    tracing::warn!(error = %err, "自由接话：演员调用失败");
+                    send_event(
+                        &tx,
+                        StreamEvent::ActorPass {
+                            speaker_id: plan_id,
+                            speaker_name: plan_name,
+                        },
+                    )
+                    .await;
+                }
+            }
+        }
+
+        // pass 是模型学“可以让话”的唯一反例。悄悄话不记，避免把私密在场
+        // 信息写进公共 header；调用失败也不记成 pass。
+        if !is_private_scene {
+            let spoke_names: Vec<String> = said
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect();
+            let passed_names: Vec<String> = passed
+                .iter()
+                .map(|(_, name)| name.clone())
+                .collect();
+            if !spoke_names.is_empty() || !passed_names.is_empty() {
+                match engine
+                    .store
+                    .load_group_chat(&group_id_for_task, &chat_id_for_task)
+                {
+                    Ok(mut latest) => {
+                        let turn = latest
+                            .messages
+                            .iter()
+                            .filter(|message| message.is_user)
+                            .count();
+                        latest.record_floor_event(
+                            FloorEvent {
+                                turn,
+                                baton: baton_name_for_task.clone(),
+                                spoke: spoke_names,
+                                passed: passed_names,
+                            },
+                            64,
+                        );
+                        if let Err(err) = engine.store.save_group_chat(
+                            &group_id_for_task,
+                            &chat_id_for_task,
+                            &latest,
+                        ) {
+                            tracing::warn!(error = %err, "自由接话：发言记录落盘失败");
+                        }
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, "自由接话：读取聊天以记录发言失败");
+                    }
+                }
+            }
+        }
+
+        // 导演后置：先让人说话，再让世界动。结果留给下一轮演员。
+        if tx.is_closed() {
+            return;
+        }
+        if let Ok(mut latest) = engine
+            .store
+            .load_group_chat(&group_id_for_task, &chat_id_for_task)
+        {
+            let turn =
+                director::run(&state_for_task, &group_for_task, &mut latest, &user_input_for_task)
+                    .await;
+            director::set_pending_note(&mut latest, turn.note);
+            if turn.changed {
+                if let Err(err) =
+                    engine
+                        .store
+                        .save_group_chat(&group_id_for_task, &chat_id_for_task, &latest)
+                {
+                    tracing::warn!(error = %err, "自由接话：导演状态落盘失败");
+                } else {
+                    message_count = latest.messages.len();
+                }
+            }
+        }
+
+        spawn_scene_memory(
+            &state_for_task,
+            &group_id_for_task,
+            &chat_id_for_task,
+            spoke_ids,
+            is_private_scene,
+        );
+
+        send_event(
+            &tx,
+            StreamEvent::SceneDone {
+                message_count,
+                spoke,
+                failed,
+            },
+        )
+        .await;
+        tracing::info!(
+            group = group_id_for_task.as_str(),
+            chat = chat_id_for_task.as_str(),
+            elapsed_ms = started_at.elapsed().as_millis() as u64,
+            spoke,
+            failed,
+            "群聊自由接话完成"
+        );
+    });
+
+    Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
+}
+
+fn ensemble_author_note(stage: Option<&str>, private: bool) -> String {
+    let mut note = String::new();
+    if let Some(stage) = stage.map(str::trim).filter(|stage| !stage.is_empty()) {
+        note.push_str("[当前舞台]\n");
+        note.push_str(stage);
+        note.push_str("\n\n");
+    }
+    if private {
+        note.push_str("这是悄悄话，只有你和玩家知道；群里其他人听不到。\n\n");
+    }
+    note.push_str(ENSEMBLE_RULES);
+    note.push('\n');
+    note
+}
+
+/// 把“你是主接话人 / 你本轮让话”压成一句具体指令，贴在通用规则后面。
+/// 每个演员的上下文独立，但都知道同一个主接话人，避免三个人同时抢答。
+fn actor_baton_note(note: &str, is_baton: bool, baton_name: &str) -> String {
+    if is_baton {
+        format!("[本轮主接话] 主接话人是你。你可以开口；如果没有新内容，也可以 pass。\n\n{note}")
+    } else {
+        format!(
+            "[本轮主接话] 主接话人是{baton_name}。他先开口；他开口后你默认 pass，只有必须纠正、阻止泄密或追问才插话。如果他没有开口，就轮到你判断。\n\n{note}"
+        )
+    }
+}
+
+fn scene_present_ids(state: &ApiState, group: &Group, chat: &ChatFile) -> Vec<String> {
+    let present = director::present_names(chat);
+    group
+        .members
+        .iter()
+        .filter(|id| {
+            if present.is_empty() {
+                return true;
+            }
+            state
+                .engine
+                .store
+                .load_character(id)
+                .map(|card| present.iter().any(|name| name == &card.name))
+                .unwrap_or(false)
+        })
+        .cloned()
+        .collect()
+}
+
+fn resolve_scene_cast(
+    state: &ApiState,
+    group: &Group,
+    chat: &ChatFile,
+    requested: &[String],
+    private_to: Option<&str>,
+) -> Result<SceneCast, ApiError> {
+    let present = scene_present_ids(state, group, chat);
+    if let Some(target) = private_to {
+        if !present.is_empty() && !present.iter().any(|id| id == target) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "悄悄话对象不在当前场景",
+            ));
+        }
+        return Ok(SceneCast {
+            cast: vec![target.to_string()],
+            present,
+        });
+    }
+    let explicit: Vec<String> = requested
+        .iter()
+        .map(|id| id.trim())
+        .filter(|id| !id.is_empty())
+        .map(ToOwned::to_owned)
+        .collect();
+    let mut cast = Vec::new();
+    for id in if explicit.is_empty() {
+        group.members.clone()
+    } else {
+        explicit.clone()
+    } {
+        if !group.contains_member(&id) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!("发言者 {id} 不在这个群聊里"),
+            ));
+        }
+        if !present.iter().any(|present_id| present_id == &id) {
+            if explicit.is_empty() {
+                continue;
+            }
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!("发言者 {id} 不在当前场景"),
+            ));
+        }
+        if group.is_member_disabled(&id) {
+            if explicit.is_empty() {
+                continue;
+            }
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!("发言者 {id} 已被静音，请先取消静音"),
+            ));
+        }
+        let auto_speak = state
+            .engine
+            .store
+            .load_actor(&id)
+            .map(|actor| actor.auto_speak)
+            .unwrap_or(true);
+        if explicit.is_empty() && !auto_speak {
+            continue;
+        }
+        if !cast.contains(&id) {
+            cast.push(id);
+        }
+    }
+    if cast.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "这一轮没有可接话的在场演员；检查静音、自动发言和当前场景",
+        ));
+    }
+    Ok(SceneCast { cast, present })
+}
+
+fn actor_priority(
+    group: &Group,
+    user_input: &str,
+    id: &str,
+    name: &str,
+    order: usize,
+) -> i32 {
+    let mentioned = user_input.contains(name)
+        || user_input.contains(&format!("@{name}"))
+        || user_input.contains(id);
+    let weight = group
+        .member_config
+        .get(id)
+        .map(|config| config.weight)
+        .unwrap_or(1) as i32;
+    (if mentioned { 1000 } else { 0 }) + weight * 10 - order as i32
+}
+
+fn parse_actor_decision(raw: &str) -> ActorDecision {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return ActorDecision::default();
+    }
+    if let Some(value) = parse_json_like(trimmed) {
+        let text = value
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let speak = value
+            .get("speak")
+            .and_then(Value::as_bool)
+            .unwrap_or(!text.is_empty());
+        if !speak {
+            return ActorDecision::default();
+        }
+        return ActorDecision {
+            speak: true,
+            text,
+            delay_ms: value
+                .get("delay_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(600),
+            interrupt: value
+                .get("interrupt")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        };
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "[pass]" || lower == "pass" || lower.contains("[pass]") || lower.contains("\"speak\":false") {
+        return ActorDecision::default();
+    }
+    let text = trimmed
+        .strip_prefix("[speak]")
+        .unwrap_or(trimmed)
+        .trim()
+        .to_string();
+    ActorDecision {
+        speak: !text.is_empty(),
+        text,
+        delay_ms: 600,
+    }
+}
+
+fn parse_json_like(text: &str) -> Option<Value> {
+    let trimmed = text.trim();
+    let unfenced = trimmed
+        .strip_prefix("```json")
+        .or_else(|| trimmed.strip_prefix("```"))
+        .map(|rest| rest.trim_start())
+        .map(|rest| rest.strip_suffix("```").unwrap_or(rest).trim())
+        .unwrap_or(trimmed);
+    if let Ok(value) = serde_json::from_str(unfenced) {
+        return Some(value);
+    }
+    let start = unfenced.find('{')?;
+    let end = unfenced.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    serde_json::from_str(&unfenced[start..=end]).ok()
+}
+
+async fn collect_actor_reply(
+    model: Arc<dyn ModelPort>,
+    request: ChatRequest,
+) -> Result<(String, String, Option<troupe_llm::ChatUsage>), String> {
+    let mut stream = model
+        .stream_chat(request)
+        .await
+        .map_err(|err| err.to_string())?;
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let mut usage = None;
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(ChatDelta::Content(text)) => content.push_str(&text),
+            Ok(ChatDelta::Reasoning(text)) => reasoning.push_str(&text),
+            Ok(ChatDelta::ToolCall(_)) => {}
+            Ok(ChatDelta::Usage(value)) => usage = Some(value),
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    Ok((content, reasoning, usage))
+}
+
+/// 一轮自由接话实际允许落盘的条数。
+///
+/// 玩家没点名时最多两条，点名时按被点名人数放宽，显式传 `speaker_ids`
+/// 的调试/强制模式不做额外压缩。预算上限先由请求参数 clamp 到 1..=MAX_MESSAGES。
+fn scene_effective_max_messages(force_all: bool, max_messages: usize, addressed: usize) -> usize {
+    if force_all {
+        max_messages
+    } else if addressed == 0 {
+        max_messages.min(2)
+    } else {
+        max_messages.min(addressed)
+    }
+}
+
+async fn run_actor_plan(
+    state: &ApiState,
+    model: Arc<dyn ModelPort>,
+    rules: &[RegexRule],
+    actor_names: &[String],
+    chat_id: &str,
+    plan: SceneActorPlan,
+    round_context: Option<String>,
+) -> ActorOutcome {
+    let engine = state.engine.as_ref();
+    // 每位演员调用前单独预扣；前一位的实际用量已经落账，后一位能看到真实余额。
+    let mut quota = match reserve_token_quota(state).await {
+        Ok(quota) => quota,
+        Err(err) => return ActorOutcome::Failed(err.message),
+    };
+    let mut request = plan.request;
+    if let Some(context) = round_context {
+        // 放在最后一条 user 前，演员会把它当“这一拍已经发生的事”读。
+        let at = request.messages.len().saturating_sub(1);
+        request
+            .messages
+            .insert(at, InMessage::new("system", context));
+    }
+    match tokio::time::timeout(Duration::from_secs(45), collect_actor_reply(model, request)).await {
+        Ok(Ok((raw, reasoning))) => {
+            let decision = parse_actor_decision(&raw);
+            if !decision.speak {
+                quota.settle().await;
+                return ActorOutcome::Passed;
+            }
+            let text = finalize_text(rules, &plan.card, &decision.text);
+            let text = sanitize_actor_text(&text, &plan.name, actor_names);
+            if text.trim().is_empty() {
+                quota.settle().await;
+                return ActorOutcome::Passed;
+            }
+            record_generation_usage(
+                engine,
+                "group",
+                &plan.id,
+                chat_id,
+                plan.prompt_tokens,
+                &text,
+            );
+            ActorOutcome::Draft(ActorDraft {
+                id: plan.id,
+                name: plan.name,
+                text,
+                reasoning,
+                delay_ms: decision.delay_ms.min(1200),
+                timed_world_info: plan.timed_world_info,
+            })
+        }
+        Ok(Err(err)) => ActorOutcome::Failed(err),
+        Err(_) => ActorOutcome::Failed("演员响应超时".into()),
+    }
+}
+
+fn fallback_context(baton_name: &str) -> String {
+    format!(
+        "[本轮主接话] 主接话人{baton_name}没有先开口。现在轮到你判断：有必须说的就接；没有就 pass。"
+    )
+}
+
+fn scene_round_context(
+    said: &[(String, String)],
+    baton_name: &str,
+    baton_spoke: bool,
+) -> String {
+    let mut context = String::from(
+        "[本轮已说]\n这是同一轮里已经发生的话。你可以回应他们，也可以 pass；不要重复。\n",
+    );
+    if !baton_spoke {
+        context.push_str(&format!("主接话人{baton_name}没有开口。\n"));
+    }
+    for (name, text) in said {
+        let clipped: String = text.chars().take(280).collect();
+        context.push_str(&format!("{name}：{clipped}\n"));
+    }
+    context.push_str("如果你要接，只回最后一条或玩家，不要复述。");
+    context
+}
+
+fn set_message_present(message: &mut ChatMessage, present_ids: &[String]) {
+    if present_ids.is_empty() {
+        return;
+    }
+    if let Some(object) = message.extra.as_object_mut() {
+        object.insert("present".into(), serde_json::json!(present_ids));
+    } else {
+        message.extra = serde_json::json!({ "present": present_ids });
+    }
+}
+
+fn spawn_scene_memory(
+    state: &Arc<ApiState>,
+    group_id: &str,
+    chat_id: &str,
+    speaker_ids: Vec<String>,
+    private_scene: bool,
+) {
+    if private_scene || speaker_ids.is_empty() {
+        return;
+    }
+    // 群自动摘要总是尝试；私有事实只给开了 auto_extract 的演员写。
+    spawn_group_auto_memory_maintenance(
+        state.clone(),
+        group_id.to_owned(),
+        chat_id.to_owned(),
+    );
+    for speaker_id in speaker_ids {
+        let auto_extract = state
+            .engine
+            .store
+            .load_actor(&speaker_id)
+            .map(|actor| actor.memory_policy.auto_extract)
+            .unwrap_or(false);
+        if !auto_extract {
+            continue;
+        }
+        let state = state.clone();
+        let group_id = group_id.to_owned();
+        let chat_id = chat_id.to_owned();
+        tokio::spawn(async move {
+            let result = extract_group_memory(
+                State(state),
+                Path((group_id.clone(), chat_id.clone())),
+                Json(ExtractMemoryRequest {
+                    limit: Some(40),
+                    member_id: Some(speaker_id.clone()),
+                    scope_type: None,
+                }),
+            )
+            .await;
+            if let Err(err) = result {
+                tracing::warn!(
+                    error = %err.message,
+                    group = %group_id,
+                    chat = %chat_id,
+                    speaker = %speaker_id,
+                    "自由接话：自动抽取私有记忆失败"
+                );
+            }
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn commit_actor_reply(
+    engine: &Engine,
+    group_id: &str,
+    chat_id: &str,
+    speaker_id: &str,
+    speaker_name: &str,
+    private_to: Option<&str>,
+    timed_world_info: &TimedWorldInfo,
+    text: &str,
+    reasoning: String,
+    present_ids: &[String],
+) -> Result<ChatFile, String> {
+    let mut chat = engine
+        .store
+        .load_group_chat(group_id, chat_id)
+        .map_err(|err| err.to_string())?;
+    let mut assistant = ChatMessage::assistant(speaker_name, text);
+    assistant.set_speaker_id(speaker_id);
+    if !reasoning.trim().is_empty() {
+        assistant.set_reasoning(reasoning);
+    }
+    if let Some(target) = private_to {
+        assistant.set_visibility(true, &[target.to_string()]);
+    }
+    set_message_present(&mut assistant, present_ids);
+    troupe_core::story_time::stamp_next(&chat.messages, &mut assistant);
+    chat.messages.push(assistant);
+    chat.set_timed_world_info(timed_world_info);
+    engine
+        .store
+        .save_group_chat(group_id, chat_id, &chat)
+        .map_err(|err| err.to_string())?;
+    Ok(chat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_actor_decision_accepts_fenced_json() {
+        let decision = parse_actor_decision(
+            "```json\n{\"speak\":true,\"text\":\"你等等。\",\"delay_ms\":420,\"to\":\"巴伦\"}\n```",
+        );
+        assert!(decision.speak);
+        assert_eq!(decision.text, "你等等。");
+        assert_eq!(decision.delay_ms, 420);
+    }
+
+    #[test]
+    fn parse_actor_decision_honors_pass() {
+        let decision = parse_actor_decision("{\"speak\":false}");
+        assert!(!decision.speak);
+        let decision = parse_actor_decision("[pass]");
+        assert!(!decision.speak);
+    }
+
+    #[test]
+    fn parse_actor_decision_falls_back_to_plain_text() {
+        let decision = parse_actor_decision("都快晌午了。");
+        assert!(decision.speak);
+        assert_eq!(decision.text, "都快晌午了。");
+    }
+
+    #[test]
+    fn ensemble_note_keeps_stage_before_rules() {
+        let note = ensemble_author_note(Some("[暗场] 当前时间：晌午。"), false);
+        assert!(note.starts_with("[当前舞台]"));
+        assert!(note.contains("晌午"));
+        assert!(note.contains("群聊接话规则"));
+        assert!(note.contains("主接话人"));
+    }
+
+    #[test]
+    fn baton_note_only_gives_the_floor_to_one_actor() {
+        let note = ensemble_author_note(None, false);
+        assert!(actor_baton_note(&note, true, "米拉").contains("主接话人是你"));
+        assert!(actor_baton_note(&note, false, "米拉").contains("你默认 pass"));
+    }
+
+    #[test]
+    fn ensemble_rules_cover_prop_boundary_and_default_pass() {
+        assert!(ENSEMBLE_RULES.contains("不要拿别人的"));
+        assert!(ENSEMBLE_RULES.contains("默认 pass"));
+        assert!(ENSEMBLE_RULES.contains("短反应"));
+        assert!(ENSEMBLE_RULES.contains("[本轮已说]"));
+    }
+
+    #[test]
+    fn duplicate_actor_text_is_detected() {
+        assert!(text_too_similar(
+            "（把剑放下）不是搪塞。明天公所里，你当面问，我当面答。",
+            "（把剑放下）不是搪塞。明天公所里，你当面问，我当面答。"
+        ));
+        assert!(!text_too_similar(
+            "（把剑放下）不是搪塞。明天公所里，你当面问，我当面答。",
+            "（把烟袋收好）天亮再走。雾里别答应叫你名字的人。"
+        ));
+    }
+
+    #[test]
+    fn addressed_speakers_only_counts_vocatives() {
+        let names = vec!["艾琳".to_string(), "巴伦".to_string(), "米拉".to_string()];
+        assert_eq!(addressed_speakers("艾琳，帮我看看。", &names), vec!["艾琳"]);
+        assert_eq!(
+            addressed_speakers("巴伦，最后一句忠告是什么？", &names),
+            vec!["巴伦"]
+        );
+        assert_eq!(
+            addressed_speakers("巴伦爷爷，出发前还要找谁盖章？", &names),
+            vec!["巴伦"]
+        );
+        assert!(addressed_speakers("巴伦爷爷说得对。", &names).is_empty());
+        assert!(addressed_speakers("你们听见有人在哭吗？", &names).is_empty());
+        assert!(addressed_speakers("艾琳说得对。", &names).is_empty());
+        assert_eq!(
+            addressed_speakers("再见，艾琳。再见，巴伦。", &names),
+            vec!["艾琳", "巴伦"]
+        );
+    }
+
+    #[test]
+    fn scene_round_context_carries_prior_lines_and_baton_fallback() {
+        let said = vec![
+            ("艾琳".to_string(), "我听见了。".to_string()),
+            ("巴伦".to_string(), "别急。".to_string()),
+        ];
+        let context = scene_round_context(&said, "米拉", false);
+        assert!(context.contains("[本轮已说]"));
+        assert!(context.contains("艾琳：我听见了。"));
+        assert!(context.contains("巴伦：别急。"));
+        assert!(context.contains("主接话人米拉没有开口"));
+        assert!(context.contains("不要复述"));
+        assert!(context.contains("只写当前角色"));
+        assert!(context.contains("不要写其他角色"));
+    }
+
+    #[test]
+    fn actor_text_drops_own_prefix_and_other_speaker_tail() {
+        let names = vec!["艾琳".to_string(), "巴伦".to_string(), "米拉".to_string()];
+        assert_eq!(
+            sanitize_actor_text(
+                "[米拉] [米拉] （把药箱放下）我答过了。\n[巴伦] 别问了。\n[艾琳] 走吧。",
+                "米拉",
+                &names
+            ),
+            "（把药箱放下）我答过了。"
+        );
+        assert_eq!(
+            sanitize_actor_text("【巴伦】别问了。", "米拉", &names),
+            ""
+        );
+        assert_eq!(
+            sanitize_actor_text("[场景] 雨夜。\n（她抬眼）我说。", "米拉", &names),
+            "[场景] 雨夜。\n（她抬眼）我说。"
+        );
+        assert_eq!(
+            sanitize_actor_text("[米拉] （她抬眼）我说。[巴伦] 别问了。", "米拉", &names),
+            "（她抬眼）我说。"
+        );
+        assert_eq!(
+            sanitize_actor_text("米拉：我答过了。\n巴伦：别问了。", "米拉", &names),
+            "我答过了。"
+        );
+        assert_eq!(
+            sanitize_actor_text("巴伦：别问了。", "米拉", &names),
+            ""
+        );
+    }
+
+    #[test]
+    fn scene_effective_max_messages_respects_addressed_budget() {
+        assert_eq!(scene_effective_max_messages(false, 4, 0), 2);
+        assert_eq!(scene_effective_max_messages(false, 1, 0), 1);
+        assert_eq!(scene_effective_max_messages(false, 6, 3), 3);
+        assert_eq!(scene_effective_max_messages(true, 4, 3), 4);
+        assert_eq!(scene_effective_max_messages(true, 6, 8), 6);
+    }
+
+    #[test]
+    fn set_message_present_keeps_existing_extra_fields() {
+        let mut message = ChatMessage::assistant("米拉", "别告诉别人。");
+        message.extra = serde_json::json!({"speaker_id": "mira"});
+        set_message_present(&mut message, &["mira".to_string(), "lyra".to_string()]);
+        assert_eq!(message.extra["speaker_id"], "mira");
+        assert_eq!(message.extra["present"][0], "mira");
+        assert_eq!(message.extra["present"][1], "lyra");
+    }
+
+    #[test]
+    fn actor_priority_rotates_away_from_last_public_speaker() {
+        let mut group = Group {
+            id: "inn".into(),
+            members: vec!["lyra".into(), "rowan".into()],
+            ..Default::default()
+        };
+        group.member_config.insert(
+            "lyra".into(),
+            troupe_domain::GroupMemberConfig {
+                weight: 2,
+                ..Default::default()
+            },
+        );
+        let fresh = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, None);
+        let rotated = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, Some("lyra"));
+        assert_eq!(fresh - rotated, 180);
+    }
+}

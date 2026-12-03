@@ -1,0 +1,1229 @@
+// Agent 工作台：运行表单、SSE 轨迹、逐次审批、历史与恢复。
+// 刻意不引入框架：复用舞台的 shared.js / sse.js 和同一套访问令牌约定。
+
+import {
+  apiUrl,
+  clearToken,
+  escapeHtml,
+  getJSON,
+  postJSON,
+  readToken,
+  askToken,
+  toast,
+  withToken,
+} from "./shared.js";
+import { readSSE } from "./sse.js";
+
+const $ = (id) => document.getElementById(id);
+const el = {
+  form: $("runForm"),
+  goal: $("goal"),
+  composer: $("composer"),
+  system: $("system"),
+  protocol: $("protocol"),
+  maxSteps: $("maxSteps"),
+  maxToolCalls: $("maxToolCalls"),
+  allowWrite: $("allowWrite"),
+  allowNetwork: $("allowNetwork"),
+  allowProcess: $("allowProcess"),
+  allowFilesystem: $("allowFilesystem"),
+  toolPicker: $("toolPicker"),
+  toolCount: $("toolCount"),
+  startBtn: $("startBtn"),
+  cancelBtn: $("cancelBtn"),
+  cancelTraceBtn: $("cancelTraceBtn"),
+  resumeBtn: $("resumeBtn"),
+  refreshHistory: $("refreshHistory"),
+  historyList: $("historyList"),
+  historySectionLabel: $("historySectionLabel"),
+  newChatBtn: $("agentNewChatBtn"),
+  newChatLabel: $("newChatLabel"),
+  traceTitle: $("traceTitle"),
+  traceSub: $("traceSub"),
+  rolePickers: [...document.querySelectorAll("[data-role-picker]")],
+  traceMeta: $("traceMeta"),
+  traceEmpty: $("traceEmpty"),
+  traceList: $("traceList"),
+  answerPanel: $("answerPanel"),
+  answerStatus: $("answerStatus"),
+  answerBody: $("answerBody"),
+  approvalList: $("approvalList"),
+  approvalDock: $("approvalDock"),
+  approvalDockCount: $("approvalDockCount"),
+  toolList: $("toolList"),
+  refreshTools: $("refreshTools"),
+  agentStatus: $("agentStatus"),
+  agentThread: $("agentThread"),
+  threadEmpty: $("threadEmpty"),
+  goalMessage: $("goalMessage"),
+  goalMessageText: $("goalMessageText"),
+  agentTurn: $("agentTurn"),
+  settingsDialog: $("settingsDialog"),
+  closeSettings: $("closeSettings"),
+  closeSettingsBottom: $("closeSettingsBottom"),
+  permissionSummary: $("permissionSummary"),
+  permissionMenu: $("permissionMenu"),
+  permissionModes: [...document.querySelectorAll("[data-permission-mode]")],
+  permissionPresets: [...document.querySelectorAll(".permission-preset-grid [data-permission-mode]")],
+  copyAnswerBtn: $("copyAnswerBtn"),
+  sidebar: $("agentSidebar"),
+  sidebarScrim: $("sidebarScrim"),
+  sidebarClose: $("sidebarClose"),
+  historyToggle: $("historyToggle"),
+  agentBody: $("agentBody"),
+};
+
+const state = {
+  role: "agent",
+  streaming: false,
+  runId: null,
+  run: null,
+  selectedRunId: null,
+  pendingApprovals: new Map(),
+  approvalBusy: new Set(),
+  approvalErrors: new Map(),
+  disabledTools: new Set(),
+  tools: [],
+  epoch: 0,
+  cancelRequested: false,
+  isResume: false,
+};
+
+let composerObserver = null;
+
+const STATUS_LABELS = {
+  running: "运行中",
+  completed: "已完成",
+  cancelled: "已取消",
+  max_steps: "步数用尽",
+  max_tool_calls: "工具调用用尽",
+  failed: "失败",
+  timeout: "超时",
+};
+
+const PROTOCOL_KEY = "dimworld.agent.protocol.";
+
+const PERMISSION_PRESETS = {
+  read: {
+    write: false,
+    network: false,
+    process: false,
+    filesystem: false,
+    label: "只读",
+    detail: "查询与规划，不改动任何东西",
+  },
+  standard: {
+    write: true,
+    network: false,
+    process: false,
+    filesystem: false,
+    label: "标准",
+    detail: "允许写工具，写入前逐次确认",
+  },
+  full: {
+    write: true,
+    network: true,
+    process: true,
+    filesystem: true,
+    label: "全部能力",
+    detail: "联网、进程、文件工具；写操作仍逐次审批",
+  },
+};
+
+function rememberProtocol(runId, protocol) {
+  if (!runId || !protocol) return;
+  try {
+    localStorage.setItem(`${PROTOCOL_KEY}${runId}`, protocol);
+  } catch (_) {}
+}
+
+function recallProtocol(runId) {
+  try {
+    return localStorage.getItem(`${PROTOCOL_KEY}${runId}`) || "";
+  } catch (_) {
+    return "";
+  }
+}
+
+function applyRunLimits(run) {
+  const limits = run?.limits;
+  if (!limits) return;
+  if (Number.isInteger(limits.max_steps)) el.maxSteps.value = String(limits.max_steps);
+  if (Number.isInteger(limits.max_tool_calls)) {
+    el.maxToolCalls.value = String(limits.max_tool_calls);
+  }
+  el.allowWrite.checked = Boolean(limits.allow_write);
+  el.allowNetwork.checked = Boolean(limits.allow_network);
+  el.allowProcess.checked = Boolean(limits.allow_process);
+  el.allowFilesystem.checked = Boolean(limits.allow_filesystem);
+  updatePermissionSummary();
+}
+
+function statusLabel(status) {
+  return STATUS_LABELS[status] || status || "未知";
+}
+
+function statusClass(status) {
+  return ["running", "completed", "failed", "timeout"].includes(status)
+    ? status
+    : status === "cancelled"
+      ? "failed"
+      : "";
+}
+
+function pretty(value) {
+  if (value === undefined) return "";
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch (_) {
+    return String(value);
+  }
+}
+
+function formatTime(ms) {
+  if (!ms) return "—";
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function autosizeGoal() {
+  if (!el.goal) return;
+  const width = el.goal.getBoundingClientRect().width;
+  if (width < 80) {
+    el.goal.style.height = "27px";
+    return;
+  }
+  el.goal.placeholder = width < 500
+    ? "给 Agent 一个目标…"
+    : "给 Agent 一个目标，例如：先查最近的聊天，再总结北境相关设定";
+  el.goal.style.height = "27px";
+  el.goal.style.height = `${Math.min(Math.max(el.goal.scrollHeight, 27), 170)}px`;
+}
+
+function permissionSnapshot() {
+  return {
+    write: Boolean(el.allowWrite?.checked),
+    network: Boolean(el.allowNetwork?.checked),
+    process: Boolean(el.allowProcess?.checked),
+    filesystem: Boolean(el.allowFilesystem?.checked),
+  };
+}
+
+function currentPermissionMode() {
+  const snapshot = permissionSnapshot();
+  return Object.entries(PERMISSION_PRESETS).find(([, preset]) => (
+    preset.write === snapshot.write
+    && preset.network === snapshot.network
+    && preset.process === snapshot.process
+    && preset.filesystem === snapshot.filesystem
+  ))?.[0] || "custom";
+}
+
+function permissionModeInfo(mode) {
+  return PERMISSION_PRESETS[mode] || {
+    label: "自定义",
+    detail: "细项已在运行设置中调整；写操作始终逐次审批",
+  };
+}
+
+function setPermissionMode(mode) {
+  const preset = PERMISSION_PRESETS[mode];
+  if (!preset) return;
+  el.allowWrite.checked = preset.write;
+  el.allowNetwork.checked = preset.network;
+  el.allowProcess.checked = preset.process;
+  el.allowFilesystem.checked = preset.filesystem;
+  updatePermissionSummary();
+}
+
+function closePermissionMenu(restoreFocus = false) {
+  if (!el.permissionMenu) return;
+  const wasOpen = !el.permissionMenu.hidden;
+  el.permissionMenu.hidden = true;
+  el.permissionSummary?.setAttribute("aria-expanded", "false");
+  if (wasOpen && restoreFocus) el.permissionSummary?.focus({ preventScroll: true });
+}
+
+function openPermissionMenu() {
+  if (!el.permissionMenu || !el.permissionSummary) return;
+  el.permissionMenu.hidden = false;
+  el.permissionSummary.setAttribute("aria-expanded", "true");
+  requestAnimationFrame(() => {
+    if (el.permissionMenu.hidden) return;
+    const active = el.permissionMenu.querySelector(".permission-option.is-on");
+    (active || el.permissionMenu.querySelector("[data-permission-mode]"))?.focus();
+  });
+}
+
+function updatePermissionSummary() {
+  if (!el.permissionSummary) return;
+  const mode = currentPermissionMode();
+  const info = permissionModeInfo(mode);
+  const total = state.tools.length;
+  const selected = state.tools.filter((tool) => !state.disabledTools.has(tool.name)).length;
+  el.permissionSummary.textContent =
+    total > 0 ? `${info.label} · ${selected}/${total} 工具` : "正在读取工具…";
+  el.permissionSummary.dataset.mode = mode;
+  el.permissionSummary.title = `${info.label}：${info.detail}`;
+  el.permissionSummary.setAttribute("aria-label", `权限：${info.label}；${info.detail}`);
+  el.permissionModes.forEach((button) => {
+    const on = button.dataset.permissionMode === mode;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-checked", String(on));
+  });
+}
+
+function openSettings(section) {
+  if (!el.settingsDialog) return;
+  if (!el.settingsDialog.open) el.settingsDialog.showModal();
+  if (!section) return;
+  const target = section === "tools"
+    ? $("toolsSection")
+    : section === "permissions"
+      ? $("permissionsSection")
+      : el.settingsDialog.querySelector(".settings-section");
+  if (!target) return;
+  requestAnimationFrame(() => {
+    const body = el.settingsDialog.querySelector(".dialog-body");
+    if (!body) return;
+    const top = target.getBoundingClientRect().top
+      - body.getBoundingClientRect().top
+      + body.scrollTop
+      - 8;
+    body.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  });
+}
+
+function closeSettings() {
+  if (el.settingsDialog?.open) el.settingsDialog.close();
+}
+
+function toggleSidebar(open) {
+  if (!el.agentBody) return;
+  el.agentBody.classList.toggle("sidebar-open", open);
+  if (el.sidebarScrim) el.sidebarScrim.hidden = !open;
+  if (el.historyToggle) el.historyToggle.setAttribute("aria-expanded", String(open));
+}
+
+function setThreadForRun(goal) {
+  if (el.threadEmpty) el.threadEmpty.hidden = true;
+  if (el.goalMessage) el.goalMessage.hidden = false;
+  if (el.goalMessageText) el.goalMessageText.textContent = goal || "";
+  if (el.agentTurn) el.agentTurn.hidden = false;
+}
+
+function startNewChat() {
+  if (state.streaming) {
+    toast("当前任务还在执行，先停止或等它结束。", true);
+    return;
+  }
+  if (document.querySelector(".app.creator-from-agent")) {
+    document.dispatchEvent(new CustomEvent("dimworld:open-agent"));
+  }
+  state.epoch += 1;
+  state.run = null;
+  state.runId = null;
+  state.selectedRunId = null;
+  state.pendingApprovals.clear();
+  state.approvalErrors.clear();
+  state.cancelRequested = false;
+  el.traceList.innerHTML = "";
+  el.answerPanel.hidden = true;
+  el.traceMeta.hidden = true;
+  el.traceEmpty.hidden = true;
+  el.threadEmpty.hidden = false;
+  el.goalMessage.hidden = true;
+  el.agentTurn.hidden = true;
+  el.traceTitle.textContent = "新任务";
+  el.traceSub.textContent = "给 Agent 一个目标，它会拆解步骤、调用工具，写操作会先请你批准。";
+  el.traceSub.hidden = true;
+  el.goal.value = "";
+  autosizeGoal();
+  setPageStatus("准备就绪", "ok");
+  setStreamingUi(false);
+  renderApprovals();
+  toggleSidebar(false);
+  el.goal.focus();
+}
+
+async function copyAnswer() {
+  const text = el.answerBody.textContent.trim();
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("回答已复制。");
+  } catch (_) {
+    toast("复制失败，请手动选择文本。", true);
+  }
+}
+
+function shortId(id) {
+  const text = String(id || "");
+  return text.length > 14 ? `${text.slice(0, 8)}…${text.slice(-4)}` : text || "—";
+}
+
+function setPageStatus(text, mode = "ok") {
+  const label = el.agentStatus.querySelector("span");
+  if (label) label.textContent = text;
+  el.agentStatus.classList.toggle("busy", mode === "busy");
+  el.agentStatus.classList.toggle("error", mode === "error");
+}
+
+function setStreamingUi(streaming) {
+  el.startBtn.disabled = streaming;
+  el.cancelBtn.hidden = !streaming || !state.runId;
+  el.cancelBtn.disabled = state.cancelRequested;
+  el.cancelTraceBtn.hidden = !state.runId || !(state.run?.status === "running" || streaming);
+  el.cancelTraceBtn.disabled = state.cancelRequested;
+  el.resumeBtn.hidden = streaming || !state.runId || state.run?.status !== "running";
+  el.cancelBtn.textContent = state.cancelRequested ? "正在停止…" : "停止";
+  el.cancelTraceBtn.textContent = state.cancelRequested ? "正在停止…" : "停止";
+  renderHistory();
+}
+
+function resetTrace(goal) {
+  state.run = {
+    id: null,
+    goal,
+    status: "running",
+    answer: null,
+    steps: [],
+    usage: { prompt_tokens: 0, completion_tokens: 0, cached_tokens: 0 },
+    tool_calls: 0,
+    error: null,
+    started_at_ms: Date.now(),
+    finished_at_ms: 0,
+  };
+  state.pendingApprovals.clear();
+  state.approvalErrors.clear();
+  state.runId = null;
+  el.traceList.innerHTML = "";
+  el.answerPanel.hidden = true;
+  el.traceEmpty.hidden = true;
+  el.traceTitle.textContent = goal;
+  el.traceSub.textContent = "正在连接运行层…";
+  el.traceSub.hidden = false;
+  el.traceMeta.hidden = true;
+  setThreadForRun(goal);
+  el.goal.value = "";
+  autosizeGoal();
+  renderApprovals();
+}
+
+function traceMetaHtml(run) {
+  const usage = run.usage || {};
+  const total = Number(usage.prompt_tokens || 0) + Number(usage.completion_tokens || 0);
+  return [
+    `<span><strong>状态</strong>${escapeHtml(statusLabel(run.status))}</span>`,
+    `<span><strong>步数</strong>${Number(run.steps?.length || 0)}</span>`,
+    `<span><strong>工具</strong>${Number(run.tool_calls || 0)}</span>`,
+    `<span><strong>Token</strong>${total}</span>`,
+    `<span><strong>Run</strong>${escapeHtml(shortId(run.id))}</span>`,
+    `<span><strong>开始</strong>${escapeHtml(formatTime(run.started_at_ms))}</span>`,
+  ].join("");
+}
+
+function renderRun(run) {
+  state.run = run;
+  state.runId = run.id || state.runId;
+  state.selectedRunId = run.id || state.selectedRunId;
+  el.traceTitle.textContent = run.goal || "未命名任务";
+  el.traceSub.textContent =
+    run.status === "running"
+      ? "正在执行：步骤会实时追加，写操作会暂停等待你的确认。"
+      : `任务${statusLabel(run.status)}，共 ${run.steps?.length || 0} 步。`;
+  el.traceSub.hidden = false;
+  setThreadForRun(run.goal || "未命名任务");
+  el.traceMeta.hidden = false;
+  el.traceMeta.innerHTML = traceMetaHtml(run);
+  el.traceEmpty.hidden = true;
+  el.traceList.innerHTML = (run.steps || []).map(stepHtml).join("");
+  el.answerPanel.hidden = !run.answer && !run.error;
+  el.answerStatus.textContent = statusLabel(run.status);
+  el.answerStatus.className = `status-chip ${statusClass(run.status)}`;
+  el.answerBody.textContent = run.answer || run.error || "";
+  setStreamingUi(state.streaming);
+  renderHistory();
+  renderApprovals();
+}
+
+function actionChip(action) {
+  const type = action?.type || "unknown";
+  const label =
+    type === "tool" ? "Tool" : type === "finish" ? "Finish" : type === "denied" ? "Denied" : "Invalid";
+  return `<span class="action-chip ${escapeHtml(type)}">${label}</span>`;
+}
+
+function actionBody(action) {
+  if (!action) return "";
+  if (action.type === "tool") {
+    return `
+      <div class="step-top">
+        ${actionChip(action)}
+        <span class="step-tool">${escapeHtml(action.name || "未知工具")}</span>
+      </div>
+      <details class="step-detail">
+        <summary>参数</summary>
+        <pre class="step-pre">${escapeHtml(pretty(action.arguments))}</pre>
+      </details>`;
+  }
+  if (action.type === "finish") {
+    return `
+      <div class="step-top">${actionChip(action)}<span class="step-tool">最终回答</span></div>`;
+  }
+  if (action.type === "denied") {
+    return `
+      <div class="step-top">${actionChip(action)}<span class="step-tool">${escapeHtml(action.name || "")}</span></div>
+      <div class="step-block"><span class="step-error">${escapeHtml(action.reason || "工具调用被拒绝")}</span></div>`;
+  }
+  return `
+    <div class="step-top">${actionChip(action)}<span class="step-tool">模型动作无效</span></div>
+    <div class="step-block"><span class="step-error">${escapeHtml(action.message || "无法解析模型动作")}</span></div>`;
+}
+
+function stepHtml(step) {
+  const observation =
+    step.observation === undefined || step.observation === null
+      ? ""
+      : `<details class="observation"><summary>查看观察结果</summary><pre>${escapeHtml(
+          pretty(step.observation),
+        )}</pre></details>`;
+  const error = step.error
+    ? `<div class="step-block"><span class="step-error">${escapeHtml(step.error)}</span></div>`
+    : "";
+  const thought = step.thought
+    ? `<p class="step-thought">${escapeHtml(step.thought)}</p>`
+    : "";
+  return `
+    <li class="trace-step">
+      <div class="step-rail"><span class="step-index">${Number(step.index ?? 0) + 1}</span></div>
+      <div class="step-body">
+        ${actionBody(step.action)}
+        ${thought}
+        ${observation}
+        ${error}
+        <div class="step-duration">${Number(step.duration_ms || 0)} ms</div>
+      </div>
+    </li>`;
+}
+
+function appendStep(step) {
+  el.traceEmpty.hidden = true;
+  const template = document.createElement("template");
+  template.innerHTML = stepHtml(step).trim();
+  const node = template.content.firstElementChild;
+  if (!node) return;
+  el.traceList.append(node);
+  if (state.run) {
+    state.run.steps = [...(state.run.steps || []), step];
+    state.run.tool_calls = Number(state.run.tool_calls || 0) + (step.action?.type === "tool" ? 1 : 0);
+    state.run.usage = state.run.usage || {};
+    el.traceMeta.innerHTML = traceMetaHtml(state.run);
+  }
+  if (el.agentThread) {
+    el.agentThread.scrollTo({ top: el.agentThread.scrollHeight, behavior: "smooth" });
+  }
+}
+
+function renderApprovals() {
+  const approvals = [...state.pendingApprovals.values()].sort(
+    (a, b) => Number(a.requested_at_ms || 0) - Number(b.requested_at_ms || 0),
+  );
+  const count = approvals.length;
+  if (el.approvalDockCount) el.approvalDockCount.textContent = String(count);
+  if (el.approvalDock) el.approvalDock.hidden = count === 0;
+  if (!count) {
+    el.approvalList.innerHTML = "";
+    return;
+  }
+  el.approvalList.innerHTML = approvals
+    .map((approval) => {
+      const busy = state.approvalBusy.has(approval.approval_id);
+      const error = state.approvalErrors.get(approval.approval_id);
+      return `
+        <article class="approval-card" data-approval-card="${escapeHtml(approval.approval_id)}">
+          <div class="approval-card-head">
+            <h3>${escapeHtml(approval.tool)}</h3>
+            <span class="approval-step">第 ${Number(approval.step ?? 0) + 1} 步</span>
+          </div>
+          <pre class="approval-args">${escapeHtml(pretty(approval.arguments))}</pre>
+          <div class="approval-actions">
+            <button class="primary-btn" type="button" data-approval-id="${escapeHtml(approval.approval_id)}" data-decision="approve" ${busy ? "disabled" : ""}>批准</button>
+            <button class="danger-btn" type="button" data-approval-id="${escapeHtml(approval.approval_id)}" data-decision="deny" ${busy ? "disabled" : ""}>拒绝</button>
+          </div>
+          <p class="approval-note">只放行这一次工具调用；不会把整轮运行变为可写。</p>
+          ${error ? `<p class="approval-error">${escapeHtml(error)}</p>` : ""}
+        </article>`;
+    })
+    .join("");
+}
+
+async function decideApproval(approvalId, approve) {
+  if (state.approvalBusy.has(approvalId)) return;
+  const approval = state.pendingApprovals.get(approvalId);
+  if (!approval) return;
+  state.approvalBusy.add(approvalId);
+  state.approvalErrors.delete(approvalId);
+  renderApprovals();
+  try {
+    await postJSON(
+      `/api/agent/runs/${encodeURIComponent(approval.run_id)}/approvals/${encodeURIComponent(approvalId)}`,
+      { approve },
+    );
+    state.pendingApprovals.delete(approvalId);
+    toast(approve ? "已批准，运行继续。" : "已拒绝，运行会记录一次拒绝观察。");
+  } catch (err) {
+    state.approvalErrors.set(approvalId, err.message || String(err));
+    toast(`审批失败：${err.message || err}`, true);
+  } finally {
+    state.approvalBusy.delete(approvalId);
+    renderApprovals();
+  }
+}
+
+async function loadTools() {
+  try {
+    const data = await getJSON("/api/agent/tools");
+    state.tools = Array.isArray(data.tools) ? data.tools : [];
+    renderToolPicker();
+    renderToolCatalog();
+  } catch (err) {
+    el.toolPicker.innerHTML = `<p class="muted">工具目录读取失败：${escapeHtml(err.message || err)}</p>`;
+    el.toolList.innerHTML = `<p class="muted">暂时无法读取工具目录。</p>`;
+    toast(`工具目录读取失败：${err.message || err}`, true);
+  }
+}
+
+function renderToolCount() {
+  if (!state.tools.length) {
+    el.toolCount.textContent = "0";
+    updatePermissionSummary();
+    return;
+  }
+  const selected = state.tools.filter((tool) => !state.disabledTools.has(tool.name)).length;
+  el.toolCount.textContent = `${selected}/${state.tools.length}`;
+  updatePermissionSummary();
+}
+
+function renderToolPicker() {
+  if (!state.tools.length) {
+    el.toolPicker.innerHTML = '<p class="muted">没有可用工具。</p>';
+    renderToolCount();
+    return;
+  }
+  renderToolCount();
+  el.toolPicker.innerHTML = state.tools
+    .map((tool) => {
+      const checked = !state.disabledTools.has(tool.name);
+      const badges = [
+        tool.permission === "write" ? "写" : "读",
+        ...(tool.capabilities || []),
+        tool.source === "host" ? "宿主" : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `
+        <label class="tool-check">
+          <input type="checkbox" data-tool-name="${escapeHtml(tool.name)}" ${checked ? "checked" : ""}>
+          <span>
+            <span class="tool-name">${escapeHtml(tool.name)}</span>
+            <span class="tool-note">${escapeHtml(tool.description || "")}${badges ? ` · ${escapeHtml(badges)}` : ""}</span>
+          </span>
+        </label>`;
+    })
+    .join("");
+}
+
+function renderToolCatalog() {
+  if (!state.tools.length) {
+    el.toolList.innerHTML = '<p class="muted">没有可用工具。</p>';
+    return;
+  }
+  el.toolList.innerHTML = state.tools
+    .map((tool) => {
+      const badges = [
+        `<span class="tool-badge ${tool.permission === "write" ? "write" : ""}">${tool.permission === "write" ? "写工具" : "读工具"}</span>`,
+        ...(tool.capabilities || []).map(
+          (capability) => `<span class="tool-badge">${escapeHtml(capability)}</span>`,
+        ),
+        tool.source === "host" ? '<span class="tool-badge host">宿主注入</span>' : "",
+      ]
+        .filter(Boolean)
+        .join("");
+      return `
+        <div class="tool-item">
+          <div class="tool-item-head"><span class="tool-item-name">${escapeHtml(tool.name)}</span></div>
+          <p class="tool-item-desc">${escapeHtml(tool.description || "")}</p>
+          <div class="tool-badges">${badges}</div>
+        </div>`;
+    })
+    .join("");
+}
+
+function historyItemHtml(run) {
+  const active = run.id === state.selectedRunId;
+  return `
+    <button class="history-item" type="button" data-run-id="${escapeHtml(run.id)}" aria-current="${active}" ${state.streaming ? "disabled" : ""}>
+      <span class="history-dot ${escapeHtml(statusClass(run.status))}"></span>
+      <span class="history-copy">
+        <span class="history-goal">${escapeHtml(run.goal || "未命名运行")}</span>
+        <span class="history-meta">
+          <span>${escapeHtml(statusLabel(run.status))}</span>
+          <span>${Number(run.steps?.length || 0)} 步</span>
+          <span>${escapeHtml(formatTime(run.started_at_ms))}</span>
+        </span>
+      </span>
+    </button>`;
+}
+
+function renderHistory() {
+  if (!state.history) state.history = [];
+  if (!state.history.length) {
+    el.historyList.innerHTML = '<p class="muted">还没有任务记录。</p>';
+    return;
+  }
+  el.historyList.innerHTML = state.history.map(historyItemHtml).join("");
+}
+
+async function loadHistory() {
+  try {
+    const data = await getJSON("/api/agent/runs?limit=30");
+    state.history = Array.isArray(data.runs) ? data.runs : [];
+    renderHistory();
+  } catch (err) {
+    el.historyList.innerHTML = `<p class="muted">运行历史读取失败：${escapeHtml(err.message || err)}</p>`;
+  }
+}
+
+async function loadRun(id) {
+  if (state.streaming) {
+    toast("当前运行还在继续；先取消或等它结束，再切换历史。", true);
+    return;
+  }
+  try {
+    const run = await getJSON(`/api/agent/runs/${encodeURIComponent(id)}`);
+    state.epoch += 1;
+    state.pendingApprovals.clear();
+    state.approvalErrors.clear();
+    state.isResume = false;
+    state.cancelRequested = false;
+    applyRunLimits(run);
+    const protocol = recallProtocol(run.id);
+    if (protocol) el.protocol.value = protocol;
+    renderRun(run);
+    setPageStatus(`已载入 ${shortId(run.id)}`, "ok");
+    toggleSidebar(false);
+    await loadApprovals(id);
+  } catch (err) {
+    toast(`载入运行失败：${err.message || err}`, true);
+  }
+}
+
+async function loadApprovals(runId) {
+  try {
+    const data = await getJSON(`/api/agent/runs/${encodeURIComponent(runId)}/approvals`);
+    for (const approval of data.approvals || []) {
+      state.pendingApprovals.set(approval.approval_id, approval);
+    }
+    renderApprovals();
+  } catch (_) {
+    // 历史详情不因审批列表不可读而失败；页面仍可看轨迹。
+  }
+}
+
+function validationBody({ requireGoal }) {
+  const goal = el.goal.value.trim();
+  if (requireGoal && !goal) {
+    throw new Error("目标不能为空");
+  }
+  const maxSteps = Number(el.maxSteps.value);
+  const maxToolCalls = Number(el.maxToolCalls.value);
+  if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 12) {
+    throw new Error("最大步数必须是 1–12 的整数");
+  }
+  if (!Number.isInteger(maxToolCalls) || maxToolCalls < 0 || maxToolCalls > 12) {
+    throw new Error("最大工具调用必须是 0–12 的整数");
+  }
+  const body = {
+    protocol: el.protocol.value,
+    max_steps: maxSteps,
+    max_tool_calls: maxToolCalls,
+    allow_write: el.allowWrite.checked,
+    allow_network: el.allowNetwork.checked,
+    allow_process: el.allowProcess.checked,
+    allow_filesystem: el.allowFilesystem.checked,
+  };
+  if (requireGoal) body.goal = goal;
+  const system = el.system.value.trim();
+  if (system) body.system = system;
+  const denied = state.tools
+    .filter((tool) => state.disabledTools.has(tool.name))
+    .map((tool) => tool.name);
+  if (denied.length) body.denied_tools = denied;
+  return body;
+}
+
+function formBody() {
+  return validationBody({ requireGoal: true });
+}
+
+function resumeBody() {
+  return validationBody({ requireGoal: false });
+}
+
+async function requestStream(path, body) {
+  const options = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
+  let res = await fetch(apiUrl(path), withToken(options));
+  if (res.status === 401) {
+    if (!readToken() && !askToken()) throw new Error("需要访问令牌");
+    res = await fetch(apiUrl(path), withToken(options));
+    if (res.status === 401) {
+      clearToken();
+      if (!askToken()) throw new Error("需要访问令牌");
+      res = await fetch(apiUrl(path), withToken(options));
+    }
+  }
+  if (!res.ok) {
+    let message = `${res.status} ${res.statusText}`;
+    try {
+      const payload = await res.json();
+      message = payload.error || message;
+    } catch (_) {}
+    throw new Error(message);
+  }
+  if (!res.body) throw new Error("服务端没有返回事件流");
+  return res;
+}
+
+function handleEvent(event) {
+  if (!event || typeof event !== "object") return;
+  // 只接受当前运行的迟到事件；epoch 负责跨运行隔离，run_id 负责同一流内的归属。
+  if (event.type !== "started" && event.run_id && state.runId && event.run_id !== state.runId) {
+    return;
+  }
+  switch (event.type) {
+    case "started": {
+      state.runId = event.run_id;
+      state.selectedRunId = event.run_id;
+      rememberProtocol(event.run_id, el.protocol.value);
+      if (state.run) {
+        state.run.id = event.run_id;
+        state.run.goal = event.goal || state.run.goal;
+        state.run.started_at_ms = event.started_at_ms || state.run.started_at_ms;
+      }
+      el.traceTitle.textContent = event.goal || el.traceTitle.textContent;
+      el.traceSub.textContent = event.resumed
+        ? "正在恢复上次执行，从已有轨迹继续。"
+        : "正在执行：步骤会实时追加，写操作会暂停等待你的确认。";
+      el.traceSub.hidden = false;
+      el.traceMeta.hidden = false;
+      el.traceMeta.innerHTML = traceMetaHtml(state.run || { status: "running", steps: [], usage: {} });
+      setStreamingUi(true);
+      setPageStatus("运行中", "busy");
+      break;
+    }
+    case "step":
+      if (event.step) appendStep(event.step);
+      break;
+    case "approval_required": {
+      if (!event.approval_id) break;
+      state.pendingApprovals.set(event.approval_id, event);
+      renderApprovals();
+      const card = [...el.approvalList.querySelectorAll("[data-approval-card]")].find(
+        (node) => node.dataset.approvalCard === event.approval_id,
+      );
+      card?.scrollIntoView({ block: "nearest" });
+      setPageStatus("等待审批", "busy");
+      break;
+    }
+    case "finished": {
+      const run = event.run;
+      state.streaming = false;
+      state.cancelRequested = false;
+      state.pendingApprovals.clear();
+      state.approvalErrors.clear();
+      if (run) {
+        renderRun(run);
+      } else {
+        setStreamingUi(false);
+      }
+      setPageStatus(statusLabel(run?.status), run?.status === "completed" ? "ok" : "error");
+      renderApprovals();
+      void loadHistory();
+      break;
+    }
+    case "error": {
+      state.streaming = false;
+      setStreamingUi(false);
+      const message = event.message || "运行异常";
+      if (state.run) {
+        state.run.status = "failed";
+        state.run.error = message;
+        renderRun(state.run);
+      }
+      setPageStatus("运行异常", "error");
+      toast(message, true);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+async function startRun(kind) {
+  if (state.streaming) return;
+  let body;
+  try {
+    body = kind === "resume" ? resumeBody() : formBody();
+  } catch (err) {
+    toast(err.message, true);
+    return;
+  }
+  const runId = kind === "resume" ? state.runId : null;
+  if (kind === "resume" && !runId) {
+    toast("没有可恢复的运行。", true);
+    return;
+  }
+
+  // 同步消费提交资格：禁用按钮只表达状态，不作为唯一闸门。
+  state.streaming = true;
+  state.cancelRequested = false;
+  state.isResume = kind === "resume";
+  const epoch = ++state.epoch;
+  if (kind === "new") {
+    resetTrace(body.goal);
+    state.selectedRunId = null;
+  } else {
+    state.pendingApprovals.clear();
+    state.approvalErrors.clear();
+    el.traceSub.textContent = "正在恢复运行…";
+    el.traceSub.hidden = false;
+  }
+  setStreamingUi(true);
+  setPageStatus(kind === "resume" ? "恢复中" : "连接中", "busy");
+
+  try {
+    const path =
+      kind === "resume"
+        ? `/api/agent/runs/${encodeURIComponent(runId)}/resume/stream`
+        : "/api/agent/run/stream";
+    const res = await requestStream(path, body);
+    await readSSE(res, (event) => {
+      if (epoch !== state.epoch) return;
+      handleEvent(event);
+    });
+    if (epoch === state.epoch && state.streaming) {
+      state.streaming = false;
+      setStreamingUi(false);
+      setPageStatus("连接结束", "error");
+      toast("事件流结束，但没有收到 finished；请刷新轨迹确认最终状态。", true);
+      if (state.runId) await loadRun(state.runId);
+    }
+  } catch (err) {
+    if (epoch !== state.epoch) return;
+    state.streaming = false;
+    setStreamingUi(false);
+    setPageStatus("连接失败", "error");
+    toast(`启动失败：${err.message || err}`, true);
+    if (state.run) {
+      state.run.status = "failed";
+      state.run.error = err.message || String(err);
+      renderRun(state.run);
+    }
+  } finally {
+    if (epoch === state.epoch) {
+      state.streaming = false;
+      setStreamingUi(false);
+    }
+  }
+}
+
+async function cancelRun() {
+  const id = state.runId;
+  if (!id || state.cancelRequested) return;
+  state.cancelRequested = true;
+  setStreamingUi(state.streaming);
+  setPageStatus("正在取消", "busy");
+  try {
+    await postJSON(`/api/agent/runs/${encodeURIComponent(id)}/cancel`, {});
+    toast("取消请求已提交。");
+    if (!state.streaming) await loadRun(id);
+  } catch (err) {
+    state.cancelRequested = false;
+    setStreamingUi(state.streaming);
+    setPageStatus("取消失败", "error");
+    toast(`取消失败：${err.message || err}`, true);
+  }
+}
+
+async function refreshSelectedRun() {
+  if (!state.runId) return;
+  try {
+    const run = await getJSON(`/api/agent/runs/${encodeURIComponent(state.runId)}`);
+    renderRun(run);
+  } catch (_) {}
+}
+
+const ROLE_META = {
+  agent: { name: "通用 Agent", avatar: "通" },
+  creator: { name: "设定师", avatar: "设" },
+};
+
+function roleParts(picker) {
+  return {
+    trigger: picker.querySelector("[data-role-trigger]"),
+    menu: picker.querySelector("[data-role-menu]"),
+    avatar: picker.querySelector("[data-role-avatar]"),
+    name: picker.querySelector("[data-role-name]"),
+  };
+}
+
+function closeRoleMenus(except = null) {
+  el.rolePickers.forEach((picker) => {
+    if (picker === except) return;
+    const { trigger, menu } = roleParts(picker);
+    if (menu) menu.hidden = true;
+    trigger?.setAttribute("aria-expanded", "false");
+  });
+}
+
+function setRole(role) {
+  const meta = ROLE_META[role] || ROLE_META.agent;
+  const creator = role === "creator";
+  state.role = creator ? "creator" : "agent";
+  if (el.historySectionLabel) {
+    el.historySectionLabel.textContent = creator ? "通用 Agent 任务" : "最近任务";
+  }
+  if (el.newChatLabel) el.newChatLabel.textContent = creator ? "新 Agent 任务" : "新任务";
+  el.newChatBtn?.setAttribute("title", creator ? "新建通用 Agent 任务" : "新建任务");
+  el.rolePickers.forEach((picker) => {
+    const { trigger, avatar, name } = roleParts(picker);
+    if (!trigger) return;
+    trigger.classList.toggle("is-creator", creator);
+    trigger.setAttribute("aria-label", `切换工作区，当前：${meta.name}`);
+    if (avatar) avatar.textContent = meta.avatar;
+    if (name) name.textContent = meta.name;
+    picker.querySelectorAll("[data-agent-role]").forEach((option) => {
+      const on = option.dataset.agentRole === role;
+      option.classList.toggle("is-on", on);
+      option.setAttribute("aria-checked", String(on));
+    });
+  });
+}
+
+function initRolePickers() {
+  if (!el.rolePickers.length) return;
+  const hasCreator = !!document.getElementById("creatorPanel");
+  el.rolePickers.forEach((picker) => {
+    if (!hasCreator) {
+      picker.hidden = true;
+      return;
+    }
+    const { trigger, menu } = roleParts(picker);
+    if (!trigger || !menu) return;
+    trigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const willOpen = menu.hidden;
+      if (willOpen) closeRoleMenus(picker);
+      else closeRoleMenus();
+      menu.hidden = !willOpen;
+      trigger.setAttribute("aria-expanded", String(willOpen));
+      if (willOpen) {
+        requestAnimationFrame(() => {
+          if (!menu.hidden) menu.querySelector(".is-on")?.focus();
+        });
+      }
+    });
+    menu.addEventListener("click", (event) => {
+      const option = event.target.closest("[data-agent-role]");
+      if (!option) return;
+      event.stopPropagation();
+      closeRoleMenus();
+      if (option.dataset.agentRole === "creator") {
+        setRole("creator");
+        document.dispatchEvent(new CustomEvent("dimworld:open-creator"));
+        return;
+      }
+      document.dispatchEvent(new CustomEvent("dimworld:open-agent"));
+      setRole("agent");
+    });
+    menu.addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const options = [...menu.querySelectorAll("[data-agent-role]")];
+      if (!options.length) return;
+      const current = options.indexOf(document.activeElement);
+      let next = current;
+      if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = options.length - 1;
+      else if (current < 0) next = event.key === "ArrowUp" ? options.length - 1 : 0;
+      else if (event.key === "ArrowDown") next = (current + 1) % options.length;
+      else next = (current - 1 + options.length) % options.length;
+      event.preventDefault();
+      options[next].focus();
+    });
+    picker.addEventListener("focusout", (event) => {
+      if (!picker.contains(event.relatedTarget)) closeRoleMenus();
+    });
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-role-picker]")) closeRoleMenus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const openPicker = el.rolePickers.find((picker) => !roleParts(picker).menu?.hidden);
+    if (!openPicker) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeRoleMenus();
+    roleParts(openPicker).trigger?.focus();
+  }, true);
+  document.addEventListener("dimworld:open-creator", () => setRole("creator"));
+  document.addEventListener("dimworld:creator-opened", () => setRole("creator"));
+  document.addEventListener("dimworld:creator-closed", () => {
+    closeRoleMenus();
+    setRole("agent");
+  });
+  setRole(document.querySelector(".app")?.classList.contains("creator-open") ? "creator" : "agent");
+}
+
+function bind() {
+  el.form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void startRun("new");
+  });
+  el.cancelBtn.addEventListener("click", () => void cancelRun());
+  el.cancelTraceBtn.addEventListener("click", () => void cancelRun());
+  el.resumeBtn.addEventListener("click", () => void startRun("resume"));
+  el.refreshHistory.addEventListener("click", () => void loadHistory());
+  el.refreshTools.addEventListener("click", () => void loadTools());
+
+  el.goal.addEventListener("input", autosizeGoal);
+  el.goal.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    el.form.requestSubmit();
+  });
+
+  document.querySelectorAll("[data-new-chat]").forEach((button) => {
+    button.addEventListener("click", startNewChat);
+  });
+  document.querySelectorAll("[data-open-settings]").forEach((button) => {
+    button.addEventListener("click", () => openSettings(button.dataset.openSettings));
+  });
+
+  el.permissionSummary?.addEventListener("click", () => {
+    if (el.permissionMenu?.hidden) openPermissionMenu();
+    else closePermissionMenu();
+  });
+  el.permissionMenu?.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-permission-mode]");
+    if (option) {
+      event.stopPropagation();
+      setPermissionMode(option.dataset.permissionMode);
+      closePermissionMenu(true);
+      return;
+    }
+    if (event.target.closest("[data-open-settings]")) closePermissionMenu();
+  });
+  el.permissionMenu?.addEventListener("keydown", (event) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const options = [...el.permissionMenu.querySelectorAll("[data-permission-mode]")];
+    if (!options.length) return;
+    const current = options.indexOf(document.activeElement);
+    let next = current;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = options.length - 1;
+    else if (current < 0) next = event.key === "ArrowUp" ? options.length - 1 : 0;
+    else if (event.key === "ArrowDown") next = (current + 1) % options.length;
+    else next = (current - 1 + options.length) % options.length;
+    event.preventDefault();
+    options[next].focus();
+  });
+  el.permissionPresets.forEach((button) => {
+    button.addEventListener("click", () => setPermissionMode(button.dataset.permissionMode));
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".permission-wrap")) closePermissionMenu();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !el.permissionMenu || el.permissionMenu.hidden) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closePermissionMenu(true);
+  }, true);
+
+  initRolePickers();
+  el.closeSettings?.addEventListener("click", closeSettings);
+  el.closeSettingsBottom?.addEventListener("click", closeSettings);
+  el.settingsDialog?.addEventListener("click", (event) => {
+    if (event.target === el.settingsDialog) closeSettings();
+  });
+
+  el.historyToggle?.addEventListener("click", () => {
+    toggleSidebar(!el.agentBody.classList.contains("sidebar-open"));
+  });
+  el.sidebarScrim?.addEventListener("click", () => toggleSidebar(false));
+  el.sidebarClose?.addEventListener("click", () => toggleSidebar(false));
+  el.copyAnswerBtn?.addEventListener("click", () => void copyAnswer());
+
+  document.querySelectorAll("[data-suggestion]").forEach((button) => {
+    button.addEventListener("click", () => {
+      el.goal.value = button.dataset.suggestion || "";
+      autosizeGoal();
+      el.goal.focus();
+    });
+  });
+
+  for (const input of [el.allowWrite, el.allowNetwork, el.allowProcess, el.allowFilesystem]) {
+    input?.addEventListener("change", updatePermissionSummary);
+  }
+
+  el.toolPicker.addEventListener("change", (event) => {
+    const input = event.target.closest("input[data-tool-name]");
+    if (!input) return;
+    if (input.checked) state.disabledTools.delete(input.dataset.toolName);
+    else state.disabledTools.add(input.dataset.toolName);
+    renderToolCount();
+  });
+
+  el.historyList.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-run-id]");
+    if (!button || button.disabled) return;
+    if (document.querySelector(".app.creator-from-agent")) {
+      document.dispatchEvent(new CustomEvent("dimworld:open-agent"));
+    }
+    void loadRun(button.dataset.runId);
+  });
+
+  el.approvalList.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-approval-id]");
+    if (!button || button.disabled) return;
+    void decideApproval(button.dataset.approvalId, button.dataset.decision === "approve");
+  });
+}
+
+async function init() {
+  bind();
+  setPageStatus("准备就绪", "ok");
+  renderApprovals();
+  updatePermissionSummary();
+  autosizeGoal();
+  requestAnimationFrame(() => autosizeGoal());
+  if (el.composer && "ResizeObserver" in window) {
+    composerObserver = new ResizeObserver(() => autosizeGoal());
+    composerObserver.observe(el.composer);
+  }
+  await Promise.all([loadTools(), loadHistory()]);
+}
+
+void init();

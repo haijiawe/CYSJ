@@ -1,0 +1,8 @@
+# 把 world.example.com 换成你的域名；证书由 Caddy 自动申请。
+world.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8000 {
+		# SSE / 流式聊天必须关缓冲
+		flush_interval -1
+	}
+}

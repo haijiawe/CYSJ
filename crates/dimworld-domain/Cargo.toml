@@ -1,0 +1,11 @@
+[package]
+name = "dimworld-domain"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "领域类型：角色卡、消息、世界书、预设。零 IO，供 prompt/store/api 共用。"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,1151 @@
+//! 共享服务层：TTS、图像、向量记忆。
+//!
+//! 这些能力和聊天协议解耦：上层只依赖端口 trait，默认实现走 OpenAI 兼容端点，
+//! 换厂商时替换实现即可。翻译不在这里，它复用 [`dimworld_llm::ModelPort`]，
+//! 因为“把一段话翻译成另一种语言”本质仍是一次模型调用。
+//!
+//! 向量索引采用本地 JSON + 余弦相似度。它适合单机几千条消息；
+//! 数据量再大时替换 [`VectorStore`] 的持久化即可，调用方不用改。
+
+use std::fs;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ServiceError {
+    #[error("HTTP 错误: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("IO 错误: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("JSON 错误: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("上游返回 {0}: {1}")]
+    Upstream(u16, String),
+    #[error("协议错误: {0}")]
+    Protocol(String),
+}
+
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
+fn trim_base(base_url: &str) -> String {
+    base_url.trim_end_matches('/').to_string()
+}
+
+// ---------------------------------------------------------------------------
+// TTS
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TtsRequest {
+    pub text: String,
+    #[serde(default)]
+    pub voice: Option<String>,
+    /// mp3 / opus / aac / flac / wav / pcm
+    #[serde(default)]
+    pub format: Option<String>,
+    #[serde(default = "default_speed")]
+    pub speed: f32,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+fn default_speed() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone)]
+pub struct AudioResult {
+    pub bytes: Vec<u8>,
+    pub mime: String,
+}
+
+#[async_trait]
+pub trait TtsPort: Send + Sync {
+    async fn synthesize(&self, request: TtsRequest) -> Result<AudioResult, ServiceError>;
+}
+
+pub struct OpenAiTts {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: String,
+    model: String,
+    voice: String,
+}
+
+impl OpenAiTts {
+    pub fn new(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+        voice: impl Into<String>,
+    ) -> Self {
+        Self {
+            client: client(),
+            base_url: trim_base(&base_url.into()),
+            api_key: api_key.into(),
+            model: model.into(),
+            voice: voice.into(),
+        }
+    }
+}
+
+#[async_trait]
+impl TtsPort for OpenAiTts {
+    async fn synthesize(&self, request: TtsRequest) -> Result<AudioResult, ServiceError> {
+        let format = request.format.as_deref().unwrap_or("mp3");
+        let body = json!({
+            "model": request.model.as_deref().unwrap_or(&self.model),
+            "input": request.text,
+            "voice": request.voice.as_deref().unwrap_or(&self.voice),
+            "response_format": format,
+            "speed": request.speed.clamp(0.25, 4.0),
+        });
+        let response = self
+            .client
+            .post(format!("{}/audio/speech", self.base_url))
+            .bearer_auth(&self.api_key)
+            .json(&body)
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let text = response.text().await.unwrap_or_default();
+            return Err(ServiceError::Upstream(status, truncate(&text, 400)));
+        }
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("audio/mpeg")
+            .to_string();
+        let bytes = response.bytes().await?.to_vec();
+        Ok(AudioResult {
+            bytes,
+            mime: content_type,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 图像
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImageRequest {
+    pub prompt: String,
+    #[serde(default)]
+    pub size: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    /// `b64_json` 或 `url`；本地保存优先 b64。
+    #[serde(default)]
+    pub response_format: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImageResult {
+    pub bytes: Option<Vec<u8>>,
+    pub url: Option<String>,
+    pub revised_prompt: Option<String>,
+}
+
+#[async_trait]
+pub trait ImagePort: Send + Sync {
+    async fn generate(&self, request: ImageRequest) -> Result<ImageResult, ServiceError>;
+}
+
+pub struct OpenAiImage {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: String,
+    model: String,
+}
+
+impl OpenAiImage {
+    pub fn new(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Self {
+        Self {
+            client: client(),
+            base_url: trim_base(&base_url.into()),
+            api_key: api_key.into(),
+            model: model.into(),
+        }
+    }
+}
+
+#[async_trait]
+impl ImagePort for OpenAiImage {
+    async fn generate(&self, request: ImageRequest) -> Result<ImageResult, ServiceError> {
+        let body = json!({
+            "model": request.model.as_deref().unwrap_or(&self.model),
+            "prompt": request.prompt,
+            "size": request.size.as_deref().unwrap_or("1024x1024"),
+            "n": 1,
+            "response_format": request.response_format.as_deref().unwrap_or("b64_json"),
+        });
+        let response = self
+            .client
+            .post(format!("{}/images/generations", self.base_url))
+            .bearer_auth(&self.api_key)
+            .json(&body)
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let text = response.text().await.unwrap_or_default();
+            return Err(ServiceError::Upstream(status, truncate(&text, 400)));
+        }
+        let value: Value = response.json().await?;
+        if let Some(err) = value
+            .get("error")
+            .and_then(|e| e.get("message"))
+            .and_then(Value::as_str)
+        {
+            return Err(ServiceError::Upstream(200, err.to_string()));
+        }
+        let first = value
+            .get("data")
+            .and_then(|d| d.get(0))
+            .ok_or_else(|| ServiceError::Protocol("图像响应缺少 data[0]".into()))?;
+        let b64 = first.get("b64_json").and_then(Value::as_str);
+        let url = first.get("url").and_then(Value::as_str).map(str::to_string);
+        let revised_prompt = first
+            .get("revised_prompt")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        if let Some(data) = b64 {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .map_err(|e| ServiceError::Protocol(format!("b64 解码失败: {e}")))?;
+            return Ok(ImageResult {
+                bytes: Some(bytes),
+                url,
+                revised_prompt,
+            });
+        }
+        if url.is_some() {
+            return Ok(ImageResult {
+                bytes: None,
+                url,
+                revised_prompt,
+            });
+        }
+        Err(ServiceError::Protocol(
+            "图像响应既没有 b64_json 也没有 url".into(),
+        ))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 向量嵌入
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmbeddingRequest {
+    pub texts: Vec<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+#[async_trait]
+pub trait EmbeddingPort: Send + Sync {
+    async fn embed(&self, request: EmbeddingRequest) -> Result<Vec<Vec<f32>>, ServiceError>;
+}
+
+pub struct OpenAiEmbedding {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: String,
+    model: String,
+}
+
+impl OpenAiEmbedding {
+    pub fn new(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Self {
+        Self {
+            client: client(),
+            base_url: trim_base(&base_url.into()),
+            api_key: api_key.into(),
+            model: model.into(),
+        }
+    }
+}
+
+#[async_trait]
+impl EmbeddingPort for OpenAiEmbedding {
+    async fn embed(&self, request: EmbeddingRequest) -> Result<Vec<Vec<f32>>, ServiceError> {
+        let body = json!({
+            "model": request.model.as_deref().unwrap_or(&self.model),
+            "input": request.texts,
+            "encoding_format": "float",
+        });
+        let response = self
+            .client
+            .post(format!("{}/embeddings", self.base_url))
+            .bearer_auth(&self.api_key)
+            .json(&body)
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let text = response.text().await.unwrap_or_default();
+            return Err(ServiceError::Upstream(status, truncate(&text, 400)));
+        }
+        let value: Value = response.json().await?;
+        if let Some(err) = value
+            .get("error")
+            .and_then(|e| e.get("message"))
+            .and_then(Value::as_str)
+        {
+            return Err(ServiceError::Upstream(200, err.to_string()));
+        }
+        let data = value
+            .get("data")
+            .and_then(Value::as_array)
+            .ok_or_else(|| ServiceError::Protocol("嵌入响应缺少 data".into()))?;
+        let mut out = Vec::with_capacity(data.len());
+        for item in data {
+            let vector = item
+                .get("embedding")
+                .and_then(Value::as_array)
+                .ok_or_else(|| ServiceError::Protocol("嵌入响应缺少 embedding".into()))?;
+            let values = vector
+                .iter()
+                .filter_map(Value::as_f64)
+                .map(|v| v as f32)
+                .collect::<Vec<_>>();
+            out.push(values);
+        }
+        Ok(out)
+    }
+}
+
+/// 无网络时的确定性本地嵌入。它不是语义模型，但仍是可检索的向量，
+/// 让离线测试、纯本地模式和 CI 不会因为缺 API key 直接失效。
+pub struct HashEmbedding {
+    dimensions: usize,
+}
+
+impl HashEmbedding {
+    pub fn new(dimensions: usize) -> Self {
+        Self {
+            dimensions: dimensions.max(8),
+        }
+    }
+}
+
+impl Default for HashEmbedding {
+    fn default() -> Self {
+        Self::new(128)
+    }
+}
+
+#[async_trait]
+impl EmbeddingPort for HashEmbedding {
+    async fn embed(&self, request: EmbeddingRequest) -> Result<Vec<Vec<f32>>, ServiceError> {
+        Ok(request
+            .texts
+            .iter()
+            .map(|text| hash_embed(text, self.dimensions))
+            .collect())
+    }
+}
+
+fn hash_embed(text: &str, dimensions: usize) -> Vec<f32> {
+    let mut vector = vec![0.0f32; dimensions];
+    let mut token = String::new();
+    let flush = |token: &mut String, vector: &mut Vec<f32>| {
+        if token.is_empty() {
+            return;
+        }
+        hash_piece(token, 1.0, vector);
+        let chars: Vec<char> = token.chars().collect();
+        let cjk = chars.iter().all(|ch| (*ch as u32) >= 0x2E80);
+        if cjk {
+            // 中文按单字与二元组同时入桶：连续词与拆开的词能共享子串，
+            // 比整词哈希更适合没有分词器的本地离线嵌入。
+            for ch in &chars {
+                hash_piece(&ch.to_string(), 0.45, vector);
+            }
+            for pair in chars.windows(2) {
+                let piece: String = pair.iter().collect();
+                hash_piece(&piece, 0.8, vector);
+            }
+        }
+        token.clear();
+    };
+    for ch in text.chars() {
+        let lower = ch.to_ascii_lowercase();
+        if lower.is_alphanumeric() || (lower as u32) >= 0x2E80 {
+            token.push(lower);
+        } else {
+            flush(&mut token, &mut vector);
+        }
+    }
+    flush(&mut token, &mut vector);
+    normalize(&mut vector);
+    vector
+}
+
+fn hash_piece(piece: &str, weight: f32, vector: &mut [f32]) {
+    if piece.is_empty() {
+        return;
+    }
+    let hash = fnv1a(piece);
+    let index = (hash % vector.len() as u64) as usize;
+    vector[index] += weight;
+}
+
+fn fnv1a(text: &str) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in text.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn normalize(vector: &mut [f32]) {
+    let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if norm > 0.0 {
+        for value in vector.iter_mut() {
+            *value /= norm;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 向量索引
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct VectorEntry {
+    pub id: String,
+    pub text: String,
+    pub vector: Vec<f32>,
+    pub metadata: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct VectorIndex {
+    pub model: String,
+    pub entries: Vec<VectorEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VectorHit {
+    pub id: String,
+    pub text: String,
+    pub score: f32,
+    pub metadata: Value,
+}
+
+/// 单槽索引缓存。
+///
+/// 生成每轮都要读一次索引来做向量召回，索引是几百 KB 到几 MB 的 JSON，
+/// 反序列化是纯浪费。命中判据是「同一个 (角色, 会话) + 文件 mtime 和长度没变」，
+/// 因此外部重建索引也能立刻失效。缓存只留最近一个会话，换会话自然淘汰。
+#[derive(Debug)]
+struct CachedIndex {
+    character: String,
+    chat: String,
+    stamp: (u128, u64),
+    index: Arc<VectorIndex>,
+}
+
+/// 索引文件的格式标记。首行是 header，之后每行一条 entry。
+///
+/// 老格式（整份一个 JSON 对象）继续能读，`parse_index` 按首行是否带标记分流；
+/// 第一次写入时自然升级成新格式。
+const FORMAT_TAG: &str = "dimworld-vectors-v1";
+
+#[derive(serde::Deserialize)]
+struct IndexHeader {
+    model: String,
+}
+
+/// 解析索引文件：新格式按行读，老格式整份反序列化。
+///
+/// 逐行解析时遇到坏行就跳过而不是整体失败——追加写被进程杀掉会留下半行，
+/// 丢一条索引比整份索引读不出来好。
+fn parse_index(text: &str) -> Result<VectorIndex, ServiceError> {
+    let mut lines = text.lines();
+    let Some(first) = lines.next() else {
+        return Ok(VectorIndex::default());
+    };
+    if !first.contains(FORMAT_TAG) {
+        let index = serde_json::from_str::<VectorIndex>(text)?;
+        return Ok(dedup(index));
+    }
+    let header: IndexHeader = serde_json::from_str(first)?;
+    let mut entries = Vec::new();
+    for line in lines {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Ok(entry) = serde_json::from_str::<VectorEntry>(line) {
+            entries.push(entry);
+        }
+    }
+    Ok(dedup(VectorIndex {
+        model: header.model,
+        entries,
+    }))
+}
+
+/// 按 id 去重，后者胜出。
+///
+/// 两个生成请求同时做完、各自触发一次自动索引时，两次 append 都会成功，
+/// 同一条消息就会在文件里出现两遍——召回时返回两条一模一样的，白吃两份预算。
+/// 与其在写路径上加锁（锁不到跨进程），不如在唯一的读出口兜一次。
+/// 正常情况下没有重复，先用借用版 HashSet 扫一遍，命中才做真正的去重。
+fn dedup(mut index: VectorIndex) -> VectorIndex {
+    if index.entries.len() < 2 {
+        return index;
+    }
+    let mut seen = std::collections::HashSet::with_capacity(index.entries.len());
+    if index
+        .entries
+        .iter()
+        .all(|entry| seen.insert(entry.id.as_str()))
+    {
+        return index;
+    }
+    // 重复时原位覆盖：顺序按第一次出现，内容用最后一次。
+    let mut slot: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::with_capacity(index.entries.len());
+    let mut kept: Vec<VectorEntry> = Vec::with_capacity(index.entries.len());
+    for entry in index.entries.drain(..) {
+        if let Some(&at) = slot.get(&entry.id) {
+            kept[at] = entry;
+        } else {
+            slot.insert(entry.id.clone(), kept.len());
+            kept.push(entry);
+        }
+    }
+    index.entries = kept;
+    index
+}
+
+/// 一次 open 同时判断两件事：首行是不是新格式（能不能追加）、末尾是不是换行（有没有写断）。
+///
+/// 拆成两次 open 的话每次都要重新打开同一个文件，在 Windows 上要多付一次
+/// 杀毒/索引器的首次访问成本，实测每轮多 100 μs 以上。
+fn inspect_tail(path: &Path) -> (bool, bool) {
+    let Ok(mut file) = fs::OpenOptions::new().read(true).open(path) else {
+        return (false, true);
+    };
+    let Ok(len) = file.metadata().map(|meta| meta.len()) else {
+        return (false, true);
+    };
+    // 首行读 256 字节就够覆盖 header 和格式标记。
+    let mut head = Vec::with_capacity(256);
+    if (&file).take(256).read_to_end(&mut head).is_err() {
+        return (false, true);
+    }
+    let head = String::from_utf8_lossy(&head);
+    let format_ok = head.split('\n').next().unwrap_or("").contains(FORMAT_TAG);
+    if len == 0 {
+        return (format_ok, true);
+    }
+    let tail_ok = file
+        .seek(SeekFrom::End(-1))
+        .and_then(|_| {
+            let mut last = [0u8; 1];
+            file.read_exact(&mut last)?;
+            Ok(last[0] == b'\n')
+        })
+        .unwrap_or(true);
+    (format_ok, tail_ok)
+}
+
+#[derive(Debug, Clone)]
+pub struct VectorStore {
+    root: PathBuf,
+    cache: Arc<Mutex<Option<CachedIndex>>>,
+}
+
+impl VectorStore {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            cache: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn index_path(&self, character_id: &str, chat_id: &str) -> PathBuf {
+        self.root
+            .join(safe_id(character_id))
+            .join(format!("{}.json", safe_id(chat_id)))
+    }
+
+    /// 文件指纹：mtime（纳秒）+ 长度。rename 落盘会同时改动两者。
+    fn stamp(path: &Path) -> Option<(u128, u64)> {
+        let meta = fs::metadata(path).ok()?;
+        let mtime = meta
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_nanos();
+        Some((mtime, meta.len()))
+    }
+
+    fn cached(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        stamp: (u128, u64),
+    ) -> Option<Arc<VectorIndex>> {
+        let guard = self.cache.lock().ok()?;
+        let hit = guard.as_ref()?;
+        if hit.character == character_id && hit.chat == chat_id && hit.stamp == stamp {
+            Some(Arc::clone(&hit.index))
+        } else {
+            None
+        }
+    }
+
+    /// 把已读出的索引重新放回缓存（内容没有变化时用，免掉一次落盘）。
+    pub fn remember(&self, character_id: &str, chat_id: &str, index: Arc<VectorIndex>) {
+        let Some(stamp) = Self::stamp(&self.index_path(character_id, chat_id)) else {
+            return;
+        };
+        if let Ok(mut guard) = self.cache.lock() {
+            *guard = Some(CachedIndex {
+                character: character_id.to_string(),
+                chat: chat_id.to_string(),
+                stamp,
+                index,
+            });
+        }
+    }
+
+    /// 只读访问：命中缓存时只有一次 stat，不反序列化、不拷贝 entries。
+    pub fn shared(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+    ) -> Result<Arc<VectorIndex>, ServiceError> {
+        let path = self.index_path(character_id, chat_id);
+        let Some(stamp) = Self::stamp(&path) else {
+            return Ok(Arc::new(VectorIndex::default()));
+        };
+        if let Some(hit) = self.cached(character_id, chat_id, stamp) {
+            return Ok(hit);
+        }
+        let text = fs::read_to_string(&path)?;
+        let index = Arc::new(parse_index(&text)?);
+        if let Ok(mut guard) = self.cache.lock() {
+            *guard = Some(CachedIndex {
+                character: character_id.to_string(),
+                chat: chat_id.to_string(),
+                stamp,
+                index: Arc::clone(&index),
+            });
+        }
+        Ok(index)
+    }
+
+    /// 需要改索引（增量追加）时用：把缓存里的那份移出来，调用方成为唯一持有者，
+    /// 后续 `Arc::make_mut` 不会触发整份拷贝。
+    pub fn take(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+    ) -> Result<Arc<VectorIndex>, ServiceError> {
+        let path = self.index_path(character_id, chat_id);
+        let Some(stamp) = Self::stamp(&path) else {
+            return Ok(Arc::new(VectorIndex::default()));
+        };
+        if let Ok(mut guard) = self.cache.lock() {
+            let hit = guard.as_ref().is_some_and(|hit| {
+                hit.character == character_id && hit.chat == chat_id && hit.stamp == stamp
+            });
+            if hit && let Some(entry) = guard.take() {
+                return Ok(entry.index);
+            }
+        }
+        let text = fs::read_to_string(&path)?;
+        Ok(Arc::new(parse_index(&text)?))
+    }
+
+    pub fn load(&self, character_id: &str, chat_id: &str) -> Result<VectorIndex, ServiceError> {
+        let path = self.index_path(character_id, chat_id);
+        // 直接读、NotFound 当空索引：并发重建索引时不会因为 rename 窗口报错。
+        match fs::read_to_string(&path) {
+            Ok(text) => parse_index(&text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(VectorIndex::default()),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// 全量重写。格式是「header 行 + 每条 entry 一行」，之后可以继续 append。
+    pub fn save(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        index: &VectorIndex,
+    ) -> Result<(), ServiceError> {
+        let path = self.index_path(character_id, chat_id);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        // 直接写进字节缓冲，不走「先 to_string 再拷一遍」：
+        // 每条能省一次 String 分配和一次内存拷贝，5000 条时占整份写的一成多。
+        let mut body: Vec<u8> = Vec::with_capacity(64 + index.entries.len() * 512);
+        body.extend_from_slice(b"{\"format\":\"");
+        body.extend_from_slice(FORMAT_TAG.as_bytes());
+        body.extend_from_slice(b"\",\"model\":");
+        serde_json::to_writer(&mut body, &index.model)?;
+        body.extend_from_slice(b"}\n");
+        for entry in &index.entries {
+            serde_json::to_writer(&mut body, entry)?;
+            body.push(b'\n');
+        }
+        // 唯一临时名，避免并发写同一个索引时互相删掉对方的临时文件。
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = path.with_extension(format!("{}.{seq}.tmp", std::process::id()));
+        fs::write(&tmp, &body)?;
+        if let Err(err) = fs::rename(&tmp, &path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err.into());
+        }
+        // 内容已变：旧缓存立刻失效，下次读取按新指纹重建。
+        if let Ok(mut guard) = self.cache.lock() {
+            *guard = None;
+        }
+        Ok(())
+    }
+
+    /// 只追加 `added`，不重写已有内容。
+    ///
+    /// 文件不存在、还是老格式、或末尾被写断时退回全量重写，保证格式始终一致。
+    /// 传 `&Arc` 而不是所有权，是为了不在这里 drop 掉一份可能还是唯一的索引；
+    /// 传切片而不是下标，是为了调用方不必说明「新增的到底是哪几条」。
+    pub fn append_shared(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        index: &Arc<VectorIndex>,
+        added: &[VectorEntry],
+    ) -> Result<(), ServiceError> {
+        let path = self.index_path(character_id, chat_id);
+        let (format_ok, tail_ok) = inspect_tail(&path);
+        if !format_ok {
+            return self.save_shared(character_id, chat_id, Arc::clone(index));
+        }
+        let mut body: Vec<u8> = Vec::with_capacity(added.len() * 512 + 1);
+        if !tail_ok {
+            // 上次写到一半被杀，补一个换行把那半行隔离掉，读的时候会跳过它。
+            body.push(b'\n');
+        }
+        for entry in added {
+            serde_json::to_writer(&mut body, entry)?;
+            body.push(b'\n');
+        }
+        let mut file = fs::OpenOptions::new().append(true).open(&path)?;
+        file.write_all(&body)?;
+        drop(file);
+        self.remember(character_id, chat_id, Arc::clone(index));
+        Ok(())
+    }
+
+    /// 已持有 `Arc` 的写入：落盘时顺手把同一份索引留在缓存里，写完不必再读一次。
+    pub fn save_shared(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        index: Arc<VectorIndex>,
+    ) -> Result<(), ServiceError> {
+        self.save(character_id, chat_id, &index)?;
+        self.remember(character_id, chat_id, index);
+        Ok(())
+    }
+
+    pub fn clear(&self, character_id: &str, chat_id: &str) -> Result<(), ServiceError> {
+        let path = self.index_path(character_id, chat_id);
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
+        if let Ok(mut guard) = self.cache.lock() {
+            *guard = None;
+        }
+        Ok(())
+    }
+
+    /// 以 `id` 为键覆盖同一条记忆，避免重复索引同一句。
+    pub fn upsert(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        model: &str,
+        entries: Vec<VectorEntry>,
+    ) -> Result<VectorIndex, ServiceError> {
+        let mut shared = self.take(character_id, chat_id)?;
+        let index = Arc::make_mut(&mut shared);
+        index.model = model.to_string();
+        for entry in entries {
+            if let Some(existing) = index.entries.iter_mut().find(|e| e.id == entry.id) {
+                *existing = entry;
+            } else {
+                index.entries.push(entry);
+            }
+        }
+        let snapshot = index.clone();
+        self.save_shared(character_id, chat_id, shared)?;
+        Ok(snapshot)
+    }
+
+    pub fn search(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        query: &[f32],
+        top_k: usize,
+    ) -> Result<Vec<VectorHit>, ServiceError> {
+        let index = self.shared(character_id, chat_id)?;
+        Ok(search_index(&index, query, top_k))
+    }
+
+    pub fn status(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+    ) -> Result<(usize, String), ServiceError> {
+        let index = self.shared(character_id, chat_id)?;
+        Ok((index.entries.len(), index.model.clone()))
+    }
+}
+
+pub fn search_index(index: &VectorIndex, query: &[f32], top_k: usize) -> Vec<VectorHit> {
+    let mut hits: Vec<VectorHit> = index
+        .entries
+        .iter()
+        .filter_map(|entry| {
+            if entry.vector.len() != query.len() {
+                return None;
+            }
+            let score = cosine(&entry.vector, query);
+            if score <= 0.0 {
+                return None;
+            }
+            Some(VectorHit {
+                id: entry.id.clone(),
+                text: entry.text.clone(),
+                score,
+                metadata: entry.metadata.clone(),
+            })
+        })
+        .collect();
+    hits.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    hits.truncate(top_k.max(1));
+    hits
+}
+
+fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    let mut dot = 0.0;
+    let mut na = 0.0;
+    let mut nb = 0.0;
+    for (x, y) in a.iter().zip(b.iter()) {
+        dot += x * y;
+        na += x * x;
+        nb += y * y;
+    }
+    if na <= 0.0 || nb <= 0.0 {
+        return 0.0;
+    }
+    dot / (na.sqrt() * nb.sqrt())
+}
+
+/// 把长消息切成可索引的小段；保留段落边界，超长段再按字符切。
+pub fn chunk_text(text: &str, max_chars: usize) -> Vec<String> {
+    let max_chars = max_chars.max(32);
+    let mut chunks = Vec::new();
+    for paragraph in text.split('\n') {
+        let paragraph = paragraph.trim();
+        if paragraph.is_empty() {
+            continue;
+        }
+        if paragraph.chars().count() <= max_chars {
+            chunks.push(paragraph.to_string());
+            continue;
+        }
+        let mut current = String::new();
+        for ch in paragraph.chars() {
+            current.push(ch);
+            if current.chars().count() >= max_chars {
+                chunks.push(current.trim().to_string());
+                current.clear();
+            }
+        }
+        if !current.trim().is_empty() {
+            chunks.push(current.trim().to_string());
+        }
+    }
+    chunks
+}
+
+fn safe_id(input: &str) -> String {
+    let trimmed = input.trim();
+    let mut out = String::with_capacity(trimmed.len());
+    for ch in trimmed.chars() {
+        if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+            out.push(ch);
+        } else if ch == ' ' {
+            out.push('_');
+        }
+    }
+    out.truncate(64);
+    out.trim_matches('_').to_string()
+}
+
+fn truncate(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    text.chars().take(max).collect::<String>() + "…"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_embedding_is_normalized_and_deterministic() {
+        let a = hash_embed("林间旅店 北境封锁", 128);
+        let b = hash_embed("林间旅店 北境封锁", 128);
+        assert_eq!(a, b);
+        let norm = a.iter().map(|v| v * v).sum::<f32>().sqrt();
+        assert!((norm - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn cosine_search_returns_related_chunk() {
+        let index = VectorIndex {
+            model: "hash".into(),
+            entries: vec![
+                VectorEntry {
+                    id: "a".into(),
+                    text: "北境封锁，旅店老板提到山路有雪".into(),
+                    vector: hash_embed("北境封锁 山路 雪", 128),
+                    metadata: json!({}),
+                },
+                VectorEntry {
+                    id: "b".into(),
+                    text: "厨房里烤着面包".into(),
+                    vector: hash_embed("厨房 面包", 128),
+                    metadata: json!({}),
+                },
+            ],
+        };
+        let query = hash_embed("北境 封锁", 128);
+        let hits = search_index(&index, &query, 3);
+        assert!(!hits.is_empty());
+        assert_eq!(hits[0].id, "a");
+    }
+
+    #[test]
+    fn vector_store_roundtrip() {
+        let root = std::env::temp_dir().join(format!("dimworld-vectors-{}", uuid::Uuid::new_v4()));
+        let store = VectorStore::new(&root);
+        let entry = VectorEntry {
+            id: "m1".into(),
+            text: "你好".into(),
+            vector: vec![1.0, 0.0],
+            metadata: json!({"message_index": 0}),
+        };
+        store
+            .upsert("seraphina", "default", "test", vec![entry])
+            .unwrap();
+        let (count, model) = store.status("seraphina", "default").unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(model, "test");
+        let hits = store
+            .search("seraphina", "default", &[1.0, 0.0], 2)
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn chunks_long_paragraphs() {
+        let chunks = chunk_text(
+            "短段\n\n这是一段超过三十个字符的叙述，需要被切开以便进入向量索引。",
+            18,
+        );
+        assert!(chunks.len() >= 2);
+    }
+
+    fn entry(id: &str, message_index: u64) -> VectorEntry {
+        VectorEntry {
+            id: id.into(),
+            text: format!("第 {message_index} 条记忆"),
+            vector: vec![1.0, 0.0],
+            metadata: json!({ "message_index": message_index }),
+        }
+    }
+
+    #[test]
+    fn append_keeps_old_entries_and_reads_back() {
+        let root = std::env::temp_dir().join(format!("dimworld-append-{}", uuid::Uuid::new_v4()));
+        let store = VectorStore::new(&root);
+        let first = Arc::new(VectorIndex {
+            model: "hash".into(),
+            entries: vec![entry("m0", 0), entry("m1", 1)],
+        });
+        store
+            .append_shared("s", "c", &first, &first.entries)
+            .unwrap();
+        // 追加两条：文件里应该变成 4 条，且不重写已有 2 条。
+        let second = Arc::new(VectorIndex {
+            model: "hash".into(),
+            entries: vec![
+                entry("m0", 0),
+                entry("m1", 1),
+                entry("m2", 2),
+                entry("m3", 3),
+            ],
+        });
+        store
+            .append_shared("s", "c", &second, &second.entries[2..])
+            .unwrap();
+        let (count, model) = store.status("s", "c").unwrap();
+        assert_eq!(count, 4);
+        assert_eq!(model, "hash");
+        // 再读一次文件，确认不是只靠缓存。
+        let reread = VectorStore::new(&root).load("s", "c").unwrap();
+        assert_eq!(reread.entries.len(), 4);
+        assert_eq!(reread.entries[3].id, "m3");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn old_single_object_index_still_loads() {
+        let root = std::env::temp_dir().join(format!("dimworld-old-{}", uuid::Uuid::new_v4()));
+        let store = VectorStore::new(&root);
+        let path = store.index_path("s", "c");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // 老格式：整份一个 JSON 对象，没有格式标记。
+        let legacy = serde_json::json!({
+            "model": "legacy",
+            "entries": [{"id": "m0", "text": "旧索引", "vector": [1.0, 0.0], "metadata": {}}]
+        });
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let (count, model) = store.status("s", "c").unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(model, "legacy");
+        // 老格式上加追加：应退回全量重写，并升级成新格式。
+        let upgraded = Arc::new(VectorIndex {
+            model: "legacy".into(),
+            entries: vec![entry("m0", 0), entry("m1", 1)],
+        });
+        store
+            .append_shared("s", "c", &upgraded, &upgraded.entries[1..])
+            .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("{\"format\":\"dimworld-vectors-v1\""));
+        assert_eq!(store.load("s", "c").unwrap().entries.len(), 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn torn_last_line_is_skipped_not_fatal() {
+        let root = std::env::temp_dir().join(format!("dimworld-torn-{}", uuid::Uuid::new_v4()));
+        let store = VectorStore::new(&root);
+        let path = store.index_path("s", "c");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut text = String::new();
+        text.push_str("{\"format\":\"dimworld-vectors-v1\",\"model\":\"hash\"}\n");
+        text.push_str(&serde_json::to_string(&entry("m0", 0)).unwrap());
+        text.push('\n');
+        // 模拟写到一半被杀：最后一行只有半截，且没有换行。
+        text.push_str("{\"id\":\"m1\",\"text\":\"半");
+        fs::write(&path, text).unwrap();
+        let index = store.load("s", "c").unwrap();
+        assert_eq!(index.entries.len(), 1);
+        // 继续追加时应补一个换行，坏行被隔离，新条目仍可读。
+        let next = Arc::new(VectorIndex {
+            model: "hash".into(),
+            entries: vec![entry("m0", 0), entry("m2", 2)],
+        });
+        store
+            .append_shared("s", "c", &next, &next.entries[1..])
+            .unwrap();
+        let index = VectorStore::new(&root).load("s", "c").unwrap();
+        assert_eq!(index.entries.len(), 2);
+        assert_eq!(index.entries[1].id, "m2");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn duplicate_ids_collapse_and_last_wins() {
+        let root = std::env::temp_dir().join(format!("dimworld-dup-{}", uuid::Uuid::new_v4()));
+        let store = VectorStore::new(&root);
+        let path = store.index_path("s", "c");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let old = VectorEntry {
+            id: "m0-c0".into(),
+            text: "旧版本".into(),
+            vector: vec![1.0, 0.0],
+            metadata: json!({ "message_index": 0 }),
+        };
+        let new = VectorEntry {
+            id: "m0-c0".into(),
+            text: "新版本".into(),
+            vector: vec![1.0, 0.0],
+            metadata: json!({ "message_index": 0 }),
+        };
+        let mut text = String::from("{\"format\":\"dimworld-vectors-v1\",\"model\":\"hash\"}\n");
+        for entry in [&old, &new] {
+            text.push_str(&serde_json::to_string(entry).unwrap());
+            text.push('\n');
+        }
+        fs::write(&path, text).unwrap();
+
+        let index = store.load("s", "c").unwrap();
+        assert_eq!(index.entries.len(), 1, "重复 id 应该塌成一条");
+        assert_eq!(index.entries[0].text, "新版本", "后者胜出");
+
+        // 没有重复时顺序必须原样保留。
+        let clean = VectorIndex {
+            model: "hash".into(),
+            entries: vec![entry("m2", 2), entry("m0", 0), entry("m1", 1)],
+        };
+        store.save("s", "c", &clean).unwrap();
+        let back = store.load("s", "c").unwrap();
+        assert_eq!(
+            back.entries
+                .iter()
+                .map(|e| e.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["m2", "m0", "m1"]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+}

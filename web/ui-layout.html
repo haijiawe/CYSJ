@@ -1,0 +1,94 @@
+<script>
+  const $ = (s, root=document) => root.querySelector(s);
+  const $$ = (s, root=document) => [...root.querySelectorAll(s)];
+
+  // 布局网格
+  const gridBtn = $("#gridBtn");
+  gridBtn?.addEventListener("click", () => {
+    document.body.classList.toggle("show-grid");
+    gridBtn.classList.toggle("active", document.body.classList.contains("show-grid"));
+  });
+
+  // 角色切换（只动可见状态，不假装接后端）
+  $$(".char").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $$(".char").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const name = btn.dataset.name || "塞拉菲娜";
+      $("#chatTitle").textContent = name;
+    });
+  });
+
+  // 右侧 tab
+  const setTab = (name) => {
+    $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+    $$(".panel").forEach((p) => p.classList.toggle("active", p.dataset.panel === name));
+  };
+  $$(".tab").forEach((t) => t.addEventListener("click", () => setTab(t.dataset.tab)));
+  $$("[data-tab-jump]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tabJump)));
+
+  // 开关
+  $$(".switch").forEach((sw) => {
+    sw.addEventListener("click", () => {
+      const on = sw.classList.toggle("on");
+      sw.setAttribute("aria-checked", String(on));
+    });
+  });
+
+  // 发送：先落一条用户消息，再模拟流式回复
+  const input = $("#composerInput");
+  const sendBtn = $("#sendBtn");
+  const stream = $("#streamingMsg");
+  const streamText = $("#streamText");
+  const messages = $("#messages");
+  let busy = false;
+
+  const addUser = (text) => {
+    const row = document.createElement("div");
+    row.className = "msg user";
+    row.innerHTML = `
+      <span class="msg-avatar avatar-fallback">旅</span>
+      <div class="msg-body">
+        <div class="msg-top"><span class="msg-time">刚刚</span><span class="msg-name">旅人</span></div>
+        <div class="bubble"></div>
+      </div>`;
+    row.querySelector(".bubble").textContent = text;
+    messages.insertBefore(row, stream);
+  };
+
+  const fakeReply = "她没有立刻回答。火光在她侧脸上晃了一下，像某种被压住的犹豫。<br>“你母亲来过这里。”<br>她把茶杯往你那边推了推，声音放得很轻：“她走的时候，也说会回来。”";
+
+  const send = () => {
+    const text = input.value.trim();
+    if (!text || busy) return;
+    addUser(text);
+    input.value = "";
+    busy = true;
+    stream.hidden = false;
+    streamText.innerHTML = "";
+    messages.scrollTop = messages.scrollHeight;
+
+    let i = 0;
+    const timer = setInterval(() => {
+      i += 2;
+      streamText.innerHTML = fakeReply.slice(0, i);
+      messages.scrollTop = messages.scrollHeight;
+      if (i >= fakeReply.length) {
+        clearInterval(timer);
+        busy = false;
+        stream.hidden = true;
+      }
+    }, 36);
+  };
+
+  sendBtn?.addEventListener("click", send);
+  input?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  $("#continueBtn")?.addEventListener("click", () => {
+    if (!busy) { input.value = "（继续）"; send(); }
+  });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,588 @@
+//! 契约层：HTTP/SSE 的请求与响应形状。
+//!
+//! 单独成 crate 的原因：前端和别的 Rust 项目都能只依赖这一层，不用把
+//! store / llm 的实现拖进去。前端目前是原生 JS（`web/assets`，无构建步骤），
+//! 不是 React；后续打开 `ts-rs` feature 可生成 `web/assets/contracts.d.ts`。
+//!
+//! 边界：这里放的是**跨端稳定、值得在编译期钉死**的形状——请求体、SSE 事件、
+//! 各种写入类响应、设置与实际能力清单。`dimworld-api` 里原本 54 个 handler 直接
+//! 返回 `serde_json::Value`，现在只剩两个上下文预览（调试接口，`stats` 跟着
+//! 提示词分段策略走）。
+//!
+//! 仍然透传 `Value` 的只有两类：聊天 `header`、书签这类原样数据和插件侧
+//! schema（`dimworld-ext` 的扩展摘要、token 账本的按模型分组）。硬包一层只会把
+//! 兼容性搞坏。
+
+use serde::{Deserialize, Serialize};
+use dimworld_domain::{
+    CharacterCard, ChatSettings, GenerationPreset, InstructSettings, MemoryHit, MemoryRecord,
+    MemoryScope, PromptSection,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharacterSummary {
+    pub id: String,
+    pub name: String,
+    pub avatar_url: String,
+    pub tags: Vec<String>,
+    pub creator: String,
+    /// 是否真的有 PNG 头像；JSON 卡没有头像时前端回退到首字圆牌。
+    #[serde(default)]
+    pub has_avatar: bool,
+}
+
+impl From<&CharacterCard> for CharacterSummary {
+    fn from(card: &CharacterCard) -> Self {
+        Self {
+            id: card.id.clone(),
+            name: card.name.clone(),
+            avatar_url: format!("api/characters/{}/avatar", card.id),
+            tags: card.tags.clone(),
+            creator: card.creator.clone(),
+            has_avatar: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GenerateMode {
+    #[default]
+    Normal,
+    Regenerate,
+    Continue,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GenerateRequest {
+    pub character_id: String,
+    pub chat_id: String,
+    #[serde(default)]
+    pub user_input: String,
+    #[serde(default)]
+    pub mode: GenerateMode,
+    /// 仅 `mode=regenerate` 使用：指定要重写的 assistant 消息下标。
+    /// 缺省时沿用旧行为，重生成最后一条 assistant。
+    #[serde(default)]
+    pub regenerate_index: Option<usize>,
+    #[serde(default)]
+    pub author_note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportResponse {
+    pub id: String,
+    pub name: String,
+}
+
+/// 群聊自由接话时，本轮被广播的演员。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceneCastMember {
+    pub id: String,
+    pub name: String,
+}
+
+/// SSE 事件。`type` 字段用于前端分派，避免前端解析裸文本。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum StreamEvent {
+    Delta {
+        text: String,
+    },
+    /// 上游 reasoning_content；前端单独展示，不写入聊天正文。
+    Reasoning {
+        text: String,
+    },
+    Done {
+        text: String,
+        message_count: usize,
+    },
+    Error {
+        message: String,
+    },
+    /// 自由接话开始：这几位演员收到了同一条玩家消息。
+    SceneStart {
+        cast: Vec<SceneCastMember>,
+    },
+    /// 某位演员开始“输入”；前端可显示 typing。
+    ActorStart {
+        speaker_id: String,
+        speaker_name: String,
+        index: usize,
+    },
+    /// 某位演员已经落盘一条消息。
+    ActorDone {
+        speaker_id: String,
+        speaker_name: String,
+        text: String,
+        message_count: usize,
+    },
+    /// 某位演员这一拍选择不接话，或调用失败。前端用它清掉 typing。
+    ActorPass {
+        speaker_id: String,
+        speaker_name: String,
+    },
+    /// 一轮自由接话结束。`spoke` 是实际开口人数，`failed` 是调用失败人数。
+    SceneDone {
+        message_count: usize,
+        spoke: usize,
+        failed: usize,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServerInfo {
+    pub model: String,
+    pub data_dir: String,
+    pub api_base: String,
+    pub max_context: usize,
+    /// `estimate` / `cl100k_base` / `o200k_base`
+    pub tokenizer: String,
+    pub tokenizer_exact: bool,
+}
+
+/// `/api/health` 的响应。探活脚本只认这两个字段，别往里加必填项。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Health {
+    pub ok: bool,
+    pub service: String,
+}
+
+/// 一个会话的向量索引状态。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VectorStatus {
+    pub entries: usize,
+    pub model: String,
+    /// 有没有配嵌入服务；没配时索引只能靠本地哈希向量，语义检索会退化。
+    pub embedding_configured: bool,
+}
+
+/// 故事内时间轴上连续的一段。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TimelineDay {
+    /// 故事内第几天，可带小数。
+    pub day: f64,
+    pub from: usize,
+    pub to: usize,
+    pub count: usize,
+    /// 段首消息的前 40 个字，给前端列表用。
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TimelineResponse {
+    pub character_id: String,
+    pub chat_id: String,
+    /// 最后一条带时间标记的消息是哪天；一条都没有时为 null。
+    pub current_day: Option<f64>,
+    pub total: usize,
+    pub days: Vec<TimelineDay>,
+}
+
+// ---------------------------------------------------------------------------
+// 写入类响应
+//
+// 这些结构原来都是 `json!({...})`，字段拼错了编译器不会管，前端改一行、
+// 后端改一行就悄悄漂移。定成结构体以后，前端对照 `docs/openapi.yaml`、
+// Rust 侧对照这里，两边都有落点。
+//
+// 仍然留 `serde_json::Value` 的地方只有两类：一是聊天 header 这类原样数据，
+// 书签），二是随算法演进的中间结果（提示词统计、检索命中项）。这两类硬包
+// 只会把兼容性搞坏，不是欠债。
+// ---------------------------------------------------------------------------
+
+/// 只有成功标记的响应。失败一律是 4xx/5xx + `{"error": "..."}`。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct OkResponse {
+    pub ok: bool,
+}
+
+impl Default for OkResponse {
+    fn default() -> Self {
+        Self { ok: true }
+    }
+}
+
+/// 保存会话正文后的响应；`messages` 是落盘后的条数。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatWriteResponse {
+    pub ok: bool,
+    pub messages: usize,
+}
+
+/// 新建会话后的响应；`messages` 是开场白写进去之后的条数。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreatedChatResponse {
+    pub ok: bool,
+    pub chat_id: String,
+    pub messages: usize,
+}
+
+/// 改名一类「只是换了个 id」的响应。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatIdResponse {
+    pub ok: bool,
+    pub chat_id: String,
+}
+
+/// 分支会话：除新 id 外还回源会话与分叉点，前端据此跳转。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BranchChatResponse {
+    pub ok: bool,
+    pub chat_id: String,
+    pub source_chat: String,
+    pub message_index: usize,
+}
+
+/// 批量写入（快捷回复、正则、人格）之后的条数。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CountResponse {
+    pub ok: bool,
+    pub count: usize,
+}
+
+/// 新建世界书；`name` 是 `safe_id` 清洗后的文件名，可能和请求里的名字不同。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorldCreatedResponse {
+    pub ok: bool,
+    pub name: String,
+    pub entries: usize,
+}
+
+/// 覆盖保存世界书。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorldSavedResponse {
+    pub ok: bool,
+    pub entries: usize,
+}
+
+/// 新建或导入预设；`name` 同样是落盘用的名字。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresetSavedResponse {
+    pub ok: bool,
+    pub name: String,
+    pub preset: GenerationPreset,
+}
+
+/// 一次导入多张角色卡的结果。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharacterImportResponse {
+    pub imported: Vec<ImportResponse>,
+    pub count: usize,
+}
+
+/// 单聊向量索引重建。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VectorIndexResponse {
+    pub ok: bool,
+    pub entries: usize,
+    pub model: String,
+}
+
+/// 群聊向量索引重建，多一个参与索引的消息条数。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupVectorIndexResponse {
+    pub entries: usize,
+    pub model: String,
+    pub indexed_messages: usize,
+}
+
+/// 群聊向量索引的当前状态。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VectorIndexState {
+    pub entries: usize,
+    pub model: String,
+}
+
+/// 一条向量检索命中。`services::VectorHit` 是内部形状，这里独立钉一份，
+/// 避免前端跟着 services 的重构走。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VectorHitSummary {
+    pub id: String,
+    pub text: String,
+    pub score: f32,
+    /// 索引时写入的元数据，原样返回。
+    pub metadata: serde_json::Value,
+}
+
+/// 向量检索结果。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VectorHitsResponse {
+    pub hits: Vec<VectorHitSummary>,
+}
+
+/// 书签列表。书签存在聊天 header 里，原样返回。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookmarksResponse {
+    pub bookmarks: Vec<serde_json::Value>,
+}
+
+/// 一份备份的概要。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupSummary {
+    pub id: String,
+    pub label: String,
+    pub created_at_ms: u64,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupListResponse {
+    pub backups: Vec<BackupSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupResponse {
+    pub backup: BackupSummary,
+}
+
+/// 从备份恢复；`safety_backup` 是恢复前自动打的那份，失败时可以退回去。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestoreBackupResponse {
+    pub ok: bool,
+    pub safety_backup: BackupSummary,
+}
+
+/// 某一层记忆的记录列表。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryListResponse {
+    pub scope: MemoryScope,
+    /// 这一层的归属键，前端拿它做缓存分区。
+    pub owner: String,
+    pub records: Vec<MemoryRecord>,
+}
+
+/// 新建或更新单条记忆。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryRecordResponse {
+    pub record: MemoryRecord,
+}
+
+/// 手动摘要的结果。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SummarizeResponse {
+    pub summary: String,
+    pub covered_messages: usize,
+    pub total_messages: usize,
+    pub keep_recent: usize,
+}
+
+/// 群聊摘要，比单聊多一条落盘后的记忆记录。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupSummarizeResponse {
+    pub summary: String,
+    pub covered_messages: usize,
+    pub total_messages: usize,
+    pub keep_recent: usize,
+    pub memory: Option<MemoryRecord>,
+}
+
+/// 抽取事实的结果。`facts` 的字段定义在 `dimworld-core::ExtractedFact`，
+/// core 不进契约层（会把 engine 拖进前端依赖），所以这里只钉住外层。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtractMemoryResponse {
+    pub facts: Vec<serde_json::Value>,
+    pub records: Vec<MemoryRecord>,
+    pub count: usize,
+    pub transcript_messages: usize,
+}
+
+/// 一个提示词段的展示信息。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PromptSectionInfo {
+    pub id: String,
+    pub label: String,
+}
+
+/// 后端侧配置了哪些能力。前端据此决定要不要显示 TTS、生图、语义检索入口。
+///
+/// 三个 `*_model` / `*_voice` 是空串表示「没配」，和 CLI 参数的默认值一致，
+/// 不改成 `Option`——那会让前端多一层判空。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServiceFlags {
+    pub tts: bool,
+    pub image: bool,
+    pub embedding: bool,
+    pub embedding_model: String,
+    pub tts_voice: String,
+    pub image_model: String,
+}
+
+/// `/api/settings` 的响应。它是前端启动时第一个要读的东西，字段名改动
+/// 会直接炸工作台，所以全部钉死。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingsResponse {
+    pub model: String,
+    pub api_base: String,
+    pub max_context: usize,
+    pub reserved_tokens: usize,
+    pub scan_depth: usize,
+    pub world_info_budget_ratio: f32,
+    pub tokenizer: String,
+    pub tokenizer_exact: bool,
+    pub recursive_world_info: bool,
+    pub max_recursion_steps: usize,
+    pub world_info_min_activations: usize,
+    pub world_info_min_activations_depth_max: usize,
+    pub world_info_group_scoring: bool,
+    pub daily_token_limit: Option<u64>,
+    pub prompt_order: Vec<PromptSection>,
+    pub prompt_sections: Vec<PromptSectionInfo>,
+    pub instruct: InstructSettings,
+    /// 新会话的默认设置，前端拿它填表单。
+    pub defaults: ChatSettings,
+    pub provider: String,
+    pub services: ServiceFlags,
+    /// 扩展清单的形状由 `dimworld-ext`（插件自己的 schema）决定，这里原样透传。
+    pub extensions: serde_json::Value,
+}
+
+/// 群专用开场白的一个候选。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupGreetingItem {
+    pub member_id: String,
+    pub member_name: String,
+    pub text: String,
+    /// 在该成员 `group_only_greetings` 里的下标；回退到 `first_mes` 时是 0。
+    pub index: usize,
+    /// `group` = 群专用开场白，`first_mes` = 成员首条问候。
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupGreetingsResponse {
+    pub items: Vec<GroupGreetingItem>,
+}
+
+/// TTS 合成结果。`url` 是服务自身托管的相对路径。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TtsResponse {
+    pub url: String,
+    pub mime: String,
+    pub bytes: usize,
+}
+
+/// 翻译结果。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranslateResponse {
+    pub text: String,
+    pub target_language: String,
+}
+
+/// 生图结果。`remote=false` 表示图存在本地 `media/images`，`remote=true`
+/// 表示上游直接给了 URL。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImageResponse {
+    /// 上游直接给 URL 时才有；本地落盘的那支填的是相对路径。
+    pub url: Option<String>,
+    pub remote: bool,
+    pub revised_prompt: Option<String>,
+}
+
+/// token 用量。`summary` 由 store 的账本算出（按模型分组），形状随账本演进而
+/// 不属于契约层，原样透传。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsageResponse {
+    pub utc_day_index: u64,
+    pub summary: serde_json::Value,
+    pub daily_token_limit: Option<u64>,
+    pub remaining_tokens: Option<u64>,
+}
+
+/// 某一层记忆的统计。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryScopeSummary {
+    pub scope: MemoryScope,
+    pub owner: String,
+    pub label: String,
+    pub count: usize,
+    pub tokens: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryOverviewResponse {
+    pub scopes: Vec<MemoryScopeSummary>,
+}
+
+/// 按关键词召回的结果。`hits` 里带分数和理由，前端直接展示。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecallResponse {
+    pub scope: MemoryScope,
+    pub hits: Vec<MemoryHit>,
+}
+
+/// 扩展的作用面。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtensionScope {
+    Backend,
+    Frontend,
+    Both,
+}
+
+/// 扩展清单里的一项。字段和 `dimworld_ext::ExtensionManifest` 一一对应，
+/// 但独立钉一份：插件侧的清单可以加字段，不该直接改变前端契约。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtensionInfo {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub scope: ExtensionScope,
+    pub endpoints: Vec<String>,
+    pub enabled: bool,
+    /// 内置扩展不能删，只能开关。
+    pub builtin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtensionsResponse {
+    pub extensions: Vec<ExtensionInfo>,
+    /// 计数摘要由 `dimworld-ext` 自己算，属于插件侧 schema，原样透传。
+    pub summary: serde_json::Value,
+}
+
+/// 一个可选厂商。`default_base_url` / `default_model` 是默认值，用户可覆盖。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderSummary {
+    pub id: String,
+    pub label: String,
+    pub protocol: String,
+    pub default_base_url: String,
+    pub default_model: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProvidersResponse {
+    pub current: String,
+    pub current_label: String,
+    pub catalog: Vec<ProviderSummary>,
+    pub note: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stream_event_shape_is_stable() {
+        let value = serde_json::to_value(StreamEvent::Delta { text: "hi".into() }).unwrap();
+        assert_eq!(value["type"], "delta");
+        assert_eq!(value["text"], "hi");
+    }
+
+    #[test]
+    fn write_responses_keep_their_keys() {
+        assert_eq!(
+            serde_json::to_string(&OkResponse::default()).unwrap(),
+            r#"{"ok":true}"#
+        );
+        let value = serde_json::to_value(ChatWriteResponse {
+            ok: true,
+            messages: 3,
+        })
+        .unwrap();
+        assert_eq!(value["messages"], 3);
+        assert_eq!(value["ok"], true);
+    }
+}

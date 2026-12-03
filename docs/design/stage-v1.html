@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troupe · 舞台布局落地稿 v1</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: #0b0d0b; color: #e9e2d3;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  :root {
+    --bg: #0e100e; --surface: #151814; --surface2: #1b1f1a; --surface3: #22261f;
+    --ink: #e9e2d3; --muted: #8d887c; --accent: #c8a45c; --line: rgba(200,164,92,.16);
+    --sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --serif: "Songti SC", "SimSun", "Noto Serif SC", Georgia, serif;
+    --mono: "Cascadia Mono", Consolas, monospace;
+    --cast: 228px; --creator: 388px; --stage-max: 720px;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .bar {
+    height: 64px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+    gap: 18px; padding: 0 22px; border-bottom: 1px solid var(--line); background: var(--bg);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .mark {
+    width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid var(--accent);
+    border-radius: 4px; color: var(--accent); font-family: var(--serif); font-size: 15px;
+  }
+  .word { font-family: var(--serif); font-size: 17px; letter-spacing: .2em; }
+  .scene { text-align: center; display: flex; flex-direction: column; gap: 3px; }
+  .scene b { font-family: var(--serif); font-size: 15px; font-weight: 500; letter-spacing: .06em; }
+  .scene i { font-style: normal; font-size: 11px; color: var(--muted); letter-spacing: .12em; }
+  .tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .seg { display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 7px; }
+  .seg button { padding: 5px 10px; border-radius: 5px; font-size: 11.5px; color: var(--muted); letter-spacing: .06em; }
+  .seg button.on { background: var(--surface2); color: var(--ink); }
+  .ghost { padding: 6px 12px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; letter-spacing: .06em; }
+  .ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .accent { border-color: var(--accent); color: var(--accent); }
+  .accent:hover { background: var(--accent); color: var(--bg); }
+
+  /* ---------- 三栏 ---------- */
+  .app { height: calc(100vh - 64px); display: flex; min-height: 0; }
+
+  .cast {
+    width: var(--cast); flex: none; border-right: 1px solid var(--line); background: var(--surface);
+    padding: 18px 12px 14px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
+  }
+  .cast-head { display: flex; justify-content: space-between; padding: 0 8px 10px; font-size: 10.5px; letter-spacing: .2em; color: var(--muted); }
+  .cast-head em { font-style: normal; font-family: var(--mono); letter-spacing: 0; }
+  .actor { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid transparent; border-radius: 10px; text-align: left; }
+  .actor:hover { background: var(--surface2); }
+  .actor.on { background: var(--surface2); border-color: var(--line); }
+  .ava {
+    width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center;
+    font-family: var(--serif); font-size: 15px; color: #f2ead8;
+    background: radial-gradient(120% 120% at 30% 20%, var(--g1), var(--g2));
+  }
+  .meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .meta b { font-size: 13.5px; font-weight: 500; letter-spacing: .04em; }
+  .meta i { font-style: normal; font-size: 11px; color: var(--muted); }
+  .cast-foot { margin-top: auto; padding: 12px 8px 2px; border-top: 1px solid var(--line); font-size: 12px; color: var(--accent); letter-spacing: .08em; }
+
+  .stage { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 26px 40px 0; }
+  .cue { width: 100%; max-width: var(--stage-max); margin: 0 auto 24px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 10.5px; letter-spacing: .16em; color: var(--muted); }
+  .lines { width: 100%; max-width: var(--stage-max); margin: 0 auto; flex: 1; }
+
+  .line { margin: 0 0 26px; }
+  .who { display: flex; gap: 10px; align-items: baseline; margin-bottom: 7px; font-family: var(--serif); font-size: 12.5px; letter-spacing: .12em; color: var(--accent); }
+  .who .tc { display: none; }
+  .text { margin: 0; font-size: 16px; line-height: 1.85; letter-spacing: .012em; }
+  .line.me { border-left: 1px solid var(--accent); padding-left: 14px; }
+  .line.me .who { color: var(--muted); }
+  .line.narr .who { color: var(--muted); }
+  .line.narr .text { color: var(--muted); font-size: 15px; }
+
+  .composer {
+    width: 100%; max-width: var(--stage-max); margin: 10px auto 22px; padding: 12px 14px;
+    display: flex; align-items: center; gap: 12px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 12px;
+  }
+  .composer .ph { flex: 1; font-size: 14px; color: var(--muted); }
+  .send { padding: 8px 18px; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 13px; font-weight: 600; letter-spacing: .08em; }
+
+  /* ---------- 阅读模式：B 的剧本排版 ---------- */
+  .stage.is-read { padding-top: 34px; }
+  .stage.is-read .line { display: grid; grid-template-columns: 96px 1fr; gap: 20px; align-items: start; padding: 18px 0; border-bottom: 1px solid var(--line); margin: 0; }
+  .stage.is-read .who { display: block; margin: 0; padding-top: 3px; text-align: right; font-family: var(--sans); font-size: 11.5px; letter-spacing: .18em; color: var(--muted); }
+  .stage.is-read .text { font-family: var(--serif); font-size: 16.5px; line-height: 1.95; }
+  .stage.is-read .line.me { border-left: none; padding-left: 0; }
+  .stage.is-read .line.me .who { color: var(--accent); }
+  .stage.is-read .line.narr .text { font-size: 15.5px; padding-left: 1em; }
+
+  /* ---------- 编剧侧栏 ---------- */
+  .creator {
+    flex: 0 0 0; width: 0; min-width: 0; overflow: hidden; background: var(--surface);
+    border-left: 1px solid transparent; transition: flex-basis .24s ease, border-color .24s ease;
+  }
+  .creator.open { flex-basis: var(--creator); border-left-color: var(--line); }
+  .creator-inner { width: var(--creator); height: 100%; display: flex; flex-direction: column; }
+  .cr-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 10px; }
+  .cr-head b { font-family: var(--serif); font-size: 16px; letter-spacing: .14em; }
+  .cr-head span { margin-left: 8px; font-size: 10.5px; color: var(--muted); letter-spacing: .06em; }
+  .cr-close { width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 14px; line-height: 1; }
+  .cr-close:hover { color: var(--accent); border-color: var(--accent); }
+  .cr-tabs { display: flex; gap: 4px; padding: 0 16px 10px; border-bottom: 1px solid var(--line); }
+  .cr-tabs button { padding: 5px 11px; border-radius: 6px; font-size: 12px; color: var(--muted); letter-spacing: .08em; }
+  .cr-tabs button.on { background: var(--surface2); color: var(--ink); }
+  .cr-body { flex: 1; overflow-y: auto; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .ctx { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ctx span { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 10.5px; color: var(--muted); }
+  .lbl { font-size: 10.5px; letter-spacing: .16em; color: var(--muted); margin-top: 4px; }
+  .brief { padding: 11px 12px; background: var(--surface2); border: 1px solid var(--line); border-radius: 9px; font-size: 13px; line-height: 1.7; color: var(--ink); }
+  .brief:focus { outline: 1px solid var(--accent); outline-offset: 1px; }
+  .write { align-self: flex-start; padding: 7px 14px; border: 1px solid var(--accent); border-radius: 7px; color: var(--accent); font-size: 12px; letter-spacing: .06em; }
+  .write:hover { background: var(--accent); color: var(--bg); }
+  .note { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+  .draft { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); }
+  .draft h4 { margin: 0; padding: 11px 13px; display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); font-family: var(--serif); font-size: 13.5px; font-weight: 500; letter-spacing: .1em; color: var(--accent); }
+  .draft h4 em { font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--muted); letter-spacing: .1em; }
+  .draft dl { margin: 0; padding: 5px 13px 11px; }
+  .draft .row { display: grid; grid-template-columns: 58px 1fr; gap: 9px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+  .draft .row:last-child { border-bottom: none; }
+  .draft dt { font-size: 10.5px; color: var(--muted); letter-spacing: .06em; padding-top: 1px; }
+  .draft dd { margin: 0; font-size: 12.5px; line-height: 1.65; }
+  .acts { display: flex; gap: 7px; padding: 0 13px 13px; }
+  .acts button { padding: 6px 11px; border: 1px solid var(--line); border-radius: 6px; font-size: 11.5px; }
+  .acts .primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+  .box { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .box-head { display: flex; justify-content: space-between; font-size: 10.5px; letter-spacing: .16em; color: var(--muted); margin-bottom: 6px; }
+  .box-head em { font-style: normal; font-family: var(--mono); }
+  .box-item { display: flex; justify-content: space-between; gap: 8px; padding: 7px 2px; border-bottom: 1px dashed var(--line); font-size: 12px; }
+  .box-item span { color: var(--ink); }
+  .box-item i { font-style: normal; font-size: 10px; color: var(--muted); letter-spacing: .08em; }
+  .box-item i.done { color: var(--accent); }
+  .cr-foot { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; gap: 8px; align-items: center; }
+  .cr-foot .ph { flex: 1; font-size: 11.5px; color: var(--muted); }
+  .cr-foot .go { padding: 6px 11px; border-radius: 6px; background: var(--accent); color: var(--bg); font-size: 11.5px; }
+
+  /* ---------- 后台菜单 ---------- */
+  .menu {
+    position: absolute; top: 58px; right: 18px; z-index: 30; display: none;
+    grid-template-columns: repeat(4, minmax(96px, auto)); gap: 18px; padding: 16px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 18px 50px rgba(0,0,0,.5);
+  }
+  .menu.on { display: grid; }
+  .menu h5 { margin: 0 0 8px; font-size: 10px; letter-spacing: .18em; color: var(--muted); font-weight: 500; }
+  .menu a { display: block; padding: 4px 0; font-size: 12.5px; color: var(--ink); text-decoration: none; }
+  .menu a:hover { color: var(--accent); }
+
+  /* ---------- 幕间：C 的镜头语言 ---------- */
+  .inter {
+    position: fixed; inset: 64px 0 0; z-index: 40; display: none; flex-direction: column;
+    background: #07080a; border-top: 8px solid #000;
+  }
+  .inter.on { display: flex; }
+  .inter-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px 12px; }
+  .inter-head b { font-family: var(--mono); font-size: 12px; letter-spacing: .3em; color: var(--accent); }
+  .inter-head span { margin-left: 12px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em; color: var(--muted); }
+  .inter-close { width: 30px; height: 30px; border: 1px solid rgba(255,255,255,.14); border-radius: 3px; color: var(--muted); }
+  .inter-tabs { display: flex; gap: 2px; padding: 0 28px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .inter-tabs button { padding: 9px 14px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .18em; color: var(--muted); border-bottom: 1px solid transparent; }
+  .inter-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+  .inter-body { flex: 1; overflow-y: auto; padding: 22px 28px 32px; }
+  .inter-panel { display: none; max-width: 900px; margin: 0 auto; }
+  .inter-panel.on { display: block; }
+
+  .frame-row { display: grid; grid-template-columns: 78px 1fr; gap: 16px; padding: 4px 0 14px; }
+  .frame-row .tc { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--muted); padding-top: 16px; }
+  .fr { border: 1px solid rgba(255,255,255,.08); background: linear-gradient(180deg,#0f1216,#0b0d10); border-radius: 3px; padding: 14px 16px; }
+  .fr b { display: block; font-family: var(--mono); font-size: 9.5px; letter-spacing: .2em; color: var(--accent); margin-bottom: 8px; font-weight: 500; }
+  .fr p { margin: 0; font-size: 14.5px; line-height: 1.8; color: #dfe3e6; }
+  .fr.narr { border-style: dashed; background: transparent; }
+  .fr.narr p { color: var(--muted); }
+
+  .branch { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .branch-card { border: 1px solid rgba(255,255,255,.1); border-radius: 3px; padding: 16px; background: #0c0e12; }
+  .branch-card b { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: .18em; color: var(--accent); margin-bottom: 8px; }
+  .branch-card p { margin: 0; font-size: 13.5px; line-height: 1.75; color: #cfd4d8; }
+  .branch-card i { display: block; margin-top: 10px; font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--muted); letter-spacing: .1em; }
+
+  .sum p { font-family: var(--serif); font-size: 16px; line-height: 1.95; color: #dfe3e6; max-width: 640px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 16px; }
+  .chips span { padding: 4px 10px; border: 1px solid rgba(216,162,74,.28); border-radius: 999px; font-size: 11px; color: #d8a24a; }
+
+  @media (max-width: 1180px) {
+    :root { --creator: 340px; --cast: 196px; }
+    .stage { padding-left: 24px; padding-right: 24px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="brand"><span class="mark">T</span><span class="word">Troupe</span></div>
+  <div class="scene"><b>雨夜的书店</b><i>第 3 场 · 12 条 · 林砚线</i></div>
+  <div class="tools">
+    <div class="seg" id="modeSeg">
+      <button class="on" data-mode="stage">演出</button>
+      <button data-mode="read">阅读</button>
+    </div>
+    <button class="ghost" id="btnInter">幕间</button>
+    <button class="ghost accent" id="btnCreator">编剧</button>
+    <button class="ghost" id="btnBack">后台</button>
+  </div>
+</header>
+
+<div class="app">
+  <aside class="cast">
+    <div class="cast-head"><span>演员表</span><em>4</em></div>
+    <button class="actor on"><span class="ava" style="--g1:#7a6542;--g2:#241f16">林</span><span class="meta"><b>林砚</b><i>旧书店老板</i></span></button>
+    <button class="actor"><span class="ava" style="--g1:#6a7370;--g2:#1e2423">沈</span><span class="meta"><b>沈栀</b><i>常来的读者</i></span></button>
+    <button class="actor"><span class="ava" style="--g1:#7c5a5a;--g2:#241818">岚</span><span class="meta"><b>阿岚</b><i>雨里送伞的人</i></span></button>
+    <button class="actor"><span class="ava" style="--g1:#4d5a66;--g2:#171c21">群</span><span class="meta"><b>打烊之后</b><i>群像 · 4 人</i></span></button>
+    <div class="cast-foot">+ 选角</div>
+  </aside>
+
+  <main class="stage" id="stage">
+    <div class="cue">场景 · 打烊后的书店，雨声未停</div>
+    <div class="lines">
+      <article class="line them"><div class="who">林砚<span class="tc">00:03:12</span></div><p class="text">雨这么大，你还要走？</p></article>
+      <article class="line me"><div class="who">你<span class="tc">00:03:31</span></div><p class="text">书还没看完。</p></article>
+      <article class="line them"><div class="who">林砚<span class="tc">00:03:44</span></div><p class="text">那就留下。二楼有灯，也有热水。楼梯第三级会响，别踩。</p></article>
+      <article class="line narr"><div class="who">旁白<span class="tc">00:03:52</span></div><p class="text">他把柜台上的台灯转向你，光落在摊开的书页上。雨敲着玻璃，像有人在门外数拍子。</p></article>
+      <article class="line them"><div class="who">林砚<span class="tc">00:04:07</span></div><p class="text">你翻到哪一页了？</p></article>
+    </div>
+    <div class="composer"><span class="ph">你要说什么…  / 旁白　* 动作</span><span class="send">发送</span></div>
+  </main>
+
+  <aside class="creator" id="creator">
+    <div class="creator-inner">
+      <div class="cr-head"><div><b>编剧</b><span>驻团 · 草稿箱 3</span></div><button class="cr-close" id="closeCreator">×</button></div>
+      <div class="cr-tabs" id="crTabs">
+        <button data-k="character" class="on">角色</button>
+        <button data-k="world">世界</button>
+        <button data-k="scene">剧情</button>
+      </div>
+      <div class="cr-body">
+        <div class="ctx"><span>本场 · 雨夜的书店</span><span>在场 · 林砚</span></div>
+        <div class="lbl">你想要什么</div>
+        <div class="brief" id="brief" contenteditable="true"></div>
+        <button class="write" id="writeBtn">写一版</button>
+        <div class="note" id="note"></div>
+        <div class="draft">
+          <h4><span id="draftTitle">角色草稿</span><em id="draftNo">草稿 01</em></h4>
+          <dl id="draftFields"></dl>
+          <div class="acts"><button class="primary" id="applyBtn">采用并建卡</button><button>改一改</button><button>再来一版</button></div>
+        </div>
+        <div class="box">
+          <div class="box-head"><span>草稿箱</span><em>3</em></div>
+          <div class="box-item"><span>角色 · 林砚</span><i>草稿</i></div>
+          <div class="box-item"><span>世界 · 熄灯</span><i class="done">已采用</i></div>
+          <div class="box-item"><span>剧情 · 三个节拍</span><i>草稿</i></div>
+        </div>
+      </div>
+      <div class="cr-foot"><span class="ph">补一句：再冷一点 / 加个旧上海…</span><span class="go">说</span></div>
+    </div>
+  </aside>
+</div>
+
+<div class="menu" id="backMenu">
+  <div><h5>人</h5><a>角色</a><a>群像</a></div>
+  <div><h5>世界</h5><a>世界书</a><a>记忆</a></div>
+  <div><h5>腔调</h5><a>预设</a><a>提示词</a><a>正则</a><a>快捷</a></div>
+  <div><h5>装置</h5><a>扩展</a><a>服务</a><a>数据</a></div>
+</div>
+
+<div class="inter" id="inter">
+  <div class="inter-head"><div><b>幕间</b><span>雨夜的书店 · 第 3 场 · 12 条</span></div><button class="inter-close" id="interClose">×</button></div>
+  <div class="inter-tabs" id="interTabs">
+    <button data-p="reel" class="on">回看</button>
+    <button data-p="branch">分支</button>
+    <button data-p="sum">小结</button>
+  </div>
+  <div class="inter-body">
+    <section class="inter-panel on" data-p="reel">
+      <div class="frame-row"><span class="tc">00:03:12</span><div class="fr"><b>林砚</b><p>雨这么大，你还要走？</p></div></div>
+      <div class="frame-row"><span class="tc">00:03:31</span><div class="fr"><b>你</b><p>书还没看完。</p></div></div>
+      <div class="frame-row"><span class="tc">00:03:44</span><div class="fr"><b>林砚</b><p>那就留下。二楼有灯，也有热水。楼梯第三级会响，别踩。</p></div></div>
+      <div class="frame-row"><span class="tc">00:03:52</span><div class="fr narr"><b>旁白</b><p>他把柜台上的台灯转向你，光落在摊开的书页上。</p></div></div>
+      <div class="frame-row"><span class="tc">00:04:07</span><div class="fr"><b>林砚</b><p>你翻到哪一页了？</p></div></div>
+    </section>
+
+    <section class="inter-panel" data-p="branch">
+      <div class="branch">
+        <div class="branch-card"><b>分支 A · 追上楼</b><p>你踩过会响的第三级台阶，二楼有人先你一步合上了窗。</p><i>从 00:04:07 分出去</i></div>
+        <div class="branch-card"><b>分支 B · 留在柜台</b><p>你把书推回去，问他：上一个读到这儿的人，后来去哪了？</p><i>从 00:04:07 分出去</i></div>
+      </div>
+    </section>
+
+    <section class="inter-panel" data-p="sum">
+      <div class="sum">
+        <p>第三场，雨夜。你留在书店，林砚给了你一盏灯和一句没说完的话。二楼有动静，他没有解释。</p>
+        <div class="chips"><span>人物 · 林砚</span><span>地点 · 旧书店</span><span>线索 · 会响的第三级</span><span>未解 · 上一个读者</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  var creator = document.getElementById('creator');
+  var inter = document.getElementById('inter');
+  var backMenu = document.getElementById('backMenu');
+
+  /* 演出 / 阅读 */
+  var modeSeg = document.getElementById('modeSeg');
+  Array.prototype.forEach.call(modeSeg.querySelectorAll('button'), function (b) {
+    b.addEventListener('click', function () {
+      Array.prototype.forEach.call(modeSeg.querySelectorAll('button'), function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      stage.classList.toggle('is-read', b.getAttribute('data-mode') === 'read');
+    });
+  });
+
+  /* 编剧抽屉 */
+  function toggleCreator(open) {
+    var next = typeof open === 'boolean' ? open : !creator.classList.contains('open');
+    creator.classList.toggle('open', next);
+    document.getElementById('btnCreator').classList.toggle('accent', next);
+  }
+  document.getElementById('btnCreator').addEventListener('click', function () { toggleCreator(); });
+  document.getElementById('closeCreator').addEventListener('click', function () { toggleCreator(false); });
+
+  /* 幕间 */
+  function toggleInter(open) { inter.classList.toggle('on', open); }
+  document.getElementById('btnInter').addEventListener('click', function () { toggleInter(true); });
+  document.getElementById('interClose').addEventListener('click', function () { toggleInter(false); });
+  Array.prototype.forEach.call(document.querySelectorAll('#interTabs button'), function (b) {
+    b.addEventListener('click', function () {
+      Array.prototype.forEach.call(document.querySelectorAll('#interTabs button'), function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      Array.prototype.forEach.call(document.querySelectorAll('.inter-panel'), function (p) {
+        p.classList.toggle('on', p.getAttribute('data-p') === b.getAttribute('data-p'));
+      });
+    });
+  });
+
+  /* 后台菜单 */
+  document.getElementById('btnBack').addEventListener('click', function (e) {
+    e.stopPropagation();
+    backMenu.classList.toggle('on');
+  });
+  document.addEventListener('click', function (e) {
+    if (!backMenu.contains(e.target)) backMenu.classList.remove('on');
+  });
+
+  /* 编剧内容 */
+  var data = {
+    character: {
+      brief: '雨夜书店的老板，四十岁上下，克制，别让他把心事说破。',
+      note: '写了一版，偏冷、话少。开场白里留了个钩子。',
+      title: '角色草稿', apply: '采用并建卡',
+      rows: [['名字', '林砚'], ['一句话', '旧书店老板，收着半句没说完的过去。'], ['语气', '短句，少形容词，不问私事'], ['开场白', '雨这么大，你还要走？'], ['标签', '克制 · 旧城 · 雨夜']]
+    },
+    world: {
+      brief: '书店所在的老城区：要有雨、旧电车，还有一条只在夜里出现的巷子。',
+      note: '给了三条，彼此能勾连。第二条建议留成暗线。',
+      title: '世界草稿', apply: '采用并写入',
+      rows: [['设定', '入夜后停电十分钟，本地人叫「熄灯」。'], ['触发', '熄灯 / 停电 / 十点'], ['位置', 'before_char'], ['关联', '林砚会提前关门']]
+    },
+    scene: {
+      brief: '让林砚主动提起那本没看完的书，但别直接问。',
+      note: '三个节拍，第二个留了反转。可以只取前两个。',
+      title: '剧情草稿', apply: '采用并插入',
+      rows: [['节拍一', '他把书往你这边推了推。'], ['节拍二', '他说，这书上一个读者也没看完。'], ['节拍三', '二楼传来椅子挪动的声音。'], ['旁白', '雨声压低，像有人替他把话说完。']]
+    }
+  };
+
+  function render(kind) {
+    var d = data[kind];
+    document.getElementById('brief').textContent = d.brief;
+    document.getElementById('note').textContent = d.note;
+    document.getElementById('draftTitle').textContent = d.title;
+    document.getElementById('applyBtn').textContent = d.apply;
+    document.getElementById('draftFields').innerHTML = d.rows.map(function (r) {
+      return '<div class="row"><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>';
+    }).join('');
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('#crTabs button'), function (b) {
+    b.addEventListener('click', function () {
+      Array.prototype.forEach.call(document.querySelectorAll('#crTabs button'), function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      render(b.getAttribute('data-k'));
+    });
+  });
+  render('character');
+
+  /* 写一版：轻轻动一下编号，示意产生新草稿 */
+  var no = 1;
+  document.getElementById('writeBtn').addEventListener('click', function () {
+    no += 1;
+    document.getElementById('draftNo').textContent = '草稿 0' + no;
+    document.getElementById('note').textContent = '又写了一版，换了语气，其他字段没动。';
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (inter.classList.contains('on')) { toggleInter(false); return; }
+    if (creator.classList.contains('open')) { toggleCreator(false); return; }
+    backMenu.classList.remove('on');
+  });
+
+  /* 便于截图与演示：?panel=1&read=1&inter=1 */
+  var q = new URLSearchParams(location.search);
+  if (q.get('panel') === '1') toggleCreator(true);
+  if (q.get('read') === '1') { stage.classList.add('is-read'); modeSeg.querySelector('[data-mode="read"]').click(); }
+  if (q.get('inter') === '1') toggleInter(true);
+})();
+</script>
+</body>
+</html>

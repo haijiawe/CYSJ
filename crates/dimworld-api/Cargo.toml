@@ -1,0 +1,30 @@
+[package]
+name = "dimworld-api"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "HTTP 层：axum 0.8 路由 + SSE 流式生成 + 静态前端。可整体 nest 进别的服务。"
+
+[dependencies]
+dimworld-core = { path = "../dimworld-core" }
+dimworld-domain = { path = "../dimworld-domain" }
+dimworld-store = { path = "../dimworld-store" }
+dimworld-contract = { path = "../dimworld-contract" }
+dimworld-llm = { path = "../dimworld-llm" }
+dimworld-services = { path = "../dimworld-services" }
+dimworld-ext = { path = "../dimworld-ext" }
+uuid = { version = "1", features = ["v4", "serde"] }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "io-util"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-util = "0.3"
+tracing = "0.1"
+
+[dev-dependencies]
+async-trait = "0.1"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

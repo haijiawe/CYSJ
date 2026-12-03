@@ -1,0 +1,18 @@
+[package]
+name = "dimworld-services"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "TTS、图像、嵌入与本地向量索引；全部走普通 HTTP，不引入额外进程。"
+
+[dependencies]
+async-trait = "0.1"
+base64 = "0.23"
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4", "serde"] }
