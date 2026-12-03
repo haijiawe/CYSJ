@@ -1006,7 +1006,7 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
             if entrance.contains('进')
                 || entrance.contains('走')
                 || entrance.contains('到')
-                || entrance.contains('出现')
+                || entrance.contains("出现")
                 || entrance.contains("门口")
             {
                 if !state.present.contains(&name) {
