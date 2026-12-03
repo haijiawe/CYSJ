@@ -6,6 +6,7 @@
 
 - 恢复工程：`E:\GitHub\CYSJ-hybrid-20261203`
 - Git 分支：`recovery-2026-12-03`
+- 当前 HEAD：`c790bcd`
 - 当前规模：**54 个 Rust 文件、36,874 行**
 - 全工作区检查：`cargo check --workspace` **通过**
 - CLI 构建：`cargo build -p dimworld-cli` **通过**
