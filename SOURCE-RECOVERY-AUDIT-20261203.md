@@ -1,23 +1,24 @@
-# CYSJ 恢复工程验收（2026-12-03 第六轮）
+# CYSJ 恢复工程验收（2026-12-03 第七轮）
 
 ## 结论
 
-`E:\GitHub\CYSJ-hybrid-20261203` 已从“Agent 原生工具协议、原生历史回喂、usage 兜底、配额与锁压力测试全部收口”继续推进到“**配额账本的预扣、检查和显式结算全部移出 async worker**”。
+`E:\GitHub\CYSJ-hybrid-20261203` 已从“配额账本移出 async worker”继续推进到“**MCP 运行时状态可查、配置可热重载**”。
 
-第五轮虽然补了 10 线程压测，但预扣仍在 async 上下文直接拿同步文件锁；这一轮把 `enforce_token_quota`、`reserve_token_quota_for`、`QuotaReservation::settle/settle_agent` 的账本读写统一走 `spawn_blocking`，只在 `Drop` 保留同步兜底。压测语义不变：上限 100、每笔 30，固定 3 成功 7 拒绝。
+这一轮把 MCP 工具从 `ApiState` 里一个不可变的 `Vec` 拆成独立的可替换注册表：`mcp_tools: Arc<RwLock<Vec<Arc<dyn Tool>>>>`，并加上启动时配置路径和最近一次加载摘要。新增 `GET /api/agent/mcp` 与 `POST /api/agent/mcp/reload`；只有所有 server 都连接成功才整体替换，任一失败保留旧工具，避免一次网络抖动把所有 MCP 能力清空。
 
 当前可以确认：
 
 - 恢复分支：`recovery-2026-12-03`
-- 本轮代码提交：`905d438 recover: move quota ledger IO off async workers`
-- 本轮代码改动：配额预扣/检查/显式结算异步化，新增 `enforce_token_quota_counts_active_holds_without_blocking_worker`
+- 本轮代码提交：`598ce81 recover: add MCP runtime status and reload`
+- 本轮代码改动：MCP 工具注册表、状态接口、热重载接口；新增运行时替换和失败保留旧工具测试
 - `cargo fmt --all -- --check` 通过
 - `cargo check --workspace --all-targets` 通过
-- `cargo test --workspace` 通过：**279 个单测/集成测试 + 1 个 doctest 通过，0 failed，1 ignored doctest**
+- `cargo test --workspace` 通过：**281 个单测/集成测试 + 1 个 doctest 通过，0 failed，1 ignored doctest**
 - `cargo clippy --workspace --all-targets` 退出码 0，零 warning
 - `cargo build -p dimworld-cli` 通过
-- 8014 已用本轮最终二进制启动：4 个内置工具、10 个恢复群、2 个角色，PID `27972`
-- 单工具、多步工具链、同一工具重复调用三次真实模型回归都走原生路径
+- 8014 已用本轮最终二进制启动：4 个内置工具、10 个恢复群、2 个角色，PID `32452`
+- 独立 8015 真实 MCP 回归：`test.echo` 启动加载 1 个工具，工具目录 5 个；热重载成功；配置清空后回落到 4 个；恢复配置后回到 5 个
+- 单工具、多步工具链、同一工具重复调用三次真实模型回归仍走原生路径
 - 10 线程配额压测：上限 100、每笔 30，3 成功 7 拒绝
 - 同一会话 50 次加锁/释放只保留 1 个 `lease-*.lock`
 
@@ -101,7 +102,7 @@
 ```text
 cargo fmt --all                         -> ok
 cargo check --workspace --all-targets   -> Finished
-cargo test --workspace                  -> 279 passed; 0 failed; 1 ignored doctest
+cargo test --workspace                  -> 281 passed; 0 failed; 1 ignored doctest
 cargo clippy --workspace --all-targets  -> exit 0，零 warning
 cargo build -p dimworld-cli             -> Finished
 ```
@@ -110,8 +111,8 @@ cargo build -p dimworld-cli             -> Finished
 
 ```text
 E:\cysj-target-api\debug\dimworld-cli.exe
-27,077,632 bytes
-SHA256 15307FCECB2AEDAE89CE1234638D968DB3FD473AFC449DCCBE0DBD4771FAFE37
+27,120,640 bytes
+SHA256 C28471C1EF46EB24E00FF04B6476A8B46AD97F0760B908C26C61BAC696335128
 ```
 
 ### 3.2 实际运行
@@ -120,7 +121,7 @@ SHA256 15307FCECB2AEDAE89CE1234638D968DB3FD473AFC449DCCBE0DBD4771FAFE37
 
 ```text
 URL:      http://127.0.0.1:8014/
-PID:      27972
+PID:      32452
 数据目录: E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui
 Web 目录: E:\GitHub\CYSJ\web
 参数:     --director --director-mode full
@@ -154,12 +155,13 @@ Web 目录: E:\GitHub\CYSJ\web
 | 指标 | 数值 |
 |---|---:|
 | Rust 文件 | 53 |
-| Rust 行数 | 39,819 |
+| Rust 行数 | 40,030 |
 | `dimworld-api/src/creator.rs` | 611 行 |
 | `dimworld-api/src/ensemble.rs` | 1,434 行 |
 | `dimworld-api/src/aux_stream.rs` | 42 行 |
-| `dimworld-api/src/lib.rs` | 3,288 行 |
-| 全工作区测试 | 279 passed、0 failed、1 ignored doctest |
+| `dimworld-api/src/lib.rs` | 3,407 行 |
+| `dimworld-api/src/agent.rs` | 1,214 行 |
+| 全工作区测试 | 281 passed、0 failed、1 ignored doctest |
 
 ## 5. 仍然缺什么
 
@@ -167,7 +169,7 @@ Web 目录: E:\GitHub\CYSJ\web
 
 1. **最新版 `creator.rs` / `ensemble.rs` 的提示词与细节业务没有逐字恢复**：当前保留了 2026-12-01 旧后端的提示词体系，请求、超时、配额和 usage 已按现契约重写，但不能称为最新版逐字节副本。
 2. **原始聊天数据不是完整恢复**：41 chats / 3,401 messages 是 SQLite 旧页与 WAL 的候选；角色卡、群配置、世界书、swipes 和完整 header 仍缺。
-3. **MCP 仍只有静态配置文件入口**：还没有运行时增删 server、重连、工具刷新和 OAuth 交互式授权的 UI/API。
+3. **MCP 有状态与热重载，但没有运行时增删 server**：`GET /api/agent/mcp` 和 `POST /api/agent/mcp/reload` 已可用；增删 server 仍需改配置文件后重载，OAuth 交互式授权和前端按钮未做。
 4. **原始 `.git` 仍为 0%**：当前是 `recovery-2026-12-03` 上的新历史，不能冒充原始仓库。
 5. **锁文件目录仍不自动清理**：短名和复用已验证，`locks/` 规模由会话/群数量决定；不做自动删除是为了避开解锁与新建文件之间的 inode 竞态。
 6. **配额路径已移出 async worker，但 `Drop` 仍是同步兜底**：正常预扣、检查和显式结算都走 `spawn_blocking`；取消/断流时若来不及显式结算，`Drop` 会在当前线程做一次短文件锁。极端取消风暴尚未单独压测。
@@ -271,3 +273,41 @@ SHA256 15307FCECB2AEDAE89CE1234638D968DB3FD473AFC449DCCBE0DBD4771FAFE37
 - 旧后端已有 `creator.rs` / `ensemble.rs` 的提示词体系、群聊接话规则、导演逻辑，以及基础的 `enforce_token_quota` / `record_generation_usage`。
 - 旧后端没有：creator 的逐轮配额预扣、跨进程 `quota-reservations.json` 账本、Agent 原生工具协议与工具历史回喂、MCP 配置入口、请求级 `QuotaReservation`。
 - 因此“1 号没做这些么”要分两层看：提示词和群聊业务它做了，当前也保留了；配额账本、原生工具、MCP 和跨进程租约是恢复后补的，不是 1 号原有能力。
+
+## 11. 第七轮：MCP 运行时状态与热重载
+
+### 11.1 改了什么
+
+- `ApiState` 新增 `mcp_tools: Arc<RwLock<Vec<Arc<dyn Tool>>>>`、`mcp_config_path: Option<PathBuf>`、`mcp_status: Arc<Mutex<McpRuntimeStatus>>`；原先宿主注入的 `agent_tools: Vec<Arc<dyn Tool>>` 保持不变，SDK 接入方式不被破坏。
+- `build_registry` 同时注册宿主工具和当前 MCP 工具；`/api/agent/tools` 把 MCP 工具标为 `source:"host"`。
+- 新增 `GET /api/agent/mcp`：返回是否配置、配置路径、MCP 工具数、宿主工具数、最近一次连接成功/失败列表和加载时间。
+- 新增 `POST /api/agent/mcp/reload`：只读启动时 `--mcp-config` 的路径，不接受请求方传路径。只有所有 server 都连接成功才整体替换；任一失败则保留旧工具，返回 `ok:false`、`applied:false` 和失败列表。
+- CLI 启动时把 MCP 工具和加载摘要装入新字段；`dimworld-sdk` 与 `examples/embed` 补默认空注册表。
+- 新增测试 `mcp_runtime_tools_replace_and_list_as_host`、`mcp_reload_failure_keeps_old_tools`。
+
+### 11.2 验证
+
+```text
+cargo fmt --all                                   -> ok
+cargo check --workspace --all-targets             -> Finished
+cargo test --workspace                            -> 281 passed; 0 failed; 1 ignored doctest
+cargo clippy --workspace --all-targets            -> exit 0，零 warning
+cargo build -p dimworld-cli                       -> Finished
+```
+
+真实 MCP 回归（独立 8015，临时数据目录，`mcp_test_server.exe`）：
+
+- 启动配置 1 个 server、1 个工具 `test.echo`；`/api/agent/mcp` 返回 `configured:true`、`tools:1`、`connected:["test (1 个工具)"]`。
+- `/api/agent/tools` 返回 5 个工具，`test.echo` 的 `source` 为 `host`。
+- `POST /api/agent/mcp/reload` 返回 `ok:true`、`applied:true`、`tools:1`。
+- 把配置改成 `{"servers":[]}` 后重载，工具目录回到 4 个；恢复配置再重载，回到 5 个。
+- 临时 8015、配置目录和测试 server 已清理。
+
+8014 已换新二进制：27,120,640 字节，SHA256 `C28471C1EF46EB24E00FF04B6476A8B46AD97F0760B908C26C61BAC696335128`；PID `32452`，4 个内置工具、10 个恢复群、2 个角色，主舞台和 Agent 页均 200。当前未配置 `--mcp-config`，因此 `/api/agent/mcp` 返回 `configured:false`，重载返回 400；这是预期行为。
+
+### 11.3 仍缺
+
+- 运行时增删 server 还没有独立 API：现在要改配置文件再调 `reload`，没有“把某个 server 写回配置/删除某个 server”的接口。
+- OAuth 交互式授权仍未做；当前 OAuth 只在配置里给 token_url/client 信息，不能弹授权页、接收回调或刷新 token。
+- Agent 页面还没有 MCP 状态/重载按钮，只有后端接口。
+- `creator/ensemble` 最新版提示词、原始聊天 JSONL/角色卡/世界书/swipes、原始 `.git` 仍未找回。

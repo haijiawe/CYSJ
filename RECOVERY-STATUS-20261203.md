@@ -347,3 +347,38 @@ cargo build -p dimworld-cli                       -> Finished
 4. 原始 `.git` 仍为 0%。
 5. 锁文件仍不自动删除，当前策略是保留以避免 inode 竞态。
 6. `QuotaReservation::Drop` 的同步兜底仍在当前线程做短文件锁，极端取消风暴尚未单独压测。
+
+## 13. 2026-12-03 第七轮：MCP 运行时状态与热重载
+
+### 13.1 已闭合
+
+- `ApiState` 增加独立的 MCP 工具注册表 `mcp_tools: Arc<RwLock<Vec<Arc<dyn Tool>>>>`、启动配置路径 `mcp_config_path` 和加载摘要 `mcp_status`；宿主注入的 `agent_tools` 保持只读 Vec，SDK 接入方式不变。
+- 新增 `GET /api/agent/mcp`：查看配置路径、MCP 工具数、连接/失败列表和最近加载时间。
+- 新增 `POST /api/agent/mcp/reload`：按启动时路径重新加载；全部 server 成功才整体替换，任一失败保留旧工具。
+- `/api/agent/tools` 同时列出宿主工具和 MCP 工具，MCP 标记为 `source:"host"`。
+- CLI、SDK、embed 示例都已适配新字段；新增运行时替换和失败保留旧工具两个测试。
+- 代码提交：`598ce81 recover: add MCP runtime status and reload`。
+
+### 13.2 验证
+
+```text
+cargo fmt --all                                  -> ok
+cargo check --workspace --all-targets            -> Finished
+cargo test --workspace                           -> 281 passed; 0 failed; 1 ignored doctest
+cargo clippy --workspace --all-targets           -> exit 0，零 warning
+cargo build -p dimworld-cli                      -> Finished
+```
+
+真实 8015 回归：`test.echo` 启动后工具目录 5 个、MCP 状态 1 个；热重载成功；配置清空后回落到 4 个；恢复配置后回到 5 个；临时目录和进程已清理。
+
+8014 新二进制：27,120,640 字节，SHA256 `C28471C1EF46EB24E00FF04B6476A8B46AD97F0760B908C26C61BAC696335128`；PID `32452`，4 个内置工具、10 个恢复群、2 个角色，主舞台和 Agent 页均 200。当前未配置 `--mcp-config`，状态为 `configured:false`，重载返回 400。
+
+### 13.3 仍然缺
+
+1. 运行时增删 server 仍要改配置文件再重载，没有独立的新增/删除 API。
+2. OAuth 交互式授权未做，不能弹授权页、接回调或刷新 token。
+3. Agent 页面还没有 MCP 状态/重载按钮。
+4. `creator/ensemble` 最新版提示词和细节业务不是逐字副本。
+5. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺。
+6. 原始 `.git` 仍为 0%。
+7. 锁文件仍不自动删除，当前策略是保留以避免 inode 竞态。
