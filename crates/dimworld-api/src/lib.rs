@@ -159,6 +159,7 @@ impl ApiLimits {
 
 mod agent;
 mod agent_approval;
+mod aux_stream;
 mod creator;
 mod ensemble;
 mod recall;
@@ -779,29 +780,6 @@ pub(crate) async fn reserve_token_quota_for(
     Ok(reservation)
 }
 
-pub(crate) fn record_generation_usage(
-    engine: &Engine,
-    kind: &str,
-    character: &str,
-    chat: &str,
-    prompt_tokens: usize,
-    completion_text: &str,
-) {
-    let record = UsageRecord {
-        day_index: current_day_index(),
-        kind: kind.into(),
-        model: engine.config.model.clone(),
-        character: character.into(),
-        chat: chat.into(),
-        prompt_tokens: prompt_tokens as u64,
-        completion_tokens: engine.count_tokens(completion_text) as u64,
-        ..Default::default()
-    };
-    if let Err(err) = engine.store.append_usage(&record) {
-        tracing::warn!(error = %err, kind, character, chat, "写入 token 用量账本失败");
-    }
-}
-
 /// 新版调用方按 token 数记账；旧账本没有 cached 列，这里忽略缓存命中数。
 pub(crate) async fn record_generation_usage_tokens(
     engine: &Engine,
@@ -1286,6 +1264,36 @@ mod tests {
         assert!(prompt.contains("雨夜书店的老板"));
         assert!(prompt.contains("打烊后的书店"));
         assert!(app.store.list_characters().unwrap().is_empty());
+        let usage = app.store.usage_summary(current_day_index()).unwrap();
+        assert_eq!(usage.requests, 1);
+        assert!(usage.prompt_tokens > 0);
+        assert!(usage.completion_tokens > 0);
+    }
+
+    #[tokio::test]
+    async fn creator_draft_rejects_when_token_quota_is_too_small() {
+        let app = test_app_with_model(
+            Arc::new(JsonModel {
+                output: r#"{"name":"林砚"}"#.into(),
+                seen: Default::default(),
+            }),
+            ApiLimits::daily_token_limit(1),
+        );
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/draft",
+            Some(json!({ "kind": "character", "brief": "雨夜书店的老板" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        assert_eq!(
+            app.store
+                .usage_summary(current_day_index())
+                .unwrap()
+                .requests,
+            0
+        );
     }
 
     #[tokio::test]
@@ -2705,7 +2713,11 @@ mod tests {
     }
 
     fn group_app(model: Arc<dyn ModelPort>) -> TestApp {
-        let app = test_app_with_model(model, ApiLimits::default());
+        group_app_with_limits(model, ApiLimits::default())
+    }
+
+    fn group_app_with_limits(model: Arc<dyn ModelPort>, limits: ApiLimits) -> TestApp {
+        let app = test_app_with_model(model, limits);
         for (id, name) in [("lyra", "Lyra"), ("rowan", "Rowan")] {
             app.store
                 .save_character_json(&CharacterCard {
@@ -2847,6 +2859,36 @@ mod tests {
             .filter_map(|message| message.speaker_id())
             .collect();
         assert_eq!(speakers, vec!["lyra", "rowan"]);
+        let usage = app.store.usage_summary(current_day_index()).unwrap();
+        assert_eq!(usage.requests, 2);
+        assert!(usage.prompt_tokens > 0);
+        assert!(usage.completion_tokens > 0);
+    }
+
+    #[tokio::test]
+    async fn generate_group_scene_rejects_when_token_quota_is_too_small() {
+        let app = group_app_with_limits(
+            Arc::new(JsonModel {
+                output: "炉火很旺。".into(),
+                seen: Default::default(),
+            }),
+            ApiLimits::daily_token_limit(1),
+        );
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/groups/inn/chats/night/scene",
+            Some(json!({ "user_input": "今晚怎么样" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        assert_eq!(
+            app.store
+                .usage_summary(current_day_index())
+                .unwrap()
+                .requests,
+            0
+        );
     }
 
     #[test]

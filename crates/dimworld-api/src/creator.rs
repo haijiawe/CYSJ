@@ -4,10 +4,14 @@
 //! 不写任何文件，也不进记忆检索。采用与否由前端拿草稿走现有 CRUD 决定。
 
 use super::*;
-use dimworld_llm::{ChatRequest, InMessage};
+use dimworld_llm::{ChatRequest, ChatUsage, InMessage};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
+use std::time::Duration;
+
+/// 设定师一次生成的上限；自修轮沿用同一个预算。
+const CREATOR_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Deserialize)]
 #[serde(default)]
@@ -90,6 +94,7 @@ pub(crate) async fn draft(
             ));
         }
     };
+    enforce_token_quota(&state)?;
     let ensemble = kind == "ensemble";
     let max_tokens = if ensemble { 8_000 } else { 1_200 };
     let mut messages = vec![
@@ -105,11 +110,22 @@ pub(crate) async fn draft(
     let mut repaired = false;
 
     // 第一次正常生成；结构不完整或成团三块有缺口时，带问题清单再修一次。
-    // 只修一次，避免模型反复重写把时间拖长，也避免把已经对的部分改坏。
+    // 每次尝试单独预扣、单独结算：自修轮的 prompt 比首轮长，不能沿用首轮额度。
     for attempt in 0..2 {
         let temperature = if attempt == 0 { 0.7 } else { 0.3 };
+        let estimated = estimate_prompt_tokens(&state, &messages).saturating_add(max_tokens as u64);
+        let quota = match reserve_token_quota_for(&state, estimated).await {
+            Ok(quota) => quota,
+            // 首轮就超额要明确报 429；自修轮失败则保留首轮草稿，不把可用结果一起丢掉。
+            Err(_) if attempt > 0 => break,
+            Err(err) => return Err(err),
+        };
         match run_model(state.as_ref(), messages.clone(), max_tokens, temperature).await {
-            Ok(output) => text = output,
+            Ok((output, usage)) => {
+                record_creator_usage(&state, &messages, &output, usage).await;
+                quota.settle().await;
+                text = output;
+            }
             Err(err) if attempt == 0 => return Err(err),
             // 自修这一轮失败时，保留上一版草稿/原文，不把第一次的可用内容也丢掉。
             Err(_) => break,
@@ -157,51 +173,65 @@ pub(crate) async fn draft(
     }))
 }
 
+fn estimate_prompt_tokens(state: &ApiState, messages: &[InMessage]) -> u64 {
+    messages
+        .iter()
+        .map(|message| state.engine.count_tokens(&message.content) as u64 + 4)
+        .sum()
+}
+
+async fn record_creator_usage(
+    state: &ApiState,
+    messages: &[InMessage],
+    output: &str,
+    usage: Option<ChatUsage>,
+) {
+    let prompt = usage
+        .map(|usage| usage.prompt_tokens)
+        .unwrap_or_else(|| estimate_prompt_tokens(state, messages));
+    let completion = usage
+        .map(|usage| usage.completion_tokens)
+        .unwrap_or_else(|| state.engine.count_tokens(output) as u64);
+    let cached = usage.map(|usage| usage.cached_tokens).unwrap_or(0);
+    record_generation_usage_tokens(
+        &state.engine,
+        "creator",
+        "设定师",
+        "",
+        prompt,
+        completion,
+        cached,
+    )
+    .await;
+}
+
 async fn run_model(
     state: &ApiState,
     messages: Vec<InMessage>,
     max_tokens: u32,
     temperature: f32,
-) -> Result<String, ApiError> {
+) -> Result<(String, Option<ChatUsage>), ApiError> {
     let request = ChatRequest {
         model: state.engine.config.model.clone(),
         messages,
         temperature,
-        top_p: 1.0,
         // 成团要同时装下世界书、三张角色卡和第一幕；4k 在真实中模上会把
         // 最后的 opening 截断，JSON 因此永远闭不上。8k 留出足够余量。
         max_tokens: Some(max_tokens),
-        frequency_penalty: 0.0,
-        presence_penalty: 0.0,
-        top_k: None,
-        min_p: 0.0,
-        repetition_penalty: 1.0,
-        dynatemp_range: 0.0,
-        dynatemp_exponent: 1.0,
-        logit_bias: Default::default(),
-        reasoning_effort: None,
-        stop: Vec::new(),
+        ..Default::default()
     };
-
-    let mut stream = state
-        .engine
-        .model
-        .stream_chat(request)
+    match super::aux_stream::collect_stream(state.engine.model.clone(), request, CREATOR_TIMEOUT)
         .await
-        .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))?;
-
-    let mut text = String::new();
-    while let Some(item) = stream.next().await {
-        match item {
-            Ok(ChatDelta::Content(delta)) => text.push_str(&delta),
-            Ok(ChatDelta::Reasoning(_)) => {}
-            Ok(ChatDelta::ToolCall(_)) | Ok(ChatDelta::Usage(_)) => {}
-            Err(err) => {
-                return Err(ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()));
-            }
+    {
+        Ok(result) => Ok(result),
+        Err(super::aux_stream::AuxStreamError::Timeout) => {
+            Err(ApiError::new(StatusCode::GATEWAY_TIMEOUT, "设定师响应超时"))
         }
+        Err(super::aux_stream::AuxStreamError::Upstream(message)) => Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            format!("设定师上游失败：{message}"),
+        )),
     }
-    Ok(text)
 }
 
 /// 自修轮的提示：只把上一版的断点/检查问题带回去，要求完整 JSON。

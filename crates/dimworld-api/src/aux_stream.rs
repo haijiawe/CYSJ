@@ -44,4 +44,3 @@ pub(crate) async fn collect_stream(
         Err(_) => Err(AuxStreamError::Timeout),
     }
 }
-

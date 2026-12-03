@@ -8,7 +8,7 @@
 use super::*;
 use dimworld_contract::SceneCastMember;
 use dimworld_domain::{FloorEvent, GroupGenerationMode, TimedWorldInfo};
-use dimworld_llm::{ChatDelta, ChatRequest, InMessage, ModelPort};
+use dimworld_llm::{ChatDelta, ChatRequest, ChatUsage, InMessage, ModelPort};
 use serde_json::Value;
 use std::time::Duration;
 use tokio::time::sleep;
@@ -275,6 +275,20 @@ pub(crate) async fn generate_group_scene(
         });
     }
 
+    // 群场景一次可能调用多个演员；按“每个演员的 prompt + 输出预算”一起预扣，
+    // 避免只做一次便宜的已用量检查，三个并发模型调用一起穿透配额。
+    let scene_estimate = plans
+        .iter()
+        .map(|plan| {
+            plan.prompt_tokens as u64
+                + plan
+                    .request
+                    .max_tokens
+                    .unwrap_or(ACTOR_MAX_TOKENS)
+                    .min(ACTOR_MAX_TOKENS) as u64
+        })
+        .sum();
+    let quota = reserve_token_quota_for(&state, scene_estimate).await?;
     let actor_names: Vec<String> = plans.iter().map(|plan| plan.name.clone()).collect();
     let addressed_names = addressed_speakers(&user_input, &actor_names);
     let cast_json: Vec<SceneCastMember> = plans
@@ -325,7 +339,7 @@ pub(crate) async fn generate_group_scene(
     let force_all_attempts = !request.speaker_ids.is_empty();
 
     tokio::spawn(async move {
-        // 租约活到本轮所有演员落盘、usage 结算和 Done 帧发完。
+        // 租约和整轮 token 预扣都活到最后一个演员、导演和 Done 帧结束。
         let _generation_lease = generation_lease;
         send_event(&tx, StreamEvent::SceneStart { cast: cast_json }).await;
         if tx.is_closed() {
@@ -575,6 +589,10 @@ pub(crate) async fn generate_group_scene(
             }
         }
 
+        // 演员的 usage 已经逐个记进账本，这里释放整轮预扣；后面的导演
+        // 只做后置增强，不应该被仍在占用的演员额度挡住。
+        quota.settle().await;
+
         // 导演后置：先让人说话，再让世界动。结果留给下一轮演员。
         // 悄悄话不跑导演：导演会把观察到的东西写进公共舞台注，不能让私密内容
         // 通过“世界事件”漏给全群。
@@ -630,6 +648,8 @@ pub(crate) async fn generate_group_scene(
             is_private_scene,
         );
 
+        // 演员的 usage 已经逐个记进账本，这里只释放整轮预扣。
+        quota.settle().await;
         send_event(
             &tx,
             StreamEvent::SceneDone {
@@ -905,22 +925,24 @@ fn parse_json_like(text: &str) -> Option<Value> {
 async fn collect_actor_reply(
     model: Arc<dyn ModelPort>,
     request: ChatRequest,
-) -> Result<(String, String), String> {
+) -> Result<(String, String, Option<ChatUsage>), String> {
     let mut stream = model
         .stream_chat(request)
         .await
         .map_err(|err| err.to_string())?;
     let mut content = String::new();
     let mut reasoning = String::new();
+    let mut usage = None;
     while let Some(item) = stream.next().await {
         match item {
             Ok(ChatDelta::Content(text)) => content.push_str(&text),
             Ok(ChatDelta::Reasoning(text)) => reasoning.push_str(&text),
-            Ok(ChatDelta::ToolCall(_)) | Ok(ChatDelta::Usage(_)) => {}
+            Ok(ChatDelta::Usage(value)) => usage = Some(value),
+            Ok(ChatDelta::ToolCall(_)) => {}
             Err(err) => return Err(err.to_string()),
         }
     }
-    Ok((content, reasoning))
+    Ok((content, reasoning, usage))
 }
 
 #[allow(dead_code)]
@@ -950,7 +972,7 @@ async fn run_actor_plan(
             .insert(at, InMessage::new("system", context));
     }
     match tokio::time::timeout(Duration::from_secs(45), collect_actor_reply(model, request)).await {
-        Ok(Ok((raw, reasoning))) => {
+        Ok(Ok((raw, reasoning, usage))) => {
             let decision = parse_actor_decision(&raw);
             if !decision.speak {
                 return ActorOutcome::Passed;
@@ -960,14 +982,23 @@ async fn run_actor_plan(
             if text.trim().is_empty() {
                 return ActorOutcome::Passed;
             }
-            record_generation_usage(
+            let prompt_tokens = usage
+                .map(|usage| usage.prompt_tokens)
+                .unwrap_or(plan.prompt_tokens as u64);
+            let completion_tokens = usage
+                .map(|usage| usage.completion_tokens)
+                .unwrap_or_else(|| engine.count_tokens(&text) as u64);
+            let cached_tokens = usage.map(|usage| usage.cached_tokens).unwrap_or(0);
+            record_generation_usage_tokens(
                 engine,
                 "group",
                 &plan.id,
                 chat_id,
-                plan.prompt_tokens,
-                &text,
-            );
+                prompt_tokens,
+                completion_tokens,
+                cached_tokens,
+            )
+            .await;
             ActorOutcome::Draft(ActorDraft {
                 id: plan.id,
                 name: plan.name,
