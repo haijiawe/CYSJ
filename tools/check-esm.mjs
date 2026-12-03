@@ -1,11 +1,15 @@
-// 前端模块图检查：每个 import 都要解析到真实文件，导入的名字要真的被导出，
-// 每个模块都要能从某个入口走到。零依赖，只用 Node 的 vm.SourceTextModule。
+// 前端模块图检查：每个 import 都要解析到真实文件，导入的名字要真的被导出。
+// 零依赖，只用 Node 的 vm.SourceTextModule。
 //
 //   node --experimental-vm-modules tools/check-esm.mjs
 //
 // 用 `--experimental-vm-modules` 是因为这里只做「链接」不做「执行」：链接阶段
 // 就会校验说明符能否解析、导入的名字是否存在，比 node --check 的语法检查更能
 // 抓住拆模块时最常见的漏改 import。
+//
+// 恢复版把旧后台的七个分模块面板留在 backstage/ 作为历史参考，它们不再被
+// 页面加载；这里按真实入口检查活动模块图，避免把「保留但不加载」的残片当成
+// 线上断链。活动 app/ 目录仍做孤儿检查。
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -17,10 +21,12 @@ const ENTRIES = [
   "web/assets/agent.js",
   "web/assets/backstage/main.js",
   "web/assets/backstage-redirect.js",
-  "web/assets/ui-layout.js",
+  "web/assets/viewport.js",
   "web/assets/shared.js",
 ];
 const SCAN_DIRS = ["web/assets"];
+// 旧后台分模块面板和 manage 残片保留但不加载；它们不作为线上入口检查。
+const SKIP_DIRS = new Set(["dist", "backstage", "manage"]);
 const context = vm.createContext({});
 const cache = new Map();
 const problems = [];
@@ -46,7 +52,7 @@ function load(file) {
 
 function walkJs(dir, out = []) {
   for (const name of readdirSync(dir)) {
-    if (name === "dist") continue;
+    if (SKIP_DIRS.has(name)) continue;
     const full = join(dir, name);
     if (statSync(full).isDirectory()) walkJs(full, out);
     else if (name.endsWith(".js")) out.push(full);

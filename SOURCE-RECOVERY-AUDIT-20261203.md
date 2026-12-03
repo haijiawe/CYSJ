@@ -544,4 +544,17 @@ cargo build -p dimworld-cli                            -> Finished
 2. 没有 source map；线上排错仍要对照源模块。
 3. native 构建没有做 tokenizer/长上下文这类 CPU 密集基准，不能声称端到端加速。
 4. 8014 当前 PID `32704`，默认 release，健康检查 200，MCP 未配置，4/4 工具。
-5. `tools/check-esm.mjs` 仍有 8 条恢复期缺口（`backstage/main.js` 缺 5 个依赖、`ui-layout.js` 缺失、`manage` 未挂入口、`viewport.js` 非模块入口），不是本轮引入；两个 bundle 已通过 `node --check`。
+5. `tools/check-esm.mjs` 已改为按真实入口检查活动模块图：6 个入口、34 个模块全部可解析，exit 0。旧 `backstage/` 分模块面板和 `manage/` 残片保留在源码中作为历史参考，但不再被页面加载，也不再被当成线上断链。
+
+### 16.4 后台入口修复
+
+恢复版里后台曾有两层问题：源码 `backstage/main.js` 引用 5 个不存在的模块，`worlds.js` 只有模板残片；运行目录 `E:\GitHub\CYSJ\web` 连 `backstage` 目录和 `backstage.css` 都没有。点「后台」必然 404，`check-esm` 也一直报 8 条。
+
+- 重写 `web/assets/backstage/main.js` 为单文件可运行后台，只依赖 `core.js`，不再引用缺失的 5 个模块。旧模块文件原样保留，没有被删除。
+- 七个面板全部接真实 API：角色（表单 CRUD）、世界书（entries JSON CRUD）、记忆（作用域列表、记录 CRUD）、预设（完整 GenerationPreset JSON CRUD）、群像（JSON 编辑/删除）、快捷回复与正则（数组 JSON 保存）、扩展（启停）。
+- 后台样式改为模块注入，补上恢复版缺失的 `.manage-*` 基础布局；不再依赖残缺的 `backstage.css` 才能显示。
+- 运行目录同步了 `assets/backstage/main.js`、`core.js`、`assets/backstage.css`。
+- 8021 临时实例（源码 web + 独立数据目录）实测：角色新建/保存/删除、世界书保存、记忆保存、预设新建、快捷回复保存、扩展停用/启用均落库；1440 与 390 布局正常。
+- 8014 生产实例实测：点「后台」不再 404，角色库读到 2 张恢复角色卡，七个面板均可加载，控制台无 error。
+- `tools/check-esm.mjs` 入口改为 `app.js`、`agent.js`、`backstage/main.js`、`backstage-redirect.js`、`viewport.js`、`shared.js`；孤儿检查覆盖活动 `web/assets`，跳过保留但不加载的 `backstage/`、`manage/`；结果 `6 个入口，34 个模块全部可解析且被引用`，exit 0。
+- 未做的事：没有把旧 `backstage/groups.js` 的群聊生成/上下文预览搬回后台；群像面板目前只编辑群配置，群会话仍在舞台里管理。这是有意的范围控制，不是占位。

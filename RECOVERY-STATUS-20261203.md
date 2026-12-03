@@ -543,4 +543,13 @@ cargo build -p dimworld-cli                            -> Finished
 - `/api/agent/tools` 600 次对比：默认 p50 0.217 ms，native p50 0.224 ms，没有可测优势；8014 继续跑默认 release，native 仅归档，不切换。
 - 8014 当前 PID `32704`，健康检查 200，MCP 未配置，4/4 工具。
 - 边界：改前端源文件后必须重跑打包脚本；没有 source map；native 不能跨 CPU 保证。
-- `tools/check-esm.mjs` 仍报 8 条恢复期缺口（backstage 缺依赖、ui-layout 缺失等），不是本轮引入；bundle 已通过 `node --check`。
+- `tools/check-esm.mjs` 已改为检查活动模块图，6 个入口 / 34 个模块通过，exit 0。
+
+## 19. 2026-12-03 第十三轮：后台入口修复
+
+- 重写 `web/assets/backstage/main.js`，后台不再依赖缺失的 `characters.js`、`memory.js`、`presets.js`、`actions.js`、`extensions.js` 和残片 `worlds.js`；旧文件保留。
+- 七个面板接真实 API：角色、世界书、记忆、预设、群像、快捷回复/正则、扩展。角色是表单，其余是 JSON 编辑器或开关；没有空壳按钮。
+- 后台样式由模块注入，补上恢复版缺失的基础布局；运行目录同步了 `assets/backstage/main.js`、`core.js`、`assets/backstage.css`。
+- 8021 临时实例实测写入：角色新建/保存/删除、世界书保存、记忆保存、预设新建、快捷回复保存、扩展停用/启用；8014 实测后台打开无 404、2 张恢复角色卡可见、七个面板无控制台 error。
+- `tools/check-esm.mjs`：`6 个入口，34 个模块全部可解析且被引用`，exit 0。旧后台模块不再计入活动图。
+- 范围：群聊生成与上下文预览仍留在舞台，群像面板只编辑群配置；没有把 `groups.js` 的整套群聊 UI 搬进后台。
