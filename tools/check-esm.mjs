@@ -7,9 +7,9 @@
 // 就会校验说明符能否解析、导入的名字是否存在，比 node --check 的语法检查更能
 // 抓住拆模块时最常见的漏改 import。
 //
-// 恢复版把旧后台的七个分模块面板留在 backstage/ 作为历史参考，它们不再被
-// 页面加载；这里按真实入口检查活动模块图，避免把「保留但不加载」的残片当成
-// 线上断链。活动 app/ 目录仍做孤儿检查。
+// 旧后台分模块面板仍留在 backstage/ 作为历史参考；这里按真实入口检查活动
+// 模块图，避免把「保留但不加载」的残片当成线上断链。活动 app/ 目录仍做孤儿
+// 检查。旧的 manage/ 残片已删除，不再跳过。
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -25,8 +25,8 @@ const ENTRIES = [
   "web/assets/shared.js",
 ];
 const SCAN_DIRS = ["web/assets"];
-// 旧后台分模块面板和 manage 残片保留但不加载；它们不作为线上入口检查。
-const SKIP_DIRS = new Set(["dist", "backstage", "manage"]);
+// 旧后台分模块面板保留但不加载；它们不作为线上入口检查。manage 残片已删除。
+const SKIP_DIRS = new Set(["dist", "backstage"]);
 const context = vm.createContext({});
 const cache = new Map();
 const problems = [];
