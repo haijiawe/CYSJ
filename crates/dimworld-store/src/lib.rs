@@ -15,7 +15,7 @@
 mod png_card;
 
 use std::collections::{BTreeMap, HashSet};
-use std::fs::{self, OpenOptions};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -45,24 +45,37 @@ pub enum StoreError {
     Conflict(String),
 }
 
-/// 生成期租约。同一进程内按 `kind:owner:chat` 互斥，Drop 时自动释放。
-/// 这是单机进程内锁；多进程同时打开同一数据目录仍需外部锁或数据库租约。
+/// 生成期租约。按 `数据目录:kind:owner:chat` 同时做进程内互斥和 OS 文件锁，
+/// Drop 时自动释放。文件锁覆盖“两个进程打开同一数据目录”的情况；锁文件
+/// 保留在 `locks/`，不删除，避免解锁与新建文件之间的 inode 竞态。
 #[derive(Debug)]
 pub struct ChatGenerationLease {
     key: String,
+    file: Option<std::fs::File>,
 }
 
 impl Drop for ChatGenerationLease {
     fn drop(&mut self) {
-        if let Some(leases) = GENERATION_LEASES.get() {
-            if let Ok(mut leases) = leases.lock() {
-                leases.remove(&self.key);
-            }
+        // 先关闭文件句柄释放 OS 锁，再从进程内集合移除。
+        let _ = self.file.take();
+        if let Some(leases) = GENERATION_LEASES.get()
+            && let Ok(mut leases) = leases.lock()
+        {
+            leases.remove(&self.key);
         }
     }
 }
 
 static GENERATION_LEASES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn lease_file_name(key: &str) -> String {
+    let mut name = String::with_capacity(key.len() * 2 + 5);
+    for byte in key.as_bytes() {
+        name.push_str(&format!("{byte:02x}"));
+    }
+    name.push_str(".lock");
+    name
+}
 
 impl Store {
     pub fn try_lock_generation(
@@ -71,15 +84,55 @@ impl Store {
         owner: &str,
         chat: &str,
     ) -> Result<Option<ChatGenerationLease>, StoreError> {
-        let key = format!("{kind}:{owner}:{chat}");
+        let root_key = self
+            .root
+            .canonicalize()
+            .unwrap_or_else(|_| self.root.clone());
+        let key = format!("{}:{kind}:{owner}:{chat}", root_key.display());
         let leases = GENERATION_LEASES.get_or_init(|| Mutex::new(HashSet::new()));
-        let mut guard = leases
-            .lock()
-            .map_err(|_| StoreError::Conflict("生成租约锁不可用".into()))?;
-        if !guard.insert(key.clone()) {
-            return Ok(None);
+        {
+            let mut guard = leases
+                .lock()
+                .map_err(|_| StoreError::Conflict("生成租约锁不可用".into()))?;
+            if !guard.insert(key.clone()) {
+                return Ok(None);
+            }
         }
-        Ok(Some(ChatGenerationLease { key }))
+
+        let path = self.locks_dir().join(lease_file_name(&key));
+        let file = match OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(err) => {
+                if let Ok(mut guard) = leases.lock() {
+                    guard.remove(&key);
+                }
+                return Err(err.into());
+            }
+        };
+        match file.try_lock() {
+            Ok(()) => Ok(Some(ChatGenerationLease {
+                key,
+                file: Some(file),
+            })),
+            Err(TryLockError::WouldBlock) => {
+                if let Ok(mut guard) = leases.lock() {
+                    guard.remove(&key);
+                }
+                Ok(None)
+            }
+            Err(TryLockError::Error(err)) => {
+                if let Ok(mut guard) = leases.lock() {
+                    guard.remove(&key);
+                }
+                Err(err.into())
+            }
+        }
     }
 }
 
@@ -225,6 +278,7 @@ impl Store {
             store.memory_index_dir(),
             store.actors_dir(),
             store.backups_dir(),
+            store.locks_dir(),
         ] {
             fs::create_dir_all(dir)?;
         }
@@ -289,6 +343,10 @@ impl Store {
 
     pub fn backups_dir(&self) -> PathBuf {
         self.root.join("backups")
+    }
+
+    pub fn locks_dir(&self) -> PathBuf {
+        self.root.join("locks")
     }
 
     pub fn backup_path(&self, backup_id: &str) -> PathBuf {
@@ -2678,6 +2736,44 @@ mod tests {
 
         // 隐藏只影响列表，按 id 仍可正常读取。
         assert_eq!(store.load_chat("lyra", "secret").unwrap().messages.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn generation_lease_is_exclusive_across_store_handles() {
+        let root = std::env::temp_dir().join(format!("dimworld-lease-{}", Uuid::new_v4()));
+        let first = Store::new(&root).unwrap();
+        let second = Store::new(&root).unwrap();
+
+        let lease = first
+            .try_lock_generation("chat", "owner", "same-chat")
+            .unwrap()
+            .expect("first lease");
+        assert!(
+            second
+                .try_lock_generation("chat", "owner", "same-chat")
+                .unwrap()
+                .is_none(),
+            "第二个 Store 句柄必须被文件锁挡住"
+        );
+        drop(lease);
+        let lease = second
+            .try_lock_generation("chat", "owner", "same-chat")
+            .unwrap()
+            .expect("lease after release");
+        drop(lease);
+
+        // 不同会话互不影响。
+        let a = first
+            .try_lock_generation("chat", "owner", "chat-a")
+            .unwrap()
+            .expect("chat-a");
+        let b = second
+            .try_lock_generation("chat", "owner", "chat-b")
+            .unwrap()
+            .expect("chat-b");
+        drop(a);
+        drop(b);
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -1,0 +1,31 @@
+{
+  "servers": [
+    {
+      "name": "filesystem",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "E:\\GitHub\\CYSJ-hybrid-20261203"
+      ],
+      "cwd": "E:\\GitHub\\CYSJ-hybrid-20261203",
+      "permission": "read",
+      "tool_prefix": "fs.",
+      "timeout_ms": 20000,
+      "clear_env": true
+    },
+    {
+      "name": "remote-example",
+      "enabled": false,
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp",
+      "permission": "read",
+      "tool_prefix": "remote.",
+      "allowed_hosts": [
+        "mcp.example.com"
+      ],
+      "timeout_ms": 20000
+    }
+  ]
+}

@@ -1,6 +1,14 @@
 //! 单聊生成主流程：加载输入 → 编译上下文 → 流式下发 SSE → 收尾落盘。
 
 use super::*;
+use std::time::Duration;
+
+/// 上游连接迟迟不返回首个事件时的上限。
+const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// 两个 SSE 事件之间的最大空闲；超时不能让连接无限挂着。
+const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+/// 单轮生成的总上限，含最后一次落盘前的模型输出。
+const UPSTREAM_TOTAL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, Clone)]
 pub(crate) enum FinishMode {
@@ -42,6 +50,10 @@ struct Generation {
     auto_extract: bool,
     started_at: std::time::Instant,
     mode: GenerateMode,
+    /// 持有到这一轮模型调用和收尾落盘结束；防止同一会话的两次生成互相覆盖。
+    _lease: Option<dimworld_store::ChatGenerationLease>,
+    /// 开流前预扣的 token 额度，收尾记账后释放。
+    _quota: QuotaReservation,
 }
 
 /// SSE 帧的发送端。断开后发送失败，各阶段据此提前收摊。
@@ -52,10 +64,29 @@ pub(crate) async fn generate(
     Json(request): Json<GenerateRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let started_at = std::time::Instant::now();
+    // 先做一次便宜的已用量检查；真正的并发预扣要等上下文编译出来后再按
+    // 实际 prompt 大小做，避免低额度配置下连错误类型都变成 404/500。
     enforce_token_quota(&state)?;
 
     let character_id = request.character_id.clone();
     let chat_id = request.chat_id.clone();
+    let lease_character = character_id.clone();
+    let lease_chat = chat_id.clone();
+    let generation_lease = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .try_lock_generation("chat", &lease_character, &lease_chat)
+                .map_err(ApiError::from_store)
+        })
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "这个会话正在生成，请等当前回复完成后再试",
+            )
+        })?;
     let regex_rules = state
         .engine
         .store
@@ -87,6 +118,10 @@ pub(crate) async fn generate(
         finish,
         pending_user,
     } = prepare_turn(&state, &round, &chat, &request).await?;
+    // 预算按实际编译出的 prompt 加一小段输出余量预扣；请求失败或断流时
+    // QuotaReservation 的 Drop 会退回预扣，不会把额度永久吃掉。
+    let estimated = (build.plan.stats.total_tokens as u64).saturating_add(1_024);
+    let quota = reserve_token_quota_for(&state, estimated).await?;
     persist_opening_turn(&state, &round, &mut chat, &build, pending_user)?;
 
     let chat_request = state.engine.chat_request_for(&build);
@@ -109,6 +144,8 @@ pub(crate) async fn generate(
         card,
         started_at,
         mode: request.mode,
+        _lease: Some(generation_lease),
+        _quota: quota,
     };
 
     // 生成任务独立于 HTTP 连接：客户端断开后 tx.send 失败，任务自行结束，
@@ -329,13 +366,28 @@ async fn run_generation(
     request: dimworld_llm::ChatRequest,
     tx: SseSender,
 ) {
-    let mut stream = match generation.engine.model.stream_chat(request).await {
-        Ok(stream) => stream,
-        Err(err) => {
+    let mut stream = match tokio::time::timeout(
+        UPSTREAM_CONNECT_TIMEOUT,
+        generation.engine.model.stream_chat(request),
+    )
+    .await
+    {
+        Ok(Ok(stream)) => stream,
+        Ok(Err(err)) => {
             send_event(
                 &tx,
                 StreamEvent::Error {
                     message: err.to_string(),
+                },
+            )
+            .await;
+            return;
+        }
+        Err(_) => {
+            send_event(
+                &tx,
+                StreamEvent::Error {
+                    message: "上游模型连接超时".into(),
                 },
             )
             .await;
@@ -352,6 +404,18 @@ async fn run_generation(
         &generation.finish,
         FinishMode::Append | FinishMode::Continue
     );
+    let (prompt_tokens, completion_tokens, cached_tokens) = match reply.usage {
+        Some(usage) => (
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.cached_tokens,
+        ),
+        None => (
+            generation.prompt_tokens as u64,
+            generation.engine.count_tokens(&text) as u64,
+            0,
+        ),
+    };
 
     let completed = match commit_reply(&mut generation, &text, &mut reasoning, advance_world_info) {
         Ok(completed) => completed,
@@ -366,6 +430,9 @@ async fn run_generation(
         reasoning,
         completed,
         advance_world_info,
+        prompt_tokens,
+        completion_tokens,
+        cached_tokens,
         &tx,
     )
     .await;
@@ -376,14 +443,32 @@ async fn run_generation(
 pub(crate) struct Reply {
     pub text: String,
     pub reasoning: String,
+    pub usage: Option<dimworld_llm::ChatUsage>,
 }
 
 /// 泵完整个上游流：正文和推理分别累积、分别下发。单聊与群聊共用一条。
 ///
-/// 返回 `None` 表示这一轮已经结束（对端断开或上游报错），调用方直接收摊。
+/// 返回 `None` 表示这一轮已经结束（对端断开、上游报错或生成超时）。
 pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) -> Option<Reply> {
     let mut reply = Reply::default();
-    while let Some(item) = stream.next().await {
+    let deadline = tokio::time::Instant::now() + UPSTREAM_TOTAL_TIMEOUT;
+    loop {
+        let idle = tokio::time::Instant::now() + UPSTREAM_IDLE_TIMEOUT;
+        let until = if deadline < idle { deadline } else { idle };
+        let item = match tokio::time::timeout_at(until, stream.next()).await {
+            Ok(Some(item)) => item,
+            Ok(None) => break,
+            Err(_) => {
+                send_event(
+                    tx,
+                    StreamEvent::Error {
+                        message: "上游生成超时".into(),
+                    },
+                )
+                .await;
+                return None;
+            }
+        };
         match item {
             Ok(ChatDelta::Content(text)) => {
                 reply.text.push_str(&text);
@@ -405,7 +490,10 @@ pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) 
                     return None;
                 }
             }
-            Ok(ChatDelta::ToolCall(_)) | Ok(ChatDelta::Usage(_)) => {}
+            Ok(ChatDelta::ToolCall(_)) => {}
+            Ok(ChatDelta::Usage(usage)) => {
+                reply.usage = Some(usage);
+            }
             Err(err) => {
                 send_event(
                     tx,
@@ -493,12 +581,16 @@ fn commit_reply(
 
 /// 收尾：把推理 / 计时世界书写回整份聊天，记用量、打一行日志、发 done，
 /// 再起生成后的后台任务。
+#[allow(clippy::too_many_arguments)]
 async fn settle(
     generation: &mut Generation,
     text: &str,
     reasoning: String,
     completed: Option<ChatFile>,
     advance_world_info: bool,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cached_tokens: u64,
     tx: &SseSender,
 ) {
     if let Some(mut done_chat) = completed {
@@ -533,14 +625,20 @@ async fn settle(
         generation.chat = done_chat;
     }
 
-    record_generation_usage(
+    record_generation_usage_tokens(
         &generation.engine,
         "chat",
         &generation.character_id,
         &generation.chat_id,
-        generation.prompt_tokens,
-        text,
-    );
+        prompt_tokens,
+        completion_tokens,
+        cached_tokens,
+    )
+    .await;
+    generation
+        ._quota
+        .record_actual(prompt_tokens.saturating_add(completion_tokens));
+    generation._quota.settle().await;
     // 一轮生成只打这一行：排查「为什么这么慢 / 为什么断了」时要的就是
     // 角色、会话、耗时和产出规模，不需要逐 token 的噪音。
     tracing::info!(
@@ -548,7 +646,9 @@ async fn settle(
         chat = generation.chat_id.as_str(),
         mode = ?generation.mode,
         elapsed_ms = generation.started_at.elapsed().as_millis() as u64,
-        prompt_tokens = generation.prompt_tokens,
+        prompt_tokens,
+        completion_tokens,
+        cached_tokens,
         output_chars = text.chars().count(),
         messages = generation.chat.messages.len(),
         "单聊生成完成"

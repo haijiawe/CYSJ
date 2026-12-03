@@ -88,6 +88,9 @@ struct RuntimeCharacter {
     name: String,
     #[serde(default)]
     scene: String,
+    /// 落地后的角色卡 id；旧导演状态没有这个字段时为空的临时客。
+    #[serde(default)]
+    character_id: String,
     surface_role: String,
     visible_trait: String,
     goal: String,
@@ -101,10 +104,145 @@ struct RuntimeCharacter {
 pub(crate) struct DirectorTurn {
     pub note: Option<String>,
     pub changed: bool,
+    /// 本轮新落地、并已加进群成员的角色 `(id, name)`。
+    /// 调用方拿它同步当前请求里的内存 group，避免这一轮还按旧 cast 选人。
+    pub added_cast: Vec<(String, String)>,
+}
+
+/// 导演生成的来客统一带这个标签，方便用户在角色库里识别和清理。
+const DIRECTOR_GUEST_TAG: &str = "暗场来客";
+const DIRECTOR_GUEST_CREATOR: &str = "暗场导演";
+/// 一个场景最多容纳的导演来客数，防止长聊后 cast 无限膨胀。
+const MAX_DIRECTOR_CAST: usize = 8;
+
+/// 把导演刚写进 runtime state 的临时来客落成真正的角色卡、演员档案和群成员。
+///
+/// 这里只处理 `start_index` 之后新增的那一条，避免旧状态里的临时客在升级后
+/// 被批量灌进场景。
+fn materialize_cast(
+    store: &dimworld_store::Store,
+    group: &Group,
+    state: &mut DirectorState,
+    start_index: usize,
+) -> Vec<(String, String)> {
+    let mut added = Vec::new();
+    if state
+        .runtime_characters
+        .get(start_index..)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        return added;
+    }
+    let mut latest_group = match store.load_group(&group.id) {
+        Ok(group) => group,
+        Err(err) => {
+            tracing::warn!(error = %err, group = %group.id, "暗场导演：读取群失败，来客不落地");
+            return added;
+        }
+    };
+    if latest_group.members.len() >= MAX_DIRECTOR_CAST {
+        tracing::info!(group = %group.id, "暗场导演：场景 cast 已满，来客不落地");
+        return added;
+    }
+
+    let scene_name = latest_group
+        .scene_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(latest_group.name.as_str())
+        .to_string();
+    for runtime in state
+        .runtime_characters
+        .get_mut(start_index..)
+        .unwrap_or_default()
+    {
+        if !runtime.character_id.trim().is_empty() {
+            continue;
+        }
+        if runtime.name.trim().is_empty() {
+            continue;
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let card = CharacterCard {
+            id: id.clone(),
+            name: runtime.name.trim().to_string(),
+            description: join_non_empty(&[
+                runtime.surface_role.as_str(),
+                runtime.visible_trait.as_str(),
+                runtime.relationship.as_str(),
+                runtime.goal.as_str(),
+            ]),
+            personality: join_non_empty(&[
+                runtime.surface_role.as_str(),
+                runtime.visible_trait.as_str(),
+            ]),
+            scenario: scene_name.clone(),
+            creator_notes: "由暗场导演在本场景自动生成；可以在角色库里编辑或删除。".to_string(),
+            tags: vec![DIRECTOR_GUEST_TAG.to_string()],
+            creator: DIRECTOR_GUEST_CREATOR.to_string(),
+            character_version: "1.0".to_string(),
+            ..Default::default()
+        };
+        if let Err(err) = store.save_character_json(&card) {
+            tracing::warn!(error = %err, name = %runtime.name, "暗场导演：角色卡落盘失败");
+            continue;
+        }
+        let actor = ActorProfile {
+            id: id.clone(),
+            display_name: runtime.name.trim().to_string(),
+            world_id: latest_group
+                .world_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToString::to_string),
+            auto_speak: true,
+            ..Default::default()
+        };
+        if let Err(err) = store.save_actor(&actor) {
+            tracing::warn!(error = %err, name = %runtime.name, "暗场导演：演员档案落盘失败");
+            let _ = store.delete_character(&id);
+            continue;
+        }
+        if !latest_group.members.iter().any(|member| member == &id) {
+            latest_group.members.push(id.clone());
+        }
+        latest_group
+            .member_config
+            .entry(id.clone())
+            .or_insert_with(dimworld_domain::GroupMemberConfig::default);
+        if let Err(err) = store.save_group(&latest_group) {
+            tracing::warn!(error = %err, name = %runtime.name, "暗场导演：加入群成员失败");
+            let _ = store.delete_actor(&id);
+            let _ = store.delete_character(&id);
+            continue;
+        }
+        runtime.character_id = id.clone();
+        if !state
+            .present
+            .iter()
+            .any(|name| name.as_str() == runtime.name.trim())
+        {
+            state.present.push(runtime.name.trim().to_string());
+        }
+        added.push((id, runtime.name.trim().to_string()));
+    }
+    added
+}
+
+fn join_non_empty(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("；")
 }
 
 pub(crate) async fn run(
-    api: &ApiState,
+    api: &Arc<ApiState>,
     group: &Group,
     chat: &mut ChatFile,
     chat_id: &str,
@@ -199,26 +337,41 @@ pub(crate) async fn run(
         InMessage::new("user", body),
     ];
     let max_tokens = if mode == DirectorMode::Full {
-        1_200
+        2_000
     } else {
-        400
+        700
     };
     let text = match ask_model(api, messages, max_tokens).await {
-        Ok(text) => text,
+        Ok((text, usage)) => {
+            let prompt_tokens = usage
+                .as_ref()
+                .map(|value| value.prompt_tokens as usize)
+                .unwrap_or(prompt_tokens);
+            let completion_tokens = usage
+                .as_ref()
+                .map(|value| value.completion_tokens as usize)
+                .unwrap_or_else(|| api.engine.count_tokens(&text));
+            let cached_tokens = usage
+                .as_ref()
+                .map(|value| value.cached_tokens as usize)
+                .unwrap_or(0);
+            record_generation_usage_tokens(
+                api.engine.as_ref(),
+                "director",
+                "导演",
+                chat_id,
+                prompt_tokens as u64,
+                completion_tokens as u64,
+                cached_tokens as u64,
+            )
+            .await;
+            text
+        }
         Err(err) => {
             tracing::warn!(error = %err, "暗场导演调用失败，本轮按无动作处理");
             return DirectorTurn::default();
         }
     };
-    // 导演也是真实调用：不管后面 JSON 是否解析成功，先记账。
-    record_generation_usage(
-        api.engine.as_ref(),
-        "director",
-        "导演",
-        chat_id,
-        prompt_tokens,
-        &text,
-    );
 
     let Some(value) = parse_json(&text) else {
         tracing::warn!(output = %clip(&text, 240), "暗场导演返回的不是 JSON，本轮跳过");
@@ -230,7 +383,44 @@ pub(crate) async fn run(
         .and_then(Value::as_str)
         .unwrap_or("no_op")
         .to_string();
-    let note = apply_action(&mut state, &value);
+    let runtime_start = state.runtime_characters.len();
+    let mut note = apply_action(&mut state, &value);
+    // 导演说“来客”后，把它落成真的角色卡、演员档案和群成员。单人群场景
+    // 也走这条路：加完人后 cast 会从 1 变 2，下一轮就能选中新来客发言。
+    let state_for_task = state.clone();
+    let materialized = api
+        .blocking({
+            let group = group.clone();
+            move |api| {
+                let mut state = state_for_task;
+                let added = materialize_cast(&api.engine.store, &group, &mut state, runtime_start);
+                Ok((state, added))
+            }
+        })
+        .await;
+    let added_cast = match materialized {
+        Ok((next_state, added)) => {
+            state = next_state;
+            added
+        }
+        Err(err) => {
+            tracing::warn!(error = %err.message, "暗场导演：来客落地任务失败");
+            Vec::new()
+        }
+    };
+    if !added_cast.is_empty() {
+        note = note.map(|text| {
+            format!(
+                "{} 已加入本场景（{}），可直接点名发言。",
+                text,
+                added_cast
+                    .iter()
+                    .map(|(_, name)| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("、")
+            )
+        });
+    }
     if action == "close_scene" {
         state.task_status = "done".into();
     } else if task_status_of(&state) == "done" && is_director_trigger(user_input) {
@@ -254,6 +444,7 @@ pub(crate) async fn run(
     DirectorTurn {
         note,
         changed: true,
+        added_cast,
     }
 }
 
@@ -626,7 +817,7 @@ async fn ask_model(
     api: &ApiState,
     messages: Vec<InMessage>,
     max_tokens: u32,
-) -> Result<String, String> {
+) -> Result<(String, Option<dimworld_llm::ChatUsage>), String> {
     let request = ChatRequest {
         model: api.engine.config.model.clone(),
         messages,
@@ -644,22 +835,30 @@ async fn ask_model(
         reasoning_effort: None,
         stop: vec![],
     };
-    let mut stream = api
-        .engine
-        .model
-        .stream_chat(request)
-        .await
-        .map_err(|err| err.to_string())?;
-    let mut out = String::new();
-    while let Some(item) = stream.next().await {
-        match item {
-            Ok(ChatDelta::Content(text)) => out.push_str(&text),
-            Ok(ChatDelta::Reasoning(_)) => {}
-            Ok(ChatDelta::ToolCall(_)) | Ok(ChatDelta::Usage(_)) => {}
-            Err(err) => return Err(err.to_string()),
+    let model = Arc::clone(&api.engine.model);
+    let result = tokio::time::timeout(std::time::Duration::from_secs(180), async move {
+        let mut stream = model
+            .stream_chat(request)
+            .await
+            .map_err(|err| err.to_string())?;
+        let mut out = String::new();
+        let mut usage = None;
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(ChatDelta::Content(text)) => out.push_str(&text),
+                Ok(ChatDelta::Reasoning(_)) => {}
+                Ok(ChatDelta::Usage(value)) => usage = Some(value),
+                Ok(ChatDelta::ToolCall(_)) => {}
+                Err(err) => return Err(err.to_string()),
+            }
         }
+        Ok((out, usage))
+    })
+    .await;
+    match result {
+        Ok(result) => result,
+        Err(_) => Err("导演请求超时".into()),
     }
-    Ok(out)
 }
 
 fn parse_json(text: &str) -> Option<Value> {
@@ -797,6 +996,7 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
             let character = RuntimeCharacter {
                 name: text_field(&payload, "name", "无名来客"),
                 scene: state.scene.clone(),
+                character_id: String::new(),
                 surface_role: text_field(&payload, "surface_role", "临时来客"),
                 visible_trait: text_field(&payload, "visible_trait", ""),
                 goal: text_field(&payload, "goal", ""),
@@ -1046,6 +1246,47 @@ mod tests {
         assert!(note.contains("2/3"));
         assert_eq!(state.clocks[0].value, 2);
         assert_eq!(state.time, "午后，雾比早上高了一截");
+    }
+
+    #[test]
+    fn director_materializes_runtime_guest_into_group() {
+        let root =
+            std::env::temp_dir().join(format!("dimworld-director-cast-{}", uuid::Uuid::new_v4()));
+        let store = dimworld_store::Store::new(&root).unwrap();
+        let group = Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            scene_name: Some("旅店·第一夜".into()),
+            world_id: Some("north".into()),
+            members: vec!["existing".into()],
+            ..Default::default()
+        };
+        store.save_group(&group).unwrap();
+        let mut state = DirectorState {
+            scene: "旅店·第一夜".into(),
+            runtime_characters: vec![RuntimeCharacter {
+                name: "陶顺".into(),
+                scene: "旅店·第一夜".into(),
+                surface_role: "旧货贩子".into(),
+                visible_trait: "左耳缺一角".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let added = materialize_cast(&store, &group, &mut state, 0);
+        assert_eq!(added.len(), 1);
+        let id = &added[0].0;
+        assert_eq!(&state.runtime_characters[0].character_id, id);
+        assert!(state.present.contains(&"陶顺".to_string()));
+        let latest = store.load_group("inn").unwrap();
+        assert!(latest.members.contains(id));
+        assert!(latest.member_config.contains_key(id));
+        assert_eq!(store.load_character(id).unwrap().name, "陶顺");
+        assert!(store.load_actor(id).is_ok());
+
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

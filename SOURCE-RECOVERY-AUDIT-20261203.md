@@ -121,18 +121,21 @@ cargo clippy --workspace --all-targets -> 通过（仅剩测试/历史代码风�
 | `dimworld-agent/src/mcp.rs` | 1,651 行 |
 | `dimworld-agent/src/planner.rs` | 184 行 |
 | `dimworld-api/src/aux_stream.rs` | 42 行 |
-| 全工作区测试 | 249 passed |
+| 全工作区测试 | 257 passed、0 failed、1 ignored doctest |
+
+> 2026-12-03 晚补强后：新增 `mcp_config.rs`、跨进程租约测试、导演来客落地测试；`dimworld-api/src/generate.rs` 增加租约/配额/超时/usage；`director.rs` 增加来客落盘和 usage。原 249 基线已过时。
 
 ## 4. 仍然缺什么
 
 按优先级：
 
-1. **最新版 `creator.rs` / `director.rs` / `ensemble.rs` / `generate.rs` 没有完全恢复**：当前仍是 2026-12-01 旧后端版本，只做了 `troupe_` → `dimworld_` 改名。主舞台能读恢复数据、能启动，但这些模块缺少最新轨迹里的后续修正。
+0. **本轮已关闭原第 3、6 项**：生成租约已跨进程；MCP 已接 `--mcp-config` / `DIMWORLD_MCP_CONFIG`。原第 1 项只是部分关闭：`generate` 和 `director` 做了局部补强，`creator` 和 `ensemble` 仍是旧版。
+1. **最新版 `creator.rs` / `ensemble.rs` 没有完全恢复**：当前仍是 2026-12-01 旧后端版本；`director.rs`、`generate.rs` 也只是旧版加本轮补强，不是原始最新版。
 2. **原始聊天数据不是完整恢复**：41 chats / 3,401 messages 是 SQLite 旧页与 WAL 的候选，不是原始聊天 JSONL；角色卡、群配置、世界书、swipes 和完整 header 仍缺。
-3. **生成租约仍是进程内锁**：同进程能互斥，跨进程不互斥；历史实现使用 `data/locks/` 文件租约。
+3. **生成租约的锁文件命名是完整 key 的十六进制**：极长数据目录 + 会话名可能接近 Windows 255 字符文件名上限；当前没有截断/哈希回退。
 4. **`planner.rs` 仍是简化版**：`NativeToolPlanner` / `LayeredPlanner` 只是 `JsonModelPlanner` 的类型别名，不是原实现。
 5. **`tests.rs` 仍是空模块，`aux_stream.rs` 只保留主体**：测试代码没有恢复。
-6. **MCP 未接入 CLI/API 配置**：客户端能力已恢复，但没有配置文件加载入口。
+6. **MCP 工具的能力声明仍为空**：运行层无法按 network/process 能力单独约束 MCP 工具；目前只靠 `permission=read|write` 和 server 侧沙箱配置。
 7. **原始 `.git` 仍为 0%**：当前是 `recovery-2026-12-03` 上的新历史，不能冒充原始仓库。
 
 ## 5. 怎么运行
@@ -164,3 +167,15 @@ cargo run -p dimworld-cli -- `
 - 轨迹重建存在 447 处 Edit 冲突；同一文件可能混入不同时间点片段。
 - 8012 仍是原始空数据目录；8013/8014 使用恢复数据演示目录。
 - 源目录消失原因仍未确认；本机、云主机和 GitHub `haijiawe` 均未找到最新完整副本。
+
+## 7. 本轮实际验证
+
+- `cargo check --workspace --all-targets`：通过。
+- `cargo test --workspace`：257 passed、0 failed、1 ignored doctest。
+- `cargo build -p dimworld-cli`：通过；二进制 SHA256 `A92A7EE436268A679A93F949745719906E4FBCFE8E2BCB2BF9AC697B27202293`。
+- `cargo clippy --workspace --all-targets`：退出码 0，保留历史测试告警。
+- 跨进程租约：`lease_cross_process.rs` 真实启动第二个测试进程，验证同一会话互斥、释放后可重取。
+- MCP 配置：用 `mcp_test_server.exe` 通过 `--mcp-config` 启动 8015，`/api/agent/tools` 出现 `test.echo`（source=host）。
+- 单聊生成：8014 真实调用 `auto/deepseek-v4.1-flash`，SSE 返回“收到。”，`/api/usage` 记录 prompt 46 / completion 3。
+- 导演来客：真实群聊中导演选择 `add_character`，生成“托克”角色卡、演员档案并加入群成员；随后以新角色 id 发言成功。冒烟群组和角色已清理，演示数据恢复为 2 个角色、10 个群。
+- 进程稳定性：验证过程中曾有一次 8014 无日志退出，未复现；重启后连续多轮生成正常。归因未确认。

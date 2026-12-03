@@ -8,6 +8,7 @@ description = "可执行入口：组装 store/model/api，起一个本地 HTTP +
 
 [dependencies]
 dimworld-api = { path = "../dimworld-api" }
+dimworld-agent = { path = "../dimworld-agent" }
 dimworld-ext = { path = "../dimworld-ext" }
 dimworld-core = { path = "../dimworld-core" }
 dimworld-llm = { path = "../dimworld-llm" }

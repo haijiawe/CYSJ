@@ -52,6 +52,8 @@ struct Args {
     daily_token_limit: u64,
     /// 访问令牌。空串表示不校验。
     token: String,
+    /// 可选的 MCP server 配置文件；启动时连接并注入工具目录。
+    mcp_config: Option<PathBuf>,
     /// 允许跨域调用 API 的前端来源，可重复。空表示只认同源页面。
     cors_origin: Vec<String>,
 }
@@ -122,9 +124,13 @@ impl Default for Args {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0),
-            token: std::env::var("dimworld_TOKEN")
+            token: std::env::var("DIMWORLD_TOKEN")
                 .or_else(|_| std::env::var("dimworld_TOKEN"))
                 .unwrap_or_default(),
+            mcp_config: std::env::var("DIMWORLD_MCP_CONFIG")
+                .ok()
+                .map(PathBuf::from)
+                .filter(|path| !path.as_os_str().is_empty()),
             cors_origin: std::env::var("dimworld_CORS_ORIGIN")
                 .map(|v| {
                     v.split(',')
@@ -174,6 +180,7 @@ fn parse_args() -> anyhow::Result<Args> {
             }
             "--user-name" => args.user_name = value()?,
             "--token" => args.token = value()?,
+            "--mcp-config" => args.mcp_config = Some(PathBuf::from(value()?)),
             "--cors-origin" => args.cors_origin.push(value()?),
             "--persona" => args.persona_description = value()?,
             "--author-note-depth" => {
@@ -216,13 +223,15 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--embedding-base URL] [--embedding-key KEY] [--embedding-model NAME]\n\
                      \x20             [--local-embedding] [--retry-attempts 3] [--retry-base-ms 500]\n\
                      \x20             [--daily-token-limit 0] [--token SECRET]\n\
+                     \x20             [--mcp-config PATH]\n\
                      \x20             [--cors-origin http://localhost:5173 ...]\n\n\
                      环境变量: OPENAI_API_KEY / OPENAI_BASE_URL / dimworld_MODEL /\n\
                      \x20         dimworld_PROVIDER / dimworld_TOKENIZER / dimworld_WI_RECURSIVE /\n\
                      \x20         dimworld_WI_MAX_RECURSION_STEPS / dimworld_WI_GROUP_SCORING /\n\
                      \x20         dimworld_WI_MIN_ACTIVATIONS / dimworld_WI_MIN_ACTIVATIONS_DEPTH_MAX /\n\
                      \x20         dimworld_RETRY_ATTEMPTS / dimworld_RETRY_BASE_MS /\n\
-                     \x20         dimworld_DAILY_TOKEN_LIMIT / dimworld_TOKEN / dimworld_CORS_ORIGIN /\n\
+                     \x20         dimworld_DAILY_TOKEN_LIMIT / DIMWORLD_TOKEN / dimworld_CORS_ORIGIN /\n\
+                     \x20         DIMWORLD_MCP_CONFIG\n\
                      \x20         dimworld_TTS_* / dimworld_IMAGE_* / dimworld_EMBEDDING_*\n\n\
                      协议族: openai-compatible / text-completion / anthropic / gemini；\n\
                      provider 可用 openai、deepseek、moonshot、openrouter、mistralai、groq、\n\
@@ -361,6 +370,21 @@ async fn main() -> anyhow::Result<()> {
         embedding_model: args.embedding_model.clone(),
     };
     let engine = Engine::new(store, model, config);
+    let mcp_tools = match args.mcp_config.as_deref() {
+        Some(path) => {
+            let report = dimworld_agent::load_mcp_config(path)
+                .await
+                .with_context(|| format!("加载 MCP 配置失败: {}", path.display()))?;
+            for failure in &report.failures {
+                tracing::warn!(server = %failure, "MCP server 未连接，已跳过");
+            }
+            for connected in &report.connected {
+                tracing::info!(server = %connected, "MCP server 已连接");
+            }
+            report.tools
+        }
+        None => Vec::new(),
+    };
     let state = Arc::new(ApiState {
         engine: Arc::new(engine),
         web_dir: args.web_dir.clone(),
@@ -370,7 +394,7 @@ async fn main() -> anyhow::Result<()> {
         limits: ApiLimits::daily_token_limit(args.daily_token_limit),
         auth_token: (!args.token.trim().is_empty()).then(|| args.token.clone()),
         cors_origins: parse_cors_origins(&args.cors_origin),
-        agent_tools: Vec::new(),
+        agent_tools: mcp_tools,
         agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
     });

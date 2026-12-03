@@ -253,6 +253,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "dimworld-agent",
  "dimworld-api",
  "dimworld-core",
  "dimworld-ext",

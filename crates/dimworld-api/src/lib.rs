@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
@@ -143,12 +144,15 @@ impl ApiState {
 pub struct ApiLimits {
     /// 按 UTC 天累计的成功生成 prompt+completion token 上限；0/None 关闭。
     pub daily_token_limit: Option<u64>,
+    /// 已被在途请求预扣、尚未结算的 token。用于并发请求之间不互相穿透。
+    reserved_tokens: Arc<AtomicU64>,
 }
 
 impl ApiLimits {
     pub fn daily_token_limit(limit: u64) -> Self {
         Self {
             daily_token_limit: (limit > 0).then_some(limit),
+            ..Default::default()
         }
     }
 }
@@ -528,8 +532,8 @@ impl IntoResponse for ApiError {
     }
 }
 
-/// 生成前检查按 UTC 天累计的 token 配额。限额是“成功落盘后记账”的软闸门，
-/// 不做请求级预扣，避免流失败/断开也消耗额度。
+/// 生成前检查按 UTC 天累计的 token 配额。软检查会把在途预扣算进去，
+/// 避免并发请求同时看到“还有余量”后一起穿透限额。
 pub(crate) fn enforce_token_quota(state: &ApiState) -> Result<(), ApiError> {
     let Some(limit) = state.limits.daily_token_limit else {
         return Ok(());
@@ -540,35 +544,72 @@ pub(crate) fn enforce_token_quota(state: &ApiState) -> Result<(), ApiError> {
         .usage_summary(current_day_index())
         .map_err(ApiError::from_store)?
         .total_tokens;
-    if used >= limit {
+    let reserved = state.limits.reserved_tokens.load(Ordering::Relaxed);
+    let committed = used.saturating_add(reserved);
+    if committed >= limit {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
-            format!("今日 token 配额已用完：{used}/{limit}"),
+            format!("今日 token 配额已用完：{committed}/{limit}（已含在途预扣）"),
         ));
     }
     Ok(())
 }
 
-/// 运行期配额凭据：请求前做软检查，结束后把实际 token 写入用量账本。
-///
-/// 现在的实现仍然是“先查总量、后记账”，不是并发安全的硬预扣；`actual`
-/// 用 `Mutex` 取走，保证 `settle` 重复调用也不会重复记账。
+/// 运行期配额凭据：请求前按估算值预扣，结束后用实际 token 记账并释放差额。
+/// 预扣只在本进程内有效；多进程共享同一账本时要靠文件锁或数据库事务。
 pub(crate) struct QuotaReservation {
     state: Arc<ApiState>,
     actual: Mutex<Option<u64>>,
+    reserved: Mutex<Option<u64>>,
+}
+
+impl Drop for QuotaReservation {
+    fn drop(&mut self) {
+        let reserved = self
+            .reserved
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(tokens) = reserved.filter(|tokens| *tokens > 0) {
+            self.state
+                .limits
+                .reserved_tokens
+                .fetch_sub(tokens, Ordering::Relaxed);
+        }
+    }
 }
 
 impl QuotaReservation {
+    /// 只释放预扣，不写用量。调用方已经自己记账时用这个（例如单聊/群聊）。
     pub async fn settle(&self) {
+        self.release();
+    }
+
+    /// 释放预扣，并把本次实际 token 记为 `agent` 用量。
+    pub async fn settle_agent(&self) {
         let actual = self
             .actual
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take();
-        let Some(tokens) = actual.filter(|tokens| *tokens > 0) else {
-            return;
-        };
-        record_generation_usage_tokens(&self.state.engine, "agent", "", "", tokens, 0, 0).await;
+        if let Some(tokens) = actual.filter(|tokens| *tokens > 0) {
+            record_generation_usage_tokens(&self.state.engine, "agent", "", "", tokens, 0, 0).await;
+        }
+        self.release();
+    }
+
+    fn release(&self) {
+        let reserved = self
+            .reserved
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(tokens) = reserved.filter(|tokens| *tokens > 0) {
+            self.state
+                .limits
+                .reserved_tokens
+                .fetch_sub(tokens, Ordering::Relaxed);
+        }
     }
 
     pub fn record_actual(&mut self, tokens: u64) {
@@ -581,13 +622,59 @@ impl QuotaReservation {
 
 pub(crate) async fn reserve_token_quota_for(
     state: &Arc<ApiState>,
-    _estimated: u64,
+    estimated: u64,
 ) -> Result<QuotaReservation, ApiError> {
-    enforce_token_quota(state)?;
-    Ok(QuotaReservation {
+    let reservation = QuotaReservation {
         state: Arc::clone(state),
         actual: Mutex::new(None),
-    })
+        reserved: Mutex::new(None),
+    };
+    let Some(limit) = state.limits.daily_token_limit else {
+        return Ok(reservation);
+    };
+    let used = state
+        .engine
+        .store
+        .usage_summary(current_day_index())
+        .map_err(ApiError::from_store)?
+        .total_tokens;
+    let estimate = estimated.max(1);
+    let ledger = &state.limits.reserved_tokens;
+    loop {
+        let current = ledger.load(Ordering::Relaxed);
+        let Some(next) = current.checked_add(estimate) else {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "token 配额预扣溢出",
+            ));
+        };
+        let Some(committed) = used.checked_add(next) else {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "token 配额预扣溢出",
+            ));
+        };
+        if committed > limit {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!(
+                    "今日 token 配额不足：已用 {used}，在途 {}，本次预估 {estimate}，上限 {limit}",
+                    current
+                ),
+            ));
+        }
+        if ledger
+            .compare_exchange(current, next, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            *reservation
+                .reserved
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(estimate);
+            break;
+        }
+    }
+    Ok(reservation)
 }
 
 pub(crate) fn record_generation_usage(
@@ -916,6 +1003,7 @@ mod tests {
     struct TestApp {
         router: Router,
         store: Store,
+        state: Arc<ApiState>,
         _root: PathBuf,
     }
 
@@ -980,8 +1068,9 @@ mod tests {
             agent_approvals: Arc::new(AgentApprovalHub::new()),
         });
         TestApp {
-            router: router(state),
+            router: router(state.clone()),
             store,
+            state,
             _root: root,
         }
     }
@@ -1455,6 +1544,26 @@ mod tests {
         let (status, body) = call(&app, Method::GET, "/api/regex-rules", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body[0]["target"], "assistant");
+    }
+
+    #[tokio::test]
+    async fn quota_reservation_blocks_concurrent_overcommit() {
+        let app = test_app_with_limits(ApiLimits::daily_token_limit(100));
+        let first = match reserve_token_quota_for(&app.state, 80).await {
+            Ok(reservation) => reservation,
+            Err(err) => panic!("首笔预扣应成功: {}", err.message),
+        };
+        let err = match reserve_token_quota_for(&app.state, 30).await {
+            Ok(_) => panic!("第二笔不能穿透剩余额度"),
+            Err(err) => err,
+        };
+        assert_eq!(err.status, StatusCode::TOO_MANY_REQUESTS);
+        drop(first);
+
+        match reserve_token_quota_for(&app.state, 30).await {
+            Ok(reservation) => reservation.settle().await,
+            Err(err) => panic!("首笔释放后应可重新预扣: {}", err.message),
+        }
     }
 
     #[tokio::test]

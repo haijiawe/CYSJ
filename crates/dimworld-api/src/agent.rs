@@ -73,13 +73,13 @@ pub async fn run(
     let run = match drive_run(runtime, request, run_store.clone()).await {
         Ok(run) => run,
         Err(err) => {
-            quota.settle().await;
+            quota.settle_agent().await;
             return Err(err);
         }
     };
     save_agent_run(&run_store, &run).await;
     quota.record_actual(run.usage.total());
-    quota.settle().await;
+    quota.settle_agent().await;
     Ok(Json(run))
 }
 
@@ -239,7 +239,7 @@ pub async fn run_stream(
                     )))
                     .await;
                 let quota = quota;
-                quota.settle().await;
+                quota.settle_agent().await;
                 return;
             }
         };
@@ -247,7 +247,7 @@ pub async fn run_stream(
         save_agent_run(&run_store, &run).await;
         let mut quota = quota;
         quota.record_actual(run.usage.total());
-        quota.settle().await;
+        quota.settle_agent().await;
 
         if !client_gone && let Some(event) = finished_event {
             let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
@@ -581,7 +581,7 @@ async fn prepare_resume(
     let registry = match build_registry(state) {
         Ok(registry) => registry,
         Err(err) => {
-            quota.settle().await;
+            quota.settle_agent().await;
             return Err(err);
         }
     };
@@ -642,13 +642,13 @@ pub async fn resume_run(
     let run = match drive_resume(runtime, request, prior, run_store.clone()).await {
         Ok(run) => run,
         Err(err) => {
-            quota.settle().await;
+            quota.settle_agent().await;
             return Err(err);
         }
     };
     save_agent_run(&run_store, &run).await;
     quota.record_actual(run.usage.total().saturating_sub(prior_usage));
-    quota.settle().await;
+    quota.settle_agent().await;
     Ok(Json(run))
 }
 
@@ -698,7 +698,7 @@ pub async fn resume_run_stream(
                     )))
                     .await;
                 let quota = quota;
-                quota.settle().await;
+                quota.settle_agent().await;
                 return;
             }
         };
@@ -713,7 +713,7 @@ pub async fn resume_run_stream(
                     )))
                     .await;
                 let quota = quota;
-                quota.settle().await;
+                quota.settle_agent().await;
                 return;
             }
         };
@@ -721,7 +721,7 @@ pub async fn resume_run_stream(
         save_agent_run(&run_store, &run).await;
         let mut quota = quota;
         quota.record_actual(run.usage.total().saturating_sub(prior_usage));
-        quota.settle().await;
+        quota.settle_agent().await;
 
         if !client_gone && let Some(event) = finished_event {
             let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());

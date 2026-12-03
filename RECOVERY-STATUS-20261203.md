@@ -148,3 +148,34 @@ cargo fmt --all -- --check   -> ok
 4. `NativeToolPlanner` / `LayeredPlanner` 仍是类型别名。
 5. MCP 没有 CLI/API 配置加载入口。
 6. 原始 `.git` 仍为 0%。
+
+## 8. 2026-12-03 晚补强
+
+### 8.1 已闭合
+
+- 跨进程生成租约：`data/locks/` 下的 OS 文件锁 + 进程内集合；`lease_cross_process.rs` 用真实子进程验证互斥。
+- 单聊生成：会话租约（冲突 409）、请求级 token 预扣、30s 连接 / 120s 空闲 / 15min 总超时、上游 usage 优先记账。
+- MCP 配置入口：`--mcp-config PATH`、`DIMWORLD_MCP_CONFIG`；支持 `servers` 数组和 `mcpServers` 对象，stdio/HTTP/OAuth/权限/前缀/沙箱配置；示例 `mcp.example.json`。
+- 导演自动来客：`add_character` 落成真实角色卡 + `ActorProfile` + 群成员 + `member_config`，角色卡 id 回写导演状态；真实模型联调中“托克”已加入群并独立发言。
+- 硬预扣：`ApiLimits.reserved_tokens` + CAS 预扣；`QuotaReservation::Drop` 退回，`settle_agent` 记账。
+- 导演输出上限：full 1,200 → 2,000 token，减少 JSON 截断。
+
+### 8.2 验证
+
+```text
+cargo check --workspace --all-targets   -> Finished
+cargo test --workspace                  -> 257 passed; 0 failed; 1 ignored doctest
+cargo build -p dimworld-cli             -> Finished
+cargo clippy --workspace --all-targets  -> exit 0
+```
+
+8014 实测：单聊 SSE 正常返回并记录 usage；MCP 配置启动 8015 后 `/api/agent/tools` 出现 `test.echo`；导演真实加人、角色卡/演员/群成员落盘、新来客独立发言均通过。
+
+### 8.3 仍然缺
+
+1. `creator.rs` / `ensemble.rs` 仍是 2026-12-01 旧版；`director/generate` 只是局部补强。
+2. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺。
+3. `planner.rs` 仍是类型别名；`tests.rs` 仍空；`aux_stream.rs` 只有主体。
+4. MCP 工具的 `capabilities` 仍为空，运行层不能单独约束 network/process。
+5. 原始 `.git` 仍为 0%。
+6. 锁文件使用完整 key 的十六进制命名，极长路径可能接近 Windows 文件名上限。
