@@ -1640,6 +1640,39 @@ details.observation { margin-top: 5px; }
   font-size: 9px;
   font-weight: 900;
 }
+.mcp-status-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(116, 240, 255, .15);
+}
+.mcp-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #586584;
+  box-shadow: 0 0 0 2px rgba(88, 101, 132, .12);
+}
+.mcp-dot.ok {
+  background: #6ee7b7;
+  box-shadow: 0 0 7px rgba(110, 231, 183, .65);
+}
+.mcp-dot.warn {
+  background: #fbbf24;
+  box-shadow: 0 0 7px rgba(251, 191, 36, .45);
+}
+.mcp-status-row #mcpStatusText {
+  flex: 1;
+  min-width: 0;
+  color: #aab4d6;
+  font-size: 9.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.mcp-status-row .text-btn { flex: none; }
 .field-grid {
   display: grid;
   grid-template-columns: 1.1fr .85fr .95fr;

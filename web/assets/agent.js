@@ -52,6 +52,10 @@ const el = {
   approvalDockCount: $("approvalDockCount"),
   toolList: $("toolList"),
   refreshTools: $("refreshTools"),
+  mcpDot: $("mcpDot"),
+  mcpStatusText: $("mcpStatusText"),
+  mcpStatusHint: $("mcpStatusHint"),
+  reloadMcp: $("reloadMcp"),
   agentStatus: $("agentStatus"),
   agentThread: $("agentThread"),
   threadEmpty: $("threadEmpty"),
@@ -84,6 +88,10 @@ const state = {
   approvalErrors: new Map(),
   disabledTools: new Set(),
   tools: [],
+  mcp: null,
+  mcpBusy: false,
+  mcpError: "",
+  mcpReloadFailures: [],
   epoch: 0,
   cancelRequested: false,
   isResume: false,
@@ -600,6 +608,97 @@ async function loadTools() {
   }
 }
 
+function formatMcpTime(ms) {
+  if (!ms) return "";
+  const time = new Date(Number(ms));
+  return Number.isNaN(time.getTime()) ? "" : time.toLocaleTimeString("zh-CN", { hour12: false });
+}
+
+function renderMcpStatus() {
+  if (!el.mcpStatusText || !el.mcpStatusHint || !el.mcpDot || !el.reloadMcp) return;
+  el.reloadMcp.textContent = state.mcpBusy ? "重载中…" : "重载";
+  if (state.mcpError) {
+    el.mcpDot.className = "mcp-dot warn";
+    el.mcpStatusText.textContent = "MCP 状态读取失败";
+    el.mcpStatusHint.textContent = state.mcpError;
+    el.reloadMcp.disabled = true;
+    return;
+  }
+  const data = state.mcp;
+  if (!data) {
+    el.mcpDot.className = "mcp-dot";
+    el.mcpStatusText.textContent = "MCP 状态读取中…";
+    el.mcpStatusHint.textContent = "增删 MCP server 需修改启动配置后重载。";
+    el.reloadMcp.disabled = true;
+    return;
+  }
+  if (!data.configured) {
+    el.mcpDot.className = "mcp-dot";
+    el.mcpStatusText.textContent = "MCP 未配置";
+    el.mcpStatusHint.textContent = "启动时加 --mcp-config 后可在这里查看并热重载。";
+    el.reloadMcp.disabled = true;
+    return;
+  }
+  const connected = Array.isArray(data.connected) ? data.connected.length : 0;
+  const failures = Array.isArray(data.failures) ? data.failures : [];
+  const total = connected + failures.length;
+  if (state.mcpReloadFailures.length) {
+    el.mcpDot.className = "mcp-dot warn";
+    el.mcpStatusText.textContent = `MCP ${data.tools || 0} 个工具 · 重载失败，已保留旧工具`;
+    el.mcpStatusHint.textContent = `失败：${state.mcpReloadFailures.slice(0, 2).join("；")}`;
+    el.reloadMcp.disabled = state.mcpBusy;
+    return;
+  }
+  el.mcpDot.className = failures.length ? "mcp-dot warn" : "mcp-dot ok";
+  el.mcpStatusText.textContent = `MCP ${data.tools || 0} 个工具 · ${connected}/${total} 个 server`;
+  const loaded = formatMcpTime(data.last_loaded_ms);
+  el.mcpStatusHint.textContent = failures.length
+    ? `失败：${failures.slice(0, 2).join("；")}`
+    : loaded
+      ? `最近加载 ${loaded}；增删 server 请改配置后重载。`
+      : "增删 MCP server 需修改启动配置后重载。";
+  el.reloadMcp.disabled = state.mcpBusy;
+}
+
+async function loadMcpStatus() {
+  state.mcpReloadFailures = [];
+  try {
+    state.mcp = await getJSON("/api/agent/mcp");
+    state.mcpError = "";
+  } catch (err) {
+    state.mcp = null;
+    state.mcpError = err.message || String(err);
+  }
+  renderMcpStatus();
+}
+
+async function reloadMcpConfig() {
+  if (state.mcpBusy) return;
+  state.mcpBusy = true;
+  let failed = false;
+  renderMcpStatus();
+  try {
+    const data = await postJSON("/api/agent/mcp/reload", {});
+    if (data.ok) {
+      state.mcpReloadFailures = [];
+      toast("MCP 已重载。");
+      await loadTools();
+    } else {
+      failed = true;
+      state.mcpReloadFailures = Array.isArray(data.failures) && data.failures.length
+        ? data.failures
+        : ["重载未生效"];
+      toast("MCP 重载失败，已保留旧工具。", true);
+    }
+  } catch (err) {
+    toast(`MCP 重载失败：${err.message || err}`, true);
+  } finally {
+    state.mcpBusy = false;
+    if (failed) renderMcpStatus();
+    else await loadMcpStatus();
+  }
+}
+
 function renderToolCount() {
   if (!state.tools.length) {
     el.toolCount.textContent = "0";
@@ -1105,7 +1204,11 @@ function bind() {
   el.cancelTraceBtn.addEventListener("click", () => void cancelRun());
   el.resumeBtn.addEventListener("click", () => void startRun("resume"));
   el.refreshHistory.addEventListener("click", () => void loadHistory());
-  el.refreshTools.addEventListener("click", () => void loadTools());
+  el.refreshTools.addEventListener("click", () => {
+    void loadTools();
+    void loadMcpStatus();
+  });
+  el.reloadMcp?.addEventListener("click", () => void reloadMcpConfig());
 
   el.goal.addEventListener("input", autosizeGoal);
   el.goal.addEventListener("keydown", (event) => {
@@ -1223,7 +1326,7 @@ async function init() {
     composerObserver = new ResizeObserver(() => autosizeGoal());
     composerObserver.observe(el.composer);
   }
-  await Promise.all([loadTools(), loadHistory()]);
+  await Promise.all([loadTools(), loadMcpStatus(), loadHistory()]);
 }
 
 void init();

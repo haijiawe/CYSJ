@@ -322,6 +322,12 @@
             <p class="muted">正在读取工具目录…</p>
           </div>
           <p class="hint">取消勾选会写入 <code>denied_tools</code>；全选表示不额外限制。</p>
+          <div class="mcp-status-row">
+            <span class="mcp-dot" id="mcpDot"></span>
+            <span id="mcpStatusText">MCP 状态读取中…</span>
+            <button class="text-btn" id="reloadMcp" type="button" disabled>重载</button>
+          </div>
+          <p class="hint" id="mcpStatusHint">增删 MCP server 需修改启动配置后重载。</p>
         </section>
 
         <section class="settings-section">
