@@ -40,6 +40,8 @@ CI 三个 job：`test` 跑 fmt / check / clippy / 可移植清单 / cargo test /
 
 CI 在 `.github/workflows/ci.yml`；接口契约见 [`docs/openapi.yaml`](docs/openapi.yaml)。当前测试分布：API 124、contract 2、core 29、domain 20、ext 3、llm 17、prompt 40、SDK 4、services 12、store 47、CLI 3、agent 15（14 个单测 + 1 个 20 任务评测，共 316），另有 1 个 SDK 文档测试（共 317 passed）；唯一 ignored 是 core 的 1 个文档测试。
 
+> 恢复说明：以上 317 条是原始工程口径。当前恢复工程可运行测试为 **264 passed、0 failed、1 ignored doctest**；差额主要来自 `dimworld-agent/src/tests.rs` 等测试文件未恢复，不代表原测试全部通过。以 `cargo test --workspace` 和 `RECOVERY-STATUS-20261203.md` 为准。
+
 进一步的设计说明见 [`docs/共享层与协议架构.md`](docs/共享层与协议架构.md)、[`docs/共享层接入指南.md`](docs/共享层接入指南.md)、[`docs/UI布局方案.md`](docs/UI布局方案.md)、[`docs/许可与来源说明.md`](docs/许可与来源说明.md)。
 
 ## 10. 许可
