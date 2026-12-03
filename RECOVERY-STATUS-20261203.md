@@ -179,3 +179,46 @@ cargo clippy --workspace --all-targets  -> exit 0
 4. MCP 工具的 `capabilities` 仍为空，运行层不能单独约束 network/process。
 5. 原始 `.git` 仍为 0%。
 6. 锁文件使用完整 key 的十六进制命名，极长路径可能接近 Windows 文件名上限。
+
+## 9. 2026-12-03 第三轮收口
+
+### 9.1 已闭合
+
+- 群聊 usage/配额：`groups.rs` 按 prompt 预扣，`Reply` 解构上游 usage，成功后写 `kind:"group"`，失败由 `Drop` 退回。
+- 群聊生成租约：`/generate` 与 `/scene` 都获取 `kind="group"` 的跨进程租约，冲突返回 409；新增两个冲突测试。
+- 跨进程配额账本：移除进程内 `reserved_tokens`，改为 `usage/quota-reservations.json` + `locks/quota.lock`；20 分钟 hold TTL，跨日清空。
+- MCP 能力位：stdio 默认 `Process/Network/Filesystem`，HTTP 默认 `Network`；配置支持 `process/network/filesystem/none`，`ToolSpec.capabilities` 真正进入运行层闸门。
+- 锁文件名：FNV-1a 64 位，固定 `lease-<16hex>.lock`，4,096 字符 key 也不会超 Windows 文件名上限。
+- CLI 导演开关：`--director`、`--no-director`、`--director-mode full|economy|off`；`ApiState` 持有导演状态，`director::mode` 不再读环境变量。
+- Clippy 清理：`ApiLimits` 无效 `..Default::default()`、`mcp.rs` `let_and_return`、`agent_bench` 未使用导入，以及 `connect_with_child` 的参数数量告警。
+
+### 9.2 验证
+
+```text
+cargo fmt --all                         -> ok
+cargo check --workspace --all-targets   -> Finished
+cargo test --workspace                  -> 262 passed; 0 failed; 1 ignored doctest
+cargo clippy --workspace --all-targets  -> exit 0，零 warning
+cargo build -p dimworld-cli             -> Finished
+```
+
+最终二进制：`E:\cysj-target-api\debug\dimworld-cli.exe`，26,837,504 字节，SHA256 `91C1EC6D53EA59774A0681B75EE11F3696708B5ACF0F9A5B5C1E12236EBD574B`。
+
+8014 用最终二进制、`--director --director-mode full` 启动，PID `17240`；主舞台 200、4 个内置工具、10 个恢复群、2 个角色。
+
+运行层实测：
+
+- 群聊真实生成 SSE 返回“收到。”，usage 尾部 `kind:"group"` prompt 175 / completion 3，导演 1,398 / 71。
+- MCP `test.echo` 配置 `capabilities:["process"]` 后出现在 `/api/agent/tools`；`allow_process=false` 被能力闸门拒绝，`true` 时返回 `echo: hello`。
+- 8016/8017 两个真实进程共享配额账本、上限 1,100；并发请求一个 200、一个 429，在途额度 1,070。
+- 临时群、临时会话、MCP/配额测试目录已清理；8015/8016/8017 已停止。
+
+### 9.3 仍然缺
+
+1. `creator.rs` / `ensemble.rs` 仍是 2026-12-01 旧版；`director/generate` 只是局部补强。
+2. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺。
+3. `planner.rs` 仍是类型别名；`tests.rs` 仍空；`aux_stream.rs` 只有主体。
+4. MCP 只有静态配置文件入口，没有运行时增删/重连/刷新/OAuth 交互授权。
+5. 配额账本没有多进程压力测试；hold TTL 20 分钟，进程崩溃最多占用 20 分钟额度。
+6. `locks/` 下锁文件只增不减，尚无清理策略。
+7. 原始 `.git` 仍为 0%。
