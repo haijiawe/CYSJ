@@ -10,7 +10,6 @@
 
 - 恢复分支：`recovery-2026-12-03`
 - 本轮代码提交：`3a3bc1d recover: native tool planning, usage fallback, quota stress and lease reuse`
-- 本轮文档提交：`51d17fc docs: record native tool closure, usage fallback and quota stress results`
 - `cargo fmt --all -- --check` 通过
 - `cargo check --workspace --all-targets` 通过
 - `cargo test --workspace` 通过：**278 个单测/集成测试 + 1 个 doctest 通过，0 failed，1 ignored doctest**
