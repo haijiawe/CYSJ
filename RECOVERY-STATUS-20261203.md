@@ -305,3 +305,45 @@ cargo build -p dimworld-cli            -> Finished
 4. 配额账本的 `with_quota_ledger` 仍是同步 `std::fs::File::lock()`，在 async 上下文直接调用；10 线程压测通过，但高并发下仍可能阻塞 tokio worker，后续应改为 `spawn_blocking` 或独立锁线程。
 5. 锁文件已证明按 key 复用、不随请求增长，但仍没有安全的自动删除策略；当前策略是保留，接受目录随会话数缓慢增长。
 6. 原始 `.git` 仍为 0%。
+
+## 12. 2026-12-03 第六轮：配额账本移出 async worker
+
+### 12.1 已闭合
+
+- `enforce_token_quota` 改为异步函数，内部用 `ApiState::blocking` 把 `usage_summary` 和账本读改写放到 `spawn_blocking`；creator、ensemble、generate、groups、director 五个调用点全部 `.await`。
+- `reserve_token_quota_for` 的预扣不再在 async 线程直接拿 `std::fs::File::lock()`，而是整段账本操作走阻塞线程池。
+- `QuotaReservation::settle` / `settle_agent` 改为异步释放，显式结算也走阻塞线程池；`Drop` 保留同步 `release_blocking`，只作为无法 await 时的兜底。
+- 新增 `enforce_token_quota_counts_active_holds_without_blocking_worker`：空账本放行、整额预扣占满、检查返回 429、结算后恢复放行。
+- 原有 10 线程并发预扣测试保留，仍固定 3 成功 7 拒绝。
+- 代码提交：`905d438 recover: move quota ledger IO off async workers`。
+
+### 12.2 验证
+
+```text
+cargo fmt --all                                   -> ok
+cargo test -p dimworld-api quota -- --nocapture   -> 7 passed; 0 failed
+cargo test --workspace                            -> 279 passed; 0 failed; 1 ignored doctest
+cargo clippy --workspace --all-targets            -> exit 0，零 warning
+cargo build -p dimworld-cli                       -> Finished
+```
+
+新二进制：`E:\cysj-target-api\debug\dimworld-cli.exe`，27,077,632 字节，SHA256 `15307FCECB2AEDAE89CE1234638D968DB3FD473AFC449DCCBE0DBD4771FAFE37`。
+
+8014 已用新二进制重启，PID `27972`；健康检查、主舞台、Agent 页面均 200，数据仍是 10 个恢复群、2 个角色。
+
+真实生成冒烟：`POST /api/generate`（顾长川 / default，输入“只回一句：收到。”）返回 200，SSE 以 `{"type":"done","text":"收到。","message_count":3}` 结束；验证后把会话文件恢复为原始 470 字节，`service.err.log` 为空。
+
+### 12.3 和 2026-12-01 旧后端（“1 号”）的关系
+
+- 旧后端已有 `creator.rs` / `ensemble.rs` 的提示词体系、群聊接话规则、导演逻辑，以及基础 `enforce_token_quota` / `record_generation_usage`。
+- 旧后端没有 creator 逐轮预扣、跨进程 `quota-reservations.json`、Agent 原生工具协议、工具历史回喂、MCP 配置入口和请求级 `QuotaReservation`。
+- 所以提示词和群聊业务是 1 号原有能力，当前保留；配额账本、原生工具、MCP 和跨进程租约是恢复后补的。
+
+### 12.4 仍然缺
+
+1. `creator/ensemble` 最新版提示词和细节业务不是逐字副本。
+2. 原始聊天 JSONL、角色卡、世界书、swipes 和完整 header 仍缺。
+3. MCP 仍只有静态配置文件入口，没有运行时增删、重连、刷新和 OAuth 交互授权。
+4. 原始 `.git` 仍为 0%。
+5. 锁文件仍不自动删除，当前策略是保留以避免 inode 竞态。
+6. `QuotaReservation::Drop` 的同步兜底仍在当前线程做短文件锁，极端取消风暴尚未单独压测。

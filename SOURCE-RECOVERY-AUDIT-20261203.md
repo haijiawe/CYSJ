@@ -1,21 +1,22 @@
-# CYSJ 恢复工程验收（2026-12-03 第五轮）
+# CYSJ 恢复工程验收（2026-12-03 第六轮）
 
 ## 结论
 
-`E:\GitHub\CYSJ-hybrid-20261203` 已从“设定师与群像按当前运行时契约重写完成”继续推进到“**Agent 原生工具协议、原生历史回喂、usage 兜底、配额与锁压力测试全部收口**”。
+`E:\GitHub\CYSJ-hybrid-20261203` 已从“Agent 原生工具协议、原生历史回喂、usage 兜底、配额与锁压力测试全部收口”继续推进到“**配额账本的预扣、检查和显式结算全部移出 async worker**”。
 
-这一轮不再只依赖文本摘要回喂，而是给 `InMessage` 增加 `tool_calls/tool_call_id`，让 OpenAI 兼容、Anthropic、Gemini 三类协议都能把上一轮 assistant tool_call 和工具结果原样带回模型；同时补上上游 usage 缺失时的本地估算，避免 Agent 运行记 0 用量。
+第五轮虽然补了 10 线程压测，但预扣仍在 async 上下文直接拿同步文件锁；这一轮把 `enforce_token_quota`、`reserve_token_quota_for`、`QuotaReservation::settle/settle_agent` 的账本读写统一走 `spawn_blocking`，只在 `Drop` 保留同步兜底。压测语义不变：上限 100、每笔 30，固定 3 成功 7 拒绝。
 
 当前可以确认：
 
 - 恢复分支：`recovery-2026-12-03`
-- 本轮代码提交：`3a3bc1d recover: native tool planning, usage fallback, quota stress and lease reuse`
+- 本轮代码提交：`905d438 recover: move quota ledger IO off async workers`
+- 本轮代码改动：配额预扣/检查/显式结算异步化，新增 `enforce_token_quota_counts_active_holds_without_blocking_worker`
 - `cargo fmt --all -- --check` 通过
 - `cargo check --workspace --all-targets` 通过
-- `cargo test --workspace` 通过：**278 个单测/集成测试 + 1 个 doctest 通过，0 failed，1 ignored doctest**
+- `cargo test --workspace` 通过：**279 个单测/集成测试 + 1 个 doctest 通过，0 failed，1 ignored doctest**
 - `cargo clippy --workspace --all-targets` 退出码 0，零 warning
 - `cargo build -p dimworld-cli` 通过
-- 8014 已用本轮最终二进制启动：4 个内置工具、10 个恢复群、2 个角色，PID `36716`
+- 8014 已用本轮最终二进制启动：4 个内置工具、10 个恢复群、2 个角色，PID `27972`
 - 单工具、多步工具链、同一工具重复调用三次真实模型回归都走原生路径
 - 10 线程配额压测：上限 100、每笔 30，3 成功 7 拒绝
 - 同一会话 50 次加锁/释放只保留 1 个 `lease-*.lock`
@@ -100,7 +101,7 @@
 ```text
 cargo fmt --all                         -> ok
 cargo check --workspace --all-targets   -> Finished
-cargo test --workspace                  -> 264 passed; 0 failed; 1 ignored doctest
+cargo test --workspace                  -> 279 passed; 0 failed; 1 ignored doctest
 cargo clippy --workspace --all-targets  -> exit 0，零 warning
 cargo build -p dimworld-cli             -> Finished
 ```
@@ -109,8 +110,8 @@ cargo build -p dimworld-cli             -> Finished
 
 ```text
 E:\cysj-target-api\debug\dimworld-cli.exe
-26,852,864 bytes
-SHA256 A15E844EE54A3301023D21F1DA236C340B5DBD387C6CDFB6B28110F9CC29A9D8
+27,077,632 bytes
+SHA256 15307FCECB2AEDAE89CE1234638D968DB3FD473AFC449DCCBE0DBD4771FAFE37
 ```
 
 ### 3.2 实际运行
@@ -119,7 +120,7 @@ SHA256 A15E844EE54A3301023D21F1DA236C340B5DBD387C6CDFB6B28110F9CC29A9D8
 
 ```text
 URL:      http://127.0.0.1:8014/
-PID:      24972
+PID:      27972
 数据目录: E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui
 Web 目录: E:\GitHub\CYSJ\web
 参数:     --director --director-mode full
@@ -153,25 +154,24 @@ Web 目录: E:\GitHub\CYSJ\web
 | 指标 | 数值 |
 |---|---:|
 | Rust 文件 | 53 |
-| Rust 行数 | 38,683 |
+| Rust 行数 | 39,819 |
 | `dimworld-api/src/creator.rs` | 611 行 |
 | `dimworld-api/src/ensemble.rs` | 1,434 行 |
 | `dimworld-api/src/aux_stream.rs` | 42 行 |
-| `dimworld-api/src/lib.rs` | 3,186 行 |
-| 全工作区测试 | 264 passed、0 failed、1 ignored doctest |
+| `dimworld-api/src/lib.rs` | 3,288 行 |
+| 全工作区测试 | 279 passed、0 failed、1 ignored doctest |
 
 ## 5. 仍然缺什么
 
 按优先级：
 
-1. **最新版 `creator.rs` / `ensemble.rs` 的业务层没有逐字恢复**：请求、超时、配额和 usage 已按现契约重写，但提示词体系、细节分支和最新版行为仍以旧后端为底，不能称为逐字节副本。
+1. **最新版 `creator.rs` / `ensemble.rs` 的提示词与细节业务没有逐字恢复**：当前保留了 2026-12-01 旧后端的提示词体系，请求、超时、配额和 usage 已按现契约重写，但不能称为最新版逐字节副本。
 2. **原始聊天数据不是完整恢复**：41 chats / 3,401 messages 是 SQLite 旧页与 WAL 的候选；角色卡、群配置、世界书、swipes 和完整 header 仍缺。
-3. **`planner.rs` 仍是简化版**：`NativeToolPlanner` / `LayeredPlanner` 只是 `JsonModelPlanner` 的类型别名；`ChatRequest` 当前没有原生 tools 字段，真正原生工具规划还缺 LLM 层支持。
-4. **`tests.rs` 仍是空模块，`aux_stream.rs` 只保留主体**：测试代码和更完整的功能分支没有恢复。
-5. **MCP 只有静态配置文件入口**：还没有运行时增删 server、重连、工具刷新和 OAuth 交互式授权的 UI/API。
-6. **配额账本没有做多进程压力测试**：已验证双进程互斥和 429，但没有并发 10+ 请求、进程崩溃恢复、跨日切换的压测；hold 最长占用 20 分钟。
-7. **原始 `.git` 仍为 0%**：当前是 `recovery-2026-12-03` 上的新历史，不能冒充原始仓库。
-8. **锁文件目录只增不减**：短名解决了文件名长度，但 `locks/` 下的锁文件会随会话数量累积，当前没有清理策略。
+3. **MCP 仍只有静态配置文件入口**：还没有运行时增删 server、重连、工具刷新和 OAuth 交互式授权的 UI/API。
+4. **原始 `.git` 仍为 0%**：当前是 `recovery-2026-12-03` 上的新历史，不能冒充原始仓库。
+5. **锁文件目录仍不自动清理**：短名和复用已验证，`locks/` 规模由会话/群数量决定；不做自动删除是为了避开解锁与新建文件之间的 inode 竞态。
+6. **配额路径已移出 async worker，但 `Drop` 仍是同步兜底**：正常预扣、检查和显式结算都走 `spawn_blocking`；取消/断流时若来不及显式结算，`Drop` 会在当前线程做一次短文件锁。极端取消风暴尚未单独压测。
+7. **MCP 能力位是策略边界，不是内核级隔离**：stdio server 仍以宿主进程权限运行，除非配置 `app_container`。
 
 ## 6. 怎么运行
 
@@ -211,7 +211,7 @@ cargo run -p dimworld-cli -- `
 - 源目录消失原因仍未确认；本机、云主机和 GitHub `haijiawe` 均未找到最新完整副本。
 - MCP 能力位是宿主声明的策略边界，不是内核级隔离；stdio server 仍以宿主进程权限运行，除非配置了 `app_container`。
 
-## 8. 本轮实际验证
+## 8. 第五轮实际验证
 
 - `cargo fmt --all -- --check`：通过。
 - `cargo check --workspace --all-targets`：通过。
@@ -231,4 +231,43 @@ cargo run -p dimworld-cli -- `
 - `dimworld-agent`：`NativeToolPlanner`、`LayeredPlanner`；原生失败回退 JSON；`tests.rs` 8 个回归测试；上游无 usage 时本地估算兜底。
 - `dimworld-api`：Agent 两处 planner 改为 `LayeredPlanner`；新增真实 10 线程并发预扣测试，上限 100、每笔 30，固定 3 成功 7 拒绝。
 - `dimworld-store`：同一会话 50 次加锁/释放只保留 1 个 `lease-*.lock`，证明锁文件按 key 复用、不随请求次数增长。
-- 残余风险：配额账本仍用同步 `std::fs::File::lock()` 包住读改写，在 async 上下文直接调用；高并发下可能阻塞 tokio worker。锁文件仍不自动删除，避免 inode 竞态。
+- 第五轮残余风险：配额账本仍用同步 `std::fs::File::lock()` 包住读改写，在 async 上下文直接调用；高并发下可能阻塞 tokio worker。该风险已在第六轮处理。
+
+## 10. 第六轮：配额账本移出 async worker
+
+### 10.1 改了什么
+
+- `enforce_token_quota` 改为 `async fn`，内部通过 `ApiState::blocking` 把 `usage_summary` 和 `with_quota_ledger` 放到 `spawn_blocking`；五个调用点（creator、ensemble、generate、groups、director）改为 `.await?` / `.await.is_err()`。
+- `reserve_token_quota_for` 的账本读改写同样走 `state.blocking`，async 线程不再直接拿同步文件锁。
+- `QuotaReservation::settle` / `settle_agent` 改为 `release_async`，显式结算也走阻塞线程池；`Drop` 保留 `release_blocking` 作为无法 await 时的兜底。
+- 新增 `enforce_token_quota_counts_active_holds_without_blocking_worker`：空账本放行 → 整额预扣占满 → 检查返回 429 → 结算后恢复放行。
+- 10 线程压测注释同步改为“预扣和显式结算内部已切到 spawn_blocking”。
+- 代码提交：`905d438 recover: move quota ledger IO off async workers`。
+
+### 10.2 验证结果
+
+```text
+cargo fmt --all                                      -> ok
+cargo test -p dimworld-api quota -- --nocapture      -> 7 passed; 0 failed
+cargo test --workspace                               -> 279 passed; 0 failed; 1 ignored doctest
+cargo clippy --workspace --all-targets               -> exit 0，零 warning
+cargo build -p dimworld-cli                          -> Finished
+```
+
+新二进制：
+
+```text
+E:\cysj-target-api\debug\dimworld-cli.exe
+27,077,632 bytes
+SHA256 15307FCECB2AEDAE89CE1234638D968DB3FD473AFC449DCCBE0DBD4771FAFE37
+```
+
+8014 已用新二进制重启，PID `27972`，健康检查、主舞台、Agent 页面均 200；数据仍是 10 个恢复群、2 个角色。
+
+真实生成冒烟：`POST /api/generate`（顾长川 / default，输入“只回一句：收到。”）返回 200，SSE 以 `{"type":"done","text":"收到。","message_count":3}` 结束；验证后把会话文件恢复为原始 470 字节，`service.err.log` 为空。
+
+### 10.3 和 2026-12-01 旧后端（“1 号”）的关系
+
+- 旧后端已有 `creator.rs` / `ensemble.rs` 的提示词体系、群聊接话规则、导演逻辑，以及基础的 `enforce_token_quota` / `record_generation_usage`。
+- 旧后端没有：creator 的逐轮配额预扣、跨进程 `quota-reservations.json` 账本、Agent 原生工具协议与工具历史回喂、MCP 配置入口、请求级 `QuotaReservation`。
+- 因此“1 号没做这些么”要分两层看：提示词和群聊业务它做了，当前也保留了；配额账本、原生工具、MCP 和跨进程租约是恢复后补的，不是 1 号原有能力。
