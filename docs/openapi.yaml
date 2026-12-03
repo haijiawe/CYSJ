@@ -117,7 +117,12 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CharacterId"
         - $ref: "#/components/parameters/ChatId"
-      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: "#/components/schemas/StateExtractRequest"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StateExtractRequest"
       responses:
         "200":
           description: 推断出的场景与认知；确认后调 PUT /state 保存
@@ -131,7 +136,12 @@ paths:
       parameters:
         - $ref: "#/components/parameters/GroupId"
         - $ref: "#/components/parameters/ChatId"
-      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: "#/components/schemas/StateExtractRequest"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StateExtractRequest"
       responses:
         "200":
           description: 推断出的场景与认知
@@ -400,6 +410,118 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/expressions:
+    get:
+      summary: 列出所有角色的表情差分集
+      responses:
+        "200":
+          description: 角色表情集数组；没生成过的角色返回 10 个空占位
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CharacterExpressions"
+  /api/characters/{id}/expressions:
+    get:
+      summary: 读取一个角色的表情差分集
+      parameters:
+        - $ref: "#/components/parameters/ExpressionCharacterId"
+      responses:
+        "200":
+          description: 表情集
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CharacterExpressions"
+    put:
+      summary: 保存表情集的配色、发型和资产列表
+      description: 只接受 `media/expressions/{角色 id}/` 下的本站资产 URL；外部 URL、跨角色 URL 和路径穿越会被丢弃。只改配色时应先 GET 当前列表再提交，避免覆盖刚生成的图。
+      parameters:
+        - $ref: "#/components/parameters/ExpressionCharacterId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CharacterExpressions"
+      responses:
+        "200":
+          description: 保存后的表情集
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CharacterExpressions"
+  /api/characters/{id}/expressions/generate:
+    post:
+      summary: 生成表情差分
+      description: |
+        默认 `engine=svg`，用确定性二次元 chibi 绘制器生成，不依赖模型。
+        `engine=image` 走 OpenAI 兼容图像端口，需要服务启动时配置 `--image-base`，
+        否则返回 503；每成功一张立即落盘，后续失败保留已生成部分。
+      parameters:
+        - $ref: "#/components/parameters/ExpressionCharacterId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateExpressionsRequest"
+      responses:
+        "200":
+          description: 生成后的表情集
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CharacterExpressions"
+        "503":
+          description: 未配置图像服务
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/characters/{id}/expressions/{emotion}/upload:
+    post:
+      summary: 上传一张表情图替换某个情绪
+      description: 请求体是原始图片字节，Content-Type 支持 image/png、image/jpeg、image/webp，最大 8 MB；不接受 SVG 上传。
+      parameters:
+        - $ref: "#/components/parameters/ExpressionCharacterId"
+        - $ref: "#/components/parameters/Emotion"
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: 上传后的表情集
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CharacterExpressions"
+  /api/characters/{id}/expressions/{emotion}:
+    delete:
+      summary: 清空某个情绪
+      parameters:
+        - $ref: "#/components/parameters/ExpressionCharacterId"
+        - $ref: "#/components/parameters/Emotion"
+      responses:
+        "200":
+          description: 清空后的表情集；该情绪 URL 变为 null，文件被删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CharacterExpressions"
   /api/extensions:
     get:
       summary: 扩展清单
@@ -447,6 +569,21 @@ components:
       required: true
       schema:
         type: string
+    ExpressionCharacterId:
+      name: id
+      in: path
+      required: true
+      description: 角色 id
+      schema:
+        type: string
+    Emotion:
+      name: emotion
+      in: path
+      required: true
+      description: 固定十种情绪之一
+      schema:
+        type: string
+        enum: [neutral, smile, laugh, shy, sad, angry, surprised, thinking, sleepy, smug]
     RunId:
       name: id
       in: path
@@ -591,6 +728,89 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ActorBelief"
+    ExpressionPalette:
+      type: object
+      required: [hair, eye, skin, outfit, accent]
+      properties:
+        hair:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+        eye:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+        skin:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+        outfit:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+        accent:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+    ExpressionAsset:
+      type: object
+      required: [emotion, label, source, updated_at_ms]
+      properties:
+        emotion:
+          type: string
+          enum: [neutral, smile, laugh, shy, sad, angry, surprised, thinking, sleepy, smug]
+        label:
+          type: string
+          description: 中文标签
+        url:
+          type: [string, "null"]
+          description: 站内媒体路径；null 表示该情绪还没图
+        source:
+          type: string
+          enum: ["", svg, image, upload]
+        updated_at_ms:
+          type: integer
+    CharacterExpressions:
+      type: object
+      required: [character_id, hair_style, palette, items, updated_at_ms]
+      properties:
+        character_id:
+          type: string
+        hair_style:
+          type: string
+          enum: [bob, long, twin]
+        palette:
+          $ref: "#/components/schemas/ExpressionPalette"
+        style:
+          type: string
+          description: 自由备注，不参与绘制
+        items:
+          type: array
+          description: 固定 10 项；缺项由服务端补齐
+          items:
+            $ref: "#/components/schemas/ExpressionAsset"
+        updated_at_ms:
+          type: integer
+    GenerateExpressionsRequest:
+      type: object
+      properties:
+        emotions:
+          type: array
+          description: 空数组表示全部十种
+          items:
+            type: string
+            enum: [neutral, smile, laugh, shy, sad, angry, surprised, thinking, sleepy, smug]
+        engine:
+          type: string
+          enum: [svg, image]
+          default: svg
+        prompt:
+          type: string
+          description: 仅 image 引擎使用的额外风格/服装提示
+        palette:
+          $ref: "#/components/schemas/ExpressionPalette"
+        hair_style:
+          type: string
+          enum: [bob, long, twin]
+        overwrite:
+          type: boolean
+          default: false
+          description: false 时只补还没有图的情绪
     AgentRun:
       type: object
       additionalProperties: true

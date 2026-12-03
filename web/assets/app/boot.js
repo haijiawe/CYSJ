@@ -15,6 +15,7 @@ import {
 } from "./presets.js";
 import { persistSettings, saveActorSettings } from "./settings.js";
 import { loadCharacters, renderCharacters, selectCharacter } from "./characters.js";
+import { loadExpressions } from "./expressions.js";
 import {
   initScenes,
   insertSceneNarration,
@@ -383,6 +384,10 @@ export async function boot() {
     state.presets = presets;
     setStatus(`${server.model} · 已连接`);
     await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats()]);
+    await loadExpressions().catch((err) => console.warn("表情差分读取失败", err));
+    window.addEventListener("dimworld:expressions-changed", () => {
+      loadExpressions().catch((err) => console.warn("表情差分刷新失败", err));
+    });
     await initScenes();
     renderServiceBadges();
     const requestedTab = new URLSearchParams(location.search).get("tab");

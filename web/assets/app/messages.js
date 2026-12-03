@@ -3,9 +3,11 @@ import { escapeAttr, escapeHtml, firstChar } from "./api.js";
 import { state } from "./state.js";
 import { $, $$ } from "./dom.js";
 import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.js";
+import { emotionForMessage, expressionUrl } from "./expressions.js";
 
-function assistantAvatar(character) {
-  const url = avatarUrl(character);
+function assistantAvatar(character, msg) {
+  const emotionUrl = character?.id ? expressionUrl(character.id, emotionForMessage(msg)) : "";
+  const url = emotionUrl || avatarUrl(character);
   const initial = escapeHtml(firstChar(character?.name || "角"));
   if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;
   return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
@@ -116,7 +118,7 @@ export function renderGroupMessages() {
     const name = msg.name || (isUser ? effective("user_name") || "User" : speaker?.name || "角色");
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
-      : assistantGroupAvatar(speaker, name);
+      : assistantGroupAvatar(speaker, name, msg);
     return `
         <div class="msg${isUser ? " user" : ""}">
           ${avatar}
@@ -130,11 +132,12 @@ export function renderGroupMessages() {
   scrollMessagesToBottom();
 }
 
-function assistantGroupAvatar(character, fallbackName) {
+function assistantGroupAvatar(character, fallbackName, msg) {
   if (!character) {
     return `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(fallbackName || "角"))}</span>`;
   }
-  const url = avatarUrl(character);
+  const emotionUrl = expressionUrl(character.id, emotionForMessage(msg));
+  const url = emotionUrl || avatarUrl(character);
   const initial = escapeHtml(firstChar(character.name || fallbackName || "角"));
   if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;
   return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
@@ -165,7 +168,7 @@ export function renderMessages() {
     const hidden = !!msg.extra?.dimworld_hidden;
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
-      : assistantAvatar(state.character);
+      : assistantAvatar(state.character, msg);
     return `
         <div class="msg${isUser ? " user" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
           ${avatar}

@@ -486,6 +486,23 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route("/api/characters/{id}/avatar", get(get_avatar))
         .route("/api/characters/{id}/export", get(export_character))
+        .route("/api/expressions", get(expressions::list_all))
+        .route(
+            "/api/characters/{id}/expressions",
+            get(expressions::get_expressions).put(expressions::put_expressions),
+        )
+        .route(
+            "/api/characters/{id}/expressions/generate",
+            post(expressions::generate_expressions),
+        )
+        .route(
+            "/api/characters/{id}/expressions/{emotion}/upload",
+            post(expressions::upload_expression),
+        )
+        .route(
+            "/api/characters/{id}/expressions/{emotion}",
+            delete(expressions::delete_expression),
+        )
         .route("/api/characters/{id}/chats", get(list_chats))
         .route("/api/characters/{id}/world-info", get(list_world_info))
         .route("/api/backups", get(list_backups).post(create_backup))
@@ -1337,6 +1354,7 @@ async fn asset_version(web_dir: &std::path::Path, asset: &str) -> Option<String>
 }
 mod characters;
 mod director;
+mod expressions;
 mod generate;
 mod groups;
 mod media;
@@ -1375,6 +1393,26 @@ mod tests {
     impl ModelPort for EmptyModel {
         async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
             Ok(ChatStream::new(futures_util::stream::empty()))
+        }
+    }
+
+    struct FakeImage {
+        prompt: Arc<std::sync::Mutex<String>>,
+        bytes: Vec<u8>,
+    }
+
+    #[async_trait::async_trait]
+    impl ImagePort for FakeImage {
+        async fn generate(
+            &self,
+            request: ImageRequest,
+        ) -> Result<dimworld_services::ImageResult, ServiceError> {
+            *self.prompt.lock().unwrap() = request.prompt;
+            Ok(dimworld_services::ImageResult {
+                bytes: Some(self.bytes.clone()),
+                url: None,
+                revised_prompt: None,
+            })
         }
     }
 
@@ -1518,6 +1556,17 @@ mod tests {
         )
     }
 
+    fn test_app_with_image(image: Arc<dyn ImagePort>) -> TestApp {
+        test_app_full_services(
+            Arc::new(EmptyModel),
+            ApiLimits::default(),
+            None,
+            Vec::new(),
+            None,
+            Some(image),
+        )
+    }
+
     fn test_app_full_with_mcp(
         model: Arc<dyn ModelPort>,
         limits: ApiLimits,
@@ -1525,15 +1574,36 @@ mod tests {
         cors_origins: Vec<HeaderValue>,
         mcp_config_path: Option<std::path::PathBuf>,
     ) -> TestApp {
+        test_app_full_services(
+            model,
+            limits,
+            auth_token,
+            cors_origins,
+            mcp_config_path,
+            None,
+        )
+    }
+
+    fn test_app_full_services(
+        model: Arc<dyn ModelPort>,
+        limits: ApiLimits,
+        auth_token: Option<String>,
+        cors_origins: Vec<HeaderValue>,
+        mcp_config_path: Option<std::path::PathBuf>,
+        image: Option<Arc<dyn ImagePort>>,
+    ) -> TestApp {
         let root = std::env::temp_dir().join(format!("dimworld-api-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let store = Store::new(&root).unwrap();
         let engine = Arc::new(Engine::new(store.clone(), model, EngineConfig::default()));
+        let mut services = MediaServices::disabled(&root);
+        services.image = image;
+        services.image_model = "fake-image".into();
         let state = Arc::new(ApiState {
             engine,
             web_dir: root.join("web"),
             provider_id: "openai".into(),
-            services: MediaServices::disabled(&root),
+            services,
             extensions: Arc::new(ExtensionHost::new(&root)),
             limits,
             auth_token,
@@ -1564,6 +1634,31 @@ mod tests {
         body: Option<serde_json::Value>,
     ) -> (StatusCode, serde_json::Value) {
         call_with_headers(app, method, uri, body, &[]).await
+    }
+
+    async fn call_raw(
+        app: &TestApp,
+        method: Method,
+        uri: &str,
+        body: Vec<u8>,
+        content_type: &str,
+    ) -> (StatusCode, Vec<u8>) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", content_type);
+        if body.is_empty() {
+            request = Request::builder().method("GET").uri(uri);
+        }
+        let response = app
+            .router
+            .clone()
+            .oneshot(request.body(Body::from(body)).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, bytes.to_vec())
     }
 
     async fn call_with_headers(
@@ -2462,6 +2557,201 @@ mod tests {
             ..Default::default()
         };
         app.store.save_chat("lyra", "default", &chat).unwrap();
+    }
+
+    #[tokio::test]
+    async fn expressions_generate_svg_and_persist_for_every_emotion() {
+        let app = new_lyra_app(Arc::new(EmptyModel));
+        let (status, body) =
+            call(&app, Method::GET, "/api/characters/lyra/expressions", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["items"].as_array().unwrap().len(), 10);
+        assert!(body["items"][0]["url"].is_null());
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/characters/lyra/expressions/generate",
+            Some(json!({ "engine": "svg", "overwrite": true })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let items = body["items"].as_array().unwrap();
+        assert_eq!(items.len(), 10);
+        for item in items {
+            let url = item["url"].as_str().unwrap();
+            assert!(url.starts_with("media/expressions/lyra/"), "{url}");
+            assert!(url.ends_with(".svg"), "{url}");
+            assert_eq!(item["source"], "svg");
+        }
+        let first_url = items[0]["url"].as_str().unwrap().to_string();
+        let (status, bytes) = call_raw(
+            &app,
+            Method::GET,
+            &format!("/{first_url}"),
+            Vec::new(),
+            "text/plain",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8_lossy(&bytes).starts_with("<svg"));
+
+        // 换一个 Store 实例重新读，证明不是内存里假装保存。
+        let reopened = Store::new(&app._root).unwrap();
+        let saved = reopened.load_expressions("lyra").unwrap();
+        assert_eq!(
+            saved.items.iter().filter(|item| item.url.is_some()).count(),
+            10
+        );
+        assert_eq!(saved.character_id, "lyra");
+    }
+
+    #[tokio::test]
+    async fn expressions_put_rejects_remote_urls_and_keeps_palette() {
+        let app = new_lyra_app(Arc::new(EmptyModel));
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            "/api/characters/lyra/expressions",
+            Some(json!({
+                "hair_style": "twin",
+                "palette": {
+                    "hair": "#112233",
+                    "eye": "not-a-color",
+                    "skin": "#ffeeee",
+                    "outfit": "#445566",
+                    "accent": "#ff00aa"
+                },
+                "items": [
+                    { "emotion": "smile", "url": "https://evil.example/x.png" },
+                    { "emotion": "sad", "url": "media/expressions/lyra/ok.png" }
+                ]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["palette"]["hair"], "#112233");
+        assert_eq!(body["palette"]["eye"], "#6ec8ff");
+        assert_eq!(body["hair_style"], "twin");
+        let items = body["items"].as_array().unwrap();
+        let smile = items
+            .iter()
+            .find(|item| item["emotion"] == "smile")
+            .unwrap();
+        assert!(smile["url"].is_null());
+        let sad = items.iter().find(|item| item["emotion"] == "sad").unwrap();
+        assert_eq!(sad["url"], "media/expressions/lyra/ok.png");
+    }
+
+    #[tokio::test]
+    async fn expression_upload_and_delete_round_trip() {
+        let app = new_lyra_app(Arc::new(EmptyModel));
+        let png = vec![
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03,
+        ];
+        let (status, bytes) = call_raw(
+            &app,
+            Method::POST,
+            "/api/characters/lyra/expressions/smile/upload",
+            png.clone(),
+            "image/png",
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        let url = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["emotion"] == "smile")
+            .unwrap()["url"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(url.starts_with("media/expressions/lyra/"));
+        assert!(url.ends_with(".png"));
+
+        let (status, raw) = call_raw(&app, Method::GET, &format!("/{url}"), Vec::new(), "").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(raw, png);
+
+        let (status, body) = call(
+            &app,
+            Method::DELETE,
+            "/api/characters/lyra/expressions/smile",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let smile = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["emotion"] == "smile")
+            .unwrap();
+        assert!(smile["url"].is_null());
+        let (status, _) = call_raw(&app, Method::GET, &format!("/{url}"), Vec::new(), "").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn expression_image_generation_without_service_is_503() {
+        let app = new_lyra_app(Arc::new(EmptyModel));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/characters/lyra/expressions/generate",
+            Some(json!({ "engine": "image", "emotions": ["smile"] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("图像服务"));
+    }
+
+    #[tokio::test]
+    async fn expression_image_generation_saves_model_bytes() {
+        let prompt = Arc::new(std::sync::Mutex::new(String::new()));
+        let bytes = vec![
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x11, 0x22, 0x33,
+        ];
+        let app = test_app_with_image(Arc::new(FakeImage {
+            prompt: prompt.clone(),
+            bytes: bytes.clone(),
+        }));
+        app.store
+            .save_character_json(&CharacterCard {
+                id: "lyra".into(),
+                name: "Lyra".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/characters/lyra/expressions/generate",
+            Some(json!({ "engine": "image", "emotions": ["smile"], "overwrite": true })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let smile = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["emotion"] == "smile")
+            .unwrap();
+        let url = smile["url"].as_str().unwrap();
+        assert!(url.ends_with(".png"));
+        assert_eq!(smile["source"], "image");
+        let stored = std::fs::read(app._root.join(url)).unwrap();
+        assert_eq!(stored, bytes);
+        let seen = prompt.lock().unwrap().clone();
+        assert!(seen.contains("Lyra"));
+        assert!(seen.contains("smile"));
     }
 
     #[tokio::test]

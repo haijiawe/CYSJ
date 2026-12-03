@@ -7,8 +7,8 @@
   <script src="assets/viewport.js?v=1796269076"></script>
   <title>次元世界 · 角色扮演工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261204scene1">
-  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261204scene1" media="not all">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261204expr1">
+  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261204expr1" media="not all">
   </head>
 <body class="theme-anime">
   <div class="app">
@@ -527,6 +527,7 @@
         <section class="bs-group" data-group="people">
           <div class="bs-label"><span>人</span><small>Cast</small></div>
           <button class="bs-item active" type="button" data-tab="characters"><span>角色库</span><i>→</i></button>
+          <button class="bs-item" type="button" data-tab="expressions"><span>表情差分</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="groups"><span>群像</span><i>→</i></button>
         </section>
         <section class="bs-group" data-group="world">
@@ -551,6 +552,7 @@
       </nav>
       <main class="manage-main">
         <section id="panel-characters" class="manage-panel"></section>
+        <section id="panel-expressions" class="manage-panel" hidden></section>
         <section id="panel-worlds" class="manage-panel" hidden></section>
         <section id="panel-memory" class="manage-panel" hidden></section>
         <section id="panel-scene" class="manage-panel" hidden></section>
@@ -595,6 +597,6 @@
 
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
-  <script type="module" src="assets/dist/app.bundle.js?v=20261204scene1"></script>
+  <script type="module" src="assets/dist/app.bundle.js?v=20261204expr1"></script>
 </body>
 </html>

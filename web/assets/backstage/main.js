@@ -9,7 +9,7 @@ import {
   withToken,
   toast,
 } from "./core.js";
-import { downloadFile } from "../shared.js";
+import { assetUrl, downloadFile } from "../shared.js";
 
 const esc = escapeHtml;
 
@@ -157,6 +157,56 @@ const CSS = `
 #adminView .bsx-ext code{font-size:9px;color:var(--faint)}
 #adminView .bsx-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
 #adminView .bsx-two .bsx-detail{min-height:0}
+#adminView .expr-palette{
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) 150px;gap:8px;
+  padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.12);
+}
+#adminView .expr-color{display:flex;flex-direction:column;gap:4px;min-width:0}
+#adminView .expr-color span{font-size:8.5px;letter-spacing:.12em;color:var(--faint);text-transform:uppercase}
+#adminView .expr-color input[type=color]{
+  width:100%;height:26px;padding:0;border:1px solid var(--line);border-radius:5px;
+  background:transparent;cursor:pointer;
+}
+#adminView .expr-color code{font-size:8.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#adminView .expr-color select{
+  width:100%;box-sizing:border-box;height:26px;padding:2px 5px;border:1px solid var(--line);
+  border-radius:5px;background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:10.5px;
+}
+#adminView .expr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:9px;margin-top:11px}
+#adminView .expr-card{
+  display:flex;flex-direction:column;gap:6px;padding:7px;border:1px solid var(--line);
+  border-radius:9px;background:rgba(0,0,0,.14);min-width:0;
+}
+#adminView .expr-card.busy{opacity:.55}
+#adminView .expr-thumb{
+  position:relative;display:grid;place-items:center;aspect-ratio:1;overflow:hidden;
+  border:1px solid rgba(236,227,212,.08);border-radius:7px;
+  background:radial-gradient(circle at 50% 38%,rgba(211,165,102,.13),rgba(0,0,0,.24));
+}
+#adminView .expr-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+#adminView .expr-thumb span{font-size:9.5px;color:var(--faint);letter-spacing:.08em}
+#adminView .expr-thumb em{
+  position:absolute;left:5px;top:5px;padding:1px 5px;border-radius:999px;
+  background:rgba(12,10,8,.7);border:1px solid rgba(236,227,212,.14);
+  color:#e2c692;font-style:normal;font-size:8px;letter-spacing:.08em;
+}
+#adminView .expr-meta{display:flex;align-items:baseline;justify-content:space-between;gap:5px;min-width:0}
+#adminView .expr-meta b{font-family:var(--serif);font-size:12px;font-weight:500;color:var(--ink)}
+#adminView .expr-meta small{font-size:8px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#adminView .expr-actions{display:flex;flex-wrap:wrap;gap:3px}
+#adminView .expr-actions button{
+  flex:1;padding:3px 2px;border:1px solid var(--line);border-radius:4px;
+  background:rgba(0,0,0,.16);color:var(--muted);font:inherit;font-size:8.5px;cursor:pointer;white-space:nowrap;
+}
+#adminView .expr-actions button:hover{color:var(--ink);border-color:rgba(211,165,102,.45)}
+#adminView .expr-actions button:disabled{opacity:.4;cursor:default}
+#adminView .expr-busy{
+  padding:8px 10px;margin:0 0 10px;border:1px solid rgba(211,165,102,.3);border-radius:7px;
+  background:rgba(211,165,102,.08);font-size:10px;color:#e2c692;
+}
+@media (max-width:1100px){
+  #adminView .expr-palette{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 @media (max-width:1100px){
   #adminView .bsx{grid-template-columns:240px minmax(0,1fr)}
   #adminView .manage-runtime{display:none}
@@ -174,8 +224,13 @@ const CSS = `
   #adminView .bs-item{width:auto;white-space:nowrap;padding:6px 9px}
   #adminView .bs-foot{display:none}
   #adminView .manage-main{padding:10px}
-  #adminView .bsx{grid-template-columns:1fr}
-  #adminView .bsx-list{position:static}
+  #adminView .bsx{grid-template-columns:minmax(0,1fr)}
+  #adminView .bsx-list{position:static;min-width:0}
+  #adminView .bsx-detail{min-width:0;width:100%;padding:11px}
+  #adminView .bsx-detail-head{flex-wrap:wrap;align-items:flex-start}
+  #adminView .bsx-actions{width:100%;justify-content:flex-start}
+  #adminView .expr-palette{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #adminView .expr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   #adminView .bsx-rows{max-height:210px}
   #adminView .bsx-grid,#adminView .bsx-two{grid-template-columns:1fr}
   #adminView .bsx-detail{padding:11px}
@@ -1313,9 +1368,389 @@ function bindScene(panel) {
   });
 }
 
+// ── 表情差分 ────────────────────────────────────────────────────────
+const EXPRESSION_ITEMS = [
+  ["neutral", "平静"],
+  ["smile", "微笑"],
+  ["laugh", "大笑"],
+  ["shy", "害羞"],
+  ["sad", "难过"],
+  ["angry", "生气"],
+  ["surprised", "惊讶"],
+  ["thinking", "思考"],
+  ["sleepy", "困倦"],
+  ["smug", "得意"],
+];
+
+const EXPRESSION_DEFAULT_PALETTE = {
+  hair: "#f2a7c3",
+  eye: "#6ec8ff",
+  skin: "#ffe6d8",
+  outfit: "#3a3f5c",
+  accent: "#ff7aa2",
+};
+
+const expression = {
+  sets: [],
+  cards: [],
+  selectedId: "",
+  imageReady: false,
+  imageModel: "",
+  busy: false,
+  error: "",
+  notice: "",
+};
+
+function expressionPath(id, suffix = "") {
+  return `api/characters/${encodeURIComponent(id)}/expressions${suffix}`;
+}
+
+function expressionCurrentSet() {
+  return expression.sets.find((item) => item.character_id === expression.selectedId) || null;
+}
+
+function expressionCurrentCard() {
+  return expression.cards.find((item) => item.id === expression.selectedId) || null;
+}
+
+function expressionGeneratedCount(set) {
+  return (set?.items || []).filter((item) => item.url).length;
+}
+
+function safeColor(value, fallback) {
+  return /^#[0-9a-fA-F]{6}$/.test(String(value || "")) ? String(value) : fallback;
+}
+
+function expressionRows() {
+  if (!expression.cards.length) return `<div class="bsx-empty">还没有角色，先去角色库建一个。</div>`;
+  return expression.cards.map((card) => {
+    const set = expression.sets.find((item) => item.character_id === card.id);
+    const count = expressionGeneratedCount(set);
+    return `
+      <button class="bsx-row ${card.id === expression.selectedId ? "active" : ""}" type="button" data-expression-id="${esc(card.id)}">
+        <span class="bsx-avatar">${esc((card.name || "角").slice(0, 1))}</span>
+        <span class="bsx-row-text"><b>${esc(card.name || card.id)}</b><small>${count}/10 张表情</small></span>
+      </button>`;
+  }).join("");
+}
+
+function expressionPalette(set) {
+  const palette = { ...EXPRESSION_DEFAULT_PALETTE, ...(set?.palette || {}) };
+  const color = (key, label) => `
+    <label class="expr-color">
+      <span>${label}</span>
+      <input type="color" data-palette="${key}" value="${safeColor(palette[key], EXPRESSION_DEFAULT_PALETTE[key])}">
+      <code>${esc(safeColor(palette[key], EXPRESSION_DEFAULT_PALETTE[key]))}</code>
+    </label>`;
+  return `
+    <div class="expr-palette">
+      ${color("hair", "发色")}
+      ${color("eye", "瞳色")}
+      ${color("skin", "肤色")}
+      ${color("outfit", "衣服")}
+      ${color("accent", "点缀")}
+      <label class="expr-color">
+        <span>发型</span>
+        <select data-hair-style>
+          ${["bob", "long", "twin"].map((style) => `<option value="${style}" ${set?.hair_style === style ? "selected" : ""}>${style === "bob" ? "短发" : style === "long" ? "长发" : "双马尾"}</option>`).join("")}
+        </select>
+        <code>SVG 同款</code>
+      </label>
+    </div>`;
+}
+
+function expressionCard(item, card) {
+  const emotion = item.emotion;
+  const label = item.label || EXPRESSION_ITEMS.find(([key]) => key === emotion)?.[1] || emotion;
+  const url = item.url ? assetUrl(item.url) : "";
+  return `
+    <article class="expr-card ${expression.busy ? "busy" : ""}" data-emotion="${emotion}">
+      <div class="expr-thumb">
+        ${url ? `<img src="${esc(url)}" alt="${esc(label)}">` : `<span>未生成</span>`}
+        <em>${esc(label)}</em>
+      </div>
+      <div class="expr-meta"><b>${esc(label)}</b><small>${esc(emotion)}${item.source ? ` · ${esc(item.source)}` : ""}</small></div>
+      <div class="expr-actions">
+        <button type="button" data-act="expr-one-svg" ${expression.busy ? "disabled" : ""}>SVG</button>
+        <button type="button" data-act="expr-one-image" ${expression.busy || !expression.imageReady ? "disabled" : ""}>模型</button>
+        <button type="button" data-act="expr-upload" ${expression.busy ? "disabled" : ""}>上传</button>
+        ${url ? `<button type="button" data-act="expr-clear" ${expression.busy ? "disabled" : ""}>清空</button>` : ""}
+      </div>
+      <input type="file" data-expr-file accept="image/png,image/jpeg,image/webp" hidden>
+    </article>`;
+}
+
+function expressionDetail() {
+  const card = expressionCurrentCard();
+  const set = expressionCurrentSet();
+  if (!card) return `<div class="bsx-empty">左侧选一个角色，开始做表情差分。</div>`;
+  const byEmotion = new Map((set?.items || []).map((item) => [item.emotion, item]));
+  const items = EXPRESSION_ITEMS.map(([emotion, label]) => byEmotion.get(emotion) || { emotion, label, url: null });
+  const generated = expressionGeneratedCount(set);
+  return `
+    <div class="bsx-detail-head">
+      <div>
+        <h3>${esc(card.name || card.id)}</h3>
+        <span class="sub">${generated}/10 张 · ${expression.imageReady ? `生图服务 ${esc(expression.imageModel || "已配置")}` : "未配置图像服务，当前只用代码 SVG"}</span>
+      </div>
+      <div class="bsx-actions">
+        <button class="bsx-btn" type="button" data-act="expr-save" ${expression.busy ? "disabled" : ""}>保存配色</button>
+        <button class="bsx-btn primary" type="button" data-act="expr-missing" ${expression.busy ? "disabled" : ""}>补齐 SVG</button>
+        <button class="bsx-btn" type="button" data-act="expr-redraw" ${expression.busy ? "disabled" : ""}>重绘 SVG</button>
+        <button class="bsx-btn" type="button" data-act="expr-image" ${expression.busy || !expression.imageReady ? "disabled" : ""}>模型补缺</button>
+      </div>
+    </div>
+    ${expression.error ? `<div class="bsx-error" style="margin-bottom:10px">${esc(expression.error)}</div>` : ""}
+    ${expression.busy ? `<div class="expr-busy">正在生成，十张图会逐张落盘，不要关页面。</div>` : ""}
+    <div class="bsx-note">
+      默认走自建 SVG 工作流：不依赖模型、十张图同一套发型与配色，适合先把角色立住。
+      配了 OpenAI 兼容生图端点后，可逐张“模型”重绘；重绘结果会替换该情绪，失败不会清掉旧图。
+    </div>
+    <form data-expr-palette autocomplete="off">${expressionPalette(set)}</form>
+    <div class="expr-grid">${items.map((item) => expressionCard(item, card)).join("")}</div>`;
+}
+
+function renderExpressions(panel) {
+  panel.innerHTML = shell({
+    kicker: "People · Expressions",
+    title: "表情差分",
+    count: `${expression.cards.length} 个角色`,
+    rows: expressionRows(),
+    detail: expressionDetail(),
+  });
+}
+
+async function loadExpressionAdmin(panel) {
+  panel.innerHTML = `<div class="bsx-loading">读取表情集…</div>`;
+  expression.error = "";
+  expression.notice = "";
+  try {
+    const [sets, cards, settings] = await Promise.all([
+      getJSON("api/expressions"),
+      getJSON("api/characters"),
+      getJSON("api/settings").catch(() => null),
+    ]);
+    expression.sets = Array.isArray(sets) ? sets : [];
+    expression.cards = Array.isArray(cards) ? cards : [];
+    expression.imageReady = Boolean(settings?.services?.image);
+    expression.imageModel = settings?.services?.image_model || "";
+    if (!expression.cards.some((card) => card.id === expression.selectedId)) {
+      expression.selectedId = expression.cards[0]?.id || "";
+    }
+  } catch (err) {
+    expression.error = err.message || String(err);
+    panel.innerHTML = errorBox(err);
+    return;
+  }
+  renderExpressions(panel);
+}
+
+function collectExpressionStyle(panel) {
+  const set = expressionCurrentSet();
+  const palette = {};
+  panel.querySelectorAll("[data-palette]").forEach((input) => {
+    palette[input.dataset.palette] = input.value;
+  });
+  return {
+    palette: { ...EXPRESSION_DEFAULT_PALETTE, ...(set?.palette || {}), ...palette },
+    hair_style: panel.querySelector("[data-hair-style]")?.value || set?.hair_style || "bob",
+  };
+}
+
+function cacheExpressionSet(set) {
+  if (!set?.character_id) return;
+  const index = expression.sets.findIndex((item) => item.character_id === set.character_id);
+  if (index >= 0) expression.sets[index] = set;
+  else expression.sets.push(set);
+}
+
+function broadcastExpressions() {
+  window.dispatchEvent(new CustomEvent("dimworld:expressions-changed"));
+}
+
+async function saveExpressionPalette(panel) {
+  const set = expressionCurrentSet();
+  if (!set || expression.busy) return;
+  const style = collectExpressionStyle(panel);
+  expression.busy = true;
+  renderExpressions(panel);
+  try {
+    // 只改配色时先取当前表情集，避免用页面上的旧 URL 覆盖刚生成的新图。
+    const fresh = await getJSON(expressionPath(set.character_id));
+    const saved = await send("PUT", expressionPath(set.character_id), {
+      palette: style.palette,
+      hair_style: style.hair_style,
+      items: fresh.items || [],
+    });
+    cacheExpressionSet(saved);
+    expression.notice = "配色已保存";
+    expression.error = "";
+    broadcastExpressions();
+    toast("配色已保存");
+  } catch (err) {
+    expression.error = err.message || String(err);
+    toast(expression.error, true);
+  } finally {
+    expression.busy = false;
+    if (panel.isConnected) renderExpressions(panel);
+  }
+}
+
+async function generateExpressions(panel, payload, successText) {
+  const set = expressionCurrentSet();
+  if (!set || expression.busy) return;
+  const style = collectExpressionStyle(panel);
+  expression.busy = true;
+  expression.error = "";
+  renderExpressions(panel);
+  try {
+    const result = await send("POST", expressionPath(set.character_id, "/generate"), {
+      ...payload,
+      ...style,
+    });
+    cacheExpressionSet(result);
+    expression.notice = successText;
+    broadcastExpressions();
+    toast(successText);
+  } catch (err) {
+    expression.error = err.message || String(err);
+    toast(expression.error, true);
+  } finally {
+    expression.busy = false;
+    if (panel.isConnected) renderExpressions(panel);
+  }
+}
+
+async function clearExpression(panel, emotion) {
+  const set = expressionCurrentSet();
+  if (!set || expression.busy || !emotion) return;
+  expression.busy = true;
+  expression.error = "";
+  renderExpressions(panel);
+  try {
+    const saved = await send("DELETE", expressionPath(set.character_id, `/${encodeURIComponent(emotion)}`));
+    cacheExpressionSet(saved);
+    expression.notice = "已清空";
+    broadcastExpressions();
+    toast("已清空该表情");
+  } catch (err) {
+    expression.error = err.message || String(err);
+    toast(expression.error, true);
+  } finally {
+    expression.busy = false;
+    if (panel.isConnected) renderExpressions(panel);
+  }
+}
+
+async function uploadExpression(panel, emotion, file) {
+  const set = expressionCurrentSet();
+  if (!set || !file || expression.busy) return;
+  if (file.size > 8 * 1024 * 1024) {
+    toast("图片不能超过 8 MB", true);
+    return;
+  }
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    toast("只支持 PNG / JPEG / WebP，SVG 请用代码生成", true);
+    return;
+  }
+  expression.busy = true;
+  expression.error = "";
+  renderExpressions(panel);
+  try {
+    const res = await fetch(apiUrl(expressionPath(set.character_id, `/${encodeURIComponent(emotion)}/upload`)), withToken({
+      method: "POST",
+      headers: { "content-type": file.type },
+      body: file,
+    }));
+    if (!res.ok) {
+      let message = `${res.status} ${res.statusText}`;
+      try {
+        const data = await res.json();
+        message = data.error || message;
+      } catch (_) {}
+      throw new Error(message);
+    }
+    cacheExpressionSet(await res.json());
+    expression.notice = "上传完成";
+    broadcastExpressions();
+    toast("上传完成");
+  } catch (err) {
+    expression.error = err.message || String(err);
+    toast(expression.error, true);
+  } finally {
+    expression.busy = false;
+    if (panel.isConnected) renderExpressions(panel);
+  }
+}
+
+function bindExpressions(panel) {
+  if (panel.dataset.bound) return;
+  panel.dataset.bound = "1";
+  panel.addEventListener("submit", (event) => event.preventDefault());
+  panel.addEventListener("click", async (event) => {
+    const row = event.target.closest("[data-expression-id]");
+    if (row) {
+      if (expression.busy) {
+        toast("正在生成，稍等再切角色", true);
+        return;
+      }
+      expression.selectedId = row.dataset.expressionId;
+      expression.error = "";
+      expression.notice = "";
+      renderExpressions(panel);
+      return;
+    }
+    const button = event.target.closest("[data-act]");
+    const act = button?.dataset.act;
+    if (!act) return;
+    if (act === "expr-save") {
+      await saveExpressionPalette(panel);
+      return;
+    }
+    if (act === "expr-missing") {
+      await generateExpressions(panel, { engine: "svg", overwrite: false }, "已补齐缺失的 SVG 表情");
+      return;
+    }
+    if (act === "expr-redraw") {
+      await generateExpressions(panel, { engine: "svg", overwrite: true }, "十张 SVG 已重绘");
+      return;
+    }
+    if (act === "expr-image") {
+      await generateExpressions(panel, { engine: "image", overwrite: false }, "模型已补齐缺失表情");
+      return;
+    }
+    const card = event.target.closest("[data-emotion]");
+    const emotion = card?.dataset.emotion;
+    if (act === "expr-one-svg") {
+      await generateExpressions(panel, { engine: "svg", overwrite: true, emotions: [emotion] }, "该表情已用 SVG 重绘");
+      return;
+    }
+    if (act === "expr-one-image") {
+      await generateExpressions(panel, { engine: "image", overwrite: true, emotions: [emotion] }, "该表情已用模型重绘");
+      return;
+    }
+    if (act === "expr-upload") {
+      card?.querySelector("[data-expr-file]")?.click();
+      return;
+    }
+    if (act === "expr-clear") {
+      await clearExpression(panel, emotion);
+    }
+  });
+  panel.addEventListener("change", async (event) => {
+    const input = event.target.closest("[data-expr-file]");
+    if (!input) return;
+    const card = input.closest("[data-emotion]");
+    const file = input.files?.[0];
+    input.value = "";
+    if (file && card) await uploadExpression(panel, card.dataset.emotion, file);
+  });
+}
+
 // ── 外壳 ────────────────────────────────────────────────────────────
 const panelsOf = (root) => ({
   characters: root.querySelector("#panel-characters"),
+  expressions: root.querySelector("#panel-expressions"),
   worlds: root.querySelector("#panel-worlds"),
   memory: root.querySelector("#panel-memory"),
   scene: root.querySelector("#panel-scene"),
@@ -1327,6 +1762,7 @@ const panelsOf = (root) => ({
 
 const loaders = {
   characters: loadCharacters,
+  expressions: loadExpressionAdmin,
   worlds: loadWorlds,
   memory: loadMemory,
   scene: loadScene,
@@ -1338,6 +1774,7 @@ const loaders = {
 
 const binders = {
   characters: bindCharacters,
+  expressions: bindExpressions,
   worlds: bindWorlds,
   memory: bindMemory,
   scene: bindScene,

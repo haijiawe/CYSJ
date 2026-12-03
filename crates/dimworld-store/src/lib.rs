@@ -22,9 +22,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dimworld_domain::{
-    ActorProfile, CharacterCard, ChatFile, ChatMessage, GenerationPreset, Group, MemoryKind,
-    MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona, QuickReply, RegexRule,
-    VariableStore, WorldInfoBook,
+    ActorProfile, CharacterCard, CharacterExpressions, ChatFile, ChatMessage, GenerationPreset,
+    Group, MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona,
+    QuickReply, RegexRule, VariableStore, WorldInfoBook,
 };
 pub use png_card::{read_card_json, update_card_json, write_card_png};
 use serde::{Deserialize, Serialize};
@@ -412,6 +412,15 @@ impl Store {
             if ext != "png" && ext != "json" {
                 continue;
             }
+            // 表情集也放在 characters/ 下，但它不是角色卡；不排除会把
+            // “白石凛.expressions”解析成一张 Unnamed 角色卡。
+            if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.ends_with(".expressions.json"))
+            {
+                continue;
+            }
             if let Ok(card) = self.load_character_path(&path) {
                 out.push(card);
             }
@@ -430,6 +439,37 @@ impl Store {
             return card_from_bytes(&json, &bytes);
         }
         Err(StoreError::NotFound(format!("角色卡 {id}")))
+    }
+
+    pub fn expressions_path(&self, id: &str) -> PathBuf {
+        self.characters_dir()
+            .join(format!("{}.expressions.json", safe_id(id)))
+    }
+
+    /// 读表情集。没有文件不是错误：返回 10 个空占位，后台可以直接补生成。
+    pub fn load_expressions(&self, id: &str) -> Result<CharacterExpressions, StoreError> {
+        let path = self.expressions_path(id);
+        let Some(bytes) = read_optional(&path)? else {
+            return Ok(CharacterExpressions::empty(id));
+        };
+        let mut set: CharacterExpressions = serde_json::from_slice(&bytes)?;
+        set.character_id = safe_id(id);
+        Ok(set.merged())
+    }
+
+    pub fn save_expressions(
+        &self,
+        set: &CharacterExpressions,
+    ) -> Result<CharacterExpressions, StoreError> {
+        let mut saved = set.clone().merged();
+        saved.character_id = safe_id(&set.character_id);
+        if saved.character_id.is_empty() {
+            return Err(StoreError::Conflict("表情集缺少角色 id".into()));
+        }
+        let path = self.expressions_path(&saved.character_id);
+        fs::create_dir_all(self.characters_dir())?;
+        atomic_write(&path, &serde_json::to_vec_pretty(&saved)?)?;
+        Ok(saved)
     }
 
     fn load_character_path(&self, path: &Path) -> Result<CharacterCard, StoreError> {
@@ -2240,6 +2280,27 @@ mod tests {
             .unwrap();
         let fresh = store.load_chat("hero", "fresh").unwrap();
         assert_eq!(fresh.messages.len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn expression_files_do_not_show_up_as_characters() {
+        let root = std::env::temp_dir().join(format!("dimworld-store-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        store
+            .save_character_json(&CharacterCard {
+                id: "白石凛".into(),
+                name: "白石凛".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let set = CharacterExpressions::empty("白石凛");
+        store.save_expressions(&set).unwrap();
+        let cards = store.list_characters().unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].name, "白石凛");
+        let loaded = store.load_expressions("白石凛").unwrap();
+        assert_eq!(loaded.items.len(), 10);
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -41,6 +41,234 @@ impl DepthPrompt {
     }
 }
 
+/// 表情差分的固定情绪集合。id 会进文件名、API 和前端 `data-emotion`，
+/// 因此只允许 ASCII 小写；新增只能往后加，不能改旧 id。
+pub const EXPRESSION_EMOTIONS: [&str; 10] = [
+    "neutral",
+    "smile",
+    "laugh",
+    "shy",
+    "sad",
+    "angry",
+    "surprised",
+    "thinking",
+    "sleepy",
+    "smug",
+];
+
+pub fn expression_label(emotion: &str) -> &'static str {
+    match emotion {
+        "neutral" => "平静",
+        "smile" => "微笑",
+        "laugh" => "大笑",
+        "shy" => "害羞",
+        "sad" => "难过",
+        "angry" => "生气",
+        "surprised" => "惊讶",
+        "thinking" => "思考",
+        "sleepy" => "困倦",
+        "smug" => "得意",
+        _ => "未知",
+    }
+}
+
+/// 给生图模型的英文表情描述；SVG 分支不依赖这段文本。
+pub fn expression_prompt(emotion: &str) -> &'static str {
+    match emotion {
+        "neutral" => "calm neutral expression, relaxed eyes, small closed mouth",
+        "smile" => "gentle warm smile, soft eyes, friendly",
+        "laugh" => "laughing happily, closed happy eyes, open mouth",
+        "shy" => "shy expression, blushing cheeks, averted gaze",
+        "sad" => "sad expression, downturned brows, teary eyes",
+        "angry" => "angry expression, furrowed brows, pouting frown",
+        "surprised" => "surprised expression, wide eyes, small open mouth",
+        "thinking" => "thinking expression, one eyebrow raised, looking aside",
+        "sleepy" => "sleepy expression, half-closed eyes, small yawn",
+        "smug" => "smug confident expression, half-lidded eyes, slight smirk",
+        _ => "calm neutral expression",
+    }
+}
+
+/// 一张已生成或上传的表情图标。`url` 为空表示这个情绪还没有图，
+/// 前端仍然渲染占位卡，方便补生成。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct ExpressionAsset {
+    pub emotion: String,
+    pub label: String,
+    pub url: Option<String>,
+    /// `svg` = 代码绘制，`image` = 本地/兼容生图模型，`upload` = 手动上传。
+    pub source: String,
+    pub updated_at_ms: u64,
+}
+
+/// 代码绘制 SVG 的配色。角色之间默认不同，但同一个角色重绘保持一致。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ExpressionPalette {
+    pub hair: String,
+    pub eye: String,
+    pub skin: String,
+    pub outfit: String,
+    pub accent: String,
+}
+
+impl Default for ExpressionPalette {
+    fn default() -> Self {
+        Self {
+            hair: "#f2a7c3".into(),
+            eye: "#6ec8ff".into(),
+            skin: "#ffe6d8".into(),
+            outfit: "#3a3f5c".into(),
+            accent: "#ff7aa2".into(),
+        }
+    }
+}
+
+fn expression_seed(text: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in text.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+impl ExpressionPalette {
+    /// 根据角色 id 稳定挑一套二次元配色；同一个角色每次启动都一样。
+    pub fn for_seed(seed: &str) -> Self {
+        const HAIR: [&str; 8] = [
+            "#f2a7c3", "#d9dee8", "#3a3a4a", "#f2d08a", "#8fb8e8", "#b79be8", "#b08062", "#9fe0c0",
+        ];
+        const EYE: [&str; 7] = [
+            "#6ec8ff", "#ff9ab0", "#b78cff", "#f5c46b", "#6fe0b0", "#e85d75", "#8fa8ff",
+        ];
+        const OUTFIT: [&str; 6] = [
+            "#3a3f5c", "#5a3f3a", "#2f5a52", "#5c4a68", "#6b2f3a", "#39465a",
+        ];
+        const ACCENT: [&str; 5] = ["#ff7aa2", "#7ad6ff", "#c39bff", "#ffc46b", "#7affc4"];
+        let hash = expression_seed(seed) as usize;
+        Self {
+            hair: HAIR[hash % HAIR.len()].into(),
+            eye: EYE[(hash / 7) % EYE.len()].into(),
+            skin: "#ffe6d8".into(),
+            outfit: OUTFIT[(hash / 13) % OUTFIT.len()].into(),
+            accent: ACCENT[(hash / 29) % ACCENT.len()].into(),
+        }
+    }
+}
+
+/// 一个角色的整套表情。存 `characters/{id}.expressions.json`，与角色卡分开，
+/// 避免频繁重绘把角色卡 JSON 写花。`items` 始终补齐 10 个情绪。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CharacterExpressions {
+    pub character_id: String,
+    pub style: String,
+    /// `bob` / `long` / `twin`；只影响代码绘制 SVG 的发型轮廓。
+    pub hair_style: String,
+    pub palette: ExpressionPalette,
+    pub items: Vec<ExpressionAsset>,
+    pub updated_at_ms: u64,
+}
+
+impl Default for CharacterExpressions {
+    fn default() -> Self {
+        Self {
+            character_id: String::new(),
+            style: "anime-chibi".into(),
+            hair_style: "bob".into(),
+            palette: ExpressionPalette::default(),
+            items: Vec::new(),
+            updated_at_ms: 0,
+        }
+    }
+}
+
+impl CharacterExpressions {
+    pub fn empty(character_id: &str) -> Self {
+        let hash = expression_seed(character_id) as usize;
+        let hair_styles = ["bob", "long", "twin"];
+        Self {
+            character_id: character_id.to_string(),
+            style: "anime-chibi".into(),
+            hair_style: hair_styles[hash % hair_styles.len()].into(),
+            palette: ExpressionPalette::for_seed(character_id),
+            items: Self::placeholder_items(),
+            updated_at_ms: 0,
+        }
+    }
+
+    fn placeholder_items() -> Vec<ExpressionAsset> {
+        EXPRESSION_EMOTIONS
+            .iter()
+            .map(|emotion| ExpressionAsset {
+                emotion: (*emotion).into(),
+                label: expression_label(emotion).into(),
+                url: None,
+                source: String::new(),
+                updated_at_ms: 0,
+            })
+            .collect()
+    }
+
+    /// 补齐缺的情绪、丢掉不认识的点、去掉重复项；旧文件升级后也能直接用。
+    pub fn merged(&self) -> Self {
+        let mut out = self.clone();
+        out.style = if out.style.trim().is_empty() {
+            "anime-chibi".into()
+        } else {
+            out.style.trim().to_string()
+        };
+        if !matches!(out.hair_style.as_str(), "bob" | "long" | "twin") {
+            out.hair_style = "bob".into();
+        }
+        let mut merged = Vec::with_capacity(EXPRESSION_EMOTIONS.len());
+        for emotion in EXPRESSION_EMOTIONS {
+            let existing = out
+                .items
+                .iter()
+                .find(|item| item.emotion == emotion && item.url.is_some());
+            let item = existing.cloned().unwrap_or(ExpressionAsset {
+                emotion: emotion.into(),
+                label: expression_label(emotion).into(),
+                url: None,
+                source: String::new(),
+                updated_at_ms: 0,
+            });
+            merged.push(ExpressionAsset {
+                emotion: emotion.into(),
+                label: expression_label(emotion).into(),
+                ..item
+            });
+        }
+        out.items = merged;
+        out
+    }
+
+    pub fn asset(&self, emotion: &str) -> Option<&ExpressionAsset> {
+        self.items
+            .iter()
+            .find(|item| item.emotion == emotion && item.url.is_some())
+    }
+
+    pub fn set_asset(&mut self, asset: ExpressionAsset) {
+        if !EXPRESSION_EMOTIONS.contains(&asset.emotion.as_str()) {
+            return;
+        }
+        if let Some(existing) = self
+            .items
+            .iter_mut()
+            .find(|item| item.emotion == asset.emotion)
+        {
+            *existing = asset;
+        } else {
+            self.items.push(asset);
+        }
+        self.items = self.merged().items;
+    }
+}
+
 /// 角色卡。`id` 是本地文件标识（角色图片文件名去掉扩展名），不写进卡片 JSON。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
