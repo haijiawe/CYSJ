@@ -9,8 +9,8 @@
 当前可以确认：
 
 - 恢复分支：`recovery-2026-12-03`
-- 本轮代码提交：`598ce81 recover: add MCP runtime status and reload`
-- 本轮代码改动：MCP 工具注册表、状态接口、热重载接口；新增运行时替换和失败保留旧工具测试
+- 本轮代码提交：`598ce81 recover: add MCP runtime status and reload`、`50eac6b recover: show MCP runtime status in agent settings`
+- 本轮代码改动：MCP 工具注册表、状态接口、热重载接口、Agent 设置面板；新增运行时替换和失败保留旧工具测试
 - `cargo fmt --all -- --check` 通过
 - `cargo check --workspace --all-targets` 通过
 - `cargo test --workspace` 通过：**281 个单测/集成测试 + 1 个 doctest 通过，0 failed，1 ignored doctest**

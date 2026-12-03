@@ -358,7 +358,7 @@ cargo build -p dimworld-cli                       -> Finished
 - `/api/agent/tools` 同时列出宿主工具和 MCP 工具，MCP 标记为 `source:"host"`。
 - Agent 设置抽屉“可用工具”下新增 MCP 状态行和重载按钮，成功、失败、保留旧工具都会显示。
 - CLI、SDK、embed 示例都已适配新字段；新增运行时替换和失败保留旧工具两个测试。
-- 代码提交：`598ce81 recover: add MCP runtime status and reload`。
+- 代码提交：`598ce81 recover: add MCP runtime status and reload`、`50eac6b recover: show MCP runtime status in agent settings`。
 
 ### 13.2 验证
 
