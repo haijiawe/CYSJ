@@ -301,6 +301,7 @@ cargo build -p dimworld-cli                       -> Finished
 - `/api/agent/tools` 返回 5 个工具，`test.echo` 的 `source` 为 `host`。
 - `POST /api/agent/mcp/reload` 返回 `ok:true`、`applied:true`、`tools:1`。
 - 把配置改成 `{"servers":[]}` 后重载，工具目录回到 4 个；恢复配置再重载，回到 5 个。
+- Agent 设置抽屉“可用工具”下新增 MCP 状态行和重载按钮。真实浏览器验证：正常配置显示“MCP 1 个工具 · 1/1 个 server”、工具 5/5；把命令改成不存在的路径后点击重载，页面显示“重载失败，已保留旧工具”并给出失败原因，工具仍为 5/5；恢复配置再重载，状态回到正常。
 - 临时 8015、配置目录和测试 server 已清理。
 
 8014 已换新二进制：27,120,640 字节，SHA256 `C28471C1EF46EB24E00FF04B6476A8B46AD97F0760B908C26C61BAC696335128`；PID `32452`，4 个内置工具、10 个恢复群、2 个角色，主舞台和 Agent 页均 200。当前未配置 `--mcp-config`，因此 `/api/agent/mcp` 返回 `configured:false`，重载返回 400；这是预期行为。
@@ -309,5 +310,4 @@ cargo build -p dimworld-cli                       -> Finished
 
 - 运行时增删 server 还没有独立 API：现在要改配置文件再调 `reload`，没有“把某个 server 写回配置/删除某个 server”的接口。
 - OAuth 交互式授权仍未做；当前 OAuth 只在配置里给 token_url/client 信息，不能弹授权页、接收回调或刷新 token。
-- Agent 页面还没有 MCP 状态/重载按钮，只有后端接口。
 - `creator/ensemble` 最新版提示词、原始聊天 JSONL/角色卡/世界书/swipes、原始 `.git` 仍未找回。
