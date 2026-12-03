@@ -452,7 +452,7 @@ cargo build -p dimworld-cli                      -> Finished
 
 最终二进制：`E:\cysj-target-api\debug\dimworld-cli.exe`，27,837,440 字节，SHA256 `65F38DA1379AC770FC74A72FEE58099D2B858F5AF0A830AAEFEB30A4BD9C221A`。
 
-8016 最终冒烟（PID `26348`）：2 个 server、1 个工具；`/export` 顶层 `servers` 2 条；用导出的根配置 `/import` 成功；`{"ok":true}` 被 400 拒绝；OAuth start 为 PKCE S256，无效 state 回调返回错误页。1440 和 1024 设置面板、资源/提示词弹窗、启停、路径切换和真实 UI 文件导入均已验证。
+8016 最终冒烟（PID `26348`）：2 个 server、1 个工具；`/export` 顶层 `servers` 2 条；用导出的根配置 `/import` 成功；`{"ok":true}` 被 400 拒绝；OAuth start 为 PKCE S256，无效 state 回调返回错误页。1440 和 1024 设置面板、资源/提示词弹窗、启停、路径切换和真实 UI 文件导入均已验证。验证后已停止 8016、OAuth mock 和探针进程，并删除 `mcp-full-smoke` 临时目录。
 
 8014 最终实例（PID `29556`）：仍为未配置 MCP，4/4 内置工具，`MCP 未配置`，页面加载 `agent.js?v=1796301000`，控制台无报错。
 

@@ -430,6 +430,8 @@ API 单测 112；`mcp_admin` 模块 8 个测试。最终二进制 `E:\cysj-targe
 - `POST /import` 传 `{"ok":true}` 返回 400，配置未被清空。
 - OAuth start 返回 `pkce=S256`，授权 URL 含 `code_challenge_method=S256`；无效 state 回调返回 200 错误页，含“不存在或已经使用过”。
 
+8016、OAuth mock 与探针进程在验证后已停止，`mcp-full-smoke` 临时目录已删除。
+
 真实浏览器回归：
 
 - 8016 1440 设置面板：`MCP 1 个工具 · 1/1 个 server`，工具 5/5；`probe` 与 `oauthprobe` 两行操作按钮齐全；资源弹窗可读 `mem://welcome`；提示词 `greet` 可用 `{"who":"UI"}` 取到 `hello UI`；停用/启用、配置路径切换均正常。
