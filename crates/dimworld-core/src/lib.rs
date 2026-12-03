@@ -848,6 +848,7 @@ impl Engine {
             logit_bias: std::collections::BTreeMap::new(),
             reasoning_effort: None,
             stop: Vec::new(),
+            tools: Vec::new(),
         };
 
         let mut stream = self.model.stream_chat(request).await?;
@@ -980,6 +981,7 @@ impl Engine {
             logit_bias: std::collections::BTreeMap::new(),
             reasoning_effort: None,
             stop: Vec::new(),
+            tools: Vec::new(),
         };
         let mut stream = self.model.stream_chat(request).await?;
         let mut text = String::new();
@@ -1034,6 +1036,7 @@ impl Engine {
             logit_bias: std::collections::BTreeMap::new(),
             reasoning_effort: None,
             stop: Vec::new(),
+            tools: Vec::new(),
         };
         let mut stream = self.model.stream_chat(request).await?;
         let mut text = String::new();
@@ -1086,6 +1089,7 @@ impl Engine {
             logit_bias: std::collections::BTreeMap::new(),
             reasoning_effort: None,
             stop: Vec::new(),
+            tools: Vec::new(),
         };
         let mut stream = self.model.stream_chat(request).await?;
         let mut output = String::new();
@@ -1701,6 +1705,7 @@ impl Engine {
             logit_bias: sampling.logit_bias,
             reasoning_effort: sampling.reasoning_effort,
             stop: sampling.stop,
+            tools: Vec::new(),
         }
     }
 

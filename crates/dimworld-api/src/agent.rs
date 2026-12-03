@@ -16,7 +16,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentPolicy, AgentRun, AgentRunLimits,
     AgentRunRequest, AgentRuntime, ApprovalGate, ApprovalRequest, FileAgentRunStore,
-    JsonModelPlanner, RunStoreError, SandboxPolicy, Tool, ToolContext, ToolError, ToolPermission,
+    LayeredPlanner, RunStoreError, SandboxPolicy, Tool, ToolContext, ToolError, ToolPermission,
     ToolRegistry, ToolSpec,
 };
 use dimworld_domain::{MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility};
@@ -395,7 +395,7 @@ async fn prepare_run(
     let cancellation = AgentCancellation::new();
 
     let registry = build_registry(state)?;
-    let planner = JsonModelPlanner::new(
+    let planner = LayeredPlanner::new(
         Arc::clone(&state.engine.model),
         state.engine.config.model.clone(),
     )
@@ -585,7 +585,7 @@ async fn prepare_resume(
             return Err(err);
         }
     };
-    let planner = JsonModelPlanner::new(
+    let planner = LayeredPlanner::new(
         Arc::clone(&state.engine.model),
         state.engine.config.model.clone(),
     )

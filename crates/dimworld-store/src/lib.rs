@@ -2789,6 +2789,28 @@ mod tests {
     }
 
     #[test]
+    fn repeated_lease_cycles_reuse_one_lock_file() {
+        let root = std::env::temp_dir().join(format!("dimworld-lease-reuse-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        for _ in 0..50 {
+            let lease = store
+                .try_lock_generation("chat", "owner", "same-chat")
+                .unwrap()
+                .expect("lease");
+            drop(lease);
+        }
+        let locks: Vec<_> = fs::read_dir(store.locks_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("lease-"))
+            .collect();
+        // 锁文件按 key 固定复用，不随请求次数增长；目录规模由会话/群数量决定。
+        assert_eq!(locks.len(), 1, "同一会话重复加锁不应产生新锁文件");
+        assert_eq!(locks[0].metadata().unwrap().len(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn preset_and_variable_files_are_loadable() {
         let root = std::env::temp_dir().join(format!("dimworld-vars-{}", Uuid::new_v4()));
         let store = Store::new(&root).unwrap();

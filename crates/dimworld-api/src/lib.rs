@@ -1678,6 +1678,60 @@ mod tests {
         }
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn quota_reservation_concurrent_requests_stay_under_limit() {
+        let app = test_app_with_limits(ApiLimits::daily_token_limit(100));
+        // 用独立 OS 线程并发打同一个账本：每个线程自带 current_thread runtime，
+        // 避免同步文件锁把 tokio worker 全部堵死，能真实压到跨线程竞争。
+        let start = Arc::new(std::sync::Barrier::new(10));
+        let after = Arc::new(std::sync::Barrier::new(10));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut handles = Vec::new();
+        for _ in 0..10 {
+            let state = Arc::clone(&app.state);
+            let start = Arc::clone(&start);
+            let after = Arc::clone(&after);
+            let tx = tx.clone();
+            handles.push(std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("test runtime");
+                start.wait();
+                let reservation = match rt.block_on(reserve_token_quota_for(&state, 30)) {
+                    Ok(reservation) => {
+                        tx.send(true).expect("report accepted");
+                        Some(reservation)
+                    }
+                    Err(_) => {
+                        tx.send(false).expect("report rejected");
+                        None
+                    }
+                };
+                // 所有线程都完成预扣判断后再统一释放，成功者不能提前 Drop。
+                after.wait();
+                drop(reservation);
+            }));
+        }
+        drop(tx);
+
+        let mut accepted = 0usize;
+        let mut rejected = 0usize;
+        for _ in 0..10 {
+            if rx.recv().expect("quota result") {
+                accepted += 1;
+            } else {
+                rejected += 1;
+            }
+        }
+        assert_eq!(accepted, 3, "100 额度、每笔 30，只能成功 3 笔");
+        assert_eq!(rejected, 7);
+
+        for handle in handles {
+            handle.join().expect("quota thread");
+        }
+    }
+
     #[tokio::test]
     async fn quota_reservation_is_shared_across_state_instances() {
         let app = test_app_with_limits(ApiLimits::daily_token_limit(100));

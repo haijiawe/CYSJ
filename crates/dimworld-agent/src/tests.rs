@@ -1,1 +1,273 @@
-//! Agent 运行层测试在迁移中丢失；保留空模块以便 workspace 编译。
+//! Agent 规划器与运行层的最小回归测试。
+//!
+//! 这里用脚本化 `ModelPort`，不访问真实模型：覆盖原生 tool call 分片归并、
+//! 文本 finish、多个工具拒绝，以及原生请求失败后回退 JSON 协议。
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use dimworld_llm::{
+    ChatDelta, ChatRequest, ChatStream, ChatToolCall, ChatUsage, LlmError, ModelPort,
+};
+use serde_json::json;
+
+use crate::{
+    AgentAction, AgentDecision, AgentError, AgentPlanner, AgentStep, NativeToolPlanner,
+    PlannerRequest, ToolSpec,
+};
+
+struct ScriptedModel {
+    responses: Mutex<VecDeque<Result<Vec<ChatDelta>, LlmError>>>,
+    requests: Mutex<Vec<ChatRequest>>,
+    native: bool,
+}
+
+impl ScriptedModel {
+    fn new(responses: Vec<Result<Vec<ChatDelta>, LlmError>>, native: bool) -> Arc<Self> {
+        Arc::new(Self {
+            responses: Mutex::new(responses.into()),
+            requests: Mutex::new(Vec::new()),
+            native,
+        })
+    }
+
+    fn requests(&self) -> Vec<ChatRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl ModelPort for ScriptedModel {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        self.requests.lock().unwrap().push(request);
+        let response = self
+            .responses
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("scripted response");
+        match response {
+            Ok(deltas) => {
+                let items: Vec<Result<ChatDelta, LlmError>> = deltas.into_iter().map(Ok).collect();
+                Ok(ChatStream::new(futures_util::stream::iter(items)))
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    fn supports_native_tools(&self) -> bool {
+        self.native
+    }
+}
+
+fn tool_call(index: u32, id: &str, name: &str, arguments: &str) -> ChatDelta {
+    ChatDelta::ToolCall(ChatToolCall {
+        index,
+        id: id.into(),
+        name: name.into(),
+        arguments: arguments.into(),
+    })
+}
+
+fn planner_request() -> PlannerRequest {
+    PlannerRequest {
+        goal: "掷一个二十面骰".into(),
+        system: None,
+        tools: vec![ToolSpec::read(
+            "dice.roll",
+            "掷骰子",
+            json!({"type": "object", "properties": {"sides": {"type": "integer"}}}),
+        )],
+        steps: Vec::new(),
+        step: 0,
+    }
+}
+
+#[tokio::test]
+async fn native_planner_merges_tool_call_fragments() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![
+            ChatDelta::Content("先掷骰".into()),
+            tool_call(0, "call_1", "dice.roll", "{\"sides\":"),
+            tool_call(0, "", "", "20}"),
+            ChatDelta::Usage(ChatUsage {
+                prompt_tokens: 10,
+                completion_tokens: 5,
+                cached_tokens: 1,
+            }),
+        ])],
+        true,
+    );
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let output = planner.decide(&planner_request()).await.unwrap();
+
+    match output.decision {
+        AgentDecision::Tool {
+            tool,
+            arguments,
+            thought,
+        } => {
+            assert_eq!(tool, "dice.roll");
+            assert_eq!(arguments["sides"], 20);
+            assert_eq!(thought.as_deref(), Some("先掷骰"));
+        }
+        _ => panic!("expected tool decision"),
+    }
+    assert_eq!(output.usage.prompt_tokens, 10);
+    assert_eq!(output.usage.completion_tokens, 5);
+
+    let request = &model.requests()[0];
+    assert_eq!(request.tools.len(), 1);
+    assert_eq!(request.tools[0].name, "dice.roll");
+}
+
+#[tokio::test]
+async fn native_planner_finishes_on_plain_text() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![ChatDelta::Content("答案就是 42。".into())])],
+        true,
+    );
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let output = planner.decide(&planner_request()).await.unwrap();
+
+    match output.decision {
+        AgentDecision::Finish { answer, .. } => assert_eq!(answer, "答案就是 42。"),
+        _ => panic!("expected finish"),
+    }
+}
+
+#[tokio::test]
+async fn native_planner_estimates_usage_when_upstream_omits_it() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![ChatDelta::Content("没有 usage 也要记账。".into())])],
+        true,
+    );
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let output = planner.decide(&planner_request()).await.unwrap();
+
+    assert!(
+        output.usage.prompt_tokens > 0,
+        "上游没有 usage 时至少要估算 prompt token"
+    );
+    assert!(
+        output.usage.completion_tokens > 0,
+        "上游没有 usage 时至少要估算 completion token"
+    );
+}
+
+#[tokio::test]
+async fn native_planner_replays_tool_call_and_result_messages() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![ChatDelta::Content("结果已经拿到。".into())])],
+        true,
+    );
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let mut request = planner_request();
+    request.steps.push(AgentStep {
+        index: 0,
+        thought: None,
+        action: AgentAction::Tool {
+            name: "dice.roll".into(),
+            arguments: json!({"sides": 20}),
+        },
+        observation: Some(json!({"total": 16})),
+        error: None,
+        duration_ms: 0,
+    });
+
+    planner.decide(&request).await.unwrap();
+    let messages = &model.requests()[0].messages;
+    let call = messages
+        .iter()
+        .find(|message| !message.tool_calls.is_empty())
+        .expect("assistant tool_call 必须回喂");
+    assert_eq!(call.role, "assistant");
+    assert_eq!(call.tool_calls[0].name, "dice.roll");
+    let result = messages
+        .iter()
+        .find(|message| message.tool_call_id.is_some())
+        .expect("tool result 必须回喂");
+    assert_eq!(result.role, "tool");
+    assert_eq!(result.tool_call_id.as_deref(), Some("call_0"));
+    assert!(result.content.contains("16"));
+}
+
+#[tokio::test]
+async fn native_planner_rejects_multiple_tool_calls() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![
+            tool_call(0, "call_1", "dice.roll", "{\"sides\":20}"),
+            tool_call(1, "call_2", "dice.roll", "{\"sides\":6}"),
+        ])],
+        true,
+    );
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let err = planner.decide(&planner_request()).await.unwrap_err();
+    assert!(matches!(err, AgentError::InvalidDecision(_)));
+}
+
+#[tokio::test]
+async fn native_planner_accepts_json_fallback_content() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![ChatDelta::Content(
+            "{\"action\":\"tool\",\"tool\":\"dice.roll\",\"arguments\":{\"sides\":20}}".into(),
+        )])],
+        true,
+    );
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let output = planner.decide(&planner_request()).await.unwrap();
+    match output.decision {
+        AgentDecision::Tool {
+            tool, arguments, ..
+        } => {
+            assert_eq!(tool, "dice.roll");
+            assert_eq!(arguments["sides"], 20);
+        }
+        _ => panic!("expected tool decision"),
+    }
+}
+
+#[tokio::test]
+async fn layered_planner_falls_back_to_json_after_native_rejection() {
+    let model = ScriptedModel::new(
+        vec![
+            Err(LlmError::Upstream(400, "tools unsupported".into())),
+            Ok(vec![ChatDelta::Content(
+                "{\"action\":\"finish\",\"answer\":\"回退成功\"}".into(),
+            )]),
+        ],
+        true,
+    );
+    let planner =
+        crate::LayeredPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let output = planner.decide(&planner_request()).await.unwrap();
+
+    match output.decision {
+        AgentDecision::Finish { answer, .. } => assert_eq!(answer, "回退成功"),
+        _ => panic!("expected finish"),
+    }
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(!requests[0].tools.is_empty(), "首次应尝试原生工具");
+    assert!(requests[1].tools.is_empty(), "回退后应走 JSON 协议");
+}
+
+#[tokio::test]
+async fn layered_planner_uses_native_when_available() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![tool_call(
+            0,
+            "call_1",
+            "dice.roll",
+            "{\"sides\":20}",
+        )])],
+        true,
+    );
+    let planner =
+        crate::LayeredPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let output = planner.decide(&planner_request()).await.unwrap();
+
+    assert!(matches!(output.decision, AgentDecision::Tool { .. }));
+    assert_eq!(model.requests().len(), 1);
+}

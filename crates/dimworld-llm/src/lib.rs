@@ -27,6 +27,12 @@ pub struct InMessage {
     /// 示例对话用：example_user / example_assistant；群聊历史用角色名。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// 原生工具协议：assistant 消息携带的 tool_call。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ChatToolCall>,
+    /// 原生工具协议：工具结果消息对应的 call id。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
 }
 
 impl InMessage {
@@ -35,6 +41,8 @@ impl InMessage {
             role: role.into(),
             content: content.into(),
             name: None,
+            tool_calls: Vec::new(),
+            tool_call_id: None,
         }
     }
 
@@ -47,6 +55,43 @@ impl InMessage {
             role: role.into(),
             content: content.into(),
             name: Some(name.into()),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+
+    /// assistant 的原生工具调用消息。`content` 留空时按协议输出 null/空块。
+    pub fn tool_call(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        arguments: impl Into<String>,
+    ) -> Self {
+        Self {
+            role: "assistant".into(),
+            content: String::new(),
+            name: None,
+            tool_calls: vec![ChatToolCall {
+                index: 0,
+                id: id.into(),
+                name: name.into(),
+                arguments: arguments.into(),
+            }],
+            tool_call_id: None,
+        }
+    }
+
+    /// 工具执行结果消息；`name` 供 Gemini functionResponse 使用。
+    pub fn tool_result(
+        call_id: impl Into<String>,
+        name: impl Into<String>,
+        content: impl Into<String>,
+    ) -> Self {
+        Self {
+            role: "tool".into(),
+            content: content.into(),
+            name: Some(name.into()),
+            tool_calls: Vec::new(),
+            tool_call_id: Some(call_id.into()),
         }
     }
 }
@@ -68,6 +113,8 @@ pub struct ChatRequest {
     pub logit_bias: std::collections::BTreeMap<String, f32>,
     pub reasoning_effort: Option<String>,
     pub stop: Vec<String>,
+    /// 原生 function calling 的工具定义；空表示走文本协议。
+    pub tools: Vec<ChatToolSpec>,
 }
 
 impl Default for ChatRequest {
@@ -88,6 +135,25 @@ impl Default for ChatRequest {
             logit_bias: std::collections::BTreeMap::new(),
             reasoning_effort: None,
             stop: Vec::new(),
+            tools: Vec::new(),
+        }
+    }
+}
+
+/// 原生工具定义。`parameters` 是 JSON Schema；不同协议只在请求体里换字段名。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+impl ChatToolSpec {
+    pub fn new(name: impl Into<String>, description: impl Into<String>, parameters: Value) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+            parameters,
         }
     }
 }
@@ -101,8 +167,12 @@ pub struct ChatUsage {
 }
 
 /// 模型请求的工具调用片段。运行层只透传，不在这里执行。
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// `index` 用来把流式片段归并到同一次调用；OpenAI 兼容协议会分片返回
+/// `id/name/arguments`，Anthropic 只给 `input_json_delta`，Gemini 一次给完整对象。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChatToolCall {
+    pub index: u32,
     pub id: String,
     pub name: String,
     pub arguments: String,
@@ -152,6 +222,12 @@ impl ChatStream {
 #[async_trait]
 pub trait ModelPort: Send + Sync {
     async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError>;
+
+    /// 协议层是否支持原生工具调用。默认 false；具体实现只在请求体能
+    /// 携带 tools 且响应能解析 tool call 时返回 true。
+    fn supports_native_tools(&self) -> bool {
+        false
+    }
 }
 
 /// 上游重试策略。只重试“请求还没开始出字”的失败；流到一半断了不能悄悄重来，
@@ -236,6 +312,10 @@ impl ModelPort for RetryingModel {
             }
         }
         Err(last_err.unwrap_or_else(|| LlmError::Protocol("重试未执行".into())))
+    }
+
+    fn supports_native_tools(&self) -> bool {
+        self.inner.supports_native_tools()
     }
 }
 
@@ -479,6 +559,10 @@ impl ModelPort for OpenAiCompatible {
             .await?;
         ensure_success(response).await
     }
+
+    fn supports_native_tools(&self) -> bool {
+        true
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -551,6 +635,10 @@ impl ModelPort for Anthropic {
             .await?;
         ensure_success_with(response, parse_anthropic_sse).await
     }
+
+    fn supports_native_tools(&self) -> bool {
+        true
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -589,16 +677,65 @@ impl ModelPort for Gemini {
             .await?;
         ensure_success_with(response, parse_gemini_sse).await
     }
+
+    fn supports_native_tools(&self) -> bool {
+        true
+    }
 }
 
 // ---------------------------------------------------------------------------
 // 请求体
 // ---------------------------------------------------------------------------
 
+fn openai_messages(messages: &[InMessage]) -> Vec<Value> {
+    messages
+        .iter()
+        .map(|message| {
+            if !message.tool_calls.is_empty() {
+                let calls: Vec<Value> = message
+                    .tool_calls
+                    .iter()
+                    .map(|call| {
+                        json!({
+                            "id": call.id,
+                            "type": "function",
+                            "function": {
+                                "name": call.name,
+                                "arguments": call.arguments,
+                            }
+                        })
+                    })
+                    .collect();
+                return json!({
+                    "role": "assistant",
+                    "content": if message.content.is_empty() {
+                        Value::Null
+                    } else {
+                        json!(message.content)
+                    },
+                    "tool_calls": calls,
+                });
+            }
+            if let Some(call_id) = &message.tool_call_id {
+                return json!({
+                    "role": "tool",
+                    "tool_call_id": call_id,
+                    "content": message.content,
+                });
+            }
+            let mut value = json!({"role": message.role, "content": message.content});
+            if let Some(name) = &message.name {
+                value["name"] = json!(name);
+            }
+            value
+        })
+        .collect()
+}
+
 fn build_request_body(request: &ChatRequest) -> Value {
     let mut body = json!({
         "model": request.model,
-        "messages": request.messages,
+        "messages": openai_messages(&request.messages),
         "stream": true,
         "temperature": request.temperature,
         "top_p": request.top_p,
@@ -607,6 +744,23 @@ fn build_request_body(request: &ChatRequest) -> Value {
     });
     if let Some(max) = request.max_tokens {
         body["max_tokens"] = json!(max);
+    }
+    if !request.tools.is_empty() {
+        body["tools"] = json!(
+            request
+                .tools
+                .iter()
+                .map(|tool| json!({
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.parameters,
+                    }
+                }))
+                .collect::<Vec<_>>()
+        );
+        body["tool_choice"] = json!("auto");
     }
     if let Some(top_k) = request.top_k {
         body["top_k"] = json!(top_k);
@@ -685,6 +839,10 @@ fn build_text_completion_body(request: &ChatRequest) -> Value {
     body
 }
 
+fn tool_input_json(arguments: &str) -> Value {
+    serde_json::from_str(arguments).unwrap_or_else(|_| json!({"_raw": arguments}))
+}
+
 fn build_anthropic_body(request: &ChatRequest) -> Value {
     let system: String = request
         .messages
@@ -698,6 +856,31 @@ fn build_anthropic_body(request: &ChatRequest) -> Value {
         .iter()
         .filter(|m| m.role != "system")
         .map(|m| {
+            if !m.tool_calls.is_empty() {
+                let mut blocks = Vec::new();
+                if !m.content.trim().is_empty() {
+                    blocks.push(json!({"type": "text", "text": m.content}));
+                }
+                for call in &m.tool_calls {
+                    blocks.push(json!({
+                        "type": "tool_use",
+                        "id": call.id,
+                        "name": call.name,
+                        "input": tool_input_json(&call.arguments),
+                    }));
+                }
+                return json!({"role": "assistant", "content": blocks});
+            }
+            if let Some(call_id) = &m.tool_call_id {
+                return json!({
+                    "role": "user",
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": call_id,
+                        "content": m.content,
+                    }],
+                });
+            }
             let role = if m.role == "assistant" {
                 "assistant"
             } else {
@@ -723,6 +906,20 @@ fn build_anthropic_body(request: &ChatRequest) -> Value {
     if !system.trim().is_empty() {
         body["system"] = json!(system);
     }
+    if !request.tools.is_empty() {
+        body["tools"] = json!(
+            request
+                .tools
+                .iter()
+                .map(|tool| json!({
+                    "name": tool.name,
+                    "description": tool.description,
+                    "input_schema": tool.parameters,
+                }))
+                .collect::<Vec<_>>()
+        );
+        body["tool_choice"] = json!({"type": "auto"});
+    }
     if let Some(top_k) = request.top_k {
         body["top_k"] = json!(top_k);
     }
@@ -743,6 +940,39 @@ fn build_gemini_body(request: &ChatRequest) -> Value {
     let mut contents: Vec<Value> = Vec::new();
     let mut last_role = "";
     for message in request.messages.iter().filter(|m| m.role != "system") {
+        if !message.tool_calls.is_empty() {
+            let parts: Vec<Value> = message
+                .tool_calls
+                .iter()
+                .map(|call| {
+                    json!({
+                        "functionCall": {
+                            "name": call.name,
+                            "args": tool_input_json(&call.arguments),
+                        }
+                    })
+                })
+                .collect();
+            contents.push(json!({"role": "model", "parts": parts}));
+            last_role = "model";
+            continue;
+        }
+        if message.tool_call_id.is_some() {
+            let name = message.name.as_deref().unwrap_or("tool");
+            let response = serde_json::from_str::<Value>(&message.content)
+                .unwrap_or_else(|_| json!({"result": message.content}));
+            contents.push(json!({
+                "role": "user",
+                "parts": [{
+                    "functionResponse": {
+                        "name": name,
+                        "response": response,
+                    }
+                }],
+            }));
+            last_role = "user";
+            continue;
+        }
         let role = if message.role == "assistant" {
             "model"
         } else {
@@ -774,6 +1004,20 @@ fn build_gemini_body(request: &ChatRequest) -> Value {
     });
     if !system.trim().is_empty() {
         body["systemInstruction"] = json!({"parts": [{"text": system}]});
+    }
+    if !request.tools.is_empty() {
+        body["tools"] = json!([{
+            "functionDeclarations": request
+                .tools
+                .iter()
+                .map(|tool| json!({
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.parameters,
+                }))
+                .collect::<Vec<_>>()
+        }]);
+        body["toolConfig"] = json!({"functionCallingConfig": {"mode": "AUTO"}});
     }
     if let Some(top_k) = request.top_k {
         body["generationConfig"]["topK"] = json!(top_k);
@@ -818,13 +1062,18 @@ fn sse_stream(response: reqwest::Response, parse: fn(&str) -> SseBlock) -> ChatS
                 if let Some(idx) = find_subsequence(&buffer, b"\n\n") {
                     let block: Vec<u8> = buffer.drain(..idx + 2).collect();
                     match parse(&String::from_utf8_lossy(&block)) {
-                        SseBlock::Delta { content, reasoning } => {
+                        SseBlock::Delta {
+                            content,
+                            reasoning,
+                            tool_calls,
+                        } => {
                             if let Some(text) = reasoning {
                                 pending.push(ChatDelta::Reasoning(text));
                             }
                             if let Some(text) = content {
                                 pending.push(ChatDelta::Content(text));
                             }
+                            pending.extend(tool_calls.into_iter().map(ChatDelta::ToolCall));
                             if !pending.is_empty() {
                                 return Some((
                                     Ok(pending.remove(0)),
@@ -877,6 +1126,7 @@ enum SseBlock {
     Delta {
         content: Option<String>,
         reasoning: Option<String>,
+        tool_calls: Vec<ChatToolCall>,
     },
     Done,
     Ignore,
@@ -911,12 +1161,61 @@ fn upstream_error(value: &Value) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+fn tool_argument_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn parse_openai_tool_calls(delta: &Value) -> Vec<ChatToolCall> {
+    let Some(items) = delta.get("tool_calls").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .enumerate()
+        .filter_map(|(position, item)| {
+            let index = item
+                .get("index")
+                .and_then(Value::as_u64)
+                .unwrap_or(position as u64) as u32;
+            let id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let function = item.get("function");
+            let name = function
+                .and_then(|f| f.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let arguments = function
+                .and_then(|f| f.get("arguments"))
+                .map(tool_argument_text)
+                .unwrap_or_default();
+            if id.is_empty() && name.is_empty() && arguments.is_empty() {
+                return None;
+            }
+            Some(ChatToolCall {
+                index,
+                id,
+                name,
+                arguments,
+            })
+        })
+        .collect()
+}
+
 fn parse_openai_sse(block: &str) -> SseBlock {
     if block.contains("[DONE]") {
         return SseBlock::Done;
     }
     let mut last_content: Option<String> = None;
     let mut last_reasoning: Option<String> = None;
+    let mut tool_calls = Vec::new();
     for value in data_payloads(block) {
         if let Some(err) = upstream_error(&value) {
             return SseBlock::Error(LlmError::Upstream(200, err));
@@ -951,21 +1250,16 @@ fn parse_openai_sse(block: &str) -> SseBlock {
                 last_reasoning = Some(text);
             }
         }
+        tool_calls.extend(parse_openai_tool_calls(delta));
     }
-    match (last_content, last_reasoning) {
-        (Some(content), Some(reasoning)) => SseBlock::Delta {
-            content: Some(content),
-            reasoning: Some(reasoning),
-        },
-        (Some(content), None) => SseBlock::Delta {
-            content: Some(content),
-            reasoning: None,
-        },
-        (None, Some(reasoning)) => SseBlock::Delta {
-            content: None,
-            reasoning: Some(reasoning),
-        },
-        (None, None) => SseBlock::Ignore,
+    if last_content.is_none() && last_reasoning.is_none() && tool_calls.is_empty() {
+        SseBlock::Ignore
+    } else {
+        SseBlock::Delta {
+            content: last_content,
+            reasoning: last_reasoning,
+            tool_calls,
+        }
     }
 }
 
@@ -992,6 +1286,7 @@ fn parse_text_completion_sse(block: &str) -> SseBlock {
         Some(text) => SseBlock::Delta {
             content: Some(text),
             reasoning: None,
+            tool_calls: Vec::new(),
         },
         None => SseBlock::Ignore,
     }
@@ -1006,20 +1301,73 @@ fn parse_anthropic_sse(block: &str) -> SseBlock {
             .get("type")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        let index = value.get("index").and_then(Value::as_u64).unwrap_or(0) as u32;
         if kind == "message_stop" {
             return SseBlock::Done;
         }
-        if kind == "content_block_delta"
-            && let Some(text) = value
-                .get("delta")
+        if kind == "content_block_start" {
+            let content_block = value.get("content_block");
+            if content_block
+                .and_then(|b| b.get("type"))
+                .and_then(Value::as_str)
+                == Some("tool_use")
+            {
+                let content_block = content_block.expect("tool_use block");
+                return SseBlock::Delta {
+                    content: None,
+                    reasoning: None,
+                    tool_calls: vec![ChatToolCall {
+                        index,
+                        id: content_block
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        name: content_block
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        arguments: String::new(),
+                    }],
+                };
+            }
+        }
+        if kind == "content_block_delta" {
+            let delta = value.get("delta");
+            let delta_type = delta
+                .and_then(|d| d.get("type"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if delta_type == "input_json_delta" {
+                let partial = delta
+                    .and_then(|d| d.get("partial_json"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if !partial.is_empty() {
+                    return SseBlock::Delta {
+                        content: None,
+                        reasoning: None,
+                        tool_calls: vec![ChatToolCall {
+                            index,
+                            id: String::new(),
+                            name: String::new(),
+                            arguments: partial.to_string(),
+                        }],
+                    };
+                }
+            }
+            if let Some(text) = delta
                 .and_then(|d| d.get("text"))
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
-        {
-            return SseBlock::Delta {
-                content: Some(text.to_string()),
-                reasoning: None,
-            };
+            {
+                return SseBlock::Delta {
+                    content: Some(text.to_string()),
+                    reasoning: None,
+                    tool_calls: Vec::new(),
+                };
+            }
         }
     }
     SseBlock::Ignore
@@ -1027,6 +1375,7 @@ fn parse_anthropic_sse(block: &str) -> SseBlock {
 
 fn parse_gemini_sse(block: &str) -> SseBlock {
     let mut text = String::new();
+    let mut tool_calls = Vec::new();
     for value in data_payloads(block) {
         if let Some(err) = upstream_error(&value) {
             return SseBlock::Error(LlmError::Upstream(200, err));
@@ -1038,19 +1387,36 @@ fn parse_gemini_sse(block: &str) -> SseBlock {
             .and_then(|c| c.get("parts"))
             .and_then(Value::as_array)
         {
-            for part in parts {
+            for (index, part) in parts.iter().enumerate() {
                 if let Some(piece) = part.get("text").and_then(Value::as_str) {
                     text.push_str(piece);
+                }
+                if let Some(call) = part.get("functionCall") {
+                    let name = call
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let arguments = call.get("args").map(tool_argument_text).unwrap_or_default();
+                    if !name.is_empty() {
+                        tool_calls.push(ChatToolCall {
+                            index: index as u32,
+                            id: String::new(),
+                            name,
+                            arguments,
+                        });
+                    }
                 }
             }
         }
     }
-    if text.is_empty() {
+    if text.is_empty() && tool_calls.is_empty() {
         SseBlock::Ignore
     } else {
         SseBlock::Delta {
-            content: Some(text),
+            content: (!text.is_empty()).then_some(text),
             reasoning: None,
+            tool_calls,
         }
     }
 }
@@ -1094,6 +1460,7 @@ mod tests {
             logit_bias: std::collections::BTreeMap::from([("50256".into(), -1.0)]),
             reasoning_effort: Some("medium".into()),
             stop: vec!["\nUser:".into()],
+            tools: Vec::new(),
         }
     }
 
@@ -1145,6 +1512,133 @@ mod tests {
         assert_eq!(body["max_tokens"], 300);
         assert_eq!(body["stop"][0], "\nUser:");
         assert_eq!(body["messages"][1]["name"], "example_user");
+    }
+
+    fn sample_tool() -> ChatToolSpec {
+        ChatToolSpec::new(
+            "dice.roll",
+            "掷骰子",
+            json!({"type": "object", "properties": {"sides": {"type": "integer"}}}),
+        )
+    }
+
+    #[test]
+    fn request_body_carries_native_tools() {
+        let mut request = sample_request();
+        request.tools = vec![sample_tool()];
+        let body = build_request_body(&request);
+        assert_eq!(body["tools"][0]["type"], "function");
+        assert_eq!(body["tools"][0]["function"]["name"], "dice.roll");
+        assert_eq!(body["tool_choice"], "auto");
+
+        let anthropic = build_anthropic_body(&request);
+        assert_eq!(anthropic["tools"][0]["name"], "dice.roll");
+        assert_eq!(anthropic["tools"][0]["input_schema"]["type"], "object");
+        assert_eq!(anthropic["tool_choice"]["type"], "auto");
+
+        let gemini = build_gemini_body(&request);
+        assert_eq!(
+            gemini["tools"][0]["functionDeclarations"][0]["name"],
+            "dice.roll"
+        );
+        assert_eq!(
+            gemini["toolConfig"]["functionCallingConfig"]["mode"],
+            "AUTO"
+        );
+    }
+
+    #[test]
+    fn request_body_carries_tool_history() {
+        let mut request = sample_request();
+        request.messages = vec![
+            InMessage::new("system", "你是决策器"),
+            InMessage::new("user", "掷骰"),
+            InMessage::tool_call("call_1", "dice.roll", "{\"sides\":20}"),
+            InMessage::tool_result("call_1", "dice.roll", "{\"total\":16}"),
+            InMessage::new("user", "继续"),
+        ];
+
+        let openai = build_request_body(&request);
+        assert_eq!(openai["messages"][2]["role"], "assistant");
+        assert_eq!(openai["messages"][2]["tool_calls"][0]["id"], "call_1");
+        assert_eq!(
+            openai["messages"][2]["tool_calls"][0]["function"]["name"],
+            "dice.roll"
+        );
+        assert_eq!(openai["messages"][3]["role"], "tool");
+        assert_eq!(openai["messages"][3]["tool_call_id"], "call_1");
+
+        let anthropic = build_anthropic_body(&request);
+        assert_eq!(anthropic["messages"][1]["content"][0]["type"], "tool_use");
+        assert_eq!(anthropic["messages"][1]["content"][0]["name"], "dice.roll");
+        assert_eq!(
+            anthropic["messages"][2]["content"][0]["type"],
+            "tool_result"
+        );
+        assert_eq!(
+            anthropic["messages"][2]["content"][0]["tool_use_id"],
+            "call_1"
+        );
+
+        let gemini = build_gemini_body(&request);
+        assert_eq!(
+            gemini["contents"][1]["parts"][0]["functionCall"]["name"],
+            "dice.roll"
+        );
+        assert_eq!(
+            gemini["contents"][2]["parts"][0]["functionResponse"]["name"],
+            "dice.roll"
+        );
+    }
+
+    #[test]
+    fn parses_openai_tool_call_fragments() {
+        let block = r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"dice.roll","arguments":"{\"sides\":20}"}}]}}]}"#;
+        match parse_openai_sse(block) {
+            SseBlock::Delta { tool_calls, .. } => {
+                assert_eq!(tool_calls.len(), 1);
+                assert_eq!(tool_calls[0].index, 0);
+                assert_eq!(tool_calls[0].id, "call_1");
+                assert_eq!(tool_calls[0].name, "dice.roll");
+                assert_eq!(tool_calls[0].arguments, r#"{"sides":20}"#);
+            }
+            _ => panic!("expected tool call delta"),
+        }
+    }
+
+    #[test]
+    fn parses_anthropic_tool_use_stream() {
+        let start = r#"data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"dice.roll","input":{}}}"#;
+        match parse_anthropic_sse(start) {
+            SseBlock::Delta { tool_calls, .. } => {
+                assert_eq!(tool_calls[0].index, 1);
+                assert_eq!(tool_calls[0].id, "toolu_1");
+                assert_eq!(tool_calls[0].name, "dice.roll");
+                assert!(tool_calls[0].arguments.is_empty());
+            }
+            _ => panic!("expected tool_use start"),
+        }
+
+        let delta = r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"sides\":20}"}}"#;
+        match parse_anthropic_sse(delta) {
+            SseBlock::Delta { tool_calls, .. } => {
+                assert_eq!(tool_calls[0].index, 1);
+                assert_eq!(tool_calls[0].arguments, r#"{"sides":20}"#);
+            }
+            _ => panic!("expected input_json_delta"),
+        }
+    }
+
+    #[test]
+    fn parses_gemini_function_call() {
+        let block = r#"data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"dice.roll","args":{"sides":20}}}]}}]}"#;
+        match parse_gemini_sse(block) {
+            SseBlock::Delta { tool_calls, .. } => {
+                assert_eq!(tool_calls[0].name, "dice.roll");
+                assert_eq!(tool_calls[0].arguments, r#"{"sides":20}"#);
+            }
+            _ => panic!("expected function call"),
+        }
     }
 
     #[test]

@@ -28,10 +28,7 @@ mod tests;
 
 pub use mcp::{McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpServerConfig};
 pub use mcp_config::{McpConfigError, McpLoadReport, load_mcp_config};
-pub use planner::JsonModelPlanner;
-/// 旧版分层/原生工具规划器在迁移中丢失，保留类型别名以维持公开 API。
-pub type LayeredPlanner = JsonModelPlanner;
-pub type NativeToolPlanner = JsonModelPlanner;
+pub use planner::{JsonModelPlanner, LayeredPlanner, NativeToolPlanner};
 pub use process_sandbox::{ProcessSandbox, ProcessSandboxConfig};
 pub use run_store::{FileAgentRunStore, RunStoreError};
 pub use runtime::AgentRuntime;

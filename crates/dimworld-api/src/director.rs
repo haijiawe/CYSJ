@@ -820,6 +820,7 @@ async fn ask_model(
         logit_bias: Default::default(),
         reasoning_effort: None,
         stop: vec![],
+        tools: vec![],
     };
     let model = Arc::clone(&api.engine.model);
     let result = tokio::time::timeout(std::time::Duration::from_secs(180), async move {

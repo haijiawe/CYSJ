@@ -3,14 +3,17 @@
 //! 不依赖厂商原生 function calling：所有现有 `ModelPort` 都能用。模型每一步只
 //! 输出一个 JSON 对象，运行层负责校验、执行和把 observation 喂回去。
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
-use dimworld_llm::{ChatDelta, ChatRequest, InMessage, ModelPort};
-use serde_json::Value;
+use dimworld_llm::{ChatDelta, ChatRequest, ChatToolCall, ChatToolSpec, InMessage, ModelPort};
+use serde_json::{Value, json};
 
 use crate::{
-    AgentDecision, AgentError, AgentPlanner, AgentStep, AgentUsage, PlannerOutput, PlannerRequest,
+    AgentAction, AgentDecision, AgentError, AgentPlanner, AgentStep, AgentUsage, PlannerOutput,
+    PlannerRequest,
 };
 
 /// 用模型做决策。`max_tokens` 只给单步 JSON 留预算，不用于生成最终长文。
@@ -42,6 +45,7 @@ impl JsonModelPlanner {
 impl AgentPlanner for JsonModelPlanner {
     async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
         let messages = build_messages(request);
+        let prompt_estimate = estimate_prompt_tokens(&messages);
         let chat = ChatRequest {
             model: self.model_name.clone(),
             messages,
@@ -60,6 +64,7 @@ impl AgentPlanner for JsonModelPlanner {
                 ChatDelta::Usage(value) => usage = value.into(),
             }
         }
+        usage = with_estimated_usage(usage, prompt_estimate, &content, 0);
         let json = extract_json(&content).ok_or_else(|| {
             AgentError::InvalidDecision(format!(
                 "没有找到 JSON 对象：{}",
@@ -75,6 +80,278 @@ impl AgentPlanner for JsonModelPlanner {
         decision.validate()?;
         Ok(PlannerOutput { decision, usage })
     }
+}
+
+/// 原生 function calling 规划器。请求体携带 tools，模型直接返回 tool call；
+/// 运行层仍然只执行一个工具，observation 在下一步以文本形式回喂。
+pub struct NativeToolPlanner {
+    model: Arc<dyn ModelPort>,
+    model_name: String,
+    max_tokens: u32,
+    temperature: f32,
+}
+
+impl NativeToolPlanner {
+    pub fn new(model: Arc<dyn ModelPort>, model_name: impl Into<String>) -> Self {
+        Self {
+            model,
+            model_name: model_name.into(),
+            max_tokens: 900,
+            temperature: 0.2,
+        }
+    }
+
+    pub fn with_limits(mut self, max_tokens: u32, temperature: f32) -> Self {
+        self.max_tokens = max_tokens.clamp(128, 4096);
+        self.temperature = temperature.clamp(0.0, 2.0);
+        self
+    }
+}
+
+#[async_trait]
+impl AgentPlanner for NativeToolPlanner {
+    async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+        let messages = build_native_messages(request);
+        let prompt_estimate = estimate_prompt_tokens(&messages);
+        let chat = ChatRequest {
+            model: self.model_name.clone(),
+            messages,
+            max_tokens: Some(self.max_tokens),
+            temperature: self.temperature,
+            tools: request
+                .tools
+                .iter()
+                .map(|tool| {
+                    ChatToolSpec::new(
+                        tool.name.clone(),
+                        tool.description.clone(),
+                        tool.input_schema.clone(),
+                    )
+                })
+                .collect(),
+            ..ChatRequest::default()
+        };
+        let mut stream = self.model.stream_chat(chat).await?;
+        let mut content = String::new();
+        let mut usage = AgentUsage::default();
+        let mut calls: BTreeMap<u32, ToolCallBuilder> = BTreeMap::new();
+        while let Some(chunk) = stream.next().await {
+            match chunk? {
+                ChatDelta::Content(text) => content.push_str(&text),
+                ChatDelta::Reasoning(_) => {}
+                ChatDelta::ToolCall(call) => {
+                    calls.entry(call.index).or_default().merge(call);
+                }
+                ChatDelta::Usage(value) => usage = value.into(),
+            }
+        }
+        let tool_text_len: usize = calls
+            .values()
+            .map(|call| call.name.chars().count() + call.arguments.chars().count())
+            .sum();
+        usage = with_estimated_usage(usage, prompt_estimate, &content, tool_text_len);
+
+        let mut calls: Vec<ToolCallBuilder> = calls
+            .into_values()
+            .filter(|call| !call.name.trim().is_empty())
+            .collect();
+        if calls.len() > 1 {
+            let names = calls
+                .iter()
+                .map(|call| call.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(AgentError::InvalidDecision(format!(
+                "原生工具调用一次只能返回一个工具，模型返回了 {} 个: {names}",
+                calls.len()
+            )));
+        }
+        if let Some(call) = calls.pop() {
+            let name = call.name.trim().to_string();
+            let arguments = parse_tool_arguments(&call.arguments)?;
+            return Ok(PlannerOutput {
+                decision: AgentDecision::Tool {
+                    tool: name,
+                    arguments,
+                    thought: non_empty(&content),
+                },
+                usage,
+            });
+        }
+
+        let answer = content.trim();
+        if answer.is_empty() {
+            return Err(AgentError::InvalidDecision(
+                "模型没有返回工具调用或最终答复".into(),
+            ));
+        }
+        // 兼容“模型忽略原生 tools、仍然输出 JSON 决策”的提供商。
+        if let Some(json) = extract_json(answer)
+            && let Ok(decision) = serde_json::from_str::<AgentDecision>(&json)
+        {
+            decision.validate()?;
+            return Ok(PlannerOutput { decision, usage });
+        }
+        Ok(PlannerOutput {
+            decision: AgentDecision::Finish {
+                answer: answer.to_string(),
+                thought: None,
+            },
+            usage,
+        })
+    }
+}
+
+/// 先走原生工具协议；协议层不支持或请求被拒时，本运行内回退 JSON 协议。
+/// 一旦回退，后续步骤不再重复尝试原生调用。
+pub struct LayeredPlanner {
+    native: NativeToolPlanner,
+    json: JsonModelPlanner,
+    native_enabled: AtomicBool,
+}
+
+impl LayeredPlanner {
+    pub fn new(model: Arc<dyn ModelPort>, model_name: impl Into<String>) -> Self {
+        let native_enabled = AtomicBool::new(model.supports_native_tools());
+        let model_name = model_name.into();
+        Self {
+            native: NativeToolPlanner::new(Arc::clone(&model), model_name.clone()),
+            json: JsonModelPlanner::new(model, model_name),
+            native_enabled,
+        }
+    }
+
+    pub fn with_limits(mut self, max_tokens: u32, temperature: f32) -> Self {
+        self.native = self.native.with_limits(max_tokens, temperature);
+        self.json = self.json.with_limits(max_tokens, temperature);
+        self
+    }
+}
+
+#[async_trait]
+impl AgentPlanner for LayeredPlanner {
+    async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+        if self.native_enabled.load(Ordering::Relaxed) {
+            match self.native.decide(request).await {
+                Ok(output) => return Ok(output),
+                Err(err @ AgentError::InvalidDecision(_)) => return Err(err),
+                Err(err) => {
+                    self.native_enabled.store(false, Ordering::Relaxed);
+                    tracing::warn!(
+                        error = %err,
+                        "原生工具调用失败，本运行后续步骤回退 JSON 决策协议"
+                    );
+                }
+            }
+        }
+        self.json.decide(request).await
+    }
+}
+
+#[derive(Default)]
+struct ToolCallBuilder {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+impl ToolCallBuilder {
+    fn merge(&mut self, call: ChatToolCall) {
+        if self.id.is_empty() && !call.id.is_empty() {
+            self.id = call.id;
+        }
+        if self.name.is_empty() && !call.name.is_empty() {
+            self.name = call.name;
+        }
+        self.arguments.push_str(&call.arguments);
+    }
+}
+
+fn parse_tool_arguments(arguments: &str) -> Result<Value, AgentError> {
+    let arguments = arguments.trim();
+    if arguments.is_empty() {
+        return Ok(json!({}));
+    }
+    let value: Value = serde_json::from_str(arguments).map_err(|err| {
+        AgentError::InvalidDecision(format!(
+            "工具参数不是合法 JSON: {err}; 原文: {}",
+            truncate_chars(arguments, 300)
+        ))
+    })?;
+    if !value.is_object() {
+        return Err(AgentError::InvalidDecision(
+            "工具参数必须是 JSON 对象".into(),
+        ));
+    }
+    Ok(value)
+}
+
+fn non_empty(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
+    let mut system = String::from(
+        "你是 Agent 运行层的决策器。可用工具已经通过原生工具接口提供。\n\
+         规则：\n\
+         1. 需要外部信息或副作用时调用工具；一次只调用一个工具。\n\
+         2. 能直接回答时不要调用工具，直接给出最终答复。\n\
+         3. 工具返回错误时，根据错误换参数或换路径，不要原样重试。\n\
+         4. 已完成步骤里的 observation 就是工具真实返回；同一工具同一参数不要重复调用。\n\
+         5. observation 已足够回答时，立即直接给出最终答复。\n\
+         6. 不要伪造工具调用或 observation；不要在最终答复里暴露内部协议。\n\n可用工具：\n",
+    );
+    for tool in &request.tools {
+        system.push_str(&format!(
+            "- {}: {}\n",
+            tool.name,
+            truncate_chars(&tool.description, 160)
+        ));
+    }
+    if let Some(extra) = request.system.as_deref().filter(|s| !s.trim().is_empty()) {
+        system.push_str("\n\n额外系统约束：\n");
+        system.push_str(extra);
+    }
+    let mut messages = vec![
+        InMessage::new("system", system),
+        InMessage::new("user", format!("目标：\n{}", request.goal.trim())),
+    ];
+    // 把上一轮 assistant tool_call 和工具返回按原生协议回喂，模型才能看到
+    // “我调用过什么、工具真实返回了什么”，而不是只看到一段文字摘要。
+    for step in &request.steps {
+        if let AgentAction::Tool { name, arguments } = &step.action {
+            let Some(payload) = step
+                .observation
+                .as_ref()
+                .map(|value| value.to_string())
+                .or_else(|| {
+                    step.error
+                        .as_ref()
+                        .map(|err| json!({"error": err}).to_string())
+                })
+            else {
+                continue;
+            };
+            let call_id = format!("call_{}", step.index);
+            messages.push(InMessage::tool_call(
+                call_id.clone(),
+                name.clone(),
+                arguments.to_string(),
+            ));
+            messages.push(InMessage::tool_result(call_id, name.clone(), payload));
+        }
+    }
+    messages.push(InMessage::new(
+        "user",
+        format!(
+            "已完成步骤摘要：\n{}\n\n现在是第 {} 步。不要重复已经成功执行过的工具调用；\
+             如果 observation 已足够回答，直接给出最终答复。",
+            render_steps(&request.steps),
+            request.step + 1
+        ),
+    ));
+    messages
 }
 
 fn build_messages(request: &PlannerRequest) -> Vec<InMessage> {
@@ -105,6 +382,41 @@ fn build_messages(request: &PlannerRequest) -> Vec<InMessage> {
         InMessage::new("system", system),
         InMessage::new("user", user),
     ]
+}
+
+/// 模型没有返回 usage 时的本地估算。只用于避免 Agent 运行记 0 用量，
+/// 精度不重要；有上游 usage 时永远以上游为准。
+fn with_estimated_usage(
+    usage: AgentUsage,
+    prompt_estimate: u64,
+    content: &str,
+    extra_output_chars: usize,
+) -> AgentUsage {
+    if usage.prompt_tokens > 0 || usage.completion_tokens > 0 {
+        return usage;
+    }
+    let completion_chars = content.chars().count() + extra_output_chars;
+    AgentUsage {
+        prompt_tokens: prompt_estimate,
+        completion_tokens: estimate_text_tokens(completion_chars).max(1),
+        cached_tokens: 0,
+    }
+}
+
+fn estimate_prompt_tokens(messages: &[InMessage]) -> u64 {
+    messages
+        .iter()
+        .map(|message| 4 + estimate_text_tokens(message.content.chars().count()))
+        .sum::<u64>()
+        .max(1)
+}
+
+fn estimate_text_tokens(chars: usize) -> u64 {
+    if chars == 0 {
+        return 0;
+    }
+    // 中英混排按约 2 字符/token 估算，宁可略高估也不漏记。
+    (chars as u64).div_ceil(2)
 }
 
 fn render_steps(steps: &[AgentStep]) -> String {
