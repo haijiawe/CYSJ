@@ -507,7 +507,8 @@ cargo build -p dimworld-cli                            -> Finished
 
 1. 抽出 `reload_mcp_runtime`，HTTP `/reload` 与后台任务共用同一套重载、状态更新和失败保留逻辑。
 2. 新增 `refresh_mcp_runtime_tokens`：只有 OAuth 真的写回了新 token 才重载，避免每 15 秒无意义地重启 server。
-3. CLI 启动 `spawn_mcp_token_refresh` 后台任务；没有 MCP 配置时静默跳过，刷新失败只记 warning 并保留旧工具。
+3. CLI 启动 `spawn_mcp_token_refresh` 后台任务；没有 MCP 配置时静默跳过，刷新失败只记 warning 并保留旧工具。后台第一拍被跳过，避免启动重复刷新。
+4. `prepare_run` 在构建工具注册表前再检查一次 token；用户处在两次轮询之间发起 run 时也能先换新 token。
 
 ### 17.2 验证
 
@@ -518,18 +519,19 @@ cargo clippy --workspace --all-targets -- -D warnings  -> exit 0，零 warning
 cargo build -p dimworld-cli                            -> Finished
 ```
 
-新二进制（release）`E:\cysj-target-api\release\dimworld-cli.exe`：19,913,728 字节，SHA256 `4DA7CC3BBFEFBF2B32FB148BBBC1EDFFEF5C777159C10C3E5548E9AC77BBF74F`。
+新二进制（release）`E:\cysj-target-api\release\dimworld-cli.exe`：19,915,264 字节，SHA256 `736B179E52CFB65770C22CD093CA71B0E4CE3125333FB6F6E1454A865B4CEC39`。
 
 真实回归（8017 + 9098 MCP mock + 9099 OAuth mock，`expires_in=2`）：
 
 - 启动后自动刷新并用新 token 连接，工具数 5。
 - 15 秒后日志出现自动续期并重载，mock 收到新 refresh，MCP 重新 initialize / tools/list；未人工点重载。
+- 在 token 只剩 2 秒过期时，启动 4 秒后直接 `POST /api/agent/run`（未等 15 秒后台周期），mock 立即收到新一轮 refresh 并重新 initialize / tools/list；run 前检查生效。
 - 配置最终写回 `access-10` / `refresh-10`，工具仍 5/5，`connected=refreshprobe`。
-- 8014 用新二进制重启（PID `30436`），MCP 未配置，4/4 内置工具，健康检查 200；后台周期无报错。
+- 8014 用新二进制重启（PID `38216`），MCP 未配置，4/4 内置工具，健康检查 200；后台周期无报错。
 
 ### 17.3 仍然缺
 
 1. 原始聊天 JSONL、角色卡、世界书、swipes、完整 header、原始 `.git` 仍缺，无法由代码补回。
-2. 后台轮询间隔 15 秒，极端情况下单次 Agent 调用可能撞上两次检查之间的过期窗口；下一轮自动恢复，不需要人工重载。
+2. 后台轮询间隔 15 秒，但每次 Agent run 启动前会额外检查一次，新 run 不会撞窗口；只有 run 执行中途 token 过期时，本次 run 的后续工具调用可能失败，下一次 run 自动恢复。
 3. 锁文件按上一轮策略保留，不自动删除。
 

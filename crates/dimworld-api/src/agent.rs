@@ -372,6 +372,11 @@ async fn prepare_run(
             "goal 过长，最多 8000 字",
         ));
     }
+    // 后台续期之外再加一道运行前检查：用户刚好处在两次轮询之间发起
+    // run 时，也能先换掉过期 token 再构建工具注册表。
+    if let Err(err) = crate::refresh_mcp_runtime_tokens(state).await {
+        tracing::warn!(error = %err, "Agent 启动前刷新 MCP OAuth 失败，继续用现有工具");
+    }
 
     let max_steps = body.max_steps.unwrap_or(6).clamp(1, 12);
     let max_tool_calls = body.max_tool_calls.unwrap_or(6).clamp(0, 12);

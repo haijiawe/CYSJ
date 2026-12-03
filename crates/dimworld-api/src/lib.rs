@@ -252,6 +252,8 @@ pub fn spawn_mcp_token_refresh(state: Arc<ApiState>) {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(std::time::Duration::from_secs(15));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // interval 的第一拍会立即返回；启动阶段已经刷新过，跳过它。
+        ticker.tick().await;
         loop {
             ticker.tick().await;
             match refresh_mcp_runtime_tokens(&state).await {
