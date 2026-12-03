@@ -60,7 +60,7 @@
   - `recovered-chats.html`（离线查看器，支持会话筛选、全文搜索）
   - `RECOVERY-DATA-REPORT.json`
 - 另建了一个可运行的恢复数据目录：`E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui`，补了 world/group/character/chat JSONL sidecar，8013 服务可显示 10 个场景和最近会话；它不是原始数据目录，也没有写回 `E:\GitHub\CYSJ`。
-- 已打包：`E:\GitHub\CYSJ-recovered-chats-20261203.zip`（约 1.61 MB，含 41 个会话、3,401 条消息、离线查看器、恢复 SQLite 和 1440 截图）。
+- 已打包：`E:\GitHub\CYSJ-recovered-chats-20261203.zip`（约 2.0 MB，含 41 个会话、3,401 条消息、离线查看器、恢复 SQLite 和 1440 截图）。
 
 只读取证副本在：
 
