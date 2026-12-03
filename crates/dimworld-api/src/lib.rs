@@ -186,6 +186,7 @@ mod agent_approval;
 mod aux_stream;
 mod creator;
 mod ensemble;
+mod mcp_admin;
 mod recall;
 
 pub use agent_approval::AgentApprovalHub;
@@ -211,6 +212,11 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/agent/tools", get(agent::list_tools))
         .route("/api/agent/mcp", get(agent::mcp_status))
         .route("/api/agent/mcp/reload", post(agent::mcp_reload))
+        .route("/api/agent/mcp/servers", post(mcp_admin::upsert_server))
+        .route(
+            "/api/agent/mcp/servers/{name}",
+            delete(mcp_admin::delete_server),
+        )
         .route("/api/agent/runs", get(agent::list_runs))
         .route("/api/agent/runs/{id}", get(agent::get_run))
         .route("/api/agent/runs/{id}/cancel", post(agent::cancel_run))
@@ -501,6 +507,10 @@ impl ApiError {
             status,
             message: message.into(),
         }
+    }
+
+    pub(crate) fn message(&self) -> &str {
+        &self.message
     }
 
     fn from_store(err: StoreError) -> Self {
@@ -3650,5 +3660,80 @@ mod tests {
         assert_eq!(body["tools"], 1);
         assert_eq!(body["configured"], true);
         std::fs::remove_file(config).ok();
+    }
+
+    #[tokio::test]
+    async fn mcp_server_admin_add_and_delete_disabled_server() {
+        let config =
+            std::env::temp_dir().join(format!("dimworld-mcp-admin-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&config, r#"{"servers":[]}"#).unwrap();
+        let app = test_app_with_mcp_config(config.clone());
+
+        let body = json!({
+            "name": "off",
+            "enabled": false,
+            "command": "dimworld-mcp-server-that-does-not-exist"
+        });
+        let (status, body) = call(&app, Method::POST, "/api/agent/mcp/servers", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["server"], "off");
+        let saved = std::fs::read_to_string(&config).unwrap();
+        assert!(saved.contains("\"off\""), "{saved}");
+
+        let (status, body) = call(&app, Method::GET, "/api/agent/mcp", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["configured"], true);
+        assert_eq!(body["tools"], 0);
+        assert_eq!(body["servers"][0]["name"], "off");
+        assert_eq!(body["servers"][0]["enabled"], false);
+
+        let (status, body) = call(&app, Method::DELETE, "/api/agent/mcp/servers/off", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["ok"], true);
+        let saved = std::fs::read_to_string(&config).unwrap();
+        assert!(!saved.contains("\"off\""), "{saved}");
+
+        let (status, body) = call(&app, Method::DELETE, "/api/agent/mcp/servers/off", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        std::fs::remove_file(config).ok();
+    }
+
+    #[tokio::test]
+    async fn mcp_server_admin_bad_server_does_not_change_config() {
+        let config = std::env::temp_dir().join(format!(
+            "dimworld-mcp-admin-bad-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let before = r#"{"servers":[]}"#;
+        std::fs::write(&config, before).unwrap();
+        let app = test_app_with_mcp_config(config.clone());
+
+        let body = json!({
+            "name": "bad",
+            "command": "dimworld-mcp-server-that-does-not-exist"
+        });
+        let (status, body) = call(&app, Method::POST, "/api/agent/mcp/servers", Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("连接失败"));
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), before);
+        std::fs::remove_file(config).ok();
+    }
+
+    #[tokio::test]
+    async fn mcp_server_admin_requires_startup_config() {
+        let app = test_app();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/agent/mcp/servers",
+            Some(json!({"name": "x", "command": "x"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("--mcp-config"));
+
+        let (status, body) = call(&app, Method::DELETE, "/api/agent/mcp/servers/x", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
 }

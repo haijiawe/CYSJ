@@ -4,6 +4,7 @@
 import {
   apiUrl,
   clearToken,
+  deleteJSON,
   escapeHtml,
   getJSON,
   postJSON,
@@ -56,6 +57,10 @@ const el = {
   mcpStatusText: $("mcpStatusText"),
   mcpStatusHint: $("mcpStatusHint"),
   reloadMcp: $("reloadMcp"),
+  mcpServerList: $("mcpServerList"),
+  mcpAdd: $("mcpAdd"),
+  mcpServerJson: $("mcpServerJson"),
+  addMcpServer: $("addMcpServer"),
   agentStatus: $("agentStatus"),
   agentThread: $("agentThread"),
   threadEmpty: $("threadEmpty"),
@@ -616,6 +621,7 @@ function formatMcpTime(ms) {
 
 function renderMcpStatus() {
   if (!el.mcpStatusText || !el.mcpStatusHint || !el.mcpDot || !el.reloadMcp) return;
+  renderMcpServers();
   el.reloadMcp.textContent = state.mcpBusy ? "重载中…" : "重载";
   if (state.mcpError) {
     el.mcpDot.className = "mcp-dot warn";
@@ -628,7 +634,7 @@ function renderMcpStatus() {
   if (!data) {
     el.mcpDot.className = "mcp-dot";
     el.mcpStatusText.textContent = "MCP 状态读取中…";
-    el.mcpStatusHint.textContent = "增删 MCP server 需修改启动配置后重载。";
+    el.mcpStatusHint.textContent = "可在这里新增或删除 MCP server，保存前会真实连接。";
     el.reloadMcp.disabled = true;
     return;
   }
@@ -655,8 +661,8 @@ function renderMcpStatus() {
   el.mcpStatusHint.textContent = failures.length
     ? `失败：${failures.slice(0, 2).join("；")}`
     : loaded
-      ? `最近加载 ${loaded}；增删 server 请改配置后重载。`
-      : "增删 MCP server 需修改启动配置后重载。";
+      ? `最近加载 ${loaded}；可在下方新增或删除 server。`
+      : "可在这里新增或删除 MCP server，保存前会真实连接。";
   el.reloadMcp.disabled = state.mcpBusy;
 }
 
@@ -670,6 +676,91 @@ async function loadMcpStatus() {
     state.mcpError = err.message || String(err);
   }
   renderMcpStatus();
+}
+
+function renderMcpServers() {
+  if (!el.mcpServerList) return;
+  const data = state.mcp;
+  const configured = Boolean(data?.configured);
+  if (el.mcpAdd) el.mcpAdd.hidden = !configured;
+  if (!configured) {
+    el.mcpServerList.innerHTML = "";
+    return;
+  }
+  const servers = Array.isArray(data.servers) ? data.servers : [];
+  if (!servers.length) {
+    el.mcpServerList.innerHTML = '<p class="mcp-server-empty">还没有 MCP server。</p>';
+    return;
+  }
+  el.mcpServerList.innerHTML = servers
+    .map((server) => {
+      const name = String(server.name || "").trim();
+      const meta = [
+        server.transport || "stdio",
+        server.enabled === false ? "停用" : "启用",
+        server.permission === "write" ? "写" : "读",
+        server.tool_prefix ? String(server.tool_prefix) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `
+        <div class="mcp-server-item">
+          <span class="mcp-server-name" title="${escapeHtml(name || "未命名")}">${escapeHtml(name || "未命名")}</span>
+          <span class="mcp-server-meta">${escapeHtml(meta)}</span>
+          ${name ? `<button class="text-btn" type="button" data-mcp-delete="${escapeHtml(name)}">删除</button>` : ""}
+        </div>`;
+    })
+    .join("");
+}
+
+async function addMcpServer() {
+  const text = el.mcpServerJson?.value.trim() || "";
+  if (!text) {
+    toast("先粘贴 MCP server JSON。", true);
+    return;
+  }
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch (err) {
+    toast(`JSON 无效：${err.message || err}`, true);
+    return;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body) || !String(body.name || "").trim()) {
+    toast("server JSON 必须是对象，并带非空 name。", true);
+    return;
+  }
+  const button = el.addMcpServer;
+  if (button?.disabled) return;
+  if (button) {
+    button.disabled = true;
+    button.textContent = "连接中…";
+  }
+  try {
+    const data = await postJSON("/api/agent/mcp/servers", body);
+    toast(`MCP server ${data.server || body.name} 已保存。`);
+    el.mcpServerJson.value = "";
+    await Promise.all([loadTools(), loadMcpStatus()]);
+  } catch (err) {
+    toast(`保存 MCP server 失败：${err.message || err}`, true);
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "校验并保存";
+    }
+  }
+}
+
+async function removeMcpServer(name) {
+  if (!name) return;
+  if (!window.confirm(`删除 MCP server「${name}」？`)) return;
+  try {
+    await deleteJSON(`/api/agent/mcp/servers/${encodeURIComponent(name)}`);
+    toast(`MCP server ${name} 已删除。`);
+    await Promise.all([loadTools(), loadMcpStatus()]);
+  } catch (err) {
+    toast(`删除 MCP server 失败：${err.message || err}`, true);
+  }
 }
 
 async function reloadMcpConfig() {
@@ -1209,6 +1300,12 @@ function bind() {
     void loadMcpStatus();
   });
   el.reloadMcp?.addEventListener("click", () => void reloadMcpConfig());
+  el.addMcpServer?.addEventListener("click", () => void addMcpServer());
+  el.mcpServerList?.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-mcp-delete]");
+    if (!button || button.disabled) return;
+    void removeMcpServer(button.dataset.mcpDelete || "");
+  });
 
   el.goal.addEventListener("input", autosizeGoal);
   el.goal.addEventListener("keydown", (event) => {

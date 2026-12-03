@@ -327,7 +327,16 @@
             <span id="mcpStatusText">MCP 状态读取中…</span>
             <button class="text-btn" id="reloadMcp" type="button" disabled>重载</button>
           </div>
-          <p class="hint" id="mcpStatusHint">增删 MCP server 需修改启动配置后重载。</p>
+          <p class="hint" id="mcpStatusHint">可在这里新增或删除 MCP server，保存前会真实连接。</p>
+          <div class="mcp-server-list" id="mcpServerList"></div>
+          <details class="mcp-add" id="mcpAdd" hidden>
+            <summary>新增 / 更新 server</summary>
+            <p class="hint">粘贴完整 server JSON。保存前会先真实连接，失败不会改配置。</p>
+            <textarea id="mcpServerJson" rows="6" spellcheck="false" placeholder='{"name":"filesystem","command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","E:/workspace"],"permission":"read","tool_prefix":"fs."}'></textarea>
+            <div class="mcp-add-foot">
+              <button class="text-btn" id="addMcpServer" type="button">校验并保存</button>
+            </div>
+          </details>
         </section>
 
         <section class="settings-section">

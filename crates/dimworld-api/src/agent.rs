@@ -1163,11 +1163,20 @@ pub async fn mcp_status(State(state): State<Arc<ApiState>>) -> Json<Value> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
+    let (servers, config_error) = match state.mcp_config_path.as_deref() {
+        Some(path) => match crate::mcp_admin::server_summaries(path) {
+            Ok(servers) => (servers, None),
+            Err(error) => (Vec::new(), Some(error)),
+        },
+        None => (Vec::new(), None),
+    };
     Json(json!({
         "configured": state.mcp_config_path.is_some(),
         "path": state.mcp_config_path.as_ref().map(|path| path.display().to_string()),
         "tools": tool_count,
         "host_tools": state.agent_tools.len(),
+        "servers": servers,
+        "config_error": config_error,
         "connected": status.connected,
         "failures": status.failures,
         "last_loaded_ms": status.last_loaded_ms,
