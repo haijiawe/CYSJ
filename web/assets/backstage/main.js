@@ -1143,6 +1143,7 @@ function sceneDetail() {
       <div><h3>${esc(scene.selected.title || scene.selected.chat)}</h3><span class="sub">${esc(scene.selected.kind === "group" ? "群聊" : "单聊")} · ${esc(scene.selected.owner)} / ${esc(scene.selected.chat)} · 只在生成本场时注入</span></div>
       <div class="bsx-actions">
         <button class="bsx-btn" type="button" data-act="scene-refresh">重新读取</button>
+        <button class="bsx-btn" type="button" data-act="scene-extract">从最近对话推断</button>
         <button class="bsx-btn primary" type="button" data-act="scene-save">保存本场状态</button>
       </div>
     </div>
@@ -1288,6 +1289,22 @@ function bindScene(panel) {
     }
     if (act === "belief-del") {
       event.target.closest("[data-belief]")?.remove();
+      return;
+    }
+    if (act === "scene-extract") {
+      if (!scene.selected) return;
+      const button = event.target.closest("[data-act]");
+      if (button) button.disabled = true;
+      try {
+        scene.data = await send("POST", scenePath(scene.selected, "/extract"), { limit: 20 });
+        scene.error = "";
+        renderScene(panel);
+        toast("已推断，确认后点保存");
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        if (button?.isConnected) button.disabled = false;
+      }
       return;
     }
     if (act === "scene-save") {

@@ -573,6 +573,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             get(scene::get_character_state).put(scene::put_character_state),
         )
         .route(
+            "/api/chats/{character}/{chat}/state/extract",
+            post(scene::extract_character_state),
+        )
+        .route(
             "/api/chats/{character}/{chat}",
             get(get_chat).post(save_chat).delete(delete_chat),
         )
@@ -600,6 +604,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/groups/{id}/chats/{chat}/state",
             get(scene::get_group_state).put(scene::put_group_state),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/state/extract",
+            post(scene::extract_group_state),
         )
         .route(
             "/api/groups/{id}/chats/{chat}/export",
@@ -2508,6 +2516,55 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert!(chat.scene_state().is_none());
+        assert!(chat.actor_beliefs().is_empty());
+    }
+
+    #[tokio::test]
+    async fn state_extract_previews_model_result_without_saving() {
+        let app = new_lyra_app(Arc::new(JsonModel {
+            output: json!({
+                "scene": {
+                    "day": 2,
+                    "time_of_day": "傍晚",
+                    "location": "旅店",
+                    "present": ["lyra", "user"],
+                    "recent_events": ["用户推门进入"],
+                    "notes": ""
+                },
+                "beliefs": [{
+                    "actor_id": "lyra",
+                    "target_id": "user",
+                    "attitude": "警觉",
+                    "trust": 10,
+                    "knows": [],
+                    "notes": ""
+                }]
+            })
+            .to_string(),
+            seen: Default::default(),
+        }));
+        seed_chat(
+            &app,
+            vec![dimworld_domain::ChatMessage::user(
+                "user",
+                "我推开旅店的门，风雪灌了进来。",
+            )],
+        );
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/chats/lyra/default/state/extract",
+            Some(json!({ "limit": 10 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["scene"]["location"], "旅店");
+        assert_eq!(body["scene"]["day"], 2.0);
+        assert_eq!(body["beliefs"][0]["attitude"], "警觉");
+        assert!(body["scene"]["updated_at_ms"].as_u64().unwrap() > 0);
+        // 推断只是预览，用户点保存才写 header。
         let chat = app.store.load_chat("lyra", "default").unwrap();
         assert!(chat.scene_state().is_none());
         assert!(chat.actor_beliefs().is_empty());

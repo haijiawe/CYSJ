@@ -110,6 +110,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChatState"
+  /api/chats/{character}/{chat}/state/extract:
+    post:
+      summary: 从最近对话推断场景状态（只预览，不落盘）
+      description: 调模型输出结构化 JSON；返回结果需再 PUT /state 才写入聊天。
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/ChatId"
+      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: "#/components/schemas/StateExtractRequest"
+      responses:
+        "200":
+          description: 推断出的场景与认知；确认后调 PUT /state 保存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatState"
+  /api/groups/{id}/chats/{chat}/state/extract:
+    post:
+      summary: 从最近群聊推断场景状态（只预览，不落盘）
+      parameters:
+        - $ref: "#/components/parameters/GroupId"
+        - $ref: "#/components/parameters/ChatId"
+      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: "#/components/schemas/StateExtractRequest"
+      responses:
+        "200":
+          description: 推断出的场景与认知
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatState"
   /api/groups/{id}/chats/{chat}/state:
     get:
       summary: 读取群聊的场景状态与角色认知
@@ -497,6 +526,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TimelineDay"
+    StateExtractRequest:
+      type: object
+      properties:
+        limit:
+          type: integer
+          minimum: 4
+          maximum: 40
+          default: 20
+          description: 读取最近多少条消息
     SceneState:
       type: object
       description: 当前场景快照；每个字段都可缺省。

@@ -4,7 +4,9 @@
 //! `dimworld_actor_beliefs`。这样分支、导出、恢复都会带着这一场的事实走，
 //! 不需要再维护第二份索引。
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::{
     Json,
@@ -13,13 +15,25 @@ use axum::{
 };
 use dimworld_contract::{ChatStateResponse, ChatStateUpdate};
 use dimworld_domain::{ActorBelief, ChatFile, SceneState};
+use dimworld_llm::{ChatRequest, InMessage};
+use serde::Deserialize;
 
 use crate::ApiError;
 use crate::ApiState;
+use crate::aux_stream::{AuxStreamError, collect_stream};
 
+const EXTRACT_TIMEOUT: Duration = Duration::from_secs(45);
+
+#[derive(Debug, Clone)]
 enum ChatTarget {
     Character(String),
     Group(String),
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct ExtractStateRequest {
+    #[serde(default)]
+    limit: Option<usize>,
 }
 
 fn load_chat(state: &ApiState, target: ChatTarget, chat_id: &str) -> Result<ChatFile, ApiError> {
@@ -104,12 +118,174 @@ pub(crate) async fn put_group_state(
 }
 
 fn apply_update(chat: &mut ChatFile, body: ChatStateUpdate) -> Result<(), ApiError> {
-    let mut scene = normalize_scene(body.scene);
-    let beliefs = normalize_beliefs(body.beliefs)?;
-    scene.updated_at_ms = dimworld_store::current_time_ms();
-    chat.set_scene_state(&scene);
-    chat.set_actor_beliefs(&beliefs);
+    let update = normalize_update(body)?;
+    chat.set_scene_state(&update.scene);
+    chat.set_actor_beliefs(&update.beliefs);
     Ok(())
+}
+
+fn normalize_update(mut body: ChatStateUpdate) -> Result<ChatStateUpdate, ApiError> {
+    body.scene = normalize_scene(body.scene);
+    body.scene.updated_at_ms = dimworld_store::current_time_ms();
+    body.beliefs = normalize_beliefs(body.beliefs)?;
+    Ok(body)
+}
+
+pub(crate) async fn extract_character_state(
+    State(state): State<Arc<ApiState>>,
+    Path((character, chat_id)): Path<(String, String)>,
+    Json(body): Json<ExtractStateRequest>,
+) -> Result<Json<ChatStateResponse>, ApiError> {
+    let chat = load_chat(&state, ChatTarget::Character(character.clone()), &chat_id)?;
+    let card = state.engine.store.load_character(&character).ok();
+    let mut names = BTreeMap::new();
+    if let Some(card) = &card {
+        names.insert(card.id.clone(), card.name.clone());
+    }
+    let label = card
+        .as_ref()
+        .map(|card| card.name.clone())
+        .unwrap_or_else(|| character.clone());
+    let update = extract_state(&state, &chat, &label, &names, body.limit).await?;
+    Ok(Json(update_preview(update)?))
+}
+
+pub(crate) async fn extract_group_state(
+    State(state): State<Arc<ApiState>>,
+    Path((group, chat_id)): Path<(String, String)>,
+    Json(body): Json<ExtractStateRequest>,
+) -> Result<Json<ChatStateResponse>, ApiError> {
+    let chat = load_chat(&state, ChatTarget::Group(group.clone()), &chat_id)?;
+    let group_card = state.engine.store.load_group(&group).ok();
+    let mut names = BTreeMap::new();
+    if let Some(group_card) = &group_card {
+        for member in &group_card.members {
+            if let Ok(card) = state.engine.store.load_character(member) {
+                names.insert(card.id.clone(), card.name.clone());
+            }
+        }
+    }
+    let label = group_card
+        .as_ref()
+        .map(|group| group.name.clone())
+        .unwrap_or_else(|| group.clone());
+    let update = extract_state(&state, &chat, &label, &names, body.limit).await?;
+    Ok(Json(update_preview(update)?))
+}
+
+fn update_preview(update: ChatStateUpdate) -> Result<ChatStateResponse, ApiError> {
+    let update = normalize_update(update)?;
+    Ok(ChatStateResponse {
+        scene: update.scene,
+        beliefs: update.beliefs,
+    })
+}
+
+async fn extract_state(
+    state: &ApiState,
+    chat: &ChatFile,
+    label: &str,
+    names: &BTreeMap<String, String>,
+    limit: Option<usize>,
+) -> Result<ChatStateUpdate, ApiError> {
+    let limit = limit.unwrap_or(20).clamp(4, 40);
+    let transcript = transcript(chat, names, limit);
+    if transcript.trim().is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "最近没有可推断的对话",
+        ));
+    }
+    let cast = cast_list(names);
+    let system = format!(
+        "你是角色扮演的场景状态提取器。只输出 JSON，不要解释，不要 markdown。\n\
+         输出结构：{{\"scene\":{{\"day\":null或数字,\"time_of_day\":\"\",\"location\":\"\",\"present\":[],\"recent_events\":[],\"notes\":\"\"}},\"beliefs\":[{{\"actor_id\":\"\",\"target_id\":\"\",\"attitude\":\"\",\"trust\":0,\"knows\":[],\"notes\":\"\"}}]}}\n\
+         规则：\n\
+         1. 只写对话明确支持的事实；不确定就留空，不要编造。\n\
+         2. recent_events 最多 5 条，每条一句话，按发生顺序。\n\
+         3. present 只填对话中确实在场的角色 id。\n\
+         4. belief 只写有明显态度、信任或信息差的角色；没有就输出空数组。\n\
+         5. actor_id/target_id 只能使用给定的角色 id；单聊里用户固定为 user。\n\
+         6. trust 是 -100 到 100 的整数。\n\
+         当前场景：{label}\n\
+         可用角色：{cast}"
+    );
+    let user = format!("最近对话：\n{transcript}\n\n请输出这个场景的状态 JSON。");
+    let request = ChatRequest {
+        model: state.engine.config.model.clone(),
+        messages: vec![
+            InMessage::new("system", system),
+            InMessage::new("user", user),
+        ],
+        temperature: 0.2,
+        max_tokens: Some(1400),
+        ..Default::default()
+    };
+    let (text, _) = collect_stream(state.engine.model.clone(), request, EXTRACT_TIMEOUT)
+        .await
+        .map_err(|error| match error {
+            AuxStreamError::Timeout => ApiError::new(StatusCode::GATEWAY_TIMEOUT, "场景推断超时"),
+            AuxStreamError::Upstream(message) => ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                format!("场景推断上游失败：{message}"),
+            ),
+        })?;
+    let value = parse_json_object(&text)?;
+    let update: ChatStateUpdate = serde_json::from_value(value).map_err(|_| {
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "模型返回的场景状态字段不完整",
+        )
+    })?;
+    Ok(update)
+}
+
+fn transcript(chat: &ChatFile, names: &BTreeMap<String, String>, limit: usize) -> String {
+    let start = chat.messages.len().saturating_sub(limit);
+    chat.messages[start..]
+        .iter()
+        .filter_map(|message| {
+            let text = clip(message.active_text().trim(), 500);
+            if text.is_empty() {
+                return None;
+            }
+            let speaker = if message.is_system {
+                "旁白".to_string()
+            } else if message.is_user {
+                "用户(user)".to_string()
+            } else {
+                let name = names
+                    .get(&message.name)
+                    .cloned()
+                    .unwrap_or_else(|| message.name.clone());
+                format!("{name}({})", message.name)
+            };
+            Some(format!("[{speaker}] {text}"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn cast_list(names: &BTreeMap<String, String>) -> String {
+    let mut cast = names
+        .iter()
+        .map(|(id, name)| format!("{id}（{name}）"))
+        .collect::<Vec<_>>();
+    cast.push("user（用户）".into());
+    cast.join("、")
+}
+
+fn parse_json_object(text: &str) -> Result<serde_json::Value, ApiError> {
+    let start = text.find('{');
+    let end = text.rfind('}');
+    let Some((start, end)) = start.zip(end).filter(|(start, end)| end > start) else {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "模型没有返回 JSON 对象",
+        ));
+    };
+    serde_json::from_str(&text[start..=end])
+        .map_err(|_| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "模型返回的 JSON 无法解析"))
 }
 
 fn normalize_scene(mut scene: SceneState) -> SceneState {
