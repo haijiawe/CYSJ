@@ -455,7 +455,8 @@ async fn main() -> anyhow::Result<()> {
         director_mode: args.director_mode.clone().unwrap_or_default(),
     });
 
-    let app = router(state);
+    let app = router(state.clone());
+    dimworld_api::spawn_mcp_token_refresh(state);
     let addr = format!("{}:{}", args.host, args.port);
     let listener = tokio::net::TcpListener::bind(&addr)
         .await

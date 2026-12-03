@@ -1237,6 +1237,12 @@ fn enrich_server_status(servers: &mut [Value], status: &crate::McpRuntimeStatus)
 /// 只接受服务启动时配置的路径，不接受请求方传路径。只有所有 server 都连接成功
 /// 才整体替换；任一失败则保留旧工具，避免一次网络抖动把所有 MCP 能力清空。
 pub async fn mcp_reload(State(state): State<Arc<ApiState>>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(reload_mcp_runtime(&state).await?))
+}
+
+/// 重新读取当前 MCP 配置并整体替换运行时工具；HTTP handler 与后台
+/// OAuth 续期任务共用这一段。
+pub(crate) async fn reload_mcp_runtime(state: &Arc<ApiState>) -> Result<Value, ApiError> {
     let path = state
         .mcp_config_path
         .read()
@@ -1281,7 +1287,7 @@ pub async fn mcp_reload(State(state): State<Arc<ApiState>>) -> Result<Json<Value
             Some(dimworld_store::current_time_ms()),
         );
     }
-    Ok(Json(json!({
+    Ok(json!({
         "ok": applied,
         "applied": applied,
         "path": path.display().to_string(),
@@ -1289,7 +1295,7 @@ pub async fn mcp_reload(State(state): State<Arc<ApiState>>) -> Result<Json<Value
         "loaded_tools": loaded_tools,
         "connected": connected,
         "failures": failures,
-    })))
+    }))
 }
 
 fn is_builtin_tool(name: &str) -> bool {

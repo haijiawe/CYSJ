@@ -40,12 +40,14 @@ CI 三个 job：`test` 跑 fmt / check / clippy / 可移植清单 / cargo test /
 
 CI 在 `.github/workflows/ci.yml`；接口契约见 [`docs/openapi.yaml`](docs/openapi.yaml)。当前测试分布：API 124、contract 2、core 29、domain 20、ext 3、llm 17、prompt 40、SDK 4、services 12、store 47、CLI 3、agent 15（14 个单测 + 1 个 20 任务评测，共 316），另有 1 个 SDK 文档测试（共 317 passed）；唯一 ignored 是 core 的 1 个文档测试。
 
-> 恢复说明：以上 317 条是原始工程口径。当前恢复工程可运行测试为 **302 passed、0 failed、1 ignored doctest**；差额主要来自 `dimworld-agent/src/tests.rs` 等测试文件未恢复，不代表原测试全部通过。以 `cargo test --workspace` 和 `RECOVERY-STATUS-20261203.md` 为准。MCP 管理已支持运行时增删改查、OAuth 授权码 + PKCE、配置路径持久化、refresh token 回写、resources/prompts 客户端复用；细节见 `SOURCE-RECOVERY-AUDIT-20261203.md` 第 13、14 节。
+> 恢复说明：以上 317 条是原始工程口径。当前恢复工程可运行测试为 **302 passed、0 failed、1 ignored doctest**；差额主要来自 `dimworld-agent/src/tests.rs` 等测试文件未恢复，不代表原测试全部通过。以 `cargo test --workspace` 和 `RECOVERY-STATUS-20261203.md` 为准。MCP 管理已支持运行时增删改查、OAuth 授权码 + PKCE、配置路径持久化、refresh token 回写、resources/prompts 客户端复用、OAuth token 后台自动续期；细节见 `SOURCE-RECOVERY-AUDIT-20261203.md` 第 13、14、15 节。
 
 进一步的设计说明见 [`docs/共享层与协议架构.md`](docs/共享层与协议架构.md)、[`docs/共享层接入指南.md`](docs/共享层接入指南.md)、[`docs/UI布局方案.md`](docs/UI布局方案.md)、[`docs/许可与来源说明.md`](docs/许可与来源说明.md)。
 
 ## 10. 许可
 
 本仓库代码与素材均由本项目自行编写。许可是 `MIT`，可以自由嵌入闭源项目、商用或对外提供服务，保留版权声明即可。
+
+
 
 

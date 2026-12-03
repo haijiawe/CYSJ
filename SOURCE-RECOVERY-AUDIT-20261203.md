@@ -484,3 +484,38 @@ cargo build -p dimworld-cli                      -> Finished
 3. SQLite/文件级多进程配置写锁仍按上一轮策略工作；锁文件不自动删除。
 
 
+
+## 15. 2026-12-03 第十一轮：MCP OAuth 自动续期
+
+### 15.1 已落地
+
+- `agent::reload_mcp_runtime`：把原来只在 HTTP handler 里的重载逻辑抽成共享函数，工具替换、状态更新和失败保留旧工具的行为不变。
+- `dimworld_api::refresh_mcp_runtime_tokens`：检查当前配置路径，调用已有的全量 OAuth 刷新；只有实际写回 token 时才重载 MCP 工具，没配置或 token 仍新鲜时直接返回。
+- `dimworld_api::spawn_mcp_token_refresh`：进程启动后每 15 秒检查一次；刷新成功后重载，重载失败只记录 warning 并保留旧工具。
+- `dimworld-cli` 在 `ApiState` 组装完成后启动该后台任务；没有 MCP 配置时不会读文件、不会重连，也不会刷日志。
+
+### 15.2 验证
+
+```text
+cargo fmt --all                                        -> ok
+cargo test --workspace                                 -> 302 passed; 0 failed; 0 ignored
+cargo clippy --workspace --all-targets -- -D warnings  -> exit 0，零 warning
+cargo build -p dimworld-cli                            -> Finished
+```
+
+新二进制（release）：`E:\cysj-target-api\release\dimworld-cli.exe`，19,913,728 字节，SHA256 `4DA7CC3BBFEFBF2B32FB148BBBC1EDFFEF5C777159C10C3E5548E9AC77BBF74F`。
+
+真实 API 回归（8017，Python HTTP MCP mock 9098 + OAuth mock 9099，`expires_in=2`）：
+
+- 启动后 mock 依次收到 `refresh-0`、`refresh-1`，MCP 用 `access-2` 完成 initialize / tools/list，`/api/agent/tools` 为 5 个工具。
+- 15 秒后日志出现 `MCP OAuth token 已自动续期并重载工具`，mock 再次收到 refresh，MCP 用新 token 重新 initialize / tools/list；未人工调用 `/reload`。
+- 再等一轮后配置写回 `access_token=access-10`、`refresh_token=refresh-10`，`/api/agent/tools` 仍为 5，`/api/agent/mcp` 显示 `connected=refreshprobe (1 个工具)`。
+- 验证后 8017、mock 9098/9099 和 `auto-refresh-smoke` 临时目录均已清理。
+- 8014 用新二进制重启（PID `30436`），MCP 未配置，4/4 内置工具，`/api/health` 200；等待一个后台周期后 stderr 为空。
+
+### 15.3 仍然存在的限制
+
+1. 原始聊天 JSONL、角色卡、世界书、swipes、完整 header 和原始 `.git` 仍未找回；这不是本轮代码能补回的内容。
+2. 后台检查间隔 15 秒；如果 token 恰好在两次检查之间过期，且此时正好发起 Agent 调用，单次调用仍可能拿到旧 token，下一轮会自动恢复，不需要人工重载。
+3. 配置写锁文件按上一轮策略保留，不自动删除。
+
