@@ -544,3 +544,4 @@ cargo build -p dimworld-cli                            -> Finished
 2. 没有 source map；线上排错仍要对照源模块。
 3. native 构建没有做 tokenizer/长上下文这类 CPU 密集基准，不能声称端到端加速。
 4. 8014 当前 PID `32704`，默认 release，健康检查 200，MCP 未配置，4/4 工具。
+5. `tools/check-esm.mjs` 仍有 8 条恢复期缺口（`backstage/main.js` 缺 5 个依赖、`ui-layout.js` 缺失、`manage` 未挂入口、`viewport.js` 非模块入口），不是本轮引入；两个 bundle 已通过 `node --check`。

@@ -543,3 +543,4 @@ cargo build -p dimworld-cli                            -> Finished
 - `/api/agent/tools` 600 次对比：默认 p50 0.217 ms，native p50 0.224 ms，没有可测优势；8014 继续跑默认 release，native 仅归档，不切换。
 - 8014 当前 PID `32704`，健康检查 200，MCP 未配置，4/4 工具。
 - 边界：改前端源文件后必须重跑打包脚本；没有 source map；native 不能跨 CPU 保证。
+- `tools/check-esm.mjs` 仍报 8 条恢复期缺口（backstage 缺依赖、ui-layout 缺失等），不是本轮引入；bundle 已通过 `node --check`。
