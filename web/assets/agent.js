@@ -17,6 +17,7 @@ import {
   withToken,
 } from "./shared.js";
 import { readSSE } from "./sse.js";
+import { historyGoalLabel } from "./agent-history-label.js";
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -1270,12 +1271,13 @@ function renderToolCatalog() {
 
 function historyItemHtml(run) {
   const active = run.id === state.selectedRunId;
+  const goal = run.goal || "未命名运行";
   return `
     <div class="history-row">
-      <button class="history-item" type="button" data-run-id="${escapeHtml(run.id)}" aria-current="${active}" ${state.streaming ? "disabled" : ""}>
+      <button class="history-item" type="button" data-run-id="${escapeHtml(run.id)}" aria-current="${active}" title="${escapeHtml(goal)}" ${state.streaming ? "disabled" : ""}>
         <span class="history-dot ${escapeHtml(statusClass(run.status))}"></span>
         <span class="history-copy">
-          <span class="history-goal">${escapeHtml(run.goal || "未命名运行")}</span>
+          <span class="history-goal">${escapeHtml(historyGoalLabel(goal))}</span>
           <span class="history-meta">
             <span>${escapeHtml(statusLabel(run.status))}</span>
             <span>${Number(run.steps?.length || 0)} 步</span>

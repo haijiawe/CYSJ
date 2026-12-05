@@ -7,6 +7,8 @@ import { closeStageOverlays } from "./shell.js";
 
 const AGENT_URL = new URL("../../agent", import.meta.url).toString();
 const STYLES_ID = "agentStyles";
+// 右栏直接加载源模块；带版本号，避免浏览器把上一次会话的模块缓存带进来。
+const AGENT_JS_VERSION = "20261205compact7";
 
 let stage = null;
 let agentBtn = null;
@@ -90,7 +92,10 @@ function loadShell() {
 
 async function loadAgentApp() {
   if (agentLoaded) return;
-  await import("../agent.js");
+  // 用绝对 URL 带版本号，绕开动态 import 的模块缓存；esbuild 看到变量
+  // 会保留运行时 import，不再尝试把它打进主包。
+  const url = new URL(`../agent.js?v=${AGENT_JS_VERSION}`, import.meta.url).href;
+  await import(url);
   agentLoaded = true;
 }
 

@@ -549,10 +549,10 @@ body.agent-page .agent-role-wrap { display: none; }
   min-width: 0;
   display: grid;
   grid-template-columns: 6px minmax(0, 1fr);
-  gap: 8px;
-  padding: 8px 7px;
+  gap: 7px;
+  padding: 6px 6px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 6px;
   color: inherit;
   background: transparent;
   text-align: left;
@@ -584,7 +584,7 @@ body.agent-page .agent-role-wrap { display: none; }
 .history-dot {
   width: 6px;
   height: 6px;
-  margin-top: 5px;
+  margin-top: 4px;
   border-radius: 50%;
   background: var(--faint);
 }
@@ -595,22 +595,23 @@ body.agent-page .agent-role-wrap { display: none; }
 .history-dot.completed { background: #8dffc4; }
 .history-dot.failed,
 .history-dot.timeout { background: var(--anime-pink); }
-.history-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.history-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .history-goal {
   color: #dce3f7;
-  font-size: 11.5px;
-  line-height: 1.45;
+  font-size: 10.5px;
+  line-height: 1.35;
   overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .history-meta {
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 9px;
   display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 5px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .sidebar-foot {
