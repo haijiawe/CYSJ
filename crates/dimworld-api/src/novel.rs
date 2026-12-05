@@ -1285,7 +1285,7 @@ pub(crate) async fn save_project(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string)
-        .unwrap_or_else(|| format!("novel-{now}"));
+        .unwrap_or_else(|| format!("novel-{now}-{}", uuid::Uuid::new_v4().simple()));
     let mut project = state
         .engine
         .store
