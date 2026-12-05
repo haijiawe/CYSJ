@@ -424,6 +424,8 @@ export async function loadGroupChat(groupId, chatId, { render = true } = {}) {
     state.groupChat = await getJSON(`api/groups/${encodeURIComponent(groupId)}/chats/${encodeURIComponent(chatId)}`);
     state.sceneChats = await getJSON(`api/groups/${encodeURIComponent(groupId)}/chats`).catch(() => state.sceneChats);
     state.chatReady = true;
+    window.__dimworldAgentContext = null;
+    document.dispatchEvent(new CustomEvent("dimworld:agent-context", { detail: null }));
     localStorage.setItem(`Dimworld.groupchat.${groupId}`, chatId);
     localStorage.setItem(SCENE_KEY, scene.id);
     if (render) renderAll();

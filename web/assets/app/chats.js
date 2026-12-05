@@ -94,8 +94,17 @@ export async function openSearchHit(hit) {
   await loadChat(hit.character_id, hit.chat_id);
 }
 
-export async function loadChat(characterId, chatId) {
-  if (!state.character || !characterId) return;
+export function currentAgentContext() {
+  if (!state.character || !state.chatId || state.scene?.type === "group") return null;
+  return {
+    kind: "single",
+    actor_id: state.character.id,
+    chat_id: state.chatId,
+    character_name: state.character.name || state.character.id,
+  };
+}
+
+export async function loadChat(characterId, chatId) {  if (!state.character || !characterId) return;
   state.chatReady = false;
   state.chatId = chatId || "default";
   localStorage.setItem(`Dimworld.chat.${state.character.id}`, state.chatId);
@@ -118,6 +127,11 @@ export async function loadChat(characterId, chatId) {
     state.sceneChats = state.chats;
   }
   state.chatReady = true;
+  const agentContext = currentAgentContext();
+  window.__dimworldAgentContext = agentContext;
+  document.dispatchEvent(
+    new CustomEvent("dimworld:agent-context", { detail: agentContext }),
+  );
   renderAll();
   scrollMessagesToBottom();
   document.dispatchEvent(new CustomEvent("dimworld:chat-loaded"));

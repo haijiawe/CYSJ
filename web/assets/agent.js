@@ -133,6 +133,7 @@ const state = {
   historyOffset: 0,
   historyTotal: 0,
   historyLoading: false,
+  context: window.__dimworldAgentContext || null,
 };
 
 let composerObserver = null;
@@ -1411,6 +1412,16 @@ function validationBody({ requireGoal }) {
     .filter((tool) => state.disabledTools.has(tool.name))
     .map((tool) => tool.name);
   if (denied.length) body.denied_tools = denied;
+  const context =
+    (typeof window.__dimworldGetAgentContext === "function"
+      ? window.__dimworldGetAgentContext()
+      : null) ||
+    state.context ||
+    window.__dimworldAgentContext;
+  if (context?.kind === "single" && context.actor_id) {
+    body.actor_id = context.actor_id;
+    if (context.chat_id) body.chat_id = context.chat_id;
+  }
   return body;
 }
 
@@ -1903,6 +1914,9 @@ function bind() {
   });
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".permission-wrap")) closePermissionMenu();
+  });
+  document.addEventListener("dimworld:agent-context", (event) => {
+    state.context = event.detail || null;
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !el.permissionMenu || el.permissionMenu.hidden) return;

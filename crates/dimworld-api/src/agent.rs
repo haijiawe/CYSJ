@@ -1,6 +1,7 @@
 //! 通用 Agent HTTP 入口与内置工具。
 //!
-//! 工具只暴露本地数据读取、受控记忆写入和纯函数能力；shell、浏览器、文件系统不在这里注册。
+//! 工具只暴露角色扮演域数据读写、受控记忆、纯函数和已配置的媒体能力；
+//! shell、浏览器、任意文件系统工具不在这里注册。
 //! 真正的权限边界由 `dimworld-agent` 的 `ToolPermission` + `AgentPolicy` 控制。
 
 use std::convert::Infallible;
@@ -16,11 +17,14 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentPolicy, AgentRun, AgentRunLimits,
     AgentRunRequest, AgentRuntime, ApprovalGate, ApprovalRequest, FileAgentRunStore,
-    LayeredPlanner, RunStoreError, SandboxPolicy, Tool, ToolContext, ToolError, ToolPermission,
-    ToolRegistry, ToolSpec,
+    LayeredPlanner, RunStoreError, SandboxPolicy, Tool, ToolCapability, ToolContext, ToolError,
+    ToolPermission, ToolRegistry, ToolSpec,
 };
 use dimworld_contract::OkResponse;
-use dimworld_domain::{MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility};
+use dimworld_domain::{
+    MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, SceneState,
+};
+use dimworld_services::{ImageRequest, TtsRequest};
 use dimworld_store::Store;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -1201,7 +1205,507 @@ fn agent_run_store(state: &ApiState) -> FileAgentRunStore {
     FileAgentRunStore::new(state.engine.store.root().join("agent_runs"))
 }
 
-fn build_registry(state: &ApiState) -> Result<ToolRegistry, ApiError> {
+fn context_character_chat(context: &ToolContext) -> Result<(String, String), ToolError> {
+    let character = context
+        .actor_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            ToolError::InvalidArguments("当前运行没有角色上下文，请从具体角色会话里发起".into())
+        })?;
+    let chat = context
+        .chat_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            ToolError::InvalidArguments("当前运行没有会话上下文，请从具体会话里发起".into())
+        })?;
+    Ok((character.to_string(), chat.to_string()))
+}
+
+fn optional_text_arg(arguments: &Value, key: &str) -> Option<String> {
+    arguments
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn text_list_arg(arguments: &Value, key: &str) -> Result<Option<Vec<String>>, ToolError> {
+    let Some(value) = arguments.get(key) else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(Some(Vec::new()));
+    }
+    let Some(items) = value.as_array() else {
+        return Err(ToolError::InvalidArguments(format!(
+            "{key} 必须是字符串数组"
+        )));
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(text) = item.as_str() else {
+            return Err(ToolError::InvalidArguments(format!(
+                "{key} 必须是字符串数组"
+            )));
+        };
+        let text = text.trim();
+        if !text.is_empty() {
+            out.push(text.to_string());
+        }
+    }
+    Ok(Some(out))
+}
+
+/// 读取世界书条目。世界名由调用方指定，缺省使用当前世界；只读。
+struct WorldBookReadTool {
+    store: Store,
+    default_world: String,
+}
+
+#[async_trait]
+impl Tool for WorldBookReadTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "worldbook.read",
+            "读取当前世界或指定世界的世界书条目，可按关键词过滤；只读，不会修改世界书。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "world": {"type": "string", "description": "世界名；省略时读取当前世界"},
+                    "query": {"type": "string", "description": "在关键词、备注和正文里过滤"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 30},
+                    "include_disabled": {"type": "boolean", "description": "是否包含已禁用条目，默认 false"}
+                }
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let world =
+            optional_text_arg(&arguments, "world").unwrap_or_else(|| self.default_world.clone());
+        if !self.store.world_exists(&world) {
+            return Err(ToolError::Failed(format!("世界书 {world} 不存在")));
+        }
+        let query = optional_text_arg(&arguments, "query").map(|value| value.to_lowercase());
+        let limit = arguments
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(12)
+            .clamp(1, 30) as usize;
+        let include_disabled = arguments
+            .get("include_disabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let book = self
+            .store
+            .load_world(&world)
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        let total = book.entries.len();
+        let mut entries: Vec<_> = book
+            .entries
+            .into_iter()
+            .filter(|(_, entry)| include_disabled || !entry.disable)
+            .filter(|(_, entry)| {
+                let Some(query) = query.as_deref() else {
+                    return true;
+                };
+                entry.key.join(" ").to_lowercase().contains(query)
+                    || entry.keysecondary.join(" ").to_lowercase().contains(query)
+                    || entry.comment.to_lowercase().contains(query)
+                    || entry.content.to_lowercase().contains(query)
+            })
+            .collect();
+        let matched = entries.len();
+        entries.sort_by(|left, right| {
+            left.1
+                .order
+                .cmp(&right.1.order)
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        entries.truncate(limit);
+        let entries: Vec<Value> = entries
+            .into_iter()
+            .map(|(id, entry)| json!({"id": id, "entry": entry}))
+            .collect();
+        Ok(json!({
+            "world": world,
+            "total": total,
+            "matched": matched,
+            "count": entries.len(),
+            "entries": entries
+        }))
+    }
+}
+
+/// 读取角色卡。角色 id 缺省取当前运行的角色；只读。
+struct CharacterReadTool {
+    store: Store,
+}
+
+#[async_trait]
+impl Tool for CharacterReadTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "character.read",
+            "读取角色的完整角色卡（人设、开场白、示例对话、系统提示等）；只读。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "角色 id；省略时读取当前角色"}
+                }
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
+        let id = optional_text_arg(&arguments, "id")
+            .or_else(|| context.actor_id.clone())
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                ToolError::InvalidArguments("缺少角色 id，且当前运行没有角色上下文".into())
+            })?;
+        let card = self
+            .store
+            .load_character(&id)
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        Ok(json!({"id": id, "character": card}))
+    }
+}
+
+/// 读取当前会话的场景快照。场景是聊天 header 的一部分，不占聊天正文。
+struct SceneReadTool {
+    store: Store,
+}
+
+#[async_trait]
+impl Tool for SceneReadTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "scene.read",
+            "读取当前会话的场景状态（故事日、时段、地点、在场角色、近期事件、备注）；只读。",
+            json!({"type": "object", "properties": {}}),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, _arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
+        let (character, chat_id) = context_character_chat(context)?;
+        let chat = self
+            .store
+            .load_chat(&character, &chat_id)
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        let scene = chat.scene_state().unwrap_or_default();
+        Ok(json!({
+            "character": character,
+            "chat": chat_id,
+            "exists": self.store.chat_exists(&character, &chat_id),
+            "scene": scene,
+            "rendered": scene.render(),
+            "empty": scene.is_empty()
+        }))
+    }
+}
+
+/// 更新当前会话的场景快照。只做局部覆盖，未提供的字段保持原值。
+struct SceneUpdateTool {
+    store: Store,
+}
+
+#[async_trait]
+impl Tool for SceneUpdateTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "scene.update",
+            "更新当前会话的场景状态。未提供的字段保持原值；day 传 null 清除，字符串传空串清除，数组传 [] 清除。写操作需要 allow_write。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "day": {"type": ["number", "null"], "description": "故事内天数；null 表示清除"},
+                    "time_of_day": {"type": "string", "description": "时段，如“清晨”“午夜前”"},
+                    "location": {"type": "string", "description": "当前地点"},
+                    "present": {"type": "array", "items": {"type": "string"}, "description": "在场角色 id；传 [] 清空"},
+                    "recent_events": {"type": "array", "items": {"type": "string"}, "description": "近期事件；传 [] 清空"},
+                    "append_event": {"type": "string", "description": "追加一条近期事件，保留最近 20 条"},
+                    "notes": {"type": "string", "description": "场景备注"},
+                    "reset": {"type": "boolean", "description": "先清空整个场景，再应用本次字段"}
+                }
+            }),
+            ToolPermission::Write,
+        )
+    }
+
+    async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
+        let (character, chat_id) = context_character_chat(context)?;
+        if !self.store.chat_exists(&character, &chat_id) {
+            return Err(ToolError::Failed(format!(
+                "会话 {character}/{chat_id} 不存在，不能更新场景"
+            )));
+        }
+        let mut chat = self
+            .store
+            .load_chat(&character, &chat_id)
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        let mut scene = if arguments
+            .get("reset")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            SceneState::default()
+        } else {
+            chat.scene_state().unwrap_or_default()
+        };
+        if let Some(value) = arguments.get("day") {
+            if value.is_null() {
+                scene.day = None;
+            } else if let Some(day) = value.as_f64() {
+                scene.day = Some(day);
+            } else {
+                return Err(ToolError::InvalidArguments("day 必须是数字或 null".into()));
+            }
+        }
+        if arguments.get("time_of_day").is_some() {
+            scene.time_of_day = optional_text_arg(&arguments, "time_of_day").unwrap_or_default();
+        }
+        if arguments.get("location").is_some() {
+            scene.location = optional_text_arg(&arguments, "location").unwrap_or_default();
+        }
+        if let Some(present) = text_list_arg(&arguments, "present")? {
+            scene.present = present;
+        }
+        if let Some(events) = text_list_arg(&arguments, "recent_events")? {
+            scene.recent_events = events;
+        }
+        if let Some(event) = optional_text_arg(&arguments, "append_event") {
+            scene.recent_events.push(event);
+            let keep_from = scene.recent_events.len().saturating_sub(20);
+            scene.recent_events.drain(..keep_from);
+        }
+        if arguments.get("notes").is_some() {
+            scene.notes = optional_text_arg(&arguments, "notes").unwrap_or_default();
+        }
+        scene.updated_at_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_millis() as u64)
+            .unwrap_or_default();
+        chat.set_scene_state(&scene);
+        self.store
+            .save_chat(&character, &chat_id, &chat)
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        Ok(json!({
+            "updated": true,
+            "character": character,
+            "chat": chat_id,
+            "scene": scene,
+            "rendered": scene.render(),
+            "empty": scene.is_empty()
+        }))
+    }
+}
+
+/// 生成摘要候选，不写回聊天。需要落库时交给 memory.write。
+struct SummaryCreateTool {
+    state: Arc<ApiState>,
+}
+
+#[async_trait]
+impl Tool for SummaryCreateTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "summary.create",
+            "把当前会话较早的消息压缩成一段长期摘要候选；只返回候选文本，不写回聊天。需要保存时再用 memory.write。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "keep_recent": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "description": "保留最近多少条消息不进摘要，默认 6"
+                    }
+                }
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
+        let (character, chat_id) = context_character_chat(context)?;
+        let keep_recent = arguments
+            .get("keep_recent")
+            .and_then(Value::as_u64)
+            .unwrap_or(6)
+            .clamp(1, 50) as usize;
+        let summary = self
+            .state
+            .engine
+            .summarize_memory(&character, &chat_id, keep_recent)
+            .await
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        Ok(json!({
+            "character": character,
+            "chat": chat_id,
+            "summary": summary.summary,
+            "covered_messages": summary.covered_messages,
+            "total_messages": summary.total_messages,
+            "keep_recent": summary.keep_recent,
+            "saved": false,
+            "note": "摘要只是候选，未写回聊天；需要保存时调用 memory.write"
+        }))
+    }
+}
+
+struct ImageGenerateTool {
+    state: Arc<ApiState>,
+}
+
+#[async_trait]
+impl Tool for ImageGenerateTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "image.generate",
+            "按提示词生成一张图片并保存到媒体目录；返回可访问的 media/images URL。需要服务端配置图像服务。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string", "description": "画面描述"},
+                    "size": {"type": "string", "description": "可选尺寸，如 1024x1024"},
+                    "model": {"type": "string", "description": "可选模型名，默认使用服务端配置"}
+                },
+                "required": ["prompt"]
+            }),
+            ToolPermission::Write,
+        )
+        .with_capabilities(vec![ToolCapability::Network, ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let prompt = optional_text_arg(&arguments, "prompt")
+            .ok_or_else(|| ToolError::InvalidArguments("prompt 不能为空".into()))?;
+        crate::system::require_extension(&self.state, "image")
+            .map_err(|err| ToolError::Failed(err.message().to_string()))?;
+        let service = self
+            .state
+            .services
+            .image
+            .as_ref()
+            .ok_or_else(|| ToolError::Failed("未配置图像服务".into()))?;
+        let request = ImageRequest {
+            prompt,
+            size: optional_text_arg(&arguments, "size"),
+            model: optional_text_arg(&arguments, "model")
+                .or_else(|| Some(self.state.services.image_model.clone())),
+            response_format: Some("b64_json".into()),
+        };
+        let image = service
+            .generate(request)
+            .await
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        if let Some(bytes) = image.bytes {
+            let dir = self.state.engine.store.media_dir().join("images");
+            std::fs::create_dir_all(&dir)
+                .map_err(|err| ToolError::Failed(format!("创建图片目录失败: {err}")))?;
+            let name = format!("{}.png", uuid::Uuid::new_v4());
+            std::fs::write(dir.join(&name), &bytes)
+                .map_err(|err| ToolError::Failed(format!("保存图片失败: {err}")))?;
+            return Ok(json!({
+                "url": format!("media/images/{name}"),
+                "remote": false,
+                "bytes": bytes.len(),
+                "revised_prompt": image.revised_prompt
+            }));
+        }
+        Ok(json!({
+            "url": image.url,
+            "remote": true,
+            "revised_prompt": image.revised_prompt
+        }))
+    }
+}
+
+struct TtsSpeakTool {
+    state: Arc<ApiState>,
+}
+
+#[async_trait]
+impl Tool for TtsSpeakTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "tts.speak",
+            "把文本合成为语音并保存到媒体目录；返回可访问的 media/tts URL。需要服务端配置 TTS 服务。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "要朗读的文本"},
+                    "voice": {"type": "string", "description": "可选音色，默认使用服务端配置"},
+                    "format": {"type": "string", "description": "可选格式：mp3/opus/aac/flac/wav/pcm，默认 mp3"},
+                    "speed": {"type": "number", "minimum": 0.25, "maximum": 4.0}
+                },
+                "required": ["text"]
+            }),
+            ToolPermission::Write,
+        )
+        .with_capabilities(vec![ToolCapability::Network, ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let text = optional_text_arg(&arguments, "text")
+            .ok_or_else(|| ToolError::InvalidArguments("text 不能为空".into()))?;
+        crate::system::require_extension(&self.state, "tts")
+            .map_err(|err| ToolError::Failed(err.message().to_string()))?;
+        let service = self
+            .state
+            .services
+            .tts
+            .as_ref()
+            .ok_or_else(|| ToolError::Failed("未配置 TTS 服务".into()))?;
+        let format = optional_text_arg(&arguments, "format").unwrap_or_else(|| "mp3".into());
+        let ext: String = format
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if ext.is_empty() {
+            return Err(ToolError::InvalidArguments("format 非法".into()));
+        }
+        let request = TtsRequest {
+            text,
+            voice: optional_text_arg(&arguments, "voice")
+                .or_else(|| Some(self.state.services.tts_voice.clone())),
+            format: Some(format),
+            speed: arguments
+                .get("speed")
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0)
+                .clamp(0.25, 4.0) as f32,
+            model: None,
+        };
+        let audio = service
+            .synthesize(request)
+            .await
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        let dir = self.state.engine.store.media_dir().join("tts");
+        std::fs::create_dir_all(&dir)
+            .map_err(|err| ToolError::Failed(format!("创建语音目录失败: {err}")))?;
+        let name = format!("{}.{ext}", uuid::Uuid::new_v4());
+        std::fs::write(dir.join(&name), &audio.bytes)
+            .map_err(|err| ToolError::Failed(format!("保存语音失败: {err}")))?;
+        Ok(json!({
+            "url": format!("media/tts/{name}"),
+            "mime": audio.mime,
+            "bytes": audio.bytes.len()
+        }))
+    }
+}
+
+fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
     let mut registry = ToolRegistry::new();
     let mcp_tools = state
         .mcp_tools
@@ -1214,7 +1718,7 @@ fn build_registry(state: &ApiState) -> Result<ToolRegistry, ApiError> {
     }
     drop(mcp_tools);
     let store = state.engine.store.clone();
-    let builtins: Vec<Arc<dyn Tool>> = vec![
+    let mut builtins: Vec<Arc<dyn Tool>> = vec![
         Arc::new(ObservationReadTool {
             store: agent_run_store(state),
         }),
@@ -1224,9 +1728,38 @@ fn build_registry(state: &ApiState) -> Result<ToolRegistry, ApiError> {
         Arc::new(MemorySearchTool {
             store: store.clone(),
         }),
-        Arc::new(MemoryWriteTool { store }),
+        Arc::new(MemoryWriteTool {
+            store: store.clone(),
+        }),
+        Arc::new(WorldBookReadTool {
+            store: store.clone(),
+            default_world: state.engine.config.world_name.clone(),
+        }),
+        Arc::new(CharacterReadTool {
+            store: store.clone(),
+        }),
+        Arc::new(SceneReadTool {
+            store: store.clone(),
+        }),
+        Arc::new(SceneUpdateTool {
+            store: store.clone(),
+        }),
+        Arc::new(SummaryCreateTool {
+            state: Arc::clone(state),
+        }),
         Arc::new(DiceRollTool),
     ];
+    // 媒体工具只在服务端真的配置了端口时出现，避免目录里挂一堆必然 503 的空工具。
+    if state.services.image.is_some() && state.extensions.is_enabled("image") {
+        builtins.push(Arc::new(ImageGenerateTool {
+            state: Arc::clone(state),
+        }));
+    }
+    if state.services.tts.is_some() && state.extensions.is_enabled("tts") {
+        builtins.push(Arc::new(TtsSpeakTool {
+            state: Arc::clone(state),
+        }));
+    }
     for tool in builtins {
         let name = tool.spec().name;
         if registry.contains(&name) {
@@ -1418,7 +1951,18 @@ pub(crate) async fn reload_mcp_runtime(state: &Arc<ApiState>) -> Result<Value, A
 fn is_builtin_tool(name: &str) -> bool {
     matches!(
         name,
-        "chat.search" | "memory.search" | "memory.write" | "dice.roll" | "observation.read"
+        "chat.search"
+            | "memory.search"
+            | "memory.write"
+            | "dice.roll"
+            | "observation.read"
+            | "worldbook.read"
+            | "character.read"
+            | "scene.read"
+            | "scene.update"
+            | "summary.create"
+            | "image.generate"
+            | "tts.speak"
     )
 }
 
@@ -1638,6 +2182,143 @@ mod tests {
                 .count(),
             50_000
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn new_test_store(label: &str) -> (Store, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "dimworld-{label}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or_default()
+        ));
+        let store = Store::new(&dir).expect("创建测试存储");
+        (store, dir)
+    }
+
+    #[test]
+    fn builtin_tool_names_cover_the_roleplay_toolset() {
+        for name in [
+            "worldbook.read",
+            "character.read",
+            "scene.read",
+            "scene.update",
+            "summary.create",
+            "image.generate",
+            "tts.speak",
+        ] {
+            assert!(is_builtin_tool(name), "{name} 应被标记为 builtin");
+        }
+    }
+
+    #[tokio::test]
+    async fn worldbook_read_filters_entries_and_hides_disabled_by_default() {
+        use dimworld_domain::{WorldInfoBook, WorldInfoEntry};
+        let (store, dir) = new_test_store("worldbook-tool");
+        let mut book = WorldInfoBook::default();
+        book.entries.insert(
+            "0".into(),
+            WorldInfoEntry {
+                key: vec!["星港".into()],
+                content: "星港是北境最大的港口。".into(),
+                ..Default::default()
+            },
+        );
+        book.entries.insert(
+            "1".into(),
+            WorldInfoEntry {
+                key: vec!["旧设定".into()],
+                content: "这条已经禁用。".into(),
+                disable: true,
+                ..Default::default()
+            },
+        );
+        store.save_world("夜航", &book).unwrap();
+        let tool = WorldBookReadTool {
+            store: store.clone(),
+            default_world: "夜航".into(),
+        };
+        let result = tool
+            .call(json!({"query": "星港"}), &ToolContext::default())
+            .await
+            .expect("世界书应可读取");
+        assert_eq!(result["total"], json!(2));
+        assert_eq!(result["count"], json!(1));
+        assert_eq!(
+            result["entries"][0]["entry"]["content"],
+            json!("星港是北境最大的港口。")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn character_read_uses_current_actor_and_returns_the_card() {
+        use dimworld_domain::CharacterCard;
+        let (store, dir) = new_test_store("character-tool");
+        let saved = store
+            .save_character_json(&CharacterCard {
+                name: "阿澈".into(),
+                description: "夜航船的领航员。".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let tool = CharacterReadTool {
+            store: store.clone(),
+        };
+        let context = ToolContext {
+            actor_id: Some(saved.id.clone()),
+            ..Default::default()
+        };
+        let result = tool
+            .call(json!({}), &context)
+            .await
+            .expect("角色卡应可读取");
+        assert_eq!(result["character"]["name"], json!("阿澈"));
+        assert_eq!(
+            result["character"]["description"],
+            json!("夜航船的领航员。")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn scene_update_round_trips_through_the_chat_header() {
+        use dimworld_domain::ChatFile;
+        let (store, dir) = new_test_store("scene-tool");
+        store
+            .save_chat("阿澈", "chat-1", &ChatFile::default())
+            .unwrap();
+        let context = ToolContext {
+            actor_id: Some("阿澈".into()),
+            chat_id: Some("chat-1".into()),
+            ..Default::default()
+        };
+        let tool = SceneUpdateTool {
+            store: store.clone(),
+        };
+        let updated = tool
+            .call(
+                json!({
+                    "day": 2,
+                    "time_of_day": "夜",
+                    "location": "码头",
+                    "present": ["阿澈"],
+                    "append_event": "船靠岸"
+                }),
+                &context,
+            )
+            .await
+            .expect("场景应可更新");
+        assert_eq!(updated["scene"]["day"], json!(2.0));
+        assert_eq!(updated["scene"]["location"], json!("码头"));
+        assert_eq!(updated["scene"]["recent_events"], json!(["船靠岸"]));
+
+        let read = SceneReadTool { store };
+        let current = read.call(json!({}), &context).await.expect("场景应可读取");
+        assert_eq!(current["scene"]["time_of_day"], json!("夜"));
+        assert!(current["rendered"].as_str().unwrap().contains("码头"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

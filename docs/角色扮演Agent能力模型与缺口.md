@@ -399,6 +399,36 @@ dimworld-ext    工具 scope / 权限 / 开关
 - `summary.create`
 - `image.generate` / `tts.speak`
 
+### 第一版工具落地状态（2026-12-05）
+
+上面是设计口径，下面是代码里实际注册的内置工具。工具名以 `build_registry` 为准；
+`image.generate` / `tts.speak` 只有在服务端配置了图像/TTS 端口、且对应扩展开关打开时
+才会出现在目录里，避免列表里出现必然 503/403 的空工具。
+
+| 工具 | 权限 | 能力 | 落地状态 |
+| --- | --- | --- | --- |
+| `chat.search` | read | 本地存储 | 已上线 |
+| `memory.search` | read | 本地存储 | 已上线 |
+| `memory.write` | write | 本地存储 | 已上线 |
+| `dice.roll` | read | 纯函数 | 已上线 |
+| `observation.read` | read | 本地轨迹 | 已上线 |
+| `worldbook.read` | read | 本地存储 | 新增 |
+| `character.read` | read | 本地存储 | 新增 |
+| `scene.read` | read | 本地存储 | 新增 |
+| `scene.update` | write | 本地存储 | 新增 |
+| `summary.create` | read | 内部模型调用 | 新增；只返回候选，不落库 |
+| `image.generate` | write | network + filesystem | 新增；按服务配置出现 |
+| `tts.speak` | write | network + filesystem | 新增；按服务配置出现 |
+
+因此 Windows 本机默认数据目录、未配置媒体端口时，目录里应有 **10 个**内置工具
+（5 个原有 + 5 个新增），而不是 5 个。`scene.update` 和媒体工具是写工具，
+默认“只读”模式不会执行；需要切到“标准”或“全部能力”并逐次审批。
+
+运行上下文由右侧 Agent 前端从当前单聊注入：每次运行请求带 `actor_id` 和
+`chat_id`，`character.read`（不传 id 时）、`scene.read`、`scene.update`、
+`summary.create` 都依赖它。群聊暂不注入，`scene.*` 在群聊里会返回
+“当前运行没有角色上下文”，这是已知限制，不是工具缺失。
+
 第一版不要做：
 
 - 任意 shell / 浏览器 / 文件系统工具。

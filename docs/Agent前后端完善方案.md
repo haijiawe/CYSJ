@@ -40,7 +40,7 @@
 
 ```json
 {
-  "count": 5,
+  "count": 10,
   "tools": [
     {
       "name": "memory.write",
@@ -52,6 +52,11 @@
   ]
 }
 ```
+
+- 内置目录随实现增长；2026-12-05 在本机数据目录、未配置媒体端口时为 10 个
+  （`chat.search`、`memory.search`、`memory.write`、`dice.roll`、`observation.read`、
+  `worldbook.read`、`character.read`、`scene.read`、`scene.update`、`summary.create`）。
+  `image.generate` / `tts.speak` 只在服务端配置了对应端口时注册。
 
 - `permission` 为 `read` / `write`；`write` 工具在开启审批时逐次请求确认。
 - `capabilities` 为 `network` / `process` / `filesystem`；运行请求里的同名开关必须放行，否则运行层直接拒绝。
