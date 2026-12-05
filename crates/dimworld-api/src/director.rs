@@ -111,9 +111,16 @@ pub(crate) struct DirectorTurn {
     pub added_cast: Vec<(String, String)>,
 }
 
+#[derive(Clone, Copy)]
+struct RunOptions<'a> {
+    allow_cast: bool,
+    initial_time: Option<&'a str>,
+}
+
 /// 导演生成的来客统一带这个标签，方便用户在角色库里识别和清理。
 const DIRECTOR_GUEST_TAG: &str = "暗场来客";
 const DIRECTOR_GUEST_CREATOR: &str = "暗场导演";
+const SINGLE_DIRECTOR_NOTE: &str = "当前是单聊，没有群 cast。禁止使用 add_character；需要来客感时用 add_event 写门外脚步、敲门、窗外动静等可感知事件。";
 /// 一个场景最多容纳的导演来客数，防止长聊后 cast 无限膨胀。
 const MAX_DIRECTOR_CAST: usize = 8;
 
@@ -251,13 +258,93 @@ pub(crate) async fn run(
     user_input: &str,
     turn: u32,
 ) -> DirectorTurn {
+    run_with_options(
+        api,
+        group,
+        chat,
+        chat_id,
+        user_input,
+        turn,
+        RunOptions {
+            allow_cast: true,
+            initial_time: None,
+        },
+    )
+    .await
+}
+
+/// 单聊导演：没有群 cast，只允许改舞台状态，不允许落地新角色。
+///
+/// 用一张临时 Group 复用同一套导演状态机，但 `allow_cast=false` 会在提示词
+/// 和动作层同时禁用 `add_character`，避免单聊里凭空多出无法发言的角色卡。
+pub(crate) async fn run_single(
+    api: &Arc<ApiState>,
+    card: &CharacterCard,
+    chat: &mut ChatFile,
+    chat_id: &str,
+    user_input: &str,
+    turn: u32,
+) -> DirectorTurn {
+    let world_id = api
+        .engine
+        .store
+        .load_actor(&card.id)
+        .ok()
+        .and_then(|actor| actor.world_id);
+    // 单聊没有群场景名。优先沿用聊天 header 里已有的场景状态，避免把角色名
+    // 当成地点写进导演状态；没有场景时用“未标注”，把时间留给场景状态或模型。
+    let scene_state = chat.scene_state().unwrap_or_default();
+    let location = scene_state.location.trim();
+    let scene_name = if location.is_empty() {
+        "未标注".to_string()
+    } else {
+        location.to_string()
+    };
+    let time_of_day = scene_state.time_of_day.trim().to_string();
+    let group = Group {
+        id: format!("single:{}:{}", card.id, chat_id),
+        name: "单聊".into(),
+        members: vec![card.id.clone()],
+        world_id,
+        scene_name: Some(scene_name),
+        scenario: Some(card.scenario.clone()).filter(|value| !value.trim().is_empty()),
+        ..Default::default()
+    };
+    run_with_options(
+        api,
+        &group,
+        chat,
+        chat_id,
+        user_input,
+        turn,
+        RunOptions {
+            allow_cast: false,
+            initial_time: Some(&time_of_day),
+        },
+    )
+    .await
+}
+
+async fn run_with_options(
+    api: &Arc<ApiState>,
+    group: &Group,
+    chat: &mut ChatFile,
+    chat_id: &str,
+    user_input: &str,
+    turn: u32,
+    options: RunOptions<'_>,
+) -> DirectorTurn {
+    let RunOptions {
+        allow_cast,
+        initial_time,
+    } = options;
     let mode = mode(api);
     if mode == DirectorMode::Off {
         return DirectorTurn::default();
     }
 
     let mut state = load_state(chat);
-    initialize(api, group, &mut state);
+    initialize(api, group, &mut state, initial_time);
     // 任务被标成 done 后，只有新目标/明确推进才重新开工；否则按检查点低频巡场。
     if task_status_of(&state) == "done" && is_director_trigger(user_input) {
         state.task_status = "active".into();
@@ -316,7 +403,16 @@ pub(crate) async fn run(
         "state": state_payload,
     });
 
-    let system = format!("{}\n\n{}", director_system_prompt(), mode_note(mode));
+    let system = if allow_cast {
+        format!("{}\n\n{}", director_system_prompt(), mode_note(mode))
+    } else {
+        format!(
+            "{}\n\n{}\n\n{}",
+            director_system_prompt(),
+            SINGLE_DIRECTOR_NOTE,
+            mode_note(mode)
+        )
+    };
     let body = serde_json::to_string_pretty(&state_json).unwrap_or_else(|_| "{}".into());
     let prompt_tokens = api.engine.count_tokens(&format!("{system}\n{body}"));
     let budget = if mode == DirectorMode::Full {
@@ -375,40 +471,65 @@ pub(crate) async fn run(
         }
     };
 
-    let Some(value) = parse_json(&text) else {
+    let Some(mut value) = parse_json(&text) else {
         tracing::warn!(output = %clip(&text, 240), "暗场导演返回的不是 JSON，本轮跳过");
         return DirectorTurn::default();
     };
 
-    let action = value
+    let mut action = value
         .get("action")
         .and_then(Value::as_str)
         .unwrap_or("no_op")
         .to_string();
+    if !allow_cast && action == "add_character" {
+        let payload = value.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let name = text_field(&payload, "name", "一个陌生人");
+        let entrance = text_field(&payload, "entrance", "出现在门口");
+        let visible = text_field(&payload, "visible_trait", "");
+        let mut event = format!("{name}{entrance}");
+        if !visible.trim().is_empty() {
+            event.push_str(&format!("，{visible}"));
+        }
+        tracing::warn!("单聊导演返回 add_character，改为舞台事件，不落地角色卡");
+        if let Some(object) = value.as_object_mut() {
+            object.insert("action".into(), json!("add_event"));
+            object.insert(
+                "payload".into(),
+                json!({"event": event, "observable": event}),
+            );
+        }
+        action = "add_event".into();
+    }
     let runtime_start = state.runtime_characters.len();
     let mut note = apply_action(&mut state, &value);
     // 导演说“来客”后，把它落成真的角色卡、演员档案和群成员。单人群场景
     // 也走这条路：加完人后 cast 会从 1 变 2，下一轮就能选中新来客发言。
-    let state_for_task = state.clone();
-    let materialized = api
-        .blocking({
-            let group = group.clone();
-            move |api| {
-                let mut state = state_for_task;
-                let added = materialize_cast(&api.engine.store, &group, &mut state, runtime_start);
-                Ok((state, added))
+    // 单聊没有群 cast，`allow_cast=false` 时不落地任何角色。
+    let added_cast = if allow_cast {
+        let state_for_task = state.clone();
+        let materialized = api
+            .blocking({
+                let group = group.clone();
+                move |api| {
+                    let mut state = state_for_task;
+                    let added =
+                        materialize_cast(&api.engine.store, &group, &mut state, runtime_start);
+                    Ok((state, added))
+                }
+            })
+            .await;
+        match materialized {
+            Ok((next_state, added)) => {
+                state = next_state;
+                added
             }
-        })
-        .await;
-    let added_cast = match materialized {
-        Ok((next_state, added)) => {
-            state = next_state;
-            added
+            Err(err) => {
+                tracing::warn!(error = %err.message, "暗场导演：来客落地任务失败");
+                Vec::new()
+            }
         }
-        Err(err) => {
-            tracing::warn!(error = %err.message, "暗场导演：来客落地任务失败");
-            Vec::new()
-        }
+    } else {
+        Vec::new()
     };
     if !added_cast.is_empty() {
         note = note.map(|text| {
@@ -600,7 +721,12 @@ pub(crate) fn current_turn(chat: &ChatFile) -> u32 {
         .count() as u32
 }
 
-fn initialize(api: &ApiState, group: &Group, state: &mut DirectorState) {
+fn initialize(
+    api: &ApiState,
+    group: &Group,
+    state: &mut DirectorState,
+    initial_time: Option<&str>,
+) {
     if state.scene.trim().is_empty() {
         state.scene = group
             .scene_name
@@ -609,9 +735,20 @@ fn initialize(api: &ApiState, group: &Group, state: &mut DirectorState) {
             .unwrap_or_else(|| group.name.clone());
     }
     if state.time.trim().is_empty() || state.time.trim() == "未标注" {
-        // 场景名通常自带“清晨/第一夜/黎明前”这类时间锚点。先用它，
-        // 比“未标注”更能防止角色把已经过去的时间说回来。
-        state.time = state.scene.clone();
+        // 场景名通常自带“清晨/第一夜/黎明前”这类时间锚点。只有真实场景名
+        // 才拿来兜底；单聊没有地点时不要把“未标注”或群名写成时间。
+        let scene = state.scene.trim();
+        state.time = initial_time
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                if scene.is_empty() || scene == "未标注" || scene == group.name {
+                    "未标注".into()
+                } else {
+                    scene.to_string()
+                }
+            });
     }
     if state.present.is_empty() {
         for id in &group.members {

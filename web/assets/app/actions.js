@@ -196,6 +196,12 @@ export async function handleMessageAction(event) {
   if (action === "copy") {
     const msg = state.chat?.messages?.[index];
     if (msg) await copyText(messageText(msg));
+  } else if (action === "group-copy") {
+    const msg = state.groupChat?.messages?.[index];
+    if (msg) await copyText(messageText(msg));
+  } else if (action.startsWith("group-")) {
+    const { groupMessageAction } = await import("./scenes.js");
+    await groupMessageAction(action.slice(6), index);
   } else if (action === "edit") {
     await editMessage(index);
   } else if (action === "delete") {

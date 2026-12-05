@@ -48,6 +48,7 @@ struct Generation {
     timed_world_info: dimworld_domain::TimedWorldInfo,
     prompt_tokens: usize,
     auto_extract: bool,
+    auto_scene: bool,
     started_at: std::time::Instant,
     mode: GenerateMode,
     /// 持有到这一轮模型调用和收尾落盘结束；防止同一会话的两次生成互相覆盖。
@@ -105,10 +106,42 @@ pub(crate) async fn generate(
         .load_chat(&character_id, &chat_id)
         .map_err(ApiError::from_store)?;
 
-    let round = Round {
+    // 单聊导演只在新用户回合前跑。先把这个回合的用户消息临时放进历史，
+    // 让导演按“玩家先说、导演再动舞台、角色最后回应”的真实顺序判断；
+    // 编译角色上下文前再摘掉，正式落盘仍由 persist_opening_turn 负责。
+    // 重生成/续写沿用上一轮留下的导演状态，不再额外消耗一次导演调用。
+    let base_round = Round {
         character_id: &character_id,
         chat_id: &chat_id,
         author_note: request.author_note.as_deref(),
+        regex_rules: &regex_rules,
+        card: &card,
+    };
+    let (director_note, director_changed) = if request.mode == GenerateMode::Normal {
+        let director_input = sanitize_user_input(&base_round, request.user_input.trim());
+        if director_input.is_empty() {
+            (None, false)
+        } else {
+            chat.messages
+                .push(ChatMessage::user("User", director_input.clone()));
+            let turn = director::current_turn(&chat);
+            let director_turn =
+                director::run_single(&state, &card, &mut chat, &chat_id, &director_input, turn)
+                    .await;
+            // 导演只看这一轮临时历史；正式消息仍由后面统一追加。
+            chat.messages.pop();
+            (director_turn.note, director_turn.changed)
+        }
+    } else {
+        (None, false)
+    };
+    let combined_author_note =
+        merge_director_note(request.author_note.as_deref(), director_note.as_deref());
+
+    let round = Round {
+        character_id: &character_id,
+        chat_id: &chat_id,
+        author_note: combined_author_note.as_deref(),
         regex_rules: &regex_rules,
         card: &card,
     };
@@ -122,16 +155,25 @@ pub(crate) async fn generate(
     // QuotaReservation 的 Drop 会退回预扣，不会把额度永久吃掉。
     let estimated = (build.plan.stats.total_tokens as u64).saturating_add(1_024);
     let quota = reserve_token_quota_for(&state, estimated).await?;
-    persist_opening_turn(&state, &round, &mut chat, &build, pending_user)?;
+    persist_opening_turn(
+        &state,
+        &round,
+        &mut chat,
+        &build,
+        pending_user,
+        director_changed,
+    )?;
 
     let chat_request = state.engine.chat_request_for(&build);
+    let memory_policy = state
+        .engine
+        .store
+        .load_actor(&character_id)
+        .map(|actor| actor.memory_policy)
+        .unwrap_or_default();
     let generation = Generation {
-        auto_extract: state
-            .engine
-            .store
-            .load_actor(&character_id)
-            .map(|actor| actor.memory_policy.auto_extract)
-            .unwrap_or(false),
+        auto_extract: memory_policy.auto_extract,
+        auto_scene: memory_policy.auto_scene,
         state: state.clone(),
         engine: state.engine.clone(),
         timed_world_info: build.plan.timed_world_info.clone(),
@@ -153,6 +195,22 @@ pub(crate) async fn generate(
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     tokio::spawn(run_generation(generation, chat_request, tx));
     Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
+}
+
+/// 把导演的舞台注放在作者注前面。导演只描述可感知的舞台变化，不能替角色说话；
+/// 明确这一句，避免模型把“门外有脚步”当成自己的台词。
+fn merge_director_note(author_note: Option<&str>, director_note: Option<&str>) -> Option<String> {
+    let stage = director_note.map(str::trim).filter(|note| !note.is_empty());
+    let Some(stage) = stage else {
+        return author_note.map(str::to_string);
+    };
+    let mut merged = format!(
+        "[当前舞台]\n{stage}\n\n这是舞台/环境变化，不是你的台词；只以当前角色身份回应你能感知的部分。\n\n"
+    );
+    if let Some(note) = author_note.map(str::trim).filter(|note| !note.is_empty()) {
+        merged.push_str(note);
+    }
+    Some(merged)
 }
 
 /// 按模式准备这一轮的上下文。三个分支只差「历史怎么截、user_input 是什么、
@@ -327,6 +385,7 @@ fn persist_opening_turn(
     chat: &mut ChatFile,
     build: &dimworld_core::PromptBuild,
     pending_user: Option<(String, String)>,
+    header_changed: bool,
 ) -> Result<(), ApiError> {
     let next_variables = build.chat.variables();
     let variables_changed = chat.variables() != next_variables;
@@ -342,7 +401,8 @@ fn persist_opening_turn(
         chat.messages.push(message);
     }
 
-    if variables_changed || stamped > 0 {
+    // 导演状态写在 header 里；它变了也必须整份保存，不能只追加最后一条消息。
+    if variables_changed || stamped > 0 || header_changed {
         state
             .engine
             .store
@@ -531,6 +591,7 @@ fn commit_reply(
     match &generation.finish {
         FinishMode::Append => {
             let mut message = ChatMessage::assistant(generation.card.name.clone(), text);
+            message.set_emotion_from_text();
             if !reasoning.trim().is_empty() {
                 message.set_reasoning(std::mem::take(reasoning));
             }
@@ -572,6 +633,7 @@ fn commit_reply(
                     message.swipes.push(text.clone());
                     message.swipe_id = message.swipes.len() - 1;
                     message.mes = text.clone();
+                    message.set_emotion_from_text();
                 })
                 .map(Some)
                 .map_err(|e| e.to_string())
@@ -662,6 +724,9 @@ async fn settle(
     )
     .await;
 
+    // 回复已经落盘，先释放生成租约，后台自动状态更新才能拿到锁写回；
+    // 它自己落盘前还会再抢一次租约，避免和下一轮生成互相覆盖。
+    generation._lease.take();
     spawn_post_generation(generation);
 }
 
@@ -671,6 +736,27 @@ fn spawn_post_generation(generation: &Generation) {
     let character_id = generation.character_id.clone();
     let chat_id = generation.chat_id.clone();
     spawn_auto_memory_maintenance(state.clone(), character_id.clone(), chat_id.clone());
+    if generation.auto_scene {
+        let scene_state = state.clone();
+        let scene_character = character_id.clone();
+        let scene_chat = chat_id.clone();
+        tokio::spawn(async move {
+            if let Err(error) = scene::auto_update_state(
+                &scene_state,
+                scene::ChatTarget::Character(scene_character.clone()),
+                &scene_chat,
+            )
+            .await
+            {
+                tracing::warn!(
+                    error = %error,
+                    character = %scene_character,
+                    chat = %scene_chat,
+                    "生成后自动更新场景状态失败"
+                );
+            }
+        });
+    }
     if !generation.auto_extract {
         return;
     }

@@ -12,6 +12,7 @@
 - **场景状态**：故事日/时段/地点/在场/最近事件 + 角色对彼此的私有认知；单聊/群聊 header 持久化，生成时注入，后台可编辑，也能从最近对话推断出预览再确认保存。
 - **表情差分**：固定十种情绪（平静/微笑/大笑/害羞/难过/生气/惊讶/思考/困倦/得意）；默认用代码生成 512×512 二次元 chibi SVG，同角色共用发型/配色；可在后台逐张重绘、上传 PNG/JPEG/WebP，或配置 OpenAI 兼容图像端口后走模型重绘；聊天头像按消息文本推断情绪自动切换。
 - **Agent 工作台**：Plan-Act-Observe-Reflect 循环、工具注册表、MCP stdio 客户端、审批、取消、SSE 恢复、运行轨迹分页/删除/保留。
+- **小说导入**：舞台顶栏「小说导入」或设定师「小说」页签，一次读一章 TXT/MD（最多 3 万字），六段 Agent 提取故事单元、人物图谱、世界书、大纲、角色和场景；导入预览带体检、世界书分类型/触发词/常驻/优先级/原文依据、角色与场景字段、开局包和审稿；确认后一次写入世界书、角色卡、Actor 和单人/多人群场景。导入后可输入自己的改编要求换大纲/剧情，原稿不覆盖。实现边界见 [`docs/小说导入与改编.md`](docs/小说导入与改编.md)。
 - **媒体服务**：OpenAI 兼容 TTS、翻译、图像生成、Embedding；未配置时对应接口返回 503，不影响核心聊天；表情 SVG 不需要任何外部服务。
 - **后台**：角色、表情差分、群像、世界书、记忆、场景状态、预设、快捷回复/正则、扩展九块资源管理，支持导入导出。
 - **部署**：单二进制 + 静态前端；systemd、Docker Compose、Caddy 反代。
@@ -135,6 +136,15 @@ cargo run -p prompt-only-example  # 只构建提示词，不起服务
 
 `dimworld-api::router(state)` 是普通 Axum `Router`，可以 `nest` 进已有服务；低层装配看 `examples/embed`，SDK 看 `examples/host-sdk`。
 
-## 9. 许可
+## 9. 开发与贡献
+
+首次接手、提 PR 或继续推进 GitHub 版本，先读 [`CONTRIBUTING.md`](CONTRIBUTING.md)。全部文档入口见 [`docs/README.md`](docs/README.md)。
+
+- 后端分层与改动边界：`crates/dimworld-api` 只做 HTTP/鉴权/编排，领域模型在 `dimworld-domain`，落盘在 `dimworld-store`，提示词在 `dimworld-core` / `dimworld-prompt`。
+- 前端源码在 `web/assets/app`，构建产物在 `web/assets/dist`；改源码后必须跑 `web/build-bundles.ps1`，不要手改 bundle。
+- 小说导入的设计、分块预算、落盘回滚和已知限制：[`docs/小说导入与改编.md`](docs/小说导入与改编.md)。
+- 设定师与成团边界：[`docs/驻团编剧设计.md`](docs/驻团编剧设计.md)。
+
+## 10. 许可
 
 MIT。代码与素材由本项目自行编写；不包含 vendored 前端框架或上游源码版权头。第三方依赖许可见 `Cargo.lock` 与 [`docs/许可与来源说明.md`](docs/许可与来源说明.md)。

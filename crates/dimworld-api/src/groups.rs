@@ -310,6 +310,7 @@ pub(crate) async fn create_group_chat(
         let mut message = ChatMessage::assistant(name.clone(), text.clone());
         message.send_date = json!(current_time_ms());
         message.extra = json!({ "speaker_id": member_id });
+        message.set_emotion_from_text();
         message.swipes = vec![text];
         message.swipe_id = 0;
         file.messages.push(message);
@@ -713,7 +714,14 @@ pub(crate) async fn group_context_preview(
         .collect();
     Ok(Json(json!({
         "speaker_id": resolved.speaker_id,
-        "speaker_name": resolved.speaker.name,
+        "speaker_name": state
+            .engine
+            .store
+            .load_actor(&resolved.speaker_id)
+            .ok()
+            .map(|actor| actor.display_name.trim().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| resolved.speaker.name.clone()),
         "private_to": resolved.private_to,
         "stats": build.plan.stats,
         "budget_tokens": build.plan.budget_tokens,
@@ -884,8 +892,21 @@ pub(crate) async fn generate_group(
         .load_actor(&speaker_id)
         .map(|actor| actor.memory_policy.auto_extract)
         .unwrap_or(false);
+    let auto_scene = state
+        .engine
+        .store
+        .load_actor(&speaker_id)
+        .map(|actor| actor.memory_policy.auto_scene)
+        .unwrap_or(false);
     let auto_state = state.clone();
-    let speaker_name = speaker.name.clone();
+    let speaker_name = state
+        .engine
+        .store
+        .load_actor(&speaker_id)
+        .ok()
+        .map(|actor| actor.display_name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| speaker.name.clone());
     let speaker_id_for_save = speaker_id.clone();
     let private_target = private_to.clone();
     let timed_world_info = build.plan.timed_world_info.clone();
@@ -972,12 +993,15 @@ pub(crate) async fn generate_group(
             },
         )
         .await;
+        // 回复已经落盘，先释放生成租约，后台自动状态更新才能拿到锁写回。
+        drop(_generation_lease);
         spawn_group_post(
             auto_state,
             group_id,
             chat_id,
             speaker_id_for_save,
             auto_extract,
+            auto_scene,
         );
     });
     Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
@@ -1006,6 +1030,7 @@ fn commit_group_reply(
         .map_err(|err| err.to_string())?;
     let mut assistant = ChatMessage::assistant(turn.speaker_name, text);
     assistant.set_speaker_id(turn.speaker_id);
+    assistant.set_emotion_from_text();
     assistant.set_reasoning(reasoning);
     if let Some(target) = turn.private_to {
         assistant.set_visibility(true, &[target.to_string()]);
@@ -1027,8 +1052,30 @@ fn spawn_group_post(
     chat_id: String,
     speaker_id: String,
     auto_extract: bool,
+    auto_scene: bool,
 ) {
     spawn_group_auto_memory_maintenance(state.clone(), group_id.clone(), chat_id.clone());
+    if auto_scene {
+        let scene_state = state.clone();
+        let scene_group = group_id.clone();
+        let scene_chat = chat_id.clone();
+        tokio::spawn(async move {
+            if let Err(error) = scene::auto_update_state(
+                &scene_state,
+                scene::ChatTarget::Group(scene_group.clone()),
+                &scene_chat,
+            )
+            .await
+            {
+                tracing::warn!(
+                    error = %error,
+                    group = %scene_group,
+                    chat = %scene_chat,
+                    "群聊生成后自动更新场景状态失败"
+                );
+            }
+        });
+    }
     if !auto_extract {
         return;
     }

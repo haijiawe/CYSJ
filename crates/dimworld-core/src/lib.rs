@@ -1155,13 +1155,25 @@ impl Engine {
         &self,
         input: ChatContextInput<'_>,
     ) -> Result<PromptBuild, EngineError> {
-        let character = self.store.load_character(input.character_id)?;
-        let actor_world = self
-            .store
-            .load_actor(input.character_id)
-            .ok()
-            .and_then(|actor| actor.world_id);
-        self.build_context_with_card(&character, actor_world.as_deref(), None, input)
+        let mut character = self.store.load_character(input.character_id)?;
+        let actor = self.store.load_actor(input.character_id).ok();
+        let actor_world = actor.as_ref().and_then(|actor| actor.world_id.as_deref());
+        // 单聊也把阵营当作角色身份的一部分。群聊在 roster 里单独注入，
+        // 这里只处理单聊，避免同一段设定重复两次。
+        if let Some(faction) = actor
+            .as_ref()
+            .and_then(|actor| actor.faction.as_deref())
+            .map(str::trim)
+            .filter(|faction| !faction.is_empty())
+        {
+            let line = format!("【阵营】{faction}");
+            if character.description.trim().is_empty() {
+                character.description = line;
+            } else {
+                character.description = format!("{}\n\n{line}", character.description.trim_end());
+            }
+        }
+        self.build_context_with_card(&character, actor_world, None, input)
     }
 
     /// 群聊：以发言者的角色卡为主，把群成员名单作为额外 system 片段注入。
@@ -1197,6 +1209,13 @@ impl Engine {
         }
         let present_ids: &[String] = present_ids.unwrap_or(group.members.as_slice());
         let mut speaker = self.store.load_character(speaker_id)?;
+        let speaker_actor = self.store.load_actor(speaker_id).ok();
+        let speaker_label = speaker_actor
+            .as_ref()
+            .map(|actor| actor.display_name.trim())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&speaker.name)
+            .to_string();
         let mut roster = Vec::new();
         let mut merged_fields = GroupMergedFields::default();
         let include_disabled = group.generation_mode.includes_disabled_cards();
@@ -1205,8 +1224,21 @@ impl Engine {
                 continue;
             }
             if let Ok(card) = self.store.load_character(member_id) {
+                let actor = self.store.load_actor(member_id).ok();
+                let label = actor
+                    .as_ref()
+                    .map(|actor| actor.display_name.trim())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(&card.name);
+                let faction = actor
+                    .as_ref()
+                    .and_then(|actor| actor.faction.as_deref())
+                    .map(str::trim)
+                    .filter(|faction| !faction.is_empty())
+                    .map(|faction| format!("，阵营：{faction}"))
+                    .unwrap_or_default();
                 let desc = clip_chars(card.description.trim(), 220);
-                roster.push(format!("- {}（{}）：{}", card.name, card.id, desc));
+                roster.push(format!("- {label}（{}）{faction}：{desc}", card.id));
                 if group.generation_mode.merges_cards()
                     && (!group.disabled_members.contains(member_id) || include_disabled)
                 {
@@ -1220,9 +1252,17 @@ impl Engine {
         let mut group_note = format!(
             "\n\n[群聊场景]\n群名：{}。\n当前发言者：{}。\n在场角色：\n{}",
             group.name,
-            speaker.name,
+            speaker_label,
             roster.join("\n")
         );
+        if let Some(faction) = speaker_actor
+            .as_ref()
+            .and_then(|actor| actor.faction.as_deref())
+            .map(str::trim)
+            .filter(|faction| !faction.is_empty())
+        {
+            group_note.push_str(&format!("\n当前发言者阵营：{faction}。"));
+        }
         if let Some(scene) = group
             .scene_name
             .as_deref()
@@ -1772,9 +1812,9 @@ impl Engine {
             .load_character(character_id)
             .map(|c| c.name)
             .unwrap_or_else(|_| "Assistant".into());
-        let chat =
-            self.store
-                .append_message(character_id, chat_id, ChatMessage::assistant(name, text))?;
+        let mut message = ChatMessage::assistant(name, text);
+        message.set_emotion_from_text();
+        let chat = self.store.append_message(character_id, chat_id, message)?;
         Ok(chat)
     }
 
@@ -1804,6 +1844,7 @@ impl Engine {
             *slot = merged.clone();
         }
         message.mes = merged;
+        message.set_emotion_from_text();
         self.store.save_chat(character_id, chat_id, &chat)?;
         Ok(chat)
     }
@@ -2738,6 +2779,14 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
+        store
+            .save_actor(&dimworld_domain::ActorProfile {
+                id: "lyra".into(),
+                display_name: "Lyra".into(),
+                faction: Some("FACTION_LYRA 北境商会".into()),
+                ..Default::default()
+            })
+            .unwrap();
         let mut chat = ChatFile::default();
         for index in 0..60 {
             chat.messages
@@ -2783,6 +2832,7 @@ mod tests {
             .join("\n");
         assert!(prompt.contains("IDENTITY_LYRA"), "{prompt}");
         assert!(prompt.contains("PERSONA_LYRA"), "{prompt}");
+        assert!(prompt.contains("FACTION_LYRA"), "单聊应注入阵营：{prompt}");
         assert!(prompt.contains("BENCH_MEMORY_FEAR"), "{prompt}");
         assert!(prompt.contains("BENCH_LAST_USER"), "{prompt}");
         assert!(

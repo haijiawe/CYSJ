@@ -640,6 +640,8 @@ pub(crate) async fn generate_group_scene(
             }
         }
 
+        // 这一轮的回复和导演状态都已落盘；先放租约，后台状态更新才能写回。
+        drop(_generation_lease);
         spawn_scene_memory(
             &state_for_task,
             &group_id_for_task,
@@ -1260,6 +1262,35 @@ fn spawn_scene_memory(
     }
     // 群自动摘要总是尝试；私有事实只给开了 auto_extract 的演员写。
     spawn_group_auto_memory_maintenance(state.clone(), group_id.to_owned(), chat_id.to_owned());
+    let auto_scene = speaker_ids.iter().any(|speaker_id| {
+        state
+            .engine
+            .store
+            .load_actor(speaker_id)
+            .map(|actor| actor.memory_policy.auto_scene)
+            .unwrap_or(false)
+    });
+    if auto_scene {
+        let state = state.clone();
+        let group_id = group_id.to_owned();
+        let chat_id = chat_id.to_owned();
+        tokio::spawn(async move {
+            if let Err(error) = scene::auto_update_state(
+                &state,
+                scene::ChatTarget::Group(group_id.clone()),
+                &chat_id,
+            )
+            .await
+            {
+                tracing::warn!(
+                    error = %error,
+                    group = %group_id,
+                    chat = %chat_id,
+                    "自由接话：自动更新场景状态失败"
+                );
+            }
+        });
+    }
     for speaker_id in speaker_ids {
         let auto_extract = state
             .engine
@@ -1314,8 +1345,18 @@ fn commit_actor_reply(
         .store
         .load_group_chat(group_id, chat_id)
         .map_err(|err| err.to_string())?;
-    let mut assistant = ChatMessage::assistant(speaker_name, text);
+    let mut assistant = ChatMessage::assistant(
+        engine
+            .store
+            .load_actor(speaker_id)
+            .ok()
+            .map(|actor| actor.display_name.trim().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| speaker_name.to_string()),
+        text,
+    );
     assistant.set_speaker_id(speaker_id);
+    assistant.set_emotion_from_text();
     if !reasoning.trim().is_empty() {
         assistant.set_reasoning(reasoning);
     }

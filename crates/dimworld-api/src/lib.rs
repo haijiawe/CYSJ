@@ -313,6 +313,7 @@ mod aux_stream;
 mod creator;
 mod ensemble;
 mod mcp_admin;
+mod novel;
 mod recall;
 
 pub use agent_approval::AgentApprovalHub;
@@ -465,6 +466,21 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(agent::resume_run_stream),
         )
         .route("/api/creator/draft", post(creator::draft))
+        .route("/api/creator/novel/adopt", post(novel::adopt))
+        .route("/api/creator/novel/remix", post(novel::remix))
+        .route(
+            "/api/creator/novel/projects",
+            get(novel::list_projects).post(novel::save_project),
+        )
+        .route("/api/creator/novel/search", get(novel::search_projects))
+        .route(
+            "/api/creator/novel/projects/{id}",
+            get(novel::get_project).delete(novel::delete_project),
+        )
+        .route(
+            "/api/creator/novel/projects/{id}/restore",
+            post(novel::restore_project),
+        )
         .route("/api/providers", get(list_providers))
         .route("/api/extensions", get(list_extensions))
         .route("/api/extensions/reload", post(reload_extensions))
@@ -484,7 +500,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
                 .put(update_character)
                 .delete(delete_character),
         )
-        .route("/api/characters/{id}/avatar", get(get_avatar))
+        .route(
+            "/api/characters/{id}/avatar",
+            get(get_avatar).put(put_avatar).delete(delete_avatar),
+        )
         .route("/api/characters/{id}/export", get(export_character))
         .route("/api/expressions", get(expressions::list_all))
         .route(
@@ -608,6 +627,12 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route("/api/groups/{id}/export", get(export_group))
         .route("/api/groups/{id}/greetings", get(list_group_greetings))
+        .route("/api/groups/{id}/next-scene", post(novel::next_novel_scene))
+        .route("/api/groups/{id}/novel/distill", post(novel::distill_scene))
+        .route(
+            "/api/groups/{id}/novel/distill/apply",
+            post(novel::apply_scene_facts),
+        )
         .route(
             "/api/groups/{id}/chats",
             get(list_group_chats).post(create_group_chat),
@@ -1437,7 +1462,6 @@ mod tests {
         outputs: Vec<String>,
         seen: Arc<std::sync::Mutex<Vec<String>>>,
     }
-
     #[async_trait::async_trait]
     impl ModelPort for SequenceModel {
         async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
@@ -1448,6 +1472,48 @@ mod tests {
                     seen.push(user.content.clone());
                 }
                 index
+            };
+            let output = self
+                .outputs
+                .get(index)
+                .or_else(|| self.outputs.last())
+                .cloned()
+                .unwrap_or_default();
+            Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                ChatDelta::Content(output),
+            )])))
+        }
+    }
+
+    struct PromptRecordingModel {
+        outputs: Vec<String>,
+        systems: Arc<std::sync::Mutex<Vec<String>>>,
+        users: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for PromptRecordingModel {
+        async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+            let system = request
+                .messages
+                .iter()
+                .filter(|message| message.role == "system")
+                .map(|message| message.content.clone())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let user = request
+                .messages
+                .iter()
+                .rev()
+                .find(|message| message.role == "user")
+                .map(|message| message.content.clone())
+                .unwrap_or_default();
+            let index = {
+                let mut systems = self.systems.lock().unwrap();
+                let mut users = self.users.lock().unwrap();
+                systems.push(system);
+                users.push(user);
+                systems.len() - 1
             };
             let output = self
                 .outputs
@@ -1592,6 +1658,42 @@ mod tests {
         mcp_config_path: Option<std::path::PathBuf>,
         image: Option<Arc<dyn ImagePort>>,
     ) -> TestApp {
+        test_app_full_services_director(
+            model,
+            limits,
+            auth_token,
+            cors_origins,
+            mcp_config_path,
+            image,
+            false,
+            String::new(),
+        )
+    }
+
+    fn test_app_with_director(model: Arc<dyn ModelPort>, mode: &str) -> TestApp {
+        test_app_full_services_director(
+            model,
+            ApiLimits::default(),
+            None,
+            Vec::new(),
+            None,
+            None,
+            true,
+            mode.to_string(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn test_app_full_services_director(
+        model: Arc<dyn ModelPort>,
+        limits: ApiLimits,
+        auth_token: Option<String>,
+        cors_origins: Vec<HeaderValue>,
+        mcp_config_path: Option<std::path::PathBuf>,
+        image: Option<Arc<dyn ImagePort>>,
+        director_enabled: bool,
+        director_mode: String,
+    ) -> TestApp {
         let root = std::env::temp_dir().join(format!("dimworld-api-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let store = Store::new(&root).unwrap();
@@ -1616,8 +1718,8 @@ mod tests {
             mcp_oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
             agent_approvals: Arc::new(AgentApprovalHub::new()),
-            director_enabled: false,
-            director_mode: String::new(),
+            director_enabled,
+            director_mode,
         });
         TestApp {
             router: router(state.clone()),
@@ -1934,6 +2036,645 @@ mod tests {
         assert_eq!(prompts.len(), 2, "应该只自修一次");
         assert!(prompts[1].contains("上一版不是完整 JSON"));
         assert!(prompts[1].contains("上一版原文"));
+    }
+
+    #[tokio::test]
+    async fn novel_import_returns_story_bible_without_writing_assets() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let model = Arc::new(SequenceModel {
+            outputs: vec![
+                json!({
+                    "summary": "末班车上捡到没有影子的少女",
+                    "tone": "都市怪谈轻喜剧",
+                    "characters": [
+                        {"name": "林晚", "identity": "列车员", "traits": "怕黑嘴硬", "relationships": "捡到阿萤", "voice": "吐槽", "key_lines": ["票呢？"]},
+                        {"name": "阿萤", "identity": "乘客", "traits": "天然", "relationships": "跟着林晚", "voice": "短句", "key_lines": ["别开灯。"]}
+                    ],
+                    "settings": [{"name": "末班车", "kind": "规则", "detail": "零点后只停靠有人真心想下车的站", "keys": ["末班车"]}],
+                    "events": [{"chapter": "第一章", "what": "查票", "turn": "发现没有影子"}],
+                    "scenes": [{"name": "末班车查票", "place": "车厢", "cast": ["林晚", "阿萤"], "what": "查票", "hook": "灯灭了"}]
+                }).to_string(),
+                json!({
+                    "title": "长夜列车",
+                    "kind": "single",
+                    "logline": "一个怕黑的列车员，在末班车上捡到一位自称乘客的少女。",
+                    "units": [
+                        {"name": "末班车", "kind": "act", "summary": "林晚查票时捡到没有影子的阿萤。", "must_keep": ["阿萤没有影子"], "characters": ["林晚", "阿萤"], "scenes": [{"name": "末班车查票", "place": "车厢", "why": "两人第一次交锋"}]},
+                        {"name": "终点站", "kind": "act", "summary": "两人在乘务室面对列车长，决定谁下车。", "must_keep": ["乘务室的灯不能关"], "characters": ["林晚", "阿萤"], "scenes": [{"name": "乘务室", "place": "乘务室", "why": "决定关不关灯"}]}
+                    ],
+                    "characters": [
+                        {"name": "林晚", "role": "主角", "first_seen": "末班车"},
+                        {"name": "阿萤", "role": "关键异类", "first_seen": "末班车"}
+                    ],
+                    "scene_target": 2,
+                    "character_target": 2
+                }).to_string(),
+                json!({
+                    "characters": [
+                        {"name": "林晚", "aliases": ["小林子"], "tier": "core", "identity": "列车员", "first_seen": "末班车", "appearance": "", "relationships": [{"target": "阿萤", "relation": "捡到她"}], "evidence": "林晚捏着票夹", "speakable": true},
+                        {"name": "阿萤", "aliases": [], "tier": "core", "identity": "乘客", "first_seen": "末班车", "appearance": "白色裙角", "relationships": [{"target": "林晚", "relation": "跟着他"}], "evidence": "座位下露出一截白色裙角", "speakable": true},
+                        {"name": "列车长", "aliases": [], "tier": "support", "identity": "列车长", "first_seen": "终点站", "appearance": "", "relationships": [], "evidence": "门外传来列车长的声音", "speakable": true}
+                    ],
+                    "unresolved": []
+                }).to_string(),
+                json!({
+                    "title": "长夜列车",
+                    "logline": "一个怕黑的列车员，在末班车上捡到一位自称乘客的少女。",
+                    "genre": ["都市", "怪谈", "轻喜剧"],
+                    "tone": "轻喜剧",
+                    "world": {
+                        "book_name": "长夜列车",
+                        "entries": novel_world_entries()
+                    },
+                    "outline": [
+                        {"act": "第一幕", "title": "末班车", "summary": "林晚查票时捡到没有影子的阿萤。", "beats": ["查票", "发现没有影子", "藏进乘务室"], "unit": "末班车"},
+                        {"act": "第二幕", "title": "终点站", "summary": "两人面对列车长，决定谁下车。", "beats": ["谈判", "关灯", "补票"], "unit": "终点站"}
+                    ]
+                }).to_string(),
+                json!({
+                    "characters": novel_import_draft()["characters"].clone()
+                }).to_string(),
+                json!({
+                    "scenes": [
+                        {"name": "末班车查票", "unit": "末班车", "mode": "group", "cast": ["林晚", "阿萤"], "scene": "午夜，旧站发出的末班车，车厢灯一闪一闪。", "goal": "查清阿萤的票，决定要不要把她藏起来。", "opening": "灯闪了一下。林晚捏着票夹，看见最后一排座位下露出一截白色裙角。他敲了敲扶手：“票。”裙角往里缩了缩。", "speaker": "林晚"},
+                        {"name": "乘务室", "unit": "终点站", "mode": "single", "cast": ["林晚"], "scene": "列车尾部的乘务室，门反锁，灯绳垂在手边。", "goal": "在列车长敲门之前决定关不关灯。", "opening": "林晚把门反锁，灯绳就在手边。门外传来列车长的声音：“小林子，乘务室的灯，不能关。”", "speaker": "林晚"}
+                    ]
+                }).to_string(),
+                json!({
+                    "issues": []
+                }).to_string(),
+            ],
+            seen: seen.clone(),
+        });
+        let app = test_app_with_model(model, ApiLimits::default());
+        let text = "午夜十二点，末班车驶进旧站。林晚捏着票夹，看见最后一排的座位下露出一截白色裙角。他喊了两声，没有人应。".repeat(5);
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/draft",
+            Some(json!({
+                "kind": "novel",
+                "brief": "长夜列车",
+                "novel": text,
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["kind"], "novel");
+        assert_eq!(body["draft"]["title"], "长夜列车");
+        assert_eq!(
+            body["draft"]["characters"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .len(),
+            2,
+            "{body}"
+        );
+        assert!(
+            body["draft"]["meta"]["world_entry_count"]
+                .as_u64()
+                .unwrap_or(0)
+                >= 5,
+            "{body}"
+        );
+        assert_eq!(body["draft"]["start"]["scene"], "末班车查票");
+        assert!(
+            !body["draft"]["start"]["opening"]
+                .as_str()
+                .unwrap_or_default()
+                .is_empty(),
+            "{body}"
+        );
+        assert_eq!(body["draft"]["scenes"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            body["draft"]["character_graph"]["characters"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert!(body.get("issues").is_none(), "{body}");
+        assert!(body["notes"].as_str().unwrap().contains("分析 Agent 拆出"));
+        assert!(
+            body["notes"]
+                .as_str()
+                .unwrap()
+                .contains("角色图谱收录 3 人")
+        );
+        assert!(app.store.list_characters().unwrap().is_empty());
+        assert!(app.store.list_groups().unwrap().is_empty());
+        assert!(!app.store.world_exists("长夜列车"));
+        let prompts = seen.lock().unwrap().clone();
+        assert_eq!(
+            prompts.len(),
+            7,
+            "应该是一次分块 + 分析 + 角色图谱 + 世界观大纲 + 角色 + 场景 + 审稿"
+        );
+        assert!(prompts[0].contains("第 1/1 段"));
+        assert!(prompts[1].contains("分析规则"), "{prompts:#?}");
+        assert!(prompts[2].contains("角色图谱"), "{prompts:#?}");
+        assert!(prompts[3].contains("分析 Agent 的故事单元"));
+        assert!(prompts[4].contains("人物与故事单元"));
+        assert!(prompts[4].contains("角色图谱"));
+        assert!(prompts[5].contains("角色表"));
+        assert!(prompts[6].contains("审稿"), "{prompts:#?}");
+    }
+
+    #[tokio::test]
+    async fn novel_import_rejects_short_text_and_bad_adopt_draft() {
+        let app = test_app();
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/api/creator/draft",
+            Some(json!({ "kind": "novel", "brief": "太短", "novel": "只有几十个字。" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let mut weak = novel_import_draft();
+        weak["scenes"][0]["cast"] = json!(["不存在的人"]);
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({ "draft": weak })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(app.store.list_characters().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn novel_adopt_writes_world_cast_and_group_scenes() {
+        let app = test_app();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({ "draft": novel_import_draft() })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let world = body["world"].as_str().unwrap();
+        assert!(app.store.world_exists(world));
+        assert_eq!(body["characters"].as_array().unwrap().len(), 2);
+        assert_eq!(body["scenes"].as_array().unwrap().len(), 2);
+        assert!(body["entries"].as_u64().unwrap() >= 5);
+        let starter = body["starter"].as_str().expect("采用结果必须返回起始场景");
+        assert_eq!(body["scenes"][0]["starter"], true);
+        assert_eq!(body["scenes"][0]["id"], starter);
+        assert_eq!(body["scenes"][1]["starter"], false);
+        assert_eq!(app.store.list_characters().unwrap().len(), 2);
+        assert_eq!(app.store.list_groups().unwrap().len(), 2);
+        for group in app.store.list_groups().unwrap() {
+            assert_eq!(group.world_id.as_deref(), Some(world));
+            assert!(!group.members.is_empty());
+            assert_eq!(group.metadata["novel"]["source_title"], "长夜列车");
+            assert!(group.metadata["novel"]["entry"].as_str().is_some());
+            assert!(group.metadata["novel"]["exit"].as_str().is_some());
+            let chats = app.store.list_group_chats(&group.id).unwrap();
+            assert!(chats.contains(&"opening".to_string()), "{chats:?}");
+            let chat = app.store.load_group_chat(&group.id, "opening").unwrap();
+            let state = chat.scene_state().expect("采用时应写入场景状态");
+            assert!(!state.location.is_empty(), "{state:?}");
+            assert!(!state.present.is_empty(), "{state:?}");
+            if group.id == starter {
+                assert_eq!(state.location, "末班车车厢");
+                assert_eq!(state.time_of_day, "午夜");
+                assert_eq!(state.present.len(), 2);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn novel_scene_advance_marks_current_and_returns_next() {
+        let app = test_app();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({ "draft": novel_import_draft() })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let first = body["scenes"][0]["id"].as_str().unwrap().to_string();
+        let second = body["scenes"][1]["id"].as_str().unwrap().to_string();
+
+        let (status, advanced) = call(
+            &app,
+            Method::POST,
+            &format!("/api/groups/{first}/next-scene"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{advanced}");
+        assert_eq!(advanced["position"], 1);
+        assert_eq!(advanced["total"], 2);
+        assert_eq!(advanced["next"]["id"], second);
+        let current = app.store.load_group(&first).unwrap();
+        assert!(
+            current.metadata["novel"]["completed_at_ms"]
+                .as_i64()
+                .is_some()
+        );
+
+        let (status, last) = call(
+            &app,
+            Method::POST,
+            &format!("/api/groups/{second}/next-scene"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{last}");
+        assert_eq!(last["next"], serde_json::Value::Null);
+        assert_eq!(last["position"], 2);
+    }
+
+    #[tokio::test]
+    async fn novel_project_restore_keeps_current_draft_as_version() {
+        let app = test_app();
+        let draft = novel_import_draft();
+        let (status, saved) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/projects",
+            Some(json!({ "draft": draft, "note": "导入" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let project_id = saved["id"].as_str().unwrap().to_string();
+
+        let mut changed = draft.clone();
+        changed["title"] = json!("长夜列车·改编");
+        let (status, updated) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/projects",
+            Some(json!({
+                "id": project_id,
+                "draft": changed,
+                "note": "改编",
+                "review_state": { "角色|林晚|description": "ignored" }
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{updated}");
+
+        let (status, restored) = call(
+            &app,
+            Method::POST,
+            &format!("/api/creator/novel/projects/{project_id}/restore"),
+            Some(json!({ "version": 0 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{restored}");
+        assert_eq!(restored["draft"]["title"], "长夜列车");
+        assert_eq!(restored["review_state"]["角色|林晚|description"], "ignored");
+        assert_eq!(restored["versions"].as_array().unwrap().len(), 2);
+        assert_eq!(restored["versions"][1]["note"], "回滚前自动保存");
+
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &format!("/api/creator/novel/projects/{project_id}/restore"),
+            Some(json!({ "version": 99 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn novel_project_search_matches_draft_and_title() {
+        let app = test_app();
+        let (status, first) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/projects",
+            Some(json!({ "draft": novel_import_draft(), "note": "导入" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let (status, second) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/projects",
+            Some(json!({
+                "draft": { "title": "另一本", "logline": "完全不同的故事" },
+                "note": "导入"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{second}");
+
+        let (status, body) = call(
+            &app,
+            Method::GET,
+            "/api/creator/novel/search?q=%E9%98%BF%E8%90%A4",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["count"], 1);
+        assert_eq!(body["results"][0]["title"], "长夜列车");
+        assert!(
+            body["results"][0]["matched_in"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty())
+        );
+
+        let (status, body) = call(
+            &app,
+            Method::GET,
+            "/api/creator/novel/search?q=%E5%8F%A6%E4%B8%80%E6%9C%AC",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["count"], 1);
+        assert_eq!(body["results"][0]["title"], "另一本");
+        assert_eq!(body["results"][0]["matched_in"], "书名");
+    }
+
+    #[tokio::test]
+    async fn novel_scene_facts_merge_into_worldbook_with_evidence() {
+        let app = test_app();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({ "draft": novel_import_draft() })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let world = body["world"].as_str().unwrap();
+        let group = body["scenes"][0]["id"].as_str().unwrap();
+        let before = app.store.load_world(world).unwrap().entries.len();
+
+        let (status, applied) = call(
+            &app,
+            Method::POST,
+            &format!("/api/groups/{group}/novel/distill/apply"),
+            Some(json!({
+                "entries": [{
+                    "comment": "车票背面",
+                    "keys": ["车票", "票面"],
+                    "content": "林晚在查票时确认票面会浮现乘客最想忘记的事。",
+                    "kind": "item",
+                    "evidence": "票呢？别告诉我你又坐过站了。",
+                    "priority": 70
+                }]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(applied["added"], 1);
+        let book = app.store.load_world(world).unwrap();
+        assert_eq!(book.entries.len(), before + 1);
+        let entry = book
+            .entries
+            .values()
+            .find(|entry| entry.comment == "车票背面")
+            .expect("应写入新世界书条目");
+        assert_eq!(entry.extensions["novel"]["fact"], true);
+        assert_eq!(
+            entry.extensions["novel"]["evidence"],
+            "票呢？别告诉我你又坐过站了。"
+        );
+        let saved_group = app.store.load_group(group).unwrap();
+        assert!(
+            saved_group.metadata["novel"]["facts_synced_at_ms"]
+                .as_i64()
+                .is_some()
+        );
+
+        let (status, merged) = call(
+            &app,
+            Method::POST,
+            &format!("/api/groups/{group}/novel/distill/apply"),
+            Some(json!({
+                "entries": [{
+                    "comment": "车票背面",
+                    "keys": ["车票"],
+                    "content": "补票时也必须回答票面问题。",
+                    "kind": "rule",
+                    "evidence": "无票乘客必须说出一个真实目的地。"
+                }]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{merged}");
+        assert_eq!(merged["added"], 0);
+        assert_eq!(merged["updated"], 1);
+        let book = app.store.load_world(world).unwrap();
+        let entry = book
+            .entries
+            .values()
+            .find(|entry| entry.comment == "车票背面")
+            .unwrap();
+        assert!(
+            entry
+                .content
+                .contains("【本场补充】补票时也必须回答票面问题。")
+        );
+
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &format!("/api/groups/{group}/novel/distill/apply"),
+            Some(json!({
+                "entries": [{
+                    "comment": "无证据",
+                    "keys": ["无证据"],
+                    "content": "这句话没有证据。"
+                }]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn novel_adopt_appends_chapter_and_records_project() {
+        let app = test_app();
+        let draft = novel_import_draft();
+        let (status, saved) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/projects",
+            Some(json!({ "draft": draft, "note": "导入" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let project_id = saved["id"].as_str().expect("保存草稿应返回项目 id");
+
+        let (status, first) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({ "draft": draft, "project_id": project_id })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let world = first["world"].as_str().unwrap();
+        assert_eq!(first["append"], false);
+        assert_eq!(first["chapter_index"], 1);
+
+        let second_draft = novel_chapter_two_draft();
+        let (status, second) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({
+                "draft": second_draft,
+                "target_world": world,
+                "project_id": project_id
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{second}");
+        assert_eq!(second["append"], true);
+        assert_eq!(second["chapter_index"], 2);
+        assert_eq!(second["world"], world);
+        assert_eq!(second["characters"].as_array().unwrap().len(), 2);
+        assert_eq!(second["characters"][0]["reused"], true);
+        assert_eq!(second["characters"][0]["name"], "林晚");
+        assert_eq!(second["scenes"].as_array().unwrap().len(), 2);
+        assert_eq!(app.store.list_characters().unwrap().len(), 2);
+        assert_eq!(app.store.list_groups().unwrap().len(), 4);
+        assert!(app.store.world_exists(world));
+        let second_groups: Vec<_> = app
+            .store
+            .list_groups()
+            .unwrap()
+            .into_iter()
+            .filter(|group| {
+                group
+                    .metadata
+                    .pointer("/novel/chapter_index")
+                    .and_then(serde_json::Value::as_u64)
+                    == Some(2)
+            })
+            .collect();
+        assert_eq!(second_groups.len(), 2);
+        for group in &second_groups {
+            assert_eq!(group.metadata["novel"]["project_id"], project_id);
+            assert_eq!(group.metadata["novel"]["chapter_title"], "长夜列车·第二章");
+        }
+
+        let (status, project) = call(
+            &app,
+            Method::GET,
+            &format!("/api/creator/novel/projects/{project_id}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        assert_eq!(project["chapters"].as_array().unwrap().len(), 2);
+        assert_eq!(project["adopted_world"], world);
+        assert_eq!(project["title"], "长夜列车");
+        assert_eq!(project["chapters"][1]["index"], 2);
+
+        let (status, duplicate) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({
+                "draft": second_draft,
+                "target_world": world,
+                "project_id": project_id
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{duplicate}");
+
+        let (status, list) = call(&app, Method::GET, "/api/creator/novel/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(list["projects"].as_array().unwrap().len(), 1);
+        assert_eq!(list["projects"][0]["chapter_count"], 2);
+
+        let (status, _) = call(
+            &app,
+            Method::DELETE,
+            &format!("/api/creator/novel/projects/{project_id}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, list) = call(&app, Method::GET, "/api/creator/novel/projects", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(list["projects"].as_array().unwrap().is_empty());
+    }
+
+    fn novel_world_entries() -> serde_json::Value {
+        json!([
+            {"comment": "长夜列车", "kind": "era", "keys": ["长夜列车", "末班车"], "content": "长夜列车是一列只在午夜后发车的城际列车，车厢永远停在第十三号站台，乘客上车后不能在中途打开车窗，否则会被站台遗忘。", "constant": true, "priority": 95, "evidence": "末班车从第十三站台发车"},
+            {"comment": "车票规则", "kind": "rule", "keys": ["车票", "补票"], "content": "车票背面写着乘客最想忘记的一件事，查票时不能替别人回答票面问题；无票乘客必须说出一个真实目的地，否则列车会多出一节车厢。", "constant": false, "priority": 90, "evidence": "车票背面有字"},
+            {"comment": "乘务室", "kind": "place", "keys": ["乘务室", "灯绳"], "content": "乘务室在第三节车厢尽头，灯绳只能由当班列车员拉动；灯灭后车厢里会多出一位乘客，重新点灯也不能让这位乘客消失。", "constant": false, "priority": 65, "evidence": "乘务室的灯不能关"},
+            {"comment": "列车段", "kind": "faction", "keys": ["列车段", "老列车长"], "content": "列车段是长夜列车的运营者，老列车长负责处理无票乘客和失踪车厢；他们知道列车的部分规则，但不会向新列车员解释全部真相。", "constant": false, "priority": 65, "evidence": "老列车长在终点站等"},
+            {"comment": "无影乘客", "kind": "conflict", "keys": ["无影乘客", "没有影子"], "content": "无影乘客是长夜列车最危险的异常：他们没有影子，能坐在任何空座上，却不能被查票；一旦被列车员确认身份，就会开始追问列车员自己的名字。", "constant": false, "priority": 55, "evidence": "阿萤没有影子"},
+            {"comment": "旧事故", "kind": "history", "keys": ["旧事故", "第十三站台"], "content": "十三年前，长夜列车在第十三站台发生过一次脱轨事故，官方记录说无人伤亡；列车段内部却把那天称为“少了一车人”，旧车票至今仍在乘务室抽屉里。", "constant": false, "priority": 35, "evidence": "乘务室抽屉里的旧车票"}
+        ])
+    }
+
+    fn novel_import_draft() -> serde_json::Value {
+        json!({
+            "title": "长夜列车",
+            "logline": "一个怕黑的列车员，在末班车上捡到一位自称乘客的少女。",
+            "genre": ["都市", "怪谈", "轻喜剧"],
+            "tone": "轻喜剧",
+            "world": {
+                "book_name": "长夜列车",
+                "entries": novel_world_entries()
+            },
+            "outline": [
+                {"act": "第一幕", "title": "末班车", "summary": "林晚查票时捡到没有影子的阿萤。", "beats": ["查票", "发现没有影子", "藏进乘务室"]},
+                {"act": "第二幕", "title": "终点站", "summary": "两人面对列车长，决定谁下车。", "beats": ["谈判", "关灯", "补票"]}
+            ],
+            "characters": [
+                {"name": "林晚", "tagline": "末班车列车员", "description": "怕黑，嘴硬，值最后一班车。", "personality": "吐槽役，越怕越要装镇定。", "scenario": "午夜车厢里查票。", "first_mes": "票呢？别告诉我你又坐过站了。", "mes_example": "{{user}}: 没票。\n{{char}}: 那就下车。……别真下，外面更黑。", "tags": ["主角", "列车员"], "faction": "铁路局"},
+                {"name": "阿萤", "tagline": "没有影子的乘客", "description": "自称坐过站，裙角总是湿的。", "personality": "天然，短句，怕光。", "scenario": "躲在末班车最后一排座位下。", "first_mes": "别开灯。……你也没看见我的影子，对吧？", "mes_example": "{{user}}: 你是谁？\n{{char}}: 乘客。买过票的那种。", "tags": ["女主", "怪谈"], "faction": "无"}
+            ],
+            "scenes": [
+                {"name": "末班车查票", "mode": "group", "cast": ["林晚", "阿萤"], "place": "末班车车厢", "time": "午夜", "scene": "午夜，旧站发出的末班车，车厢灯一闪一闪。", "goal": "查清阿萤的票，决定要不要把她藏起来。", "entry": "列车员开始查票", "exit": "阿萤说出目的地", "opening": "灯闪了一下。林晚捏着票夹，看见最后一排座位下露出一截白色裙角。他敲了敲扶手：“票。”裙角往里缩了缩。", "speaker": "林晚", "starter": true},
+                {"name": "乘务室", "mode": "single", "cast": ["林晚"], "place": "乘务室", "time": "午夜", "scene": "列车尾部的乘务室，门反锁，灯绳垂在手边。", "goal": "在列车长敲门之前决定关不关灯。", "entry": "查票结束后回到乘务室", "exit": "灯绳被拉动", "opening": "林晚把门反锁，灯绳就在手边。门外传来列车长的声音：“小林子，乘务室的灯，不能关。”", "speaker": "林晚", "starter": false}
+            ]
+        })
+    }
+
+    fn novel_chapter_two_draft() -> serde_json::Value {
+        let mut draft = novel_import_draft();
+        draft["title"] = json!("长夜列车·第二章");
+        draft["logline"] = json!("林晚在无站牌的终点站月台，决定要不要让阿萤下车。");
+        draft["world"]["entries"][0]["content"] = json!(
+            "长夜列车这一夜没有按时刻表发车，第十三号站台的钟停在零点；上车的人都说自己买过票，但没有一个人记得票价。"
+        );
+        draft["world"]["entries"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "comment": "终点站月台",
+                "kind": "place",
+                "keys": ["终点站", "月台"],
+                "content": "终点站月台没有站牌，只有一盏一直亮着的灯；列车员如果在这里下车，就会忘记自己值过哪一班车。月台广播每隔一会儿就重复一遍“请全体乘客下车”，但站台上始终只有列车员一个人，检票机却不断打印出新的车票。",
+                "constant": false,
+                "priority": 60,
+                "evidence": "列车停在无站牌的月台"
+            }));
+        draft["outline"] = json!([
+            {"act": "第三幕", "title": "无站牌月台", "summary": "林晚发现终点站没有站牌，阿萤却说自己到家了。", "beats": ["停车", "看见灯", "阿萤要下车"]},
+            {"act": "第四幕", "title": "灯下选择", "summary": "林晚在放行和留下阿萤之间做决定。", "beats": ["查最后一张票", "阿萤说出目的地", "列车重新发车"]}
+        ]);
+        draft["characters"][0]["description"] =
+            json!("怕黑，嘴硬，值最后一班车；这一章开始怀疑自己也是乘客。");
+        draft["characters"][1]["description"] =
+            json!("自称坐过站，裙角总是湿的；在终点站月台突然说自己到家了。");
+        draft["scenes"] = json!([
+            {"name": "无站牌月台", "mode": "group", "cast": ["林晚", "阿萤"], "place": "终点站月台", "time": "零点", "scene": "列车停在没有站牌的月台，唯一一盏灯亮着。", "goal": "确认阿萤是不是真的到家了。", "entry": "列车在终点站停稳", "exit": "阿萤走下车门", "opening": "车门打开，月台上没有站牌。阿萤提着湿透的裙角站起来：“我到了。”林晚看见灯下的影子只有自己一个。", "speaker": "林晚", "starter": true},
+            {"name": "灯下补票", "mode": "single", "cast": ["林晚"], "place": "终点站月台", "time": "零点", "scene": "月台灯下，检票机还亮着。", "goal": "决定给阿萤补一张什么票。", "entry": "阿萤下车后，林晚留在灯下", "exit": "检票机吞掉最后一张票", "opening": "检票机在灯下发出轻响。林晚摸出最后一张空白票，背面慢慢浮出一行字。", "speaker": "林晚", "starter": false}
+        ]);
+        draft
     }
 
     #[tokio::test]
@@ -2861,6 +3602,137 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn auto_scene_state_writes_after_generation_when_enabled() {
+        let app = new_lyra_app(Arc::new(SequenceModel {
+            outputs: vec![
+                "风雪停了。".into(),
+                json!({
+                    "scene": {
+                        "day": 3,
+                        "time_of_day": "清晨",
+                        "location": "北境旅店",
+                        "present": ["lyra", "user"],
+                        "recent_events": ["风雪停了"],
+                        "notes": ""
+                    },
+                    "beliefs": [{
+                        "actor_id": "lyra",
+                        "target_id": "user",
+                        "attitude": "放松了一点",
+                        "trust": 35,
+                        "knows": [],
+                        "notes": ""
+                    }]
+                })
+                .to_string(),
+            ],
+            seen: Default::default(),
+        }));
+        app.store
+            .save_actor(&dimworld_domain::ActorProfile {
+                id: "lyra".into(),
+                memory_policy: dimworld_domain::ActorMemoryPolicy {
+                    auto_scene: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+        let mut chat = app.store.load_chat("lyra", "default").unwrap();
+        chat.set_actor_beliefs(&[dimworld_domain::ActorBelief {
+            actor_id: "lyra".into(),
+            target_id: "other".into(),
+            attitude: "旧关系".into(),
+            trust: 5,
+            ..Default::default()
+        }]);
+        app.store.save_chat("lyra", "default", &chat).unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "风雪终于停了。",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let mut saved = None;
+        for _ in 0..100 {
+            let chat = app.store.load_chat("lyra", "default").unwrap();
+            if chat.scene_state().is_some() {
+                saved = Some(chat);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let chat = saved.expect("自动场景更新没有写回聊天");
+        assert_eq!(chat.messages.len(), 2, "状态更新不该改消息数");
+        let scene = chat.scene_state().unwrap();
+        assert_eq!(scene.location, "北境旅店");
+        assert_eq!(scene.day, Some(3.0));
+        let beliefs = chat.beliefs_for("lyra");
+        let user_belief = beliefs
+            .iter()
+            .find(|belief| belief.target_id == "user")
+            .expect("没有写入 user 的新认知");
+        assert_eq!(user_belief.trust, 35);
+        assert!(
+            beliefs.iter().any(|belief| belief.target_id == "other"),
+            "自动更新不该清掉未提到的旧认知"
+        );
+    }
+
+    #[tokio::test]
+    async fn auto_update_state_supports_group_chats() {
+        let app = new_lyra_app(Arc::new(JsonModel {
+            output: json!({
+                "scene": {
+                    "day": 4,
+                    "time_of_day": "夜里",
+                    "location": "旅店二楼",
+                    "present": ["lyra"],
+                    "recent_events": ["走廊尽头传来脚步声"],
+                    "notes": ""
+                },
+                "beliefs": []
+            })
+            .to_string(),
+            seen: Default::default(),
+        }));
+        app.store
+            .save_group(&dimworld_domain::Group {
+                id: "inn".into(),
+                name: "旅店".into(),
+                members: vec!["lyra".into()],
+                ..Default::default()
+            })
+            .unwrap();
+        app.store
+            .save_group_chat(
+                "inn",
+                "night",
+                &dimworld_domain::ChatFile {
+                    messages: vec![dimworld_domain::ChatMessage::user("user", "楼上有人吗？")],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        scene::auto_update_state(&app.state, scene::ChatTarget::Group("inn".into()), "night")
+            .await
+            .unwrap();
+
+        let chat = app.store.load_group_chat("inn", "night").unwrap();
+        assert_eq!(chat.scene_state().unwrap().location, "旅店二楼");
+        assert_eq!(chat.messages.len(), 1);
+    }
+
+    #[tokio::test]
     async fn state_extract_rejects_non_json_without_saving() {
         let app = new_lyra_app(Arc::new(JsonModel {
             output: "这不是 JSON".into(),
@@ -2912,6 +3784,148 @@ mod tests {
         assert_eq!(chat.messages[0].active_text(), "你好");
         assert!(!chat.messages[1].is_user);
         assert_eq!(chat.messages[1].active_text(), "风从北边来。");
+    }
+
+    #[tokio::test]
+    async fn generate_normal_runs_single_director_without_creating_cast() {
+        let systems = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let users = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let app = test_app_with_director(
+            Arc::new(PromptRecordingModel {
+                outputs: vec![
+                    json!({
+                        "action": "add_event",
+                        "payload": {
+                            "event": "门外传来两短一长的敲门声",
+                            "observable": "门板被敲了三下，掌柜抬头看向门口"
+                        }
+                    })
+                    .to_string(),
+                    "我听见门外有人敲了三下。".into(),
+                ],
+                systems: systems.clone(),
+                users: users.clone(),
+            }),
+            "full",
+        );
+        app.store
+            .save_character_json(&dimworld_domain::CharacterCard {
+                id: "lyra".into(),
+                name: "Lyra".into(),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "今晚还做生意吗？",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let systems = systems.lock().unwrap();
+        assert_eq!(systems.len(), 2, "单聊导演应先跑一次，再跑角色回复");
+        assert!(
+            systems[0].contains("禁止使用 add_character"),
+            "单聊导演提示词必须禁用加人"
+        );
+        assert!(
+            systems[1].contains("[当前舞台]") && systems[1].contains("门外传来两短一长的敲门声"),
+            "舞台注必须进入角色系统提示词"
+        );
+        drop(systems);
+
+        let users = users.lock().unwrap();
+        assert_eq!(users.len(), 2);
+        assert!(
+            users[0].contains("\"recent\"")
+                && users[0].contains("\"who\": \"玩家\"")
+                && users[0].contains("今晚还做生意吗？"),
+            "导演应先看到这一轮玩家消息，再决定舞台动作"
+        );
+        assert!(
+            users[0].contains("\"scene\": \"未标注\"") && users[0].contains("\"time\": \"未标注\""),
+            "单聊没有场景时不能把角色名写进 scene/time"
+        );
+        drop(users);
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 2);
+        assert_eq!(chat.messages[1].active_text(), "我听见门外有人敲了三下。");
+        let director = &chat.header["chat_metadata"]["dimworld_director"];
+        assert_eq!(director["events"][0], "门外传来两短一长的敲门声");
+        assert_eq!(director["last_actions"][0], "add_event");
+        assert_eq!(director["turns_in_scene"], 1);
+        assert_eq!(director["scene"], "未标注");
+        assert_eq!(director["time"], "未标注");
+        assert!(
+            app.store.load_group("single:lyra:default").is_err(),
+            "单聊导演不能凭空创建群"
+        );
+    }
+
+    #[tokio::test]
+    async fn generate_normal_drops_single_director_add_character() {
+        let app = test_app_with_director(
+            Arc::new(JsonModel {
+                output: json!({
+                    "action": "add_character",
+                    "payload": {
+                        "name": "门外来客",
+                        "surface_role": "陌生人"
+                    }
+                })
+                .to_string(),
+                seen: Default::default(),
+            }),
+            "full",
+        );
+        app.store
+            .save_character_json(&dimworld_domain::CharacterCard {
+                id: "lyra".into(),
+                name: "Lyra".into(),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "有人吗？",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        let director = &chat.header["chat_metadata"]["dimworld_director"];
+        assert_eq!(director["last_actions"][0], "add_event");
+        assert!(
+            director["events"][0]
+                .as_str()
+                .unwrap_or_default()
+                .contains("门外来客"),
+            "单聊把 add_character 降级成可观察事件，而不是丢掉"
+        );
+        assert_eq!(
+            director["runtime_characters"].as_array().unwrap().len(),
+            0,
+            "单聊不能保留无法发言的运行时来客"
+        );
+        assert_eq!(
+            app.store.list_characters().unwrap().len(),
+            1,
+            "单聊导演不能创建角色卡"
+        );
     }
 
     #[tokio::test]
@@ -3648,6 +4662,7 @@ mod tests {
         let actor: ActorProfile = serde_json::from_value(loaded).unwrap();
         assert_eq!(actor.kind, ActorKind::Npc);
         assert!(!actor.memory_policy.auto_extract);
+        assert!(!actor.memory_policy.auto_scene);
         assert_eq!(actor.memory_policy, ActorMemoryPolicy::default());
 
         let book = json!({
@@ -4743,6 +5758,62 @@ mod tests {
         assert!(url.contains("code_challenge="), "{url}");
         assert!(!url.contains("oauth-secret"), "{url}");
         std::fs::remove_file(config).ok();
+    }
+
+    #[tokio::test]
+    async fn character_avatar_upload_get_and_delete() {
+        let app = test_app();
+        let card = dimworld_domain::CharacterCard {
+            name: "头像测试".into(),
+            ..Default::default()
+        };
+        let saved = app.store.save_character_json(&card).unwrap();
+        let uri = format!("/api/characters/{}/avatar", saved.id);
+
+        let (status, _) = call_with_headers(
+            &app,
+            Method::PUT,
+            &uri,
+            None,
+            &[("content-type", "image/png")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, _) =
+            call_raw(&app, Method::PUT, &uri, b"not a png".to_vec(), "image/png").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let png = b"\x89PNG\r\n\x1a\n\x00\x00".to_vec();
+        let (status, _) = call_raw(&app, Method::PUT, &uri, png.clone(), "image/png").await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, bytes) = call_raw(&app, Method::GET, &uri, Vec::new(), "image/png").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(bytes, png);
+
+        let (status, body) = call(&app, Method::GET, "/api/characters", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let summary = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == saved.id)
+            .unwrap();
+        assert_eq!(summary["has_avatar"], true);
+        assert_eq!(summary["has_custom_avatar"], true);
+
+        let (status, _) = call_with_headers(&app, Method::DELETE, &uri, None, &[]).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, body) = call(&app, Method::GET, "/api/characters", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let summary = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == saved.id)
+            .unwrap();
+        assert_eq!(summary["has_custom_avatar"], false);
     }
 
     #[tokio::test]

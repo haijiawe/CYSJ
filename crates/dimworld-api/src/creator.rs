@@ -16,12 +16,16 @@ const CREATOR_TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub(crate) struct CreatorDraftRequest {
-    kind: String,
-    brief: String,
-    context: CreatorContext,
-    constraints: CreatorConstraints,
+    pub(crate) kind: String,
+    pub(crate) brief: String,
+    /// 小说导入专用：用户上传或粘贴的原文。只有 kind=novel 时读取。
+    pub(crate) novel: String,
+    /// 小说导入专用：书名覆盖。为空时由模型从正文提取。
+    pub(crate) title: String,
+    pub(crate) context: CreatorContext,
+    pub(crate) constraints: CreatorConstraints,
     /// 「改一改」带上的上一版；没提到的字段保持不变。
-    previous: Option<Value>,
+    pub(crate) previous: Option<Value>,
 }
 
 impl Default for CreatorDraftRequest {
@@ -29,6 +33,8 @@ impl Default for CreatorDraftRequest {
         Self {
             kind: "character".into(),
             brief: String::new(),
+            novel: String::new(),
+            title: String::new(),
             context: CreatorContext::default(),
             constraints: CreatorConstraints::default(),
             previous: None,
@@ -38,18 +44,18 @@ impl Default for CreatorDraftRequest {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
-struct CreatorContext {
-    scene: String,
-    cast: Vec<String>,
+pub(crate) struct CreatorContext {
+    pub(crate) scene: String,
+    pub(crate) cast: Vec<String>,
     /// 前端截好的最近几条原文，最多 3 条；服务端不再回头读盘。
-    recent: Vec<String>,
+    pub(crate) recent: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(default)]
-struct CreatorConstraints {
-    language: String,
-    max_words: usize,
+pub(crate) struct CreatorConstraints {
+    pub(crate) language: String,
+    pub(crate) max_words: usize,
 }
 
 impl Default for CreatorConstraints {
@@ -63,21 +69,25 @@ impl Default for CreatorConstraints {
 
 #[derive(Debug, Serialize)]
 pub(crate) struct CreatorDraftResponse {
-    kind: String,
+    pub(crate) kind: String,
     /// 结构化草稿；模型没吐出合法 JSON 时为 `null`，原文放 `raw`。
-    draft: Option<Value>,
-    notes: String,
+    pub(crate) draft: Option<Value>,
+    pub(crate) notes: String,
     /// 服务端按“世界 / 角色 / 场景”三块先跑一遍检查；空表示三项齐全。
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    issues: Vec<String>,
+    pub(crate) issues: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    raw: Option<String>,
+    pub(crate) raw: Option<String>,
 }
 
 pub(crate) async fn draft(
     State(state): State<Arc<ApiState>>,
     Json(body): Json<CreatorDraftRequest>,
 ) -> Result<Json<CreatorDraftResponse>, ApiError> {
+    // 小说导入是长文管线：分块阅读、合并成故事圣经，不套用单句 brief 的提示。
+    if body.kind.trim() == "novel" || !body.novel.trim().is_empty() {
+        return super::novel::draft(state, body).await;
+    }
     let brief = body.brief.trim();
     if brief.is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "先写一句你想要什么"));
@@ -173,7 +183,7 @@ pub(crate) async fn draft(
     }))
 }
 
-fn estimate_prompt_tokens(state: &ApiState, messages: &[InMessage]) -> u64 {
+pub(crate) fn estimate_prompt_tokens(state: &ApiState, messages: &[InMessage]) -> u64 {
     messages
         .iter()
         .map(|message| state.engine.count_tokens(&message.content) as u64 + 4)
@@ -182,6 +192,17 @@ fn estimate_prompt_tokens(state: &ApiState, messages: &[InMessage]) -> u64 {
 
 async fn record_creator_usage(
     state: &ApiState,
+    messages: &[InMessage],
+    output: &str,
+    usage: Option<ChatUsage>,
+) {
+    record_aux_usage(state, "设定师", messages, output, usage).await;
+}
+
+/// 把一次辅助模型调用的 token 记到用量表；小说导入与设定师共用同一条用量桶。
+pub(crate) async fn record_aux_usage(
+    state: &ApiState,
+    label: &str,
     messages: &[InMessage],
     output: &str,
     usage: Option<ChatUsage>,
@@ -196,7 +217,7 @@ async fn record_creator_usage(
     record_generation_usage_tokens(
         &state.engine,
         "creator",
-        "设定师",
+        label,
         "",
         prompt,
         completion,
@@ -211,6 +232,26 @@ async fn run_model(
     max_tokens: u32,
     temperature: f32,
 ) -> Result<(String, Option<ChatUsage>), ApiError> {
+    run_model_with(
+        state,
+        messages,
+        max_tokens,
+        temperature,
+        CREATOR_TIMEOUT,
+        "设定师",
+    )
+    .await
+}
+
+/// 设定师、小说导入共用的完整响应收集；超时和上游错误都带调用方标签。
+pub(crate) async fn run_model_with(
+    state: &ApiState,
+    messages: Vec<InMessage>,
+    max_tokens: u32,
+    temperature: f32,
+    timeout: Duration,
+    label: &str,
+) -> Result<(String, Option<ChatUsage>), ApiError> {
     let request = ChatRequest {
         model: state.engine.config.model.clone(),
         messages,
@@ -220,16 +261,15 @@ async fn run_model(
         max_tokens: Some(max_tokens),
         ..Default::default()
     };
-    match super::aux_stream::collect_stream(state.engine.model.clone(), request, CREATOR_TIMEOUT)
-        .await
-    {
+    match super::aux_stream::collect_stream(state.engine.model.clone(), request, timeout).await {
         Ok(result) => Ok(result),
-        Err(super::aux_stream::AuxStreamError::Timeout) => {
-            Err(ApiError::new(StatusCode::GATEWAY_TIMEOUT, "设定师响应超时"))
-        }
+        Err(super::aux_stream::AuxStreamError::Timeout) => Err(ApiError::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            format!("{label}响应超时"),
+        )),
         Err(super::aux_stream::AuxStreamError::Upstream(message)) => Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
-            format!("设定师上游失败：{message}"),
+            format!("{label}上游失败：{message}"),
         )),
     }
 }
@@ -504,7 +544,7 @@ fn user_prompt(brief: &str, context: &CreatorContext, previous: Option<&Value>) 
 
 /// 模型偶尔会裹一层 ```json。剥掉围栏再取第一个 `{` 到最后一个 `}`，
 /// 仍解析不了就返回 `None`，让前端把原文交给人改。
-fn parse_draft(text: &str) -> Option<Value> {
+pub(crate) fn parse_draft(text: &str) -> Option<Value> {
     let mut body = text.trim();
     if let Some(rest) = body.strip_prefix("```") {
         let rest = rest.strip_prefix("json").unwrap_or(rest);

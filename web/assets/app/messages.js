@@ -6,7 +6,11 @@ import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./f
 import { emotionForMessage, expressionUrl } from "./expressions.js";
 
 function assistantAvatar(character, msg) {
-  const emotionUrl = character?.id ? expressionUrl(character.id, emotionForMessage(msg)) : "";
+  const emotionUrl = character?.has_custom_avatar
+    ? ""
+    : character?.id
+      ? expressionUrl(character.id, emotionForMessage(msg))
+      : "";
   const url = emotionUrl || avatarUrl(character);
   const initial = escapeHtml(firstChar(character?.name || "角"));
   if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;
@@ -94,6 +98,21 @@ export function reasoningHtml(text) {
   return `<details class="reasoning-box"><summary>思考过程</summary><div class="reasoning-content">${escapeHtml(text).replace(/\n/g, "<br>")}</div></details>`;
 }
 
+function groupMessageActions(index, msg) {
+  const hidden = !!msg.extra?.dimworld_hidden;
+  return `
+    <div class="msg-tools">
+      <button class="msg-tools-toggle" type="button" data-action="toggle-actions" aria-label="消息操作" aria-haspopup="true" aria-expanded="false">⋯</button>
+      <div class="msg-actions">
+        ${!msg.is_user && !state.streaming ? `<button class="msg-action" data-action="group-regenerate" title="重新生成这条发言">↻</button>` : ""}
+        <button class="msg-action" data-action="group-edit" title="编辑">✎</button>
+        <button class="msg-action" data-action="group-copy" title="复制">⧉</button>
+        <button class="msg-action" data-action="group-hide" title="${hidden ? "取消隐藏" : "隐藏这条消息"}">${hidden ? "◉" : "◌"}</button>
+        <button class="msg-action" data-action="group-delete" title="删除">✕</button>
+      </div>
+    </div>`;
+}
+
 export function renderGroupMessages() {
   const container = $("#messages");
   if (!container) return;
@@ -109,24 +128,26 @@ export function renderGroupMessages() {
       || cast.find((card) => card.name === msg.name)
       || null;
   };
-  container.innerHTML = messages.map((msg) => {
+  container.innerHTML = messages.map((msg, index) => {
     if (msg.is_system) {
       return `<div class="memory"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div></div>`;
     }
     const isUser = !!msg.is_user;
+    const hidden = !!msg.extra?.dimworld_hidden;
     const speaker = isUser ? null : findSpeaker(msg);
     const name = msg.name || (isUser ? effective("user_name") || "User" : speaker?.name || "角色");
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
       : assistantGroupAvatar(speaker, name, msg);
     return `
-        <div class="msg${isUser ? " user" : ""}">
+        <div class="msg${isUser ? " user" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
           ${avatar}
           <div class="msg-body">
             <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span><span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
-            ${msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : ""}
-            <div class="bubble"><span class="bubble-content">${formatMessage(messageText(msg))}</span></div>
+            ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
+            <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
           </div>
+          ${groupMessageActions(index, msg)}
         </div>`;
   }).join("");
   scrollMessagesToBottom();
@@ -136,7 +157,9 @@ function assistantGroupAvatar(character, fallbackName, msg) {
   if (!character) {
     return `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(fallbackName || "角"))}</span>`;
   }
-  const emotionUrl = expressionUrl(character.id, emotionForMessage(msg));
+  // 用户主动上传的主头像优先于自动表情差分：换图后聊天里立刻能看到，
+  // 清空自定义头像再回到表情差分。
+  const emotionUrl = character.has_custom_avatar ? "" : expressionUrl(character.id, emotionForMessage(msg));
   const url = emotionUrl || avatarUrl(character);
   const initial = escapeHtml(firstChar(character.name || fallbackName || "角"));
   if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;

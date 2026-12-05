@@ -50,6 +50,7 @@ pub(crate) async fn update_message(
             if let Some(hidden) = body.hidden {
                 message.set_hidden(hidden);
             }
+            message.set_emotion_from_text();
         })
         .map_err(ApiError::from_store)?;
     Ok(Json(chat))
@@ -95,6 +96,7 @@ pub(crate) async fn batch_update_messages(
         if let Some(slot) = message.swipes.get_mut(message.swipe_id) {
             *slot = update.mes.clone();
         }
+        message.set_emotion_from_text();
     }
     state
         .engine
@@ -199,6 +201,7 @@ pub(crate) async fn set_swipe(
             if let Some(text) = message.swipes.get(body.swipe_id).cloned() {
                 message.swipe_id = body.swipe_id;
                 message.mes = text;
+                message.set_emotion_from_text();
             }
         })
         .map_err(ApiError::from_store)?;
@@ -228,6 +231,7 @@ pub(crate) async fn add_swipe(
             message.swipes.push(body.text.clone());
             message.swipe_id = message.swipes.len() - 1;
             message.mes = body.text.clone();
+            message.set_emotion_from_text();
         })
         .map_err(ApiError::from_store)?;
     Ok(Json(chat))
@@ -252,6 +256,7 @@ pub(crate) async fn delete_swipe(
             }
             if let Some(text) = message.swipes.get(message.swipe_id).cloned() {
                 message.mes = text;
+                message.set_emotion_from_text();
             }
         })
         .map_err(ApiError::from_store)?;

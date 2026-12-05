@@ -38,6 +38,7 @@ import {
 import { showEmptyChat } from "./messages.js";
 import { closeModal, handleMessageAction, openModal } from "./actions.js";
 import { renderCharacterInspector, toggleWorld } from "./inspector.js";
+import { renderAll } from "./render.js";
 import {
   extractChatMemory,
   generateMemorySummary,
@@ -387,6 +388,25 @@ export async function boot() {
     await loadExpressions().catch((err) => console.warn("表情差分读取失败", err));
     window.addEventListener("dimworld:expressions-changed", () => {
       loadExpressions().catch((err) => console.warn("表情差分刷新失败", err));
+    });
+    window.addEventListener("dimworld:character-avatar-changed", async (event) => {
+      const id = event.detail?.id;
+      if (!id) return;
+      await loadCharacters(false).catch((err) => console.warn("头像刷新失败", err));
+      const hasAvatar = !!state.characters.find((card) => card.id === id)?.has_avatar;
+      const hasCustomAvatar = !!state.characters.find((card) => card.id === id)?.has_custom_avatar;
+      const url = hasAvatar ? `api/characters/${encodeURIComponent(id)}/avatar?v=${Date.now()}` : "";
+      for (const card of state.characters) {
+        if (card.id === id) card.avatar_url = url;
+      }
+      if (state.character?.id === id) {
+        state.character.has_avatar = hasAvatar;
+        state.character.has_custom_avatar = hasCustomAvatar;
+        state.character.avatar_url = url;
+      }
+      renderCharacters();
+      renderAll();
+      renderCharacterInspector();
     });
     await initScenes();
     renderServiceBadges();

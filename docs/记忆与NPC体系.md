@@ -1,6 +1,6 @@
 - 后台世界书页：世界记忆列表，新增/删除；只有绑定世界书的群聊才会显示世界记忆区。
 - 群成员行：身份（角色/NPC/Bot/玩家）、权重、冷却、自动发言、静音、自动抽取；保存群时并发写 actor sidecar。
-- 工作台右侧角色面板：Actor 的世界 ID、自动抽取记忆、允许群聊自动选中；角色库页可导出/导入角色卡。
+- 工作台右侧角色面板：Actor 的世界 ID、自动抽取记忆、自动更新场景/认知、允许群聊自动选中；角色库页可导出/导入角色卡。
 
 ## 10. 已验证与边界
 
@@ -15,7 +15,8 @@
 
 - 真实模型验证走的是本机 OpenAI 兼容网关；Claude/Gemini/Text Completion 三个协议仍只有协议形状 mock，没有用真实厂商 key 跑过。
 - 群聊已有 `POST /api/groups/{id}/chats/{chat}/context` 预览，返回本轮发言者、悄悄话对象、token、激活世界书和注入记忆；它不写消息、不调用模型。
-- `auto_extract=true` 时生成后会后台触发抽取；默认仍关闭，避免静默扣费。失败只写 `tracing::warn`，可在日志排查。
+- `auto_extract=true` 时生成后会后台触发抽取；`auto_scene=true` 时生成后会后台推断场景/角色认知并写回聊天 header。两者默认都关闭，避免静默扣费。失败只写 `tracing::warn`，可在日志排查；自动状态更新落盘前会抢生成租约，抢不到就跳过，避免覆盖下一轮消息。
+- 暗场导演在群聊和单聊都可用：单聊只在新用户回合前跑一次，把 `add_event` / `add_scene` / `reveal_clue` 等舞台变化合并成 `[当前舞台]` 注，注入角色系统提示词；单聊没有群 cast，提示词和动作层都会禁用 `add_character`，不会凭空创建无法发言的角色卡。导演状态同样写在 `dimworld_director`，单聊 header 变化时会整份落盘。
 - `data/memory/index/` 仍只是预留目录：记忆召回以关键词 + 重要性 + 新鲜度 + 置信度为主，没有把每条记忆预先 embedding 存盘；聊天消息的向量索引是另一条能力，命中会转成 chat scope 的临时记忆。`ChatSettings.auto_vector_index` 打开且嵌入服务可用时，单聊每轮生成后会重建本会话的聊天向量索引；群聊同样会重建 `group-<群 id>` 命名空间的索引，命中作为临时 `group` 记忆进入本轮 bundle；共享索引只收公开消息，悄悄话不会进入，避免成员间串私密内容。群聊也可手动调用 `/vectors/index` 与 `/vectors/search`。
 - Actor 身份在角色库页只做了简化编辑（世界 ID、自动抽取、群聊自动选中）；群成员行可改 `kind`，`display_name` 由角色名同步，`faction` 暂未做独立编辑 UI。
 - 近似去重用字符 bigram Jaccard，不做语义向量合并；同义改写但词面差异很大的两条事实仍可能并存。

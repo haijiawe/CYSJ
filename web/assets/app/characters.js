@@ -96,7 +96,7 @@ export async function selectCharacter(id) {
   if (state.streaming) stopGeneration();
   const card = await getJSON(`api/characters/${encodeURIComponent(id)}`);
   const summary = state.characters.find((item) => item.id === id);
-  state.character = summary ? { ...card, has_avatar: !!summary.has_avatar } : card;
+  state.character = summary ? { ...card, has_avatar: !!summary.has_avatar, has_custom_avatar: !!summary.has_custom_avatar } : card;
   state.actor = await getJSON(`api/actors/${encodeURIComponent(id)}`).catch(() => null);
   const world = state.actor?.world_id || "__unbound";
   state.activeWorld = world;

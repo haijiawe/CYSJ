@@ -97,8 +97,16 @@ const CSS = `
   display:grid;place-items:center;width:30px;height:30px;flex:0 0 30px;
   border:1px solid rgba(211,165,102,.3);border-radius:7px;
   background:rgba(211,165,102,.08);color:var(--brass);
-  font-family:var(--serif);font-size:14px;
+  font-family:var(--serif);font-size:14px;overflow:hidden;
 }
+#adminView .bsx-avatar img{width:100%;height:100%;object-fit:cover;border-radius:6px}
+#adminView .bsx-avatar-editor{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:10px;border:1px solid rgba(211,165,102,.18);border-radius:8px;background:rgba(211,165,102,.04)}
+#adminView .bsx-avatar-editor .bsx-avatar{width:64px;height:64px;flex:0 0 64px;border-radius:10px;font-size:24px}
+#adminView .bsx-avatar-editor .bsx-avatar img{border-radius:9px}
+#adminView .bsx-avatar-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+#adminView .bsx-avatar-copy b{font-family:var(--serif);font-size:13px;font-weight:500;color:var(--ink)}
+#adminView .bsx-avatar-copy small{font-size:9px;line-height:1.45;color:var(--faint)}
+#adminView .bsx-avatar-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
 #adminView .bsx-row-text{min-width:0;display:flex;flex-direction:column;gap:2px}
 #adminView .bsx-row-text b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--serif);font-size:12.5px;font-weight:500;color:inherit}
 #adminView .bsx-row-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;color:var(--faint)}
@@ -344,11 +352,70 @@ function firstChar(name) {
   return Array.from(String(name || "?").trim())[0] || "?";
 }
 
+function characterAvatarUrl(id) {
+  const base = assetUrl(`api/characters/${encodeURIComponent(id)}/avatar`);
+  return `${base}${base.includes("?") ? "&" : "?"}v=${Date.now()}`;
+}
+
+function linesOf(value) {
+  return String(value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
+
+function jsonOf(value, fallback) {
+  const raw = String(value || "").trim();
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`JSON 格式错误：${err.message}`);
+  }
+}
+
+const TTS_VOICES = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"];
+
+function voiceOptions(selected) {
+  const voices = selected && !TTS_VOICES.includes(selected)
+    ? [selected, ...TTS_VOICES]
+    : TTS_VOICES;
+  return [`<option value="">跟随全局</option>`]
+    .concat(voices.map((voice) => `<option value="${voice}"${voice === selected ? " selected" : ""}>${voice}</option>`))
+    .join("");
+}
+
+async function imageFileToPng(file) {
+  if (!file || !/^image\//.test(file.type)) throw new Error("请选择图片文件");
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("图片读取失败"));
+      img.src = url;
+    });
+    const max = 1024;
+    const scale = Math.min(1, max / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("浏览器无法处理图片");
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("图片转 PNG 失败");
+    return blob;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 // ── 角色 ────────────────────────────────────────────────────────────
 const chars = { list: null, card: null, selected: "" };
 
 function characterForm(card) {
   const isNew = !card.id;
+  const avatar = card.has_avatar && card.id
+    ? `<img src="${esc(characterAvatarUrl(card.id))}" alt="">`
+    : esc(firstChar(card.name));
   return `
     <form class="bsx-form" data-form="character" autocomplete="off">
       <div class="bsx-detail-head">
@@ -359,20 +426,38 @@ function characterForm(card) {
           <button class="bsx-btn primary" type="submit">保存</button>
         </div>
       </div>
+      <div class="bsx-avatar-editor">
+        <span class="bsx-avatar" data-role="char-avatar-preview">${avatar}</span>
+        <div class="bsx-avatar-copy">
+          <b>角色主头像</b>
+          <small>${isNew ? "先保存角色，再上传头像。" : "支持 PNG/JPEG/WebP，浏览器会转成 1024 以内的 PNG；上传后聊天头像优先用主头像，清空后回到表情差分。"}</small>
+          <div class="bsx-avatar-actions">
+            <button class="bsx-btn" type="button" data-act="char-avatar-pick" ${isNew ? "disabled" : ""}>选择图片</button>
+            <button class="bsx-btn danger" type="button" data-act="char-avatar-clear" ${card.has_custom_avatar && !isNew ? "" : "hidden"}>恢复默认</button>
+          </div>
+        </div>
+        <input type="file" data-role="char-avatar-input" accept="image/png,image/jpeg,image/webp" hidden>
+      </div>
       <div class="bsx-grid">
         ${field("名称", "name", card.name)}
         ${field("创作者", "creator", card.creator)}
         ${field("标签（逗号分隔）", "tags", (card.tags || []).join(", "))}
         ${field("版本", "character_version", card.character_version)}
+        <div class="bsx-field"><label for="bsx-character-voice">朗读音色</label><select id="bsx-character-voice" name="voice">${voiceOptions(card.voice || "")}</select></div>
       </div>
       ${field("描述", "description", card.description, { textarea: true, rows: 4 })}
       ${field("人格", "personality", card.personality, { textarea: true, rows: 3 })}
       ${field("场景", "scenario", card.scenario, { textarea: true, rows: 3 })}
       ${field("开场白", "first_mes", card.first_mes, { textarea: true, rows: 3 })}
+      ${field("备选开场（每行一条）", "alternate_greetings_text", (card.alternate_greetings || []).join("\n"), { textarea: true, rows: 3 })}
+      ${field("群专用开场（每行一条）", "group_only_greetings_text", (card.group_only_greetings || []).join("\n"), { textarea: true, rows: 3 })}
       ${field("对话示例", "mes_example", card.mes_example, { textarea: true, rows: 4 })}
       ${field("作者注", "creator_notes", card.creator_notes, { textarea: true, rows: 3 })}
       ${field("系统提示", "system_prompt", card.system_prompt, { textarea: true, rows: 3 })}
       ${field("后置指令", "post_history_instructions", card.post_history_instructions, { textarea: true, rows: 3 })}
+      ${field("内嵌世界书 JSON（entries 数组）", "character_book_json", card.character_book ? JSON.stringify(card.character_book, null, 2) : "", { textarea: true, rows: 4 })}
+      ${field("正则脚本 JSON 数组（find / replace / enabled / placement）", "regex_scripts_json", JSON.stringify(card.regex_scripts || [], null, 2), { textarea: true, rows: 4 })}
+      ${field("深度提示 JSON（depth / prompt / role）", "depth_prompt_json", card.depth_prompt ? JSON.stringify(card.depth_prompt, null, 2) : "", { textarea: true, rows: 3 })}
     </form>`;
 }
 
@@ -381,7 +466,7 @@ function renderCharacters(panel) {
   const rows = list.length
     ? list.map((item) => `
       <button class="bsx-row ${item.id === chars.selected ? "active" : ""}" type="button" data-char="${esc(item.id)}">
-        <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
+        <span class="bsx-avatar" data-role="char-row-avatar">${item.has_avatar ? `<img src="${esc(characterAvatarUrl(item.id))}" alt="">` : esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc((item.tags || []).slice(0, 3).join(" · ") || item.id)}</small></span>
       </button>`).join("")
     : empty("还没有角色");
@@ -397,6 +482,20 @@ function renderCharacters(panel) {
   });
 }
 
+function updateCharacterAvatarVisuals(panel, id, hasAvatar, hasCustom = hasAvatar) {
+  const initial = esc(firstChar(chars.card?.name || id));
+  const html = hasAvatar ? `<img src="${esc(characterAvatarUrl(id))}" alt="">` : initial;
+  const preview = panel.querySelector('[data-role="char-avatar-preview"]');
+  if (preview) preview.innerHTML = html;
+  for (const row of panel.querySelectorAll("[data-char]")) {
+    if (row.dataset.char !== id) continue;
+    const slot = row.querySelector('[data-role="char-row-avatar"]');
+    if (slot) slot.innerHTML = html;
+  }
+  const clear = panel.querySelector('[data-act="char-avatar-clear"]');
+  if (clear) clear.hidden = !hasCustom;
+}
+
 async function loadCharacters(panel) {
   panel.innerHTML = `<div class="bsx-loading">读取角色库…</div>`;
   chars.list = await getJSON("api/characters");
@@ -404,6 +503,11 @@ async function loadCharacters(panel) {
   if (!chars.card && chars.list.length) {
     chars.selected = chars.list[0].id;
     chars.card = await getJSON(`api/characters/${encodeURIComponent(chars.selected)}`);
+  }
+  if (chars.card?.id) {
+    const summary = chars.list.find((item) => item.id === chars.card.id);
+    chars.card.has_avatar = !!summary?.has_avatar;
+    chars.card.has_custom_avatar = !!summary?.has_custom_avatar;
   }
   renderCharacters(panel);
 }
@@ -417,6 +521,8 @@ function bindCharacters(panel) {
       try {
         chars.selected = row.dataset.char;
         chars.card = await getJSON(`api/characters/${encodeURIComponent(chars.selected)}`);
+        chars.card.has_avatar = !!chars.list?.find((item) => item.id === chars.selected)?.has_avatar;
+        chars.card.has_custom_avatar = !!chars.list?.find((item) => item.id === chars.selected)?.has_custom_avatar;
         renderCharacters(panel);
       } catch (err) {
         toast(err.message, true);
@@ -424,9 +530,29 @@ function bindCharacters(panel) {
       return;
     }
     const act = event.target.closest("[data-act]")?.dataset.act;
+    if (act === "char-avatar-pick") {
+      panel.querySelector('[data-role="char-avatar-input"]')?.click();
+      return;
+    }
+    if (act === "char-avatar-clear" && chars.card?.id) {
+      if (!confirm("恢复角色卡自带头像？当前上传的头像会被删除。")) return;
+      try {
+        await send("DELETE", `api/characters/${encodeURIComponent(chars.card.id)}/avatar`);
+        chars.list = await getJSON("api/characters");
+        const summary = chars.list.find((item) => item.id === chars.card.id);
+        chars.card.has_avatar = !!summary?.has_avatar;
+        chars.card.has_custom_avatar = false;
+        updateCharacterAvatarVisuals(panel, chars.card.id, chars.card.has_avatar, false);
+        toast("已恢复默认头像");
+        window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card.id } }));
+      } catch (err) {
+        toast(err.message, true);
+      }
+      return;
+    }
     if (act === "char-new") {
       chars.selected = "";
-      chars.card = { name: "新角色", tags: [] };
+      chars.card = { name: "新角色", tags: [], has_avatar: false, has_custom_avatar: false };
       renderCharacters(panel);
       panel.querySelector('input[name="name"]')?.focus();
     }
@@ -443,6 +569,13 @@ function bindCharacters(panel) {
       }
     }
   });
+  panel.addEventListener("change", async (event) => {
+    const input = event.target.closest('[data-role="char-avatar-input"]');
+    if (!input) return;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) await uploadCharacterAvatar(panel, file);
+  });
   panel.addEventListener("submit", async (event) => {
     if (event.target.dataset.form !== "character") return;
     event.preventDefault();
@@ -453,7 +586,21 @@ function bindCharacters(panel) {
       card[key] = String(data.get(key) ?? "");
     }
     card.tags = String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean);
+    card.voice = String(data.get("voice") || "").trim() || null;
     try {
+      card.alternate_greetings = linesOf(data.get("alternate_greetings_text"));
+      card.group_only_greetings = linesOf(data.get("group_only_greetings_text"));
+      card.character_book = jsonOf(data.get("character_book_json"), null);
+      card.regex_scripts = jsonOf(data.get("regex_scripts_json"), []);
+      card.depth_prompt = jsonOf(data.get("depth_prompt_json"), null);
+      if (card.character_book !== null && (typeof card.character_book !== "object" || Array.isArray(card.character_book))) {
+        throw new Error("内嵌世界书必须是 JSON 对象");
+      }
+      if (!Array.isArray(card.regex_scripts)) throw new Error("正则脚本必须是 JSON 数组");
+      if (card.depth_prompt !== null && (typeof card.depth_prompt !== "object" || Array.isArray(card.depth_prompt))) {
+        throw new Error("深度提示必须是 JSON 对象");
+      }
+      delete card.has_avatar;
       const saved = card.id
         ? await putJSON(`api/characters/${encodeURIComponent(card.id)}`, card)
         : await postJSON("api/characters", card);
@@ -465,6 +612,39 @@ function bindCharacters(panel) {
       toast(err.message, true);
     }
   });
+}
+
+async function uploadCharacterAvatar(panel, file) {
+  if (!chars.card?.id) {
+    toast("先保存角色，再上传头像", true);
+    return;
+  }
+  try {
+    toast("正在处理头像…");
+    const blob = await imageFileToPng(file);
+    const response = await fetch(
+      apiUrl(`api/characters/${encodeURIComponent(chars.card.id)}/avatar`),
+      withToken({
+        method: "PUT",
+        headers: { "content-type": "image/png" },
+        body: blob,
+      }),
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.error || `上传失败（${response.status}）`);
+    }
+    chars.card.has_avatar = true;
+    chars.card.has_custom_avatar = true;
+    const summary = chars.list?.find((item) => item.id === chars.card.id);
+    if (summary) summary.has_avatar = true;
+    if (summary) summary.has_custom_avatar = true;
+    updateCharacterAvatarVisuals(panel, chars.card.id, true, true);
+    toast("头像已更新");
+    window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card.id } }));
+  } catch (err) {
+    toast(`头像上传失败：${err.message}`, true);
+  }
 }
 
 // ── 世界书 ──────────────────────────────────────────────────────────

@@ -270,6 +270,7 @@ impl Store {
             store.characters_dir(),
             store.chats_dir_all(),
             store.worlds_dir(),
+            store.novel_projects_dir(),
             store.root.join("presets"),
             store.groups_dir(),
             store.group_chats_dir_all(),
@@ -295,12 +296,59 @@ impl Store {
         self.root.join("characters")
     }
 
+    /// 用户上传的角色主头像与角色卡 PNG 分开存：角色卡 PNG 里还有 `chara`/`ccv3`
+    /// 元数据，直接覆盖会丢卡；独立文件也让“换图”不影响角色数据。
+    pub fn character_avatar_path(&self, id: &str) -> PathBuf {
+        self.characters_dir()
+            .join(format!("{}.avatar.png", safe_id(id)))
+    }
+
+    pub fn has_character_avatar(&self, id: &str) -> bool {
+        self.character_avatar_path(id).exists()
+            || self
+                .characters_dir()
+                .join(format!("{}.png", safe_id(id)))
+                .exists()
+    }
+
+    /// 只统计用户上传的侧车头像；角色卡 PNG 是默认头像，不算“自定义”。
+    pub fn has_custom_character_avatar(&self, id: &str) -> bool {
+        self.character_avatar_path(id).exists()
+    }
+
+    pub fn save_character_avatar(&self, id: &str, bytes: &[u8]) -> Result<(), StoreError> {
+        if bytes.len() < 8 || !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
+        {
+            return Err(StoreError::Card("头像必须是 PNG 图片".into()));
+        }
+        let id = safe_id(id);
+        if id.is_empty() {
+            return Err(StoreError::NotFound("角色 id 为空".into()));
+        }
+        self.load_character(&id)?;
+        atomic_write(&self.character_avatar_path(&id), bytes)
+    }
+
+    pub fn delete_character_avatar(&self, id: &str) -> Result<(), StoreError> {
+        let path = self.character_avatar_path(id);
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err.into()),
+        }
+    }
+
     pub fn chats_dir_all(&self) -> PathBuf {
         self.root.join("chats")
     }
 
     pub fn worlds_dir(&self) -> PathBuf {
         self.root.join("worlds")
+    }
+
+    /// 小说项目/草稿与章节记录；一个项目一个 JSON，不把整本书塞进世界书。
+    pub fn novel_projects_dir(&self) -> PathBuf {
+        self.root.join("novel_projects")
     }
 
     pub fn groups_dir(&self) -> PathBuf {
@@ -497,6 +545,8 @@ impl Store {
                 }
             });
         fs::write(self.characters_dir().join(format!("{id}.png")), bytes)?;
+        // 新导入的卡自带头像；旧的自定义头像不能盖住它。
+        let _ = fs::remove_file(self.character_avatar_path(&id));
         card.id = id;
         Ok(card)
     }
@@ -545,10 +595,22 @@ impl Store {
         Ok(saved)
     }
 
-    /// 导出成 PNG 角色卡（1x1 头像 + chara 块）。
+    /// 导出成 PNG 角色卡（自定义头像 + chara 块；没有头像时用 1x1 占位）。
     pub fn export_character_png(&self, id: &str) -> Result<Vec<u8>, StoreError> {
         let card = self.load_character(id)?;
         let json = serde_json::to_string(&card.to_card_json())?;
+        let avatar = self.character_avatar_path(id);
+        if avatar.exists() {
+            let bytes = fs::read(avatar)?;
+            return update_card_json(&bytes, &json);
+        }
+        // 没有自定义头像时，角色卡自带的 PNG 才是用户看到的头像；直接从它
+        // 复制一份并重写 `chara` 块，不能退回 1x1 占位把原图丢掉。
+        let card_png = self.characters_dir().join(format!("{}.png", safe_id(id)));
+        if card_png.exists() {
+            let bytes = fs::read(card_png)?;
+            return update_card_json(&bytes, &json);
+        }
         write_card_png(&json, 1)
     }
 
@@ -562,6 +624,11 @@ impl Store {
                 fs::remove_file(path)?;
                 removed = true;
             }
+        }
+        let avatar = self.character_avatar_path(&id);
+        if avatar.exists() {
+            fs::remove_file(avatar)?;
+            removed = true;
         }
         if removed {
             Ok(())
@@ -2004,6 +2071,61 @@ impl Store {
         fs::remove_file(path)?;
         Ok(())
     }
+
+    // ---------- 小说项目 ----------
+
+    fn novel_project_path(&self, id: &str) -> PathBuf {
+        self.novel_projects_dir()
+            .join(format!("{}.json", safe_id(id)))
+    }
+
+    pub fn save_novel_project(&self, id: &str, project: &Value) -> Result<(), StoreError> {
+        if safe_id(id).trim().is_empty() {
+            return Err(StoreError::Conflict("小说项目 id 不能为空".into()));
+        }
+        let json = serde_json::to_vec_pretty(project)?;
+        atomic_write(&self.novel_project_path(id), &json)
+    }
+
+    pub fn load_novel_project(&self, id: &str) -> Result<Value, StoreError> {
+        let path = self.novel_project_path(id);
+        if !path.exists() {
+            return Err(StoreError::NotFound(format!("小说项目 {id}")));
+        }
+        let text = fs::read_to_string(path)?;
+        Ok(serde_json::from_str(&text)?)
+    }
+
+    pub fn list_novel_projects(&self) -> Result<Vec<Value>, StoreError> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(self.novel_projects_dir())? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            let text = fs::read_to_string(&path)?;
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                out.push(value);
+            }
+        }
+        out.sort_by(|a, b| {
+            b.get("updated_at_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                .cmp(&a.get("updated_at_ms").and_then(Value::as_u64).unwrap_or(0))
+        });
+        Ok(out)
+    }
+
+    pub fn delete_novel_project(&self, id: &str) -> Result<(), StoreError> {
+        let path = self.novel_project_path(id);
+        if !path.exists() {
+            return Err(StoreError::NotFound(format!("小说项目 {id}")));
+        }
+        fs::remove_file(path)?;
+        Ok(())
+    }
 }
 
 fn copy_tree(src: &Path, dst: &Path, skip: Option<&Path>) -> Result<(u64, u64), StoreError> {
@@ -2453,6 +2575,36 @@ mod tests {
     }
 
     #[test]
+    fn character_avatar_sidecar_rejects_non_png_and_tracks_custom() {
+        let root = std::env::temp_dir().join(format!("dimworld-avatar-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        let card = CharacterCard {
+            name: "头像测试".into(),
+            ..Default::default()
+        };
+        let saved = store.save_character_json(&card).unwrap();
+        assert!(!store.has_custom_character_avatar(&saved.id));
+
+        let err = store
+            .save_character_avatar(&saved.id, b"not a png")
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Card(_)), "实际: {err:?}");
+
+        let png = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0];
+        store.save_character_avatar(&saved.id, &png).unwrap();
+        assert!(store.has_custom_character_avatar(&saved.id));
+        assert!(store.has_character_avatar(&saved.id));
+        assert_eq!(
+            fs::read(store.character_avatar_path(&saved.id)).unwrap(),
+            png
+        );
+
+        store.delete_character_avatar(&saved.id).unwrap();
+        assert!(!store.has_custom_character_avatar(&saved.id));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn branch_copies_prefix_and_marks_source() {
         let root = std::env::temp_dir().join(format!("dimworld-branch-{}", Uuid::new_v4()));
         let store = Store::new(&root).unwrap();
@@ -2702,6 +2854,14 @@ mod tests {
         assert!(root.join("characters/lyra.png").exists());
         assert!(!root.join("characters/lyra.json").exists());
         assert_eq!(store.load_character("lyra").unwrap().description, "second");
+
+        // 导出时必须保留角色卡自带的像素头像，而不是退回 1x1 占位。
+        let exported = store.export_character_png("lyra").unwrap();
+        assert_eq!(&exported[12..16], b"IHDR");
+        let width = u32::from_be_bytes(exported[16..20].try_into().unwrap());
+        assert_eq!(width, 3);
+        let value = read_card_json(&exported).unwrap();
+        assert_eq!(value["data"]["description"], "second");
 
         store.delete_character("lyra").unwrap();
         assert!(store.load_character("lyra").is_err());

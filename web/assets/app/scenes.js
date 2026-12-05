@@ -12,6 +12,7 @@ import {
   firstChar,
   getJSON,
   postJSON,
+  putJSON,
   toast,
   withToken,
 } from "./api.js";
@@ -23,13 +24,14 @@ import {
   chatLabel,
   effective,
   formatMessage,
+  messageText,
   worldInfoPath,
 } from "./format.js";
 import { renderAll, renderChatHeader } from "./render.js";
 import { loadCharacters, renderCharacters, selectCharacter } from "./characters.js";
 import { loadChat, newChat } from "./chats.js";
 import { setStreaming } from "./generate.js";
-import { openModal } from "./actions.js";
+import { closeModal, openModal } from "./actions.js";
 import { renderGroupMessages, scrollMessagesToBottom } from "./messages.js";
 
 const SCENE_KEY = "Dimworld.scene";
@@ -78,6 +80,7 @@ function rebuildScenes() {
       worldId,
       castIds,
       mode: castIds.length > 1 ? "group" : "single",
+      completed: Boolean(group.metadata?.novel?.completed_at_ms),
     };
   });
   state.scenes = [...characterScenes, ...groupScenes].sort((a, b) => {
@@ -167,7 +170,7 @@ function renderSceneList() {
         <span class="scene-name">${escapeHtml(scene.title)}</span>
         <span class="scene-sub">${escapeHtml(scene.subtitle || "")}${scene.castIds.length ? ` · ${scene.castIds.length} 位` : ""}</span>
       </span>
-      <span class="scene-arrow" aria-hidden="true">›</span>
+      <span class="scene-arrow" aria-hidden="true">${scene.completed ? '<span class="scene-done" title="已走完">✓</span>' : ""}›</span>
     </button>`;
   }).join("");
   requestAnimationFrame(() => {
@@ -268,6 +271,11 @@ export function renderSceneNav() {
   renderSceneCast();
   renderSceneChats();
   renderSpeakerSelect();
+  const novelScene = Boolean(state.scene?.type === "group" && state.scene.group?.metadata?.novel);
+  for (const id of ["#nextSceneBtn", "#distillSceneBtn"]) {
+    const button = $(id);
+    if (button) button.hidden = !novelScene;
+  }
   const newChat = $("#newSceneChatBtn");
   if (newChat) newChat.disabled = !state.scene;
   syncComposerControls();
@@ -276,7 +284,7 @@ export function renderSceneNav() {
 function syncComposerControls() {
   const hasScene = Boolean(state.scene && sceneMatchesWorld(state.scene, state.activeWorld));
   const disabled = !hasScene || Boolean(state.streaming);
-  for (const id of ["#composerInput", "#sendBtn", "#narrateBtn", "#continueBtn", "#newChatBtn"]) {
+  for (const id of ["#composerInput", "#sendBtn", "#narrateBtn", "#continueBtn", "#nextSceneBtn", "#distillSceneBtn", "#newChatBtn"]) {
     const node = $(id);
     if (node) node.disabled = disabled;
   }
@@ -586,6 +594,127 @@ function openNewSceneModal() {
   });
 }
 
+async function distillScene(
+  groupArg = state.scene?.group,
+  chatIdArg = state.groupChatId || "",
+  options = {},
+) {
+  const group = groupArg;
+  if (!group) {
+    toast("当前不是小说场景，不能做本场沉淀", true);
+    options.onError?.();
+    return;
+  }
+  const button = $("#distillSceneBtn");
+  if (button) button.disabled = true;
+  try {
+    const result = await postJSON(`api/groups/${encodeURIComponent(group.id)}/novel/distill`, {
+      chat_id: chatIdArg || "",
+    });
+    const entries = Array.isArray(result.entries) ? result.entries : [];
+    if (!entries.length) {
+      toast("本场没有提取到有证据的新事实");
+      options.onDone?.();
+      return;
+    }
+    const nextLabel = options.nextTitle ? `跳过，进入「${escapeHtml(options.nextTitle)}」` : "";
+    const skip = options.onSkip && nextLabel
+      ? `<button class="continue-btn" type="button" data-skip-distill>${nextLabel}</button>`
+      : "";
+    const body = `<div class="novel-facts">
+      <p class="creator-note">${options.auto ? "这一场已经结束，先自动提取了候选；" : ""}只写对话里能指回原句的事实；取消勾选就不写入。${result.dropped ? ` 另有 ${result.dropped} 条缺证据已丢弃。` : ""}</p>
+      ${entries.map((entry, index) => `<label class="novel-fact-row">
+        <input type="checkbox" data-fact-pick="${index}" checked>
+        <span>
+          <b>${escapeHtml(entry.comment || "未命名事实")}</b>
+          <i>${escapeHtml(entry.kind || "event")}${Array.isArray(entry.keys) && entry.keys.length ? ` · ${escapeHtml(entry.keys.join(" / "))}` : ""}</i>
+          <em>${escapeHtml(entry.content || "")}</em>
+          <small>依据：${escapeHtml(entry.evidence || "")}</small>
+        </span>
+      </label>`).join("")}
+      ${skip ? `<div class="novel-fact-skip">${skip}</div>` : ""}
+    </div>`;
+    openModal({
+      title: options.title || "本场沉淀 · 预览",
+      body,
+      confirmText: options.confirmText || "写入世界书",
+      onOpen: () => {
+        $("#modalBody [data-skip-distill]")?.addEventListener("click", () => {
+          closeModal();
+          options.onSkip?.();
+        });
+      },
+      onConfirm: async () => {
+        const picked = [...document.querySelectorAll("#modalBody [data-fact-pick]:checked")]
+          .map((box) => Number(box.dataset.factPick))
+          .filter((index) => Number.isInteger(index) && entries[index]);
+        if (!picked.length) throw new Error("至少勾选一条要写入的事实");
+        const applied = await postJSON(`api/groups/${encodeURIComponent(group.id)}/novel/distill/apply`, {
+          entries: picked.map((index) => entries[index]),
+        });
+        group.metadata = group.metadata || {};
+        group.metadata.novel = group.metadata.novel || {};
+        group.metadata.novel.facts_synced_at_ms = Date.now();
+        toast(`已写入世界书：新增 ${applied.added || 0} 条，补充 ${applied.updated || 0} 条`);
+        options.onDone?.();
+      },
+    });
+  } catch (err) {
+    toast(err.message, true);
+    options.onError?.();
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function goNextScene() {
+  const group = state.scene?.group;
+  if (!group) {
+    toast("当前不是小说场景，没有章节顺序可推进", true);
+    return;
+  }
+  const button = $("#nextSceneBtn");
+  if (button) button.disabled = true;
+  try {
+    const result = await postJSON(`api/groups/${encodeURIComponent(group.id)}/next-scene`, {});
+    const saved = (state.groups || []).find((item) => item.id === group.id);
+    if (saved) {
+      saved.metadata = saved.metadata || {};
+      saved.metadata.novel = saved.metadata.novel || {};
+      saved.metadata.novel.completed_at_ms = result.current?.completed_at_ms || Date.now();
+    }
+    rebuildScenes();
+    const finish = async () => {
+      if (!result.next) {
+        renderSceneNav();
+        toast("这一场已走完，本世界暂时没有下一场");
+        return;
+      }
+      toast(`进入下一场：${result.next.title || result.next.name}`);
+      await openScene(`group:${result.next.id}`);
+    };
+    const novel = saved?.metadata?.novel || group.metadata?.novel || {};
+    const messages = Array.isArray(state.groupChat?.messages) ? state.groupChat.messages : [];
+    if (!novel.facts_synced_at_ms && messages.length > 1) {
+      await distillScene(group, state.groupChatId || "", {
+        auto: true,
+        title: "本场结束 · 沉淀预览",
+        confirmText: result.next ? "写入并进入下一场" : "写入世界书",
+        nextTitle: result.next?.title || result.next?.name || "",
+        onDone: finish,
+        onSkip: finish,
+        onError: finish,
+      });
+      return;
+    }
+    await finish();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 function bindSceneNav() {
   navigationBound = true;
   $("#worldSelect")?.addEventListener("change", async (event) => {
@@ -604,6 +733,12 @@ function bindSceneNav() {
     openScene(button.dataset.sceneId).catch((err) => toast(err.message, true));
   });
   $("#newSceneBtn")?.addEventListener("click", openNewSceneModal);
+  $("#nextSceneBtn")?.addEventListener("click", () => {
+    goNextScene().catch((err) => toast(err.message, true));
+  });
+  $("#distillSceneBtn")?.addEventListener("click", () => {
+    distillScene().catch((err) => toast(err.message, true));
+  });
   $("#newSceneChatBtn")?.addEventListener("click", () => {
     newSceneChat().catch((err) => toast(err.message, true));
   });
@@ -719,7 +854,7 @@ async function groupRequest(groupId, chatId, path, body, signal) {
   return response;
 }
 
-export async function sendSceneMessage(mode = "normal") {
+export async function sendSceneMessage(mode = "normal", speakerId = "") {
   const scene = state.scene;
   const group = scene?.group;
   if (!scene || !group) return;
@@ -733,11 +868,15 @@ export async function sendSceneMessage(mode = "normal") {
     toast("先写一句，或者点「继续」让角色接话", true);
     return;
   }
-  const speaker = currentSpeaker();
+  const cast = (state.characters || []).filter((card) => (scene.castIds || []).includes(card.id));
+  const speaker = speakerId
+    ? cast.find((card) => card.id === speakerId) || null
+    : currentSpeaker();
   if (!speaker) {
     toast("这个场景还没有角色", true);
     return;
   }
+  if (speakerId) state.sceneSpeakerId = speakerId;
   state.controller = new AbortController();
   setStreaming(true);
   const speakerSelect = $("#sceneSpeaker");
@@ -903,5 +1042,92 @@ export async function insertSceneNarration() {
     toast("旁白已插入");
   } catch (err) {
     toast(`插入旁白失败：${err.message}`, true);
+  }
+}
+
+function groupChatPath() {
+  const group = state.scene?.group;
+  if (!group || !state.groupChatId) throw new Error("当前没有打开群聊会话");
+  return `api/groups/${encodeURIComponent(group.id)}/chats/${encodeURIComponent(state.groupChatId)}`;
+}
+
+function cloneGroupChat() {
+  if (!state.groupChat) throw new Error("群聊消息还没加载");
+  return JSON.parse(JSON.stringify(state.groupChat));
+}
+
+async function saveGroupChatState(chat) {
+  await putJSON(groupChatPath(), chat);
+  state.groupChat = chat;
+  renderGroupMessages();
+}
+
+export async function groupMessageAction(action, index) {
+  const current = state.groupChat?.messages?.[index];
+  if (!current) return;
+  if (action === "edit") {
+    openModal({
+      title: "编辑群聊消息",
+      body: '<textarea class="field-input" id="modalEditor" rows="10"></textarea><div class="modal-note">只改这一条消息；会直接保存到群聊文件，并同步当前候选。</div>',
+      confirmText: "保存",
+      onOpen: () => { $("#modalEditor").value = messageText(current); },
+      onConfirm: async () => {
+        const value = $("#modalEditor").value.trim();
+        if (!value) throw new Error("消息不能为空");
+        const chat = cloneGroupChat();
+        const message = chat.messages[index];
+        message.mes = value;
+        // 文本变了，旧的显式表情就不再对应当前这句；让前端按新文本重新推断。
+        if (message.extra && typeof message.extra === "object") delete message.extra.dimworld_emotion;
+        if (Array.isArray(message.swipes) && message.swipes.length) {
+          const slot = Math.min(message.swipe_id || 0, message.swipes.length - 1);
+          message.swipes[slot] = value;
+        }
+        await saveGroupChatState(chat);
+        toast("群聊消息已更新");
+      },
+    });
+    return;
+  }
+  if (action === "delete") {
+    openModal({
+      title: "删除群聊消息",
+      body: `<div>确定删除这条消息吗？</div><div class="modal-note">${escapeHtml(clampText(messageText(current), 160))}</div>`,
+      confirmText: "删除",
+      danger: true,
+      onConfirm: async () => {
+        const chat = cloneGroupChat();
+        chat.messages.splice(index, 1);
+        await saveGroupChatState(chat);
+        toast("群聊消息已删除");
+      },
+    });
+    return;
+  }
+  if (action === "hide") {
+    const chat = cloneGroupChat();
+    const message = chat.messages[index];
+    if (!message.extra || typeof message.extra !== "object") message.extra = {};
+    if (message.extra.dimworld_hidden) delete message.extra.dimworld_hidden;
+    else message.extra.dimworld_hidden = true;
+    await saveGroupChatState(chat);
+    toast(message.extra.dimworld_hidden ? "已隐藏，不进入上下文" : "已取消隐藏");
+    return;
+  }
+  if (action === "regenerate") {
+    openModal({
+      title: "重新生成群聊发言",
+      body: "<div>会删除这条发言以及它后面的群聊消息，然后让同一位角色重新接话。</div><div class=\"modal-note\">如果只想换一句，请改用编辑；删除后无法撤销。</div>",
+      confirmText: "重新生成",
+      danger: true,
+      onConfirm: async () => {
+        const chat = cloneGroupChat();
+        const target = chat.messages[index];
+        const speakerId = target?.extra?.speaker_id || state.sceneSpeakerId;
+        chat.messages = chat.messages.slice(0, index);
+        await saveGroupChatState(chat);
+        await sendSceneMessage("continue", speakerId);
+      },
+    });
   }
 }

@@ -74,12 +74,8 @@ pub(crate) async fn list_characters(
         .map_err(ApiError::from_store)?;
     let mut out: Vec<CharacterSummary> = cards.iter().map(CharacterSummary::from).collect();
     for summary in &mut out {
-        summary.has_avatar = state
-            .engine
-            .store
-            .characters_dir()
-            .join(format!("{}.png", summary.id))
-            .exists();
+        summary.has_avatar = state.engine.store.has_character_avatar(&summary.id);
+        summary.has_custom_avatar = state.engine.store.has_custom_character_avatar(&summary.id);
     }
     Ok(Json(out))
 }
@@ -167,6 +163,12 @@ pub(crate) async fn get_avatar(
     State(state): State<Arc<ApiState>>,
     Path(id): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let avatar_path = state.engine.store.character_avatar_path(&id);
+    if avatar_path.exists() {
+        let bytes = std::fs::read(&avatar_path)
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        return Ok(([(header::CONTENT_TYPE, "image/png")], bytes));
+    }
     let png_path = state
         .engine
         .store
@@ -183,6 +185,43 @@ pub(crate) async fn get_avatar(
             .map_err(ApiError::from_store)?
     };
     Ok(([(header::CONTENT_TYPE, "image/png")], bytes))
+}
+
+/// 上传/替换角色主头像。前端会把常见图片转成 PNG；服务端只接受 PNG，
+/// 避免在没有图像解码依赖的情况下把 JPEG/WebP 标成 `image/png` 发出去。
+pub(crate) async fn put_avatar(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<OkResponse>, ApiError> {
+    if body.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "头像内容为空"));
+    }
+    if body.len() > 8 * 1024 * 1024 {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "头像不能超过 8 MB",
+        ));
+    }
+    state
+        .engine
+        .store
+        .save_character_avatar(&id, &body)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(OkResponse::default()))
+}
+
+/// 删除自定义头像，回到角色卡自带的 PNG/占位图。
+pub(crate) async fn delete_avatar(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state
+        .engine
+        .store
+        .delete_character_avatar(&id)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(OkResponse::default()))
 }
 
 pub(crate) async fn import_character(

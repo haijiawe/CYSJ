@@ -38,6 +38,7 @@
         </div>
         <button class="tb-btn" id="interBtn" type="button" aria-haspopup="dialog">幕间</button>
         <a class="tb-btn agent-entry" id="agentBtn" href="./agent" title="进入 Agent 工作台" aria-expanded="false">Agent</a>
+        <button class="tb-btn" id="novelImportBtn" type="button" title="把一章小说拆成世界观、大纲、角色和场景">小说导入</button>
         <div class="tb-split">
           <a class="tb-btn" id="backstageBtn" href="#admin/characters" title="进入后台">后台</a>
           <button class="tb-split-caret" id="panelMenuBtn" type="button" aria-label="舞台面板" aria-haspopup="true" aria-expanded="false" aria-controls="backstageMenu" title="舞台面板：角色档案 / 世界书 / 预设 / 工具">▾</button>
@@ -161,6 +162,8 @@
             <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm48-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,176,128Z"/></svg>
             <span class="new-chat-label">新对话</span>
           </button>
+          <button class="continue-btn next-scene-btn" id="distillSceneBtn" type="button" title="从本场对话提取有证据的新事实，预览后写入世界书" hidden>沉淀本场</button>
+          <button class="continue-btn next-scene-btn" id="nextSceneBtn" type="button" title="当前场景走完后，进入本章下一场" hidden>下一场</button>
           <span class="usage-chip" id="usageChip" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="usagePopover" aria-expanded="false" title="统计日 token 用量，点击查看完整明细">Token —</span>
           <span class="weather" id="sceneModel">—</span>
         </div>
@@ -412,6 +415,7 @@
             <div class="field-head"><span class="field-label">语音朗读</span><span class="spacer"></span><span class="badge" id="ttsBadge">—</span></div>
             <div class="tool-row">
               <select class="field-input" id="ttsVoice">
+                <option value="">角色卡音色</option>
                 <option value="alloy">alloy</option>
                 <option value="echo">echo</option>
                 <option value="fable">fable</option>
@@ -490,6 +494,7 @@
         <button data-kind="character" role="tab" type="button">角色</button>
         <button data-kind="world" role="tab" type="button">世界</button>
         <button data-kind="plot" role="tab" type="button">场景</button>
+        <button data-kind="novel" role="tab" type="button">小说</button>
       </div>
       <div class="creator-hint">草稿不会直接写入，采用后才落盘。</div>
       <div class="creator-scroll" id="creatorThread">
@@ -497,6 +502,13 @@
       </div>
       <div class="creator-compose">
         <div class="creator-chips" id="creatorChips"></div>
+        <div class="creator-novel" id="creatorNovelBar" hidden>
+          <input id="creatorNovelFile" type="file" accept=".txt,.md,text/plain" hidden>
+          <button class="continue-btn" id="creatorNovelPick" type="button">选择本章文件</button>
+          <button class="continue-btn" id="creatorNovelProjects" type="button">草稿箱</button>
+          <span class="creator-novel-meta" id="creatorNovelMeta">TXT / MD · 一次一章 · 建议 3 万字以内</span>
+          <button class="creator-novel-clear" id="creatorNovelClear" type="button">清空</button>
+        </div>
         <textarea id="creatorBrief" placeholder="雪原旅店，三个各怀秘密的人…"></textarea>
         <div class="creator-foot">
           <span class="hint" id="creatorHint">Ctrl+Enter 生成一组</span>

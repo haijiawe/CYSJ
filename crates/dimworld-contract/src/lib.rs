@@ -29,6 +29,12 @@ pub struct CharacterSummary {
     /// 是否真的有 PNG 头像；JSON 卡没有头像时前端回退到首字圆牌。
     #[serde(default)]
     pub has_avatar: bool,
+    /// 是否有用户上传的侧车头像；用于决定“恢复默认”按钮是否显示。
+    #[serde(default)]
+    pub has_custom_avatar: bool,
+    /// 角色卡音色；群聊里按发言者选择 TTS 音色，避免每次都要先打开角色卡。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
 }
 
 impl From<&CharacterCard> for CharacterSummary {
@@ -40,6 +46,8 @@ impl From<&CharacterCard> for CharacterSummary {
             tags: card.tags.clone(),
             creator: card.creator.clone(),
             has_avatar: false,
+            has_custom_avatar: false,
+            voice: card.voice.clone(),
         }
     }
 }

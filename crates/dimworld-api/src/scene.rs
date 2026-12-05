@@ -25,7 +25,7 @@ use crate::aux_stream::{AuxStreamError, collect_stream};
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Clone)]
-enum ChatTarget {
+pub(crate) enum ChatTarget {
     Character(String),
     Group(String),
 }
@@ -179,6 +179,115 @@ fn update_preview(update: ChatStateUpdate) -> Result<ChatStateResponse, ApiError
         scene: update.scene,
         beliefs: update.beliefs,
     })
+}
+
+/// 生成后的后台状态更新：用最新一轮对话推断场景和角色认知，再写回 header。
+///
+/// 推断期间可能又来了新消息，所以推断用快照，落盘前重新读一次聊天，只把
+/// scene/beliefs 合并进最新文件，不能用旧快照整份覆盖新消息。
+pub(crate) async fn auto_update_state(
+    state: &Arc<ApiState>,
+    target: ChatTarget,
+    chat_id: &str,
+) -> Result<(), String> {
+    let chat = load_chat(state, target.clone(), chat_id).map_err(|error| error.message)?;
+    if chat.messages.is_empty() {
+        return Ok(());
+    }
+    let (label, names) = match &target {
+        ChatTarget::Character(character_id) => {
+            let mut names = BTreeMap::new();
+            let label = state
+                .engine
+                .store
+                .load_character(character_id)
+                .ok()
+                .map(|card| {
+                    names.insert(card.id.clone(), card.name.clone());
+                    card.name
+                })
+                .unwrap_or_else(|| character_id.clone());
+            (label, names)
+        }
+        ChatTarget::Group(group_id) => {
+            let mut names = BTreeMap::new();
+            let label = state
+                .engine
+                .store
+                .load_group(group_id)
+                .ok()
+                .map(|group| {
+                    for member in &group.members {
+                        if let Ok(card) = state.engine.store.load_character(member) {
+                            names.insert(card.id.clone(), card.name.clone());
+                        }
+                    }
+                    group.name
+                })
+                .unwrap_or_else(|| group_id.clone());
+            (label, names)
+        }
+    };
+    let update = extract_state(state, &chat, &label, &names, Some(30))
+        .await
+        .map_err(|error| error.message)?;
+    let update = normalize_update(update).map_err(|error| error.message)?;
+    // 推断期间用户可能已经发了下一轮；落盘前抢一次生成租约，抢不到就放弃这次
+    // 后台更新，避免把刚追加的消息整份覆盖掉。
+    let (lease_kind, lease_id) = match &target {
+        ChatTarget::Character(character_id) => ("chat", character_id.as_str()),
+        ChatTarget::Group(group_id) => ("group", group_id.as_str()),
+    };
+    let _lease = state
+        .engine
+        .store
+        .try_lock_generation(lease_kind, lease_id, chat_id)
+        .map_err(|error| error.to_string())?;
+    if _lease.is_none() {
+        tracing::debug!(chat = chat_id, "自动状态更新跳过：会话正在生成");
+        return Ok(());
+    }
+    let mut latest = load_chat(state, target.clone(), chat_id).map_err(|error| error.message)?;
+    // 自动更新比手动保存保守：模型没填的字段保留旧值，已存在的角色认知只按
+    // (actor,target) 覆盖，避免每轮把没提到的关系全部清空。
+    let mut scene = latest.scene_state().unwrap_or_default();
+    if update.scene.day.is_some() {
+        scene.day = update.scene.day;
+    }
+    if !update.scene.time_of_day.trim().is_empty() {
+        scene.time_of_day = update.scene.time_of_day;
+    }
+    if !update.scene.location.trim().is_empty() {
+        scene.location = update.scene.location;
+    }
+    if !update.scene.present.is_empty() {
+        scene.present = update.scene.present;
+    }
+    if !update.scene.recent_events.is_empty() {
+        scene.recent_events = update.scene.recent_events;
+    }
+    if !update.scene.notes.trim().is_empty() {
+        scene.notes = update.scene.notes;
+    }
+    scene.updated_at_ms = update.scene.updated_at_ms;
+    if !scene.is_empty() {
+        latest.set_scene_state(&scene);
+    }
+    let mut beliefs = latest.actor_beliefs();
+    for incoming in update.beliefs {
+        if incoming.actor_id.trim().is_empty() || incoming.target_id.trim().is_empty() {
+            continue;
+        }
+        if let Some(existing) = beliefs.iter_mut().find(|belief| {
+            belief.actor_id == incoming.actor_id && belief.target_id == incoming.target_id
+        }) {
+            *existing = incoming;
+        } else {
+            beliefs.push(incoming);
+        }
+    }
+    latest.set_actor_beliefs(&beliefs);
+    save_chat(state, target, chat_id, &latest).map_err(|error| error.message)
 }
 
 async fn extract_state(

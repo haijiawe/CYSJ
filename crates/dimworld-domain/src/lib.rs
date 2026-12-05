@@ -300,6 +300,9 @@ pub struct CharacterCard {
     pub character_book: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
+    /// OpenAI 兼容 TTS 的音色名；为空时使用服务端全局音色。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
     /// 原样保留未识别字段，导出时不丢作者信息。
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub raw: Value,
@@ -406,6 +409,164 @@ fn parse_regex_scripts(data: &Value) -> Vec<CharacterRegexScript> {
         .unwrap_or_default()
 }
 
+/// 离线情绪推断：强特征优先，同一句里命中次数越多分数越高。
+/// 这不是语义理解，但能把服务端看到的结果稳定写进消息 `extra`，
+/// 避免同一句话在不同客户端得到不同表情。
+pub fn infer_emotion(text: &str) -> &'static str {
+    const RULES: &[(&str, i32, &[&str])] = &[
+        (
+            "laugh",
+            5,
+            &[
+                "哈哈",
+                "笑死",
+                "捧腹",
+                "大笑",
+                "笑出声",
+                "前仰后合",
+                "lol",
+                "lmao",
+                "www",
+            ],
+        ),
+        (
+            "smile",
+            3,
+            &[
+                "微笑",
+                "笑意",
+                "轻笑",
+                "嘴角",
+                "笑了笑",
+                "莞尔",
+                "smile",
+                "grin",
+            ],
+        ),
+        (
+            "shy",
+            4,
+            &[
+                "脸红",
+                "害羞",
+                "羞红",
+                "别过脸",
+                "耳根",
+                "不好意思",
+                "blush",
+                "shy",
+            ],
+        ),
+        (
+            "sad",
+            4,
+            &[
+                "哭",
+                "泪",
+                "难过",
+                "悲伤",
+                "失落",
+                "叹",
+                "垂下眼",
+                "哽咽",
+                "抽泣",
+                "sad",
+                "tear",
+                "cry",
+            ],
+        ),
+        (
+            "angry",
+            4,
+            &[
+                "怒", "生气", "咬牙", "皱眉", "混蛋", "滚开", "恼火", "气愤", "angry", "mad",
+                "furious",
+            ],
+        ),
+        (
+            "surprised",
+            4,
+            &[
+                "惊",
+                "愣",
+                "瞪大",
+                "竟然",
+                "居然",
+                "诧异",
+                "震惊",
+                "意想不到",
+                "surprise",
+                "shock",
+                "what",
+            ],
+        ),
+        (
+            "sleepy",
+            4,
+            &[
+                "困",
+                "睡意",
+                "打哈欠",
+                "哈欠",
+                "慵懒",
+                "迷迷糊糊",
+                "sleepy",
+                "yawn",
+                "drowsy",
+            ],
+        ),
+        (
+            "smug",
+            4,
+            &[
+                "哼", "得意", "挑眉", "玩味", "勾唇", "坏笑", "嗤笑", "smirk", "smug",
+            ],
+        ),
+        (
+            "thinking",
+            3,
+            &[
+                "沉吟",
+                "沉思",
+                "思索",
+                "思考",
+                "疑惑",
+                "歪头",
+                "托腮",
+                "想了想",
+                "大概",
+                "也许",
+                "hmm",
+                "think",
+            ],
+        ),
+        ("angry", 2, &["闭嘴", "少来", "别碰", "可恶"]),
+        ("sad", 2, &["对不起", "抱歉", "遗憾"]),
+        ("smile", 1, &["谢谢", "欢迎", "很高兴", "喜欢"]),
+    ];
+    let value = text.to_lowercase();
+    if value.trim().is_empty() {
+        return "neutral";
+    }
+    let mut best = "neutral";
+    let mut best_score = 0.0;
+    for (emotion, weight, needles) in RULES {
+        let hits: usize = needles
+            .iter()
+            .map(|needle| value.matches(needle).count())
+            .sum();
+        if hits == 0 {
+            continue;
+        }
+        let score = f64::from(*weight) + (hits.saturating_sub(1).min(2) as f64) * 0.5;
+        if score > best_score {
+            best = emotion;
+            best_score = score;
+        }
+    }
+    best
+}
+
 impl CharacterCard {
     /// 兼容两种格式：v2 的 `{spec, data}`，以及旧版平铺字段。
     pub fn from_card_json(value: &Value) -> Self {
@@ -431,6 +592,13 @@ impl CharacterCard {
                 .get("character_book")
                 .filter(|v| v.is_object())
                 .cloned(),
+            voice: data
+                .get("extensions")
+                .and_then(|extensions| extensions.get("dimworld_voice"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|voice| !voice.is_empty())
+                .map(ToString::to_string),
             raw: value.clone(),
             ..Default::default()
         };
@@ -459,6 +627,9 @@ impl CharacterCard {
                 "depth": depth.depth,
                 "role": depth.role,
             });
+        }
+        if let Some(voice) = &self.voice {
+            extensions["dimworld_voice"] = Value::String(voice.clone());
         }
         if !self.regex_scripts.is_empty() {
             extensions["regex_scripts"] = Value::Array(
@@ -694,6 +865,34 @@ impl ChatMessage {
             .get(self.swipe_id)
             .map(String::as_str)
             .unwrap_or(&self.mes)
+    }
+
+    /// 服务端把本轮表情写进消息，前端优先读这个字段，读不到才走关键词推断。
+    pub fn set_emotion(&mut self, emotion: &str) {
+        if !EXPRESSION_EMOTIONS.contains(&emotion) {
+            return;
+        }
+        if !self.extra.is_object() {
+            self.extra = serde_json::json!({});
+        }
+        if let Some(obj) = self.extra.as_object_mut() {
+            obj.insert(
+                "dimworld_emotion".into(),
+                Value::String(emotion.to_string()),
+            );
+        }
+    }
+
+    pub fn emotion(&self) -> Option<&str> {
+        self.extra
+            .get("dimworld_emotion")
+            .and_then(Value::as_str)
+            .filter(|emotion| EXPRESSION_EMOTIONS.contains(emotion))
+    }
+
+    pub fn set_emotion_from_text(&mut self) {
+        let emotion = infer_emotion(self.active_text());
+        self.set_emotion(emotion);
     }
 
     /// 群聊里记录稳定的角色 id，避免角色改名后记忆归错人。
@@ -1132,6 +1331,9 @@ pub struct ActorMemoryPolicy {
     pub allow_group_private: bool,
     /// 自动事实抽取默认关闭，避免静默产生模型费用。
     pub auto_extract: bool,
+    /// 生成后自动推断场景/角色认知。和事实抽取分开，用户可以只开其中一个。
+    #[serde(default)]
+    pub auto_scene: bool,
 }
 
 impl Default for ActorMemoryPolicy {
@@ -1142,6 +1344,7 @@ impl Default for ActorMemoryPolicy {
             allow_group_shared: true,
             allow_group_private: true,
             auto_extract: false,
+            auto_scene: false,
         }
     }
 }
@@ -3624,5 +3827,35 @@ mod tests {
         assert_eq!(message.reasoning(), Some("先算 3×4×2。"));
         message.set_reasoning("  ");
         assert_eq!(message.reasoning(), None);
+    }
+
+    #[test]
+    fn character_voice_round_trips_through_extensions() {
+        let value = serde_json::json!({
+            "spec": "chara_card_v2",
+            "data": {
+                "name": "Lyra",
+                "extensions": { "dimworld_voice": "nova" }
+            }
+        });
+        let card = CharacterCard::from_card_json(&value);
+        assert_eq!(card.voice.as_deref(), Some("nova"));
+        let exported = card.to_card_json();
+        assert_eq!(
+            exported["data"]["extensions"]["dimworld_voice"],
+            serde_json::json!("nova")
+        );
+    }
+
+    #[test]
+    fn emotion_inference_is_stable_and_writes_message_extra() {
+        assert_eq!(infer_emotion("哈哈哈，笑死我了"), "laugh");
+        assert_eq!(infer_emotion("我有点困，先睡了"), "sleepy");
+        assert_eq!(infer_emotion("嗯。"), "neutral");
+
+        let mut message = ChatMessage::assistant("Lyra", "她脸红了，别过脸去。");
+        assert_eq!(message.emotion(), None);
+        message.set_emotion_from_text();
+        assert_eq!(message.emotion(), Some("shy"));
     }
 }

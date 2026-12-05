@@ -138,21 +138,28 @@ export async function persistSettings(showToast = true) {
 export async function saveActorSettings() {
   if (!state.character?.id) return;
   const current = state.actor || {};
+  const currentPolicy = current.memory_policy || {};
+  const boolOr = (selector, fallback) => {
+    const node = $(selector);
+    return node ? !!node.checked : fallback;
+  };
   const policy = {
-    allow_global: true,
-    allow_character: true,
-    allow_group_shared: true,
-    allow_group_private: true,
-    ...(current.memory_policy || {}),
-    auto_extract: !!$("#actorAutoExtract")?.checked,
+    ...currentPolicy,
+    allow_global: boolOr("#actorAllowGlobal", currentPolicy.allow_global !== false),
+    allow_character: boolOr("#actorAllowCharacter", currentPolicy.allow_character !== false),
+    allow_group_shared: boolOr("#actorAllowGroupShared", currentPolicy.allow_group_shared !== false),
+    allow_group_private: boolOr("#actorAllowGroupPrivate", currentPolicy.allow_group_private !== false),
+    auto_extract: boolOr("#actorAutoExtract", !!currentPolicy.auto_extract),
+    auto_scene: boolOr("#actorAutoScene", !!currentPolicy.auto_scene),
   };
   try {
     state.actor = await putJSON(`api/actors/${encodeURIComponent(state.character.id)}`, {
       ...current,
       id: state.character.id,
       kind: current.kind || "character",
-      display_name: current.display_name || state.character.name,
-      world_id: $("#actorWorldId")?.value?.trim() || null,
+      display_name: $("#actorDisplayName")?.value.trim() || state.character.name,
+      faction: $("#actorFaction")?.value.trim() || null,
+      world_id: $("#actorWorldId")?.value.trim() || null,
       auto_speak: !!$("#actorAutoSpeak")?.checked,
       memory_policy: policy,
     });

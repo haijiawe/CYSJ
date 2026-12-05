@@ -5,12 +5,26 @@ import { $ } from "./dom.js";
 import { chatPath, messageText } from "./format.js";
 
 export function lastAssistantMessage() {
-  const messages = state.chat?.messages || [];
+  const messages = state.sceneMode === "group"
+    ? state.groupChat?.messages || []
+    : state.chat?.messages || [];
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const msg = messages[i];
     if (!msg.is_user && !msg.is_system && messageText(msg).trim()) return msg;
   }
   return null;
+}
+
+function voiceForMessage(msg) {
+  const selected = $("#ttsVoice")?.value || "";
+  if (selected) return selected;
+  if (state.sceneMode === "group") {
+    const speakerId = msg?.extra?.speaker_id;
+    const byId = (state.characters || []).find((card) => card.id === speakerId);
+    const byName = (state.characters || []).find((card) => card.name === msg?.name);
+    return byId?.voice || byName?.voice || null;
+  }
+  return state.character?.voice || null;
 }
 
 export function renderServiceBadges() {
@@ -37,7 +51,7 @@ export async function speakLast() {
   if (!msg) throw new Error("没有可朗读的回复");
   const result = await postJSON("api/tts", {
     text: messageText(msg),
-    voice: $("#ttsVoice")?.value || null,
+    voice: voiceForMessage(msg),
     format: "mp3",
   });
   const audio = $("#ttsAudio");
