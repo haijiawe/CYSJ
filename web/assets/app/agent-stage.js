@@ -8,13 +8,138 @@ import { closeStageOverlays } from "./shell.js";
 const AGENT_URL = new URL("../../agent", import.meta.url).toString();
 const STYLES_ID = "agentStyles";
 // 右栏直接加载源模块；带版本号，避免浏览器把上一次会话的模块缓存带进来。
-const AGENT_JS_VERSION = "20261205compact7";
+const AGENT_JS_VERSION = "20261205compact12";
+const DOCK_WIDTH_KEY = "dimworld.agentDockWidth";
+const DOCK_MIN_WIDTH = 420;
+const DOCK_MAX_WIDTH = 820;
 
 let stage = null;
 let agentBtn = null;
 let opening = null;
 let shellLoaded = false;
 let agentLoaded = false;
+let stageResizeObserver = null;
+
+function dockWidthBounds() {
+  const viewport = Math.max(320, window.innerWidth || 0);
+  return {
+    min: Math.min(DOCK_MIN_WIDTH, Math.round(viewport * 0.55)),
+    max: Math.max(DOCK_MIN_WIDTH, Math.min(DOCK_MAX_WIDTH, Math.round(viewport * 0.72))),
+  };
+}
+
+function updateResizer(width) {
+  const handle = stage?.querySelector(".agent-stage-resizer");
+  if (!handle) return;
+  const { min, max } = dockWidthBounds();
+  const value = Math.round(width || stage?.getBoundingClientRect().width || 0);
+  handle.setAttribute("aria-valuemin", String(min));
+  handle.setAttribute("aria-valuemax", String(max));
+  handle.setAttribute("aria-valuenow", String(value));
+  handle.setAttribute("aria-valuetext", `${value} 像素`);
+}
+
+function applyDockWidth(width, { persist = false } = {}) {
+  if (!stage) return 0;
+  const { min, max } = dockWidthBounds();
+  const next = Math.max(min, Math.min(max, Math.round(width)));
+  document.documentElement.style.setProperty("--agent-dock-w", `${next}px`);
+  updateResizer(next);
+  if (persist) {
+    try {
+      localStorage.setItem(DOCK_WIDTH_KEY, String(next));
+    } catch (_) {}
+  }
+  return next;
+}
+
+function restoreDockWidth() {
+  try {
+    const saved = Number(localStorage.getItem(DOCK_WIDTH_KEY));
+    if (Number.isFinite(saved) && saved > 0) applyDockWidth(saved);
+  } catch (_) {}
+}
+
+function resetDockWidth() {
+  document.documentElement.style.removeProperty("--agent-dock-w");
+  try {
+    localStorage.removeItem(DOCK_WIDTH_KEY);
+  } catch (_) {}
+  updateResizer(stage?.getBoundingClientRect().width || 0);
+}
+
+function onDockResizeKey(event) {
+  if (!stage) return;
+  const current = stage.getBoundingClientRect().width;
+  const step = event.shiftKey ? 48 : 16;
+  if (event.key === "ArrowLeft") {
+    applyDockWidth(current + step, { persist: true });
+  } else if (event.key === "ArrowRight") {
+    applyDockWidth(current - step, { persist: true });
+  } else if (event.key === "Home") {
+    resetDockWidth();
+  } else {
+    return;
+  }
+  event.preventDefault();
+}
+
+function startDockResize(event) {
+  if (!stage || (event.button !== undefined && event.button !== 0)) return;
+  event.preventDefault();
+  const handle = event.currentTarget;
+  const startX = event.clientX;
+  const startWidth = stage.getBoundingClientRect().width;
+  const pointerId = event.pointerId;
+  try {
+    handle.setPointerCapture?.(pointerId);
+  } catch (_) {}
+  document.body.classList.add("agent-resizing");
+  let finished = false;
+  let pendingWidth = startWidth;
+
+  const move = (moveEvent) => {
+    pendingWidth = applyDockWidth(startWidth + startX - moveEvent.clientX);
+  };
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    document.body.classList.remove("agent-resizing");
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+    applyDockWidth(pendingWidth, { persist: true });
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
+}
+
+function ensureResizer() {
+  if (!stage || stage.querySelector(".agent-stage-resizer")) return;
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "agent-stage-resizer";
+  handle.setAttribute("role", "separator");
+  handle.setAttribute("aria-orientation", "vertical");
+  handle.setAttribute("aria-label", "调整 Agent 面板宽度");
+  handle.title = "拖动调整宽度，双击恢复默认";
+  handle.addEventListener("pointerdown", startDockResize);
+  handle.addEventListener("dblclick", (event) => {
+    event.preventDefault();
+    resetDockWidth();
+  });
+  handle.addEventListener("keydown", onDockResizeKey);
+  stage.append(handle);
+  if (!stageResizeObserver && typeof ResizeObserver === "function") {
+    stageResizeObserver = new ResizeObserver(() => {
+      updateResizer(stage?.getBoundingClientRect().width || 0);
+    });
+    stageResizeObserver.observe(stage);
+  }
+  updateResizer(stage.getBoundingClientRect().width || 0);
+  requestAnimationFrame(() => updateResizer(stage?.getBoundingClientRect().width || 0));
+}
 
 function setStyles(active) {
   const link = document.getElementById(STYLES_ID);
@@ -83,6 +208,7 @@ function loadShell() {
       close.addEventListener("click", closeAgent);
       headActions.append(close);
     }
+    ensureResizer();
     shellLoaded = true;
   })().finally(() => {
     shellPromise = null;
@@ -126,12 +252,17 @@ export function openAgent() {
   setStyles(true);
   document.body.classList.add("agent-stage-open");
   stage.hidden = false;
+  const customWidth = parseFloat(document.documentElement.style.getPropertyValue("--agent-dock-w"));
+  if (Number.isFinite(customWidth)) applyDockWidth(customWidth);
   stage.tabIndex = -1;
   stage.focus({ preventScroll: true });
   $("#stageViewBtn")?.classList.remove("on");
   $("#readViewBtn")?.classList.remove("on");
 
   if (shellLoaded) {
+    ensureResizer();
+    updateResizer(stage.getBoundingClientRect().width);
+    requestAnimationFrame(() => updateResizer(stage?.getBoundingClientRect().width || 0));
     if (!agentLoaded) {
       loadAgentApp().catch((err) => {
         console.error("Agent 工作台脚本装载失败", err);
@@ -188,6 +319,14 @@ export function initAgentStage() {
   stage = $("#agentStage");
   agentBtn = $("#agentBtn");
   if (!stage || !agentBtn) return;
+
+  restoreDockWidth();
+  window.addEventListener("resize", () => {
+    const raw = document.documentElement.style.getPropertyValue("--agent-dock-w");
+    if (!raw || stage.hidden) return;
+    const width = parseFloat(raw);
+    if (Number.isFinite(width)) applyDockWidth(width);
+  });
 
   agentBtn.addEventListener("click", (event) => {
     if (!stage.hidden) {

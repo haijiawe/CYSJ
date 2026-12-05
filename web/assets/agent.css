@@ -54,7 +54,9 @@ body.agent-page {
 /* ── 主舞台里的右侧 Agent 分栏 ───────────────────── */
 
 body.agent-stage-open .app {
-  grid-template-columns: var(--cast-w) minmax(0, 1fr) clamp(420px, 50vw, 820px);
+  grid-template-columns:
+    var(--cast-w) minmax(0, 1fr)
+    min(var(--agent-dock-w, clamp(420px, 36vw, 600px)), 60vw);
 }
 
 .agent-stage {
@@ -77,6 +79,47 @@ body.agent-stage-open .app {
   container-name: agent-drawer;
 }
 .agent-stage[hidden] { display: none; }
+.agent-stage-resizer {
+  position: absolute;
+  z-index: 71;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+.agent-stage-resizer::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 3px;
+  height: 46px;
+  margin-top: -23px;
+  border-radius: 3px;
+  background: rgba(116, 240, 255, .34);
+  box-shadow: 0 0 8px rgba(116, 240, 255, .24);
+  opacity: .55;
+  transition: opacity .16s ease, background .16s ease;
+}
+.agent-stage-resizer:hover::before,
+.agent-stage-resizer:focus-visible::before {
+  opacity: 1;
+  background: var(--anime-cyan);
+}
+.agent-stage-resizer:focus-visible {
+  outline: 2px solid rgba(116, 240, 255, .75);
+  outline-offset: -3px;
+}
+body.agent-resizing,
+body.agent-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
 .agent-stage::before {
   content: "";
   position: absolute;
@@ -142,13 +185,15 @@ body.agent-stage-open .app {
 
 @media (max-width: 1180px) {
   body.agent-stage-open .app {
-    grid-template-columns: var(--cast-w) minmax(0, 1fr) minmax(420px, 50vw);
+    grid-template-columns:
+      var(--cast-w) minmax(0, 1fr)
+      min(var(--agent-dock-w, max(420px, 40vw)), 55vw);
   }
 }
 @media (max-width: 960px) {
   body.agent-stage-open .app {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(420px, 50vw);
+    grid-template-columns: minmax(0, 1fr) min(var(--agent-dock-w, max(380px, 40vw)), 55vw);
     grid-template-rows: var(--topbar-h) minmax(0, 1fr);
   }
   body.agent-stage-open .main { grid-column: 1; grid-row: 2; }
@@ -162,13 +207,16 @@ body.agent-stage-open .app {
     width: 100%;
     border-left: 0;
   }
+  .agent-stage-resizer { display: none; }
   .agent-stage-close { width: 34px; height: 34px; font-size: 21px; }
 }
 
 /* 设定师是 Agent 的预设角色：复用同一列，覆盖在 Agent 上，而不是
    另开一列把聊天挤窄。这样切换角色时聊天宽度和舞台位置都不跳。 */
 body.agent-stage-open .app.creator-from-agent {
-  grid-template-columns: var(--cast-w) minmax(0, 1fr) clamp(420px, 50vw, 820px);
+  grid-template-columns:
+    var(--cast-w) minmax(0, 1fr)
+    min(var(--agent-dock-w, clamp(420px, 36vw, 600px)), 60vw);
 }
 body.agent-stage-open .app.creator-from-agent .creator {
   position: fixed;
@@ -177,7 +225,7 @@ body.agent-stage-open .app.creator-from-agent .creator {
   bottom: 0;
   left: var(--creator-agent-left, 0);
   z-index: 69;
-  width: var(--creator-agent-width, clamp(420px, 50vw, 820px));
+  width: var(--creator-agent-width, var(--agent-dock-w, clamp(420px, 36vw, 600px)));
   height: auto;
   border-left: 2px solid rgba(255, 92, 158, .5);
   border-radius: 0;
@@ -190,13 +238,15 @@ body.agent-stage-open .app.creator-from-agent .creator {
 }
 @media (max-width: 1180px) {
   body.agent-stage-open .app.creator-from-agent {
-    grid-template-columns: var(--cast-w) minmax(0, 1fr) minmax(420px, 50vw);
+    grid-template-columns:
+      var(--cast-w) minmax(0, 1fr)
+      min(var(--agent-dock-w, max(420px, 40vw)), 55vw);
   }
 }
 @media (max-width: 960px) {
   body.agent-stage-open .app.creator-from-agent {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(420px, 50vw);
+    grid-template-columns: minmax(0, 1fr) min(var(--agent-dock-w, max(380px, 40vw)), 55vw);
     grid-template-rows: var(--topbar-h) minmax(0, 1fr);
   }
 }
