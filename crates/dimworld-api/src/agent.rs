@@ -133,10 +133,13 @@ async fn forward_events(
         tokio::select! {
             event = event_rx.recv() => {
                 let Some(event) = event else { break };
-                if let AgentEvent::Checkpoint { run } = &event {
-                    save_agent_run(run_store, run).await;
-                    continue;
-                }
+                let event = match event {
+                    AgentEvent::Checkpoint { run } => {
+                        save_agent_run_owned(run_store, run).await;
+                        continue;
+                    }
+                    other => other,
+                };
                 if matches!(&event, AgentEvent::Finished { .. }) {
                     finished_event = Some(event);
                     continue;
@@ -259,9 +262,15 @@ pub async fn run_stream(
 }
 
 async fn save_agent_run(store: &FileAgentRunStore, run: &AgentRun) {
+    save_agent_run_owned(store, run.clone()).await;
+}
+
+async fn save_agent_run_owned(store: &FileAgentRunStore, run: AgentRun) {
     let store = store.clone();
-    let stored = run.clone();
     let run_id = run.id.clone();
+    // checkpoint 事件已经把完整轨迹的所有权交出来，这里直接移入阻塞任务，
+    // 不再为了传引用多深拷贝一遍 steps / observation。
+    let stored = run;
     match tokio::task::spawn_blocking(move || store.save(&stored)).await {
         Ok(Ok(())) => {}
         Ok(Err(err)) => tracing::warn!(run_id = %run_id, error = %err, "agent run 落盘失败"),
@@ -280,7 +289,7 @@ async fn drive_run(
         tokio::spawn(async move { runtime.run_with_events(request, Some(event_tx)).await });
     while let Some(event) = event_rx.recv().await {
         if let AgentEvent::Checkpoint { run } = event {
-            save_agent_run(&run_store, &run).await;
+            save_agent_run_owned(&run_store, run).await;
         }
     }
     runner.await.map_err(|err| {
@@ -305,7 +314,7 @@ async fn drive_resume(
     });
     while let Some(event) = event_rx.recv().await {
         if let AgentEvent::Checkpoint { run } = event {
-            save_agent_run(&run_store, &run).await;
+            save_agent_run_owned(&run_store, run).await;
         }
     }
     runner

@@ -7,8 +7,8 @@
   <script src="assets/viewport.js?v=1796269076"></script>
   <title>次元世界 · 角色扮演工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261204expr1">
-  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261204expr1" media="not all">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261205stage1">
+  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261205stage1" media="not all">
   </head>
 <body class="theme-anime">
   <div class="app">
@@ -37,7 +37,7 @@
           <button id="readViewBtn" type="button">阅读</button>
         </div>
         <button class="tb-btn" id="interBtn" type="button" aria-haspopup="dialog">幕间</button>
-        <a class="tb-btn agent-entry" id="agentBtn" href="./agent" title="进入 Agent 工作台" aria-expanded="false">Agent</a>
+        <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="进入 Agent 工作台" aria-expanded="false">Agent</a>
         <button class="tb-btn" id="novelImportBtn" type="button" title="把一章小说拆成世界观、大纲、角色和场景">小说导入</button>
         <div class="tb-split">
           <a class="tb-btn" id="backstageBtn" href="#admin/characters" title="进入后台">后台</a>
@@ -55,7 +55,7 @@
           <button type="button" id="topSettingsBtn">预设与采样</button>
           <div class="menu-label">装置</div>
           <button type="button" data-backstage-tab="tools">工具与服务</button>
-          <a href="./agent" class="menu-agent-link">Agent 工作台</a>
+          <a href="./?agent=1" class="menu-agent-link">Agent 工作台</a>
           <button type="button" id="topMoreBtn">数据与服务</button>
           <div class="menu-sep"></div>
           <div class="menu-foot">
@@ -123,7 +123,7 @@
             <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg>
           </button>
         </div>
-        <a class="stage-nav-agent" id="drawerAgentBtn" href="./agent" title="打开 Agent 工作台">
+        <a class="stage-nav-agent" id="drawerAgentBtn" href="./?agent=1" title="打开 Agent 工作台">
           <span>Agent 工作台</span><span>打开 →</span>
         </a>
       </div>
@@ -609,6 +609,6 @@
 
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
-  <script type="module" src="assets/dist/app.bundle.js?v=20261204expr1"></script>
+  <script type="module" src="assets/dist/app.bundle.js?v=20261205stage1"></script>
 </body>
 </html>

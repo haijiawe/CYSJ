@@ -434,8 +434,18 @@ function setStreamingUi(streaming) {
 
 function clearStreamPreview() {
   state.streamText = "";
-  el.answerBody.textContent = "";
+  el.answerBody.replaceChildren();
   el.answerPanel.hidden = true;
+}
+
+let streamScrollFrame = 0;
+
+function scheduleStreamScroll() {
+  if (streamScrollFrame) return;
+  streamScrollFrame = requestAnimationFrame(() => {
+    streamScrollFrame = 0;
+    el.agentThread?.scrollTo({ top: el.agentThread.scrollHeight, behavior: "auto" });
+  });
 }
 
 function pushStreamText(text) {
@@ -446,12 +456,13 @@ function pushStreamText(text) {
     el.answerStatus.textContent = "生成中";
     el.answerStatus.className = "status-chip running";
     setPageStatus("生成中", "busy");
+    // 首个 token 才清空旧答复；后续只追加文本节点，避免每来一个 token
+    // 都把整段字符串重新写回 DOM。
+    el.answerBody.replaceChildren();
   }
   state.streamText += piece;
-  el.answerBody.textContent = state.streamText;
-  if (el.agentThread) {
-    el.agentThread.scrollTo({ top: el.agentThread.scrollHeight, behavior: "auto" });
-  }
+  el.answerBody.append(document.createTextNode(piece));
+  scheduleStreamScroll();
 }
 
 function resetTrace(goal) {

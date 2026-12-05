@@ -221,5 +221,12 @@ export function initAgentStage() {
   document.addEventListener("dimworld:open-agent", () => {
     if (stage) openAgent();
   });
+
+  // 入口链接即使还没被脚本接管，也先落回主舞台的 ?agent=1，而不是跳到
+  // 独立 /agent 页。脚本启动后在这里自动打开右栏，并把参数从地址栏清掉。
+  if (new URLSearchParams(location.search).get("agent") === "1") {
+    history.replaceState(null, "", `${location.pathname}${location.hash}`);
+    openAgent();
+  }
   warmShell();
 }
