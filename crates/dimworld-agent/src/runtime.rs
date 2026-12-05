@@ -643,6 +643,9 @@ fn push_step(
     tool_calls: usize,
 ) {
     steps.push(step.clone());
+    // 先让前端拿到这一步，再生成/落盘 checkpoint。checkpoint 是恢复用的内部事件，
+    // 不应阻塞用户看到最新步骤。
+    emit(events, AgentEvent::Step { step });
     emit(
         events,
         AgentEvent::Checkpoint {
@@ -657,7 +660,6 @@ fn push_step(
             ),
         },
     );
-    emit(events, AgentEvent::Step { step });
 }
 
 fn emit(events: &Option<UnboundedSender<AgentEvent>>, event: AgentEvent) {

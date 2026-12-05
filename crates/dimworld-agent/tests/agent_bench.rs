@@ -993,3 +993,34 @@ async fn emits_progress_before_planning_and_tool_execution() {
         ]
     );
 }
+
+#[tokio::test]
+async fn step_arrives_before_its_checkpoint() {
+    let planner = Arc::new(ScriptedPlanner::new(vec![finish("完成。")]));
+    let world = World::default();
+    let runtime = AgentRuntime::new(planner, registry(&world), policy(4, 4, false));
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    runtime
+        .run_with_events(AgentRunRequest::new("事件顺序"), Some(tx))
+        .await;
+
+    let mut types = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        types.push(match event {
+            AgentEvent::Started { .. } => "started",
+            AgentEvent::Step { .. } => "step",
+            AgentEvent::Progress { .. } => "progress",
+            AgentEvent::Checkpoint { .. } => "checkpoint",
+            AgentEvent::Finished { .. } => "finished",
+        });
+    }
+    let step_at = types.iter().position(|kind| *kind == "step").unwrap();
+    let checkpoint_at = types
+        .iter()
+        .enumerate()
+        .skip(step_at)
+        .find(|(_, kind)| **kind == "checkpoint")
+        .map(|(index, _)| index)
+        .unwrap();
+    assert!(step_at < checkpoint_at, "事件顺序: {types:?}");
+}

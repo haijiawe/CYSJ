@@ -16,11 +16,14 @@ use crate::{
     PlannerRequest,
 };
 
-/// 单个工具 observation 进入规划提示词时的上限。UI 与运行轨迹保留完整输出，
-/// 只限制模型上下文，避免一次大段 MCP/搜索输出把后续每一步的 prompt 都撑大。
-const PROMPT_OBSERVATION_CHARS: usize = 4_000;
-/// 步摘要里的 observation 更短：它只是给模型回顾“做过什么”。
-const PROMPT_STEP_OBSERVATION_CHARS: usize = 900;
+/// 原生规划提示词里 observation 的总预算。正常任务不截断；只有历史工具输出
+/// 合计超过这个预算时才压缩，避免为了性能对所有任务一刀切降能力。
+const PROMPT_OBSERVATION_BUDGET_CHARS: usize = 48_000;
+/// 压缩时的单步下限。仍保留头部和截断位置，完整内容可用 observation.read 取回。
+const PROMPT_OBSERVATION_MIN_CHARS: usize = 2_000;
+/// 原生协议的步骤摘要。完整 observation 已按原生 tool_result 回喂，这里只是
+/// 帮助模型快速回顾；JSON fallback 没有 tool_result，不能沿用这个摘要上限。
+const PROMPT_STEP_SUMMARY_CHARS: usize = 900;
 
 /// 用模型做决策。`max_tokens` 只给单步 JSON 留预算，不用于生成最终长文。
 pub struct JsonModelPlanner {
@@ -297,10 +300,38 @@ fn non_empty(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// 把 observation 序列化后截断到模型可接受的长度。截断只发生在提示词副本，
-/// `AgentStep` 本身仍保留完整 observation，前端和运行历史不受影响。
-fn prompt_observation(value: &serde_json::Value) -> String {
-    clip_for_prompt(&value.to_string(), PROMPT_OBSERVATION_CHARS)
+/// 把 observation 序列化后按预算截断。只有总历史超过预算时才传入 `limit`；
+/// 未超预算的任务看到的是完整输出。截断只发生在提示词副本，`AgentStep`
+/// 本身仍保留完整 observation，前端、运行历史和 observation.read 都不受影响。
+fn prompt_observation(value: &serde_json::Value, limit: Option<usize>, step: usize) -> String {
+    let text = value.to_string();
+    let clipped = clip_for_prompt(&text, limit.unwrap_or(usize::MAX));
+    if limit.is_some_and(|limit| text.chars().count() > limit) {
+        format!(
+            "{clipped}\n[完整输出可调用 observation.read，参数 {{\"step\": {}}}]",
+            step + 1
+        )
+    } else {
+        clipped
+    }
+}
+
+fn prompt_observation_budget(request: &PlannerRequest) -> Option<usize> {
+    let total_chars: usize = request
+        .steps
+        .iter()
+        .filter_map(|step| {
+            step.observation
+                .as_ref()
+                .map(|value| value.to_string().chars().count())
+                .or_else(|| step.error.as_ref().map(|err| err.chars().count()))
+        })
+        .sum();
+    if total_chars <= PROMPT_OBSERVATION_BUDGET_CHARS {
+        return None;
+    }
+    let count = request.steps.len().max(1);
+    Some((PROMPT_OBSERVATION_BUDGET_CHARS / count).max(PROMPT_OBSERVATION_MIN_CHARS))
 }
 
 fn clip_for_prompt(text: &str, max_chars: usize) -> String {
@@ -341,6 +372,7 @@ fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
         InMessage::new("system", system),
         InMessage::new("user", format!("目标：\n{}", request.goal.trim())),
     ];
+    let observation_limit = prompt_observation_budget(request);
     // 把上一轮 assistant tool_call 和工具返回按原生协议回喂，模型才能看到
     // “我调用过什么、工具真实返回了什么”，而不是只看到一段文字摘要。
     for step in &request.steps {
@@ -348,13 +380,19 @@ fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
             let Some(payload) = step
                 .observation
                 .as_ref()
-                .map(prompt_observation)
+                .map(|value| prompt_observation(value, observation_limit, step.index))
                 .or_else(|| {
                     step.error.as_ref().map(|err| {
-                        clip_for_prompt(
-                            &json!({"error": err}).to_string(),
-                            PROMPT_OBSERVATION_CHARS,
-                        )
+                        let text = json!({"error": err}).to_string();
+                        let clipped = clip_for_prompt(&text, observation_limit.unwrap_or(usize::MAX));
+                        if observation_limit.is_some_and(|limit| text.chars().count() > limit) {
+                            format!(
+                                "{clipped}\n[完整错误可调用 observation.read，参数 {{\"step\": {}}}]",
+                                step.index + 1
+                            )
+                        } else {
+                            clipped
+                        }
                     })
                 })
             else {
@@ -374,7 +412,7 @@ fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
         format!(
             "已完成步骤摘要：\n{}\n\n现在是第 {} 步。不要重复已经成功执行过的工具调用；\
              如果 observation 已足够回答，直接给出最终答复。",
-            render_steps(&request.steps),
+            render_steps(&request.steps, Some(PROMPT_STEP_SUMMARY_CHARS)),
             request.step + 1
         ),
     ));
@@ -402,7 +440,7 @@ fn build_messages(request: &PlannerRequest) -> Vec<InMessage> {
     let user = format!(
         "目标：\n{}\n\n已完成步骤：\n{}\n\n现在是第 {} 步。只输出下一步 JSON。",
         request.goal.trim(),
-        render_steps(&request.steps),
+        render_steps(&request.steps, prompt_observation_budget(request)),
         request.step + 1
     );
     vec![
@@ -446,7 +484,9 @@ fn estimate_text_tokens(chars: usize) -> u64 {
     (chars as u64).div_ceil(2)
 }
 
-fn render_steps(steps: &[AgentStep]) -> String {
+/// 把已完成步骤渲染成文本。`observation_limit` 为 `None` 表示完整保留；
+/// `Some(limit)` 时按单步上限压缩，并给出 observation.read 取回提示。
+fn render_steps(steps: &[AgentStep], observation_limit: Option<usize>) -> String {
     if steps.is_empty() {
         return "（尚未执行）".into();
     }
@@ -472,13 +512,26 @@ fn render_steps(steps: &[AgentStep]) -> String {
             }
         }
         if let Some(observation) = &step.observation {
-            out.push_str(&format!(
-                "；observation={}",
-                clip_for_prompt(&observation.to_string(), PROMPT_STEP_OBSERVATION_CHARS)
-            ));
+            let text = observation.to_string();
+            let clipped = clip_for_prompt(&text, observation_limit.unwrap_or(usize::MAX));
+            out.push_str(&format!("；observation={clipped}"));
+            if observation_limit.is_some_and(|limit| text.chars().count() > limit) {
+                out.push_str(&format!(
+                    "\n  [完整输出可调用 observation.read，参数 {{\"step\": {}}}]",
+                    step.index + 1
+                ));
+            }
         }
         if let Some(error) = &step.error {
-            out.push_str(&format!("；error={}", truncate_chars(error, 300)));
+            let text = error.clone();
+            let clipped = clip_for_prompt(&text, observation_limit.unwrap_or(usize::MAX));
+            out.push_str(&format!("；error={clipped}"));
+            if observation_limit.is_some_and(|limit| text.chars().count() > limit) {
+                out.push_str(&format!(
+                    "\n  [完整错误可调用 observation.read，参数 {{\"step\": {}}}]",
+                    step.index + 1
+                ));
+            }
         }
         out.push('\n');
     }
@@ -520,8 +573,9 @@ fn truncate_chars(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        PROMPT_OBSERVATION_CHARS, PROMPT_STEP_OBSERVATION_CHARS, build_messages,
+        PROMPT_OBSERVATION_BUDGET_CHARS, PROMPT_STEP_SUMMARY_CHARS, build_messages,
         build_native_messages, clip_for_prompt, extract_json, prompt_observation,
+        prompt_observation_budget,
     };
     use crate::{AgentAction, AgentStep, PlannerRequest, ToolSpec};
     use serde_json::json;
@@ -542,18 +596,51 @@ mod tests {
 
     #[test]
     fn clips_large_observation_for_prompt() {
-        let value = json!({ "text": "x".repeat(PROMPT_OBSERVATION_CHARS * 2) });
-        let clipped = prompt_observation(&value);
-        assert!(clipped.chars().count() < PROMPT_OBSERVATION_CHARS + 40);
+        let value = json!({ "text": "x".repeat(8_000) });
+        let clipped = prompt_observation(&value, Some(4_000), 0);
+        assert!(clipped.chars().count() < 4_100);
         assert!(clipped.contains("输出已截断"));
         assert!(clipped.contains("原始"));
+        assert!(clipped.contains("observation.read"));
+        assert!(clipped.contains("\"step\": 1"));
+    }
+
+    #[test]
+    fn keeps_observation_full_when_total_is_within_budget() {
+        let steps = vec![AgentStep {
+            index: 0,
+            thought: None,
+            action: AgentAction::Tool {
+                name: "echo".into(),
+                arguments: json!({}),
+            },
+            observation: Some(json!({ "text": "x".repeat(PROMPT_OBSERVATION_BUDGET_CHARS / 2) })),
+            error: None,
+            duration_ms: 1,
+        }];
+        let request = PlannerRequest {
+            goal: "正常预算".into(),
+            system: None,
+            tools: vec![ToolSpec::read("echo", "回显", json!({"type": "object"}))],
+            steps,
+            step: 1,
+        };
+        assert_eq!(prompt_observation_budget(&request), None);
+        for prompt in [build_native_messages(&request), build_messages(&request)] {
+            assert!(
+                prompt
+                    .iter()
+                    .any(|message| message.content.contains("x".repeat(1_000).as_str())),
+                "未超预算时原生与 JSON 提示词都应保留完整 observation"
+            );
+        }
     }
 
     #[test]
     fn keeps_small_observation_untouched() {
         let text = "短输出";
         assert_eq!(
-            clip_for_prompt(text, PROMPT_STEP_OBSERVATION_CHARS),
+            clip_for_prompt(text, PROMPT_STEP_SUMMARY_CHARS),
             text.to_string()
         );
     }
@@ -585,7 +672,8 @@ mod tests {
             .iter()
             .map(|message| message.content.chars().count())
             .sum();
-        let json_chars: usize = build_messages(&request)
+        let json_messages = build_messages(&request);
+        let json_chars: usize = json_messages
             .iter()
             .map(|message| message.content.chars().count())
             .sum();
@@ -595,8 +683,14 @@ mod tests {
             "native 提示词仍随原始输出膨胀: {native_chars} 字符"
         );
         assert!(
-            json_chars < 20_000,
+            json_chars < 60_000,
             "JSON 提示词仍随原始输出膨胀: {json_chars} 字符"
+        );
+        assert!(
+            json_messages
+                .iter()
+                .any(|message| message.content.contains("observation.read")),
+            "JSON fallback 压缩后也必须提示可取回完整输出"
         );
     }
 }

@@ -1083,8 +1083,63 @@ fn memory_kind_from_str(value: &str) -> MemoryKind {
     }
 }
 
-struct DiceRollTool;
+/// 当规划提示词为控制上下文而截断 observation 时，模型可以按步号取回完整输出。
+/// 只读当前 run，且 step 从 1 开始；不能跨 run 访问。
+struct ObservationReadTool {
+    store: FileAgentRunStore,
+}
 
+#[async_trait]
+impl Tool for ObservationReadTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "observation.read",
+            "读取当前运行某一步的完整工具 observation。只有规划提示词提示“输出已截断”时才需要调用；step 从 1 开始。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "step": {"type": "integer", "minimum": 1, "description": "步骤号，从 1 开始"}
+                },
+                "required": ["step"]
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
+        if context.run_id.trim().is_empty() {
+            return Err(ToolError::Failed(
+                "当前运行没有 run_id，无法读取轨迹".into(),
+            ));
+        }
+        let step = arguments
+            .get("step")
+            .and_then(Value::as_u64)
+            .filter(|step| *step >= 1)
+            .ok_or_else(|| ToolError::InvalidArguments("step 必须是大于等于 1 的整数".into()))?
+            as usize;
+        let store = self.store.clone();
+        let run_id = context.run_id.clone();
+        let run = tokio::task::spawn_blocking(move || store.get(&run_id))
+            .await
+            .map_err(|err| ToolError::Failed(format!("读取运行轨迹任务失败: {err}")))?
+            .map_err(|err| ToolError::Failed(err.to_string()))?
+            .ok_or_else(|| ToolError::Failed("当前运行轨迹尚未落盘，请稍后重试".into()))?;
+        let step_data = run
+            .steps
+            .iter()
+            .find(|step_data| step_data.index + 1 == step)
+            .ok_or_else(|| ToolError::Failed(format!("第 {step} 步不存在")))?;
+        Ok(json!({
+            "step": step,
+            "action": step_data.action,
+            "observation": step_data.observation,
+            "error": step_data.error,
+        }))
+    }
+}
+
+struct DiceRollTool;
 #[async_trait]
 impl Tool for DiceRollTool {
     fn spec(&self) -> ToolSpec {
@@ -1151,6 +1206,9 @@ fn build_registry(state: &ApiState) -> Result<ToolRegistry, ApiError> {
     drop(mcp_tools);
     let store = state.engine.store.clone();
     let builtins: Vec<Arc<dyn Tool>> = vec![
+        Arc::new(ObservationReadTool {
+            store: agent_run_store(state),
+        }),
         Arc::new(ChatSearchTool {
             store: store.clone(),
         }),
@@ -1351,7 +1409,7 @@ pub(crate) async fn reload_mcp_runtime(state: &Arc<ApiState>) -> Result<Value, A
 fn is_builtin_tool(name: &str) -> bool {
     matches!(
         name,
-        "chat.search" | "memory.search" | "memory.write" | "dice.roll"
+        "chat.search" | "memory.search" | "memory.write" | "dice.roll" | "observation.read"
     )
 }
 
@@ -1402,5 +1460,73 @@ pub async fn decide_approval(
             };
             Err(ApiError::new(status, message))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dimworld_agent::{AgentAction, AgentStatus, AgentStep, AgentUsage};
+
+    fn test_run(id: &str) -> AgentRun {
+        AgentRun {
+            id: id.into(),
+            goal: "读取完整 observation".into(),
+            status: AgentStatus::Running,
+            answer: None,
+            steps: vec![AgentStep {
+                index: 0,
+                thought: None,
+                action: AgentAction::Tool {
+                    name: "echo".into(),
+                    arguments: json!({}),
+                },
+                observation: Some(json!({"text": "完整输出"})),
+                error: None,
+                duration_ms: 3,
+            }],
+            usage: AgentUsage::default(),
+            tool_calls: 1,
+            error: None,
+            started_at_ms: 1,
+            finished_at_ms: 0,
+            limits: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn observation_read_returns_full_step_for_current_run() {
+        let dir = std::env::temp_dir().join(format!(
+            "dimworld-observation-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or_default()
+        ));
+        let store = FileAgentRunStore::new(&dir);
+        let run = test_run("obs-run");
+        store.save(&run).unwrap();
+        let tool = ObservationReadTool {
+            store: store.clone(),
+        };
+        let context = ToolContext {
+            run_id: run.id.clone(),
+            step: 1,
+            ..Default::default()
+        };
+        let result = tool
+            .call(json!({"step": 1}), &context)
+            .await
+            .expect("完整 observation 应可读取");
+        assert_eq!(result["step"], json!(1));
+        assert_eq!(result["observation"]["text"], json!("完整输出"));
+
+        let missing = tool
+            .call(json!({"step": 2}), &context)
+            .await
+            .expect_err("不存在的步骤应报错");
+        assert!(matches!(missing, ToolError::Failed(_)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
