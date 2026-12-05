@@ -34,6 +34,7 @@ const el = {
   allowFilesystem: $("allowFilesystem"),
   toolPicker: $("toolPicker"),
   toolCount: $("toolCount"),
+  toolWorkspace: $("toolWorkspace"),
   startBtn: $("startBtn"),
   cancelBtn: $("cancelBtn"),
   cancelTraceBtn: $("cancelTraceBtn"),
@@ -732,6 +733,13 @@ async function loadTools() {
   try {
     const data = await getJSON("/api/agent/tools");
     state.tools = Array.isArray(data.tools) ? data.tools : [];
+    if (el.toolWorkspace) {
+      const workspace = String(data.workspace || "").trim();
+      const drafts = String(data.draft_workspace || "").trim();
+      el.toolWorkspace.textContent = workspace
+        ? `文件工作区：${workspace}${drafts && drafts !== workspace ? `；草稿箱：${drafts}` : ""}`
+        : "文件工作区：未配置";
+    }
     renderToolPicker();
     renderToolCatalog();
   } catch (err) {

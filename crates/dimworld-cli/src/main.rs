@@ -55,6 +55,8 @@ fn env_flag(names: &[&str], default: bool) -> bool {
 struct Args {
     data_dir: PathBuf,
     web_dir: PathBuf,
+    /// 通用 Agent 文件工具的根目录；缺省为 `<data-dir>/agent-workspace`。
+    agent_workspace: Option<PathBuf>,
     host: String,
     port: u16,
     provider: String,
@@ -107,6 +109,9 @@ impl Default for Args {
         Self {
             data_dir: cwd.join("data"),
             web_dir: cwd.join("web"),
+            agent_workspace: env_any(&["DIMWORLD_AGENT_WORKSPACE", "dimworld_AGENT_WORKSPACE"])
+                .map(PathBuf::from)
+                .filter(|path| !path.as_os_str().is_empty()),
             host: "127.0.0.1".into(),
             port: 8000,
             provider: env_or(&["DIMWORLD_PROVIDER", "dimworld_PROVIDER"], "openai"),
@@ -230,6 +235,7 @@ fn parse_args() -> anyhow::Result<Args> {
         match flag.as_str() {
             "--data-dir" => args.data_dir = PathBuf::from(value()?),
             "--web-dir" => args.web_dir = PathBuf::from(value()?),
+            "--agent-workspace" => args.agent_workspace = Some(PathBuf::from(value()?)),
             "--host" => args.host = value()?,
             "--port" => args.port = value()?.parse().context("--port 需要数字")?,
             "--provider" => args.provider = value()?,
@@ -312,6 +318,7 @@ fn parse_args() -> anyhow::Result<Args> {
                     "Dimworld · server\n\n\
                      用法: dimworld-cli [--data-dir PATH] [--web-dir PATH] [--host 127.0.0.1]\n\
                      \x20             [--port 8000] [--provider openai|deepseek|claude|makersuite|custom]\n\
+                     \x20             [--agent-workspace PATH]\n\
                      \x20             [--api-base URL] [--api-key KEY]\n\
                      \x20             [--model NAME] [--max-context 8192]\n\
                      \x20             [--tokenizer auto|estimate|cl100k|o200k]\n\
@@ -334,7 +341,8 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20         DIMWORLD_TOKENIZER / DIMWORLD_WI_* / DIMWORLD_RETRY_* /\n\
                      \x20         DIMWORLD_DAILY_TOKEN_LIMIT / DIMWORLD_RATE_LIMIT_PER_MINUTE /\n\
                      \x20         DIMWORLD_AGENT_RUN_RETENTION / DIMWORLD_TOKEN / DIMWORLD_CORS_ORIGIN /\n\
-                     \x20         DIMWORLD_MCP_CONFIG / DIMWORLD_DIRECTOR / DIMWORLD_DIRECTOR_MODE /\n\
+                     \x20         DIMWORLD_AGENT_WORKSPACE / DIMWORLD_MCP_CONFIG /\n\
+                     \x20         DIMWORLD_DIRECTOR / DIMWORLD_DIRECTOR_MODE /\n\
                      \x20         DIMWORLD_TTS_* / DIMWORLD_IMAGE_* / DIMWORLD_EMBEDDING_*\n\n\
                      协议族: openai-compatible / text-completion / anthropic / gemini；\n\
                      provider 可用 openai、deepseek、moonshot、openrouter、mistralai、groq、\n\
@@ -519,6 +527,10 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(ApiState {
         engine: Arc::new(engine),
         web_dir: args.web_dir.clone(),
+        agent_workspace: args
+            .agent_workspace
+            .clone()
+            .unwrap_or_else(|| args.data_dir.join("agent-workspace")),
         provider_id: args.provider.clone(),
         services,
         extensions: Arc::new(ExtensionHost::new(&args.data_dir)),
@@ -539,7 +551,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     let app = router(state.clone());
-    dimworld_api::spawn_mcp_token_refresh(state);
+    dimworld_api::spawn_mcp_token_refresh(state.clone());
     let addr = format!("{}:{}", args.host, args.port);
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
@@ -548,6 +560,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Dimworld 已启动: http://{addr}");
     tracing::info!("数据目录: {}", args.data_dir.display());
     tracing::info!("前端目录: {}", args.web_dir.display());
+    tracing::info!("Agent 文件工作区: {}", state.agent_workspace.display());
     tracing::info!("模型: {} @ {}", args.model, args.api_base);
     if args.token.trim().is_empty() {
         if is_loopback(&args.host) {

@@ -1772,7 +1772,7 @@ fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
         Arc::new(DiceRollTool),
     ];
     builtins.extend(
-        crate::agent_general::general_tools(store.root())
+        crate::agent_general::general_tools(&state.agent_workspace)
             .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err))?,
     );
     // 媒体工具只在服务端真的配置了端口时出现，避免目录里挂一堆必然 503 的空工具。
@@ -1828,7 +1828,18 @@ pub async fn list_tools(State(state): State<Arc<ApiState>>) -> Result<Json<Value
             "source": source,
         }));
     }
-    Ok(Json(json!({"count": tools.len(), "tools": tools})))
+    Ok(Json(json!({
+        "count": tools.len(),
+        "tools": tools,
+        "workspace": state.agent_workspace.display().to_string(),
+        "draft_workspace": state
+            .engine
+            .store
+            .root()
+            .join("agent-workspace")
+            .display()
+            .to_string(),
+    })))
 }
 
 /// 当前 MCP 运行时状态。只读，不触发重连；配置文件读取放到阻塞线程池。

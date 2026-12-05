@@ -37,6 +37,7 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(ApiState {
         engine: Arc::new(engine),
         web_dir: PathBuf::from("./web"),
+        agent_workspace: PathBuf::from("./data/agent-workspace"),
         provider_id: "openai".into(),
         services: MediaServices::disabled(vectors),
         extensions: Arc::new(ExtensionHost::new("./data")),

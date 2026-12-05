@@ -20,12 +20,15 @@ use url::Url;
 
 use dimworld_agent::{Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolSpec};
 
-const WORKSPACE_DIR: &str = "agent-workspace";
 const SOGOU_ENDPOINT: &str = "https://www.sogou.com/web";
 const BING_ENDPOINT: &str = "https://www.bing.com/search";
 const MAX_FILE_BYTES: u64 = 1_048_576;
 const MAX_WEB_BYTES: usize = 2_000_000;
 const MAX_COMMAND_OUTPUT: usize = 20_000;
+const MAX_SEARCH_FILES: usize = 50_000;
+const MAX_SEARCH_DEPTH: usize = 32;
+const MAX_GREP_MATCHES: usize = 500;
+const MAX_GREP_LINE_CHARS: usize = 500;
 
 #[derive(Clone)]
 struct Workspace {
@@ -86,6 +89,147 @@ impl Workspace {
             .collect::<Vec<_>>()
             .join("/")
     }
+
+    /// 收集目录下的普通文件，供 glob / grep 使用。只做只读遍历：
+    /// 不跟随符号链接，跳过 .git、target、node_modules 等重型目录。
+    fn collect_files(&self, start: &Path, limit: usize) -> Result<(Vec<PathBuf>, bool), ToolError> {
+        let mut files = Vec::new();
+        let mut truncated = false;
+        let mut stack = vec![(start.to_path_buf(), 0usize)];
+        while let Some((dir, depth)) = stack.pop() {
+            if depth > MAX_SEARCH_DEPTH {
+                continue;
+            }
+            let entries = match std::fs::read_dir(&dir) {
+                Ok(entries) => entries,
+                Err(_) => continue,
+            };
+            let mut paths = Vec::new();
+            for entry in entries.flatten() {
+                paths.push(entry.path());
+            }
+            paths.sort();
+            for path in paths {
+                let Ok(file_type) = std::fs::symlink_metadata(&path).map(|meta| meta.file_type())
+                else {
+                    continue;
+                };
+                if file_type.is_symlink() {
+                    continue;
+                }
+                if file_type.is_dir() {
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    if !should_skip_dir(&name) {
+                        stack.push((path, depth + 1));
+                    }
+                    continue;
+                }
+                if !file_type.is_file() {
+                    continue;
+                }
+                if files.len() >= limit {
+                    truncated = true;
+                    break;
+                }
+                files.push(path);
+            }
+            if truncated {
+                break;
+            }
+        }
+        Ok((files, truncated))
+    }
+
+    /// 解析一个已存在的叶子路径，不跟随最后一级符号链接。
+    /// 删除/移动必须用这个入口，避免把“删除链接”变成“删除链接指向的目标”。
+    fn resolve_leaf(&self, raw: &str) -> Result<PathBuf, ToolError> {
+        let relative = normalize_relative(raw)?;
+        if relative.as_os_str().is_empty() {
+            return Err(ToolError::Denied("不能操作工作区根目录".into()));
+        }
+        let candidate = self.root.join(relative);
+        let parent = candidate
+            .parent()
+            .ok_or_else(|| ToolError::InvalidArguments("路径没有父目录".into()))?;
+        let parent = std::fs::canonicalize(parent)
+            .map_err(|err| ToolError::Failed(format!("解析父目录失败: {err}")))?;
+        if !parent.starts_with(&self.root) {
+            return Err(ToolError::Denied("路径超出 Agent 工作区".into()));
+        }
+        let name = candidate
+            .file_name()
+            .ok_or_else(|| ToolError::InvalidArguments("路径没有文件名".into()))?;
+        let path = parent.join(name);
+        let metadata = std::fs::symlink_metadata(&path)
+            .map_err(|err| ToolError::Failed(format!("路径不存在或无法访问: {err}")))?;
+        if metadata.file_type().is_symlink() {
+            return Err(ToolError::Denied("不允许操作符号链接".into()));
+        }
+        Ok(path)
+    }
+}
+
+fn should_skip_dir(name: &str) -> bool {
+    matches!(
+        name,
+        ".git"
+            | ".hg"
+            | ".svn"
+            | "target"
+            | "node_modules"
+            | "dist"
+            | "build"
+            | ".venv"
+            | "venv"
+            | "__pycache__"
+            | ".next"
+            | ".turbo"
+    )
+}
+
+/// 只支持常用 glob：`*`、`?`、`**`，`**/` 可以匹配零层或多层目录。
+fn glob_to_regex(pattern: &str, case_sensitive: bool) -> Result<Regex, ToolError> {
+    let pattern = pattern.trim().replace('\\', "/");
+    let pattern = pattern.trim_start_matches("./");
+    if pattern.is_empty() {
+        return Err(ToolError::InvalidArguments("glob 不能为空".into()));
+    }
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut regex = String::from("^");
+    let mut index = 0;
+    while index < chars.len() {
+        match chars[index] {
+            '*' if index + 1 < chars.len() && chars[index + 1] == '*' => {
+                if index + 2 < chars.len() && chars[index + 2] == '/' {
+                    regex.push_str("(?:.*/)?");
+                    index += 3;
+                } else {
+                    regex.push_str(".*");
+                    index += 2;
+                }
+            }
+            '*' => {
+                regex.push_str("[^/]*");
+                index += 1;
+            }
+            '?' => {
+                regex.push_str("[^/]");
+                index += 1;
+            }
+            value => {
+                regex.push_str(&regex::escape(&value.to_string()));
+                index += 1;
+            }
+        }
+    }
+    regex.push('$');
+    regex::RegexBuilder::new(&regex)
+        .case_insensitive(!case_sensitive)
+        .build()
+        .map_err(|err| ToolError::InvalidArguments(format!("glob 无效: {err}")))
 }
 
 fn normalize_relative(raw: &str) -> Result<PathBuf, ToolError> {
@@ -137,7 +281,7 @@ fn optional_usize(arguments: &Value, key: &str, default: usize, max: usize) -> u
 }
 
 pub fn general_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
-    let workspace = Workspace::new(root.join(WORKSPACE_DIR))?;
+    let workspace = Workspace::new(root.to_path_buf())?;
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
@@ -157,6 +301,21 @@ pub fn general_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
             workspace: workspace.clone(),
         }),
         Arc::new(FileWriteTool {
+            workspace: workspace.clone(),
+        }),
+        Arc::new(FileEditTool {
+            workspace: workspace.clone(),
+        }),
+        Arc::new(FileGlobTool {
+            workspace: workspace.clone(),
+        }),
+        Arc::new(FileGrepTool {
+            workspace: workspace.clone(),
+        }),
+        Arc::new(FileDeleteTool {
+            workspace: workspace.clone(),
+        }),
+        Arc::new(FileMoveTool {
             workspace: workspace.clone(),
         }),
         Arc::new(ShellRunTool { workspace }),
@@ -590,6 +749,441 @@ impl Tool for FileWriteTool {
             "path": self.workspace.display(&path),
             "bytes": content.len(),
             "append": append,
+        }))
+    }
+}
+
+struct FileEditTool {
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for FileEditTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "file.edit",
+            "在 Agent 工作区里按精确文本替换修改 UTF-8 文件。默认只允许匹配一处；replace_all=true 才替换全部。写操作需要 allow_write 并逐次审批。需要 filesystem 能力。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "工作区相对路径"},
+                    "old_string": {"type": "string", "description": "要替换的原文，必须精确匹配"},
+                    "new_string": {"type": "string", "description": "替换后的文本；传空串表示删除"},
+                    "replace_all": {"type": "boolean", "description": "是否替换全部匹配，默认 false"}
+                },
+                "required": ["path", "old_string", "new_string"]
+            }),
+            ToolPermission::Write,
+        )
+        .with_capabilities(vec![ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let raw = required_text(&arguments, "path")?;
+        let old = arguments
+            .get("old_string")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ToolError::InvalidArguments("缺少 old_string".into()))?;
+        if old.is_empty() {
+            return Err(ToolError::InvalidArguments("old_string 不能为空".into()));
+        }
+        if old.len() > MAX_FILE_BYTES as usize {
+            return Err(ToolError::InvalidArguments("old_string 最多 1MB".into()));
+        }
+        let new = arguments
+            .get("new_string")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if new.len() > MAX_FILE_BYTES as usize {
+            return Err(ToolError::InvalidArguments("new_string 最多 1MB".into()));
+        }
+        let replace_all = arguments
+            .get("replace_all")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let path = self.workspace.resolve(&raw, false)?;
+        let metadata = tokio::fs::metadata(&path)
+            .await
+            .map_err(|err| ToolError::Failed(format!("读取文件信息失败: {err}")))?;
+        if !metadata.is_file() {
+            return Err(ToolError::InvalidArguments("path 不是普通文件".into()));
+        }
+        if metadata.len() > MAX_FILE_BYTES {
+            return Err(ToolError::Failed(format!(
+                "文件过大（{} 字节），最多编辑 {} 字节",
+                metadata.len(),
+                MAX_FILE_BYTES
+            )));
+        }
+        let bytes = tokio::fs::read(&path)
+            .await
+            .map_err(|err| ToolError::Failed(format!("读取文件失败: {err}")))?;
+        if bytes.contains(&0) {
+            return Err(ToolError::Failed("看起来是二进制文件，不按文本编辑".into()));
+        }
+        let content = String::from_utf8(bytes)
+            .map_err(|_| ToolError::Failed("文件不是 UTF-8 文本；当前只支持 UTF-8".into()))?;
+        let matched = content.matches(old).count();
+        if matched == 0 {
+            return Err(ToolError::Failed(format!(
+                "没有找到 old_string；文件 {} 未修改",
+                raw
+            )));
+        }
+        if matched > 1 && !replace_all {
+            return Err(ToolError::Failed(format!(
+                "old_string 匹配到 {matched} 处；请提供更长的原文，或设置 replace_all=true"
+            )));
+        }
+        let updated = if replace_all {
+            content.replace(old, new)
+        } else {
+            content.replacen(old, new, 1)
+        };
+        if updated.len() > MAX_FILE_BYTES as usize {
+            return Err(ToolError::InvalidArguments(
+                "替换后的文件超过 1MB，已拒绝写入".into(),
+            ));
+        }
+        tokio::fs::write(&path, updated.as_bytes())
+            .await
+            .map_err(|err| ToolError::Failed(format!("写入文件失败: {err}")))?;
+        Ok(json!({
+            "path": self.workspace.display(&path),
+            "matched": matched,
+            "replaced": if replace_all { matched } else { 1 },
+            "bytes": updated.len(),
+            "replace_all": replace_all,
+        }))
+    }
+}
+
+struct FileGlobTool {
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for FileGlobTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "file.glob",
+            "按 glob 模式查找 Agent 工作区内的文件路径，支持 *、?、**，例如 **/*.rs 或 docs/*.md。需要 filesystem 能力。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "相对工作区的 glob，例如 **/*.rs"},
+                    "path": {"type": "string", "description": "搜索起点目录，默认 ."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "最多返回条数，默认 200"},
+                    "case_sensitive": {"type": "boolean", "description": "是否区分大小写，默认 false"}
+                },
+                "required": ["pattern"]
+            }),
+            ToolPermission::Read,
+        )
+        .with_capabilities(vec![ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let pattern = required_text(&arguments, "pattern")?;
+        let raw_path = arguments.get("path").and_then(Value::as_str).unwrap_or(".");
+        let limit = optional_usize(&arguments, "limit", 200, 1000);
+        let case_sensitive = arguments
+            .get("case_sensitive")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let root = self.workspace.resolve(raw_path, false)?;
+        let metadata = tokio::fs::metadata(&root)
+            .await
+            .map_err(|err| ToolError::Failed(format!("读取目录信息失败: {err}")))?;
+        if !metadata.is_dir() {
+            return Err(ToolError::InvalidArguments("path 不是目录".into()));
+        }
+        let workspace = self.workspace.clone();
+        let root_for_task = root.clone();
+        let pattern_for_task = pattern.clone();
+        let value = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+            let matcher =
+                glob_to_regex(&pattern_for_task, case_sensitive).map_err(|err| err.to_string())?;
+            let (files, mut truncated) = workspace
+                .collect_files(&root_for_task, MAX_SEARCH_FILES)
+                .map_err(|err| err.to_string())?;
+            let mut matches = Vec::new();
+            for file in files {
+                let relative = workspace.display(&file);
+                if !matcher.is_match(&relative) {
+                    continue;
+                }
+                if matches.len() >= limit {
+                    truncated = true;
+                    break;
+                }
+                let bytes = std::fs::metadata(&file).map(|meta| meta.len()).unwrap_or(0);
+                matches.push(json!({
+                    "path": relative,
+                    "is_dir": false,
+                    "bytes": bytes,
+                }));
+            }
+            Ok(json!({
+                "pattern": pattern_for_task,
+                "path": workspace.display(&root_for_task),
+                "count": matches.len(),
+                "truncated": truncated,
+                "matches": matches,
+            }))
+        })
+        .await
+        .map_err(|err| ToolError::Failed(format!("glob 任务失败: {err}")))?
+        .map_err(ToolError::Failed)?;
+        Ok(value)
+    }
+}
+
+struct FileGrepTool {
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for FileGrepTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "file.grep",
+            "在 Agent 工作区里递归搜索文本行，返回相对路径、行号和命中内容。默认按字面量、不区分大小写；regex=true 时按正则解释。需要 filesystem 能力。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "要搜索的文本或正则"},
+                    "path": {"type": "string", "description": "搜索起点目录，默认 ."},
+                    "glob": {"type": "string", "description": "可选：只搜索匹配此 glob 的文件，例如 **/*.rs"},
+                    "regex": {"type": "boolean", "description": "query 是否按正则解释，默认 false"},
+                    "case_sensitive": {"type": "boolean", "description": "是否区分大小写，默认 false"},
+                    "max_matches": {"type": "integer", "minimum": 1, "maximum": 500, "description": "最多返回多少条，默认 100"}
+                },
+                "required": ["query"]
+            }),
+            ToolPermission::Read,
+        )
+        .with_capabilities(vec![ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let query = required_text(&arguments, "query")?;
+        if query.chars().count() > 500 {
+            return Err(ToolError::InvalidArguments("query 最多 500 字".into()));
+        }
+        let raw_path = arguments.get("path").and_then(Value::as_str).unwrap_or(".");
+        let max_matches = optional_usize(&arguments, "max_matches", 100, MAX_GREP_MATCHES);
+        let case_sensitive = arguments
+            .get("case_sensitive")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let use_regex = arguments
+            .get("regex")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let root = self.workspace.resolve(raw_path, false)?;
+        let metadata = tokio::fs::metadata(&root)
+            .await
+            .map_err(|err| ToolError::Failed(format!("读取目录信息失败: {err}")))?;
+        if !metadata.is_dir() {
+            return Err(ToolError::InvalidArguments("path 不是目录".into()));
+        }
+        let pattern = if use_regex {
+            query.clone()
+        } else {
+            regex::escape(&query)
+        };
+        let matcher = regex::RegexBuilder::new(&pattern)
+            .case_insensitive(!case_sensitive)
+            .build()
+            .map_err(|err| ToolError::InvalidArguments(format!("搜索表达式无效: {err}")))?;
+        let glob = arguments
+            .get("glob")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| glob_to_regex(value, case_sensitive))
+            .transpose()?;
+        let workspace = self.workspace.clone();
+        let root_for_task = root.clone();
+        let value = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+            let (files, file_truncated) = workspace
+                .collect_files(&root_for_task, MAX_SEARCH_FILES)
+                .map_err(|err| err.to_string())?;
+            let mut matches = Vec::new();
+            let mut scanned = 0usize;
+            let mut truncated = file_truncated;
+            for file in files {
+                let relative = workspace.display(&file);
+                if let Some(glob) = &glob
+                    && !glob.is_match(&relative)
+                {
+                    continue;
+                }
+                let Ok(metadata) = std::fs::metadata(&file) else {
+                    continue;
+                };
+                if metadata.len() > MAX_FILE_BYTES {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(&file) else {
+                    continue;
+                };
+                if bytes.contains(&0) {
+                    continue;
+                }
+                let Ok(content) = String::from_utf8(bytes) else {
+                    continue;
+                };
+                scanned += 1;
+                for (index, line) in content.lines().enumerate() {
+                    if !matcher.is_match(line) {
+                        continue;
+                    }
+                    if matches.len() >= max_matches {
+                        truncated = true;
+                        break;
+                    }
+                    let clipped: String =
+                        line.trim_end().chars().take(MAX_GREP_LINE_CHARS).collect();
+                    matches.push(json!({
+                        "path": relative,
+                        "line": index + 1,
+                        "text": clipped,
+                    }));
+                }
+                if matches.len() >= max_matches {
+                    truncated = true;
+                    break;
+                }
+            }
+            Ok(json!({
+                "query": query,
+                "path": workspace.display(&root_for_task),
+                "scanned": scanned,
+                "count": matches.len(),
+                "truncated": truncated,
+                "matches": matches,
+            }))
+        })
+        .await
+        .map_err(|err| ToolError::Failed(format!("grep 任务失败: {err}")))?
+        .map_err(ToolError::Failed)?;
+        Ok(value)
+    }
+}
+
+struct FileDeleteTool {
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for FileDeleteTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "file.delete",
+            "删除 Agent 工作区内的一个普通文件或空目录；不跟随符号链接，不递归删除非空目录。写操作需要 allow_write 并逐次审批。需要 filesystem 能力。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "要删除的工作区相对路径"}
+                },
+                "required": ["path"]
+            }),
+            ToolPermission::Write,
+        )
+        .with_capabilities(vec![ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let raw = required_text(&arguments, "path")?;
+        let path = self.workspace.resolve_leaf(&raw)?;
+        let metadata = std::fs::symlink_metadata(&path)
+            .map_err(|err| ToolError::Failed(format!("读取路径信息失败: {err}")))?;
+        let kind = if metadata.is_dir() {
+            let mut entries = tokio::fs::read_dir(&path)
+                .await
+                .map_err(|err| ToolError::Failed(format!("读取目录失败: {err}")))?;
+            if entries
+                .next_entry()
+                .await
+                .map_err(|err| ToolError::Failed(format!("读取目录项失败: {err}")))?
+                .is_some()
+            {
+                return Err(ToolError::Failed(
+                    "目录非空；当前只允许删除空目录，避免误删整棵项目目录".into(),
+                ));
+            }
+            tokio::fs::remove_dir(&path)
+                .await
+                .map_err(|err| ToolError::Failed(format!("删除目录失败: {err}")))?;
+            "dir"
+        } else if metadata.is_file() {
+            tokio::fs::remove_file(&path)
+                .await
+                .map_err(|err| ToolError::Failed(format!("删除文件失败: {err}")))?;
+            "file"
+        } else {
+            return Err(ToolError::Denied("只允许删除普通文件或空目录".into()));
+        };
+        Ok(json!({
+            "path": self.workspace.display(&path),
+            "kind": kind,
+            "removed": true,
+        }))
+    }
+}
+
+struct FileMoveTool {
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for FileMoveTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "file.move",
+            "在 Agent 工作区内移动或重命名文件/目录；目标必须不存在，不覆盖现有文件。写操作需要 allow_write 并逐次审批。需要 filesystem 能力。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "from": {"type": "string", "description": "源路径，工作区相对路径"},
+                    "to": {"type": "string", "description": "目标路径，工作区相对路径；不能已存在"}
+                },
+                "required": ["from", "to"]
+            }),
+            ToolPermission::Write,
+        )
+        .with_capabilities(vec![ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let from = required_text(&arguments, "from")?;
+        let to = required_text(&arguments, "to")?;
+        let source = self.workspace.resolve_leaf(&from)?;
+        let relative = normalize_relative(&to)?;
+        if relative.as_os_str().is_empty() {
+            return Err(ToolError::Denied("不能移动到工作区根目录".into()));
+        }
+        let raw_target = self.workspace.root.join(relative);
+        if std::fs::symlink_metadata(&raw_target).is_ok() {
+            return Err(ToolError::Failed(
+                "目标已存在；当前工具不覆盖现有文件".into(),
+            ));
+        }
+        let target = self.workspace.resolve(&to, true)?;
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|err| ToolError::Failed(format!("创建目标目录失败: {err}")))?;
+        }
+        tokio::fs::rename(&source, &target)
+            .await
+            .map_err(|err| ToolError::Failed(format!("移动失败: {err}")))?;
+        Ok(json!({
+            "from": self.workspace.display(&source),
+            "to": self.workspace.display(&target),
+            "moved": true,
         }))
     }
 }
@@ -1252,6 +1846,151 @@ mod tests {
             .await
             .expect("读取");
         assert_eq!(result["content"], json!("你好，Agent"));
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    #[tokio::test]
+    async fn file_edit_glob_and_grep_work_together() {
+        let workspace = temp_workspace("edit-glob-grep");
+        let writer = FileWriteTool {
+            workspace: workspace.clone(),
+        };
+        let editor = FileEditTool {
+            workspace: workspace.clone(),
+        };
+        let reader = FileReadTool {
+            workspace: workspace.clone(),
+        };
+        let glob = FileGlobTool {
+            workspace: workspace.clone(),
+        };
+        let grep = FileGrepTool {
+            workspace: workspace.clone(),
+        };
+        let context = ToolContext::default();
+        writer
+            .call(
+                json!({"path": "notes/hello.txt", "content": "alpha\nbeta\nalpha\n"}),
+                &context,
+            )
+            .await
+            .expect("写入");
+        let edited = editor
+            .call(
+                json!({"path": "notes/hello.txt", "old_string": "beta", "new_string": "BETA"}),
+                &context,
+            )
+            .await
+            .expect("编辑");
+        assert_eq!(edited["replaced"], json!(1));
+        let edited_all = editor
+            .call(
+                json!({"path": "notes/hello.txt", "old_string": "alpha", "new_string": "ALPHA", "replace_all": true}),
+                &context,
+            )
+            .await
+            .expect("全部替换");
+        assert_eq!(edited_all["replaced"], json!(2));
+        let read = reader
+            .call(json!({"path": "notes/hello.txt"}), &context)
+            .await
+            .expect("读取");
+        assert_eq!(read["content"], json!("ALPHA\nBETA\nALPHA\n"));
+        let found = glob
+            .call(json!({"pattern": "**/*.txt"}), &context)
+            .await
+            .expect("glob");
+        assert_eq!(found["count"], json!(1));
+        assert_eq!(found["matches"][0]["path"], json!("notes/hello.txt"));
+        let hits = grep
+            .call(json!({"query": "BETA"}), &context)
+            .await
+            .expect("grep");
+        assert_eq!(hits["count"], json!(1));
+        assert_eq!(hits["matches"][0]["line"], json!(2));
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    #[test]
+    fn glob_matches_nested_and_root_files() {
+        assert!(
+            glob_to_regex("**/*.rs", false)
+                .unwrap()
+                .is_match("src/main.rs")
+        );
+        assert!(glob_to_regex("**/*.rs", false).unwrap().is_match("main.rs"));
+        assert!(
+            !glob_to_regex("**/*.rs", false)
+                .unwrap()
+                .is_match("src/main.ts")
+        );
+        assert!(
+            glob_to_regex("docs/*.md", false)
+                .unwrap()
+                .is_match("docs/a.md")
+        );
+        assert!(
+            !glob_to_regex("docs/*.md", false)
+                .unwrap()
+                .is_match("docs/sub/a.md")
+        );
+    }
+
+    #[tokio::test]
+    async fn general_tools_use_the_given_root_without_nesting() {
+        let workspace = temp_workspace("general-root");
+        std::fs::write(workspace.root.join("marker.txt"), "marker").expect("写入标记");
+        let tools = general_tools(&workspace.root).expect("构造工具");
+        let list = tools
+            .iter()
+            .find(|tool| tool.spec().name == "file.list")
+            .expect("存在 file.list");
+        let output = list
+            .call(json!({"path": "."}), &ToolContext::default())
+            .await
+            .expect("列出工作区");
+        let names = output["entries"]
+            .as_array()
+            .expect("目录项")
+            .iter()
+            .filter_map(|entry| entry["name"].as_str())
+            .collect::<Vec<_>>();
+        assert!(names.contains(&"marker.txt"), "{output}");
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    #[tokio::test]
+    async fn file_move_and_delete_stay_inside_workspace() {
+        let workspace = temp_workspace("move-delete");
+        let writer = FileWriteTool {
+            workspace: workspace.clone(),
+        };
+        let mover = FileMoveTool {
+            workspace: workspace.clone(),
+        };
+        let remover = FileDeleteTool {
+            workspace: workspace.clone(),
+        };
+        let context = ToolContext::default();
+        writer
+            .call(json!({"path": "tmp.txt", "content": "临时内容"}), &context)
+            .await
+            .expect("写入");
+        let moved = mover
+            .call(
+                json!({"from": "tmp.txt", "to": "notes/renamed.txt"}),
+                &context,
+            )
+            .await
+            .expect("移动");
+        assert_eq!(moved["to"], json!("notes/renamed.txt"));
+        assert!(workspace.root.join("notes/renamed.txt").exists());
+        assert!(!workspace.root.join("tmp.txt").exists());
+        remover
+            .call(json!({"path": "notes/renamed.txt"}), &context)
+            .await
+            .expect("删除");
+        assert!(!workspace.root.join("notes/renamed.txt").exists());
         let _ = std::fs::remove_dir_all(&workspace.root);
     }
 

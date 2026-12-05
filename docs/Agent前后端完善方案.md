@@ -17,7 +17,7 @@
 
 - 不新增任意 MCP 命令、URL 或环境变量；MCP 工具仍由宿主进程显式注入。
 - 不把 `AgentTeam` 直接暴露成“多 Agent 编排器”；本轮先把单 Agent 的审批与可观测闭环做扎实。
-- 通用工具只在显式能力开关下注册可用：联网、工作区文件、命令执行都要运行层放行；写文件和执行命令还要逐次审批。文件工具固定限制在数据目录的 `agent-workspace`，不接受任意绝对路径。
+- 通用工具只在显式能力开关下注册可用：联网、工作区文件、命令执行都要运行层放行；写文件和执行命令还要逐次审批。文件工具固定限制在配置的 Agent 工作区（默认 `<data-dir>/agent-workspace`，可用 `--agent-workspace` 指向项目），不接受任意绝对路径。
 - 不处理 Linux/macOS 沙箱；Windows AppContainer 之外的平台仍按能力闸门拒绝。
 
 ## 2. 现状与缺口
@@ -40,7 +40,9 @@
 
 ```json
 {
-  "count": 16,
+  "count": 21,
+  "workspace": "E:\\GitHub\\CYSJ-hybrid-20261203",
+  "draft_workspace": "E:\\GitHub\\CYSJ-recovery-20261203\\data-recovered-ui\\agent-workspace",
   "tools": [
     {
       "name": "web.search",
@@ -53,11 +55,14 @@
 }
 ```
 
-- 内置目录随实现增长；2026-12-05 在本机数据目录、未配置媒体端口时为 16 个
+- 内置目录随实现增长；2026-12-06 在未配置媒体端口时为 21 个
   （`chat.search`、`memory.search`、`memory.write`、`dice.roll`、`observation.read`、
   `worldbook.read`、`character.read`、`scene.read`、`scene.update`、`summary.create`、
-  `web.search`、`web.fetch`、`file.list`、`file.read`、`file.write`、`shell.run`）。
+  `web.search`、`web.fetch`、`file.list`、`file.read`、`file.write`、`file.edit`、
+  `file.glob`、`file.grep`、`file.delete`、`file.move`、`shell.run`）。
   `image.generate` / `tts.speak` 只在服务端配置了对应端口时注册。
+
+- `workspace` 是本次进程给 `file.*` / `shell.run` 用的根目录；`draft_workspace` 是考证笔记和草稿箱固定使用的数据目录，两者相互独立。前端在「可用工具」下方直接显示这两个路径。
 
 - `permission` 为 `read` / `write`；`write` 工具在开启审批时逐次请求确认。
 - `capabilities` 为 `network` / `process` / `filesystem`；运行请求里的同名开关必须放行，否则运行层直接拒绝。
@@ -70,11 +75,29 @@
 | --- | --- | --- |
 | `web.search` | `network` | 中文查询走搜狗移动结果页，其他查询走 Bing RSS；返回去重后的标题、链接、摘要，最多 10 条。搜索入口不可用或要求人机验证时明确报错，不伪造结果。 |
 | `web.fetch` | `network` | 读取公开 http/https 文本页面；拒绝 localhost、内网 IP、非 http(s) 协议和私有地址重定向；最多返回 10 万字符。 |
-| `file.list` / `file.read` | `filesystem` | 只读 `<data-dir>/agent-workspace` 内的相对路径；拒绝 `..`、绝对路径和符号链接逃逸。 |
-| `file.write` | `filesystem` + `write` | 写同上工作区；需要 `allow_write`，流式运行逐次审批。 |
-| `shell.run` | `process` + `filesystem` + `write` | 在 `agent-workspace` 执行命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。 |
+| `file.list` / `file.read` | `filesystem` | 只读列出或读取工作区内的相对路径；拒绝 `..`、绝对路径和符号链接逃逸；不读取二进制或超过 1MB 的单文件。 |
+| `file.glob` | `filesystem` | 按 `*`、`?`、`**` 递归找文件；默认不区分大小写，返回相对路径，跳过 `.git`、`target`、`node_modules` 等重型目录，最多扫描 5 万个文件。 |
+| `file.grep` | `filesystem` | 递归搜索文本行，返回路径、行号和命中行；默认字面量、不区分大小写，`regex=true` 才按正则解释；同样跳过重型目录，最多扫描 5 万个文件。 |
+| `file.write` | `filesystem` + `write` | 写工作区文件；自动建父目录；需要 `allow_write`，流式运行逐次审批。 |
+| `file.edit` | `filesystem` + `write` | 精确字符串替换；默认要求只匹配一处，`replace_all=true` 才全部替换；拒绝二进制、非 UTF-8 和超过 1MB 的文件。 |
+| `file.delete` | `filesystem` + `write` | 只删除普通文件或空目录；不跟随符号链接，不递归删除非空目录；需要审批。 |
+| `file.move` | `filesystem` + `write` | 在工作区内移动或重命名；目标必须不存在，不覆盖现有文件；需要审批。 |
+| `shell.run` | `process` + `filesystem` + `write` | 在工作区执行命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。 |
 
 文件工具不支持任意磁盘路径，也不读取二进制；`web.fetch` 不做浏览器渲染，只返回服务端可见的文本/HTML/JSON/XML。
+
+#### 工作区配置
+
+```powershell
+dimworld-cli.exe --agent-workspace E:\GitHub\CYSJ-hybrid-20261203
+# 或
+$env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
+```
+
+- 默认值是 `<data-dir>/agent-workspace`；指向项目根目录后，Agent 才能真正扫描、读取和修改项目文件。
+- 工作区是一个根目录边界，不是整块磁盘：所有 `file.*` 与 `shell.run` 仍只能落到这个根目录内，路径逃逸和符号链接都会被拒绝。
+- 考证笔记、草稿箱固定使用 `<data-dir>/agent-workspace`，不会因为工作区指向源码树而把整个项目塞进草稿箱。
+- 启动日志会打印 `agent workspace = <path>`；`GET /api/agent/tools` 同时返回 `workspace` 和 `draft_workspace`，便于确认当前进程实际使用的目录。
 
 #### 多轮上下文
 
@@ -221,8 +244,9 @@
 5. 页面在 1280px、900px 和手机宽度下可用；键盘可操作审批按钮与表单。
 6. `cargo fmt --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、
    `cargo test --locked --workspace` 通过；前端静态资源可被服务端正确返回。
-7. 默认数据目录、未配置媒体端口时 `/api/agent/tools` 返回 16 个内置工具；`web.search`/`web.fetch`
+7. 未配置媒体端口时 `/api/agent/tools` 返回 21 个内置工具；`web.search`/`web.fetch`
    声明 `network`，`file.*` 声明 `filesystem`，`shell.run` 声明 `process + filesystem + write`。
+   `file.edit` / `file.delete` / `file.move` 同时是 `write` 权限。
 8. 2026-12-05 本机实测：中文 `web.search("宿州天气")` 返回 5 条去重结果，摘要来自天气页；
    英文 `web.search("OpenAI")` 走 Bing RSS 返回官网；`web.fetch("https://example.com/")` 返回
    `Example Domain` 文本。对应手动网络测试为 `live_web_search_returns_distinct_results` 和
@@ -237,3 +261,13 @@
     草稿箱的「Agent 草稿」区可进入目录并预览；测试笔记已清理。
 11. 考证边界实测：空关键词、空摘录返回 400；`127.0.0.1` 抓取返回 403；`../` 工作区路径
     返回 403；不提供任意磁盘路径，也不把网页内容直接写入世界书。
+12. 2026-12-06 本机实测：以 `--agent-workspace E:\GitHub\CYSJ-hybrid-20261203` 启动后，
+    `GET /api/agent/tools` 返回 21 个工具，`workspace` 为项目根目录；Agent 页面显示
+    「文件工作区：E:\GitHub\CYSJ-hybrid-20261203」，工具计数 `21/21`。
+13. 2026-12-06 本机真实运行：`file.glob` 找到 `crates/dimworld-api/src/agent_general.rs`，
+    `file.grep` 搜到 `file.delete` 第 1085 行；另一轮流式运行中批准 `file.write` 写入
+    `agent-e2e/note.txt`（内容 `first`），再依次批准 `file.edit` 改成 `second`、`file.move`
+    改名为 `renamed.txt`、`file.delete` 删除；运行后文件确实不存在，测试目录已清理。
+14. 2026-12-06 本机真实运行：`allow_process=false` 时 `shell.run` 被运行层拒绝；
+    打开 `allow_process` 并批准审批后，`shell.run` 在工作区执行 `git rev-parse --short HEAD`，
+    退出码 0，返回 `5a91cbe`，证明进程能力仍需单独开关和审批。

@@ -162,7 +162,8 @@ async fn call_general_tool(
     name: &str,
     arguments: Value,
 ) -> Result<Value, ApiError> {
-    let tools = crate::agent_general::general_tools(state.engine.store.root()).map_err(|err| {
+    let workspace = state.engine.store.root().join("agent-workspace");
+    let tools = crate::agent_general::general_tools(&workspace).map_err(|err| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("初始化 Agent 工具失败: {err}"),

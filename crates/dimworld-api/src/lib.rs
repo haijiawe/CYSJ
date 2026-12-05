@@ -95,6 +95,9 @@ impl MediaServices {
 pub struct ApiState {
     pub engine: Arc<Engine>,
     pub web_dir: PathBuf,
+    /// 通用 Agent 文件工具的根目录。CLI 可用 `--agent-workspace` 指向项目目录；
+    /// 缺省仍是 `<data-dir>/agent-workspace`，不默认开放整块磁盘。
+    pub agent_workspace: PathBuf,
     /// 当前厂商 id，用于 `/api/server` 和设置页展示。
     pub provider_id: String,
     pub services: MediaServices,
@@ -1714,6 +1717,7 @@ mod tests {
         let state = Arc::new(ApiState {
             engine,
             web_dir: root.join("web"),
+            agent_workspace: root.join("agent-workspace"),
             provider_id: "openai".into(),
             services,
             extensions: Arc::new(ExtensionHost::new(&root)),

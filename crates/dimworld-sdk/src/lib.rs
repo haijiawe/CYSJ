@@ -199,6 +199,7 @@ impl DimworldBuilder {
         let state = Arc::new(ApiState {
             engine: engine.clone(),
             web_dir: self.web_dir,
+            agent_workspace: data_dir.join("agent-workspace"),
             provider_id: self.provider_id,
             services,
             extensions: Arc::new(ExtensionHost::new(&data_dir)),
