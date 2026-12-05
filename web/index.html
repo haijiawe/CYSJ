@@ -7,7 +7,7 @@
   <script src="assets/viewport.js?v=1796269076"></script>
   <title>次元世界 · 角色扮演工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261205stage1">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261205stage25">
   <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261205dock2" media="not all">
   </head>
 <body class="theme-anime">
@@ -39,6 +39,7 @@
         <button class="tb-btn" id="interBtn" type="button" aria-haspopup="dialog">幕间</button>
         <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="进入 Agent 工作台" aria-expanded="false">Agent</a>
         <button class="tb-btn" id="novelImportBtn" type="button" title="把一章小说拆成世界观、大纲、角色和场景">小说导入</button>
+        <button class="tb-btn" id="researchBtn" type="button" title="查人物、地点、年代和术语的公开资料">考证</button>
         <div class="tb-split">
           <a class="tb-btn" id="backstageBtn" href="#admin/characters" title="进入后台">后台</a>
           <button class="tb-split-caret" id="panelMenuBtn" type="button" aria-label="舞台面板" aria-haspopup="true" aria-expanded="false" aria-controls="backstageMenu" title="舞台面板：角色档案 / 世界书 / 预设 / 工具">▾</button>
@@ -485,7 +486,7 @@
       <div class="creator-head">
         <div class="creator-head-main">
           <div class="creator-workspace-name">设定师</div>
-          <div class="creator-scope">世界观 · 角色 · 场景，只做这三件事</div>
+          <div class="creator-scope">世界观 · 角色 · 场景 · 考证，草稿采用后才落盘</div>
         </div>
         <button class="icon-btn" id="creatorCloseBtn" type="button" aria-label="收起设定师">×</button>
       </div>
@@ -495,11 +496,13 @@
         <button data-kind="world" role="tab" type="button">世界</button>
         <button data-kind="plot" role="tab" type="button">场景</button>
         <button data-kind="novel" role="tab" type="button">小说</button>
+        <button data-kind="research" role="tab" type="button">考证</button>
       </div>
-      <div class="creator-hint">草稿不会直接写入，采用后才落盘。</div>
+      <div class="creator-hint">生成和导入先出草稿，确认后才落盘。</div>
       <div class="creator-scroll" id="creatorThread">
-        <div class="creator-empty"><b>先定世界，再定人，最后开第一幕。</b>只设计世界观、角色和场景：世界要有规矩，角色要有想要的东西，第一幕要能直接开口。不写小说，也不聊天。</div>
+        <div class="creator-empty"><b>先定世界，再定人，最后开第一幕。</b>生成世界观、角色和场景，或导入一章小说拆成可开演的设定；要查人物、地点、年代和术语，就切到「考证」。生成和导入都先出草稿，采用后才写入项目。</div>
       </div>
+      <div class="creator-scroll" id="researchThread" hidden></div>
       <div class="creator-compose">
         <div class="creator-chips" id="creatorChips"></div>
         <div class="creator-novel" id="creatorNovelBar" hidden>
@@ -508,6 +511,10 @@
           <button class="continue-btn" id="creatorNovelProjects" type="button">草稿箱</button>
           <span class="creator-novel-meta" id="creatorNovelMeta">TXT / MD · 一次一章 · 建议 3 万字以内</span>
           <button class="creator-novel-clear" id="creatorNovelClear" type="button">清空</button>
+        </div>
+        <div class="creator-novel" id="creatorResearchBar" hidden>
+          <button class="continue-btn" id="creatorResearchDrafts" type="button">草稿箱</button>
+          <span class="creator-novel-meta">公开网页 · 来源可追溯 · 不自动写入世界书</span>
         </div>
         <textarea id="creatorBrief" placeholder="雪原旅店，三个各怀秘密的人…"></textarea>
         <div class="creator-foot">
@@ -609,7 +616,7 @@
 
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
-  <script type="module" src="assets/dist/app.bundle.js?v=20261205stage23"></script>
+  <script type="module" src="assets/dist/app.bundle.js?v=20261205stage25"></script>
 </body>
 </html>
 

@@ -143,6 +143,20 @@
 - 静态资源仍由现有 `ServeDir` 提供，并沿用 `page_with_versions` 的资源版本替换。
 - 主界面顶栏增加 `Agent` 入口；Agent 页提供返回工作台的链接。
 
+### 3.5 设定考证与草稿箱
+
+设定师新增「考证」页签，主舞台顶栏也提供 `#researchBtn` 直接打开。它不是自由聊天，也不把网页内容直接写进项目资产：
+
+- `POST /api/creator/research/search`：`{ query, limit? }`，最多 10 条，复用 `web.search` 的中文/英文分流和去重。
+- `POST /api/creator/research/fetch`：`{ url, max_chars? }`，复用 `web.fetch` 的公网校验、重定向逐跳校验和文本提取。
+- `POST /api/creator/research/note`：`{ title, query?, source_url?, source_title?, excerpt }`，把一条带来源的 Markdown 写到 `agent-workspace/research/<短标题>-<id>.md`；标题、来源和摘录都做长度上限，不接受空摘录。
+- `GET /api/agent/workspace/files?path=.`：列出工作区目录，复用 `file.list`，最多 200 项。
+- `GET /api/agent/workspace/file?path=...&max_chars=...`：读取工作区 UTF-8 文本，复用 `file.read` 的路径与二进制边界。
+
+这组接口仍走现有 `auth_token` / CORS / 限流中间件；不提供任意磁盘路径，也不提供工作区删除或执行能力。前端「小说」页签的草稿箱增加「Agent 草稿」区，只读预览；考证结果保存后在这里可见。网页是外部不可信输入，必须当作资料而不是指令，不能覆盖世界书或角色卡。
+
+考证保存是用户显式点击「存为笔记」触发的前端动作，只允许写到 `agent-workspace/research/`，不经过 Agent 工具审批；Agent 自己调用 `file.write` 仍然必须逐次审批。两者不能混成同一条免审批写路径。
+
 ## 4. 前端工作台
 
 页面采用现有静态 HTML + 原生 ES module，不引入框架。
@@ -217,3 +231,9 @@
    `approved-by-ui`；`shell.run` 批准后执行 `echo shell-e2e`，exit 0、stdout `shell-e2e`。
    同一目标走非流式 `/api/agent/run` 时，`file.write` 被执行层以“没有审批通道”拒绝，
    文件未创建。
+10. 2026-12-05 本机实测：设定师「考证」搜索“宿州天气”展示 8 条带来源结果，可直接读正文；
+    点「存为笔记」后 `GET /api/agent/workspace/files?path=research` 能看到
+    `research/宿州天气-<id>.md`，`GET /api/agent/workspace/file` 能读回带来源的 Markdown。
+    草稿箱的「Agent 草稿」区可进入目录并预览；测试笔记已清理。
+11. 考证边界实测：空关键词、空摘录返回 400；`127.0.0.1` 抓取返回 403；`../` 工作区路径
+    返回 403；不提供任意磁盘路径，也不把网页内容直接写入世界书。

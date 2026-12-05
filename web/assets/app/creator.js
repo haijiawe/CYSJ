@@ -2,7 +2,7 @@
 //
 // 一句 brief → 结构化草稿 → 采用。小说草稿会同步到 novel_projects，
 // 采用后还能把下一章追加到同一个世界。
-import { escapeHtml, getJSON, postJSON, putJSON, deleteJSON, toast } from "./api.js";
+import { escapeAttr, escapeHtml, getJSON, postJSON, putJSON, deleteJSON, toast } from "./api.js";
 import { state } from "./state.js";
 import { $ } from "./dom.js";
 import { messageText } from "./format.js";
@@ -20,10 +20,15 @@ let openedFromAgent = false;
 let novelText = "";
 let novelName = "";
 let novelProjectId = "";
+let researchQuery = "";
+let researchResults = [];
+const researchFetched = new Map();
+const researchSaved = new Set();
+let agentDraftPath = ".";
 const drafts = new Map();
 const contextOn = { scene: true, cast: true, recent: true };
 
-const KIND_LABEL = { ensemble: "成团", character: "角色", world: "世界", plot: "场景", novel: "小说" };
+const KIND_LABEL = { ensemble: "成团", character: "角色", world: "世界", plot: "场景", novel: "小说", research: "考证" };
 
 function isMobileLayout() {
   return window.matchMedia("(max-width: 960px)").matches;
@@ -709,16 +714,197 @@ function appendCard(response, brief = "", note = "", options = {}) {
   return draftSeq;
 }
 
+function isResearchUrl(value) {
+  return /^https?:\/\/\S+$/i.test(String(value || "").trim());
+}
+
+function researchHost(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch {
+    return String(url || "");
+  }
+}
+
+function renderResearchHome() {
+  const thread = $("#researchThread");
+  if (!thread) return;
+  thread.innerHTML = `<div class="research-home">
+    <div class="novel-section-head">设定考证<span>公开网页 · 来源可追溯</span></div>
+    <p class="creator-note">查人物、地点、年代、术语和背景资料。网页只作参考，不会自动写入世界书；觉得有用再点「存为笔记」。</p>
+    <div class="research-status" id="researchStatus">输入关键词，或粘贴一个公开网址。Ctrl+Enter 开始。</div>
+    <div class="research-results" id="researchResults"></div>
+  </div>`;
+  thread.dataset.ready = "1";
+}
+
+function researchCardHtml(item, index) {
+  const url = String(item?.url || "");
+  const title = String(item?.title || researchHost(url) || "未命名来源");
+  const snippet = String(item?.snippet || "").trim();
+  const fetched = researchFetched.get(url);
+  const saved = researchSaved.has(url);
+  const body = fetched
+    ? `<div class="research-body">${escapeHtml(String(fetched.text || "").slice(0, 6000))}${fetched.truncated ? '<div class="research-more">正文已截断，可在来源页继续读。</div>' : ""}</div>`
+    : "";
+  return `<article class="research-source" data-research-index="${index}">
+    <div class="research-source-head"><b>${escapeHtml(title)}</b><span>${escapeHtml(researchHost(url))}</span></div>
+    <div class="research-url">${escapeHtml(url)}</div>
+    ${snippet ? `<p class="research-snippet">${escapeHtml(snippet)}</p>` : ""}
+    ${body}
+    <div class="research-actions">
+      <button class="continue-btn" type="button" data-research-fetch="${index}"${fetched ? " disabled" : ""}>${fetched ? "已读正文" : "读正文"}</button>
+      <button class="continue-btn" type="button" data-research-note="${index}"${saved ? " disabled" : ""}>${saved ? "已存为笔记" : "存为笔记"}</button>
+      <a class="research-open" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">打开来源</a>
+    </div>
+  </article>`;
+}
+
+function renderResearchResults(status = "", failed = false) {
+  const thread = $("#researchThread");
+  if (!thread) return;
+  if (!thread.querySelector(".research-home")) renderResearchHome();
+  const statusEl = $("#researchStatus");
+  if (statusEl) {
+    statusEl.textContent = status || "输入关键词，或粘贴一个公开网址。Ctrl+Enter 开始。";
+    statusEl.classList.toggle("is-error", failed);
+  }
+  const resultsEl = $("#researchResults");
+  if (!resultsEl) return;
+  resultsEl.innerHTML = researchResults.length
+    ? researchResults.map((item, index) => researchCardHtml(item, index)).join("")
+    : `<div class="research-empty">${failed ? "这次没有拿到可用结果；换关键词，或直接粘贴一个公开网址。" : "还没有结果。"}</div>`;
+}
+
+async function fetchResearchSource(index, options = {}) {
+  const item = researchResults[index];
+  if (!item?.url) return;
+  const button = $("#researchThread")?.querySelector(`[data-research-fetch="${index}"]`);
+  if (button) {
+    button.disabled = true;
+    button.textContent = "读取…";
+  }
+  try {
+    const fetched = await postJSON("api/creator/research/fetch", {
+      url: item.url,
+      max_chars: 20000,
+    });
+    researchFetched.set(item.url, fetched);
+    renderResearchResults(`${options.silent ? "已读取网址" : "已读取正文"} · ${researchHost(item.url)}`);
+  } catch (err) {
+    renderResearchResults(`读正文失败：${err.message}`, true);
+    if (!options.silent) toast(`读正文失败：${err.message}`, true);
+  }
+}
+
+async function runResearch(raw) {
+  const query = String(raw || "").trim();
+  if (!query) {
+    $("#creatorBrief")?.focus();
+    toast("先输入关键词或公开网址", true);
+    return;
+  }
+  if (query.length > 300) {
+    toast("关键词最多 300 字", true);
+    return;
+  }
+  researchQuery = query;
+  researchResults = [];
+  researchFetched.clear();
+  researchSaved.clear();
+  renderResearchHome();
+  setBusy(true);
+  try {
+    if (isResearchUrl(query)) {
+      researchResults = [
+        {
+          title: researchHost(query),
+          url: query,
+          snippet: "直接读取的公开网页",
+        },
+      ];
+      renderResearchResults("正在读取网址…");
+      await fetchResearchSource(0, { silent: true });
+    } else {
+      renderResearchResults("正在查公开网页…");
+      const response = await postJSON("api/creator/research/search", {
+        query,
+        limit: 8,
+      });
+      researchResults = Array.isArray(response?.results) ? response.results : [];
+      renderResearchResults(`找到 ${researchResults.length} 条 · 来源可追溯，内容只作参考`);
+    }
+  } catch (err) {
+    renderResearchResults(`查资料失败：${err.message}`, true);
+    toast(`查资料失败：${err.message}`, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function saveResearchNote(index, button) {
+  const item = researchResults[index];
+  if (!item?.url) return;
+  const fetched = researchFetched.get(item.url);
+  const excerpt = String(fetched?.text || item.snippet || "").trim();
+  if (!excerpt) {
+    toast("这条来源还没有正文或摘要；先点「读正文」再存", true);
+    return;
+  }
+  if (button) {
+    button.disabled = true;
+    button.textContent = "保存中…";
+  }
+  try {
+    const saved = await postJSON("api/creator/research/note", {
+      title: isResearchUrl(researchQuery) ? researchHost(item.url) : researchQuery || item.title || researchHost(item.url),
+      query: researchQuery,
+      source_url: item.url,
+      source_title: item.title || "",
+      excerpt,
+    });
+    researchSaved.add(item.url);
+    renderResearchResults(`已存到草稿箱：${saved.path || "research/"}`);
+    document.dispatchEvent(new CustomEvent("dimworld:agent-drafts-changed"));
+    toast(`已存为笔记：${saved.path || "research/"}`);
+  } catch (err) {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "存为笔记";
+    }
+    toast(`存笔记失败：${err.message}`, true);
+  }
+}
+
+
 function setBusy(busy) {
   const button = $("#creatorGo");
   if (!button) return;
-  const label = activeKind() === "ensemble" ? "生成一组" : activeKind() === "novel" ? "拆这一章" : "写一版";
-  const working = activeKind() === "ensemble" ? "搭班底…" : activeKind() === "novel" ? "读这一章…" : "写一版…";
+  const label =
+    activeKind() === "research"
+      ? "查资料"
+      : activeKind() === "ensemble"
+        ? "生成一组"
+        : activeKind() === "novel"
+          ? "拆这一章"
+          : "写一版";
+  const working =
+    activeKind() === "research"
+      ? "查资料…"
+      : activeKind() === "ensemble"
+        ? "搭班底…"
+        : activeKind() === "novel"
+          ? "读这一章…"
+          : "写一版…";
   button.disabled = busy;
   button.textContent = busy ? working : label;
 }
 
 async function generate(brief, previous = null) {
+  if (activeKind() === "research") {
+    await runResearch(brief);
+    return;
+  }
   let text = String(brief || "").trim();
   if (activeKind() === "novel") {
     if (novelText.trim().length < 200) {
@@ -809,6 +995,90 @@ async function searchNovelProjects(rawQuery) {
   }
 }
 
+function formatBytes(value) {
+  const bytes = Number(value);
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function workspacePathLabel(path) {
+  return !path || path === "." ? "工作区根目录" : path;
+}
+
+function workspaceParent(path) {
+  const parts = String(path || "")
+    .split("/")
+    .filter(Boolean);
+  parts.pop();
+  return parts.join("/") || ".";
+}
+
+function renderAgentDraftList(response) {
+  const list = $("#agentDraftList");
+  if (!list) return;
+  agentDraftPath = String(response?.path || ".");
+  const entries = Array.isArray(response?.entries) ? response.entries : [];
+  const count = $("#agentDraftCount");
+  if (count) count.textContent = `${entries.length} 项`;
+  const up =
+    agentDraftPath !== "."
+      ? '<button class="agent-draft-up" type="button" data-agent-up>↑ 上一级</button>'
+      : "";
+  const rows = entries.length
+    ? entries
+        .map((entry) => {
+          const path = String(entry.path || "");
+          const name = String(entry.name || path || "未命名");
+          if (entry.is_dir) {
+            return `<button class="agent-draft-row is-dir" type="button" data-agent-dir="${escapeAttr(path)}">
+              <b>${escapeHtml(name)}</b><span>目录</span>
+            </button>`;
+          }
+          const meta = [formatBytes(entry.bytes), entry.is_symlink ? "符号链接" : ""].filter(Boolean).join(" · ");
+          return `<button class="agent-draft-row" type="button" data-agent-file="${escapeAttr(path)}">
+            <b>${escapeHtml(name)}</b><span>${escapeHtml(meta || "文件")}</span>
+          </button>`;
+        })
+        .join("")
+    : '<div class="draft-raw">还没有文件。到「考证」里存一条笔记，或让 Agent 写一个草稿。</div>';
+  list.innerHTML = `<div class="agent-draft-head"><span>${escapeHtml(workspacePathLabel(agentDraftPath))}</span>${up}</div>${rows}`;
+}
+
+async function loadAgentDrafts(path = ".") {
+  const list = $("#agentDraftList");
+  if (!list) return;
+  list.innerHTML = '<div class="draft-raw">读取工作区…</div>';
+  try {
+    const response = await getJSON(`api/agent/workspace/files?path=${encodeURIComponent(path || ".")}`);
+    renderAgentDraftList(response);
+  } catch (err) {
+    list.innerHTML = `<div class="draft-raw">草稿箱读取失败：${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function openAgentDraftFile(path) {
+  const preview = $("#agentDraftPreview");
+  if (!preview) return;
+  preview.hidden = false;
+  preview.innerHTML = '<div class="draft-raw">读取文件…</div>';
+  try {
+    const response = await getJSON(
+      `api/agent/workspace/file?path=${encodeURIComponent(path)}&max_chars=40000`,
+    );
+    preview.innerHTML = `<div class="agent-draft-preview-head">
+      <b>${escapeHtml(response.path || path)}</b>
+      <span>${formatBytes(response.bytes)}${response.truncated ? " · 已截断" : ""}</span>
+      <button class="agent-draft-close" type="button" data-agent-preview-close>关闭</button>
+    </div>
+    <pre class="agent-draft-body">${escapeHtml(response.content || "")}</pre>`;
+  } catch (err) {
+    preview.innerHTML = `<div class="agent-draft-preview-head"><b>${escapeHtml(path)}</b><button class="agent-draft-close" type="button" data-agent-preview-close>关闭</button></div>
+      <div class="draft-raw">读取失败：${escapeHtml(err.message)}</div>`;
+  }
+}
+
 async function showNovelProjects() {
   const thread = $("#creatorThread");
   if (!thread) return;
@@ -826,7 +1096,12 @@ async function showNovelProjects() {
       <input id="novelProjectSearch" type="search" placeholder="搜书名、角色、场景、世界书…" autocomplete="off">
       <button type="button" data-novel-search>搜</button>
     </div>
-    <div class="novel-projects" id="novelProjectRows">${novelProjectRows(projects)}</div></div>`;
+    <div class="novel-projects" id="novelProjectRows">${novelProjectRows(projects)}</div>
+    <div class="novel-section-head">Agent 草稿<span id="agentDraftCount">读取中…</span></div>
+    <p class="creator-note">Agent 和「考证」写下的文件都在工作区；点目录进入，点文件预览。这里只读，不会改项目资产。</p>
+    <div class="agent-drafts" id="agentDraftList"><div class="draft-raw">读取工作区…</div></div>
+    <div class="agent-draft-preview" id="agentDraftPreview" hidden></div></div>`;
+  await loadAgentDrafts(".");
 }
 
 async function openNovelProject(id) {
@@ -1143,6 +1418,7 @@ async function adoptPlot(draft) {
 
 function switchKind(next) {
   kind = next;
+  const researchMode = next === "research";
   document.querySelectorAll("#creatorTabs [data-kind]").forEach((button) => {
     const on = button.dataset.kind === next;
     button.classList.toggle("on", on);
@@ -1150,10 +1426,23 @@ function switchKind(next) {
   });
   const bar = $("#creatorNovelBar");
   if (bar) bar.hidden = next !== "novel";
+  const researchBar = $("#creatorResearchBar");
+  if (researchBar) researchBar.hidden = !researchMode;
+  const chips = $("#creatorChips");
+  if (chips) chips.hidden = researchMode;
+  const draftThread = $("#creatorThread");
+  if (draftThread) draftThread.hidden = researchMode;
+  const researchThread = $("#researchThread");
+  if (researchThread) researchThread.hidden = !researchMode;
+  if (researchMode && researchThread && !researchThread.dataset.ready) {
+    renderResearchHome();
+    researchThread.dataset.ready = "1";
+  }
   const brief = $("#creatorBrief");
   if (brief) {
-    brief.placeholder =
-      next === "novel"
+    brief.placeholder = researchMode
+      ? "人物、地点、年代、术语，或一个公开网址…"
+      : next === "novel"
         ? "书名或改编要求（可选）…"
         : next === "ensemble"
           ? "雪原旅店，三个各怀秘密的人…"
@@ -1165,11 +1454,21 @@ function switchKind(next) {
   }
   const go = $("#creatorGo");
   if (go && !go.disabled) {
-    go.textContent = next === "ensemble" ? "生成一组" : next === "novel" ? "拆这一章" : "写一版";
+    go.textContent = researchMode
+      ? "查资料"
+      : next === "ensemble"
+        ? "生成一组"
+        : next === "novel"
+          ? "拆这一章"
+          : "写一版";
   }
   const hint = $("#creatorHint");
   if (hint) {
-    hint.textContent = next === "novel" ? "选一章 TXT / MD，Ctrl+Enter 拆解" : "Ctrl+Enter 生成一组";
+    hint.textContent = researchMode
+      ? "只查公开网页 · Ctrl+Enter 查资料"
+      : next === "novel"
+        ? "选一章 TXT / MD，Ctrl+Enter 拆解"
+        : "Ctrl+Enter 生成一组";
   }
 }
 
@@ -1219,10 +1518,18 @@ export function initCreator() {
   document.addEventListener("dimworld:open-creator", () => openCreator({ fromAgent: true }));
   document.addEventListener("dimworld:close-creator", closeCreator);
   $("#novelImportBtn")?.addEventListener("click", () => openCreator({ kind: "novel" }));
+  $("#researchBtn")?.addEventListener("click", () => openCreator({ kind: "research" }));
   $("#creatorNovelPick")?.addEventListener("click", () => $("#creatorNovelFile")?.click());
   $("#creatorNovelFile")?.addEventListener("change", (event) => setNovelFile(event.target.files?.[0]));
   $("#creatorNovelClear")?.addEventListener("click", clearNovelFile);
   $("#creatorNovelProjects")?.addEventListener("click", showNovelProjects);
+  $("#creatorResearchDrafts")?.addEventListener("click", () => {
+    switchKind("novel");
+    showNovelProjects();
+  });
+  document.addEventListener("dimworld:agent-drafts-changed", () => {
+    if ($("#agentDraftList")) loadAgentDrafts(agentDraftPath);
+  });
   window.addEventListener("resize", () => {
     if (openedFromAgent && isCreatorOpen()) positionCreatorFromAgent();
   });
@@ -1243,6 +1550,17 @@ export function initCreator() {
     contextOn[key] = !contextOn[key];
     renderChips();
   });
+  $("#researchThread")?.addEventListener("click", (event) => {
+    const fetchButton = event.target.closest("[data-research-fetch]");
+    if (fetchButton) {
+      fetchResearchSource(Number(fetchButton.dataset.researchFetch));
+      return;
+    }
+    const noteButton = event.target.closest("[data-research-note]");
+    if (noteButton) {
+      saveResearchNote(Number(noteButton.dataset.researchNote), noteButton);
+    }
+  });
   $("#creatorGo")?.addEventListener("click", () => {
     generate($("#creatorBrief")?.value, pendingPrevious);
     pendingPrevious = null;
@@ -1260,6 +1578,29 @@ export function initCreator() {
     searchNovelProjects(event.target.value).catch((err) => toast(err.message, true));
   });
   $("#creatorThread")?.addEventListener("click", async (event) => {
+    const upButton = event.target.closest("[data-agent-up]");
+    if (upButton) {
+      await loadAgentDrafts(workspaceParent(agentDraftPath));
+      return;
+    }
+    const dirButton = event.target.closest("[data-agent-dir]");
+    if (dirButton) {
+      await loadAgentDrafts(dirButton.dataset.agentDir || ".");
+      return;
+    }
+    const fileButton = event.target.closest("[data-agent-file]");
+    if (fileButton) {
+      await openAgentDraftFile(fileButton.dataset.agentFile || "");
+      return;
+    }
+    if (event.target.closest("[data-agent-preview-close]")) {
+      const preview = $("#agentDraftPreview");
+      if (preview) {
+        preview.hidden = true;
+        preview.innerHTML = "";
+      }
+      return;
+    }
     const searchButton = event.target.closest("[data-novel-search]");
     if (searchButton) {
       await searchNovelProjects($("#novelProjectSearch")?.value || "");

@@ -316,6 +316,7 @@ mod ensemble;
 mod mcp_admin;
 mod novel;
 mod recall;
+mod research;
 
 pub use agent_approval::AgentApprovalHub;
 pub use mcp_admin::{clear_mcp_client_cache, load_persisted_mcp_config, save_persisted_mcp_config};
@@ -474,6 +475,14 @@ pub fn router(state: Arc<ApiState>) -> Router {
             get(novel::list_projects).post(novel::save_project),
         )
         .route("/api/creator/novel/search", get(novel::search_projects))
+        .route("/api/creator/research/search", post(research::search))
+        .route("/api/creator/research/fetch", post(research::fetch))
+        .route("/api/creator/research/note", post(research::save_note))
+        .route("/api/agent/workspace/files", get(research::list_workspace))
+        .route(
+            "/api/agent/workspace/file",
+            get(research::read_workspace_file),
+        )
         .route(
             "/api/creator/novel/projects/{id}",
             get(novel::get_project).delete(novel::delete_project),
