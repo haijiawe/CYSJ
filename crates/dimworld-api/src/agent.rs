@@ -412,8 +412,8 @@ async fn prepare_run(
         tracing::warn!(error = %err, "Agent 启动前刷新 MCP OAuth 失败，继续用现有工具");
     }
 
-    let max_steps = body.max_steps.unwrap_or(6).clamp(1, 12);
-    let max_tool_calls = body.max_tool_calls.unwrap_or(6).clamp(0, 12);
+    let max_steps = body.max_steps.unwrap_or(6).clamp(1, 24);
+    let max_tool_calls = body.max_tool_calls.unwrap_or(6).clamp(0, 24);
     let policy = AgentPolicy {
         max_steps,
         max_tool_calls,
@@ -426,7 +426,7 @@ async fn prepare_run(
             allow_process: body.allow_process.unwrap_or(false),
             allow_filesystem: body.allow_filesystem.unwrap_or(false),
         },
-        timeout_ms: 120_000,
+        timeout_ms: 300_000,
     };
     let estimated = 900u64.saturating_mul(max_steps as u64);
     let quota = reserve_token_quota_for(state, estimated).await?;
@@ -571,11 +571,11 @@ async fn prepare_resume(
     let max_steps = body
         .max_steps
         .unwrap_or(prior_limits.max_steps)
-        .clamp(1, 12);
+        .clamp(1, 24);
     let max_tool_calls = body
         .max_tool_calls
         .unwrap_or(prior_limits.max_tool_calls)
-        .clamp(0, 12);
+        .clamp(0, 24);
     if prior.steps.len() >= max_steps {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -618,7 +618,7 @@ async fn prepare_resume(
             allow_process,
             allow_filesystem,
         },
-        timeout_ms: 120_000,
+        timeout_ms: 300_000,
     };
     let registry = match build_registry(state) {
         Ok(registry) => registry,
@@ -1775,6 +1775,10 @@ fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
         crate::agent_general::general_tools(&state.agent_workspace)
             .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err))?,
     );
+    builtins.extend(
+        crate::agent_coding::coding_tools(&state.agent_workspace)
+            .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err))?,
+    );
     // 媒体工具只在服务端真的配置了端口时出现，避免目录里挂一堆必然 503 的空工具。
     if state.services.image.is_some() && state.extensions.is_enabled("image") {
         builtins.push(Arc::new(ImageGenerateTool {
@@ -2005,6 +2009,15 @@ fn is_builtin_tool(name: &str) -> bool {
             | "file.list"
             | "file.read"
             | "file.write"
+            | "file.edit"
+            | "file.glob"
+            | "file.grep"
+            | "file.delete"
+            | "file.move"
+            | "file.patch"
+            | "file.rollback"
+            | "code.search"
+            | "code.diagnostics"
             | "shell.run"
     )
 }

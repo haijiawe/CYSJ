@@ -360,8 +360,8 @@ function setPermissionMode(mode) {
 function applyCodingMode() {
   setPermissionMode("full");
   state.codingMode = true;
-  if (el.maxSteps) el.maxSteps.value = "12";
-  if (el.maxToolCalls) el.maxToolCalls.value = "12";
+  if (el.maxSteps) el.maxSteps.value = "24";
+  if (el.maxToolCalls) el.maxToolCalls.value = "24";
   updatePermissionSummary();
   toast("已切到编程模式：文件、搜索、命令与测试；写操作和命令仍逐次审批。");
   el.goal?.focus();
@@ -1479,11 +1479,11 @@ function validationBody({ requireGoal }) {
   }
   const maxSteps = Number(el.maxSteps.value);
   const maxToolCalls = Number(el.maxToolCalls.value);
-  if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 12) {
-    throw new Error("最大步数必须是 1–12 的整数");
+  if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 24) {
+    throw new Error("最大步数必须是 1–24 的整数");
   }
-  if (!Number.isInteger(maxToolCalls) || maxToolCalls < 0 || maxToolCalls > 12) {
-    throw new Error("最大工具调用必须是 0–12 的整数");
+  if (!Number.isInteger(maxToolCalls) || maxToolCalls < 0 || maxToolCalls > 24) {
+    throw new Error("最大工具调用必须是 0–24 的整数");
   }
   const body = {
     protocol: el.protocol.value,

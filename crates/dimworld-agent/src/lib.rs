@@ -624,7 +624,7 @@ impl Default for AgentPolicy {
             allowed_tools: Vec::new(),
             denied_tools: Vec::new(),
             sandbox: SandboxPolicy::default(),
-            timeout_ms: 120_000,
+            timeout_ms: 300_000,
         }
     }
 }

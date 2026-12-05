@@ -31,12 +31,12 @@ const MAX_GREP_MATCHES: usize = 500;
 const MAX_GREP_LINE_CHARS: usize = 500;
 
 #[derive(Clone)]
-struct Workspace {
-    root: PathBuf,
+pub(crate) struct Workspace {
+    pub(crate) root: PathBuf,
 }
 
 impl Workspace {
-    fn new(root: PathBuf) -> Result<Self, String> {
+    pub(crate) fn new(root: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(&root)
             .map_err(|err| format!("创建 Agent 工作区失败 {}: {err}", root.display()))?;
         let root = std::fs::canonicalize(&root)
@@ -44,7 +44,7 @@ impl Workspace {
         Ok(Self { root })
     }
 
-    fn resolve(&self, raw: &str, allow_missing: bool) -> Result<PathBuf, ToolError> {
+    pub(crate) fn resolve(&self, raw: &str, allow_missing: bool) -> Result<PathBuf, ToolError> {
         let relative = normalize_relative(raw)?;
         let candidate = self.root.join(relative);
         if candidate.exists() {
@@ -77,7 +77,7 @@ impl Workspace {
         Ok(canonical.join(tail))
     }
 
-    fn display(&self, path: &Path) -> String {
+    pub(crate) fn display(&self, path: &Path) -> String {
         path.strip_prefix(&self.root)
             .unwrap_or(path)
             .components()
@@ -92,7 +92,11 @@ impl Workspace {
 
     /// 收集目录下的普通文件，供 glob / grep 使用。只做只读遍历：
     /// 不跟随符号链接，跳过 .git、target、node_modules 等重型目录。
-    fn collect_files(&self, start: &Path, limit: usize) -> Result<(Vec<PathBuf>, bool), ToolError> {
+    pub(crate) fn collect_files(
+        &self,
+        start: &Path,
+        limit: usize,
+    ) -> Result<(Vec<PathBuf>, bool), ToolError> {
         let mut files = Vec::new();
         let mut truncated = false;
         let mut stack = vec![(start.to_path_buf(), 0usize)];
@@ -145,7 +149,7 @@ impl Workspace {
 
     /// 解析一个已存在的叶子路径，不跟随最后一级符号链接。
     /// 删除/移动必须用这个入口，避免把“删除链接”变成“删除链接指向的目标”。
-    fn resolve_leaf(&self, raw: &str) -> Result<PathBuf, ToolError> {
+    pub(crate) fn resolve_leaf(&self, raw: &str) -> Result<PathBuf, ToolError> {
         let relative = normalize_relative(raw)?;
         if relative.as_os_str().is_empty() {
             return Err(ToolError::Denied("不能操作工作区根目录".into()));
@@ -289,7 +293,7 @@ pub fn general_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
         .user_agent("DimWorld-Agent/0.1 (+https://github.com/haijiawe/CYSJ)")
         .build()
         .map_err(|err| format!("创建 HTTP 客户端失败: {err}"))?;
-    Ok(vec![
+    let tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(WebSearchTool {
             client: client.clone(),
         }),
@@ -318,8 +322,11 @@ pub fn general_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
         Arc::new(FileMoveTool {
             workspace: workspace.clone(),
         }),
-        Arc::new(ShellRunTool { workspace }),
-    ])
+        Arc::new(ShellRunTool {
+            workspace: workspace.clone(),
+        }),
+    ];
+    Ok(tools)
 }
 
 struct WebSearchTool {
@@ -1226,97 +1233,122 @@ impl Tool for ShellRunTool {
             .and_then(Value::as_u64)
             .unwrap_or(20_000)
             .clamp(1_000, 60_000);
-        let dir = self.workspace.resolve(cwd, false)?;
-        let metadata = tokio::fs::metadata(&dir)
-            .await
-            .map_err(|err| ToolError::Failed(format!("读取工作目录失败: {err}")))?;
-        if !metadata.is_dir() {
-            return Err(ToolError::InvalidArguments("cwd 不是目录".into()));
-        }
-
-        #[cfg(windows)]
-        let mut process = {
-            let shell = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into());
-            let mut process = Command::new(shell);
-            process
-                .arg("/D")
-                .arg("/S")
-                .arg("/C")
-                .arg(format!("chcp 65001>nul & {command}"));
-            process
-        };
-        #[cfg(not(windows))]
-        let mut process = {
-            let mut process = Command::new("/bin/sh");
-            process.arg("-c").arg(&command);
-            process
-        };
-
-        process
-            .current_dir(&dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .env_clear();
-        for key in [
-            "PATH",
-            "HOME",
-            "USERPROFILE",
-            "TMP",
-            "TEMP",
-            "TMPDIR",
-            "SYSTEMROOT",
-            "WINDIR",
-            "COMSPEC",
-            "PATHEXT",
-            "LANG",
-            "LC_ALL",
-        ] {
-            if let Ok(value) = std::env::var(key) {
-                process.env(key, value);
-            }
-        }
-        let mut child = process
-            .spawn()
-            .map_err(|err| ToolError::Failed(format!("启动命令失败: {err}")))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| ToolError::Failed("无法捕获 stdout".into()))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| ToolError::Failed("无法捕获 stderr".into()))?;
-        let stdout_task = tokio::spawn(read_limited(stdout, MAX_COMMAND_OUTPUT));
-        let stderr_task = tokio::spawn(read_limited(stderr, MAX_COMMAND_OUTPUT));
-        let status =
-            match tokio::time::timeout(Duration::from_millis(timeout_ms), child.wait()).await {
-                Ok(result) => {
-                    result.map_err(|err| ToolError::Failed(format!("等待命令结束失败: {err}")))?
-                }
-                Err(_) => {
-                    let _ = child.kill().await;
-                    stdout_task.abort();
-                    stderr_task.abort();
-                    return Err(ToolError::Failed(format!("命令执行超时（{timeout_ms}ms）")));
-                }
-            };
-        let (stdout, stdout_truncated) = stdout_task
-            .await
-            .map_err(|err| ToolError::Failed(format!("读取 stdout 失败: {err}")))??;
-        let (stderr, stderr_truncated) = stderr_task
-            .await
-            .map_err(|err| ToolError::Failed(format!("读取 stderr 失败: {err}")))??;
+        let output = run_workspace_command(&self.workspace, &command, cwd, timeout_ms).await?;
         Ok(json!({
             "command": command,
-            "cwd": self.workspace.display(&dir),
-            "exit_code": status.code().unwrap_or(-1),
-            "stdout": stdout,
-            "stderr": stderr,
-            "truncated": stdout_truncated || stderr_truncated,
+            "cwd": output.cwd,
+            "exit_code": output.exit_code,
+            "stdout": output.stdout,
+            "stderr": output.stderr,
+            "truncated": output.truncated,
         }))
     }
+}
+
+pub(crate) struct CommandOutput {
+    pub(crate) cwd: String,
+    pub(crate) exit_code: i32,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+    pub(crate) truncated: bool,
+}
+
+pub(crate) async fn run_workspace_command(
+    workspace: &Workspace,
+    command: &str,
+    cwd: &str,
+    timeout_ms: u64,
+) -> Result<CommandOutput, ToolError> {
+    let dir = workspace.resolve(cwd, false)?;
+    let metadata = tokio::fs::metadata(&dir)
+        .await
+        .map_err(|err| ToolError::Failed(format!("读取工作目录失败: {err}")))?;
+    if !metadata.is_dir() {
+        return Err(ToolError::InvalidArguments("cwd 不是目录".into()));
+    }
+
+    #[cfg(windows)]
+    let mut process = {
+        let shell = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into());
+        let mut process = Command::new(shell);
+        process
+            .arg("/D")
+            .arg("/S")
+            .arg("/C")
+            .arg(format!("chcp 65001>nul & {command}"));
+        process
+    };
+    #[cfg(not(windows))]
+    let mut process = {
+        let mut process = Command::new("/bin/sh");
+        process.arg("-c").arg(command);
+        process
+    };
+
+    process
+        .current_dir(&dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .env_clear();
+    for key in [
+        "PATH",
+        "HOME",
+        "USERPROFILE",
+        "TMP",
+        "TEMP",
+        "TMPDIR",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "LANG",
+        "LC_ALL",
+        "CARGO_HOME",
+        "RUSTUP_HOME",
+    ] {
+        if let Ok(value) = std::env::var(key) {
+            process.env(key, value);
+        }
+    }
+    let mut child = process
+        .spawn()
+        .map_err(|err| ToolError::Failed(format!("启动命令失败: {err}")))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| ToolError::Failed("无法捕获 stdout".into()))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| ToolError::Failed("无法捕获 stderr".into()))?;
+    let stdout_task = tokio::spawn(read_limited(stdout, MAX_COMMAND_OUTPUT));
+    let stderr_task = tokio::spawn(read_limited(stderr, MAX_COMMAND_OUTPUT));
+    let status = match tokio::time::timeout(Duration::from_millis(timeout_ms), child.wait()).await {
+        Ok(result) => {
+            result.map_err(|err| ToolError::Failed(format!("等待命令结束失败: {err}")))?
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            stdout_task.abort();
+            stderr_task.abort();
+            return Err(ToolError::Failed(format!("命令执行超时（{timeout_ms}ms）")));
+        }
+    };
+    let (stdout, stdout_truncated) = stdout_task
+        .await
+        .map_err(|err| ToolError::Failed(format!("读取 stdout 失败: {err}")))??;
+    let (stderr, stderr_truncated) = stderr_task
+        .await
+        .map_err(|err| ToolError::Failed(format!("读取 stderr 失败: {err}")))??;
+    Ok(CommandOutput {
+        cwd: workspace.display(&dir),
+        exit_code: status.code().unwrap_or(-1),
+        stdout,
+        stderr,
+        truncated: stdout_truncated || stderr_truncated,
+    })
 }
 
 async fn read_limited<R: AsyncRead + Unpin>(

@@ -40,7 +40,7 @@
 
 ```json
 {
-  "count": 21,
+  "count": 25,
   "workspace": "E:\\GitHub\\CYSJ-hybrid-20261203",
   "draft_workspace": "E:\\GitHub\\CYSJ-recovery-20261203\\data-recovered-ui\\agent-workspace",
   "tools": [
@@ -55,11 +55,12 @@
 }
 ```
 
-- 内置目录随实现增长；2026-12-06 在未配置媒体端口时为 21 个
+- 内置目录随实现增长；2026-12-06 在未配置媒体端口时为 25 个
   （`chat.search`、`memory.search`、`memory.write`、`dice.roll`、`observation.read`、
   `worldbook.read`、`character.read`、`scene.read`、`scene.update`、`summary.create`、
   `web.search`、`web.fetch`、`file.list`、`file.read`、`file.write`、`file.edit`、
-  `file.glob`、`file.grep`、`file.delete`、`file.move`、`shell.run`）。
+  `file.glob`、`file.grep`、`file.delete`、`file.move`、`file.patch`、`file.rollback`、
+  `code.search`、`code.diagnostics`、`shell.run`）。
   `image.generate` / `tts.speak` 只在服务端配置了对应端口时注册。
 
 - `workspace` 是本次进程给 `file.*` / `shell.run` 用的根目录；`draft_workspace` 是考证笔记和草稿箱固定使用的数据目录，两者相互独立。前端在「可用工具」下方直接显示这两个路径。
@@ -82,6 +83,10 @@
 | `file.edit` | `filesystem` + `write` | 精确字符串替换；默认要求只匹配一处，`replace_all=true` 才全部替换；拒绝二进制、非 UTF-8 和超过 1MB 的文件。 |
 | `file.delete` | `filesystem` + `write` | 只删除普通文件或空目录；不跟随符号链接，不递归删除非空目录；需要审批。 |
 | `file.move` | `filesystem` + `write` | 在工作区内移动或重命名；目标必须不存在，不覆盖现有文件；需要审批。 |
+| `file.patch` | `filesystem` + `write` | 应用标准 unified diff，支持多文件修改、创建和删除；先校验所有 hunk 再统一写入，写入前自动创建 checkpoint，任一写入失败自动回滚；需要审批。 |
+| `file.rollback` | `filesystem` + `write` | 按 `file.patch` 返回的 checkpoint id 恢复文件；只接受当前工作区的 checkpoint，可重复回滚；需要审批。 |
+| `code.search` | `filesystem` | 文本符号索引：`symbols` 列出函数/结构体/类等定义，`definition` 按名找定义，`references` 找标识符引用；不执行代码。 |
+| `code.diagnostics` | `process` + `filesystem` + `write` | 运行诊断命令（默认 `cargo check --message-format=json --quiet`），解析文件、行列、错误码和消息；需要进程能力与审批，用于修改后复验。 |
 | `shell.run` | `process` + `filesystem` + `write` | 在工作区执行命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。 |
 
 文件工具不支持任意磁盘路径，也不读取二进制；`web.fetch` 不做浏览器渲染，只返回服务端可见的文本/HTML/JSON/XML。
@@ -198,11 +203,11 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 - `goal`（必填，多行）
 - `system`（可选）
 - `protocol`：`json` / `native` / `plan`
-- `max_steps`：1–12
-- `max_tool_calls`：0–12
+- `max_steps`：1–24
+- `max_tool_calls`：0–24
 - 能力开关：`allow_write`、`allow_network`、`allow_process`、`allow_filesystem`
 - 工具多选：默认全选；取消勾选后写入 `denied_tools`，避免出现“只选了一个工具却不知道其余工具仍可用”的歧义。
-- 输入框左侧「编程」按钮：设置 `allow_write/network/process/filesystem=true`，`max_steps=12`、`max_tool_calls=12`；写操作和命令仍需逐次审批。默认「标准」不打开 `allow_process`，所以 `shell.run` 会被运行层拒绝。
+- 输入框左侧「编程」按钮：设置 `allow_write/network/process/filesystem=true`，`max_steps=24`、`max_tool_calls=24`；写操作和命令仍需逐次审批。默认「标准」不打开 `allow_process`，所以 `shell.run` 和 `code.diagnostics` 会被运行层拒绝。
 
 提交前校验：
 
@@ -245,9 +250,10 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 5. 页面在 1280px、900px 和手机宽度下可用；键盘可操作审批按钮与表单。
 6. `cargo fmt --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、
    `cargo test --locked --workspace` 通过；前端静态资源可被服务端正确返回。
-7. 未配置媒体端口时 `/api/agent/tools` 返回 21 个内置工具；`web.search`/`web.fetch`
-   声明 `network`，`file.*` 声明 `filesystem`，`shell.run` 声明 `process + filesystem + write`。
-   `file.edit` / `file.delete` / `file.move` 同时是 `write` 权限。
+7. 未配置媒体端口时 `/api/agent/tools` 返回 25 个内置工具；`web.search`/`web.fetch`
+   声明 `network`，`file.*` 声明 `filesystem`，`shell.run` 与 `code.diagnostics` 声明
+   `process + filesystem + write`。`file.edit` / `file.delete` / `file.move` /
+   `file.patch` / `file.rollback` 同时是 `write` 权限。
 8. 2026-12-05 本机实测：中文 `web.search("宿州天气")` 返回 5 条去重结果，摘要来自天气页；
    英文 `web.search("OpenAI")` 走 Bing RSS 返回官网；`web.fetch("https://example.com/")` 返回
    `Example Domain` 文本。对应手动网络测试为 `live_web_search_returns_distinct_results` 和
@@ -264,7 +270,7 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     返回 403；不提供任意磁盘路径，也不把网页内容直接写入世界书。
 12. 2026-12-06 本机实测：以 `--agent-workspace E:\GitHub\CYSJ-hybrid-20261203` 启动后，
     `GET /api/agent/tools` 返回 21 个工具，`workspace` 为项目根目录；Agent 页面显示
-    「文件工作区：E:\GitHub\CYSJ-hybrid-20261203」，工具计数 `21/21`。
+    「文件工作区：E:\GitHub\CYSJ-hybrid-20261203」，工具计数 `21/21`（当时版本；本轮已扩到 25）。
 13. 2026-12-06 本机真实运行：`file.glob` 找到 `crates/dimworld-api/src/agent_general.rs`，
     `file.grep` 搜到 `file.delete` 第 1085 行；另一轮流式运行中批准 `file.write` 写入
     `agent-e2e/note.txt`（内容 `first`），再依次批准 `file.edit` 改成 `second`、`file.move`
@@ -275,3 +281,26 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 15. 2026-12-06 浏览器实测：默认「标准 · 21/21 工具」，`allow_process=false`、步数 6；
     点输入框左侧「编程」后变为「编程 · 21/21 工具」，`allow_process=true`、步数与工具调用均为 12，
     提示写操作和命令仍逐次审批。
+
+16. 2026-12-06 部署后浏览器实测：`GET /api/agent/tools` 返回 25 个工具；页面默认
+    「标准 · 25/25 工具」、步数 6，点「编程」后变为「编程 · 25/25 工具」，
+    `allow_process=true`、`allow_write=true`，步数与工具调用均为 24。
+
+17. 2026-12-06 本机真实修复闭环（运行 `a11858b7-99f8-4520-ba53-34c188741e76`）：
+    在隔离的 `agent-e2e/demo` 中，`code.diagnostics` 返回 `E0277`、文件
+    `agent-e2e/demo/src/main.rs:3:26`；`file.patch` 修改后再次诊断返回
+    `success=true`、`errors=0`、`exit_code=0`，运行状态 `completed`，最终只改了该文件。
+    同一轮真实运行 `274b23df-d818-421d-91ee-1baef2478849` 用 `code.search`
+    把 `FilePatchTool` 定位到 `crates/dimworld-api/src/agent_coding.rs:47`。
+    `file.patch` 创建/修改/删除与 `file.rollback` 恢复另有单元测试
+    `patch_edits_multiple_files_and_rolls_back`、`patch_creates_and_deletes_files`、
+    `patch_rejects_bad_hunk_without_writing`；临时 E2E 项目已清理。
+
+18. 2026-12-06 本机真实回滚（运行 `c95430a2-ae6d-4631-a80e-c7d3590b137f`）：
+    `file.patch` 把 `agent-e2e/rollback.txt` 从 `hello` 改为 `world` 并返回
+    checkpoint `30360-1796493093981905000-1`；`file.rollback` 返回 `restored=1`，
+    随后 `file.read` 读回 `hello`，运行状态 `completed`。临时文件已清理。
+
+19. 2026-12-06 重启最新 release 后浏览器实测：默认显示「标准 · 25/25 工具」，
+    `maxSteps`/`maxToolCalls` 的 DOM 上限均为 24；点「编程」后显示
+    「编程 · 25/25 工具」，输入值变为 24，按钮提示同步为「把步数调到 24」。
