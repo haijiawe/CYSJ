@@ -11,9 +11,10 @@ use dimworld_llm::{
     ChatDelta, ChatRequest, ChatStream, ChatToolCall, ChatUsage, LlmError, ModelPort,
 };
 use serde_json::json;
+use tokio::sync::mpsc::unbounded_channel;
 
 use crate::{
-    AgentAction, AgentDecision, AgentError, AgentPlanner, AgentStep, NativeToolPlanner,
+    AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentStep, NativeToolPlanner,
     PlannerRequest, ToolSpec,
 };
 
@@ -138,6 +139,96 @@ async fn native_planner_finishes_on_plain_text() {
 }
 
 #[tokio::test]
+async fn native_planner_streams_plain_answer_tokens() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![
+            ChatDelta::Content("答案".into()),
+            ChatDelta::Content("就是 42。".into()),
+        ])],
+        true,
+    );
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let (tx, mut rx) = unbounded_channel();
+    let output = planner
+        .decide_with_events(&planner_request(), "run-1", Some(&tx))
+        .await
+        .unwrap();
+    assert!(matches!(output.decision, AgentDecision::Finish { .. }));
+
+    let mut tokens = Vec::new();
+    let mut resets = 0;
+    while let Ok(event) = rx.try_recv() {
+        match event {
+            AgentEvent::Token { run_id, step, text } => {
+                assert_eq!(run_id, "run-1");
+                assert_eq!(step, 0);
+                tokens.push(text);
+            }
+            AgentEvent::TokenReset { .. } => resets += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(tokens.concat(), "答案就是 42。");
+    assert_eq!(resets, 0);
+}
+
+#[tokio::test]
+async fn native_planner_resets_preview_when_a_tool_arrives() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![
+            ChatDelta::Content("先掷骰".into()),
+            tool_call(0, "call_1", "dice.roll", "{\"sides\":20}"),
+        ])],
+        true,
+    );
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let (tx, mut rx) = unbounded_channel();
+    let output = planner
+        .decide_with_events(&planner_request(), "run-2", Some(&tx))
+        .await
+        .unwrap();
+    assert!(matches!(output.decision, AgentDecision::Tool { .. }));
+
+    let mut saw_token = false;
+    let mut saw_reset = false;
+    while let Ok(event) = rx.try_recv() {
+        match event {
+            AgentEvent::Token { text, .. } => {
+                assert_eq!(text, "先掷骰");
+                saw_token = true;
+            }
+            AgentEvent::TokenReset { run_id, .. } => {
+                assert_eq!(run_id, "run-2");
+                saw_reset = true;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_token && saw_reset, "工具调用必须撤回已发出的预览");
+}
+
+#[tokio::test]
+async fn native_planner_does_not_stream_structured_decision() {
+    let model = ScriptedModel::new(
+        vec![Ok(vec![ChatDelta::Content(
+            "{\"action\":\"finish\",\"answer\":\"好\"}".into(),
+        )])],
+        true,
+    );
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let (tx, mut rx) = unbounded_channel();
+    planner
+        .decide_with_events(&planner_request(), "run-3", Some(&tx))
+        .await
+        .unwrap();
+
+    assert!(
+        rx.try_recv().is_err(),
+        "结构化 JSON 决策不能作为答复预览上屏"
+    );
+}
+
+#[tokio::test]
 async fn native_planner_estimates_usage_when_upstream_omits_it() {
     let model = ScriptedModel::new(
         vec![Ok(vec![ChatDelta::Content("没有 usage 也要记账。".into())])],
@@ -251,6 +342,32 @@ async fn layered_planner_falls_back_to_json_after_native_rejection() {
     assert_eq!(requests.len(), 2);
     assert!(!requests[0].tools.is_empty(), "首次应尝试原生工具");
     assert!(requests[1].tools.is_empty(), "回退后应走 JSON 协议");
+}
+
+#[tokio::test]
+async fn layered_planner_clears_preview_before_json_fallback() {
+    let model = ScriptedModel::new(
+        vec![
+            Err(LlmError::Upstream(400, "tools unsupported".into())),
+            Ok(vec![ChatDelta::Content(
+                "{\"action\":\"finish\",\"answer\":\"回退成功\"}".into(),
+            )]),
+        ],
+        true,
+    );
+    let planner =
+        crate::LayeredPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let (tx, mut rx) = unbounded_channel();
+    let output = planner
+        .decide_with_events(&planner_request(), "run-fallback", Some(&tx))
+        .await
+        .unwrap();
+
+    match output.decision {
+        AgentDecision::Finish { answer, .. } => assert_eq!(answer, "回退成功"),
+        _ => panic!("expected finish"),
+    }
+    assert!(matches!(rx.try_recv(), Ok(AgentEvent::TokenReset { .. })));
 }
 
 #[tokio::test]

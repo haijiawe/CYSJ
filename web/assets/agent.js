@@ -108,6 +108,7 @@ const el = {
 const state = {
   role: "agent",
   streaming: false,
+  streamText: "",
   runId: null,
   run: null,
   selectedRunId: null,
@@ -431,6 +432,28 @@ function setStreamingUi(streaming) {
   renderHistory();
 }
 
+function clearStreamPreview() {
+  state.streamText = "";
+  el.answerBody.textContent = "";
+  el.answerPanel.hidden = true;
+}
+
+function pushStreamText(text) {
+  const piece = String(text || "");
+  if (!piece) return;
+  if (!state.streamText) {
+    el.answerPanel.hidden = false;
+    el.answerStatus.textContent = "生成中";
+    el.answerStatus.className = "status-chip running";
+    setPageStatus("生成中", "busy");
+  }
+  state.streamText += piece;
+  el.answerBody.textContent = state.streamText;
+  if (el.agentThread) {
+    el.agentThread.scrollTo({ top: el.agentThread.scrollHeight, behavior: "auto" });
+  }
+}
+
 function resetTrace(goal) {
   state.run = {
     id: null,
@@ -448,7 +471,7 @@ function resetTrace(goal) {
   state.approvalErrors.clear();
   state.runId = null;
   el.traceList.innerHTML = "";
-  el.answerPanel.hidden = true;
+  clearStreamPreview();
   el.traceEmpty.hidden = true;
   el.traceTitle.textContent = goal;
   el.traceSub.textContent = "正在连接运行层…";
@@ -475,6 +498,7 @@ function traceMetaHtml(run) {
 
 function renderRun(run) {
   state.run = run;
+  state.streamText = "";
   state.runId = run.id || state.runId;
   state.selectedRunId = run.id || state.selectedRunId;
   el.traceTitle.textContent = run.goal || "未命名任务";
@@ -1423,6 +1447,7 @@ function handleEvent(event) {
     case "started": {
       state.runId = event.run_id;
       state.selectedRunId = event.run_id;
+      state.streamText = "";
       rememberProtocol(event.run_id, el.protocol.value);
       if (state.run) {
         state.run.id = event.run_id;
@@ -1441,7 +1466,20 @@ function handleEvent(event) {
       break;
     }
     case "step":
+      clearStreamPreview();
       if (event.step) appendStep(event.step);
+      if (event.step?.action?.type === "finish") {
+        el.answerPanel.hidden = false;
+        el.answerStatus.textContent = "已完成";
+        el.answerStatus.className = "status-chip completed";
+        el.answerBody.textContent = event.step.action.answer || "";
+      }
+      break;
+    case "token":
+      pushStreamText(event.text);
+      break;
+    case "token_reset":
+      clearStreamPreview();
       break;
     case "progress": {
       const rawStep = Number(event.step);

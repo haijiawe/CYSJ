@@ -10,10 +10,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use async_trait::async_trait;
 use dimworld_llm::{ChatDelta, ChatRequest, ChatToolCall, ChatToolSpec, InMessage, ModelPort};
 use serde_json::{Value, json};
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
-    AgentAction, AgentDecision, AgentError, AgentPlanner, AgentStep, AgentUsage, PlannerOutput,
-    PlannerRequest,
+    AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentStep, AgentUsage,
+    PlannerOutput, PlannerRequest,
 };
 
 /// 原生规划提示词里 observation 的总预算。正常任务不截断；只有历史工具输出
@@ -117,9 +118,12 @@ impl NativeToolPlanner {
     }
 }
 
-#[async_trait]
-impl AgentPlanner for NativeToolPlanner {
-    async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+impl NativeToolPlanner {
+    async fn decide_inner(
+        &self,
+        request: &PlannerRequest,
+        sink: Option<TokenSink<'_>>,
+    ) -> Result<PlannerOutput, AgentError> {
         let messages = build_native_messages(request);
         let prompt_estimate = estimate_prompt_tokens(&messages);
         let chat = ChatRequest {
@@ -144,11 +148,38 @@ impl AgentPlanner for NativeToolPlanner {
         let mut content = String::new();
         let mut usage = AgentUsage::default();
         let mut calls: BTreeMap<u32, ToolCallBuilder> = BTreeMap::new();
+        // 只在内容看起来是自然语言答复时预览；JSON 决策和工具调用不能当答复上屏。
+        let mut stream_allowed = true;
+        let mut stream_started = false;
         while let Some(chunk) = stream.next().await {
             match chunk? {
-                ChatDelta::Content(text) => content.push_str(&text),
+                ChatDelta::Content(text) => {
+                    content.push_str(&text);
+                    if let Some(sink) = sink
+                        && stream_allowed
+                    {
+                        if stream_started {
+                            emit_token(sink, text);
+                        } else {
+                            let head = content.trim_start();
+                            if !head.is_empty() {
+                                if starts_structured(head) {
+                                    stream_allowed = false;
+                                } else {
+                                    stream_started = true;
+                                    emit_token(sink, text);
+                                }
+                            }
+                        }
+                    }
+                }
                 ChatDelta::Reasoning(_) => {}
                 ChatDelta::ToolCall(call) => {
+                    if stream_started {
+                        emit_token_reset(sink);
+                        stream_started = false;
+                    }
+                    stream_allowed = false;
                     calls.entry(call.index).or_default().merge(call);
                 }
                 ChatDelta::Usage(value) => usage = value.into(),
@@ -211,6 +242,57 @@ impl AgentPlanner for NativeToolPlanner {
     }
 }
 
+#[async_trait]
+impl AgentPlanner for NativeToolPlanner {
+    async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+        self.decide_inner(request, None).await
+    }
+
+    async fn decide_with_events(
+        &self,
+        request: &PlannerRequest,
+        run_id: &str,
+        events: Option<&UnboundedSender<AgentEvent>>,
+    ) -> Result<PlannerOutput, AgentError> {
+        let sink = events.map(|events| TokenSink {
+            run_id,
+            step: request.step,
+            events,
+        });
+        self.decide_inner(request, sink).await
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TokenSink<'a> {
+    run_id: &'a str,
+    step: usize,
+    events: &'a UnboundedSender<AgentEvent>,
+}
+
+fn emit_token(sink: TokenSink<'_>, text: String) {
+    if !text.is_empty() {
+        let _ = sink.events.send(AgentEvent::Token {
+            run_id: sink.run_id.to_string(),
+            step: sink.step,
+            text,
+        });
+    }
+}
+
+fn emit_token_reset(sink: Option<TokenSink<'_>>) {
+    if let Some(sink) = sink {
+        let _ = sink.events.send(AgentEvent::TokenReset {
+            run_id: sink.run_id.to_string(),
+            step: sink.step,
+        });
+    }
+}
+
+fn starts_structured(text: &str) -> bool {
+    matches!(text.chars().next(), Some('{' | '[' | '`' | '"'))
+}
+
 /// 先走原生工具协议；协议层不支持或请求被拒时，本运行内回退 JSON 协议。
 /// 一旦回退，后续步骤不再重复尝试原生调用。
 pub struct LayeredPlanner {
@@ -240,12 +322,34 @@ impl LayeredPlanner {
 #[async_trait]
 impl AgentPlanner for LayeredPlanner {
     async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+        self.decide_with_events(request, "", None).await
+    }
+
+    async fn decide_with_events(
+        &self,
+        request: &PlannerRequest,
+        run_id: &str,
+        events: Option<&UnboundedSender<AgentEvent>>,
+    ) -> Result<PlannerOutput, AgentError> {
         if self.native_enabled.load(Ordering::Relaxed) {
-            match self.native.decide(request).await {
+            match self
+                .native
+                .decide_with_events(request, run_id, events)
+                .await
+            {
                 Ok(output) => return Ok(output),
                 Err(err @ AgentError::InvalidDecision(_)) => return Err(err),
                 Err(err) => {
                     self.native_enabled.store(false, Ordering::Relaxed);
+                    // 原生流可能已经吐出一部分自然语言；回退 JSON 前先撤回预览，
+                    // 避免旧答复在 JSON 规划期间继续挂在界面上。
+                    if let Some(events) = events {
+                        emit_token_reset(Some(TokenSink {
+                            run_id,
+                            step: request.step,
+                            events,
+                        }));
+                    }
                     tracing::warn!(
                         error = %err,
                         "原生工具调用失败，本运行后续步骤回退 JSON 决策协议"

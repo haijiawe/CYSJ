@@ -994,6 +994,75 @@ async fn emits_progress_before_planning_and_tool_execution() {
     );
 }
 
+struct StreamingPlanner;
+
+#[async_trait]
+impl AgentPlanner for StreamingPlanner {
+    async fn decide(&self, _request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+        Ok(PlannerOutput {
+            decision: AgentDecision::Finish {
+                answer: "流式答复".into(),
+                thought: None,
+            },
+            usage: AgentUsage::default(),
+        })
+    }
+
+    async fn decide_with_events(
+        &self,
+        request: &PlannerRequest,
+        run_id: &str,
+        events: Option<&tokio::sync::mpsc::UnboundedSender<AgentEvent>>,
+    ) -> Result<PlannerOutput, AgentError> {
+        if let Some(events) = events {
+            let _ = events.send(AgentEvent::Token {
+                run_id: run_id.into(),
+                step: request.step,
+                text: "流式".into(),
+            });
+            let _ = events.send(AgentEvent::Token {
+                run_id: run_id.into(),
+                step: request.step,
+                text: "答复".into(),
+            });
+        }
+        self.decide(request).await
+    }
+}
+
+#[tokio::test]
+async fn forwards_token_events_before_step() {
+    let world = World::default();
+    let runtime = AgentRuntime::new(
+        Arc::new(StreamingPlanner),
+        registry(&world),
+        policy(2, 0, false),
+    );
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    runtime
+        .run_with_events(AgentRunRequest::new("流式事件"), Some(tx))
+        .await;
+
+    let mut types = Vec::new();
+    let mut text = String::new();
+    while let Ok(event) = rx.try_recv() {
+        match event {
+            AgentEvent::Token { text: piece, .. } => {
+                text.push_str(&piece);
+                types.push("token");
+            }
+            AgentEvent::TokenReset { .. } => types.push("token_reset"),
+            AgentEvent::Step { .. } => types.push("step"),
+            AgentEvent::Finished { .. } => types.push("finished"),
+            _ => {}
+        }
+    }
+    assert_eq!(text, "流式答复");
+    let token_at = types.iter().position(|kind| *kind == "token").unwrap();
+    let step_at = types.iter().position(|kind| *kind == "step").unwrap();
+    assert!(token_at < step_at, "token 必须先于最终 Step: {types:?}");
+}
+
 #[tokio::test]
 async fn step_arrives_before_its_checkpoint() {
     let planner = Arc::new(ScriptedPlanner::new(vec![finish("完成。")]));
@@ -1010,6 +1079,8 @@ async fn step_arrives_before_its_checkpoint() {
             AgentEvent::Started { .. } => "started",
             AgentEvent::Step { .. } => "step",
             AgentEvent::Progress { .. } => "progress",
+            AgentEvent::Token { .. } => "token",
+            AgentEvent::TokenReset { .. } => "token_reset",
             AgentEvent::Checkpoint { .. } => "checkpoint",
             AgentEvent::Finished { .. } => "finished",
         });

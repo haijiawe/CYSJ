@@ -253,7 +253,11 @@ impl AgentRuntime {
             let remaining = deadline.saturating_sub(started.elapsed());
             let decided = timeout(remaining, async {
                 tokio::select! {
-                    result = self.planner.decide(&planner_request) => Some(result),
+                    result = self.planner.decide_with_events(
+                        &planner_request,
+                        &run_id,
+                        events.as_ref(),
+                    ) => Some(result),
                     _ = self.wait_cancelled() => None,
                 }
             })

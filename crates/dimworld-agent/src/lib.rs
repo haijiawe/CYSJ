@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 use tokio::sync::Notify;
+use tokio::sync::mpsc::UnboundedSender;
 
 pub mod mcp;
 pub mod mcp_config;
@@ -352,6 +353,18 @@ pub struct PlannerOutput {
 #[async_trait]
 pub trait AgentPlanner: Send + Sync {
     async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError>;
+
+    /// 带轻量事件的决策入口。默认实现保持原有行为；支持流式输出的规划器
+    /// 可以在这里发 `Token` / `TokenReset`，让前端在最终 `Step` 之前就能看到
+    /// 正在生成的答复。事件不写轨迹，失败或工具调用时由前端撤回预览。
+    async fn decide_with_events(
+        &self,
+        request: &PlannerRequest,
+        _run_id: &str,
+        _events: Option<&UnboundedSender<AgentEvent>>,
+    ) -> Result<PlannerOutput, AgentError> {
+        self.decide(request).await
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -479,6 +492,19 @@ pub enum AgentEvent {
         phase: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         tool: Option<String>,
+    },
+    /// 模型正在生成的最终答复片段。只用于前端预览，不写轨迹；
+    /// 最终文本仍以随后的 `Step` / `Finished` 为准。
+    Token {
+        run_id: String,
+        step: usize,
+        text: String,
+    },
+    /// 撤回当前步骤的 token 预览：模型实际选择了工具或结构化 JSON 决策，
+    /// 已发出的片段不能当成最终答复展示。
+    TokenReset {
+        run_id: String,
+        step: usize,
     },
     /// 内部持久化事件：每步后带一份 `running` 轨迹，HTTP SSE 不转发。
     Checkpoint {

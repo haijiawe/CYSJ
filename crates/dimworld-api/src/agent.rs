@@ -1466,7 +1466,55 @@ pub async fn decide_approval(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dimworld_agent::{AgentAction, AgentStatus, AgentStep, AgentUsage};
+    use dimworld_agent::{
+        AgentAction, AgentDecision, AgentPlanner, AgentStatus, AgentStep, AgentUsage,
+        PlannerOutput, PlannerRequest,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct ReadObservationPlanner {
+        calls: AtomicUsize,
+        expected_chars: usize,
+    }
+
+    #[async_trait]
+    impl AgentPlanner for ReadObservationPlanner {
+        async fn decide(
+            &self,
+            request: &PlannerRequest,
+        ) -> Result<PlannerOutput, dimworld_agent::AgentError> {
+            let call = self.calls.fetch_add(1, Ordering::SeqCst);
+            if call == 0 {
+                return Ok(PlannerOutput {
+                    decision: AgentDecision::Tool {
+                        tool: "observation.read".into(),
+                        arguments: json!({"step": 1}),
+                        thought: None,
+                    },
+                    usage: AgentUsage::default(),
+                });
+            }
+            let observation = request.steps[0]
+                .observation
+                .as_ref()
+                .expect("observation.read 应写回完整结果");
+            assert_eq!(
+                observation["observation"]["text"]
+                    .as_str()
+                    .expect("observation 文本")
+                    .chars()
+                    .count(),
+                self.expected_chars
+            );
+            Ok(PlannerOutput {
+                decision: AgentDecision::Finish {
+                    answer: "已拿到完整输出".into(),
+                    thought: None,
+                },
+                usage: AgentUsage::default(),
+            })
+        }
+    }
 
     fn test_run(id: &str) -> AgentRun {
         AgentRun {
@@ -1527,6 +1575,60 @@ mod tests {
             .await
             .expect_err("不存在的步骤应报错");
         assert!(matches!(missing, ToolError::Failed(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn runtime_can_read_a_full_observation_via_the_builtin_tool() {
+        let dir = std::env::temp_dir().join(format!(
+            "dimworld-observation-runtime-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or_default()
+        ));
+        let store = FileAgentRunStore::new(&dir);
+        let full_text = "x".repeat(50_000);
+        let run_id = "obs-runtime";
+        let mut saved = test_run(run_id);
+        saved.steps[0].observation = Some(json!({"text": full_text}));
+        store.save(&saved).unwrap();
+
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(Arc::new(ObservationReadTool {
+                store: store.clone(),
+            }))
+            .unwrap();
+        let planner = Arc::new(ReadObservationPlanner {
+            calls: AtomicUsize::new(0),
+            expected_chars: 50_000,
+        });
+        let runtime = AgentRuntime::new(
+            planner,
+            Arc::new(registry),
+            AgentPolicy {
+                max_steps: 2,
+                max_tool_calls: 1,
+                ..Default::default()
+            },
+        );
+        let mut request = AgentRunRequest::new("读取完整 observation");
+        request.run_id = Some(run_id.into());
+        let run = runtime.run(request).await;
+
+        assert_eq!(run.status, AgentStatus::Completed);
+        assert_eq!(run.steps.len(), 2);
+        assert_eq!(run.tool_calls, 1);
+        assert_eq!(
+            run.steps[0].observation.as_ref().unwrap()["observation"]["text"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            50_000
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
