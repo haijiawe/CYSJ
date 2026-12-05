@@ -24,7 +24,10 @@ let researchQuery = "";
 let researchResults = [];
 const researchFetched = new Map();
 const researchSaved = new Set();
+let researchRequestSeq = 0;
 let agentDraftPath = ".";
+let agentDraftRequestSeq = 0;
+let agentPreviewRequestSeq = 0;
 const drafts = new Map();
 const contextOn = { scene: true, cast: true, recent: true };
 
@@ -779,6 +782,7 @@ function renderResearchResults(status = "", failed = false) {
 async function fetchResearchSource(index, options = {}) {
   const item = researchResults[index];
   if (!item?.url) return;
+  const requestSeq = researchRequestSeq;
   const button = $("#researchThread")?.querySelector(`[data-research-fetch="${index}"]`);
   if (button) {
     button.disabled = true;
@@ -789,9 +793,11 @@ async function fetchResearchSource(index, options = {}) {
       url: item.url,
       max_chars: 20000,
     });
+    if (requestSeq !== researchRequestSeq) return;
     researchFetched.set(item.url, fetched);
     renderResearchResults(`${options.silent ? "已读取网址" : "已读取正文"} · ${researchHost(item.url)}`);
   } catch (err) {
+    if (requestSeq !== researchRequestSeq) return;
     renderResearchResults(`读正文失败：${err.message}`, true);
     if (!options.silent) toast(`读正文失败：${err.message}`, true);
   }
@@ -808,6 +814,7 @@ async function runResearch(raw) {
     toast("关键词最多 300 字", true);
     return;
   }
+  const requestSeq = ++researchRequestSeq;
   researchQuery = query;
   researchResults = [];
   researchFetched.clear();
@@ -831,20 +838,23 @@ async function runResearch(raw) {
         query,
         limit: 8,
       });
+      if (requestSeq !== researchRequestSeq) return;
       researchResults = Array.isArray(response?.results) ? response.results : [];
       renderResearchResults(`找到 ${researchResults.length} 条 · 来源可追溯，内容只作参考`);
     }
   } catch (err) {
+    if (requestSeq !== researchRequestSeq) return;
     renderResearchResults(`查资料失败：${err.message}`, true);
     toast(`查资料失败：${err.message}`, true);
   } finally {
-    setBusy(false);
+    if (requestSeq === researchRequestSeq) setBusy(false);
   }
 }
 
 async function saveResearchNote(index, button) {
   const item = researchResults[index];
   if (!item?.url) return;
+  const requestSeq = researchRequestSeq;
   const fetched = researchFetched.get(item.url);
   const excerpt = String(fetched?.text || item.snippet || "").trim();
   if (!excerpt) {
@@ -863,10 +873,11 @@ async function saveResearchNote(index, button) {
       source_title: item.title || "",
       excerpt,
     });
-    researchSaved.add(item.url);
-    renderResearchResults(`已存到草稿箱：${saved.path || "research/"}`);
     document.dispatchEvent(new CustomEvent("dimworld:agent-drafts-changed"));
     toast(`已存为笔记：${saved.path || "research/"}`);
+    if (requestSeq !== researchRequestSeq) return;
+    researchSaved.add(item.url);
+    renderResearchResults(`已存到草稿箱：${saved.path || "research/"}`);
   } catch (err) {
     if (button) {
       button.disabled = false;
@@ -1049,11 +1060,14 @@ function renderAgentDraftList(response) {
 async function loadAgentDrafts(path = ".") {
   const list = $("#agentDraftList");
   if (!list) return;
+  const requestSeq = ++agentDraftRequestSeq;
   list.innerHTML = '<div class="draft-raw">读取工作区…</div>';
   try {
     const response = await getJSON(`api/agent/workspace/files?path=${encodeURIComponent(path || ".")}`);
+    if (requestSeq !== agentDraftRequestSeq || !$("#agentDraftList")) return;
     renderAgentDraftList(response);
   } catch (err) {
+    if (requestSeq !== agentDraftRequestSeq) return;
     list.innerHTML = `<div class="draft-raw">草稿箱读取失败：${escapeHtml(err.message)}</div>`;
   }
 }
@@ -1061,12 +1075,14 @@ async function loadAgentDrafts(path = ".") {
 async function openAgentDraftFile(path) {
   const preview = $("#agentDraftPreview");
   if (!preview) return;
+  const requestSeq = ++agentPreviewRequestSeq;
   preview.hidden = false;
   preview.innerHTML = '<div class="draft-raw">读取文件…</div>';
   try {
     const response = await getJSON(
       `api/agent/workspace/file?path=${encodeURIComponent(path)}&max_chars=40000`,
     );
+    if (requestSeq !== agentPreviewRequestSeq) return;
     preview.innerHTML = `<div class="agent-draft-preview-head">
       <b>${escapeHtml(response.path || path)}</b>
       <span>${formatBytes(response.bytes)}${response.truncated ? " · 已截断" : ""}</span>
@@ -1074,6 +1090,7 @@ async function openAgentDraftFile(path) {
     </div>
     <pre class="agent-draft-body">${escapeHtml(response.content || "")}</pre>`;
   } catch (err) {
+    if (requestSeq !== agentPreviewRequestSeq) return;
     preview.innerHTML = `<div class="agent-draft-preview-head"><b>${escapeHtml(path)}</b><button class="agent-draft-close" type="button" data-agent-preview-close>关闭</button></div>
       <div class="draft-raw">读取失败：${escapeHtml(err.message)}</div>`;
   }
