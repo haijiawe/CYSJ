@@ -1,7 +1,7 @@
 //! 通用 Agent HTTP 入口与内置工具。
 //!
-//! 工具只暴露角色扮演域数据读写、受控记忆、纯函数和已配置的媒体能力；
-//! shell、浏览器、任意文件系统工具不在这里注册。
+//! 工具暴露角色扮演域数据读写、受控记忆、纯函数、已配置的媒体能力，以及
+//! 显式授权后才可用的联网搜索、网页读取、工作区文件和命令工具。
 //! 真正的权限边界由 `dimworld-agent` 的 `ToolPermission` + `AgentPolicy` 控制。
 
 use std::convert::Infallible;
@@ -1771,6 +1771,10 @@ fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
         }),
         Arc::new(DiceRollTool),
     ];
+    builtins.extend(
+        crate::agent_general::general_tools(store.root())
+            .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err))?,
+    );
     // 媒体工具只在服务端真的配置了端口时出现，避免目录里挂一堆必然 503 的空工具。
     if state.services.image.is_some() && state.extensions.is_enabled("image") {
         builtins.push(Arc::new(ImageGenerateTool {
@@ -1985,6 +1989,12 @@ fn is_builtin_tool(name: &str) -> bool {
             | "summary.create"
             | "image.generate"
             | "tts.speak"
+            | "web.search"
+            | "web.fetch"
+            | "file.list"
+            | "file.read"
+            | "file.write"
+            | "shell.run"
     )
 }
 
@@ -2230,6 +2240,12 @@ mod tests {
             "summary.create",
             "image.generate",
             "tts.speak",
+            "web.search",
+            "web.fetch",
+            "file.list",
+            "file.read",
+            "file.write",
+            "shell.run",
         ] {
             assert!(is_builtin_tool(name), "{name} 应被标记为 builtin");
         }

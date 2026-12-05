@@ -470,6 +470,32 @@ impl AgentRuntime {
                         actor_id: request.actor_id.clone(),
                         chat_id: request.chat_id.clone(),
                     };
+                    if spec.permission.is_write() && self.approval_gate.is_none() {
+                        push_step(
+                            &mut steps,
+                            &events,
+                            AgentStep {
+                                index,
+                                thought,
+                                action: AgentAction::Denied {
+                                    name: tool.clone(),
+                                    reason: "当前运行没有人工审批通道，拒绝写工具".into(),
+                                },
+                                observation: None,
+                                error: Some(format!(
+                                    "工具 {tool} 需要逐次人工确认，但当前运行没有审批通道"
+                                )),
+                                duration_ms: step_started.elapsed().as_millis() as u64,
+                            },
+                            &run_id,
+                            &request.goal,
+                            started_at_ms,
+                            &limits,
+                            &usage,
+                            tool_calls,
+                        );
+                        continue;
+                    }
                     if spec.permission.is_write()
                         && let Some(gate) = &self.approval_gate
                     {

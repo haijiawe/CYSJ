@@ -419,10 +419,16 @@ dimworld-ext    工具 scope / 权限 / 开关
 | `summary.create` | read | 内部模型调用 | 新增；只返回候选，不落库 |
 | `image.generate` | write | network + filesystem | 新增；按服务配置出现 |
 | `tts.speak` | write | network + filesystem | 新增；按服务配置出现 |
+| `web.search` | read | network | 新增；中文搜狗、其他 Bing RSS，返回去重标题/链接/摘要 |
+| `web.fetch` | read | network | 新增；只读公开 http/https 文本，拒绝本机/内网 |
+| `file.list` / `file.read` | read | filesystem | 新增；限定 `agent-workspace` |
+| `file.write` | write | filesystem | 新增；写工作区，逐次审批 |
+| `shell.run` | write | process + filesystem | 新增；工作区命令，逐次审批 |
 
-因此 Windows 本机默认数据目录、未配置媒体端口时，目录里应有 **10 个**内置工具
-（5 个原有 + 5 个新增），而不是 5 个。`scene.update` 和媒体工具是写工具，
-默认“只读”模式不会执行；需要切到“标准”或“全部能力”并逐次审批。
+因此 Windows 本机默认数据目录、未配置媒体端口时，目录里应有 **16 个**内置工具
+（5 个原有 + 5 个角色扮演 + 6 个通用）。`scene.update`、媒体工具、`file.write`
+和 `shell.run` 是写工具，默认“只读”模式不会执行；需要切到“标准”或“全部能力”
+并逐次审批。
 
 运行上下文由右侧 Agent 前端从当前单聊注入：每次运行请求带 `actor_id` 和
 `chat_id`，`character.read`（不传 id 时）、`scene.read`、`scene.update`、
@@ -434,9 +440,9 @@ dimworld-ext    工具 scope / 权限 / 开关
 点“新任务”清空这段上下文。这样普通问答能记住上一轮，不再把每次发送都
 当成“第一条消息”。
 
-第一版不要做：
+第一版不做：
 
-- 任意 shell / 浏览器 / 文件系统工具。
+- 任意绝对路径、整盘文件系统或浏览器自动化工具。
 - 无确认的写操作。
 - 无步数/预算上限的自主循环。
 

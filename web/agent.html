@@ -273,13 +273,13 @@
             <span>只影响本次运行</span>
           </div>
           <div class="permission-preset-grid" role="radiogroup" aria-label="权限模式">
-            <button class="permission-preset is-on" type="button" role="radio" aria-checked="true" data-permission-mode="read">
+            <button class="permission-preset" type="button" role="radio" aria-checked="false" data-permission-mode="read">
               <strong>只读</strong>
               <small>查询与规划，不改动</small>
             </button>
-            <button class="permission-preset" type="button" role="radio" aria-checked="false" data-permission-mode="standard">
+            <button class="permission-preset is-on" type="button" role="radio" aria-checked="true" data-permission-mode="standard">
               <strong>标准</strong>
-              <small>允许写工具，写入前确认</small>
+              <small>联网与文件，写入前确认</small>
             </button>
             <button class="permission-preset" type="button" role="radio" aria-checked="false" data-permission-mode="full">
               <strong>全部能力</strong>
@@ -291,20 +291,20 @@
             <summary>细项设置</summary>
             <div class="check-grid">
               <label class="check-row">
-                <input id="allowWrite" type="checkbox">
+                <input id="allowWrite" type="checkbox" checked>
                 <span><strong>写工具</strong><small>每个写操作都会在输入框上方请求审批</small></span>
               </label>
               <label class="check-row">
-                <input id="allowNetwork" type="checkbox">
-                <span><strong>网络</strong><small>仅对声明 network 能力的工具生效</small></span>
+                <input id="allowNetwork" type="checkbox" checked>
+                <span><strong>网络</strong><small>web.search / web.fetch 等联网工具需要</small></span>
               </label>
               <label class="check-row">
                 <input id="allowProcess" type="checkbox">
-                <span><strong>进程</strong><small>MCP stdio 等进程型工具需要</small></span>
+                <span><strong>进程</strong><small>shell.run 等命令工具需要</small></span>
               </label>
               <label class="check-row">
-                <input id="allowFilesystem" type="checkbox">
-                <span><strong>文件系统</strong><small>仅对声明 filesystem 能力的工具生效</small></span>
+                <input id="allowFilesystem" type="checkbox" checked>
+                <span><strong>文件系统</strong><small>file.* 工作区文件工具需要</small></span>
               </label>
             </div>
           </details>
@@ -398,7 +398,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261205agent24"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261205agent25"></script>
 </body>
 </html>
 

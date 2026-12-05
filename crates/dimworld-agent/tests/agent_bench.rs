@@ -13,8 +13,8 @@ use async_trait::async_trait;
 use dimworld_agent::{
     AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentPolicy, AgentRun,
     AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentStep, AgentUsage,
-    PlannerOutput, PlannerRequest, SandboxPolicy, Tool, ToolContext, ToolError, ToolRegistry,
-    ToolSpec,
+    ApprovalGate, ApprovalRequest, PlannerOutput, PlannerRequest, SandboxPolicy, Tool, ToolContext,
+    ToolError, ToolRegistry, ToolSpec,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -79,6 +79,16 @@ fn finish(answer: &str) -> ScriptItem {
 
 fn invalid(message: &'static str) -> ScriptItem {
     ScriptItem::Invalid(message)
+}
+
+/// 评测里模拟浏览器审批通道：只在任务显式允许写工具时自动批准。
+struct AllowApproval;
+
+#[async_trait]
+impl ApprovalGate for AllowApproval {
+    async fn approve(&self, _request: &ApprovalRequest) -> Result<bool, String> {
+        Ok(true)
+    }
 }
 
 struct EchoTool;
@@ -725,6 +735,11 @@ async fn run_case_with_planner(task: EvalTask, planner: Arc<dyn AgentPlanner>) -
     let world = World::default();
     let registry = registry(&world);
     let runtime = AgentRuntime::new(planner, Arc::clone(&registry), task.policy.clone());
+    let runtime = if task.policy.allow_write {
+        runtime.with_approval_gate(Arc::new(AllowApproval))
+    } else {
+        runtime
+    };
     let request = AgentRunRequest::new(task.goal);
     let run = match task.prior.clone() {
         Some(prior) => runtime
@@ -992,6 +1007,27 @@ async fn emits_progress_before_planning_and_tool_execution() {
             (1, "planning".to_string(), None),
         ]
     );
+}
+
+#[tokio::test]
+async fn write_without_approval_channel_is_denied() {
+    let planner = Arc::new(ScriptedPlanner::new(vec![
+        tool("notes.write", json!({"text": "不应落盘"})),
+        finish("未写入。"),
+    ]));
+    let world = World::default();
+    let runtime = AgentRuntime::new(planner, registry(&world), policy(4, 4, true));
+    let run = runtime.run(AgentRunRequest::new("无审批通道写入")).await;
+
+    assert!(matches!(run.steps[0].action, AgentAction::Denied { .. }));
+    assert!(
+        run.steps[0]
+            .error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("没有审批通道")
+    );
+    assert!(world.notes.lock().unwrap().is_empty());
 }
 
 struct StreamingPlanner;

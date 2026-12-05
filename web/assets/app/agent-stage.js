@@ -8,7 +8,7 @@ import { closeStageOverlays } from "./shell.js";
 const AGENT_URL = new URL("../../agent", import.meta.url).toString();
 const STYLES_ID = "agentStyles";
 // 右栏直接加载源模块；带版本号，避免浏览器把上一次会话的模块缓存带进来。
-const AGENT_JS_VERSION = "20261205compact22";
+const AGENT_JS_VERSION = "20261205compact23";
 const DOCK_WIDTH_KEY = "dimworld.agentDockWidth";
 const DOCK_MIN_WIDTH = 420;
 const DOCK_MAX_WIDTH = 820;

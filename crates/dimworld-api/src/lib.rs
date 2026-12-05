@@ -309,6 +309,7 @@ pub struct PendingMcpOAuth {
 
 mod agent;
 mod agent_approval;
+mod agent_general;
 mod aux_stream;
 mod creator;
 mod ensemble;

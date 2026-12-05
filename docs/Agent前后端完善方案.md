@@ -15,9 +15,9 @@
 
 非目标（本轮不做）：
 
-- 不在 API 层接受任意 MCP 命令、URL 或环境变量；MCP 工具仍由宿主进程显式注入。
+- 不新增任意 MCP 命令、URL 或环境变量；MCP 工具仍由宿主进程显式注入。
 - 不把 `AgentTeam` 直接暴露成“多 Agent 编排器”；本轮先把单 Agent 的审批与可观测闭环做扎实。
-- 不新增任意 shell、浏览器、文件系统工具。工具越权不是靠提示词约束，必须走能力声明和审批。
+- 通用工具只在显式能力开关下注册可用：联网、工作区文件、命令执行都要运行层放行；写文件和执行命令还要逐次审批。文件工具固定限制在数据目录的 `agent-workspace`，不接受任意绝对路径。
 - 不处理 Linux/macOS 沙箱；Windows AppContainer 之外的平台仍按能力闸门拒绝。
 
 ## 2. 现状与缺口
@@ -40,28 +40,41 @@
 
 ```json
 {
-  "count": 10,
+  "count": 16,
   "tools": [
     {
-      "name": "memory.write",
-      "description": "写入一条受控记忆",
-      "permission": "write",
-      "capabilities": [],
+      "name": "web.search",
+      "description": "联网搜索公开网页",
+      "permission": "read",
+      "capabilities": ["network"],
       "source": "builtin"
     }
   ]
 }
 ```
 
-- 内置目录随实现增长；2026-12-05 在本机数据目录、未配置媒体端口时为 10 个
+- 内置目录随实现增长；2026-12-05 在本机数据目录、未配置媒体端口时为 16 个
   （`chat.search`、`memory.search`、`memory.write`、`dice.roll`、`observation.read`、
-  `worldbook.read`、`character.read`、`scene.read`、`scene.update`、`summary.create`）。
+  `worldbook.read`、`character.read`、`scene.read`、`scene.update`、`summary.create`、
+  `web.search`、`web.fetch`、`file.list`、`file.read`、`file.write`、`shell.run`）。
   `image.generate` / `tts.speak` 只在服务端配置了对应端口时注册。
 
 - `permission` 为 `read` / `write`；`write` 工具在开启审批时逐次请求确认。
 - `capabilities` 为 `network` / `process` / `filesystem`；运行请求里的同名开关必须放行，否则运行层直接拒绝。
 - `source` 仅用于界面区分 `builtin` 与 `host`，不参与权限判断。
 - 不返回 `input_schema` 的完整内容也可用；如果返回，必须是工具真实 schema，不能在前端伪造。
+
+#### 通用工具边界
+
+| 工具 | 能力 | 行为 |
+| --- | --- | --- |
+| `web.search` | `network` | 中文查询走搜狗移动结果页，其他查询走 Bing RSS；返回去重后的标题、链接、摘要，最多 10 条。搜索入口不可用或要求人机验证时明确报错，不伪造结果。 |
+| `web.fetch` | `network` | 读取公开 http/https 文本页面；拒绝 localhost、内网 IP、非 http(s) 协议和私有地址重定向；最多返回 10 万字符。 |
+| `file.list` / `file.read` | `filesystem` | 只读 `<data-dir>/agent-workspace` 内的相对路径；拒绝 `..`、绝对路径和符号链接逃逸。 |
+| `file.write` | `filesystem` + `write` | 写同上工作区；需要 `allow_write`，流式运行逐次审批。 |
+| `shell.run` | `process` + `filesystem` + `write` | 在 `agent-workspace` 执行命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。 |
+
+文件工具不支持任意磁盘路径，也不读取二进制；`web.fetch` 不做浏览器渲染，只返回服务端可见的文本/HTML/JSON/XML。
 
 #### 多轮上下文
 
@@ -105,8 +118,8 @@
   `GET /api/agent/runs/{run_id}/approvals` 重新拿到待审批列表。
 - 审批请求受运行 deadline 与取消信号约束：运行取消、超时或页面断开后，
   挂起项必须被清理，不能留下永远等待的 responder。
-- 非流式 `POST /api/agent/run` 不注入交互 gate：没有浏览器承接审批时，
-  写工具仍由 `allow_write` 决定，避免请求无声挂起。
+- 非流式 `POST /api/agent/run` 不注入交互 gate：没有浏览器承接审批时，运行层直接拒绝
+  写工具并记录拒绝原因，不再因为 `allow_write=true` 就静默执行。
 - `run/stream` 与 `resume/stream` 注入 gate；`allow_write=false` 时写工具在执行前
   仍会被运行层拒绝，不会进入审批。
 
@@ -194,3 +207,13 @@
 5. 页面在 1280px、900px 和手机宽度下可用；键盘可操作审批按钮与表单。
 6. `cargo fmt --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、
    `cargo test --locked --workspace` 通过；前端静态资源可被服务端正确返回。
+7. 默认数据目录、未配置媒体端口时 `/api/agent/tools` 返回 16 个内置工具；`web.search`/`web.fetch`
+   声明 `network`，`file.*` 声明 `filesystem`，`shell.run` 声明 `process + filesystem + write`。
+8. 2026-12-05 本机实测：中文 `web.search("宿州天气")` 返回 5 条去重结果，摘要来自天气页；
+   英文 `web.search("OpenAI")` 走 Bing RSS 返回官网；`web.fetch("https://example.com/")` 返回
+   `Example Domain` 文本。对应手动网络测试为 `live_web_search_returns_distinct_results` 和
+   `live_web_fetch_returns_readable_text`（`--ignored`）。
+9. 2026-12-05 本机流式实测：`file.write` 先收到 `approval_required`，批准后写入并读回
+   `approved-by-ui`；`shell.run` 批准后执行 `echo shell-e2e`，exit 0、stdout `shell-e2e`。
+   同一目标走非流式 `/api/agent/run` 时，`file.write` 被执行层以“没有审批通道”拒绝，
+   文件未创建。

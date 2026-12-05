@@ -162,11 +162,11 @@ const PERMISSION_PRESETS = {
   },
   standard: {
     write: true,
-    network: false,
+    network: true,
     process: false,
-    filesystem: false,
+    filesystem: true,
     label: "标准",
-    detail: "允许写工具，写入前逐次确认",
+    detail: "联网搜索、网页与工作区文件；写入逐次确认",
   },
   full: {
     write: true,
