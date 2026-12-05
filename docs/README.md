@@ -1,6 +1,10 @@
 # 文档索引
 
-给第一次接手仓库的人：先读根目录 [`README.md`](../README.md) 和 [`CONTRIBUTING.md`](../CONTRIBUTING.md)，再按任务查下面。
+给第一次接手仓库的人：实际使用先读 [`使用说明.md`](使用说明.md)，开发接手再读根目录 [`README.md`](../README.md) 和 [`CONTRIBUTING.md`](../CONTRIBUTING.md)，再按任务查下面。
+
+## 使用
+
+- [`使用说明.md`](使用说明.md)：功能清单、界面入口、三条典型使用路线、配置、当前边界。
 
 ## 架构与接入
 
