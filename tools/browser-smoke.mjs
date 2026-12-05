@@ -213,7 +213,7 @@ async function main() {
       `(() => ({
         characters: document.querySelectorAll(".char").length,
         messages: document.querySelectorAll("#messages .msg").length,
-        background: getComputedStyle(document.body).backgroundColor,
+        background: document.body ? getComputedStyle(document.body).backgroundColor : "",
         status: document.querySelector("#statusText")?.textContent || "",
       }))()`,
     );
@@ -287,7 +287,7 @@ async function main() {
       `(() => ({
         groups: document.querySelectorAll("[data-group]").length,
         tabs: document.querySelectorAll("[data-tab]").length,
-        background: getComputedStyle(document.body).backgroundColor,
+        background: document.body ? getComputedStyle(document.body).backgroundColor : "",
       }))()`,
     );
     if (report.manage.tabs > 0) break;

@@ -91,6 +91,16 @@ impl Workspace {
 fn normalize_relative(raw: &str) -> Result<PathBuf, ToolError> {
     let raw = raw.trim();
     let raw = if raw.is_empty() { "." } else { raw };
+    // 工具协议跨平台：Windows 风格盘符/UNC 路径在 Unix 上也不会被当成普通文件名，
+    // 反斜杠分隔的 `..` 同样按越界处理。
+    let bytes = raw.as_bytes();
+    if raw.starts_with('/')
+        || raw.starts_with('\\')
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+        || raw.split(['/', '\\']).any(|part| part == "..")
+    {
+        return Err(ToolError::Denied("只允许 Agent 工作区内的相对路径".into()));
+    }
     let mut output = PathBuf::new();
     for component in Path::new(raw).components() {
         match component {
@@ -1159,7 +1169,13 @@ mod tests {
     fn rejects_paths_outside_the_workspace() {
         let workspace = temp_workspace("paths");
         assert!(workspace.resolve("../escape.txt", true).is_err());
+        assert!(workspace.resolve("..\\escape.txt", true).is_err());
         assert!(workspace.resolve("C:\\Windows\\win.ini", true).is_err());
+        assert!(
+            workspace
+                .resolve("\\\\server\\share\\file.txt", true)
+                .is_err()
+        );
         assert!(workspace.resolve("nested/file.txt", true).is_ok());
         let _ = std::fs::remove_dir_all(&workspace.root);
     }
