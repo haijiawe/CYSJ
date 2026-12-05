@@ -3,7 +3,7 @@ name = "dimworld-agent"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.1"
-license = "MIT"
+license = "Apache-2.0"
 description = "通用 Agent 运行层：工具协议、权限策略与 Plan-Act-Observe-Reflect 循环。"
 
 [[bin]]

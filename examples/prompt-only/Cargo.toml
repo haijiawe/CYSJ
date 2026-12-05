@@ -3,7 +3,7 @@ name = "prompt-only-example"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
 description = "只依赖 dimworld-prompt + dimworld-domain，演示把提示词编译拆出去单独用。"
 
 [dependencies]

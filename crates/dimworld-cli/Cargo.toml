@@ -3,7 +3,7 @@ name = "dimworld-cli"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
 description = "可执行入口：组装 store/model/api，起一个本地 HTTP + SSE 服务。"
 
 [dependencies]

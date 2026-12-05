@@ -1,6 +1,6 @@
 // 许可与依赖边界检查。
 //
-// 目的：让「MIT、代码自研、没有 vendored 外部前端、没有 copyleft 依赖」这句
+// 目的：让「Apache-2.0、代码自研、没有 vendored 外部前端、没有 copyleft 依赖」这句
 // 话可以被机器复核，而不是靠人记得。
 //
 //   node tools/check-boundary.mjs
@@ -32,10 +32,10 @@ function walk(dir, out = []) {
 
 const files = walk(ROOT).map((abs) => ({ abs, rel: relative(ROOT, abs).split(sep).join("/") }));
 
-// 1. 仓库许可必须是 MIT
+// 1. 仓库许可必须是 Apache-2.0
 const license = readFileSync(join(ROOT, "LICENSE"), "utf8");
-if (!/^MIT License/.test(license.trimStart())) {
-  fail("LICENSE 首行不是 “MIT License”");
+if (!/^Apache License\s+Version 2\.0/.test(license.trimStart())) {
+  fail("LICENSE 不是 Apache License 2.0");
 }
 
 // 2. 前端必须保持零构建、零 vendored 依赖
@@ -84,4 +84,4 @@ if (problems.length) {
   for (const p of problems) console.error("  - " + p);
   process.exit(1);
 }
-console.log("边界检查通过：MIT、无 vendored 前端、无 copyleft 依赖");
+console.log("边界检查通过：Apache-2.0、无 vendored 前端、无 copyleft 依赖");

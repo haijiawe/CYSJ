@@ -3,7 +3,7 @@ name = "dimworld-sdk"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
 description = "拿走即用的门面：一个依赖装好 Store + Engine + 四协议 + 媒体 + 扩展 + axum HTTP/SSE，可整站 serve，也可 nest 进宿主。"
 
 [dependencies]

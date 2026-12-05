@@ -3,7 +3,7 @@ name = "embed-example"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
 description = "复用示例：在宿主 axum 服务里 nest dimworld-api，并直接使用 Engine。"
 
 [dependencies]

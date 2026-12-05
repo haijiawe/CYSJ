@@ -147,4 +147,4 @@ cargo run -p prompt-only-example  # 只构建提示词，不起服务
 
 ## 10. 许可
 
-MIT。代码与素材由本项目自行编写；不包含 vendored 前端框架或上游源码版权头。第三方依赖许可见 `Cargo.lock` 与 [`docs/许可与来源说明.md`](docs/许可与来源说明.md)。
+Apache-2.0。代码与素材由本项目自行编写；不包含 vendored 前端框架或上游源码版权头。分发时保留版权、许可声明与 NOTICE（如有）。第三方依赖许可见 `Cargo.lock` 与 [`docs/许可与来源说明.md`](docs/许可与来源说明.md)。

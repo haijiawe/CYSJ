@@ -3,7 +3,7 @@ name = "dimworld-services"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
 description = "TTS、图像、嵌入与本地向量索引；全部走普通 HTTP，不引入额外进程。"
 
 [dependencies]

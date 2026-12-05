@@ -3,7 +3,7 @@ name = "dimworld-prompt"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
 description = "纯函数提示词编译器：宏替换、世界书触发、token 预算裁剪。无 IO、无网络。"
 
 [dependencies]

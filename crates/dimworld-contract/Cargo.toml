@@ -3,7 +3,7 @@ name = "dimworld-contract"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
 description = "前后端共享契约 DTO。后续可开 ts-rs feature 直接导出 TypeScript。"
 
 [dependencies]

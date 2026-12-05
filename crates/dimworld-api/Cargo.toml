@@ -3,7 +3,7 @@ name = "dimworld-api"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
 description = "HTTP 层：axum 0.8 路由 + SSE 流式生成 + 静态前端。可整体 nest 进别的服务。"
 
 [dependencies]

@@ -3,7 +3,7 @@ name = "dimworld-store"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
 description = "文件存储：角色卡 PNG tEXt、聊天 JSONL、世界书 JSON。真源仍是文件，数据库只做索引。"
 
 [dependencies]
