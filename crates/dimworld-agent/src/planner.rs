@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
-    AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentStep, AgentUsage,
-    PlannerOutput, PlannerRequest,
+    AgentAction, AgentDecision, AgentError, AgentEvent, AgentHistoryMessage, AgentPlanner,
+    AgentStep, AgentUsage, PlannerOutput, PlannerRequest,
 };
 
 /// 原生规划提示词里 observation 的总预算。正常任务不截断；只有历史工具输出
@@ -472,10 +472,12 @@ fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
         system.push_str("\n\n额外系统约束：\n");
         system.push_str(extra);
     }
-    let mut messages = vec![
-        InMessage::new("system", system),
-        InMessage::new("user", format!("目标：\n{}", request.goal.trim())),
-    ];
+    let mut messages = vec![InMessage::new("system", system)];
+    push_history(&mut messages, &request.history);
+    messages.push(InMessage::new(
+        "user",
+        format!("目标：\n{}", request.goal.trim()),
+    ));
     let observation_limit = prompt_observation_budget(request);
     // 把上一轮 assistant tool_call 和工具返回按原生协议回喂，模型才能看到
     // “我调用过什么、工具真实返回了什么”，而不是只看到一段文字摘要。
@@ -547,10 +549,27 @@ fn build_messages(request: &PlannerRequest) -> Vec<InMessage> {
         render_steps(&request.steps, prompt_observation_budget(request)),
         request.step + 1
     );
-    vec![
-        InMessage::new("system", system),
-        InMessage::new("user", user),
-    ]
+    let mut messages = vec![InMessage::new("system", system)];
+    push_history(&mut messages, &request.history);
+    messages.push(InMessage::new("user", user));
+    messages
+}
+
+fn push_history(messages: &mut Vec<InMessage>, history: &[AgentHistoryMessage]) {
+    for message in history {
+        let role = message.role.trim();
+        if role != "user" && role != "assistant" {
+            continue;
+        }
+        let content = message.content.trim();
+        if content.is_empty() {
+            continue;
+        }
+        messages.push(InMessage::new(
+            role,
+            truncate_chars(content, 6_000).to_string(),
+        ));
+    }
 }
 
 /// 模型没有返回 usage 时的本地估算。只用于避免 Agent 运行记 0 用量，
@@ -681,8 +700,46 @@ mod tests {
         build_native_messages, clip_for_prompt, extract_json, prompt_observation,
         prompt_observation_budget,
     };
-    use crate::{AgentAction, AgentStep, PlannerRequest, ToolSpec};
+    use crate::{AgentAction, AgentHistoryMessage, AgentStep, PlannerRequest, ToolSpec};
     use serde_json::json;
+
+    #[test]
+    fn keeps_completed_turns_before_the_current_goal() {
+        let request = PlannerRequest {
+            goal: "继续".into(),
+            system: None,
+            history: vec![
+                AgentHistoryMessage {
+                    role: "user".into(),
+                    content: "我叫阿澈".into(),
+                },
+                AgentHistoryMessage {
+                    role: "assistant".into(),
+                    content: "记住了，阿澈。".into(),
+                },
+                AgentHistoryMessage {
+                    role: "system".into(),
+                    content: "不该进入提示词".into(),
+                },
+            ],
+            tools: Vec::new(),
+            steps: Vec::new(),
+            step: 0,
+        };
+        let messages = build_native_messages(&request);
+        assert_eq!(messages[0].role, "system");
+        assert_eq!(messages[1].role, "user");
+        assert_eq!(messages[1].content, "我叫阿澈");
+        assert_eq!(messages[2].role, "assistant");
+        assert_eq!(messages[2].content, "记住了，阿澈。");
+        assert_eq!(messages[3].role, "user");
+        assert!(messages[3].content.contains("目标：\n继续"));
+        assert!(
+            !messages
+                .iter()
+                .any(|message| message.content.contains("不该进入"))
+        );
+    }
 
     #[test]
     fn extracts_fenced_json() {
@@ -725,6 +782,7 @@ mod tests {
         let request = PlannerRequest {
             goal: "正常预算".into(),
             system: None,
+            history: Vec::new(),
             tools: vec![ToolSpec::read("echo", "回显", json!({"type": "object"}))],
             steps,
             step: 1,
@@ -767,6 +825,7 @@ mod tests {
         let request = PlannerRequest {
             goal: "大输出压测".into(),
             system: None,
+            history: Vec::new(),
             tools: vec![ToolSpec::read("echo", "回显", json!({"type": "object"}))],
             steps,
             step: 10,

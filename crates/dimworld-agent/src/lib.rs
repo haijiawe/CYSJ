@@ -332,11 +332,19 @@ impl AgentDecision {
     }
 }
 
+/// 一段已完成的多轮对话。只允许 user / assistant 两种角色；工具轨迹不跨运行复用。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentHistoryMessage {
+    pub role: String,
+    pub content: String,
+}
+
 /// 规划器请求。包含目标、工具清单和已经执行的步骤。
 #[derive(Debug, Clone)]
 pub struct PlannerRequest {
     pub goal: String,
     pub system: Option<String>,
+    pub history: Vec<AgentHistoryMessage>,
     pub tools: Vec<ToolSpec>,
     pub steps: Vec<AgentStep>,
     pub step: usize,
@@ -519,6 +527,8 @@ pub enum AgentEvent {
 pub struct AgentRunRequest {
     pub goal: String,
     pub system: Option<String>,
+    /// 同一对话里已完成的轮次，按时间顺序；新任务为空。
+    pub history: Vec<AgentHistoryMessage>,
     pub actor_id: Option<String>,
     pub chat_id: Option<String>,
     /// 可选：由调用方预分配 run id。HTTP 层用它先注册取消令牌；
@@ -531,6 +541,7 @@ impl AgentRunRequest {
         Self {
             goal: goal.into(),
             system: None,
+            history: Vec::new(),
             actor_id: None,
             chat_id: None,
             run_id: None,

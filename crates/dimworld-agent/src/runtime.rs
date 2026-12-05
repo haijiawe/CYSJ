@@ -236,6 +236,7 @@ impl AgentRuntime {
             let planner_request = PlannerRequest {
                 goal: request.goal.clone(),
                 system: request.system.clone(),
+                history: request.history.clone(),
                 tools: self.registry.specs(),
                 steps: steps.clone(),
                 step: index,

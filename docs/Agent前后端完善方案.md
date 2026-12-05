@@ -63,6 +63,19 @@
 - `source` 仅用于界面区分 `builtin` 与 `host`，不参与权限判断。
 - 不返回 `input_schema` 的完整内容也可用；如果返回，必须是工具真实 schema，不能在前端伪造。
 
+#### 多轮上下文
+
+`POST /api/agent/run`、`/api/agent/run/stream` 可选带：
+
+```json
+{"history":[{"role":"user","content":"上一轮目标"},{"role":"assistant","content":"上一轮回答"}]}
+```
+
+- 只接受 `user` / `assistant`，最多保留最近 12 条，单条最多 6000 字。
+- 历史只作为对话消息放在当前 goal 之前；工具轨迹不跨运行复用。
+- 前端在同一个工作区连续发送追问时自动带上最近对话；“新任务”清空上下文。
+- 群聊和独立 Agent 页没有单聊上下文时仍可普通问答，只是 `scene.*` 不可用。
+
 ### 3.2 审批
 
 运行流在需要审批时推送：

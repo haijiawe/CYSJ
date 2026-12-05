@@ -15,10 +15,10 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use dimworld_agent::{
-    AgentCancellation, AgentError, AgentEvent, AgentPolicy, AgentRun, AgentRunLimits,
-    AgentRunRequest, AgentRuntime, ApprovalGate, ApprovalRequest, FileAgentRunStore,
-    LayeredPlanner, RunStoreError, SandboxPolicy, Tool, ToolCapability, ToolContext, ToolError,
-    ToolPermission, ToolRegistry, ToolSpec,
+    AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
+    AgentRunLimits, AgentRunRequest, AgentRuntime, ApprovalGate, ApprovalRequest,
+    FileAgentRunStore, LayeredPlanner, RunStoreError, SandboxPolicy, Tool, ToolCapability,
+    ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
 };
 use dimworld_contract::OkResponse;
 use dimworld_domain::{
@@ -54,6 +54,8 @@ pub struct RunAgentRequest {
     pub allow_filesystem: Option<bool>,
     #[serde(default)]
     pub denied_tools: Vec<String>,
+    #[serde(default)]
+    pub history: Vec<AgentHistoryMessage>,
     #[serde(default)]
     pub actor_id: Option<String>,
     #[serde(default)]
@@ -386,6 +388,24 @@ async fn prepare_run(
             "goal 过长，最多 8000 字",
         ));
     }
+    let mut history = Vec::new();
+    for message in body.history {
+        let role = message.role.trim();
+        if role != "user" && role != "assistant" {
+            continue;
+        }
+        let content = message.content.trim();
+        if content.is_empty() {
+            continue;
+        }
+        history.push(AgentHistoryMessage {
+            role: role.to_string(),
+            content: content.chars().take(6_000).collect(),
+        });
+    }
+    if history.len() > 12 {
+        history.drain(..history.len() - 12);
+    }
     // 后台续期之外再加一道运行前检查：用户刚好处在两次轮询之间发起
     // run 时，也能先换掉过期 token 再构建工具注册表。
     if let Err(err) = crate::refresh_mcp_runtime_tokens(state).await {
@@ -438,6 +458,7 @@ async fn prepare_run(
         request: AgentRunRequest {
             goal: goal.to_string(),
             system,
+            history,
             actor_id: body.actor_id,
             chat_id: body.chat_id,
             run_id: Some(run_id.clone()),
@@ -628,6 +649,7 @@ async fn prepare_resume(
     let request = AgentRunRequest {
         goal: prior.goal.clone(),
         system,
+        history: Vec::new(),
         actor_id: body.actor_id,
         chat_id: body.chat_id,
         run_id: None,

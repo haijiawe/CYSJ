@@ -75,6 +75,7 @@ fn planner_request() -> PlannerRequest {
     PlannerRequest {
         goal: "掷一个二十面骰".into(),
         system: None,
+        history: Vec::new(),
         tools: vec![ToolSpec::read(
             "dice.roll",
             "掷骰子",

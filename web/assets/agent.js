@@ -134,6 +134,7 @@ const state = {
   historyTotal: 0,
   historyLoading: false,
   context: window.__dimworldAgentContext || null,
+  conversation: [],
 };
 
 let composerObserver = null;
@@ -190,6 +191,64 @@ function recallProtocol(runId) {
   } catch (_) {
     return "";
   }
+}
+
+const CONVERSATION_KEY = "dimworld.agent.conversation";
+
+function loadConversation() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(CONVERSATION_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((item) => item && (item.role === "user" || item.role === "assistant"))
+      .map((item) => ({ role: item.role, content: String(item.content || "").trim() }))
+      .filter((item) => item.content)
+      .slice(-12);
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveConversation() {
+  try {
+    if (state.conversation.length) {
+      sessionStorage.setItem(CONVERSATION_KEY, JSON.stringify(state.conversation.slice(-12)));
+    } else {
+      sessionStorage.removeItem(CONVERSATION_KEY);
+    }
+  } catch (_) {}
+}
+
+function resetConversation() {
+  state.conversation = [];
+  saveConversation();
+}
+
+function rememberRun(run) {
+  if (!run || !run.goal) return;
+  const answer = String(run.answer || "").trim();
+  if (!answer) return;
+  const last = state.conversation[state.conversation.length - 1];
+  if (last?.role === "assistant" && last.content === answer) return;
+  state.conversation.push({ role: "user", content: String(run.goal).trim() });
+  state.conversation.push({ role: "assistant", content: answer });
+  state.conversation = state.conversation.slice(-12);
+  saveConversation();
+}
+
+function seedConversationFromRun(run) {
+  if (!run || !run.goal) {
+    resetConversation();
+    return;
+  }
+  const answer = String(run.answer || "").trim();
+  state.conversation = answer
+    ? [
+        { role: "user", content: String(run.goal).trim() },
+        { role: "assistant", content: answer },
+      ]
+    : [{ role: "user", content: String(run.goal).trim() }];
+  saveConversation();
 }
 
 function applyRunLimits(run) {
@@ -380,6 +439,7 @@ function startNewChat() {
   state.pendingApprovals.clear();
   state.approvalErrors.clear();
   state.cancelRequested = false;
+  resetConversation();
   el.traceList.innerHTML = "";
   el.answerPanel.hidden = true;
   el.traceMeta.hidden = true;
@@ -1360,6 +1420,7 @@ async function loadRun(id) {
     state.isResume = false;
     state.cancelRequested = false;
     applyRunLimits(run);
+    seedConversationFromRun(run);
     const protocol = recallProtocol(run.id);
     if (protocol) el.protocol.value = protocol;
     renderRun(run);
@@ -1421,6 +1482,9 @@ function validationBody({ requireGoal }) {
   if (context?.kind === "single" && context.actor_id) {
     body.actor_id = context.actor_id;
     if (context.chat_id) body.chat_id = context.chat_id;
+  }
+  if (state.conversation.length) {
+    body.history = state.conversation.slice(-12);
   }
   return body;
 }
@@ -1537,6 +1601,7 @@ function handleEvent(event) {
       state.pendingApprovals.clear();
       state.approvalErrors.clear();
       if (run) {
+        rememberRun(run);
         renderRun(run);
       } else {
         setStreamingUi(false);
@@ -1987,6 +2052,7 @@ function bind() {
 
 async function init() {
   bind();
+  state.conversation = loadConversation();
   setPageStatus("准备就绪", "ok");
   renderApprovals();
   updatePermissionSummary();
