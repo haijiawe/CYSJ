@@ -18,6 +18,7 @@ export const {
   firstChar,
   clampText,
   creatorLabel,
+  providerDisplayName,
   setStatus,
   toast,
   withToken,

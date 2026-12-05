@@ -1,5 +1,5 @@
 // 工作台 · 提示词顺序、自定义提示词、采样参数与预设面板
-import { escapeAttr, escapeHtml, getJSON } from "./api.js";
+import { escapeAttr, escapeHtml, getJSON, providerDisplayName } from "./api.js";
 import { state } from "./state.js";
 import { $, $$ } from "./dom.js";
 import { effective } from "./format.js";
@@ -546,7 +546,8 @@ export function renderPreset() {
   const modelRows = $("#modelRows");
   if (modelRows) {
     modelRows.innerHTML = `
-        <div class="model-row"><span>服务商</span><span>OpenAI 兼容</span></div>
+        <div class="model-row"><span>模型商</span><span>${escapeHtml(providerDisplayName(defaults.provider, defaults.api_base))}</span></div>
+        <div class="model-row"><span>接口协议</span><span>OpenAI 兼容</span></div>
         <div class="model-row"><span>模型</span><span class="model-name">${escapeHtml(defaults.model || "—")}</span></div>
         <div class="model-row"><span>API</span><span>${escapeHtml(defaults.api_base || "—")}</span></div>
         <div class="model-row"><span>上下文</span><span>${escapeHtml(defaults.max_context ?? "—")}</span></div>

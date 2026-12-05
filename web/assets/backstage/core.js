@@ -13,6 +13,7 @@ export {
   deleteJSON,
   escapeHtml,
   firstChar,
+  providerDisplayName,
   readToken,
   withToken,
   setStatus,

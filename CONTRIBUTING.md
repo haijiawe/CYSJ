@@ -35,7 +35,7 @@ cargo run -p dimworld-cli -- `
 需要真实模型时再加：
 
 ```powershell
---provider openai `
+--provider custom `
 --api-base http://127.0.0.1:3425/v1 `
 --api-key <key> `
 --model <model>

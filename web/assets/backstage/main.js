@@ -6,6 +6,7 @@ import {
   getJSON,
   postJSON,
   putJSON,
+  providerDisplayName,
   withToken,
   toast,
 } from "./core.js";
@@ -2010,7 +2011,7 @@ export function mountBackstage(root, { tab = "characters", onTabChange } = {}) {
   getJSON("api/settings").then((settings) => {
     const provider = root.querySelector("#providerName");
     const tokenizer = root.querySelector("#tokenizerName");
-    if (provider) provider.textContent = settings.provider || "openai";
+    if (provider) provider.textContent = providerDisplayName(settings.provider, settings.api_base);
     if (tokenizer) tokenizer.textContent = settings.services?.embedding_model || "hash";
   }).catch((err) => console.warn("后台 settings 信息读取失败", err));
 

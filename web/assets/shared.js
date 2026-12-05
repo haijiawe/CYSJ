@@ -252,6 +252,34 @@ export function creatorLabel(value) {
   return text.toLowerCase() === "troupe" ? "次元世界" : text;
 }
 
+const PROVIDER_LABELS = {
+  openai: "OpenAI",
+  deepseek: "DeepSeek",
+  moonshot: "Moonshot",
+  openrouter: "OpenRouter",
+  mistralai: "Mistral",
+  groq: "Groq",
+  xai: "xAI",
+  fireworks: "Fireworks",
+  siliconflow: "SiliconFlow",
+  custom: "自定义 / 本地",
+  claude: "Anthropic Claude",
+  makersuite: "Google Gemini",
+  "text-generation-webui": "Text Generation WebUI",
+  koboldai: "KoboldAI",
+};
+
+/// 显示“模型商”而不是协议名：本地/自建网关不应被误标成 OpenAI。
+export function providerDisplayName(provider, apiBase = "") {
+  const id = String(provider || "").trim().toLowerCase();
+  const base = String(apiBase || "").trim();
+  if (id === "custom") return PROVIDER_LABELS.custom;
+  if (id === "openai" && base && !/^https:\/\/api\.openai\.com(?:\/|$)/i.test(base)) {
+    return PROVIDER_LABELS.custom;
+  }
+  return PROVIDER_LABELS[id] || provider || PROVIDER_LABELS.custom;
+}
+
 export function clampText(value, max = 120) {
   const text = String(value || "")
     .replace(/\s+/g, " ")
