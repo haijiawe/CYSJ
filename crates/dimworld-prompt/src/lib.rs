@@ -1700,6 +1700,8 @@ struct CompileEnv<'a, 'b> {
     memory_summary: Option<&'a str>,
     variables: Rc<RefCell<VariableStore>>,
     world: &'a WorldBuckets,
+    /// 同一次编译里预算统计和最终 stats 会对同一段文本重复计数。
+    token_cache: Rc<RefCell<HashMap<String, usize>>>,
 }
 
 impl CompileEnv<'_, '_> {
@@ -1728,7 +1730,14 @@ impl CompileEnv<'_, '_> {
     }
 
     fn tokens(&self, text: &str) -> usize {
-        count_tokens(text, self.input.settings.tokenizer)
+        if let Some(cached) = self.token_cache.borrow().get(text) {
+            return *cached;
+        }
+        let count = count_tokens(text, self.input.settings.tokenizer);
+        self.token_cache
+            .borrow_mut()
+            .insert(text.to_string(), count);
+        count
     }
 }
 
@@ -2319,12 +2328,14 @@ fn compile_impl(
     memory_summary: Option<&str>,
 ) -> PromptPlan {
     let variables = Rc::new(RefCell::new(input.settings.variables.clone()));
+    let token_cache = Rc::new(RefCell::new(HashMap::new()));
     let empty_world = WorldBuckets::default();
     let base = CompileEnv {
         input,
         memory_summary,
         variables: variables.clone(),
         world: &empty_world,
+        token_cache: token_cache.clone(),
     };
 
     // 顺序可以任意重排；空列表回落到默认主链，重复区块只保留第一次。
@@ -2351,6 +2362,7 @@ fn compile_impl(
             memory_summary,
             variables: variables.clone(),
             world,
+            token_cache: token_cache.clone(),
         };
         build_story(input, &world_env)
     };

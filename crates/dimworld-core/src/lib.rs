@@ -1305,10 +1305,9 @@ impl Engine {
         });
         visible_chat.timing_len_hint = Some(visible_chat.messages.len() + 1);
         let world_id = group.world_id.clone().or_else(|| {
-            self.store
-                .load_actor(speaker_id)
-                .ok()
-                .and_then(|actor| actor.world_id)
+            speaker_actor
+                .as_ref()
+                .and_then(|actor| actor.world_id.clone())
         });
         // 演员看得到“谁让过话”，才不会把“每轮三个人都接”当成群聊默认。
         // 存在 header 里而不是聊天正文里，避免把舞台记录显示给玩家。
@@ -1350,8 +1349,8 @@ impl Engine {
             memory,
             extra_memory,
         } = input;
-        let mut settings = self.effective_settings(chat);
         let preset = self.effective_preset(chat);
+        let mut settings = self.effective_settings_with_preset(chat, preset.clone());
         if chat.settings().prompt_order.is_none()
             && let Some(order) = preset.prompt_order_for_character(character_id)
         {
@@ -1548,8 +1547,16 @@ impl Engine {
     }
 
     pub fn effective_settings(&self, chat: &ChatFile) -> GenerationSettings {
-        let overrides = chat.settings();
         let preset = self.effective_preset(chat);
+        self.effective_settings_with_preset(chat, preset)
+    }
+
+    fn effective_settings_with_preset(
+        &self,
+        chat: &ChatFile,
+        preset: GenerationPreset,
+    ) -> GenerationSettings {
+        let overrides = chat.settings();
         let persona = overrides.persona_id.as_deref().and_then(|id| {
             self.store
                 .load_personas()
