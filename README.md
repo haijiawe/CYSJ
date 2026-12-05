@@ -43,7 +43,7 @@ examples/             embed / host-sdk / prompt-only 示例
 
 ## 3. 快速开始
 
-要求 Rust `1.100.1`（见 `rust-toolchain.toml`）和 Node 22（只用于前端检查/构建）。
+要求 Rust `1.100.1`（见 `rust-toolchain.toml`）和 Node `26.14.0`（见 `.nvmrc`；Node 只用于前端检查/构建）。Cargo 清单里的 `rust-version = "1.100"` 表示最低支持版本，不是实际编译器版本。
 
 ```powershell
 cargo run -p dimworld-cli -- `
