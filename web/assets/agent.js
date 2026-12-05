@@ -32,6 +32,7 @@ const el = {
   allowNetwork: $("allowNetwork"),
   allowProcess: $("allowProcess"),
   allowFilesystem: $("allowFilesystem"),
+  codingModeBtn: $("codingModeBtn"),
   toolPicker: $("toolPicker"),
   toolCount: $("toolCount"),
   toolWorkspace: $("toolWorkspace"),
@@ -118,6 +119,7 @@ const state = {
   approvalBusy: new Set(),
   approvalErrors: new Map(),
   disabledTools: new Set(),
+  codingMode: false,
   tools: [],
   mcp: null,
   mcpBusy: false,
@@ -148,6 +150,11 @@ const STATUS_LABELS = {
   max_tool_calls: "工具调用用尽",
   failed: "失败",
   timeout: "超时",
+};
+
+const CODING_MODE_INFO = {
+  label: "编程",
+  detail: "文件、搜索、命令与测试；写操作和命令逐次审批",
 };
 
 const PROTOCOL_KEY = "dimworld.agent.protocol.";
@@ -342,11 +349,22 @@ function permissionModeInfo(mode) {
 function setPermissionMode(mode) {
   const preset = PERMISSION_PRESETS[mode];
   if (!preset) return;
+  state.codingMode = false;
   el.allowWrite.checked = preset.write;
   el.allowNetwork.checked = preset.network;
   el.allowProcess.checked = preset.process;
   el.allowFilesystem.checked = preset.filesystem;
   updatePermissionSummary();
+}
+
+function applyCodingMode() {
+  setPermissionMode("full");
+  state.codingMode = true;
+  if (el.maxSteps) el.maxSteps.value = "12";
+  if (el.maxToolCalls) el.maxToolCalls.value = "12";
+  updatePermissionSummary();
+  toast("已切到编程模式：文件、搜索、命令与测试；写操作和命令仍逐次审批。");
+  el.goal?.focus();
 }
 
 function closePermissionMenu(restoreFocus = false) {
@@ -371,7 +389,9 @@ function openPermissionMenu() {
 function updatePermissionSummary() {
   if (!el.permissionSummary) return;
   const mode = currentPermissionMode();
-  const info = permissionModeInfo(mode);
+  const info = state.codingMode && mode === "full"
+    ? CODING_MODE_INFO
+    : permissionModeInfo(mode);
   const total = state.tools.length;
   const selected = state.tools.filter((tool) => !state.disabledTools.has(tool.name)).length;
   el.permissionSummary.textContent =
@@ -2021,8 +2041,13 @@ function bind() {
   });
 
   for (const input of [el.allowWrite, el.allowNetwork, el.allowProcess, el.allowFilesystem]) {
-    input?.addEventListener("change", updatePermissionSummary);
+    input?.addEventListener("change", () => {
+      state.codingMode = false;
+      updatePermissionSummary();
+    });
   }
+
+  el.codingModeBtn?.addEventListener("click", applyCodingMode);
 
   el.toolPicker.addEventListener("change", (event) => {
     const input = event.target.closest("input[data-tool-name]");

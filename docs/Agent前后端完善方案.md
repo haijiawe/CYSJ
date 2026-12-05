@@ -202,6 +202,7 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 - `max_tool_calls`：0–12
 - 能力开关：`allow_write`、`allow_network`、`allow_process`、`allow_filesystem`
 - 工具多选：默认全选；取消勾选后写入 `denied_tools`，避免出现“只选了一个工具却不知道其余工具仍可用”的歧义。
+- 输入框左侧「编程」按钮：设置 `allow_write/network/process/filesystem=true`，`max_steps=12`、`max_tool_calls=12`；写操作和命令仍需逐次审批。默认「标准」不打开 `allow_process`，所以 `shell.run` 会被运行层拒绝。
 
 提交前校验：
 
@@ -271,3 +272,6 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 14. 2026-12-06 本机真实运行：`allow_process=false` 时 `shell.run` 被运行层拒绝；
     打开 `allow_process` 并批准审批后，`shell.run` 在工作区执行 `git rev-parse --short HEAD`，
     退出码 0，返回 `5a91cbe`，证明进程能力仍需单独开关和审批。
+15. 2026-12-06 浏览器实测：默认「标准 · 21/21 工具」，`allow_process=false`、步数 6；
+    点输入框左侧「编程」后变为「编程 · 21/21 工具」，`allow_process=true`、步数与工具调用均为 12，
+    提示写操作和命令仍逐次审批。
