@@ -1443,6 +1443,20 @@ function handleEvent(event) {
     case "step":
       if (event.step) appendStep(event.step);
       break;
+    case "progress": {
+      const rawStep = Number(event.step);
+      const stepNo = Number.isFinite(rawStep) ? rawStep + 1 : "?";
+      const tool = String(event.tool || "").trim();
+      el.traceSub.hidden = false;
+      if (event.phase === "tool" && tool) {
+        el.traceSub.textContent = `第 ${stepNo} 步 · 正在执行 ${tool}`;
+        setPageStatus("执行工具", "busy");
+      } else {
+        el.traceSub.textContent = `第 ${stepNo} 步 · 模型思考中`;
+        setPageStatus("思考中", "busy");
+      }
+      break;
+    }
     case "approval_required": {
       if (!event.approval_id) break;
       state.pendingApprovals.set(event.approval_id, event);

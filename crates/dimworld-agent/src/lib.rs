@@ -471,6 +471,15 @@ pub enum AgentEvent {
     Step {
         step: AgentStep,
     },
+    /// 轻量进度提示：模型思考或工具开始执行时立即发给前端，避免长时间无反馈。
+    /// 不改变运行状态，也不参与恢复；正式轨迹仍由 `Step` 和 `Checkpoint` 承担。
+    Progress {
+        run_id: String,
+        step: usize,
+        phase: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tool: Option<String>,
+    },
     /// 内部持久化事件：每步后带一份 `running` 轨迹，HTTP SSE 不转发。
     Checkpoint {
         run: AgentRun,

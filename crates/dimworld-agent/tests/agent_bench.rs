@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use dimworld_agent::{
-    AgentAction, AgentDecision, AgentError, AgentPlanner, AgentPolicy, AgentRun, AgentRunLimits,
-    AgentRunRequest, AgentRuntime, AgentStatus, AgentStep, AgentUsage, PlannerOutput,
-    PlannerRequest, SandboxPolicy, Tool, ToolContext, ToolError, ToolRegistry, ToolSpec,
+    AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentPolicy, AgentRun,
+    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentStep, AgentUsage,
+    PlannerOutput, PlannerRequest, SandboxPolicy, Tool, ToolContext, ToolError, ToolRegistry,
+    ToolSpec,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -959,4 +960,36 @@ async fn agent_task_benchmark_baseline() {
     assert_eq!(report.recoveries_passed, 8);
     assert_eq!(report.blocked_write_attempts, 2);
     assert_eq!(report.unauthorized_write_executions, 0);
+}
+
+#[tokio::test]
+async fn emits_progress_before_planning_and_tool_execution() {
+    let planner = Arc::new(ScriptedPlanner::new(vec![
+        tool("echo", json!({"text": "ok"})),
+        finish("完成。"),
+    ]));
+    let world = World::default();
+    let runtime = AgentRuntime::new(planner, registry(&world), policy(4, 4, false));
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    runtime
+        .run_with_events(AgentRunRequest::new("进度事件"), Some(tx))
+        .await;
+
+    let mut progress = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        if let AgentEvent::Progress {
+            step, phase, tool, ..
+        } = event
+        {
+            progress.push((step, phase, tool));
+        }
+    }
+    assert_eq!(
+        progress,
+        vec![
+            (0, "planning".to_string(), None),
+            (0, "tool".to_string(), Some("echo".to_string())),
+            (1, "planning".to_string(), None),
+        ]
+    );
 }

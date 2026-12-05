@@ -240,6 +240,15 @@ impl AgentRuntime {
                 steps: steps.clone(),
                 step: index,
             };
+            emit(
+                &events,
+                AgentEvent::Progress {
+                    run_id: run_id.clone(),
+                    step: index,
+                    phase: "planning".into(),
+                    tool: None,
+                },
+            );
             let step_started = Instant::now();
             let remaining = deadline.saturating_sub(started.elapsed());
             let decided = timeout(remaining, async {
@@ -516,6 +525,15 @@ impl AgentRuntime {
                         }
                     }
                     let remaining = deadline.saturating_sub(started.elapsed());
+                    emit(
+                        &events,
+                        AgentEvent::Progress {
+                            run_id: run_id.clone(),
+                            step: index,
+                            phase: "tool".into(),
+                            tool: Some(tool.clone()),
+                        },
+                    );
                     let tool_started = Instant::now();
                     let result = timeout(remaining, async {
                         tokio::select! {

@@ -16,6 +16,12 @@ use crate::{
     PlannerRequest,
 };
 
+/// 单个工具 observation 进入规划提示词时的上限。UI 与运行轨迹保留完整输出，
+/// 只限制模型上下文，避免一次大段 MCP/搜索输出把后续每一步的 prompt 都撑大。
+const PROMPT_OBSERVATION_CHARS: usize = 4_000;
+/// 步摘要里的 observation 更短：它只是给模型回顾“做过什么”。
+const PROMPT_STEP_OBSERVATION_CHARS: usize = 900;
+
 /// 用模型做决策。`max_tokens` 只给单步 JSON 留预算，不用于生成最终长文。
 pub struct JsonModelPlanner {
     model: Arc<dyn ModelPort>,
@@ -291,6 +297,24 @@ fn non_empty(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
+/// 把 observation 序列化后截断到模型可接受的长度。截断只发生在提示词副本，
+/// `AgentStep` 本身仍保留完整 observation，前端和运行历史不受影响。
+fn prompt_observation(value: &serde_json::Value) -> String {
+    clip_for_prompt(&value.to_string(), PROMPT_OBSERVATION_CHARS)
+}
+
+fn clip_for_prompt(text: &str, max_chars: usize) -> String {
+    let total = text.chars().count();
+    if total <= max_chars {
+        return text.to_string();
+    }
+    format!(
+        "{}…（输出已截断，原始 {} 字符）",
+        text.chars().take(max_chars).collect::<String>(),
+        total
+    )
+}
+
 fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
     let mut system = String::from(
         "你是 Agent 运行层的决策器。可用工具已经通过原生工具接口提供。\n\
@@ -324,11 +348,14 @@ fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
             let Some(payload) = step
                 .observation
                 .as_ref()
-                .map(|value| value.to_string())
+                .map(prompt_observation)
                 .or_else(|| {
-                    step.error
-                        .as_ref()
-                        .map(|err| json!({"error": err}).to_string())
+                    step.error.as_ref().map(|err| {
+                        clip_for_prompt(
+                            &json!({"error": err}).to_string(),
+                            PROMPT_OBSERVATION_CHARS,
+                        )
+                    })
                 })
             else {
                 continue;
@@ -447,7 +474,7 @@ fn render_steps(steps: &[AgentStep]) -> String {
         if let Some(observation) = &step.observation {
             out.push_str(&format!(
                 "；observation={}",
-                truncate_chars(&observation.to_string(), 900)
+                clip_for_prompt(&observation.to_string(), PROMPT_STEP_OBSERVATION_CHARS)
             ));
         }
         if let Some(error) = &step.error {
@@ -492,7 +519,12 @@ fn truncate_chars(text: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::extract_json;
+    use super::{
+        PROMPT_OBSERVATION_CHARS, PROMPT_STEP_OBSERVATION_CHARS, build_messages,
+        build_native_messages, clip_for_prompt, extract_json, prompt_observation,
+    };
+    use crate::{AgentAction, AgentStep, PlannerRequest, ToolSpec};
+    use serde_json::json;
 
     #[test]
     fn extracts_fenced_json() {
@@ -506,5 +538,65 @@ mod tests {
     fn rejects_non_object() {
         assert!(extract_json("[1,2,3]").is_none());
         assert!(extract_json("plain text").is_none());
+    }
+
+    #[test]
+    fn clips_large_observation_for_prompt() {
+        let value = json!({ "text": "x".repeat(PROMPT_OBSERVATION_CHARS * 2) });
+        let clipped = prompt_observation(&value);
+        assert!(clipped.chars().count() < PROMPT_OBSERVATION_CHARS + 40);
+        assert!(clipped.contains("输出已截断"));
+        assert!(clipped.contains("原始"));
+    }
+
+    #[test]
+    fn keeps_small_observation_untouched() {
+        let text = "短输出";
+        assert_eq!(
+            clip_for_prompt(text, PROMPT_STEP_OBSERVATION_CHARS),
+            text.to_string()
+        );
+    }
+
+    #[test]
+    fn large_observations_do_not_blow_up_planner_prompt() {
+        let steps = (0..10)
+            .map(|index| AgentStep {
+                index,
+                thought: None,
+                action: AgentAction::Tool {
+                    name: "echo".into(),
+                    arguments: json!({}),
+                },
+                observation: Some(json!({ "text": "x".repeat(50_000) })),
+                error: None,
+                duration_ms: 1,
+            })
+            .collect();
+        let request = PlannerRequest {
+            goal: "大输出压测".into(),
+            system: None,
+            tools: vec![ToolSpec::read("echo", "回显", json!({"type": "object"}))],
+            steps,
+            step: 10,
+        };
+
+        let native_chars: usize = build_native_messages(&request)
+            .iter()
+            .map(|message| message.content.chars().count())
+            .sum();
+        let json_chars: usize = build_messages(&request)
+            .iter()
+            .map(|message| message.content.chars().count())
+            .sum();
+        println!("planner prompt chars: native={native_chars}, json={json_chars}");
+        assert!(
+            native_chars < 60_000,
+            "native 提示词仍随原始输出膨胀: {native_chars} 字符"
+        );
+        assert!(
+            json_chars < 20_000,
+            "JSON 提示词仍随原始输出膨胀: {json_chars} 字符"
+        );
     }
 }
