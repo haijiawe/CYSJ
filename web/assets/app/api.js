@@ -23,4 +23,5 @@ export const {
   toast,
   withToken,
   askToken,
+  readToken,
 } = shared;

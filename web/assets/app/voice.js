@@ -3,7 +3,7 @@
 // 浏览器端不做流式识别：一段话说完后上传整段 webm，由后端调用本地/远端
 // 转写服务。播放回复时仍然监听麦克风，检测到用户开口会立刻暂停 TTS，
 // 形成可打断的免提对话。所有麦克风访问都必须由用户点击按钮触发。
-import { apiUrl, askToken, clearToken, setStatus, toast, withToken } from "./api.js";
+import { apiUrl, askToken, clearToken, readToken, setStatus, toast, withToken } from "./api.js";
 import { $ } from "./dom.js";
 import { state } from "./state.js";
 import { send } from "./generate.js";
@@ -83,9 +83,13 @@ function beginStreaming() {
   const language = (navigator.language || "").toLowerCase().startsWith("zh") ? "Chinese" : "Auto";
   let ws;
   try {
-    const url = apiUrl(`api/asr/stream?language=${encodeURIComponent(language)}`)
+    const baseUrl = apiUrl(`api/asr/stream?language=${encodeURIComponent(language)}`)
       .replace(/^http:/, "ws:")
       .replace(/^https:/, "wss:");
+    const token = readToken();
+    const url = token
+      ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
+      : baseUrl;
     ws = new WebSocket(url);
   } catch (_) {
     return;
