@@ -18,6 +18,7 @@ import {
 } from "./shared.js";
 import { readSSE } from "./sse.js";
 import { historyGoalLabel } from "./agent-history-label.js";
+import { initAgentVoice } from "./agent-voice.js";
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -153,6 +154,12 @@ const state = {
 };
 
 let composerObserver = null;
+
+function emitAgentVoiceEvent(name, detail = {}) {
+  try {
+    window.dispatchEvent(new CustomEvent(name, { detail }));
+  } catch (_) {}
+}
 
 const STATUS_LABELS = {
   running: "运行中",
@@ -1615,6 +1622,7 @@ function handleEvent(event) {
       el.traceMeta.innerHTML = traceMetaHtml(state.run || { status: "running", steps: [], usage: {} });
       setStreamingUi(true);
       setPageStatus("运行中", "busy");
+      emitAgentVoiceEvent("cysj:agent-started", { run_id: event.run_id, goal: event.goal || "" });
       break;
     }
     case "step":
@@ -1656,6 +1664,7 @@ function handleEvent(event) {
       );
       card?.scrollIntoView({ block: "nearest" });
       setPageStatus("等待审批", "busy");
+      emitAgentVoiceEvent("cysj:agent-approval", event);
       break;
     }
     case "finished": {
@@ -1673,6 +1682,7 @@ function handleEvent(event) {
       setPageStatus(statusLabel(run?.status), run?.status === "completed" ? "ok" : "error");
       renderApprovals();
       void loadHistory();
+      emitAgentVoiceEvent("cysj:agent-finished", { run });
       break;
     }
     case "error": {
@@ -1686,6 +1696,7 @@ function handleEvent(event) {
       }
       setPageStatus("运行异常", "error");
       toast(message, true);
+      emitAgentVoiceEvent("cysj:agent-error", { message });
       break;
     }
     default:
@@ -1741,6 +1752,7 @@ async function startRun(kind) {
       setPageStatus("连接结束", "error");
       toast("事件流结束，但没有收到 finished；请刷新轨迹确认最终状态。", true);
       if (state.runId) await loadRun(state.runId);
+      emitAgentVoiceEvent("cysj:agent-error", { message: "事件流结束，但没有收到最终结果。" });
     }
   } catch (err) {
     if (epoch !== state.epoch) return;
@@ -1753,6 +1765,7 @@ async function startRun(kind) {
       state.run.error = err.message || String(err);
       renderRun(state.run);
     }
+    emitAgentVoiceEvent("cysj:agent-error", { message: err.message || String(err) });
   } finally {
     if (epoch === state.epoch) {
       state.streaming = false;
@@ -2221,5 +2234,24 @@ async function init() {
   }
   await Promise.all([loadTools(), loadMcpStatus(), loadHistory()]);
 }
+
+const agentVoiceBridge = {
+  isStreaming: () => state.streaming,
+  submitGoal(goal) {
+    const text = String(goal || "").trim();
+    if (!text || state.streaming) return false;
+    el.goal.value = text;
+    el.goal.dispatchEvent(new Event("input", { bubbles: true }));
+    void startRun("new");
+    return true;
+  },
+  currentAnswer: () => String(state.run?.answer || state.streamText || "").trim(),
+  currentStatus: () => String(state.run?.status || ""),
+  currentError: () => String(state.run?.error || ""),
+  cancel: () => void cancelRun(),
+};
+
+window.__cysjAgentVoiceBridge = agentVoiceBridge;
+initAgentVoice(agentVoiceBridge);
 
 void init();

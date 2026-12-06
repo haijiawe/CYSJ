@@ -7,7 +7,7 @@
   <title>次元世界 · Agent</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261205stage26">
-  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261206team4">
+  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261206voice3">
 </head>
 <body class="theme-anime agent-page">
   <div class="agent-shell">
@@ -219,6 +219,12 @@
                   </div>
                 </div>
                 <div class="agent-composer-right">
+                  <button class="agent-voice-btn" id="agentVoiceBtn" type="button"
+                    title="语音对话：点击开启麦克风，说完自动提交；朗读回复时开口可打断"
+                    aria-pressed="false">
+                    <span class="agent-voice-dot" aria-hidden="true"></span>
+                    <span id="agentVoiceLabel">语音</span>
+                  </button>
                   <button class="ghost-btn" id="cancelBtn" type="button" hidden>停止</button>
                   <button class="agent-send-btn" id="startBtn" type="submit" title="发送" aria-label="发送">↑</button>
                 </div>
@@ -463,14 +469,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261206team4"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261206voice3"></script>
 </body>
 </html>
-
-
-
-
-
-
-
-

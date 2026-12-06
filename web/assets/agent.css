@@ -1592,6 +1592,47 @@ details.observation { margin-top: 5px; }
   text-align: left;
 }
 .permission-settings-link:hover { color: #d6e5ff; }
+.agent-voice-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 29px;
+  flex: 0 0 auto;
+  padding: 0 9px;
+  border: 1px solid rgba(116, 240, 255, .24);
+  border-radius: 999px;
+  color: #9debf5;
+  background: rgba(13, 30, 50, .72);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  transition: border-color var(--ease), background var(--ease), color var(--ease), opacity var(--ease);
+}
+.agent-voice-btn:hover { border-color: rgba(116, 240, 255, .55); background: rgba(20, 48, 70, .9); }
+.agent-voice-btn.is-listening {
+  border-color: rgba(255, 92, 158, .62);
+  color: #ffd9e8;
+  background: rgba(73, 18, 44, .78);
+  animation: agentVoicePulse 1.6s ease-in-out infinite;
+}
+.agent-voice-btn.is-busy { border-color: rgba(255, 206, 116, .4); color: #ffe4ad; }
+.agent-voice-btn:disabled { cursor: not-allowed; opacity: .45; }
+.agent-voice-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px rgba(116, 240, 255, .1);
+}
+.agent-voice-btn.is-listening .agent-voice-dot {
+  background: var(--anime-pink);
+  box-shadow: 0 0 0 4px rgba(255, 92, 158, .16), 0 0 10px rgba(255, 92, 158, .7);
+}
+@keyframes agentVoicePulse {
+  0%, 100% { box-shadow: 0 0 0 rgba(255, 92, 158, 0); }
+  50% { box-shadow: 0 0 0 3px rgba(255, 92, 158, .12); }
+}
 .agent-send-btn {
   width: 33px;
   height: 33px;
@@ -2391,6 +2432,8 @@ details.observation { margin-top: 5px; }
   .agent-status { display: none; }
   .agent-composer-left { gap: 1px; }
   .agent-composer-tool { padding-inline: 4px; }
+  .agent-voice-btn { width: 29px; padding: 0; justify-content: center; }
+  .agent-voice-btn #agentVoiceLabel { display: none; }
   .permission-summary { max-width: 106px; }
   .permission-preset-grid { grid-template-columns: minmax(0, 1fr); }
 }
