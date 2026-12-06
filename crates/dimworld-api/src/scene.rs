@@ -178,6 +178,7 @@ async fn generate_scene_image(
             prompt: prompt.clone(),
             size: Some("1024x1024".into()),
             model: Some(state.services.image_model.clone()),
+            provider: None,
             response_format: Some("b64_json".into()),
         })
         .await
@@ -190,7 +191,11 @@ async fn generate_scene_image(
                 format!("创建场景图目录失败: {err}"),
             )
         })?;
-        let name = format!("{}.png", uuid::Uuid::new_v4());
+        let name = format!(
+            "{}.{}",
+            uuid::Uuid::new_v4(),
+            dimworld_services::image_extension(&bytes)
+        );
         std::fs::write(dir.join(&name), &bytes).map_err(|err| {
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,

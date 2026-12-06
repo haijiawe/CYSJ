@@ -26,6 +26,8 @@ const BARGE_IN_THRESHOLD = 0.05;
 const FRAME_MS = 50;
 const BARGE_FRAMES = 3;
 const TTS_MAX_CHARS = 1_400;
+const INPUT_DEVICE_KEY = "cysj_voice_input_device";
+const OUTPUT_DEVICE_KEY = "cysj_voice_output_device";
 
 const STATUS_LABELS = {
   completed: "已完成",
@@ -40,6 +42,10 @@ const STATUS_LABELS = {
 let bridge = null;
 let button = null;
 let label = null;
+let inputDeviceSelect = null;
+let outputDeviceSelect = null;
+let deviceHint = null;
+let deviceRefreshBtn = null;
 let active = false;
 let starting = false;
 let phase = "idle";
@@ -79,6 +85,95 @@ function setPhase(next, text) {
   button.title = active
     ? "语音对话已开启：说完自动提交；朗读时开口可打断；再点一次关闭"
     : "语音对话：点击开启麦克风，说完自动提交；朗读回复时开口可打断";
+}
+
+function storedDeviceId(key) {
+  try {
+    return String(localStorage.getItem(key) || "").trim();
+  } catch (_) {
+    return "";
+  }
+}
+
+function saveDeviceId(key, value) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch (_) {
+    // 隐私模式下 localStorage 可能不可写；设备仍按当前会话使用。
+  }
+}
+
+function fillDeviceSelect(select, devices, kind, current) {
+  if (!select) return;
+  const defaultLabel = kind === "input" ? "系统默认麦克风" : "系统默认扬声器";
+  select.replaceChildren();
+  const fallback = document.createElement("option");
+  fallback.value = "";
+  fallback.textContent = defaultLabel;
+  select.append(fallback);
+  devices.forEach((device, index) => {
+    // 未授权时 Chromium 会返回 deviceId 为空的占位设备；选它等于选默认设备，
+    // 不能当成一个可选设备，否则列表里会出现两个“系统默认”。
+    if (!String(device.deviceId || "").trim()) return;
+    const option = document.createElement("option");
+    option.value = device.deviceId;
+    option.textContent = device.label?.trim() || `${kind === "input" ? "麦克风" : "扬声器"} ${index + 1}`;
+    select.append(option);
+  });
+  const exists = [...select.options].some((option) => option.value === current);
+  select.value = exists ? current : "";
+}
+
+async function refreshVoiceDevices() {
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    if (deviceHint) deviceHint.textContent = "当前浏览器不支持枚举音频设备；仍会使用系统默认麦克风。";
+    return;
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const inputs = devices.filter((device) => device.kind === "audioinput");
+    const outputs = devices.filter((device) => device.kind === "audiooutput");
+    const selectableInputs = inputs.filter((device) => String(device.deviceId || "").trim());
+    const selectableOutputs = outputs.filter((device) => String(device.deviceId || "").trim());
+    const inputId = storedDeviceId(INPUT_DEVICE_KEY);
+    const outputId = storedDeviceId(OUTPUT_DEVICE_KEY);
+    fillDeviceSelect(inputDeviceSelect, inputs, "input", inputId);
+    fillDeviceSelect(outputDeviceSelect, outputs, "output", outputId);
+    if (deviceHint) {
+      const bluetooth = [...selectableInputs, ...selectableOutputs].filter((device) =>
+        /bluetooth|蓝牙|hands.?free|headset|耳机/i.test(device.label || ""),
+      ).length;
+      if (selectableInputs.length) {
+        deviceHint.textContent = `已发现 ${selectableInputs.length} 个麦克风、${selectableOutputs.length} 个扬声器${bluetooth ? `，其中 ${bluetooth} 个像蓝牙设备` : ""}。蓝牙耳机在 Windows 配对后会自动出现在这里；朗读会走所选扬声器。`;
+      } else if (selectableOutputs.length) {
+        deviceHint.textContent = `没有可用的麦克风；已发现 ${selectableOutputs.length} 个扬声器${bluetooth ? "（含蓝牙）" : ""}。朗读会走所选扬声器；要语音输入，请先在 Windows 配对麦克风或耳机。`;
+      } else {
+        deviceHint.textContent =
+          "浏览器没有返回可用的麦克风。蓝牙耳机请先在 Windows 设置 → 蓝牙和设备里配对，再点“刷新设备”；配对后麦克风和扬声器会出现在这里。";
+      }
+    }
+  } catch (err) {
+    if (deviceHint) deviceHint.textContent = `读取音频设备失败：${err.message || err}`;
+  }
+}
+
+function selectedInputId() {
+  return String(inputDeviceSelect?.value || storedDeviceId(INPUT_DEVICE_KEY) || "").trim();
+}
+
+function selectedOutputId() {
+  return String(outputDeviceSelect?.value || storedDeviceId(OUTPUT_DEVICE_KEY) || "").trim();
+}
+
+async function applyOutputDevice(audio) {
+  const outputId = selectedOutputId();
+  if (!audio || !outputId || typeof audio.setSinkId !== "function") return;
+  try {
+    await audio.setSinkId(outputId);
+  } catch (err) {
+    toast(`无法切换到所选扬声器，继续用系统默认：${err.message || err}`, true);
+  }
 }
 
 function readRms() {
@@ -431,10 +526,12 @@ async function speakText(text) {
   setPhase("speaking", "朗读中…");
   ignoreUntil = performance.now() + 300;
   try {
-    const result = await postJSON("api/tts", { text: content, format: "mp3" });
+    const result = await postJSON("api/tts", { text: content });
     if (!active || generation !== speakGeneration) return;
     const audio = new Audio(assetUrl(result.url));
     currentAudio = audio;
+    await applyOutputDevice(audio);
+    if (!active || generation !== speakGeneration) return;
     await new Promise((resolve) => {
       let settled = false;
       const done = () => {
@@ -600,8 +697,23 @@ async function startVoice() {
     if (bridge.isStreaming()) throw new Error("当前任务还在运行，等结束后再开语音");
 
     micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: {
+        deviceId: selectedInputId() ? { exact: selectedInputId() } : undefined,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    }).catch(async (err) => {
+      if (!selectedInputId()) throw err;
+      toast(`所选麦克风不可用，改用系统默认：${err.message || err}`, true);
+      saveDeviceId(INPUT_DEVICE_KEY, "");
+      if (inputDeviceSelect) inputDeviceSelect.value = "";
+      return navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
     });
+    // 授权后再枚举一次，浏览器这时才允许显示“蓝牙耳机”等真实设备名。
+    void refreshVoiceDevices();
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
     if (audioContext.state === "suspended") await audioContext.resume();
     const source = audioContext.createMediaStreamSource(micStream);
@@ -699,6 +811,10 @@ export function initAgentVoice(agentBridge) {
   bridge = agentBridge;
   button = document.getElementById("agentVoiceBtn");
   label = document.getElementById("agentVoiceLabel");
+  inputDeviceSelect = document.getElementById("voiceInputDevice");
+  outputDeviceSelect = document.getElementById("voiceOutputDevice");
+  deviceHint = document.getElementById("voiceDeviceHint");
+  deviceRefreshBtn = document.getElementById("refreshVoiceDevices");
   if (!button) return;
   button.addEventListener("click", () => {
     if (active) {
@@ -707,6 +823,18 @@ export function initAgentVoice(agentBridge) {
     }
     void startVoice();
   });
+  inputDeviceSelect?.addEventListener("change", () => {
+    saveDeviceId(INPUT_DEVICE_KEY, inputDeviceSelect.value);
+    if (active) {
+      stopVoice("麦克风已切换，请重新开启语音");
+    }
+  });
+  outputDeviceSelect?.addEventListener("change", () => {
+    saveDeviceId(OUTPUT_DEVICE_KEY, outputDeviceSelect.value);
+  });
+  deviceRefreshBtn?.addEventListener("click", () => void refreshVoiceDevices());
+  navigator.mediaDevices?.addEventListener?.("devicechange", () => void refreshVoiceDevices());
+  void refreshVoiceDevices();
   window.addEventListener("cysj:agent-started", onAgentStarted);
   window.addEventListener("cysj:agent-approval", onAgentApproval);
   window.addEventListener("cysj:agent-finished", onAgentFinished);

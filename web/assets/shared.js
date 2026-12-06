@@ -67,7 +67,9 @@ export function askToken() {
 export function assetUrl(path) {
   const url = apiUrl(path);
   const token = readToken();
-  return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+  if (!token) return url;
+  const separator = url.includes("?") ? "&" : "?";
+  return `${url}${separator}token=${encodeURIComponent(token)}`;
 }
 
 /// 下载也走带 `x-dimworld-token` 的 fetch，不把令牌拼进 URL。

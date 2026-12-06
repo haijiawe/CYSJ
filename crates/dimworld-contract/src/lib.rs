@@ -432,6 +432,18 @@ pub struct ServiceFlags {
     /// 是否支持 `/api/asr/stream` 的实时 PCM 推流。
     pub streaming_asr: bool,
     pub image: bool,
+    /// 本地 Intel 文生图是否已通过 AIPC 门槛并注册。
+    #[serde(default)]
+    pub image_local: bool,
+    /// 云端 OpenAI 兼容图像端口是否已配置。
+    #[serde(default)]
+    pub image_cloud: bool,
+    /// 云端是否为免 Key 的免费后端（Pollinations FLUX）。
+    #[serde(default)]
+    pub image_free: bool,
+    /// `auto` / `local` / `cloud`；`auto` 优先本地、失败回退云端。
+    #[serde(default)]
+    pub image_default: String,
     pub embedding: bool,
     pub embedding_model: String,
     pub tts_voice: String,
@@ -517,6 +529,9 @@ pub struct ImageResponse {
     /// 上游直接给 URL 时才有；本地落盘的那支填的是相对路径。
     pub url: Option<String>,
     pub remote: bool,
+    /// 实际出图后端：`local` / `cloud`；旧客户端可忽略。
+    #[serde(default)]
+    pub backend: Option<String>,
     pub revised_prompt: Option<String>,
 }
 

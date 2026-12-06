@@ -13,9 +13,9 @@ use dimworld_ext::ExtensionHost;
 use dimworld_llm::{RetryPolicy, RetryingModel, create_provider};
 use dimworld_prompt::TokenizerKind;
 use dimworld_services::{
-    CdpBrowser, EmbeddingPort, HashEmbedding, ImagePort, LocalSkillMedia, OcrPort, OpenAiEmbedding,
-    OpenAiImage, OpenAiTts, StreamingAsrPort, TranscriptionPort, TtsPort, VectorStore,
-    WindowsSpeechMedia,
+    CdpBrowser, ComfyUiImage, EmbeddingPort, HashEmbedding, ImageBackend, ImagePort,
+    LocalSkillMedia, OcrPort, OpenAiEmbedding, OpenAiImage, OpenAiTts, PollinationsImage,
+    RoutedImage, StreamingAsrPort, TranscriptionPort, TtsPort, VectorStore, WindowsSpeechMedia,
 };
 use dimworld_store::Store;
 use tracing_subscriber::EnvFilter;
@@ -81,6 +81,20 @@ struct Args {
     image_base: String,
     image_key: String,
     image_model: String,
+    /// 启用免 Key 的免费云端文生图（Pollinations）。
+    free_image: bool,
+    free_image_base: String,
+    free_image_model: String,
+    /// `auto` / `local` / `cloud`；auto 优先本地，失败回退云端。
+    image_mode: String,
+    /// ComfyUI HTTP 地址；配置后作为本地图像后端。
+    comfy_base: String,
+    /// ComfyUI checkpoint 文件名；留空时从 CheckpointLoaderSimple 自动选第一个。
+    comfy_checkpoint: String,
+    /// 可选的 ComfyUI API workflow JSON；支持 prompt/negative/width/height/seed/checkpoint 模板变量。
+    comfy_workflow: Option<PathBuf>,
+    /// ComfyUI 负面提示词；留空时用内置的低质量/水印排除词。
+    comfy_negative: String,
     /// 本地 Intel AI PC 技能根目录；仅当本机通过技能自带 AIPC 检查时注册媒体工具。
     local_skills: Option<PathBuf>,
     embedding_base: String,
@@ -96,6 +110,10 @@ struct Args {
     agent_run_retention: usize,
     /// 访问令牌。空串表示不校验。
     token: String,
+    /// 允许 Agent 与内置浏览器打开回环/私网地址；默认关闭。
+    allow_browser_local: bool,
+    /// 非回环监听且没有 token 时仍允许启动；默认拒绝。
+    allow_insecure_remote: bool,
     /// 可选的 MCP server 配置文件；启动时连接并注入工具目录。
     mcp_config: Option<PathBuf>,
     /// 启用暗场导演；不设时读 `dimworld_DIRECTOR`。
@@ -170,6 +188,35 @@ impl Default for Args {
                 &["DIMWORLD_IMAGE_MODEL", "dimworld_IMAGE_MODEL"],
                 "gpt-image-1",
             ),
+            free_image: env_flag(&["DIMWORLD_FREE_IMAGE", "dimworld_FREE_IMAGE"], false),
+            free_image_base: env_or(
+                &[
+                    "DIMWORLD_FREE_IMAGE_BASE_URL",
+                    "dimworld_FREE_IMAGE_BASE_URL",
+                ],
+                "https://image.pollinations.ai",
+            ),
+            free_image_model: env_or(
+                &["DIMWORLD_FREE_IMAGE_MODEL", "dimworld_FREE_IMAGE_MODEL"],
+                "sana",
+            ),
+            image_mode: env_or(&["DIMWORLD_IMAGE_MODE", "dimworld_IMAGE_MODE"], "auto"),
+            comfy_base: env_or(
+                &[
+                    "DIMWORLD_COMFY_BASE_URL",
+                    "DIMWORLD_COMFY_BASE",
+                    "dimworld_COMFY_BASE_URL",
+                ],
+                "",
+            ),
+            comfy_checkpoint: env_or(
+                &["DIMWORLD_COMFY_CHECKPOINT", "dimworld_COMFY_CHECKPOINT"],
+                "",
+            ),
+            comfy_workflow: env_any(&["DIMWORLD_COMFY_WORKFLOW", "dimworld_COMFY_WORKFLOW"])
+                .map(PathBuf::from)
+                .filter(|path| !path.as_os_str().is_empty()),
+            comfy_negative: env_or(&["DIMWORLD_COMFY_NEGATIVE", "dimworld_COMFY_NEGATIVE"], ""),
             local_skills: env_any(&["DIMWORLD_LOCAL_SKILLS_DIR", "dimworld_LOCAL_SKILLS_DIR"])
                 .map(PathBuf::from)
                 .filter(|path| !path.as_os_str().is_empty()),
@@ -214,6 +261,20 @@ impl Default for Args {
                 500usize,
             ),
             token: env_any(&["DIMWORLD_TOKEN", "dimworld_TOKEN"]).unwrap_or_default(),
+            allow_browser_local: env_flag(
+                &[
+                    "DIMWORLD_ALLOW_BROWSER_LOCAL",
+                    "dimworld_ALLOW_BROWSER_LOCAL",
+                ],
+                false,
+            ),
+            allow_insecure_remote: env_flag(
+                &[
+                    "DIMWORLD_ALLOW_INSECURE_REMOTE",
+                    "dimworld_ALLOW_INSECURE_REMOTE",
+                ],
+                false,
+            ),
             mcp_config: env_any(&["DIMWORLD_MCP_CONFIG", "dimworld_MCP_CONFIG"])
                 .map(PathBuf::from)
                 .filter(|path| !path.as_os_str().is_empty()),
@@ -271,6 +332,9 @@ fn parse_args() -> anyhow::Result<Args> {
             }
             "--user-name" => args.user_name = value()?,
             "--token" => args.token = value()?,
+            "--allow-browser-local" => args.allow_browser_local = true,
+            "--no-allow-browser-local" => args.allow_browser_local = false,
+            "--allow-insecure-remote" => args.allow_insecure_remote = true,
             "--mcp-config" => args.mcp_config = Some(PathBuf::from(value()?)),
             "--director" => args.director = true,
             "--no-director" => args.director = false,
@@ -297,6 +361,14 @@ fn parse_args() -> anyhow::Result<Args> {
             "--image-base" => args.image_base = value()?,
             "--image-key" => args.image_key = value()?,
             "--image-model" => args.image_model = value()?,
+            "--free-image" => args.free_image = true,
+            "--free-image-base" => args.free_image_base = value()?,
+            "--free-image-model" => args.free_image_model = value()?,
+            "--image-mode" => args.image_mode = value()?,
+            "--comfy-base" => args.comfy_base = value()?,
+            "--comfy-checkpoint" => args.comfy_checkpoint = value()?,
+            "--comfy-workflow" => args.comfy_workflow = Some(PathBuf::from(value()?)),
+            "--comfy-negative" => args.comfy_negative = value()?,
             "--local-skills" => args.local_skills = Some(PathBuf::from(value()?)),
             "--embedding-base" => args.embedding_base = value()?,
             "--embedding-key" => args.embedding_key = value()?,
@@ -335,10 +407,13 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--user-name User] [--persona TEXT] [--author-note-depth 4]\n\
                      \x20             [--tts-base URL] [--tts-key KEY] [--tts-model NAME] [--tts-voice alloy]\n\
                      \x20             [--image-base URL] [--image-key KEY] [--image-model NAME]\n\
+                     \x20             [--free-image] [--free-image-base URL] [--free-image-model sana|turbo]\n\
+                     \x20             [--image-mode auto|local|cloud]\n\
                      \x20             [--embedding-base URL] [--embedding-key KEY] [--embedding-model NAME]\n\
                      \x20             [--local-embedding] [--retry-attempts 3] [--retry-base-ms 500]\n\
                      \x20             [--daily-token-limit 0] [--rate-limit-per-minute 0]\n\
                      \x20             [--agent-run-retention 500] [--token SECRET]\n\
+                     \x20             [--allow-browser-local] [--allow-insecure-remote]\n\
                      \x20             [--mcp-config PATH]\n\
                      \x20             [--director|--no-director] [--director-mode full|economy|off]\n\
                      \x20             [--cors-origin http://localhost:5173 ...]\n\n\
@@ -348,9 +423,10 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20         DIMWORLD_TOKENIZER / DIMWORLD_WI_* / DIMWORLD_RETRY_* /\n\
                      \x20         DIMWORLD_DAILY_TOKEN_LIMIT / DIMWORLD_RATE_LIMIT_PER_MINUTE /\n\
                      \x20         DIMWORLD_AGENT_RUN_RETENTION / DIMWORLD_TOKEN / DIMWORLD_CORS_ORIGIN /\n\
+                     \x20         DIMWORLD_ALLOW_BROWSER_LOCAL / DIMWORLD_ALLOW_INSECURE_REMOTE /\n\
                      \x20         DIMWORLD_AGENT_WORKSPACE / DIMWORLD_MCP_CONFIG /\n\
                      \x20         DIMWORLD_DIRECTOR / DIMWORLD_DIRECTOR_MODE /\n\
-                     \x20         DIMWORLD_TTS_* / DIMWORLD_IMAGE_* / DIMWORLD_EMBEDDING_*\n\n\
+                     \x20         DIMWORLD_TTS_* / DIMWORLD_IMAGE_* / DIMWORLD_FREE_IMAGE_* / DIMWORLD_EMBEDDING_*\n\n\
                      协议族: openai-compatible / text-completion / anthropic / gemini；\n\
                      provider 可用 openai、deepseek、moonshot、openrouter、mistralai、groq、\n\
                      xai、fireworks、siliconflow、claude、makersuite、text-generation-webui、\n\
@@ -373,6 +449,13 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let args = parse_args()?;
+    if args.token.trim().is_empty() && !is_loopback(&args.host) && !args.allow_insecure_remote {
+        anyhow::bail!(
+            "拒绝在非回环地址 {} 上无令牌启动：同网段任何人都能读写全部数据、消耗模型额度。\
+             请加 --token/DIMWORLD_TOKEN，或显式加 --allow-insecure-remote 承担风险。",
+            args.host
+        );
+    }
     if args.api_key.is_empty() {
         tracing::warn!("未设置 OPENAI_API_KEY，生成请求会被上游拒绝（服务仍可启动）");
     }
@@ -454,7 +537,18 @@ async fn main() -> anyhow::Result<()> {
     } else {
         args.image_key.clone()
     };
-    let mut image: Option<Arc<dyn ImagePort>> = if !image_base.trim().is_empty() {
+    if args.free_image && !args.image_base.trim().is_empty() {
+        anyhow::bail!(
+            "--free-image 不能和 --image-base 同时使用；免费云端和自定义图像端点只能选一个"
+        );
+    }
+    let free_image = args.free_image;
+    let cloud_image: Option<Arc<dyn ImagePort>> = if free_image {
+        Some(Arc::new(PollinationsImage::new(
+            args.free_image_base.clone(),
+            args.free_image_model.clone(),
+        )))
+    } else if !image_base.trim().is_empty() {
         Some(Arc::new(OpenAiImage::new(
             image_base,
             image_key,
@@ -463,40 +557,91 @@ async fn main() -> anyhow::Result<()> {
     } else {
         None
     };
+    let mut local_image: Option<Arc<dyn ImagePort>> = None;
     let mut transcription: Option<Arc<dyn TranscriptionPort>> = None;
     let mut streaming_asr: Option<Arc<dyn StreamingAsrPort>> = None;
     let mut ocr: Option<Arc<dyn OcrPort>> = None;
+
+    // ComfyUI 是通用本地后端，不要求 Intel AIPC。配置了地址才探测，
+    // 探测失败不阻塞启动；auto 模式仍有云端可用。
+    if !args.comfy_base.trim().is_empty() {
+        let workflow = match args.comfy_workflow.as_deref() {
+            Some(path) => match std::fs::read_to_string(path) {
+                Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+                    Ok(value) if value.is_object() => Some(value),
+                    Ok(_) => {
+                        tracing::warn!(path = %path.display(), "ComfyUI workflow 不是 JSON 对象；忽略");
+                        None
+                    }
+                    Err(error) => {
+                        tracing::warn!(path = %path.display(), %error, "ComfyUI workflow JSON 无效；忽略");
+                        None
+                    }
+                },
+                Err(error) => {
+                    tracing::warn!(path = %path.display(), %error, "读取 ComfyUI workflow 失败；忽略");
+                    None
+                }
+            },
+            None => None,
+        };
+        let checkpoint = (!args.comfy_checkpoint.trim().is_empty())
+            .then(|| args.comfy_checkpoint.trim().to_string());
+        match ComfyUiImage::connect(
+            args.comfy_base.clone(),
+            checkpoint,
+            workflow,
+            Some(args.comfy_negative.clone()),
+        )
+        .await
+        {
+            Ok(comfy) => {
+                local_image = Some(Arc::new(comfy));
+                tracing::info!(base = %args.comfy_base, "ComfyUI 本地图像后端已启用");
+            }
+            Err(error) => tracing::warn!(
+                base = %args.comfy_base,
+                %error,
+                "ComfyUI 不可用；不注册本地 image.generate"
+            ),
+        }
+    }
 
     if let Some(local_root) = args.local_skills.as_deref() {
         let local = LocalSkillMedia::new(local_root)
             .map_err(|error| anyhow::anyhow!("初始化本地媒体技能失败: {error}"))?;
         let local = Arc::new(local);
-        match local.aipc_supported().await {
-            Ok(true) => {
-                let use_tts = tts.is_none();
-                let use_image = image.is_none();
-                if use_tts {
+        if tts.is_none() {
+            match local.skill_aipc_supported("local-tts").await {
+                Ok(true) => {
                     tts = Some(local.clone());
+                    tracing::info!("本地 Intel TTS 已启用");
                 }
-                if use_image {
-                    image = Some(local.clone());
-                }
-                tracing::info!(
+                Ok(false) => tracing::warn!(
                     path = %local_root.display(),
-                    tts = use_tts,
-                    image = use_image,
-                    "本地 Intel AI PC 媒体技能已启用"
-                );
+                    "本地 TTS 技能存在，但技能自身的 AIPC 检查未通过；不注册 tts.speak"
+                ),
+                Err(error) => {
+                    tracing::warn!(%error, "本地 TTS AIPC 检查失败；不注册 tts.speak")
+                }
             }
-            Ok(false) => tracing::warn!(
-                path = %local_root.display(),
-                "本地 TTS/文生图技能存在，但技能自身的 AIPC 检查未通过；不注册 image.generate / tts.speak"
-            ),
-            Err(error) => tracing::warn!(
-                path = %local_root.display(),
-                %error,
-                "本地媒体技能 AIPC 检查失败；不注册 image.generate / tts.speak"
-            ),
+        }
+        if local_image.is_none() {
+            match local.skill_aipc_supported("local-txt2img").await {
+                Ok(true) => {
+                    local_image = Some(local.clone());
+                    tracing::info!("本地 Intel 文生图已启用");
+                }
+                Ok(false) => tracing::warn!(
+                    path = %local_root.display(),
+                    "本地文生图技能存在，但技能自身的 AIPC 检查未通过；不注册本地 image.generate"
+                ),
+                Err(error) => tracing::warn!(
+                    path = %local_root.display(),
+                    %error,
+                    "本地文生图 AIPC 检查失败；不注册本地 image.generate"
+                ),
+            }
         }
 
         if transcription.is_none() {
@@ -561,6 +706,30 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
+    let image_mode = ImageBackend::parse(Some(&args.image_mode))?;
+    let image_local = local_image.is_some();
+    let image_cloud = cloud_image.is_some();
+    let image: Option<Arc<dyn ImagePort>> = if image_local || image_cloud {
+        Some(Arc::new(RoutedImage::new(
+            local_image,
+            cloud_image,
+            image_mode,
+        )?))
+    } else {
+        None
+    };
+    if image_local || image_cloud {
+        tracing::info!(
+            local = image_local,
+            cloud = image_cloud,
+            free = free_image,
+            default = image_mode.as_str(),
+            "图像后端已注册"
+        );
+    } else {
+        tracing::warn!("没有可用的图像后端；image.generate 不注册");
+    }
+
     let embedding_base = if args.embedding_base.trim().is_empty() && openai_main {
         resolved_base.clone()
     } else {
@@ -594,7 +763,15 @@ async fn main() -> anyhow::Result<()> {
         embedding: Some(embedding),
         vectors: Arc::new(VectorStore::new(store.vectors_dir())),
         tts_voice: args.tts_voice.clone(),
-        image_model: args.image_model.clone(),
+        image_model: if free_image {
+            args.free_image_model.clone()
+        } else {
+            args.image_model.clone()
+        },
+        image_local,
+        image_cloud,
+        image_free: free_image,
+        image_default: image_mode.as_str().to_string(),
         embedding_model: args.embedding_model.clone(),
     };
     let engine = Engine::new(store, model, config);
@@ -645,6 +822,7 @@ async fn main() -> anyhow::Result<()> {
         limits: ApiLimits::daily_token_limit(args.daily_token_limit)
             .with_rate_limit_per_minute(args.rate_limit_per_minute),
         auth_token: (!args.token.trim().is_empty()).then(|| args.token.clone()),
+        browser_allow_local: args.allow_browser_local,
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
         cors_origins: parse_cors_origins(&args.cors_origin),
         agent_tools: Vec::new(),
@@ -674,9 +852,10 @@ async fn main() -> anyhow::Result<()> {
         if is_loopback(&args.host) {
             tracing::info!("鉴权: 关闭（只监听回环地址）");
         } else {
-            // 不阻止启动，但必须让人看见——否则同网段谁都能读写全部数据。
+            // 默认情况下非回环无 token 会在启动前被拒绝；能走到这里说明显式开了
+            // --allow-insecure-remote，仍然把风险说清楚。
             tracing::warn!(
-                "鉴权: 关闭，而监听地址 {0} 不是回环。任何能访问该端口的主机都能读写全部数据、消耗模型额度。要用 --token 或 dimworld_TOKEN 打开。",
+                "鉴权: 关闭，而监听地址 {0} 不是回环，且已通过 --allow-insecure-remote 放行。任何能访问该端口的主机都能读写全部数据、消耗模型额度。",
                 args.host
             );
         }

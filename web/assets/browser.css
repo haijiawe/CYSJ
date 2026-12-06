@@ -1,0 +1,470 @@
+/* 项目内置浏览器：左侧是受控 Chrome 的实时画面，右侧是可直接操作的元素。
+ * 页面不嵌 iframe：跨站页面会被 X-Frame-Options / CSP 拦掉，所以走 CDP 截图。
+ */
+
+html,
+body.browser-page { height: 100%; }
+
+body.browser-page {
+  margin: 0;
+  overflow: hidden;
+  background: #070b17;
+}
+
+.browser-page * { box-sizing: border-box; }
+
+.browser-page button,
+.browser-page input { font: inherit; }
+
+.browser-page :focus-visible {
+  outline: 2px solid rgba(116, 240, 255, .8);
+  outline-offset: 2px;
+}
+
+.browser-shell {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  background:
+    radial-gradient(1000px 680px at 84% -12%, rgba(255, 92, 158, .14), transparent 62%),
+    radial-gradient(900px 720px at 2% 112%, rgba(116, 240, 255, .1), transparent 62%),
+    linear-gradient(180deg, #0a1022 0%, #070b17 58%, #05070f 100%);
+}
+
+.browser-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px clamp(12px, 2vw, 24px) 18px;
+  gap: 10px;
+}
+
+.browser-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(9, 14, 28, .78);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .22);
+}
+
+.browser-nav { display: flex; gap: 4px; }
+
+.browser-icon-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+.browser-icon-btn:hover {
+  color: var(--ink);
+  border-color: var(--line);
+  background: rgba(255, 255, 255, .04);
+}
+.browser-icon-btn:disabled { opacity: .35; cursor: default; }
+
+.browser-address {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 12px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(4, 8, 18, .72);
+}
+.browser-address:focus-within { border-color: rgba(116, 240, 255, .55); }
+.browser-address input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--ink);
+  background: transparent;
+  font-size: 12.5px;
+}
+.browser-address input::placeholder { color: var(--faint); }
+.browser-address button {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(116, 240, 255, .34);
+  border-radius: 7px;
+  color: #071018;
+  background: var(--anime-cyan, #74f0ff);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.browser-address button:hover { filter: brightness(1.06); }
+
+.browser-status {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.browser-status .dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--anime-cyan, #74f0ff);
+  box-shadow: 0 0 8px rgba(116, 240, 255, .65);
+}
+.browser-status.is-error .dot { background: #ff6b86; box-shadow: 0 0 8px rgba(255, 107, 134, .65); }
+.browser-status.is-busy .dot { animation: browser-pulse 1s ease-in-out infinite; }
+@keyframes browser-pulse { 50% { opacity: .3; } }
+
+.browser-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  gap: 12px;
+}
+
+.browser-view {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.browser-shot-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background:
+    linear-gradient(45deg, rgba(255, 255, 255, .018) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, .018) 75%),
+    #0b1120;
+  background-size: 18px 18px;
+  box-shadow: inset 0 0 70px rgba(0, 0, 0, .34);
+}
+.browser-shot-wrap.is-clickable { cursor: crosshair; }
+
+.browser-shot-wrap img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  user-select: none;
+}
+.browser-shot-wrap img[hidden] { display: none; }
+
+.browser-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 28px;
+  text-align: center;
+}
+.browser-empty[hidden] { display: none; }
+.browser-empty-mark {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  border: 1px solid rgba(116, 240, 255, .3);
+  border-radius: 50%;
+  color: var(--anime-cyan, #74f0ff);
+  font-size: 26px;
+  background: rgba(116, 240, 255, .05);
+}
+.browser-empty h2 { margin: 0; font-size: 18px; letter-spacing: .02em; }
+.browser-empty p { max-width: 440px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
+.browser-empty code,
+.browser-side code {
+  padding: 1px 5px;
+  border: 1px solid rgba(116, 240, 255, .16);
+  border-radius: 4px;
+  color: rgba(196, 248, 255, .95);
+  background: rgba(116, 240, 255, .06);
+  font-family: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: .92em;
+}
+.browser-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
+.browser-quick button {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, .025);
+  font-size: 11px;
+  cursor: pointer;
+}
+.browser-quick button:hover { color: var(--ink); border-color: rgba(116, 240, 255, .4); }
+
+.browser-shot-hint {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 6px;
+  color: rgba(230, 240, 255, .72);
+  background: rgba(4, 8, 18, .72);
+  font-size: 10.5px;
+  pointer-events: none;
+}
+.browser-shot-hint[hidden] { display: none; }
+
+.browser-foot {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.browser-foot span:first-child { min-width: 0; }
+.browser-foot span:last-child { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+
+.browser-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(9, 14, 28, .74);
+}
+.browser-side-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.browser-side-head h2 { margin: 2px 0 0; font-size: 15px; }
+.browser-count {
+  min-width: 24px;
+  height: 22px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 7px;
+  border: 1px solid rgba(116, 240, 255, .24);
+  border-radius: 999px;
+  color: var(--anime-cyan, #74f0ff);
+  background: rgba(116, 240, 255, .06);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.browser-side-lead { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+
+.browser-elements {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 3px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(116, 240, 255, .3) transparent;
+}
+.browser-side-empty { margin: 8px 0; color: var(--faint); font-size: 11px; line-height: 1.7; }
+
+.browser-element {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  border: 1px solid rgba(255, 255, 255, .065);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .018);
+}
+.browser-element:hover { border-color: rgba(116, 240, 255, .24); background: rgba(116, 240, 255, .035); }
+.browser-element-tag {
+  flex: 0 0 auto;
+  min-width: 34px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: rgba(196, 248, 255, .9);
+  background: rgba(116, 240, 255, .08);
+  font-size: 9.5px;
+  text-align: center;
+  text-transform: uppercase;
+}
+.browser-element-copy { flex: 1; min-width: 0; }
+.browser-element-copy b {
+  display: block;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.browser-element-copy small {
+  display: block;
+  overflow: hidden;
+  margin-top: 1px;
+  color: var(--faint);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 9px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.browser-element button {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 10px;
+  cursor: pointer;
+}
+.browser-element button:hover { color: var(--ink); border-color: rgba(116, 240, 255, .4); }
+.browser-element button.is-on { color: #071018; border-color: var(--anime-cyan, #74f0ff); background: var(--anime-cyan, #74f0ff); }
+
+.browser-type-box {
+  flex: 0 0 auto;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.browser-type-box > label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.browser-type-row { display: flex; gap: 5px; }
+.browser-type-row input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: rgba(4, 8, 18, .7);
+  font-size: 11px;
+}
+.browser-type-row button {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(116, 240, 255, .34);
+  border-radius: 6px;
+  color: #071018;
+  background: var(--anime-cyan, #74f0ff);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.browser-type-row button:disabled { opacity: .45; cursor: default; }
+.browser-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 10px;
+  cursor: pointer;
+}
+.browser-check input { width: 12px; height: 12px; accent-color: #74f0ff; }
+
+.browser-side-foot {
+  flex: 0 0 auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.browser-side-foot p { margin: 0 0 5px; color: var(--faint); font-size: 10px; line-height: 1.6; }
+.browser-link-btn {
+  padding: 0;
+  border: 0;
+  color: rgba(255, 120, 150, .82);
+  background: transparent;
+  font-size: 10px;
+  cursor: pointer;
+}
+.browser-link-btn:hover { color: #ff7896; text-decoration: underline; }
+
+@media (max-width: 980px) {
+  .browser-stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(200px, 38vh); }
+  .browser-side { min-height: 0; }
+  .browser-status { display: none; }
+}
+
+@media (max-width: 720px) {
+  .browser-main { padding: 8px 8px 10px; }
+  .browser-toolbar { flex-wrap: wrap; }
+  .browser-address { order: 3; flex-basis: 100%; }
+  .browser-stage { grid-template-rows: minmax(0, 1fr) minmax(180px, 34vh); }
+  .browser-foot span:last-child { display: none; }
+}
+
+/* 嵌进 Agent 右侧分栏时，去掉整页顶栏，改成“画面在上、元素在下”的窄栏布局。
+ * 页面仍由同一个 /browser 渲染，只是通过 ?embed=1 收起外层导航。 */
+html.browser-embed .topbar { display: none; }
+html.browser-embed .browser-shell { background: transparent; }
+html.browser-embed .browser-main { padding: 8px; gap: 8px; }
+html.browser-embed .browser-toolbar {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+}
+html.browser-embed .browser-address {
+  order: 3;
+  flex-basis: 100%;
+  height: 32px;
+}
+html.browser-embed .browser-address button { height: 24px; }
+html.browser-embed .browser-status { display: none; }
+html.browser-embed .browser-stage {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(190px, 36vh);
+  gap: 8px;
+}
+html.browser-embed .browser-shot-wrap { border-radius: 10px; }
+html.browser-embed .browser-side {
+  padding: 10px;
+  border-radius: 10px;
+}
+html.browser-embed .browser-side-lead,
+html.browser-embed .browser-side-foot,
+html.browser-embed .browser-foot { display: none; }
+html.browser-embed .browser-empty { padding: 16px; }
+html.browser-embed .browser-empty-mark {
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+}
+html.browser-embed .browser-empty h2 { font-size: 15px; }
+html.browser-embed .browser-empty p { font-size: 11px; line-height: 1.6; }
+html.browser-embed .browser-quick button { height: 26px; font-size: 10px; }

@@ -43,6 +43,7 @@ async fn main() -> anyhow::Result<()> {
         extensions: Arc::new(ExtensionHost::new("./data")),
         limits: dimworld_api::ApiLimits::default(),
         auth_token: None,
+        browser_allow_local: false,
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
         cors_origins: Vec::new(),
         agent_tools: Vec::new(),

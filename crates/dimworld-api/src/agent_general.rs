@@ -1533,7 +1533,7 @@ async fn read_limited_response(
     Ok(output)
 }
 
-async fn ensure_public_url(url: &Url) -> Result<(), ToolError> {
+pub(crate) async fn ensure_public_url(url: &Url) -> Result<(), ToolError> {
     if url.scheme() != "http" && url.scheme() != "https" {
         return Err(ToolError::Denied("只允许 http/https 地址".into()));
     }

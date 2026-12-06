@@ -7,7 +7,7 @@
   <title>次元世界 · Agent</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261205stage26">
-  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261206voice3">
+  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261207reviewfix1">
 </head>
 <body class="theme-anime agent-page">
   <div class="agent-shell">
@@ -32,6 +32,9 @@
       <div class="topbar-actions">
         <a class="tb-btn" href="./">演出</a>
         <a class="tb-btn on" href="./agent" aria-current="page">Agent</a>
+        <button class="tb-btn" id="agentBrowserToggle" type="button"
+          data-browser-toggle aria-controls="agentBrowserDock" aria-expanded="false"
+          title="打开/收起内置浏览器">浏览器</button>
         <a class="tb-btn" href="./#admin/characters">后台</a>
       </div>
     </header>
@@ -124,12 +127,37 @@
                 <button class="suggestion" type="button" data-suggestion="查一下我和白石凛之间有哪些长期记忆，按时间整理。">
                   <span>整理长期记忆</span><small>memory.search</small>
                 </button>
+                <button class="suggestion" type="button" data-suggestion="生成一张戴红围巾的柴犬插画，扁平风格，纯色背景。">
+                  <span>生成一张图片</span><small>image.generate</small>
+                </button>
                 <button class="suggestion" type="button" data-suggestion="掷一个 d20，再根据结果写一句氛围描述。">
                   <span>掷骰并描写</span><small>dice.roll</small>
                 </button>
                 <button class="suggestion" type="button" data-suggestion="先列出你准备怎么完成这个任务，再开始执行。">
                   <span>先给一个计划</span><small>plan</small>
                 </button>
+                <button class="suggestion" type="button" data-suggestion="搜索一下最近关于本地 AI 生图的公开资料，列出可用的开源方案。">
+                  <span>搜索公开资料</span><small>web.search</small>
+                </button>
+              </div>
+              <p class="thread-browser-entry">
+                <button class="thread-browser-btn" id="threadBrowserBtn" type="button">打开内置浏览器 <span aria-hidden="true">◫</span></button>
+                <span>Agent 可以在里面打开网页、点击、输入、滚动</span>
+              </p>
+              <div class="image-entry" aria-label="免费生图入口">
+                <span class="image-entry-label">✦ 生图入口</span>
+                <a class="image-entry-link is-recommended" href="https://bigmodel.cn" target="_blank" rel="noopener noreferrer"
+                  title="智谱 CogView-3-Flash：免费 Key，推荐">
+                  <b>智谱</b><span>CogView</span><em>免费 Key · 推荐</em><i aria-hidden="true">↗</i>
+                </a>
+                <a class="image-entry-link" href="https://modelscope.cn/aigc" target="_blank" rel="noopener noreferrer"
+                  title="魔搭 ModelScope：网页版免费，API 需要 Token 和阿里云实名">
+                  <b>魔搭</b><span>ModelScope</span><em>免费 API</em><i aria-hidden="true">↗</i>
+                </a>
+                <a class="image-entry-link" href="https://pollinations.ai" target="_blank" rel="noopener noreferrer"
+                  title="Pollinations：零 Key，有水印，画质有限">
+                  <b>Pollinations</b><em>零 Key</em><i aria-hidden="true">↗</i>
+                </a>
               </div>
             </section>
 
@@ -234,6 +262,30 @@
           </form>
         </div>
       </main>
+
+      <aside class="agent-browser-dock" id="agentBrowserDock" hidden aria-label="内置浏览器">
+        <header class="agent-browser-head">
+          <div class="agent-browser-title">
+            <span class="eyebrow">BUILT-IN BROWSER</span>
+            <div class="agent-browser-title-row">
+              <strong>内置浏览器</strong>
+              <span class="agent-browser-page" id="agentBrowserPage">还没有打开页面</span>
+            </div>
+          </div>
+          <div class="agent-browser-actions">
+            <span class="agent-browser-agent" id="agentBrowserAgent"><i aria-hidden="true"></i><span>Agent 待命</span></span>
+            <a class="agent-browser-btn" href="./browser" target="_blank" rel="noopener"
+              title="在新标签页打开完整浏览器">全屏 ↗</a>
+            <button class="agent-browser-close" id="agentBrowserClose" type="button"
+              title="收起内置浏览器" aria-label="收起内置浏览器">×</button>
+          </div>
+        </header>
+        <div class="agent-browser-frame">
+          <iframe id="agentBrowserFrame" title="内置浏览器" src="about:blank" loading="lazy"></iframe>
+        </div>
+        <p class="agent-browser-hint">Agent 的 <code>browser.*</code> 和这里的操作共用同一个受控 Chrome；它打开、点击、滚动时，你会在这里同步看到。</p>
+      </aside>
+      <button class="agent-browser-scrim" id="agentBrowserScrim" type="button" hidden aria-label="收起内置浏览器"></button>
     </div>
 
   <dialog class="agent-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
@@ -292,6 +344,32 @@
           </label>
         </section>
 
+        <section class="settings-section" id="freeImageSection">
+          <div class="settings-section-head">
+            <h3>免费生图</h3>
+            <span>外部服务入口</span>
+          </div>
+          <p class="hint">点链接可直接去网页生成。想让本项目的 Agent 出图，按对应启动参数重启服务；本项目不会保存你的 Key。</p>
+          <p>
+            <strong>智谱 CogView-3-Flash</strong> · 免费 Key，推荐
+            · <a href="https://bigmodel.cn" target="_blank" rel="noopener">打开网页</a>
+            <br>
+            <span class="hint">启动参数：<code>--image-base https://open.bigmodel.cn/api/paas/v4 --image-key 你的Key --image-model cogview-3-flash</code></span>
+          </p>
+          <p>
+            <strong>魔搭 ModelScope</strong> · 免费 API，需 Token 和阿里云实名
+            · <a href="https://modelscope.cn/aigc" target="_blank" rel="noopener">打开网页</a>
+            <br>
+            <span class="hint">当前先用网页版；API 的返回格式与现有 OpenAI 兼容后端不同，接入需要再加一个适配器。</span>
+          </p>
+          <p>
+            <strong>Pollinations</strong> · 零 Key，有水印、画质有限
+            · <a href="https://pollinations.ai" target="_blank" rel="noopener">打开网页</a>
+            <br>
+            <span class="hint">启动参数：<code>--free-image</code>（只支持文生图）</span>
+          </p>
+        </section>
+
         <section class="settings-section" id="permissionsSection">
           <div class="settings-section-head">
             <h3>权限</h3>
@@ -333,6 +411,29 @@
               </label>
             </div>
           </details>
+        </section>
+
+        <section class="settings-section" id="voiceSection">
+          <div class="settings-section-head">
+            <h3>语音设备</h3>
+            <span>浏览器直接使用系统音频</span>
+          </div>
+          <div class="field-grid voice-device-grid">
+            <label class="field">
+              <span>麦克风</span>
+              <select id="voiceInputDevice">
+                <option value="">系统默认</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>扬声器</span>
+              <select id="voiceOutputDevice">
+                <option value="">系统默认</option>
+              </select>
+            </label>
+          </div>
+          <p class="hint" id="voiceDeviceHint">蓝牙耳机先在 Windows 设置里配对；刷新后出现在这里。</p>
+          <button class="text-btn" id="refreshVoiceDevices" type="button">刷新设备</button>
         </section>
 
         <section class="settings-section" id="toolsSection">
@@ -469,6 +570,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261206voice3"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261207reviewfix1"></script>
 </body>
 </html>

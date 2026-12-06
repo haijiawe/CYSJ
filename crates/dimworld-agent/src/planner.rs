@@ -26,6 +26,21 @@ const PROMPT_OBSERVATION_MIN_CHARS: usize = 2_000;
 /// 帮助模型快速回顾；JSON fallback 没有 tool_result，不能沿用这个摘要上限。
 const PROMPT_STEP_SUMMARY_CHARS: usize = 900;
 
+/// 图像工具不是“可选装饰”：用户要图时必须真的调用，不能只写文字。
+/// 这段说明只在工具列表里存在图像工具时注入，避免影响纯文本任务。
+const IMAGE_TOOL_GUIDE: &str = "\
+图像工具约定：\n\
+- 用户要画图、生成插画/海报/头像/场景图，或要改图、换风格、局部重绘时，必须调用 image.generate / image.edit；不要只写一段画面描述，也不要在最终答复里声称“已生成”却没有工具返回的图片 URL。\n\
+- 用户只是问“怎么生图/能不能本地/云端”而没有明确要图时，不要调用工具，直接用一句人话说清当前可用后端和选择方式；用户明确要图时再调用。\n\
+- prompt 要具体：主体、动作、风格、构图、光线、背景、画幅。用户没给细节时自行补全合理细节，不要反复追问。\n\
+- 默认 provider=auto；只有用户明确要求本地/离线时才传 local，明确要求云端时才传 cloud。local 失败时如实说明本地后端不可用，不要伪造成功。\n\
+- 生成或改图成功后，observation 里会有 backend；最终答复要用一句人话说清本次是本地还是云端出的图，不要把云端说成本地。\n\
+- 用户问生图方式、本地还是云端时，按运行时提供的“图像后端事实”回答：先说当前实际可用方式，再说默认 auto 与强制 local/cloud；不要把未配置的后端说成可用，也不要只报工具名。\n\
+- 用户问“云端用的是什么模型 / 是谁的模型”时，按“图像后端事实”的“云端图像模型”直接回答，不要猜；`workbuddy/` 前缀说明这是经 WorkBuddy 转发的混元图像模型。只回答图像模型，不要主动描述或猜测你自己的对话模型、参数规模或版本。\n\
+- 用户问“免费生图/去哪里搞生图”时，按“图像后端事实”的免费云端条目回答；没有启用就优先推荐到 https://bigmodel.cn 注册后使用免费的 CogView-3-Flash，零 Key 也可以试 https://pollinations.ai（有水印、画质有限），并可以提魔搭 ModelScope：网页版 https://modelscope.cn/aigc 可直接免费生成，API-Inference 需 SDK Token 和阿里云实名、有动态限流。免费云端只支持文生图，image.edit 需要本地或付费云端。\n\
+- 工具返回 url 后，最终答复原样保留工具返回的 URL（media/images/... 或 https 图片地址）；页面会自动渲染图片，不要用 Markdown 图片语法替换它。\n\
+- image.edit 的 path 必须是 Agent 工作区内的相对路径；源图格式只支持 png/jpg/jpeg/webp。\n";
+
 /// 用模型做决策。`max_tokens` 只给单步 JSON 留预算，不用于生成最终长文。
 pub struct JsonModelPlanner {
     model: Arc<dyn ModelPort>,
@@ -450,6 +465,13 @@ fn clip_for_prompt(text: &str, max_chars: usize) -> String {
     )
 }
 
+fn has_image_tools(request: &PlannerRequest) -> bool {
+    request
+        .tools
+        .iter()
+        .any(|tool| tool.name == "image.generate" || tool.name == "image.edit")
+}
+
 fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
     let mut system = String::from(
         "你是 Agent 运行层的决策器。可用工具已经通过原生工具接口提供。\n\
@@ -467,6 +489,10 @@ fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
             tool.name,
             truncate_chars(&tool.description, 160)
         ));
+    }
+    if has_image_tools(request) {
+        system.push_str("\n\n");
+        system.push_str(IMAGE_TOOL_GUIDE);
     }
     if let Some(extra) = request.system.as_deref().filter(|s| !s.trim().is_empty()) {
         system.push_str("\n\n额外系统约束：\n");
@@ -539,6 +565,10 @@ fn build_messages(request: &PlannerRequest) -> Vec<InMessage> {
          4. 不要在 answer 里暴露工具协议或内部思考。\n\n可用工具：\n",
     );
     system.push_str(&tools);
+    if has_image_tools(request) {
+        system.push_str("\n\n");
+        system.push_str(IMAGE_TOOL_GUIDE);
+    }
     if let Some(extra) = request.system.as_deref().filter(|s| !s.trim().is_empty()) {
         system.push_str("\n\n额外系统约束：\n");
         system.push_str(extra);
@@ -739,6 +769,44 @@ mod tests {
                 .iter()
                 .any(|message| message.content.contains("不该进入"))
         );
+    }
+
+    #[test]
+    fn injects_image_guide_only_when_image_tools_exist() {
+        let with_image = PlannerRequest {
+            goal: "画一只猫".into(),
+            system: None,
+            history: Vec::new(),
+            tools: vec![ToolSpec::read(
+                "image.generate",
+                "生成图片",
+                json!({"type": "object"}),
+            )],
+            steps: Vec::new(),
+            step: 0,
+        };
+        let without_image = PlannerRequest {
+            goal: "总结".into(),
+            system: None,
+            history: Vec::new(),
+            tools: vec![ToolSpec::read("echo", "回显", json!({"type": "object"}))],
+            steps: Vec::new(),
+            step: 0,
+        };
+        for messages in [
+            build_native_messages(&with_image),
+            build_messages(&with_image),
+        ] {
+            assert!(messages[0].content.contains("图像工具约定"));
+            assert!(messages[0].content.contains("image.generate"));
+            assert!(messages[0].content.contains("media/images"));
+        }
+        for messages in [
+            build_native_messages(&without_image),
+            build_messages(&without_image),
+        ] {
+            assert!(!messages[0].content.contains("图像工具约定"));
+        }
     }
 
     #[test]

@@ -229,8 +229,11 @@ pub(crate) async fn tts(
     if request.voice.is_none() {
         request.voice = Some(state.services.tts_voice.clone());
     }
-    let format = request.format.clone().unwrap_or_else(|| "mp3".into());
-    let ext: String = format
+    // 不把 format 默认成 mp3：OpenAI TTS 自己会默认 mp3，而 Windows 离线
+    // TTS 只产出 WAV。把用户请求的格式原样交给后端，落盘扩展名再按实际
+    // 返回的 MIME 修正，避免“请求 mp3、实际 WAV”的假契约。
+    let requested_format = request.format.clone().unwrap_or_else(|| "mp3".into());
+    let ext: String = requested_format
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect::<String>()
@@ -308,18 +311,24 @@ pub(crate) async fn generate_image(
         let dir = state.engine.store.media_dir().join("images");
         std::fs::create_dir_all(&dir)
             .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        let name = format!("{}.png", uuid::Uuid::new_v4());
+        let name = format!(
+            "{}.{}",
+            uuid::Uuid::new_v4(),
+            dimworld_services::image_extension(&bytes)
+        );
         std::fs::write(dir.join(&name), &bytes)
             .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         return Ok(Json(ImageResponse {
             url: Some(format!("media/images/{name}")),
             remote: false,
+            backend: image.backend,
             revised_prompt: image.revised_prompt,
         }));
     }
     Ok(Json(ImageResponse {
         url: image.url,
         remote: true,
+        backend: image.backend,
         revised_prompt: image.revised_prompt,
     }))
 }

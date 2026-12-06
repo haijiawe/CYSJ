@@ -8,7 +8,7 @@ import { closeStageOverlays } from "./shell.js";
 const AGENT_URL = new URL("../../agent", import.meta.url).toString();
 const STYLES_ID = "agentStyles";
 // 右栏直接加载源模块；带版本号，避免浏览器把上一次会话的模块缓存带进来。
-const AGENT_JS_VERSION = "20261206profiles1";
+const AGENT_JS_VERSION = "20261207reviewfix1";
 const DOCK_WIDTH_KEY = "dimworld.agentDockWidth";
 const DOCK_MIN_WIDTH = 420;
 const DOCK_MAX_WIDTH = 820;
@@ -199,6 +199,17 @@ function loadShell() {
     stage.replaceChildren(shell);
     const headActions = shell.querySelector(".head-actions");
     if (headActions) {
+      const browser = document.createElement("button");
+      browser.type = "button";
+      browser.className = "ghost-btn agent-stage-browser-btn";
+      browser.textContent = "浏览器";
+      browser.title = "打开/收起内置浏览器";
+      browser.dataset.browserToggle = "";
+      browser.setAttribute("aria-controls", "agentBrowserDock");
+      browser.setAttribute("aria-expanded", "false");
+      browser.addEventListener("click", () => {
+        document.dispatchEvent(new CustomEvent("dimworld:toggle-browser"));
+      });
       const close = document.createElement("button");
       close.type = "button";
       close.className = "agent-stage-close";
@@ -206,7 +217,7 @@ function loadShell() {
       close.title = "收起 Agent 工作台";
       close.setAttribute("aria-label", "收起 Agent 工作台");
       close.addEventListener("click", closeAgent);
-      headActions.append(close);
+      headActions.append(browser, close);
     }
     ensureResizer();
     shellLoaded = true;

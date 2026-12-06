@@ -54,7 +54,6 @@ export async function speakMessage(msg) {
   const result = await postJSON("api/tts", {
     text,
     voice: voiceForMessage(msg),
-    format: "mp3",
   });
   const audio = $("#ttsAudio");
   audio.src = assetUrl(result.url);

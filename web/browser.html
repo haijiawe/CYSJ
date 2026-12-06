@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <script>
+    if (new URLSearchParams(location.search).get("embed") === "1") {
+      document.documentElement.classList.add("browser-embed");
+    }
+  </script>
+  <script src="assets/viewport.js"></script>
+  <title>次元世界 · 内置浏览器</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css">
+  <link rel="stylesheet" href="assets/browser.css?v=20261206browserdock1">
+</head>
+<body class="theme-anime browser-page">
+  <div class="browser-shell">
+    <header class="topbar">
+      <a class="topbar-brand" href="./" aria-label="返回角色扮演舞台">
+        <span class="brand-mark">次</span>
+        <div>
+          <div class="brand-word">次元世界</div>
+          <div class="brand-tag">赛璐璐剧场</div>
+        </div>
+      </a>
+      <div class="topbar-scene">
+        <span class="scene-kicker">Browser</span>
+        <span class="scene-title">内置浏览器</span>
+        <span class="scene-dot" aria-hidden="true"></span>
+        <span class="scene-meta">
+          <span>Agent 同会话</span>
+          <span class="slash">/</span>
+          <span>受控 Chrome</span>
+        </span>
+      </div>
+      <div class="topbar-actions">
+        <a class="tb-btn" href="./">演出</a>
+        <a class="tb-btn" href="./agent?pane=browser">Agent</a>
+        <a class="tb-btn on" href="./browser" aria-current="page">浏览器</a>
+        <a class="tb-btn" href="./#admin/characters">后台</a>
+      </div>
+    </header>
+
+    <main class="browser-main">
+      <div class="browser-toolbar">
+        <div class="browser-nav">
+          <button class="browser-icon-btn" id="browserBack" type="button" title="后退" aria-label="后退">←</button>
+          <button class="browser-icon-btn" id="browserForward" type="button" title="前进" aria-label="前进">→</button>
+          <button class="browser-icon-btn" id="browserReload" type="button" title="刷新" aria-label="刷新">↻</button>
+          <button class="browser-icon-btn" id="browserScrollUp" type="button" title="向上滚动一屏" aria-label="向上滚动一屏">↑</button>
+          <button class="browser-icon-btn" id="browserScrollDown" type="button" title="向下滚动一屏" aria-label="向下滚动一屏">↓</button>
+        </div>
+        <form class="browser-address" id="browserAddressForm" autocomplete="off">
+          <input id="browserAddress" type="text" spellcheck="false"
+            placeholder="输入网址，例如 https://example.com" aria-label="网址">
+          <button type="submit">打开</button>
+        </form>
+        <div class="browser-status" id="browserStatus" role="status" aria-live="polite">
+          <i class="dot" aria-hidden="true"></i><span>连接中…</span>
+        </div>
+        <button class="browser-icon-btn" id="browserNewTab" type="button" title="在系统浏览器打开当前地址" aria-label="在系统浏览器打开当前地址">↗</button>
+      </div>
+
+      <div class="browser-stage">
+        <section class="browser-view" aria-label="浏览器画面">
+          <div class="browser-shot-wrap" id="browserShotWrap">
+            <img id="browserShot" alt="受控浏览器当前画面" draggable="false">
+            <div class="browser-empty" id="browserEmpty">
+              <div class="browser-empty-mark" aria-hidden="true">◎</div>
+              <h2>还没有打开页面</h2>
+              <p>地址栏输入网址，或让 Agent 调用 <code>browser.open</code>。它打开的页面会出现在这里。</p>
+              <div class="browser-quick">
+                <button type="button" data-browser-open="https://example.com">example.com</button>
+                <button type="button" data-browser-open="https://www.baidu.com">百度</button>
+                <button type="button" data-browser-open="https://modelscope.cn/aigc">魔搭 AIGC</button>
+              </div>
+            </div>
+            <div class="browser-shot-hint" id="browserShotHint" hidden>点击画面 = 在受控页面同一位置点击</div>
+          </div>
+          <div class="browser-foot">
+            <span>画面约 1.5 秒刷新一次；滚轮或 ↑↓ 滚动，跨站页面不嵌 iframe，避免被 X-Frame-Options 拦截。</span>
+            <span id="browserViewportMeta"></span>
+          </div>
+        </section>
+
+        <aside class="browser-side" aria-label="页面元素">
+          <header class="browser-side-head">
+            <div>
+              <span class="eyebrow">PAGE ELEMENTS</span>
+              <h2>页面元素</h2>
+            </div>
+            <span class="browser-count" id="browserElementCount">0</span>
+          </header>
+          <p class="browser-side-lead">按钮、链接和输入框会列在这里。点“点击”比在截图上找坐标更稳。</p>
+          <div class="browser-elements" id="browserElements">
+            <p class="browser-side-empty">打开一个页面后，这里会出现可操作元素。</p>
+          </div>
+          <div class="browser-type-box">
+            <label for="browserTypeText">向选中的输入框填入</label>
+            <div class="browser-type-row">
+              <input id="browserTypeText" type="text" placeholder="先点元素列表里的“选中”" autocomplete="off">
+              <button id="browserTypeSend" type="button">填入</button>
+            </div>
+            <label class="browser-check"><input id="browserTypeSubmit" type="checkbox"> 填入后提交表单</label>
+          </div>
+          <div class="browser-side-foot">
+            <p>Agent 的 <code>browser.*</code> 与这里共用同一个 Chrome 会话；它点击、输入、截图，你看到的画面会同步更新。</p>
+            <button class="browser-link-btn" id="browserCloseChrome" type="button">关闭受控 Chrome</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="assets/browser.js?v=20261206browserdock2"></script>
+</body>
+</html>

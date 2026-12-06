@@ -62,6 +62,11 @@ jobs:
       - name: Test frontend SSE parser
         run: node tests/sse.test.mjs
 
+      - name: Test Agent media and history helpers
+        run: |
+          node tests/agent-media.test.mjs
+          node tests/agent-history-label.test.mjs
+
       - name: Check frontend module graph
         run: node --experimental-vm-modules tools/check-esm.mjs
 

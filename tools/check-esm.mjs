@@ -19,6 +19,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const ENTRIES = [
   "web/assets/app.js",
   "web/assets/agent.js",
+  "web/assets/browser.js",
   "web/assets/backstage/main.js",
   "web/assets/backstage-redirect.js",
   "web/assets/viewport.js",
@@ -68,7 +69,10 @@ async function checkEntry(entry) {
     if (!specifier.startsWith(".")) {
       throw new Error(`${relative(ROOT, referrer.identifier)}: 只支持相对说明符，收到 "${specifier}"`);
     }
-    const target = resolve(dirname(referrer.identifier), specifier);
+    const target = resolve(
+      dirname(referrer.identifier),
+      specifier.split("?")[0],
+    );
     load(target); // 文件不存在时 readFileSync 直接抛出，错误信息里带路径
     return cache.get(target);
   });

@@ -344,6 +344,119 @@ async fn drive_resume(
         .map_err(agent_resume_error)
 }
 
+fn image_backend_facts(
+    image_local: bool,
+    image_cloud: bool,
+    image_free: bool,
+    default: &str,
+    image_model: &str,
+) -> String {
+    let local_text = if image_local { "可用" } else { "未配置" };
+    let cloud_text = if image_cloud {
+        if image_free {
+            "可用（免费云端）"
+        } else {
+            "可用"
+        }
+    } else {
+        "未配置"
+    };
+    let free_text = if image_free {
+        let model = image_model.trim().to_ascii_lowercase();
+        let label = match model.as_str() {
+            "sana" | "pollinations/sana" => "Pollinations SANA".to_string(),
+            "turbo" | "pollinations/turbo" => "Pollinations Turbo".to_string(),
+            "" => "服务端未暴露模型名".to_string(),
+            other if other.starts_with("pollinations/") => format!("Pollinations（{other}）"),
+            _ => format!("`{}`", image_model.trim()),
+        };
+        format!(
+            "已启用（{label}，无需 API Key；匿名层约 15 秒 1 张，可能带 pollinations.ai 水印，画质有限；仅支持文生图）"
+        )
+    } else {
+        "未启用".to_string()
+    };
+    let cloud_label = if image_cloud && image_free {
+        "免费云端"
+    } else {
+        "云端"
+    };
+    let model_text = match (image_cloud, image_model.trim()) {
+        (false, _) => "未配置".to_string(),
+        (true, "") => "服务端未暴露模型名".to_string(),
+        (true, model) if model.starts_with("workbuddy/") => {
+            format!("`{model}`（服务端只暴露别名，未提供厂商元数据；不能据此确认具体厂商或底座）")
+        }
+        (true, model) => {
+            format!("`{model}`（服务端只暴露别名；未提供厂商元数据时不要猜厂商或底座）")
+        }
+    };
+    let default_text = match default.trim().to_ascii_lowercase().as_str() {
+        "local" => "local（强制本地）",
+        "cloud" => "cloud（强制云端）",
+        _ => "auto（优先本地，失败回退云端）",
+    };
+    let actual = match (image_local, image_cloud) {
+        (true, true) => match default.trim().to_ascii_lowercase().as_str() {
+            "local" => format!("本地优先；也可以显式要求 cloud（当前为{cloud_label}）"),
+            "cloud" => format!("{cloud_label}优先；也可以显式要求 local"),
+            _ => format!("优先本地，失败回退{cloud_label}"),
+        },
+        (true, false) => {
+            if default.eq_ignore_ascii_case("cloud") {
+                "配置默认 cloud，但云端未配置；默认请求会失败，需要显式 local".into()
+            } else if default.eq_ignore_ascii_case("local") {
+                "当前只有本地可用；云端未配置，默认就是本地".into()
+            } else {
+                "当前只有本地可用；云端未配置，auto 会直接走本地".into()
+            }
+        }
+        (false, true) => {
+            if default.eq_ignore_ascii_case("local") {
+                format!(
+                    "配置默认 local，但本地未配置；默认请求会失败，需要显式 cloud（当前为{cloud_label}）"
+                )
+            } else if default.eq_ignore_ascii_case("cloud") {
+                format!("当前只有{cloud_label}可用；本地未配置，默认就是云端")
+            } else {
+                format!("当前只有{cloud_label}可用；本地未配置，auto 会直接走云端")
+            }
+        }
+        (false, false) => "当前没有可用的图像后端".into(),
+    };
+    format!(
+        "图像后端事实（运行时只读，不要改写）：\n\
+         - 本地图像后端：{local_text}\n\
+         - 云端图像 API：{cloud_text}\n\
+         - 云端图像模型：{model_text}\n\
+         - 免费云端生图：{free_text}\n\
+         - 配置默认：{default_text}\n\
+         - 当前实际：{actual}\n\
+         用户问生图方式时，先用一句人话说清当前实际可用方式，再说明 auto / local / cloud 的区别；不要把未配置的后端说成可用，也不要只报工具名。用户问“云端用的是什么模型 / 是谁的模型”时，只按上面的“云端图像模型”回答；如果事实里写了“未提供厂商元数据”，就明确说无法确认厂商/底座，不要根据前缀猜。只回答图像模型，不要主动描述或猜测你自己的对话模型、参数规模或版本。用户问“免费生图 / 去哪里搞生图”时，如果免费云端可用就直接说当前已可用；否则告诉用户可以打开 https://pollinations.ai 直接免费生成，或去 https://bigmodel.cn 注册后使用免费的 CogView-3-Flash；也可以提魔搭 ModelScope：网页版 https://modelscope.cn/aigc 可直接免费生成，API-Inference 需要 SDK Token 并绑定阿里云实名，免费但有动态限流，可选 Qwen-Image / FLUX。生成或改图完成后，按 observation.backend 说明本次是本地还是云端出的图；免费云端只支持文生图，image.edit 需要本地或付费云端。\n"
+    )
+}
+
+fn agent_system_with_image_facts(
+    services: &crate::MediaServices,
+    user_system: Option<String>,
+) -> Option<String> {
+    let user_system = user_system.filter(|value| !value.trim().is_empty());
+    if services.image.is_none() {
+        return user_system.map(|value| value.trim().to_string());
+    }
+    let facts = image_backend_facts(
+        services.image_local,
+        services.image_cloud,
+        services.image_free,
+        &services.image_default,
+        &services.image_model,
+    );
+    Some(match user_system {
+        Some(value) => format!("{}\n\n{facts}", value.trim()),
+        None => facts,
+    })
+}
+
 struct PreparedAgentRun {
     runtime: AgentRuntime,
     request: AgentRunRequest,
@@ -465,10 +578,7 @@ async fn prepare_run(
     } else {
         runtime
     };
-    let system = body
-        .system
-        .filter(|value| !value.trim().is_empty())
-        .map(|value| value.trim().to_string());
+    let system = agent_system_with_image_facts(&state.services, body.system);
     Ok(PreparedAgentRun {
         runtime,
         request: AgentRunRequest {
@@ -679,10 +789,7 @@ async fn prepare_resume(
     } else {
         runtime
     };
-    let system = body
-        .system
-        .filter(|value| !value.trim().is_empty())
-        .map(|value| value.trim().to_string());
+    let system = agent_system_with_image_facts(&state.services, body.system);
     let request = AgentRunRequest {
         goal: prior.goal.clone(),
         system,
@@ -1630,13 +1737,18 @@ impl Tool for ImageGenerateTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec::new(
             "image.generate",
-            "按提示词生成一张图片并保存到媒体目录；返回可访问的 media/images URL。需要服务端配置图像服务。",
+            "用户要画图、生成插画/海报/头像/场景图时调用。prompt 写清主体、动作、风格、构图、光线、背景；默认 1024x1024。返回工具图片 URL 和 backend（local/cloud），页面会自动显示；生成后要说明本次实际后端，不要用文字假装已生成。",
             json!({
                 "type": "object",
                 "properties": {
-                    "prompt": {"type": "string", "description": "画面描述"},
-                    "size": {"type": "string", "description": "可选尺寸，如 1024x1024"},
-                    "model": {"type": "string", "description": "可选模型名，默认使用服务端配置"}
+                    "prompt": {"type": "string", "description": "具体画面描述：主体、动作、风格、构图、光线、背景"},
+                    "size": {"type": "string", "description": "可选尺寸，如 1024x1024 或 1024x768；默认 1024x1024"},
+                    "model": {"type": "string", "description": "可选模型名，默认使用服务端配置"},
+                    "provider": {
+                        "type": "string",
+                        "enum": ["auto", "local", "cloud"],
+                        "description": "可选出图后端：auto 优先本地、失败回退云端；local 只走本地；cloud 只走云端"
+                    }
                 },
                 "required": ["prompt"]
             }),
@@ -1661,6 +1773,7 @@ impl Tool for ImageGenerateTool {
             size: optional_text_arg(&arguments, "size"),
             model: optional_text_arg(&arguments, "model")
                 .or_else(|| Some(self.state.services.image_model.clone())),
+            provider: optional_text_arg(&arguments, "provider"),
             response_format: Some("b64_json".into()),
         };
         let image = service
@@ -1671,12 +1784,17 @@ impl Tool for ImageGenerateTool {
             let dir = self.state.engine.store.media_dir().join("images");
             std::fs::create_dir_all(&dir)
                 .map_err(|err| ToolError::Failed(format!("创建图片目录失败: {err}")))?;
-            let name = format!("{}.png", uuid::Uuid::new_v4());
+            let name = format!(
+                "{}.{}",
+                uuid::Uuid::new_v4(),
+                dimworld_services::image_extension(&bytes)
+            );
             std::fs::write(dir.join(&name), &bytes)
                 .map_err(|err| ToolError::Failed(format!("保存图片失败: {err}")))?;
             return Ok(json!({
                 "url": format!("media/images/{name}"),
                 "remote": false,
+                "backend": image.backend,
                 "bytes": bytes.len(),
                 "revised_prompt": image.revised_prompt
             }));
@@ -1684,6 +1802,7 @@ impl Tool for ImageGenerateTool {
         Ok(json!({
             "url": image.url,
             "remote": true,
+            "backend": image.backend,
             "revised_prompt": image.revised_prompt
         }))
     }
@@ -1823,14 +1942,19 @@ impl Tool for ImageEditTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec::new(
             "image.edit",
-            "读取 Agent 工作区内的 PNG/JPG/WEBP 源图，按提示词做图生图编辑，并把结果保存到媒体目录；需要服务端配置支持编辑的图像服务。",
+            "用户要改图、换风格、局部重绘时调用。path 是 Agent 工作区内源图的相对路径，只支持 png/jpg/jpeg/webp；返回工具图片 URL 和 backend（local/cloud），页面会自动显示；生成后要说明本次实际后端。",
             json!({
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "相对 Agent 工作区的源图路径"},
-                    "prompt": {"type": "string", "description": "编辑要求，例如“改成水彩风格”"},
+                    "path": {"type": "string", "description": "相对 Agent 工作区的源图路径（png/jpg/jpeg/webp）"},
+                    "prompt": {"type": "string", "description": "编辑要求，例如“改成水彩风格，保留人物构图”"},
                     "size": {"type": "string", "description": "可选输出尺寸，如 1024x1024"},
-                    "model": {"type": "string", "description": "可选模型名"}
+                    "model": {"type": "string", "description": "可选模型名"},
+                    "provider": {
+                        "type": "string",
+                        "enum": ["auto", "local", "cloud"],
+                        "description": "可选出图后端：auto 优先本地、失败回退云端；local 只走本地；cloud 只走云端"
+                    }
                 },
                 "required": ["path", "prompt"]
             }),
@@ -1883,6 +2007,7 @@ impl Tool for ImageEditTool {
                 size: optional_text_arg(&arguments, "size"),
                 model: optional_text_arg(&arguments, "model")
                     .or_else(|| Some(self.state.services.image_model.clone())),
+                provider: optional_text_arg(&arguments, "provider"),
             })
             .await
             .map_err(|err| ToolError::Failed(err.to_string()))?;
@@ -1890,12 +2015,17 @@ impl Tool for ImageEditTool {
             let dir = self.state.engine.store.media_dir().join("images");
             std::fs::create_dir_all(&dir)
                 .map_err(|err| ToolError::Failed(format!("创建图片目录失败: {err}")))?;
-            let name = format!("{}.png", uuid::Uuid::new_v4());
+            let name = format!(
+                "{}.{}",
+                uuid::Uuid::new_v4(),
+                dimworld_services::image_extension(&bytes)
+            );
             std::fs::write(dir.join(&name), &bytes)
                 .map_err(|err| ToolError::Failed(format!("保存图片失败: {err}")))?;
             return Ok(json!({
                 "url": format!("media/images/{name}"),
                 "remote": false,
+                "backend": edited.backend,
                 "source": self.workspace.display(&path),
                 "bytes": bytes.len(),
                 "revised_prompt": edited.revised_prompt
@@ -1904,6 +2034,7 @@ impl Tool for ImageEditTool {
         Ok(json!({
             "url": edited.url,
             "remote": true,
+            "backend": edited.backend,
             "source": self.workspace.display(&path),
             "revised_prompt": edited.revised_prompt
         }))
@@ -2048,13 +2179,13 @@ impl Tool for BrowserTool {
     fn spec(&self) -> ToolSpec {
         let (description, schema, permission, capabilities) = match self.action {
             "open" => (
-                "在受控的无头 Chrome 中打开网页，返回标题、正文摘要和可交互元素；后续可用 browser.click / browser.type 继续操作。",
+                "在受控的无头 Chrome 中打开网页，返回标题、正文摘要和可交互元素；用户可在 /browser 页面看到同一会话，后续可用 browser.click / browser.type / browser.scroll 继续操作。",
                 json!({
                     "type": "object",
                     "properties": {"url": {"type": "string", "description": "要打开的 http/https 地址"}},
                     "required": ["url"]
                 }),
-                ToolPermission::Write,
+                ToolPermission::Read,
                 vec![ToolCapability::Network, ToolCapability::Process],
             ),
             "snapshot" => (
@@ -2085,6 +2216,19 @@ impl Tool for BrowserTool {
                     "required": ["selector", "text"]
                 }),
                 ToolPermission::Write,
+                vec![ToolCapability::Network, ToolCapability::Process],
+            ),
+            "scroll" => (
+                "纵向滚动当前页面一屏；dy 为正向下、为负向上，省略时默认向下 600 像素。",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "dy": {"type": "number", "description": "滚动像素，正数向下，负数向上，默认 600"},
+                        "x": {"type": "number", "description": "可选，滚轮位置 CSS 像素 X；省略时页面中心"},
+                        "y": {"type": "number", "description": "可选，滚轮位置 CSS 像素 Y；省略时页面中心"}
+                    }
+                }),
+                ToolPermission::Read,
                 vec![ToolCapability::Network, ToolCapability::Process],
             ),
             "screenshot" => (
@@ -2138,6 +2282,14 @@ impl Tool for BrowserTool {
                         "browser.open 只接受 http/https 地址".into(),
                     ));
                 }
+                // 与 web.fetch 共用同一套公网地址校验：默认禁止回环、私网、
+                // 链路本地和带凭据的 URL，防止提示注入把浏览器变成内网读取器。
+                if !self.state.browser_allow_local {
+                    let parsed = url::Url::parse(&url).map_err(|error| {
+                        ToolError::InvalidArguments(format!("无效地址：{error}"))
+                    })?;
+                    crate::agent_general::ensure_public_url(&parsed).await?;
+                }
                 request.url = Some(url);
             }
             "click" | "type" => {
@@ -2154,6 +2306,28 @@ impl Tool for BrowserTool {
                         .get("submit")
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
+                }
+            }
+            "scroll" => {
+                request.dy = Some(
+                    arguments
+                        .get("dy")
+                        .and_then(Value::as_f64)
+                        .filter(|value| value.is_finite() && *value != 0.0)
+                        .unwrap_or(600.0),
+                );
+                if let (Some(x), Some(y)) = (
+                    arguments
+                        .get("x")
+                        .and_then(Value::as_f64)
+                        .filter(|value| value.is_finite()),
+                    arguments
+                        .get("y")
+                        .and_then(Value::as_f64)
+                        .filter(|value| value.is_finite()),
+                ) {
+                    request.x = Some(x);
+                    request.y = Some(y);
                 }
             }
             "screenshot" => {
@@ -2300,7 +2474,15 @@ fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
         }));
     }
     if state.services.browser.is_some() && state.extensions.is_enabled("browser") {
-        for action in ["open", "snapshot", "click", "type", "screenshot", "close"] {
+        for action in [
+            "open",
+            "snapshot",
+            "click",
+            "type",
+            "scroll",
+            "screenshot",
+            "close",
+        ] {
             builtins.push(Arc::new(BrowserTool {
                 state: Arc::clone(state),
                 workspace: media_workspace.clone(),
@@ -2392,6 +2574,7 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "browser.snapshot"
                 | "browser.click"
                 | "browser.type"
+                | "browser.scroll"
                 | "browser.screenshot"
                 | "browser.close"
                 | "observation.read"
@@ -2424,6 +2607,7 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "browser.snapshot"
                 | "browser.click"
                 | "browser.type"
+                | "browser.scroll"
                 | "browser.screenshot"
                 | "browser.close"
         ),
@@ -2913,6 +3097,7 @@ fn is_builtin_tool(name: &str) -> bool {
             | "browser.snapshot"
             | "browser.click"
             | "browser.type"
+            | "browser.scroll"
             | "browser.screenshot"
             | "browser.close"
             | "web.search"
@@ -2996,6 +3181,57 @@ mod tests {
         PlannerOutput, PlannerRequest,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn image_backend_facts_cloud_only_tells_local_is_missing() {
+        let facts =
+            image_backend_facts(false, true, false, "auto", "workbuddy/hunyuan-image-alpha");
+        assert!(facts.contains("本地图像后端：未配置"));
+        assert!(facts.contains("云端图像 API：可用"));
+        assert!(facts.contains("当前只有云端可用"));
+        assert!(facts.contains("云端图像模型：`workbuddy/hunyuan-image-alpha`"));
+        assert!(facts.contains("未提供厂商元数据"));
+        assert!(!facts.contains("混元"));
+        assert!(facts.contains("不要只报工具名"));
+    }
+
+    #[test]
+    fn image_backend_facts_does_not_guess_vendor_from_alias() {
+        let facts =
+            image_backend_facts(false, true, false, "cloud", "workbuddy/hunyuan-image-alpha");
+        assert!(facts.contains("不能据此确认具体厂商或底座"));
+        assert!(!facts.contains("转发的混元"));
+    }
+
+    #[test]
+    fn image_backend_facts_free_cloud_tells_user_where_to_go() {
+        let facts = image_backend_facts(false, true, true, "auto", "pollinations/sana");
+        assert!(facts.contains("免费云端"));
+        assert!(facts.contains("Pollinations SANA"));
+        assert!(facts.contains("https://pollinations.ai"));
+        assert!(facts.contains("https://bigmodel.cn"));
+        assert!(facts.contains("https://modelscope.cn/aigc"));
+        assert!(facts.contains("仅支持文生图"));
+    }
+
+    #[test]
+    fn image_backend_facts_both_backends_explains_auto_and_forced_modes() {
+        let facts = image_backend_facts(true, true, false, "auto", "workbuddy/hunyuan-image-alpha");
+        assert!(facts.contains("本地图像后端：可用"));
+        assert!(facts.contains("云端图像 API：可用"));
+        assert!(facts.contains("优先本地，失败回退云端"));
+        assert!(facts.contains("observation.backend"));
+    }
+
+    #[test]
+    fn agent_system_without_image_service_keeps_user_constraints() {
+        let services = crate::MediaServices::disabled(std::env::temp_dir());
+        assert_eq!(
+            agent_system_with_image_facts(&services, Some("保持自定义约束".into())),
+            Some("保持自定义约束".into())
+        );
+        assert_eq!(agent_system_with_image_facts(&services, None), None);
+    }
 
     struct ReadObservationPlanner {
         calls: AtomicUsize,
@@ -3188,6 +3424,7 @@ mod tests {
             "browser.snapshot",
             "browser.click",
             "browser.type",
+            "browser.scroll",
             "browser.screenshot",
             "browser.close",
             "web.search",

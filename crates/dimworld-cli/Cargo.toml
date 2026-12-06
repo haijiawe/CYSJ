@@ -17,6 +17,7 @@ dimworld-services = { path = "../dimworld-services" }
 dimworld-store = { path = "../dimworld-store" }
 anyhow = "1"
 axum = "0.8"
+serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -78,6 +78,11 @@ pub struct MediaServices {
     pub vectors: Arc<VectorStore>,
     pub tts_voice: String,
     pub image_model: String,
+    pub image_local: bool,
+    pub image_cloud: bool,
+    /// 云端是否为免 Key 的免费后端（Pollinations）。
+    pub image_free: bool,
+    pub image_default: String,
     pub embedding_model: String,
 }
 
@@ -94,6 +99,10 @@ impl MediaServices {
             vectors: Arc::new(VectorStore::new(root)),
             tts_voice: "alloy".into(),
             image_model: "gpt-image-1".into(),
+            image_local: false,
+            image_cloud: false,
+            image_free: false,
+            image_default: "auto".into(),
             embedding_model: "text-embedding-3-small".into(),
         }
     }
@@ -119,6 +128,9 @@ pub struct ApiState {
     /// 局域网，就该给它一个值——否则同网段任何人能读写全部数据、还能调用
     /// 模型消耗额度。
     pub auth_token: Option<String>,
+    /// 是否允许 Agent/内置浏览器打开回环或私网地址。默认关闭；本地调试
+    /// 必须由宿主显式开启，避免网页提示注入把浏览器变成内网读取器。
+    pub browser_allow_local: bool,
     /// 整库维护闸：备份恢复持写锁，普通 API 请求持读锁。
     ///
     /// 恢复会删掉并重写整个 data 目录；没有这把锁时，生成、保存角色或写记忆
@@ -324,6 +336,7 @@ mod agent_coding;
 mod agent_creator;
 mod agent_general;
 mod aux_stream;
+mod browser_ui;
 mod creator;
 mod ensemble;
 mod mcp_admin;
@@ -411,6 +424,8 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/backstage.html", get(backstage_page))
         .route("/agent", get(agent_page))
         .route("/agent.html", get(agent_page))
+        .route("/browser", get(browser_page))
+        .route("/browser.html", get(browser_page))
         .route("/manage.html", get(legacy_manage_page))
         .route("/admin", get(legacy_admin_page))
         .route("/admin.html", get(legacy_admin_page))
@@ -422,6 +437,9 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/agent/run/stream", post(agent::run_stream))
         .route("/api/agent/team", post(agent::run_agent_team))
         .route("/api/agent/tools", get(agent::list_tools))
+        .route("/api/agent/browser", get(browser_ui::state))
+        .route("/api/agent/browser/action", post(browser_ui::action))
+        .route("/api/agent/browser/screenshot", get(browser_ui::screenshot))
         .route("/api/agent/mcp", get(agent::mcp_status))
         .route("/api/agent/mcp/reload", post(agent::mcp_reload))
         .route("/api/agent/mcp/servers", post(mcp_admin::upsert_server))
@@ -795,6 +813,36 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .merge(media)
         .with_state(state)
         .fallback_service(ServeDir::new(web_dir))
+        .layer(middleware::from_fn(security_headers))
+}
+
+/// 给所有响应补一组不改变功能的安全头。
+///
+/// 这里刻意不写 `default-src`：当前页面仍有内联脚本/样式和 blob 媒体，直接收紧
+/// 会打断舞台和 Agent 页面；先挡住点击劫持、MIME 嗅探、跨站 referrer 和危险
+/// 插件能力。`frame-ancestors 'self'` 与 `X-Frame-Options: SAMEORIGIN` 同时保留，
+/// 兼容老浏览器，也让 `/browser?embed=1` 仍能同源嵌入。
+async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    for (name, value) in [
+        ("x-content-type-options", "nosniff"),
+        ("x-frame-options", "SAMEORIGIN"),
+        ("referrer-policy", "strict-origin-when-cross-origin"),
+        (
+            "permissions-policy",
+            "camera=(self), microphone=(self), geolocation=()",
+        ),
+        (
+            "content-security-policy",
+            "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
+        ),
+    ] {
+        headers
+            .entry(HeaderName::from_static(name))
+            .or_insert(HeaderValue::from_static(value));
+    }
+    response
 }
 
 /// 跨域策略：没配白名单就一条 CORS 头都不发（同源页面照常用），
@@ -896,6 +944,9 @@ impl ApiError {
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
             }
             ServiceError::Protocol(_) => Self::new(StatusCode::BAD_GATEWAY, err.to_string()),
+            ServiceError::Unavailable(_) => {
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, err.to_string())
+            }
         }
     }
 
@@ -1347,6 +1398,10 @@ async fn agent_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, 
     page_with_versions(&state.web_dir, "agent.html").await
 }
 
+async fn browser_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
+    page_with_versions(&state.web_dir, "browser.html").await
+}
+
 /// 旧管理台入口只做永久跳转；后台已并入舞台内的 `#admin` 模式。
 /// 用相对路径，`router()` 被 nest 到 `/Dimworld/` 时也能回到宿主下的舞台。
 async fn legacy_manage_page() -> Redirect {
@@ -1478,6 +1533,7 @@ mod tests {
                 bytes: Some(self.bytes.clone()),
                 url: None,
                 revised_prompt: None,
+                backend: Some("test".into()),
             })
         }
     }
@@ -1718,6 +1774,7 @@ mod tests {
             extensions: Arc::new(ExtensionHost::new(&root)),
             limits: ApiLimits::default(),
             auth_token: None,
+            browser_allow_local: false,
             maintenance: Arc::new(AsyncRwLock::new(())),
             cors_origins: Vec::new(),
             agent_tools: Vec::new(),
@@ -1815,6 +1872,7 @@ mod tests {
             extensions: Arc::new(ExtensionHost::new(&root)),
             limits,
             auth_token,
+            browser_allow_local: false,
             maintenance: Arc::new(AsyncRwLock::new(())),
             cors_origins,
             agent_tools: Vec::new(),

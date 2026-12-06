@@ -398,6 +398,7 @@ async fn generate_image_bytes(state: &ApiState, prompt: String) -> Result<Vec<u8
         prompt,
         size: Some("1024x1024".into()),
         model: Some(state.services.image_model.clone()),
+        provider: None,
         response_format: Some("b64_json".into()),
     };
     let image = service

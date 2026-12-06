@@ -62,6 +62,7 @@ async function ensureBrowser() {
         "--no-default-browser-check",
         "--disable-background-networking",
         "--disable-popup-blocking",
+        "--window-size=1440,900",
         "about:blank",
       ],
       { detached: true, stdio: "ignore", windowsHide: true },
@@ -238,6 +239,14 @@ async function main() {
     if (input.url && action !== "eval") {
       await cdp.send("Page.navigate", { url: String(input.url) });
       await waitReady(cdp);
+      // Chrome 刚启动时第一次外网导航偶尔会先落到 chrome-error 页，
+      // 立刻重载一次通常能恢复；真正的 DNS/证书错误仍会停在错误页。
+      const href = await evaluate(cdp, "location.href").catch(() => "");
+      if (String(href).startsWith("chrome-error://")) {
+        await sleep(700);
+        await cdp.send("Page.reload", { ignoreCache: false }).catch(() => {});
+        await waitReady(cdp);
+      }
     }
     if (action === "open" || action === "snapshot") {
       await waitReady(cdp);
@@ -288,6 +297,120 @@ async function main() {
       if (!result?.ok) throw new Error(result?.error || "输入失败");
       await sleep(250);
       return { ok: true, ...result, url: await evaluate(cdp, "location.href") };
+    }
+    if (action === "state") {
+      await waitReady(cdp);
+      const snapshot = JSON.parse(await evaluate(cdp, snapshotExpression));
+      let screenshot = null;
+      const file = String(input.path || "");
+      if (file) {
+        const shot = await cdp.send("Page.captureScreenshot", {
+          format: "png",
+          captureBeyondViewport: false,
+        });
+        await mkdir(path.dirname(file), { recursive: true });
+        const bytes = Buffer.from(shot.data, "base64");
+        await writeFile(file, bytes);
+        const metrics = await cdp.send("Page.getLayoutMetrics").catch(() => ({}));
+        const viewport = metrics.cssLayoutViewport || metrics.layoutViewport || {};
+        screenshot = {
+          path: file,
+          bytes: bytes.length,
+          width: Number(viewport.clientWidth || 0),
+          height: Number(viewport.clientHeight || 0),
+        };
+      }
+      return { ok: true, ...snapshot, screenshot };
+    }
+    if (action === "back" || action === "forward") {
+      await evaluate(cdp, action === "back" ? "history.back()" : "history.forward()");
+      await sleep(500);
+      await waitReady(cdp);
+      return { ok: true, url: await evaluate(cdp, "location.href") };
+    }
+    if (action === "reload") {
+      await cdp.send("Page.reload", { ignoreCache: true });
+      await waitReady(cdp);
+      return { ok: true, url: await evaluate(cdp, "location.href") };
+    }
+    if (action === "click_at") {
+      const x = Number(input.x);
+      const y = Number(input.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("click_at 需要 x/y");
+      await cdp.send("Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        x,
+        y,
+        button: "left",
+        buttons: 1,
+        clickCount: 1,
+      });
+      await cdp.send("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        x,
+        y,
+        button: "left",
+        buttons: 0,
+        clickCount: 1,
+      });
+      await sleep(350);
+      return { ok: true, url: await evaluate(cdp, "location.href") };
+    }
+    if (action === "scroll") {
+      const dy = Number(input.dy ?? 600);
+      if (!Number.isFinite(dy) || dy === 0) throw new Error("scroll 需要非零 dy");
+      // 用真实滚轮事件，页面自身的滚动容器（聊天记录、后台列表）也能滚动；
+      // 直接 window.scrollBy 只能滚最外层文档。
+      const viewport = await evaluate(cdp, "({ w: innerWidth || 0, h: innerHeight || 0 })");
+      const x = Number.isFinite(Number(input.x)) ? Number(input.x) : viewport.w / 2;
+      const y = Number.isFinite(Number(input.y)) ? Number(input.y) : viewport.h / 2;
+      await cdp.send("Input.dispatchMouseEvent", {
+        type: "mouseWheel",
+        x: Math.max(1, Math.round(x)),
+        y: Math.max(1, Math.round(y)),
+        deltaX: 0,
+        deltaY: dy,
+      });
+      await sleep(250);
+      return {
+        ok: true,
+        url: await evaluate(cdp, "location.href"),
+        scrollY: await evaluate(cdp, "window.scrollY"),
+      };
+    }
+    if (action === "insert_text") {
+      const text = String(input.text ?? "");
+      if (!text) throw new Error("insert_text 需要 text");
+      const selector = String(input.selector || "");
+      if (selector) {
+        const focused = await evaluate(cdp, `(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (!el) return false;
+          el.scrollIntoView({ block: "center" });
+          el.focus();
+          return true;
+        })()`);
+        if (!focused) throw new Error("元素不存在");
+      }
+      await cdp.send("Input.insertText", { text });
+      if (Boolean(input.submit)) {
+        await cdp.send("Input.dispatchKeyEvent", {
+          type: "keyDown",
+          key: "Enter",
+          code: "Enter",
+          windowsVirtualKeyCode: 13,
+          nativeVirtualKeyCode: 13,
+        });
+        await cdp.send("Input.dispatchKeyEvent", {
+          type: "keyUp",
+          key: "Enter",
+          code: "Enter",
+          windowsVirtualKeyCode: 13,
+          nativeVirtualKeyCode: 13,
+        });
+      }
+      await sleep(250);
+      return { ok: true, url: await evaluate(cdp, "location.href") };
     }
     if (action === "screenshot") {
       const file = String(input.path || "");

@@ -205,6 +205,7 @@ impl DimworldBuilder {
             extensions: Arc::new(ExtensionHost::new(&data_dir)),
             limits: self.limits,
             auth_token: self.auth_token,
+            browser_allow_local: false,
             maintenance: Arc::new(tokio::sync::RwLock::new(())),
             cors_origins: Vec::new(),
             agent_tools: Vec::new(),

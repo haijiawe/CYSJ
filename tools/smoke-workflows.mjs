@@ -6,15 +6,23 @@
 // Agent 工具目录/画像、真实模型生成，以及可选的本地媒体桥。
 //
 // 用法：
-//   node tools/smoke-workflows.mjs --local-skills E:\GitHub\CYSJ\target\fake-skills
+//   node tools/smoke-workflows.mjs --local-skills /path/to/fake-skills
 //   node tools/smoke-workflows.mjs --base-url http://127.0.0.1:8014
 //
-// 退出码 0 表示全部核心步骤通过；1 表示至少一个核心步骤失败。
+// 不传 --base-url 时默认使用仓库 target/release 或 target/debug 下的
+// dimworld-cli，不再依赖作者机器上的绝对路径。
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const binaryName = process.platform === 'win32' ? 'dimworld-cli.exe' : 'dimworld-cli';
+function firstExisting(paths) {
+  return paths.find((candidate) => fs.existsSync(candidate)) || '';
+}
 
 const argv = process.argv.slice(2);
 function arg(name, fallback = '') {
@@ -23,8 +31,15 @@ function arg(name, fallback = '') {
 }
 const baseUrl = arg('--base-url').replace(/\/$/, '');
 const port = Number(arg('--port', '8017'));
-const exe = arg('--exe', process.env.DIMWORLD_EXE || 'D:\\hearth-target\\debug\\dimworld-cli.exe');
-const webDir = arg('--web-dir', 'E:\\GitHub\\CYSJ\\web');
+const exe = arg(
+  '--exe',
+  process.env.DIMWORLD_EXE
+    || firstExisting([
+      path.join(repoRoot, 'target', 'release', binaryName),
+      path.join(repoRoot, 'target', 'debug', binaryName),
+    ]),
+);
+const webDir = arg('--web-dir', path.join(repoRoot, 'web'));
 const localSkills = arg('--local-skills', process.env.SMOKE_LOCAL_SKILLS || '');
 const apiBase = arg('--api-base', 'http://127.0.0.1:3425/v1');
 const apiKey = arg('--api-key', 'magpie');
@@ -223,6 +238,11 @@ async function runAgentStream(goal, { allowNetwork = false } = {}) {
 
 async function main() {
   if (!baseUrl) {
+    if (!exe) {
+      throw new Error(
+        '未找到 dimworld-cli：请先 cargo build --release，或用 --exe / DIMWORLD_EXE 指定二进制。',
+      );
+    }
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cysj-smoke-'));
     agentWorkspace = path.join(tempDir, 'agent');
     fs.mkdirSync(agentWorkspace, { recursive: true });
@@ -257,9 +277,10 @@ async function main() {
 
   const settings = await request('GET', '/api/settings');
   const services = settings.data.services || {};
-  const expectedTools = localSkills
-    ? 50
-    : 45 + (services.image ? 2 : 0) + (services.tts ? 1 : 0) + (services.asr ? 1 : 0);
+  // 工具数量随本地技能、媒体能力和后续新增工具变化；默认只校验目录可用
+  // 和关键工具存在，避免把某一台机器的旧构建数量写死。需要精确断言时显式
+  // 传 --expect-tools N。
+  const expectedTools = Number(arg('--expect-tools', '0')) || 0;
   const ids = {
     world: `smoke-world-${suffix}`,
     preset: `smoke-preset-${suffix}`,
@@ -287,9 +308,12 @@ async function main() {
     return 'health + / + /agent + agent.js';
   });
 
-  await step(`工具目录与画像（期望 ${expectedTools}）`, async () => {
+  await step(`工具目录与画像${expectedTools ? `（期望 ${expectedTools}）` : ''}`, async () => {
     const all = await request('GET', '/api/agent/tools');
-    assert(all.data.all_count === expectedTools, `all_count=${all.data.all_count}，期望 ${expectedTools}`);
+    assert(all.data.all_count > 0, '工具目录为空');
+    if (expectedTools) {
+      assert(all.data.all_count === expectedTools, `all_count=${all.data.all_count}，期望 ${expectedTools}`);
+    }
     const names = new Set(all.data.tools.map((tool) => tool.name));
     for (const required of ['worldbook.read', 'worldbook.patch', 'character.read', 'character.patch',
       'story.check', 'rag.search', 'memory.consolidate', 'chapter.read', 'chapter.patch', 'outline.patch',
@@ -302,14 +326,18 @@ async function main() {
       }
     }
     const mediaTools = (services.tts ? 1 : 0) + (services.asr ? 1 : 0) + (services.image ? 2 : 0);
-    const expectedProfiles = localSkills
-      ? { roleplay: 11, creator: 23, engineering: 25, general: 28 }
-      : { roleplay: 11, creator: 18 + mediaTools, engineering: 25, general: 23 + mediaTools };
-    for (const [profile, count] of Object.entries(expectedProfiles)) {
+    const profileNames = ['roleplay', 'creator', 'engineering', 'general'];
+    const profileCounts = {};
+    for (const profile of profileNames) {
       const response = await request('GET', `/api/agent/tools?profile=${profile}`);
-      assert(response.data.count === count, `${profile} count=${response.data.count}，期望 ${count}`);
+      assert(response.data.count > 0, `${profile} 工具画像为空`);
+      profileCounts[profile] = response.data.count;
     }
-    return `all=${all.data.all_count}，画像 ${JSON.stringify(expectedProfiles)}`;
+    assert(
+      profileCounts.engineering >= profileCounts.roleplay,
+      `工程画像 ${profileCounts.engineering} 不应少于角色扮演 ${profileCounts.roleplay}`,
+    );
+    return `all=${all.data.all_count}，画像 ${JSON.stringify(profileCounts)}，媒体工具 ${mediaTools}`;
   });
 
   await step('世界书 CRUD + 导出', async () => {

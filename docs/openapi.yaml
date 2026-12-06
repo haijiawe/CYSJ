@@ -3,9 +3,10 @@ info:
   title: Dimworld API
   version: 0.1.0
   description: |
-    单用户 Dimworld 服务的核心 HTTP 契约。完整路由以 `crates/dimworld-api/src/lib.rs`
-    为准；这里覆盖健康检查、设置、角色/会话、书签/时间线、记忆、预设/世界书导入导出、
-    Agent 运行历史和扩展清单。
+    单用户 Dimworld 服务的核心 HTTP 契约，不是全量路由清单。完整路由以
+    `crates/dimworld-api/src/lib.rs` 和 `crates/dimworld-api/src/browser_ui.rs` 为准；
+    这里覆盖健康检查、设置、角色/会话、书签/时间线、记忆、预设/世界书导入导出、
+    Agent 运行历史、Agent 浏览器和扩展清单。未列出的路由不表示不存在。
 servers:
   - url: http://127.0.0.1:8000
 security:
@@ -34,6 +35,61 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /api/agent/browser:
+    get:
+      summary: 读取内置浏览器状态
+      description: 返回当前受控 Chrome 的 URL、标题、正文摘要和截图 URL；未配置浏览器时 503。
+      responses:
+        "200":
+          description: 浏览器状态
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/agent/browser/action:
+    post:
+      summary: 操作内置浏览器
+      description: 支持 open/click/type/click_at/insert_text/scroll/back/forward/reload/close。默认拒绝回环、私网和带凭据 URL；宿主开启 `--allow-browser-local` 后才允许本地地址。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string }
+                url: { type: string }
+                selector: { type: string }
+                text: { type: string }
+                submit: { type: boolean }
+                x: { type: number }
+                y: { type: number }
+                dy: { type: number }
+      responses:
+        "200":
+          description: 操作结果与新状态
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "403":
+          description: 目标地址属于回环/私网或带凭据
+  /api/agent/browser/screenshot:
+    get:
+      summary: 读取内置浏览器最新截图
+      responses:
+        "200":
+          description: PNG 截图
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: 还没有截图
   /api/tts:
     post:
       summary: 合成语音

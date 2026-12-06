@@ -3,6 +3,7 @@
 
 import {
   apiUrl,
+  assetUrl,
   clearToken,
   deleteJSON,
   downloadFile,
@@ -18,6 +19,12 @@ import {
 } from "./shared.js";
 import { readSSE } from "./sse.js";
 import { historyGoalLabel } from "./agent-history-label.js";
+import {
+  imageRefsFromObservation,
+  imageRefsFromText,
+  resolveImageSrc,
+  stripImageTokens,
+} from "./agent-media.js";
 import { initAgentVoice } from "./agent-voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -119,6 +126,14 @@ const el = {
   teamResult: $("teamResult"),
   teamStatus: $("teamStatus"),
   teamRunBtn: $("teamRunBtn"),
+  browserDock: $("agentBrowserDock"),
+  browserToggle: $("agentBrowserToggle"),
+  browserFrame: $("agentBrowserFrame"),
+  browserScrim: $("agentBrowserScrim"),
+  browserClose: $("agentBrowserClose"),
+  browserPage: $("agentBrowserPage"),
+  browserAgent: $("agentBrowserAgent"),
+  threadBrowserBtn: $("threadBrowserBtn"),
 };
 
 const state = {
@@ -151,6 +166,8 @@ const state = {
   historyLoading: false,
   context: window.__dimworldAgentContext || null,
   conversation: [],
+  browserDockLoaded: false,
+  browserToolActive: false,
 };
 
 let composerObserver = null;
@@ -535,11 +552,72 @@ function shortId(id) {
   return text.length > 14 ? `${text.slice(0, 8)}…${text.slice(-4)}` : text || "—";
 }
 
+function setBrowserAgentLabel(text, mode = "idle") {
+  if (!el.browserAgent) return;
+  const label = el.browserAgent.querySelector("span");
+  if (label) label.textContent = text;
+  el.browserAgent.classList.toggle("is-busy", mode === "busy");
+  el.browserAgent.classList.toggle("is-active", mode === "active");
+}
+
+function setBrowserDock(open, { focus = false } = {}) {
+  if (!el.browserDock) return;
+  el.browserDock.hidden = !open;
+  el.agentBody?.classList.toggle("browser-open", open);
+  document.querySelectorAll("[data-browser-toggle]").forEach((button) => {
+    button.setAttribute("aria-expanded", String(open));
+    button.classList.toggle("on", open);
+  });
+  if (el.browserScrim) el.browserScrim.hidden = !open;
+
+  if (open) {
+    if (!state.browserDockLoaded && el.browserFrame) {
+      state.browserDockLoaded = true;
+      el.browserFrame.src = "./browser?embed=1";
+    }
+    setBrowserAgentLabel(
+      state.browserToolActive ? "Agent 正在操作浏览器" : state.streaming ? "Agent 运行中" : "Agent 待命",
+      state.browserToolActive ? "active" : state.streaming ? "busy" : "idle",
+    );
+    if (focus) window.setTimeout(() => el.browserFrame?.focus(), 60);
+  } else {
+    if (state.browserDockLoaded && el.browserFrame) {
+      state.browserDockLoaded = false;
+      el.browserFrame.src = "about:blank";
+    }
+    if (el.browserPage) el.browserPage.textContent = "还没有打开页面";
+    setBrowserAgentLabel("Agent 待命");
+  }
+}
+
+function updateBrowserPageLabel(data) {
+  if (!el.browserPage) return;
+  const url = String(data?.url || "");
+  if (!url || url === "about:blank") {
+    el.browserPage.textContent = data?.error ? "浏览器不可用" : "还没有打开页面";
+    return;
+  }
+  let host = "";
+  try {
+    host = new URL(url).host;
+  } catch (_) {}
+  const title = String(data?.title || "").trim();
+  el.browserPage.textContent = title ? `${title}${host ? ` · ${host}` : ""}` : host || url;
+}
+
 function setPageStatus(text, mode = "ok") {
   const label = el.agentStatus.querySelector("span");
   if (label) label.textContent = text;
   el.agentStatus.classList.toggle("busy", mode === "busy");
   el.agentStatus.classList.toggle("error", mode === "error");
+  if (mode === "busy") {
+    setBrowserAgentLabel(
+      state.browserToolActive ? "Agent 正在操作浏览器" : "Agent 运行中",
+      state.browserToolActive ? "active" : "busy",
+    );
+  } else {
+    setBrowserAgentLabel("Agent 待命");
+  }
 }
 
 function setStreamingUi(streaming) {
@@ -600,6 +678,7 @@ function resetTrace(goal) {
     started_at_ms: Date.now(),
     finished_at_ms: 0,
   };
+  state.browserToolActive = false;
   state.pendingApprovals.clear();
   state.approvalErrors.clear();
   state.runId = null;
@@ -629,6 +708,104 @@ function traceMetaHtml(run) {
   ].join("");
 }
 
+function imageFigure(ref, label = "生成图片") {
+  const src = resolveImageSrc(ref, assetUrl);
+  const figure = document.createElement("figure");
+  figure.className = "agent-image";
+  const link = document.createElement("a");
+  link.href = src;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  const image = document.createElement("img");
+  image.src = src;
+  image.alt = label;
+  image.loading = "eager";
+  image.decoding = "async";
+  image.addEventListener("error", () => figure.classList.add("is-broken"), { once: true });
+  link.append(image);
+  const caption = document.createElement("figcaption");
+  caption.textContent = label;
+  figure.append(link, caption);
+  return figure;
+}
+
+function imageGallery(refs) {
+  const gallery = document.createElement("div");
+  gallery.className = "agent-image-gallery";
+  refs.slice(0, 6).forEach((ref, index) => {
+    gallery.append(imageFigure(ref, index === 0 ? "生成图片" : `生成图片 ${index + 1}`));
+  });
+  if (refs.length > 6) {
+    const more = document.createElement("p");
+    more.className = "agent-image-more";
+    more.textContent = `还有 ${refs.length - 6} 张图片未展开`;
+    gallery.append(more);
+  }
+  return gallery;
+}
+
+/// 答案区保留纯文本换行，同时把图片引用转成可点击的缩略图。
+/// 只接受受控的本地 media/ 路径和 http(s) 图片，不把任意 HTML 塞进 innerHTML。
+function appendTextWithLineBreaks(container, text) {
+  String(text || "")
+    .split("\n")
+    .forEach((line, index) => {
+      if (index) container.append(document.createElement("br"));
+      if (line) container.append(document.createTextNode(line));
+    });
+}
+
+/// 把回答里的 http(s) URL 变成可点击链接；只创建文本节点和 a 元素，不注入 HTML。
+function appendTextWithLinks(container, text) {
+  const raw = String(text || "");
+  const urlPattern = /https?:\/\/[^\s<>"']+/g;
+  let cursor = 0;
+  for (const match of raw.matchAll(urlPattern)) {
+    appendTextWithLineBreaks(container, raw.slice(cursor, match.index));
+    const token = match[0];
+    const url = token.replace(/[，。！？；：、）】》"'”’]+$/u, "");
+    if (url) {
+      const link = document.createElement("a");
+      link.href = url;
+      link.textContent = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      container.append(link);
+    }
+    if (url.length < token.length) {
+      appendTextWithLineBreaks(container, token.slice(url.length));
+    }
+    cursor = match.index + token.length;
+  }
+  appendTextWithLineBreaks(container, raw.slice(cursor));
+}
+
+function renderAnswerBody(text) {
+  const raw = String(text || "");
+  const refs = imageRefsFromText(raw);
+  const clean = stripImageTokens(raw);
+  el.answerBody.replaceChildren();
+  if (clean) {
+    const body = document.createElement("div");
+    body.className = "answer-text";
+    appendTextWithLinks(body, clean);
+    el.answerBody.append(body);
+  }
+  if (refs.length) el.answerBody.append(imageGallery(refs));
+}
+
+function stepImagesHtml(step) {
+  const refs = imageRefsFromObservation(step?.observation);
+  if (!refs.length) return "";
+  return `<div class="step-images">${refs
+    .slice(0, 4)
+    .map((ref) => {
+      const src = escapeHtml(resolveImageSrc(ref, assetUrl));
+      return `<a href="${src}" target="_blank" rel="noopener noreferrer"><img src="${src}" alt="工具生成图片" loading="eager" decoding="async"></a>`;
+    })
+    .join("")}</div>`;
+}
+
 function renderRun(run) {
   state.run = run;
   state.streamText = "";
@@ -648,10 +825,17 @@ function renderRun(run) {
   el.answerPanel.hidden = !run.answer && !run.error;
   el.answerStatus.textContent = statusLabel(run.status);
   el.answerStatus.className = `status-chip ${statusClass(run.status)}`;
-  el.answerBody.textContent = run.answer || run.error || "";
+  renderAnswerBody(run.answer || run.error || "");
   setStreamingUi(state.streaming);
   renderHistory();
   renderApprovals();
+  if (
+    (run.steps || []).some(
+      (step) => step?.action?.type === "tool" && String(step.action.name || "").startsWith("browser."),
+    )
+  ) {
+    setBrowserDock(true);
+  }
 }
 
 function actionChip(action) {
@@ -694,7 +878,7 @@ function stepHtml(step) {
       ? ""
       : `<details class="observation"><summary>查看观察结果</summary><pre>${escapeHtml(
           pretty(step.observation),
-        )}</pre></details>`;
+        )}</pre></details>${stepImagesHtml(step)}`;
   const error = step.error
     ? `<div class="step-block"><span class="step-error">${escapeHtml(step.error)}</span></div>`
     : "";
@@ -726,6 +910,9 @@ function appendStep(step) {
     state.run.tool_calls = Number(state.run.tool_calls || 0) + (step.action?.type === "tool" ? 1 : 0);
     state.run.usage = state.run.usage || {};
     el.traceMeta.innerHTML = traceMetaHtml(state.run);
+  }
+  if (step.action?.type === "tool" && String(step.action.name || "").startsWith("browser.")) {
+    setBrowserDock(true);
   }
   if (el.agentThread) {
     el.agentThread.scrollTo({ top: el.agentThread.scrollHeight, behavior: "smooth" });
@@ -1620,6 +1807,7 @@ function handleEvent(event) {
       el.traceSub.hidden = false;
       el.traceMeta.hidden = false;
       el.traceMeta.innerHTML = traceMetaHtml(state.run || { status: "running", steps: [], usage: {} });
+      state.browserToolActive = false;
       setStreamingUi(true);
       setPageStatus("运行中", "busy");
       emitAgentVoiceEvent("cysj:agent-started", { run_id: event.run_id, goal: event.goal || "" });
@@ -1632,7 +1820,7 @@ function handleEvent(event) {
         el.answerPanel.hidden = false;
         el.answerStatus.textContent = "已完成";
         el.answerStatus.className = "status-chip completed";
-        el.answerBody.textContent = event.step.action.answer || "";
+        renderAnswerBody(event.step.action.answer || "");
       }
       break;
     case "token":
@@ -1645,6 +1833,13 @@ function handleEvent(event) {
       const rawStep = Number(event.step);
       const stepNo = Number.isFinite(rawStep) ? rawStep + 1 : "?";
       const tool = String(event.tool || "").trim();
+      const browserTool = tool.startsWith("browser.");
+      if (event.phase === "tool" && browserTool) {
+        state.browserToolActive = true;
+        setBrowserDock(true);
+      } else if (state.browserToolActive) {
+        state.browserToolActive = false;
+      }
       el.traceSub.hidden = false;
       if (event.phase === "tool" && tool) {
         el.traceSub.textContent = `第 ${stepNo} 步 · 正在执行 ${tool}`;
@@ -1671,6 +1866,7 @@ function handleEvent(event) {
       const run = event.run;
       state.streaming = false;
       state.cancelRequested = false;
+      state.browserToolActive = false;
       state.pendingApprovals.clear();
       state.approvalErrors.clear();
       if (run) {
@@ -1687,6 +1883,7 @@ function handleEvent(event) {
     }
     case "error": {
       state.streaming = false;
+      state.browserToolActive = false;
       setStreamingUi(false);
       const message = event.message || "运行异常";
       if (state.run) {
@@ -2000,6 +2197,23 @@ function openTeamDialog() {
 }
 
 function bind() {
+  el.browserToggle?.addEventListener("click", () => setBrowserDock(Boolean(el.browserDock?.hidden)));
+  document.addEventListener("dimworld:toggle-browser", () => {
+    setBrowserDock(Boolean(el.browserDock?.hidden));
+  });
+  el.browserClose?.addEventListener("click", () => setBrowserDock(false));
+  el.browserScrim?.addEventListener("click", () => setBrowserDock(false));
+  el.threadBrowserBtn?.addEventListener("click", () => setBrowserDock(true));
+  window.addEventListener("message", (event) => {
+    if (event.origin !== window.location.origin) return;
+    if (event.source !== el.browserFrame?.contentWindow) return;
+    const data = event.data;
+    if (!data || data.type !== "dimworld-browser-state") return;
+    updateBrowserPageLabel(data);
+    if (data.busy && state.browserToolActive) {
+      setBrowserAgentLabel("Agent 正在操作浏览器", "active");
+    }
+  });
   el.teamBtn?.addEventListener("click", openTeamDialog);
   el.teamDialogClose?.addEventListener("click", () => el.teamDialog?.close());
   el.teamDialogCancel?.addEventListener("click", () => el.teamDialog?.close());
@@ -2222,6 +2436,9 @@ function bind() {
 
 async function init() {
   bind();
+  if (new URLSearchParams(window.location.search).get("pane") === "browser") {
+    setBrowserDock(true);
+  }
   state.conversation = loadConversation();
   setPageStatus("准备就绪", "ok");
   renderApprovals();
