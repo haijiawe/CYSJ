@@ -85,6 +85,7 @@ cargo run -p dimworld-cli
 | `DIMWORLD_AGENT_RUN_RETENTION` | `500` | Agent 运行轨迹保留条数；0=不自动清理 |
 | `DIMWORLD_AGENT_WORKSPACE` | `<data-dir>/agent-workspace` | Agent 文件与命令工具的根目录；也可用 `--agent-workspace` |
 | `DIMWORLD_TTS_*` / `DIMWORLD_IMAGE_*` / `DIMWORLD_EMBEDDING_*` | 空 | 可选媒体/向量服务 |
+| `DIMWORLD_LOCAL_SKILLS_DIR` | 空 | 本地 Intel AI PC 技能根目录；也可用 `--local-skills`。只有技能自带 AIPC 检查全部通过才会注册 `tts.speak` / `image.generate` |
 | `DIMWORLD_MCP_CONFIG` | 空 | MCP server 配置文件路径 |
 
 ## 5. 前端构建
@@ -109,6 +110,14 @@ node tests/sse.test.mjs
 node --experimental-vm-modules tools/check-esm.mjs
 node tools/check-boundary.mjs
 ```
+
+`tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、媒体、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
+
+```powershell
+node tools/smoke-workflows.mjs --local-skills <技能根目录>
+```
+
+不传 `--local-skills` 时媒体步骤跳过；`--base-url http://127.0.0.1:8014` 可直接冒烟现有实例。
 
 当前恢复工程的测试数以 `cargo test --workspace` 为准；`RECOVERY-STATUS-20261203.md` 记录了恢复范围与差额。
 

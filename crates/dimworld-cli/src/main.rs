@@ -13,8 +13,8 @@ use dimworld_ext::ExtensionHost;
 use dimworld_llm::{RetryPolicy, RetryingModel, create_provider};
 use dimworld_prompt::TokenizerKind;
 use dimworld_services::{
-    EmbeddingPort, HashEmbedding, ImagePort, OpenAiEmbedding, OpenAiImage, OpenAiTts, TtsPort,
-    VectorStore,
+    EmbeddingPort, HashEmbedding, ImagePort, LocalSkillMedia, OpenAiEmbedding, OpenAiImage,
+    OpenAiTts, TtsPort, VectorStore,
 };
 use dimworld_store::Store;
 use tracing_subscriber::EnvFilter;
@@ -80,6 +80,8 @@ struct Args {
     image_base: String,
     image_key: String,
     image_model: String,
+    /// 本地 Intel AI PC 技能根目录；仅当本机通过技能自带 AIPC 检查时注册媒体工具。
+    local_skills: Option<PathBuf>,
     embedding_base: String,
     embedding_key: String,
     embedding_model: String,
@@ -167,6 +169,9 @@ impl Default for Args {
                 &["DIMWORLD_IMAGE_MODEL", "dimworld_IMAGE_MODEL"],
                 "gpt-image-1",
             ),
+            local_skills: env_any(&["DIMWORLD_LOCAL_SKILLS_DIR", "dimworld_LOCAL_SKILLS_DIR"])
+                .map(PathBuf::from)
+                .filter(|path| !path.as_os_str().is_empty()),
             embedding_base: env_or(
                 &["DIMWORLD_EMBEDDING_BASE_URL", "dimworld_EMBEDDING_BASE_URL"],
                 "",
@@ -291,6 +296,7 @@ fn parse_args() -> anyhow::Result<Args> {
             "--image-base" => args.image_base = value()?,
             "--image-key" => args.image_key = value()?,
             "--image-model" => args.image_model = value()?,
+            "--local-skills" => args.local_skills = Some(PathBuf::from(value()?)),
             "--embedding-base" => args.embedding_base = value()?,
             "--embedding-key" => args.embedding_key = value()?,
             "--embedding-model" => args.embedding_model = value()?,
@@ -426,7 +432,7 @@ async fn main() -> anyhow::Result<()> {
     } else {
         args.tts_key.clone()
     };
-    let tts: Option<Arc<dyn TtsPort>> = if !tts_base.trim().is_empty() {
+    let mut tts: Option<Arc<dyn TtsPort>> = if !tts_base.trim().is_empty() {
         Some(Arc::new(OpenAiTts::new(
             tts_base,
             tts_key,
@@ -447,7 +453,7 @@ async fn main() -> anyhow::Result<()> {
     } else {
         args.image_key.clone()
     };
-    let image: Option<Arc<dyn ImagePort>> = if !image_base.trim().is_empty() {
+    let mut image: Option<Arc<dyn ImagePort>> = if !image_base.trim().is_empty() {
         Some(Arc::new(OpenAiImage::new(
             image_base,
             image_key,
@@ -456,6 +462,37 @@ async fn main() -> anyhow::Result<()> {
     } else {
         None
     };
+
+    if let Some(local_root) = args.local_skills.as_deref()
+        && (tts.is_none() || image.is_none())
+    {
+        let local = LocalSkillMedia::new(local_root)
+            .map_err(|error| anyhow::anyhow!("初始化本地媒体技能失败: {error}"))?;
+        let local = Arc::new(local);
+        match local.aipc_supported().await {
+            Ok(true) => {
+                if tts.is_none() {
+                    tts = Some(local.clone());
+                }
+                if image.is_none() {
+                    image = Some(local);
+                }
+                tracing::info!(
+                    path = %local_root.display(),
+                    "本地 Intel AI PC 媒体技能已启用（TTS + 文生图）"
+                );
+            }
+            Ok(false) => tracing::warn!(
+                path = %local_root.display(),
+                "本地媒体技能存在，但技能自身的 AIPC 检查未通过；不注册 image.generate / tts.speak"
+            ),
+            Err(error) => tracing::warn!(
+                path = %local_root.display(),
+                %error,
+                "本地媒体技能 AIPC 检查失败；不注册 image.generate / tts.speak"
+            ),
+        }
+    }
 
     let embedding_base = if args.embedding_base.trim().is_empty() && openai_main {
         resolved_base.clone()

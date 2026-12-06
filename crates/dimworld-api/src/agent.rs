@@ -1746,6 +1746,7 @@ impl Tool for TtsSpeakTool {
             .synthesize(request)
             .await
             .map_err(|err| ToolError::Failed(err.to_string()))?;
+        let ext = crate::media::extension_for_mime(&audio.mime, &ext);
         let dir = self.state.engine.store.media_dir().join("tts");
         std::fs::create_dir_all(&dir)
             .map_err(|err| ToolError::Failed(format!("创建语音目录失败: {err}")))?;

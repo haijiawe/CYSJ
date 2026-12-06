@@ -2,6 +2,19 @@
 
 use super::*;
 
+/// 有些 TTS 端口（例如本地技能）只能返回 WAV，不能按请求格式转码。
+/// 文件名必须以实际 mime 为准，避免出现 `.mp3` 里装 WAV 的假扩展名。
+pub(crate) fn extension_for_mime(mime: &str, fallback: &str) -> String {
+    match mime.split(';').next().unwrap_or_default().trim() {
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav".into(),
+        "audio/mpeg" | "audio/mp3" => "mp3".into(),
+        "audio/ogg" => "ogg".into(),
+        "audio/aac" => "aac".into(),
+        "audio/flac" | "audio/x-flac" => "flac".into(),
+        _ => fallback.to_string(),
+    }
+}
+
 pub(crate) async fn tts(
     State(state): State<Arc<ApiState>>,
     Json(mut request): Json<TtsRequest>,
@@ -31,6 +44,7 @@ pub(crate) async fn tts(
         .synthesize(request)
         .await
         .map_err(ApiError::from_service)?;
+    let ext = extension_for_mime(&audio.mime, &ext);
     let dir = state.engine.store.media_dir().join("tts");
     std::fs::create_dir_all(&dir)
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

@@ -932,9 +932,316 @@ fn truncate(text: &str, max: usize) -> String {
     text.chars().take(max).collect::<String>() + "…"
 }
 
+// ---------------------------------------------------------------------------
+// 本地 Intel AI PC 技能
+// ---------------------------------------------------------------------------
+
+/// 把 workspace 里的 `local-tts` / `local-txt2img` 技能桥接成服务端口。
+///
+/// 这里只调用技能自己的 `scripts/run.ps1`，不绕过它的 AIPC 检查，也不把
+/// 模型输出伪装成在线服务结果。`aipc_supported()` 由启动方决定是否注册
+/// 媒体工具；硬件不支持时应当明确报错，而不是挂一个必然 503 的工具。
+pub struct LocalSkillMedia {
+    skills_root: PathBuf,
+    powershell: String,
+    image_lock: tokio::sync::Mutex<()>,
+}
+
+impl LocalSkillMedia {
+    pub fn new(skills_root: impl Into<PathBuf>) -> Result<Self, ServiceError> {
+        let skills_root = skills_root.into();
+        for skill in ["local-tts", "local-txt2img"] {
+            let script = skills_root.join(skill).join("scripts").join("run.ps1");
+            if !script.is_file() {
+                return Err(ServiceError::Protocol(format!(
+                    "本地媒体技能缺少脚本: {}",
+                    script.display()
+                )));
+            }
+        }
+        Ok(Self {
+            skills_root,
+            powershell: std::env::var("DIMWORLD_POWERSHELL").unwrap_or_else(|_| "pwsh".into()),
+            image_lock: tokio::sync::Mutex::new(()),
+        })
+    }
+
+    /// 读取技能自带的 `bin/platform.ps1 --is-aipc` 结果。
+    ///
+    /// 这是技能自己的硬件门槛；不要在调用方用 CPU 型号或环境变量绕过它。
+    pub async fn aipc_supported(&self) -> Result<bool, ServiceError> {
+        // TTS 和文生图是两套技能；只有两个官方门槛都通过才注册媒体工具。
+        for skill in ["local-tts", "local-txt2img"] {
+            let platform = self
+                .skills_root
+                .join(skill)
+                .join("bin")
+                .join("platform.ps1");
+            if !platform.is_file() {
+                return Ok(false);
+            }
+            let output = tokio::process::Command::new(&self.powershell)
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                ])
+                .arg(&platform)
+                .arg("--is-aipc")
+                .output()
+                .await?;
+            if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != "1" {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    async fn run_tts_script(&self, request: &TtsRequest) -> Result<PathBuf, ServiceError> {
+        let output_path = temp_path("tts", "wav");
+        let script = self
+            .skills_root
+            .join("local-tts")
+            .join("scripts")
+            .join("run.ps1");
+        let mut command = tokio::process::Command::new(&self.powershell);
+        command
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&script)
+            .arg("-UserPrompt")
+            .arg(&request.text)
+            .arg("--output")
+            .arg(&output_path)
+            .env("NO_COLOR", "1")
+            .env("PYTHONIOENCODING", "utf-8");
+        if let Some(voice) = request.voice.as_deref()
+            && matches!(voice, "default" | "dongbei" | "sichuan")
+        {
+            command.arg("--voice").arg(voice);
+        }
+        let output = command.output().await?;
+        if !output.status.success() {
+            let _ = tokio::fs::remove_file(&output_path).await;
+            return Err(ServiceError::Protocol(format!(
+                "本地 TTS 失败（exit {}）: {}",
+                output.status.code().unwrap_or(-1),
+                command_tail(&output.stdout, &output.stderr)
+            )));
+        }
+        if !output_path.is_file() {
+            return Err(ServiceError::Protocol(
+                "本地 TTS 返回成功但没有生成 WAV 文件".into(),
+            ));
+        }
+        Ok(output_path)
+    }
+
+    async fn run_image_script(&self, request: &ImageRequest) -> Result<PathBuf, ServiceError> {
+        let _guard = self.image_lock.lock().await;
+        let started = std::time::SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(2))
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let script = self
+            .skills_root
+            .join("local-txt2img")
+            .join("scripts")
+            .join("run.ps1");
+        let size = request.size.as_deref().unwrap_or("512x512");
+        let mut command = tokio::process::Command::new(&self.powershell);
+        command
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&script)
+            .arg("-UserPrompt")
+            .arg(&request.prompt)
+            .arg("-ImageSize")
+            .arg(size)
+            .env("NO_COLOR", "1")
+            .env("PYTHONIOENCODING", "utf-8");
+        let output = command.output().await?;
+        if !output.status.success() {
+            return Err(ServiceError::Protocol(format!(
+                "本地文生图失败（exit {}）: {}",
+                output.status.code().unwrap_or(-1),
+                command_tail(&output.stdout, &output.stderr)
+            )));
+        }
+        if let Some(path) = parse_generated_image_path(&output.stdout) {
+            return Ok(path);
+        }
+        // 技能把 PNG 写到 `%USERPROFILE%\Pictures`；串行化后取本次新文件，
+        // 避免依赖带 ANSI 颜色的中文 stdout。
+        let pictures = std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Pictures");
+        let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+        if let Ok(entries) = std::fs::read_dir(&pictures) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default();
+                if !name.starts_with("image_") || !name.ends_with(".png") {
+                    continue;
+                }
+                let Ok(modified) = entry.metadata().and_then(|m| m.modified()) else {
+                    continue;
+                };
+                if modified < started {
+                    continue;
+                }
+                if newest.as_ref().is_none_or(|(best, _)| modified > *best) {
+                    newest = Some((modified, path));
+                }
+            }
+        }
+        newest.map(|(_, path)| path).ok_or_else(|| {
+            ServiceError::Protocol(format!(
+                "本地文生图返回成功但找不到新 PNG: {}",
+                command_tail(&output.stdout, &output.stderr)
+            ))
+        })
+    }
+}
+
+#[async_trait]
+impl TtsPort for LocalSkillMedia {
+    async fn synthesize(&self, request: TtsRequest) -> Result<AudioResult, ServiceError> {
+        let path = self.run_tts_script(&request).await?;
+        let bytes = tokio::fs::read(&path).await?;
+        let _ = tokio::fs::remove_file(&path).await;
+        Ok(AudioResult {
+            bytes,
+            // 技能固定输出 WAV；忽略调用方请求的 mp3 等格式，避免扩展名撒谎。
+            mime: "audio/wav".into(),
+        })
+    }
+}
+
+#[async_trait]
+impl ImagePort for LocalSkillMedia {
+    async fn generate(&self, request: ImageRequest) -> Result<ImageResult, ServiceError> {
+        let path = self.run_image_script(&request).await?;
+        let bytes = tokio::fs::read(&path).await?;
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(ServiceError::Protocol("本地文生图返回的不是 PNG".into()));
+        }
+        Ok(ImageResult {
+            bytes: Some(bytes),
+            url: None,
+            revised_prompt: Some(request.prompt),
+        })
+    }
+}
+
+fn temp_path(label: &str, extension: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    std::env::temp_dir().join(format!(
+        "dimworld-local-{label}-{}-{nanos}.{extension}",
+        std::process::id()
+    ))
+}
+
+fn command_tail(stdout: &[u8], stderr: &[u8]) -> String {
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(stdout),
+        String::from_utf8_lossy(stderr)
+    );
+    let text = strip_ansi(&text);
+    let text = text.trim();
+    text.chars()
+        .rev()
+        .take(600)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect()
+}
+
+fn strip_ansi(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for next in chars.by_ref() {
+                    if next.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        output.push(ch);
+    }
+    output
+}
+
+fn parse_generated_image_path(stdout: &[u8]) -> Option<PathBuf> {
+    let text = strip_ansi(&String::from_utf8_lossy(stdout));
+    for line in text.lines() {
+        let line = line.trim();
+        let value = line
+            .strip_prefix("✅ 图片已生成:")
+            .or_else(|| line.strip_prefix("图片已生成:"))
+            .or_else(|| line.strip_prefix("图片已生成："))?;
+        let value = value.trim();
+        if !value.is_empty() {
+            return Some(PathBuf::from(value));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strips_ansi_and_parses_local_image_path() {
+        let stdout =
+            b"\x1b[32m\xe2\x9c\x85 \xe5\x9b\xbe\xe7\x89\x87\xe5\xb7\xb2\xe7\x94\x9f\xe6\x88\x90: C:\\Users\\me\\Pictures\\image_1.png\x1b[0m\n";
+        assert_eq!(
+            parse_generated_image_path(stdout),
+            Some(PathBuf::from("C:\\Users\\me\\Pictures\\image_1.png"))
+        );
+        assert_eq!(strip_ansi("\x1b[31mred\x1b[0m"), "red");
+    }
+
+    #[test]
+    fn rejects_empty_local_media_scripts() {
+        let root =
+            std::env::temp_dir().join(format!("dimworld-local-media-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("local-tts").join("scripts")).unwrap();
+        std::fs::write(root.join("local-tts").join("scripts").join("run.ps1"), "").unwrap();
+        let error = match LocalSkillMedia::new(&root) {
+            Ok(_) => panic!("missing local-txt2img must fail"),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("local-txt2img"), "{error}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn hash_embedding_is_normalized_and_deterministic() {

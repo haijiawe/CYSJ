@@ -3183,7 +3183,9 @@ impl Default for GenerationPreset {
             temperature: 1.0,
             top_p: 1.0,
             top_k: 0,
-            max_tokens: 300,
+            // 推理模型会把隐藏推理也算进 max_tokens；300 的旧默认常被推理吃光，
+            // 正文还没开始就 finish。1024 留出正文空间，同时仍限制单轮长度。
+            max_tokens: 1024,
             max_context: 8192,
             system_prompt:
                 "Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}."

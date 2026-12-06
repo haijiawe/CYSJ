@@ -3296,6 +3296,18 @@ mod tests {
         }
     }
 
+    /// 只推理、不吐正文：模拟上游把预算耗在推理上或空流收尾。
+    struct ReasoningOnlyModel;
+
+    #[async_trait::async_trait]
+    impl ModelPort for ReasoningOnlyModel {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                ChatDelta::Reasoning("我先想想怎么回答。".into()),
+            )])))
+        }
+    }
+
     fn new_lyra_app(model: Arc<dyn ModelPort>) -> TestApp {
         let app = test_app_with_model(model, ApiLimits::default());
         app.store
@@ -4126,6 +4138,32 @@ mod tests {
         let reply = &chat.messages[1];
         assert_eq!(reply.active_text(), "那就这样。");
         assert_eq!(reply.reasoning(), Some("先想想"));
+    }
+
+    #[tokio::test]
+    async fn generate_rejects_reasoning_only_reply_without_saving_it() {
+        let app = new_lyra_app(Arc::new(ReasoningOnlyModel));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "说说看",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let raw = body["raw"].as_str().unwrap_or_default();
+        assert!(raw.contains("\"type\":\"error\""), "{raw}");
+        assert!(raw.contains("没有正文"), "{raw}");
+        assert!(!raw.contains("\"type\":\"done\""), "{raw}");
+
+        // 用户输入保留，空回复不落盘。
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 1);
+        assert!(chat.messages[0].is_user);
     }
 
     /// 计次模型：生成一次、抽取一次，用调用次数证明后台任务真的跑了。

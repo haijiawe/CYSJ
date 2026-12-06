@@ -1,0 +1,498 @@
+#!/usr/bin/env node
+// CYSJ 端到端工作流冒烟测试。
+//
+// 默认自己启动一个隔离实例（临时数据目录），不会碰 8014 的用户数据；
+// 覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、
+// Agent 工具目录/画像、真实模型生成，以及可选的本地媒体桥。
+//
+// 用法：
+//   node tools/smoke-workflows.mjs --local-skills E:\GitHub\CYSJ\target\fake-skills
+//   node tools/smoke-workflows.mjs --base-url http://127.0.0.1:8014
+//
+// 退出码 0 表示全部核心步骤通过；1 表示至少一个核心步骤失败。
+
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const argv = process.argv.slice(2);
+function arg(name, fallback = '') {
+  const index = argv.indexOf(name);
+  return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback;
+}
+const baseUrl = arg('--base-url').replace(/\/$/, '');
+const port = Number(arg('--port', '8017'));
+const exe = arg('--exe', process.env.DIMWORLD_EXE || 'D:\\hearth-target\\debug\\dimworld-cli.exe');
+const webDir = arg('--web-dir', 'E:\\GitHub\\CYSJ\\web');
+const localSkills = arg('--local-skills', process.env.SMOKE_LOCAL_SKILLS || '');
+const apiBase = arg('--api-base', 'http://127.0.0.1:3425/v1');
+const apiKey = arg('--api-key', 'magpie');
+const model = arg('--model', 'auto/hy4flash-free');
+const withAgent = arg('--with-agent', '1') !== '0';
+const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
+const suffix = `${stamp}${Math.floor(Math.random() * 1000)}`;
+
+let child = null;
+let tempDir = '';
+let base = baseUrl;
+const results = [];
+let failures = 0;
+
+function log(message) {
+  process.stdout.write(`${message}\n`);
+}
+
+async function step(name, fn, { optional = false } = {}) {
+  const started = Date.now();
+  try {
+    const detail = await fn();
+    results.push({ name, ok: true, ms: Date.now() - started, detail });
+    log(`PASS ${name}${detail ? ` :: ${detail}` : ''}`);
+    return detail;
+  } catch (error) {
+    if (optional) {
+      results.push({ name, ok: true, skipped: true, ms: Date.now() - started, detail: String(error.message || error) });
+      log(`SKIP ${name} :: ${error.message || error}`);
+      return undefined;
+    }
+    failures += 1;
+    results.push({ name, ok: false, ms: Date.now() - started, detail: String(error.stack || error) });
+    log(`FAIL ${name} :: ${error.message || error}`);
+    return undefined;
+  }
+}
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function waitForHealth(timeoutMs = 60000) {
+  const deadline = Date.now() + timeoutMs;
+  let last = '';
+  while (Date.now() < deadline) {
+    if (child && child.exitCode !== null) {
+      throw new Error(`服务提前退出，exit=${child.exitCode}`);
+    }
+    try {
+      const response = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2000) });
+      if (response.ok) {
+        const body = await response.json();
+        if (body.ok) return body;
+      }
+      last = `HTTP ${response.status}`;
+    } catch (error) {
+      last = String(error.message || error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
+  throw new Error(`等待 ${base} 健康检查超时：${last}`);
+}
+
+async function request(method, pathname, body, { timeout = 30000 } = {}) {
+  const headers = {};
+  let payload;
+  if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+  const response = await fetch(`${base}${pathname}`, {
+    method,
+    headers,
+    body: payload,
+    signal: AbortSignal.timeout(timeout),
+  });
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const text = bytes.toString('utf8');
+  let data = text;
+  if ((response.headers.get('content-type') || '').includes('application/json')) {
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = text;
+    }
+  }
+  if (!response.ok) {
+    const detail = typeof data === 'string' ? data.slice(0, 500) : JSON.stringify(data).slice(0, 500);
+    throw new Error(`${method} ${pathname} -> ${response.status} ${detail}`);
+  }
+  return { status: response.status, data, bytes, headers: response.headers };
+}
+
+async function main() {
+  if (!baseUrl) {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cysj-smoke-'));
+    const args = [
+      '--data-dir', tempDir,
+      '--web-dir', webDir,
+      '--host', '127.0.0.1',
+      '--port', String(port),
+      '--provider', 'custom',
+      '--api-base', apiBase,
+      '--api-key', apiKey,
+      '--model', model,
+    ];
+    if (localSkills) args.push('--local-skills', localSkills);
+    child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let logs = '';
+    child.stdout.on('data', (chunk) => { logs += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { logs += chunk.toString(); });
+    child.once('exit', (code) => {
+      if (code !== 0 && code !== null) log(`[server exit ${code}]\n${logs.slice(-2000)}`);
+    });
+    base = `http://127.0.0.1:${port}`;
+    try {
+      await waitForHealth();
+    } catch (error) {
+      log(`[server logs]\n${logs.slice(-4000)}`);
+      throw error;
+    }
+  }
+  log(`CYSJ smoke base=${base} media=${localSkills ? 'local-skills' : 'none'}`);
+
+  const expectedTools = localSkills ? 40 : 38;
+  const ids = {
+    world: `smoke-world-${suffix}`,
+    preset: `smoke-preset-${suffix}`,
+    chat: `smoke-chat-${suffix}`,
+    groupChat: `smoke-group-chat-${suffix}`,
+    novel: '',
+    backup: '',
+    characterA: '',
+    characterB: '',
+    group: '',
+    memory: '',
+  };
+
+  await step('健康检查与静态页面', async () => {
+    const health = await request('GET', '/api/health');
+    assert(health.data.ok === true, 'health.ok 不是 true');
+    const root = await request('GET', '/');
+    assert(root.status === 200 && root.bytes.length > 1000, '首页为空');
+    const agent = await request('GET', '/agent');
+    const html = agent.bytes.toString('utf8');
+    assert(agent.status === 200, 'agent 页面不是 200');
+    assert(html.includes('id="agentProfile"'), 'agent 页面缺少 id="agentProfile"');
+    const script = await request('GET', '/assets/agent.js');
+    assert(script.status === 200 && script.bytes.length > 1000, 'agent.js 不可用');
+    return 'health + / + /agent + agent.js';
+  });
+
+  await step(`工具目录与画像（期望 ${expectedTools}）`, async () => {
+    const all = await request('GET', '/api/agent/tools');
+    assert(all.data.all_count === expectedTools, `all_count=${all.data.all_count}，期望 ${expectedTools}`);
+    const names = new Set(all.data.tools.map((tool) => tool.name));
+    for (const required of ['worldbook.read', 'worldbook.patch', 'character.read', 'character.patch',
+      'story.check', 'rag.search', 'memory.consolidate', 'chapter.read', 'chapter.patch', 'outline.patch']) {
+      assert(names.has(required), `缺少工具 ${required}`);
+    }
+    if (localSkills) {
+      for (const required of ['image.generate', 'tts.speak']) assert(names.has(required), `缺少媒体工具 ${required}`);
+    }
+    const expectedProfiles = localSkills
+      ? { roleplay: 11, creator: 19, engineering: 19, general: 16 }
+      : { roleplay: 11, creator: 17, engineering: 19, general: 16 };
+    for (const [profile, count] of Object.entries(expectedProfiles)) {
+      const response = await request('GET', `/api/agent/tools?profile=${profile}`);
+      assert(response.data.count === count, `${profile} count=${response.data.count}，期望 ${count}`);
+    }
+    return `all=${all.data.all_count}，画像 ${JSON.stringify(expectedProfiles)}`;
+  });
+
+  await step('世界书 CRUD + 导出', async () => {
+    const book = {
+      entries: {
+        0: {
+          key: ['灯塔'], keysecondary: [], comment: '烟测灯塔',
+          content: '北境灯塔的守夜人叫岚舟。', constant: true, selective: true,
+        },
+      },
+    };
+    await request('POST', `/api/worlds/${encodeURIComponent(ids.world)}`, book);
+    const loaded = await request('GET', `/api/worlds/${encodeURIComponent(ids.world)}`);
+    assert(loaded.data.entries['0'].content.includes('岚舟'), '世界书内容未落盘');
+    const updated = { entries: { ...loaded.data.entries, 0: { ...loaded.data.entries['0'], content: '北境灯塔的守夜人叫岚舟，他每晚点亮航道。' } } };
+    await request('PUT', `/api/worlds/${encodeURIComponent(ids.world)}`, updated);
+    const list = await request('GET', '/api/worlds');
+    assert(list.data.includes(ids.world) || list.data.some((item) => item.name === ids.world), '世界书未出现在列表');
+    const exported = await request('GET', `/api/worlds/${encodeURIComponent(ids.world)}/export`);
+    assert(exported.bytes.toString('utf8').includes('每晚点亮航道'), '世界书导出内容不对');
+    return ids.world;
+  });
+
+  await step('角色创建/读取/更新/导出', async () => {
+    const makeCard = (name, description) => ({
+      name, description, personality: '冷静、敏锐', scenario: '北境灯塔',
+      first_mes: '风把门吹开了。', mes_example: '', creator_notes: 'smoke',
+      system_prompt: '', post_history_instructions: '', alternate_greetings: [],
+      group_only_greetings: [], regex_scripts: [], tags: ['smoke'], creator: 'smoke',
+      character_version: '1', avatar: null, voice: null, raw: {},
+    });
+    const a = await request('POST', '/api/characters', makeCard(`SmokeAlpha${suffix}`, '守夜人'));
+    ids.characterA = a.data.id;
+    const b = await request('POST', '/api/characters', makeCard(`SmokeBeta${suffix}`, '旅人'));
+    ids.characterB = b.data.id;
+    assert(ids.characterA && ids.characterB, '角色 id 为空');
+    const one = await request('GET', `/api/characters/${encodeURIComponent(ids.characterA)}`);
+    assert(one.data.name.startsWith('SmokeAlpha'), '角色读取失败');
+    one.data.personality = '冷静、敏锐、偶尔温柔';
+    await request('PUT', `/api/characters/${encodeURIComponent(ids.characterA)}`, one.data);
+    const after = await request('GET', `/api/characters/${encodeURIComponent(ids.characterA)}`);
+    assert(after.data.personality.includes('温柔'), '角色更新未生效');
+    const list = await request('GET', '/api/characters');
+    assert(list.data.some((item) => item.id === ids.characterA), '角色不在列表');
+    const exported = await request('GET', `/api/characters/${encodeURIComponent(ids.characterA)}/export`);
+    assert(exported.bytes.length > 100, '角色导出为空');
+    return `${ids.characterA} + ${ids.characterB}`;
+  });
+
+  await step('单聊写入/读取/搜索/时间线/上下文/消息编辑/分支/向量', async () => {
+    assert(ids.characterA, '角色创建失败，无法继续单聊');
+    const chat = {
+      header: { character_name: 'SmokeAlpha', user_name: 'User', create_date: new Date().toISOString() },
+      messages: [
+        { name: 'User', is_user: true, is_system: false, send_date: new Date().toISOString(), mes: '你今晚会点亮灯塔吗？', extra: {}, swipes: [], swipe_id: 0, swipe_info: [] },
+        { name: 'SmokeAlpha', is_user: false, is_system: false, send_date: new Date().toISOString(), mes: '会。北境的船需要那束光。', extra: {}, swipes: [], swipe_id: 0, swipe_info: [] },
+      ],
+    };
+    await request('POST', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}`, chat);
+    const loaded = await request('GET', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}`);
+    assert(loaded.data.messages.length === 2, '单聊消息数不对');
+    const search = await request('GET', `/api/chats/search?q=${encodeURIComponent('灯塔')}`);
+    assert(JSON.stringify(search.data).includes(ids.chat), '聊天搜索没有命中');
+    const timeline = await request('GET', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/timeline`);
+    assert(timeline.status === 200, '时间线失败');
+    const context = await request('POST', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/context`, { user_input: '今晚风很大。' });
+    assert(context.data && typeof context.data === 'object', '上下文预览为空');
+    await request('PATCH', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/messages/0`, { mes: '你今晚还会点亮灯塔吗？' });
+    const afterEdit = await request('GET', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}`);
+    assert(afterEdit.data.messages[0].mes.includes('还会'), '消息编辑未生效');
+    await request('POST', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/branch`, { message_index: 1, name: `${ids.chat}-branch` });
+    const branchId = `${ids.chat}-branch`;
+    const branch = await request('GET', `/api/chats/${encodeURIComponent(ids.characterA)}/${branchId}`);
+    assert(branch.data.messages.length >= 2, '分支聊天为空');
+    const indexed = await request('POST', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/vectors/index`);
+    assert(indexed.data.entries >= 1, '向量索引条目为 0');
+    const hits = await request('POST', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/vectors/search`, { query: '灯塔', top_k: 3 });
+    assert(Array.isArray(hits.data.hits) && hits.data.hits.length >= 1, '向量检索没有命中');
+    return `${ids.chat}，${indexed.data.entries} 条向量，${hits.data.hits.length} 条命中`;
+  });
+
+  await step('场景状态写入/读取', async () => {
+    assert(ids.characterA, '角色创建失败，无法继续场景');
+    const state = { day: 3, time_of_day: '夜晚', location: '北境灯塔', present: [ids.characterA], recent_events: ['风暴逼近'], notes: '灯油只剩半桶' };
+    await request('PUT', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/state`, { scene: state, beliefs: [] });
+    const loaded = await request('GET', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/state`);
+    assert(loaded.data.scene?.location === '北境灯塔' && loaded.data.scene?.day === 3, '场景状态未落盘');
+    return '第 3 天 · 北境灯塔';
+  });
+
+  await step('长期记忆写入/召回/更新/删除', async () => {
+    assert(ids.characterA, '角色创建失败，无法继续记忆');
+    const record = {
+      scope: { type: 'character', character_id: ids.characterA },
+      subject: `character:${ids.characterA}`,
+      kind: 'fact', text: '岚舟每晚点亮北境航道。', importance: 80, confidence: 0.9,
+      visibility: 'shared', tags: ['smoke'], source: { chat_kind: '', character_id: ids.characterA },
+    };
+    const created = await request('POST', '/api/memory', record);
+    ids.memory = created.data.record.id;
+    assert(ids.memory, '记忆 id 为空');
+    const recalled = await request('POST', '/api/memory/recall', { scope: record.scope, query: '灯塔', limit: 5 });
+    assert(JSON.stringify(recalled.data).includes('岚舟'), '记忆召回没有命中');
+    const overview = await request('GET', '/api/memory/overview');
+    assert(overview.status === 200, '记忆概览失败');
+    record.id = ids.memory;
+    record.text = '岚舟每晚点亮北境航道，风暴天也不例外。';
+    await request('PUT', `/api/memory/${encodeURIComponent(ids.memory)}`, record);
+    await request('DELETE', '/api/memory', { scope: record.scope, id: ids.memory });
+    return ids.memory;
+  });
+
+  await step('预设 CRUD', async () => {
+    await request('POST', '/api/presets', { name: ids.preset, preset: {} });
+    const loaded = await request('GET', `/api/presets/${encodeURIComponent(ids.preset)}`);
+    assert(loaded.data && typeof loaded.data === 'object', '预设读取失败');
+    await request('PUT', `/api/presets/${encodeURIComponent(ids.preset)}`, { temperature: 0.7 });
+    const after = await request('GET', `/api/presets/${encodeURIComponent(ids.preset)}`);
+    assert(Number(after.data.temperature) === 0.7, '预设更新未生效');
+    return ids.preset;
+  });
+
+  await step('群聊创建/成员/会话/场景', async () => {
+    assert(ids.characterA && ids.characterB, '角色创建失败，无法继续群聊');
+    const group = await request('POST', '/api/groups', {
+      name: `SmokeGroup${suffix}`, members: [ids.characterA, ids.characterB],
+      scene_name: '北境灯塔', scenario: '风暴夜，两人在灯塔里',
+    });
+    ids.group = group.data.id;
+    assert(ids.group, '群 id 为空');
+    const loaded = await request('GET', `/api/groups/${encodeURIComponent(ids.group)}`);
+    assert(loaded.data.members.length === 2, '群成员数不对');
+    const greetings = await request('GET', `/api/groups/${encodeURIComponent(ids.group)}/greetings`);
+    assert(greetings.status === 200, '群开场白接口失败');
+    await request('POST', `/api/groups/${encodeURIComponent(ids.group)}/chats`, { chat_id: ids.groupChat });
+    const chat = await request('GET', `/api/groups/${encodeURIComponent(ids.group)}/chats/${ids.groupChat}`);
+    assert(chat.data.header, '群会话没有 header');
+    await request('PUT', `/api/groups/${encodeURIComponent(ids.group)}/chats/${ids.groupChat}/state`, {
+      scene: {
+        day: 3, time_of_day: '夜晚', location: '北境灯塔', present: [ids.characterA, ids.characterB],
+        recent_events: ['风暴逼近'], notes: '群场景',
+      },
+      beliefs: [],
+    });
+    const state = await request('GET', `/api/groups/${encodeURIComponent(ids.group)}/chats/${ids.groupChat}/state`);
+    assert(state.data.scene?.location === '北境灯塔', '群场景状态未落盘');
+    return `${ids.group}/${ids.groupChat}`;
+  });
+
+  await step('群聊真实回合生成', async () => {
+    assert(ids.group && ids.groupChat && ids.characterA, '群聊创建失败，无法继续生成');
+    const generated = await request('POST', `/api/groups/${encodeURIComponent(ids.group)}/chats/${ids.groupChat}/generate`, {
+      speaker_id: ids.characterA, user_input: '风暴来了，谁去点灯？',
+    }, { timeout: 120000 });
+    assert(generated.status === 200, '群聊生成接口不是 200');
+    const raw = typeof generated.data === 'string' ? generated.data : '';
+    assert(!raw.includes('"type":"error"'), `群聊生成返回错误: ${raw.slice(0, 200)}`);
+    assert(raw.includes('"type":"done"'), `群聊生成没有 done: ${raw.slice(0, 200)}`);
+    const chat = await request('GET', `/api/groups/${encodeURIComponent(ids.group)}/chats/${ids.groupChat}`);
+    assert(chat.data.messages.length >= 2, `群聊生成后消息数=${chat.data.messages.length}`);
+    const last = chat.data.messages[chat.data.messages.length - 1];
+    return `${last.name || last.speaker_id || 'speaker'}：${String(last.mes || '').slice(0, 40)}`;
+  }, { optional: process.env.SMOKE_LLM === '0' });
+
+  await step('小说项目保存/读取/搜索/删除', async () => {
+    const draft = {
+      title: `SmokeNovel${suffix}`,
+      world: { book_name: `SmokeNovel${suffix}` },
+      chapters: [{ title: '第一章 灯塔', summary: '岚舟点亮航道。' }],
+      outline: ['灯塔', '风暴'],
+    };
+    const saved = await request('POST', '/api/creator/novel/projects', { draft, note: 'smoke' });
+    ids.novel = saved.data.id;
+    assert(ids.novel, '小说项目 id 为空');
+    const loaded = await request('GET', `/api/creator/novel/projects/${encodeURIComponent(ids.novel)}`);
+    assert(loaded.data.title === draft.title, '小说项目标题不对');
+    const list = await request('GET', '/api/creator/novel/projects');
+    assert(JSON.stringify(list.data).includes(ids.novel), '小说项目不在列表');
+    const search = await request('GET', `/api/creator/novel/search?q=${encodeURIComponent('灯塔')}`);
+    assert(search.status === 200, '小说搜索失败');
+    return ids.novel;
+  });
+
+  await step('备份创建/列表/删除', async () => {
+    const created = await request('POST', '/api/backups', { label: 'smoke' }, { timeout: 60000 });
+    ids.backup = created.data.backup?.id || created.data.id;
+    assert(ids.backup, '备份 id 为空');
+    const list = await request('GET', '/api/backups');
+    assert(JSON.stringify(list.data).includes(ids.backup), '备份不在列表');
+    await request('DELETE', `/api/backups/${encodeURIComponent(ids.backup)}`);
+    return ids.backup;
+  });
+
+  await step('媒体生成（本地技能桥）', async () => {
+    if (!localSkills) return '未传 --local-skills，跳过';
+    const image = await request('POST', '/api/images/generate', { prompt: '风暴夜的北境灯塔，电影感', size: '64x64' }, { timeout: 60000 });
+    assert(image.data.url?.endsWith('.png'), '图片 URL 不是 png');
+    const imageBytes = await fetch(`${base}/${image.data.url}`, { signal: AbortSignal.timeout(10000) });
+    const png = Buffer.from(await imageBytes.arrayBuffer());
+    assert(png.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), '图片不是 PNG');
+    const tts = await request('POST', '/api/tts', { text: '风暴夜，灯塔仍然亮着。', format: 'mp3' }, { timeout: 60000 });
+    assert(tts.data.mime === 'audio/wav', `TTS mime=${tts.data.mime}`);
+    assert(tts.data.url?.endsWith('.wav'), `TTS URL 扩展名不是 wav: ${tts.data.url}`);
+    const audioBytes = await fetch(`${base}/${tts.data.url}`, { signal: AbortSignal.timeout(10000) });
+    const wav = Buffer.from(await audioBytes.arrayBuffer());
+    assert(wav.subarray(0, 4).toString('ascii') === 'RIFF', 'TTS 不是 WAV');
+    return `${png.length} bytes PNG + ${wav.length} bytes WAV`;
+  });
+
+  await step('真实模型单聊生成', async () => {
+    assert(ids.characterA, '角色创建失败，无法继续生成');
+    const generated = await request('POST', '/api/generate', {
+      character_id: ids.characterA, chat_id: ids.chat,
+      user_input: '用一句话回应风声。', mode: 'normal',
+    }, { timeout: 120000 });
+    assert(generated.status === 200, '生成接口不是 200');
+    let text = '';
+    const raw = typeof generated.data === 'string' ? generated.data : '';
+    if (generated.headers.get('content-type')?.includes('text/event-stream') || raw.includes('data:')) {
+      const events = raw.split(/\r?\n/)
+        .filter((line) => line.startsWith('data: '))
+        .map((line) => {
+          try { return JSON.parse(line.slice(6)); } catch { return null; }
+        })
+        .filter(Boolean);
+      const done = events.findLast((event) => event.type === 'done');
+      text = done?.text || events.filter((event) => event.type === 'delta').map((event) => event.text).join('');
+      assert(!events.some((event) => event.type === 'error'), `生成流返回错误: ${JSON.stringify(events.find((event) => event.type === 'error'))}`);
+    } else if (generated.data && typeof generated.data === 'object') {
+      text = generated.data.text || generated.data.message || '';
+    }
+    assert(text && text.trim().length > 0, `模型返回为空（${raw.slice(0, 200)}）`);
+    const chat = await request('GET', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}`);
+    assert(chat.data.messages.length >= 4, `生成后消息数=${chat.data.messages.length}`);
+    return text.slice(0, 80);
+  }, { optional: process.env.SMOKE_LLM === '0' });
+
+  await step('Agent 真实只读运行', async () => {
+    if (!withAgent) return '--with-agent 0，跳过';
+    const run = await request('POST', '/api/agent/run', {
+      goal: '只用 dice.roll 掷一颗六面骰，然后用一句话告诉我点数。不要调用任何写工具。',
+      allow_write: false, allow_network: false, allow_process: false, allow_filesystem: false,
+      max_steps: 3, profile: 'general',
+    }, { timeout: 150000 });
+    assert(run.data.id, 'Agent 运行没有 id');
+    assert(['completed', 'failed', 'cancelled'].includes(run.data.status), `Agent 状态异常: ${run.data.status}`);
+    assert(run.data.status === 'completed', `Agent 未完成: ${run.data.status} ${run.data.error || ''}`);
+    const steps = run.data.steps || [];
+    assert(steps.length >= 1, 'Agent 没有执行步骤');
+    return `${run.data.id} / ${steps.length} steps / ${run.data.status}`;
+  }, { optional: process.env.SMOKE_AGENT === '0' });
+
+  // 清理：失败也不影响临时目录删除。
+  await step('清理测试数据', async () => {
+    const safeDelete = async (pathname) => {
+      try { await request('DELETE', pathname); } catch { /* 已删除或不存在 */ }
+    };
+    if (ids.characterA) await safeDelete(`/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat + '-branch'}`);
+    if (ids.characterA) await safeDelete(`/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}`);
+    if (ids.group) await safeDelete(`/api/groups/${encodeURIComponent(ids.group)}`);
+    if (ids.world) await safeDelete(`/api/worlds/${encodeURIComponent(ids.world)}`);
+    if (ids.preset) await safeDelete(`/api/presets/${encodeURIComponent(ids.preset)}`);
+    if (ids.novel) await safeDelete(`/api/creator/novel/projects/${encodeURIComponent(ids.novel)}`);
+    if (ids.characterA) await safeDelete(`/api/characters/${encodeURIComponent(ids.characterA)}`);
+    if (ids.characterB) await safeDelete(`/api/characters/${encodeURIComponent(ids.characterB)}`);
+    return '临时数据已清理';
+  }, { optional: true });
+
+  const report = {
+    base,
+    media: Boolean(localSkills),
+    expectedTools,
+    passed: results.filter((item) => item.ok && !item.skipped).length,
+    skipped: results.filter((item) => item.skipped).length,
+    failed: failures,
+    results,
+  };
+  fs.writeFileSync(path.join(process.cwd(), `smoke-report-${suffix}.json`), JSON.stringify(report, null, 2));
+  log(`\nSMOKE_RESULT passed=${report.passed} skipped=${report.skipped} failed=${report.failed}`);
+  return report.failed === 0 ? 0 : 1;
+}
+
+let exitCode = 1;
+try {
+  exitCode = await main();
+} catch (error) {
+  log(`SMOKE_FATAL ${error.stack || error}`);
+  exitCode = 1;
+} finally {
+  if (child && child.exitCode === null) {
+    child.kill('SIGTERM');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
+  if (tempDir) {
+    try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+process.exit(exitCode);

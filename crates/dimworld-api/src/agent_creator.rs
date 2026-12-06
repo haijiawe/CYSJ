@@ -143,6 +143,29 @@ fn query_terms(query: &str) -> Vec<String> {
     terms
 }
 
+/// 没有显式 world、且配置的默认世界不存在时，跨全部世界书检索。
+/// 文件名就是前端 `/api/worlds` 暴露的世界名；排序保证结果稳定。
+fn world_names(store: &Store) -> Result<Vec<String>, ToolError> {
+    let mut names = Vec::new();
+    for entry in
+        std::fs::read_dir(store.worlds_dir()).map_err(|err| ToolError::Failed(err.to_string()))?
+    {
+        let path = entry
+            .map_err(|err| ToolError::Failed(err.to_string()))?
+            .path();
+        if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
+        {
+            names.push(stem.to_string());
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
 fn memory_text(record: &MemoryRecord) -> String {
     let mut parts = vec![record.text.clone()];
     if !record.tags.is_empty() {
@@ -874,9 +897,22 @@ impl Tool for RagSearchTool {
         let mut hits: Vec<Value> = Vec::new();
 
         if sources.iter().any(|source| source == "worldbook") {
-            let world =
-                optional_text(&arguments, "world").unwrap_or_else(|| self.default_world.clone());
-            if self.store.world_exists(&world) {
+            // 显式 world 必须存在，避免拼错世界名后静默返回 0 命中。
+            // 未显式指定时优先当前世界；当前世界不存在（例如服务端默认世界
+            // 与数据目录不一致）则跨全部世界书检索，而不是假装没有内容。
+            let worlds = if let Some(world) = optional_text(&arguments, "world") {
+                if !self.store.world_exists(&world) {
+                    return Err(ToolError::InvalidArguments(format!(
+                        "世界书 {world} 不存在"
+                    )));
+                }
+                vec![world]
+            } else if self.store.world_exists(&self.default_world) {
+                vec![self.default_world.clone()]
+            } else {
+                world_names(&self.store)?
+            };
+            for world in worlds {
                 let book = self
                     .store
                     .load_world(&world)
@@ -1918,6 +1954,35 @@ mod tests {
                 .iter()
                 .all(|hit| hit["citation"].as_str().is_some())
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn rag_search_falls_back_to_all_worlds_when_default_missing() {
+        let (store, dir) = new_store("rag-search-fallback");
+        let mut book = WorldInfoBook::default();
+        book.entries.insert(
+            "0".into(),
+            WorldInfoEntry {
+                key: vec!["太玄剑宗".into()],
+                content: "太玄剑宗是正道魁首，山门在云海之上。".into(),
+                ..Default::default()
+            },
+        );
+        store.save_world("修仙时代", &book).unwrap();
+        let tool = RagSearchTool {
+            store: store.clone(),
+            default_world: "不存在的世界".into(),
+        };
+        let result = call(
+            &tool,
+            json!({"query": "太玄剑宗", "sources": ["worldbook"]}),
+            &ToolContext::default(),
+        )
+        .await;
+        assert_eq!(result["count"], json!(1), "{result}");
+        assert_eq!(result["hits"][0]["world"], json!("修仙时代"));
+        assert_eq!(result["hits"][0]["citation"], json!("worldbook:修仙时代/0"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

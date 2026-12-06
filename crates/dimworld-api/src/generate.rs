@@ -459,6 +459,23 @@ async fn run_generation(
         return;
     };
     let text = finalize_text(&generation.regex_rules, &generation.card, &reply.text);
+    // 上游可能只吐推理或直接空流。空正文不能当成一条 assistant 消息落盘，
+    // 否则会话里会留下一个永远无法继续的空回合；明确报错让客户端重试。
+    if text.trim().is_empty() {
+        let message = if reply.reasoning.trim().is_empty() {
+            "模型没有返回正文，本轮未保存"
+        } else {
+            "模型只返回了推理、没有正文，本轮未保存；请重试"
+        };
+        send_event(
+            &tx,
+            StreamEvent::Error {
+                message: message.into(),
+            },
+        )
+        .await;
+        return;
+    }
     let mut reasoning = reply.reasoning;
     let advance_world_info = matches!(
         &generation.finish,
