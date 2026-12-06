@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use dimworld_agent::{
     AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentPolicy, AgentRun,
-    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentStep, AgentUsage,
-    ApprovalGate, ApprovalRequest, PlannerOutput, PlannerRequest, SandboxPolicy, Tool, ToolContext,
-    ToolError, ToolRegistry, ToolSpec,
+    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentStep, AgentToolProfile,
+    AgentUsage, ApprovalGate, ApprovalRequest, PlannerOutput, PlannerRequest, SandboxPolicy, Tool,
+    ToolContext, ToolError, ToolRegistry, ToolSpec,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -307,6 +307,7 @@ fn policy(max_steps: usize, max_tool_calls: usize, allow_write: bool) -> AgentPo
         timeout_ms: 5_000,
         auto_repair: false,
         max_repair_attempts: 3,
+        tool_profile: AgentToolProfile::All,
     }
 }
 
@@ -385,6 +386,7 @@ fn prior_running_run() -> AgentRun {
             allow_filesystem: false,
             auto_repair: false,
             max_repair_attempts: 3,
+            tool_profile: AgentToolProfile::All,
         }),
     }
 }

@@ -2016,6 +2016,7 @@ details.observation { margin-top: 5px; }
   grid-template-columns: 1.1fr .85fr .95fr;
   gap: 9px;
 }
+.field-grid .profile-field { grid-column: 1 / -1; }
 .field {
   display: flex;
   flex-direction: column;

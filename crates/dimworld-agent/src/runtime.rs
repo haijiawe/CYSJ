@@ -125,6 +125,7 @@ impl AgentRuntime {
             allow_filesystem: false,
             auto_repair: self.policy.auto_repair,
             max_repair_attempts: self.policy.max_repair_attempts,
+            tool_profile: self.policy.tool_profile,
         });
         request.goal = prior.goal.clone();
         let seed = RunSeed {
@@ -174,6 +175,7 @@ impl AgentRuntime {
                         allow_filesystem: self.policy.sandbox.allow_filesystem,
                         auto_repair: self.policy.auto_repair,
                         max_repair_attempts: self.policy.max_repair_attempts,
+                        tool_profile: self.policy.tool_profile,
                     },
                     false,
                 ),

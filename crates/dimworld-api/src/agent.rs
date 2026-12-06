@@ -16,7 +16,7 @@ use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
-    AgentRunLimits, AgentRunRequest, AgentRuntime, ApprovalGate, ApprovalRequest,
+    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentToolProfile, ApprovalGate, ApprovalRequest,
     FileAgentRunStore, LayeredPlanner, RunStoreError, SandboxPolicy, Tool, ToolCapability,
     ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
 };
@@ -58,6 +58,8 @@ pub struct RunAgentRequest {
     pub max_repair_attempts: Option<usize>,
     #[serde(default)]
     pub denied_tools: Vec<String>,
+    #[serde(default)]
+    pub profile: Option<AgentToolProfile>,
     #[serde(default)]
     pub history: Vec<AgentHistoryMessage>,
     #[serde(default)]
@@ -420,6 +422,7 @@ async fn prepare_run(
     let max_tool_calls = body.max_tool_calls.unwrap_or(6).clamp(0, 24);
     let auto_repair = body.auto_repair.unwrap_or(false);
     let max_repair_attempts = body.max_repair_attempts.unwrap_or(3).clamp(1, 8);
+    let tool_profile = body.profile.unwrap_or_default();
     let policy = AgentPolicy {
         max_steps,
         max_tool_calls,
@@ -435,13 +438,14 @@ async fn prepare_run(
         timeout_ms: 300_000,
         auto_repair,
         max_repair_attempts,
+        tool_profile,
     };
     let estimated = 900u64.saturating_mul(max_steps as u64);
     let quota = reserve_token_quota_for(state, estimated).await?;
     let run_id = uuid::Uuid::new_v4().to_string();
     let cancellation = AgentCancellation::new();
 
-    let registry = build_registry(state)?;
+    let registry = filter_registry_by_profile(build_registry(state)?, tool_profile)?;
     let planner = LayeredPlanner::new(
         Arc::clone(&state.engine.model),
         state.engine.config.model.clone(),
@@ -507,6 +511,8 @@ pub struct ResumeAgentRequest {
     pub max_repair_attempts: Option<usize>,
     #[serde(default)]
     pub denied_tools: Vec<String>,
+    #[serde(default)]
+    pub profile: Option<AgentToolProfile>,
     #[serde(default)]
     pub actor_id: Option<String>,
     #[serde(default)]
@@ -581,6 +587,7 @@ async fn prepare_resume(
         allow_filesystem: false,
         auto_repair: false,
         max_repair_attempts: 3,
+        tool_profile: AgentToolProfile::All,
     });
     let max_steps = body
         .max_steps
@@ -613,6 +620,7 @@ async fn prepare_resume(
         .max_repair_attempts
         .unwrap_or(prior_limits.max_repair_attempts)
         .clamp(1, 8);
+    let tool_profile = body.profile.unwrap_or(prior_limits.tool_profile);
     // 恢复运行时以轨迹里的 limits 为准；这里把本次请求覆盖后的预算写回快照，
     // 否则 runtime 会继续沿用旧 max_steps / max_tool_calls，API 的覆盖参数就失效了。
     prior.limits = Some(AgentRunLimits {
@@ -624,6 +632,7 @@ async fn prepare_resume(
         allow_filesystem,
         auto_repair,
         max_repair_attempts,
+        tool_profile,
     });
     let quota = reserve_token_quota_for(state, estimated).await?;
 
@@ -642,8 +651,9 @@ async fn prepare_resume(
         timeout_ms: 300_000,
         auto_repair,
         max_repair_attempts,
+        tool_profile,
     };
-    let registry = match build_registry(state) {
+    let registry = match filter_registry_by_profile(build_registry(state)?, tool_profile) {
         Ok(registry) => registry,
         Err(err) => {
             quota.settle_agent().await;
@@ -1794,6 +1804,10 @@ fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
         }),
         Arc::new(DiceRollTool),
     ];
+    builtins.extend(crate::agent_creator::creator_tools(
+        store.clone(),
+        state.engine.config.world_name.clone(),
+    ));
     builtins.extend(
         crate::agent_general::general_tools(&state.agent_workspace)
             .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err))?,
@@ -1827,8 +1841,127 @@ fn agent_config_error(err: dimworld_agent::AgentError) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
 }
 
-pub async fn list_tools(State(state): State<Arc<ApiState>>) -> Result<Json<Value>, ApiError> {
-    let registry = build_registry(&state)?;
+fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
+    if !is_builtin_tool(name) {
+        return true;
+    }
+    match profile {
+        AgentToolProfile::All => true,
+        AgentToolProfile::Roleplay => matches!(
+            name,
+            "chat.search"
+                | "memory.search"
+                | "memory.write"
+                | "worldbook.read"
+                | "character.read"
+                | "scene.read"
+                | "scene.update"
+                | "summary.create"
+                | "dice.roll"
+                | "observation.read"
+                | "rag.search"
+        ),
+        AgentToolProfile::Creator => matches!(
+            name,
+            "chat.search"
+                | "memory.search"
+                | "memory.write"
+                | "memory.consolidate"
+                | "worldbook.read"
+                | "worldbook.patch"
+                | "character.read"
+                | "character.patch"
+                | "scene.read"
+                | "story.check"
+                | "rag.search"
+                | "chapter.read"
+                | "chapter.patch"
+                | "outline.patch"
+                | "summary.create"
+                | "dice.roll"
+                | "observation.read"
+                | "image.generate"
+                | "tts.speak"
+        ),
+        AgentToolProfile::Engineering => matches!(
+            name,
+            "file.list"
+                | "file.read"
+                | "file.write"
+                | "file.edit"
+                | "file.glob"
+                | "file.grep"
+                | "file.delete"
+                | "file.move"
+                | "file.patch"
+                | "file.rollback"
+                | "code.search"
+                | "code.index"
+                | "code.diagnostics"
+                | "test.run"
+                | "git.status"
+                | "git.diff"
+                | "git.log"
+                | "shell.run"
+                | "observation.read"
+        ),
+        AgentToolProfile::General => matches!(
+            name,
+            "chat.search"
+                | "memory.search"
+                | "memory.write"
+                | "worldbook.read"
+                | "character.read"
+                | "scene.read"
+                | "rag.search"
+                | "summary.create"
+                | "dice.roll"
+                | "observation.read"
+                | "web.search"
+                | "web.fetch"
+                | "file.list"
+                | "file.read"
+                | "file.glob"
+                | "file.grep"
+        ),
+    }
+}
+
+fn filter_registry_by_profile(
+    registry: ToolRegistry,
+    profile: AgentToolProfile,
+) -> Result<ToolRegistry, ApiError> {
+    if profile == AgentToolProfile::All {
+        return Ok(registry);
+    }
+    let mut filtered = ToolRegistry::new();
+    for spec in registry.specs() {
+        if !profile_allows(profile, &spec.name) {
+            continue;
+        }
+        let tool = registry
+            .get(&spec.name)
+            .cloned()
+            .ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "工具目录不一致"))?;
+        filtered.register(tool).map_err(agent_config_error)?;
+    }
+    Ok(filtered)
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ListToolsQuery {
+    #[serde(default)]
+    pub profile: Option<AgentToolProfile>,
+}
+
+pub async fn list_tools(
+    State(state): State<Arc<ApiState>>,
+    Query(query): Query<ListToolsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let profile = query.profile.unwrap_or_default();
+    let all_registry = build_registry(&state)?;
+    let all_count = all_registry.len();
+    let registry = filter_registry_by_profile(all_registry, profile)?;
     let mcp_tools = state
         .mcp_tools
         .read()
@@ -1857,6 +1990,8 @@ pub async fn list_tools(State(state): State<Arc<ApiState>>) -> Result<Json<Value
     }
     Ok(Json(json!({
         "count": tools.len(),
+        "all_count": all_count,
+        "profile": profile.as_str(),
         "tools": tools,
         "workspace": state.agent_workspace.display().to_string(),
         "draft_workspace": state
@@ -2025,6 +2160,14 @@ fn is_builtin_tool(name: &str) -> bool {
             | "scene.read"
             | "scene.update"
             | "summary.create"
+            | "worldbook.patch"
+            | "character.patch"
+            | "story.check"
+            | "rag.search"
+            | "memory.consolidate"
+            | "chapter.read"
+            | "chapter.patch"
+            | "outline.patch"
             | "image.generate"
             | "tts.speak"
             | "web.search"
@@ -2300,9 +2443,47 @@ mod tests {
             "code.index",
             "git.status",
             "shell.run",
+            "worldbook.patch",
+            "character.patch",
+            "story.check",
+            "rag.search",
+            "memory.consolidate",
+            "chapter.read",
+            "chapter.patch",
+            "outline.patch",
         ] {
             assert!(is_builtin_tool(name), "{name} 应被标记为 builtin");
         }
+    }
+
+    #[test]
+    fn tool_profiles_keep_roleplay_creator_and_engineering_separate() {
+        assert!(profile_allows(AgentToolProfile::Roleplay, "memory.write"));
+        assert!(profile_allows(AgentToolProfile::Roleplay, "scene.update"));
+        assert!(!profile_allows(
+            AgentToolProfile::Roleplay,
+            "worldbook.patch"
+        ));
+        assert!(!profile_allows(AgentToolProfile::Roleplay, "shell.run"));
+
+        assert!(profile_allows(AgentToolProfile::Creator, "worldbook.patch"));
+        assert!(profile_allows(AgentToolProfile::Creator, "character.patch"));
+        assert!(profile_allows(AgentToolProfile::Creator, "chapter.patch"));
+        assert!(profile_allows(AgentToolProfile::Creator, "outline.patch"));
+        assert!(!profile_allows(AgentToolProfile::Creator, "file.write"));
+        assert!(!profile_allows(AgentToolProfile::Creator, "shell.run"));
+
+        assert!(profile_allows(AgentToolProfile::Engineering, "file.patch"));
+        assert!(profile_allows(AgentToolProfile::Engineering, "git.log"));
+        assert!(!profile_allows(
+            AgentToolProfile::Engineering,
+            "worldbook.patch"
+        ));
+
+        assert!(profile_allows(AgentToolProfile::General, "web.search"));
+        assert!(profile_allows(AgentToolProfile::General, "memory.write"));
+        assert!(!profile_allows(AgentToolProfile::General, "shell.run"));
+        assert!(profile_allows(AgentToolProfile::All, "shell.run"));
     }
 
     #[tokio::test]

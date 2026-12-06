@@ -263,6 +263,16 @@
               <span>最大工具调用</span>
               <input id="maxToolCalls" type="number" min="0" max="24" step="1" value="6" inputmode="numeric">
             </label>
+            <label class="field profile-field">
+              <span>工具画像</span>
+              <select id="agentProfile">
+                <option value="all">全部工具</option>
+                <option value="roleplay">角色扮演</option>
+                <option value="creator">设定创作</option>
+                <option value="engineering">工程</option>
+                <option value="general">通用助理</option>
+              </select>
+            </label>
           </div>
           <label class="check-row auto-repair-row">
             <input id="autoRepair" type="checkbox">
@@ -326,7 +336,7 @@
           <div class="tool-picker" id="toolPicker" aria-live="polite">
             <p class="muted">正在读取工具目录…</p>
           </div>
-          <p class="hint">取消勾选会写入 <code>denied_tools</code>；全选表示不额外限制。</p>
+          <p class="hint">工具画像决定本次暴露哪些工具；取消勾选会写入 <code>denied_tools</code>，全选表示不额外限制。</p>
           <p class="hint" id="toolWorkspace">文件工作区读取中…</p>
           <div class="mcp-status-row">
             <span class="mcp-dot" id="mcpDot"></span>
@@ -407,7 +417,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261206codingv2"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261206profiles1"></script>
 </body>
 </html>
 

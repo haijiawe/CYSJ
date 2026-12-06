@@ -28,6 +28,7 @@ const el = {
   protocol: $("protocol"),
   maxSteps: $("maxSteps"),
   maxToolCalls: $("maxToolCalls"),
+  profile: $("agentProfile"),
   allowWrite: $("allowWrite"),
   allowNetwork: $("allowNetwork"),
   allowProcess: $("allowProcess"),
@@ -158,6 +159,14 @@ const CODING_MODE_INFO = {
   detail: "文件、索引、Git、诊断、测试与自动修复；写操作和命令逐次审批",
 };
 
+const PROFILE_LABELS = {
+  all: "全部工具",
+  roleplay: "角色扮演",
+  creator: "设定创作",
+  engineering: "工程",
+  general: "通用助理",
+};
+
 const PROTOCOL_KEY = "dimworld.agent.protocol.";
 
 const PERMISSION_PRESETS = {
@@ -272,6 +281,13 @@ function applyRunLimits(run) {
   el.allowProcess.checked = Boolean(limits.allow_process);
   el.allowFilesystem.checked = Boolean(limits.allow_filesystem);
   if (el.autoRepair) el.autoRepair.checked = Boolean(limits.auto_repair);
+  if (el.profile) {
+    const profile = String(limits.tool_profile || "all");
+    if (el.profile.value !== profile) {
+      el.profile.value = profile;
+      void loadTools();
+    }
+  }
   updatePermissionSummary();
 }
 
@@ -362,9 +378,11 @@ function setPermissionMode(mode) {
 function applyCodingMode() {
   setPermissionMode("full");
   state.codingMode = true;
+  if (el.profile) el.profile.value = "engineering";
   if (el.maxSteps) el.maxSteps.value = "24";
   if (el.maxToolCalls) el.maxToolCalls.value = "24";
   if (el.autoRepair) el.autoRepair.checked = true;
+  void loadTools();
   updatePermissionSummary();
   toast("已切到编程模式：文件、索引、Git、诊断、测试；测试失败会自动继续修复，写操作和命令仍逐次审批。");
   el.goal?.focus();
@@ -397,8 +415,9 @@ function updatePermissionSummary() {
     : permissionModeInfo(mode);
   const total = state.tools.length;
   const selected = state.tools.filter((tool) => !state.disabledTools.has(tool.name)).length;
+  const profileLabel = PROFILE_LABELS[el.profile?.value] || PROFILE_LABELS.all;
   el.permissionSummary.textContent =
-    total > 0 ? `${info.label} · ${selected}/${total} 工具` : "正在读取工具…";
+    total > 0 ? `${info.label} · ${selected}/${total} 工具 · ${profileLabel}` : "正在读取工具…";
   el.permissionSummary.dataset.mode = mode;
   el.permissionSummary.title = `${info.label}：${info.detail}`;
   el.permissionSummary.setAttribute("aria-label", `权限：${info.label}；${info.detail}`);
@@ -754,7 +773,8 @@ async function decideApproval(approvalId, approve) {
 
 async function loadTools() {
   try {
-    const data = await getJSON("/api/agent/tools");
+    const profile = el.profile?.value || "all";
+    const data = await getJSON(`/api/agent/tools?profile=${encodeURIComponent(profile)}`);
     state.tools = Array.isArray(data.tools) ? data.tools : [];
     if (el.toolWorkspace) {
       const workspace = String(data.workspace || "").trim();
@@ -1498,6 +1518,7 @@ function validationBody({ requireGoal }) {
     allow_filesystem: el.allowFilesystem.checked,
     auto_repair: Boolean(el.autoRepair?.checked),
     max_repair_attempts: 3,
+    profile: el.profile?.value || "all",
   };
   if (requireGoal) body.goal = goal;
   const system = el.system.value.trim();
@@ -2053,6 +2074,10 @@ function bind() {
   }
 
   el.codingModeBtn?.addEventListener("click", applyCodingMode);
+  el.profile?.addEventListener("change", () => {
+    state.codingMode = false;
+    void loadTools();
+  });
 
   el.toolPicker.addEventListener("change", (event) => {
     const input = event.target.closest("input[data-tool-name]");

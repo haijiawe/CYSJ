@@ -446,6 +446,33 @@ pub struct AgentRunLimits {
     /// 自动修复守卫最多拒绝结束的次数。
     #[serde(default = "default_repair_attempts")]
     pub max_repair_attempts: usize,
+    /// 本次运行暴露的工具画像；旧轨迹默认全部工具。
+    #[serde(default)]
+    pub tool_profile: AgentToolProfile,
+}
+
+/// 工具画像。运行层只保存快照，具体工具集合由 API 层按名字过滤。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentToolProfile {
+    #[default]
+    All,
+    Roleplay,
+    Creator,
+    Engineering,
+    General,
+}
+
+impl AgentToolProfile {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Roleplay => "roleplay",
+            Self::Creator => "creator",
+            Self::Engineering => "engineering",
+            Self::General => "general",
+        }
+    }
 }
 
 fn default_repair_attempts() -> usize {
@@ -613,6 +640,8 @@ pub struct AgentPolicy {
     pub auto_repair: bool,
     /// 自动修复守卫最多拒绝结束的次数。
     pub max_repair_attempts: usize,
+    /// 本次运行的工具画像；只用于轨迹快照，不参与运行层工具执行。
+    pub tool_profile: AgentToolProfile,
 }
 
 impl AgentPolicy {
@@ -641,6 +670,7 @@ impl Default for AgentPolicy {
             timeout_ms: 300_000,
             auto_repair: false,
             max_repair_attempts: default_repair_attempts(),
+            tool_profile: AgentToolProfile::All,
         }
     }
 }
