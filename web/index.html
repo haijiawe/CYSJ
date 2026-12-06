@@ -7,12 +7,12 @@
   <script src="assets/viewport.js?v=1796269076"></script>
   <title>次元世界 · 角色扮演工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261205stage26">
-  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261207closure1" media="not all">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261207menu-ia">
+  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261207agent-layout" media="not all">
   </head>
 <body class="theme-anime">
   <div class="app">
-    <header class="topbar">
+    <header class="topbar stage-topbar">
       <div class="topbar-brand">
         <div class="brand-mark">次</div>
         <div>
@@ -36,31 +36,26 @@
           <button id="stageViewBtn" class="on" type="button">演出</button>
           <button id="readViewBtn" type="button">阅读</button>
         </div>
-        <button class="tb-btn" id="interBtn" type="button" aria-haspopup="dialog">幕间</button>
         <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="进入 Agent 工作台" aria-expanded="false">Agent</a>
-        <button class="tb-btn" id="novelImportBtn" type="button" title="把一章小说拆成世界观、大纲、角色和场景">小说导入</button>
-        <button class="tb-btn" id="researchBtn" type="button" title="查人物、地点、年代和术语的公开资料">考证</button>
-        <div class="tb-split">
-          <a class="tb-btn" id="backstageBtn" href="#admin/characters" title="进入后台">后台</a>
-          <button class="tb-split-caret" id="panelMenuBtn" type="button" aria-label="舞台面板" aria-haspopup="true" aria-expanded="false" aria-controls="backstageMenu" title="舞台面板：角色档案 / 世界书 / 预设 / 工具">▾</button>
-        </div>
+        <button class="tb-btn" id="panelMenuBtn" type="button" title="更多功能" aria-expanded="false" aria-controls="backstageMenu">更多</button>
         <span class="status" id="statusPill"><i class="dot" id="statusDot"></i><span id="statusText">连接中…</span></span>
 
-        <div class="backstage-menu" id="backstageMenu" hidden role="group" aria-label="舞台面板">
-          <div class="menu-label">人</div>
-          <button type="button" data-backstage-tab="character">角色档案</button>
-          <div class="menu-label">世界</div>
-          <button type="button" data-backstage-tab="world">世界书</button>
-          <button type="button" data-backstage-tab="memory">记忆摘要</button>
-          <div class="menu-label">腔调</div>
-          <button type="button" id="topSettingsBtn">预设与采样</button>
-          <div class="menu-label">装置</div>
-          <button type="button" data-backstage-tab="tools">工具与服务</button>
-          <a href="./?agent=1" class="menu-agent-link">Agent 工作台</a>
-          <button type="button" id="topMoreBtn">数据与服务</button>
-          <div class="menu-sep"></div>
-          <div class="menu-foot">
-            <span class="menu-hint">舞台快捷 · Esc 关闭</span>
+        <div class="backstage-menu" id="backstageMenu" hidden role="group" aria-label="更多功能">
+          <div class="menu-group-label">创作与舞台</div>
+          <div class="menu-actions">
+            <button id="novelImportBtn" type="button" title="把一章小说拆成世界观、大纲、角色和场景">小说导入</button>
+            <button id="researchBtn" type="button" title="查人物、地点、年代和术语的公开资料">考证</button>
+            <button id="interBtn" type="button" aria-haspopup="dialog">幕间</button>
+            <a id="backstageBtn" href="#admin/characters">后台</a>
+          </div>
+          <div class="menu-group-label">后台与设置</div>
+          <div class="menu-actions">
+            <button type="button" data-backstage-tab="character">角色档案</button>
+            <button type="button" data-backstage-tab="world">世界书</button>
+            <button type="button" data-backstage-tab="memory">记忆摘要</button>
+            <button type="button" id="topSettingsBtn">预设与采样</button>
+            <button type="button" data-backstage-tab="tools">工具与服务</button>
+            <button type="button" id="topMoreBtn">数据与服务</button>
           </div>
         </div>
       </div>
@@ -619,7 +614,7 @@
 
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
-  <script type="module" src="assets/dist/app.bundle.js?v=20261207closure1"></script>
+  <script type="module" src="assets/dist/app.bundle.js?v=20261207menu-ia"></script>
 </body>
 </html>
 

@@ -115,7 +115,7 @@ export function initShell() {
       setMenu(false);
       return;
     }
-    if (event.target.closest("#topSettingsBtn") || event.target.closest("#topMoreBtn")) {
+    if (event.target.closest("#topSettingsBtn, #topMoreBtn, #novelImportBtn, #researchBtn")) {
       setMenu(false);
     }
   });
@@ -138,9 +138,10 @@ export function initShell() {
 
   $("#creatorCloseBtn")?.addEventListener("click", closeCreator);
 
-  $("#interBtn")?.addEventListener("click", (event) => {
+  $("#interBtn")?.addEventListener("click", () => {
+    setMenu(false);
     if (isIntermissionOpen()) closeIntermission();
-    else openIntermission("reel", event.currentTarget);
+    else openIntermission("reel", $("#panelMenuBtn"));
   });
 
   $("#castToggle")?.addEventListener("click", () => setCast(true));

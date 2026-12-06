@@ -143,8 +143,7 @@ function close() {
   if (!root) return;
   openToken += 1;
   leave(root);
-  const target = document.getElementById("backstageBtn");
-  target?.focus({ preventScroll: true });
+  document.getElementById("panelMenuBtn")?.focus({ preventScroll: true });
 }
 
 async function open(tab = "characters") {
