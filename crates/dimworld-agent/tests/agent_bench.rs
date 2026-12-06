@@ -10,14 +10,22 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use dimworld_agent::mcp::{McpClient, McpHttpConfig};
 use dimworld_agent::{
-    AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentPolicy, AgentRun,
-    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentStep, AgentToolProfile,
-    AgentUsage, ApprovalGate, ApprovalRequest, PlannerOutput, PlannerRequest, SandboxPolicy, Tool,
-    ToolContext, ToolError, ToolRegistry, ToolSpec,
+    AgentAction, AgentCancellation, AgentDecision, AgentError, AgentEvent, AgentPlanner,
+    AgentPolicy, AgentRun, AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentStep,
+    AgentToolProfile, AgentUsage, ApprovalGate, ApprovalRequest, PlannerOutput, PlannerRequest,
+    SandboxPolicy, Tool, ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
+
+use axum::{
+    Json as AxumJson, Router,
+    http::{HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+};
 
 #[derive(Clone)]
 enum ScriptItem {
@@ -1136,4 +1144,167 @@ async fn step_arrives_before_its_checkpoint() {
         .map(|(index, _)| index)
         .unwrap();
     assert!(step_at < checkpoint_at, "事件顺序: {types:?}");
+}
+
+struct SlowPlanner;
+
+#[async_trait]
+impl AgentPlanner for SlowPlanner {
+    async fn decide(&self, _request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        Ok(PlannerOutput {
+            decision: AgentDecision::Finish {
+                answer: "不该等到这里".into(),
+                thought: None,
+            },
+            usage: AgentUsage::default(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn cancellation_interrupts_a_slow_planner() {
+    let cancellation = AgentCancellation::new();
+    let runtime = AgentRuntime::new(
+        Arc::new(SlowPlanner),
+        registry(&World::default()),
+        policy(4, 0, false),
+    )
+    .with_cancellation(cancellation.clone());
+    let handle = tokio::spawn(async move { runtime.run(AgentRunRequest::new("取消")).await });
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    let started = std::time::Instant::now();
+    cancellation.cancel();
+    let run = tokio::time::timeout(std::time::Duration::from_secs(1), handle)
+        .await
+        .expect("取消后必须在一秒内退出")
+        .unwrap();
+    assert_eq!(run.status, AgentStatus::Cancelled);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert!(run.steps.is_empty());
+    assert!(run.answer.is_none());
+}
+
+#[tokio::test]
+async fn two_runtimes_run_concurrently_without_cross_talk() {
+    async fn run_one(text: &'static str) -> (AgentStatus, Vec<String>, Option<String>) {
+        let world = World::default();
+        let runtime = AgentRuntime::new(
+            Arc::new(ScriptedPlanner::new(vec![
+                tool("notes.write", json!({"text": text})),
+                finish(text),
+            ])),
+            registry(&world),
+            policy(4, 2, true),
+        )
+        .with_approval_gate(Arc::new(AllowApproval));
+        let run = runtime.run(AgentRunRequest::new(text)).await;
+        let notes = world.notes.lock().unwrap().clone();
+        (run.status, notes, run.answer)
+    }
+    let (left, right) = tokio::join!(run_one("甲"), run_one("乙"));
+    assert_eq!(left.0, AgentStatus::Completed);
+    assert_eq!(right.0, AgentStatus::Completed);
+    assert_eq!(left.1, vec!["甲".to_string()]);
+    assert_eq!(right.1, vec!["乙".to_string()]);
+    assert_eq!(left.2.as_deref(), Some("甲"));
+    assert_eq!(right.2.as_deref(), Some("乙"));
+}
+
+async fn mcp_echo_handler(AxumJson(body): AxumJson<Value>) -> Response {
+    let id = body.get("id").cloned().unwrap_or(Value::Null);
+    match body["method"].as_str().unwrap_or("") {
+        "initialize" => {
+            let mut response = AxumJson(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "serverInfo": {"name": "bench-mcp", "version": "0.1"}
+                }
+            }))
+            .into_response();
+            response
+                .headers_mut()
+                .insert("Mcp-Session-Id", HeaderValue::from_static("bench-session"));
+            response
+        }
+        "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
+        "tools/list" => AxumJson(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "tools": [{
+                    "name": "echo",
+                    "description": "回显",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {"text": {"type": "string"}},
+                        "required": ["text"]
+                    },
+                    "annotations": {"readOnlyHint": true}
+                }]
+            }
+        }))
+        .into_response(),
+        "tools/call" => {
+            let text = body["params"]["arguments"]["text"].as_str().unwrap_or("");
+            AxumJson(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "content": [{"type": "text", "text": format!("mcp:{text}")}],
+                    "isError": false
+                }
+            }))
+            .into_response()
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[tokio::test]
+async fn mcp_tool_participates_in_agent_runtime() {
+    let app = Router::new().route("/mcp", post(mcp_echo_handler));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let client = McpClient::connect_http(
+        McpHttpConfig::new(format!("http://{address}/mcp"))
+            .allowed_host("127.0.0.1")
+            .tool_prefix("mcp.")
+            .permission(ToolPermission::Read)
+            .timeout_ms(5_000),
+    )
+    .await
+    .expect("MCP 握手失败");
+    let mut registry = ToolRegistry::new();
+    for tool in Arc::new(client).into_tools() {
+        registry.register(tool).unwrap();
+    }
+    let mut mcp_policy = policy(3, 2, false);
+    mcp_policy.sandbox.allow_network = true;
+    let runtime = AgentRuntime::new(
+        Arc::new(ScriptedPlanner::new(vec![
+            tool("mcp.echo", json!({"text": "你好"})),
+            finish("mcp 完成"),
+        ])),
+        Arc::new(registry),
+        mcp_policy,
+    );
+    let run = runtime.run(AgentRunRequest::new("调用 MCP")).await;
+    assert_eq!(run.status, AgentStatus::Completed);
+    assert_eq!(run.answer.as_deref(), Some("mcp 完成"));
+    assert_eq!(
+        run.steps[0]
+            .observation
+            .as_ref()
+            .and_then(|value| value.pointer("/content/0/text"))
+            .and_then(Value::as_str),
+        Some("mcp:你好")
+    );
+    server.abort();
 }

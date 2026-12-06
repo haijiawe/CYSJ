@@ -95,7 +95,7 @@ function loadStyles() {
 
 function loadModule() {
   if (!modulePromise) {
-    modulePromise = import("../backstage/main.js?v=20261206team3").catch((error) => {
+    modulePromise = import("../backstage/main.js?v=20261206team4").catch((error) => {
       modulePromise = null;
       throw error;
     });

@@ -1191,13 +1191,34 @@ impl MemoryKind {
     }
 }
 
-/// 私有记忆只允许 owner 自己召回；共享记忆在所属 scope 内可见。
+/// 记忆的访问边界。
+///
+/// `shared` 在所属 scope 内可见；`private` / `character_only` 只对
+/// `visible_to` 里的角色开放（列表为空时退回 scope 的所属角色）；
+/// `faction` 对 `visible_to` 里的阵营或角色开放。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryVisibility {
     #[default]
     Shared,
     Private,
+    Faction,
+    CharacterOnly,
+}
+
+impl MemoryVisibility {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Shared => "shared",
+            Self::Private => "private",
+            Self::Faction => "faction",
+            Self::CharacterOnly => "character_only",
+        }
+    }
+
+    pub fn is_restricted(self) -> bool {
+        !matches!(self, Self::Shared)
+    }
 }
 
 /// 记忆来源，方便 UI 跳回原消息，也方便删除聊天时做清理。
@@ -1229,6 +1250,9 @@ pub struct MemoryRecord {
     /// 0..1；模型抽取/人工确认的可信度。
     pub confidence: f32,
     pub visibility: MemoryVisibility,
+    /// 允许读取这条记忆的角色 id 或阵营名。`shared` 忽略该字段；
+    /// 受限可见性留空时退回 scope 的所属角色，避免旧 private 记录泄漏。
+    pub visible_to: Vec<String>,
     pub tags: Vec<String>,
     pub source: MemorySource,
     /// 故事内时间，原样保留（`第 3 天傍晚`、`冬月初七`）。
@@ -1283,6 +1307,46 @@ impl MemoryRecord {
 
     pub fn normalized_confidence(&self) -> f32 {
         self.confidence.clamp(0.0, 1.0)
+    }
+
+    /// 受限记忆在 `visible_to` 为空时，退回 scope 自己的角色 owner。
+    fn scope_owner_character(&self) -> Option<&str> {
+        match &self.scope {
+            MemoryScope::Character { character_id }
+            | MemoryScope::Chat { character_id, .. }
+            | MemoryScope::GroupMember { character_id, .. } => Some(character_id),
+            MemoryScope::Global | MemoryScope::Group { .. } | MemoryScope::World { .. } => None,
+        }
+    }
+
+    /// 当前说话者能否召回这条记忆。`faction` 是 Actor 的阵营字段。
+    pub fn is_visible_to(&self, actor_id: &str, faction: Option<&str>) -> bool {
+        match self.visibility {
+            MemoryVisibility::Shared => true,
+            MemoryVisibility::Private | MemoryVisibility::CharacterOnly => {
+                if self.visible_to.iter().any(|id| id == actor_id) {
+                    return true;
+                }
+                self.visible_to.is_empty()
+                    && self
+                        .scope_owner_character()
+                        .is_some_and(|owner| owner == actor_id)
+            }
+            MemoryVisibility::Faction => {
+                if self.visible_to.iter().any(|id| id == actor_id) {
+                    return true;
+                }
+                if let Some(faction) = faction
+                    && self.visible_to.iter().any(|id| id == faction)
+                {
+                    return true;
+                }
+                self.visible_to.is_empty()
+                    && self
+                        .scope_owner_character()
+                        .is_some_and(|owner| owner == actor_id)
+            }
+        }
     }
 
     /// 当前时间是否可用于召回：状态必须是 active，且落在有效期内。
@@ -3347,6 +3411,35 @@ mod tests {
         assert_eq!(record.audit[0].action, "create");
         assert_eq!(record.audit[0].actor.as_deref(), Some("api"));
         assert!(record.audit[0].at_ms > 0);
+    }
+
+    #[test]
+    fn memory_visibility_honors_actor_faction_and_owner_fallback() {
+        let mut record = MemoryRecord {
+            scope: MemoryScope::Group {
+                group_id: "night".into(),
+            },
+            text: "北边的路被雪封了".into(),
+            ..Default::default()
+        };
+        assert!(record.is_visible_to("lyra", None));
+        record.visibility = MemoryVisibility::Private;
+        assert!(!record.is_visible_to("lyra", None));
+        record.visible_to = vec!["lyra".into()];
+        assert!(record.is_visible_to("lyra", None));
+        assert!(!record.is_visible_to("rowan", None));
+        record.visibility = MemoryVisibility::Faction;
+        record.visible_to = vec!["night-watch".into()];
+        assert!(record.is_visible_to("rowan", Some("night-watch")));
+        assert!(!record.is_visible_to("rowan", Some("thieves")));
+        record.visibility = MemoryVisibility::CharacterOnly;
+        record.visible_to.clear();
+        record.scope = MemoryScope::GroupMember {
+            group_id: "night".into(),
+            character_id: "lyra".into(),
+        };
+        assert!(record.is_visible_to("lyra", None));
+        assert!(!record.is_visible_to("rowan", None));
     }
 
     #[test]

@@ -52,6 +52,7 @@ import { initAdmin } from "./admin.js";
 import { initView } from "./view.js";
 import { initCreator } from "./creator.js";
 import { initIntermission } from "./intermission.js";
+import { initVoice } from "./voice.js";
 import {
   generateSceneImage,
   indexVectors,
@@ -366,6 +367,7 @@ export function setTab(name) {
 
 export async function boot() {
   bind();
+  initVoice();
   initShell();
   initAdmin();
   initView();

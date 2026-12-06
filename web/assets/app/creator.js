@@ -1138,6 +1138,7 @@ async function openNovelProject(id) {
     });
     novelProjectId = project.id || id;
     renderNovelVersions(project);
+    renderNovelUndo(project);
     toast(`已打开「${project.title || "小说草稿"}」`);
   } catch (err) {
     toast(`打开小说草稿失败：${err.message}`, true);
@@ -1163,6 +1164,30 @@ function renderNovelVersions(project) {
   thread.insertAdjacentHTML("beforeend", `<div class="novel-version-bar">
     <div class="novel-section-head">历史版本<span>${versions.length} 版</span></div>
     <p class="creator-note">回滚会先把当前草稿自动存成一版，再恢复选中的历史版本。</p>
+    <div class="novel-version-list">${rows}</div>
+  </div>`);
+}
+
+function renderNovelUndo(project) {
+  const thread = $("#creatorThread");
+  const chapters = Array.isArray(project?.chapters) ? project.chapters : [];
+  if (!thread || !chapters.length) return;
+  const id = project.id || "";
+  const undoable = chapters
+    .filter((chapter) => chapter?.undo)
+    .sort((a, b) => Number(b.index || 0) - Number(a.index || 0));
+  if (!undoable.length) return;
+  const rows = undoable.map((chapter) => {
+    const label = chapter.title || `第 ${chapter.index || "?"} 章`;
+    const count = chapters.filter((item) => Number(item.index || 0) >= Number(chapter.index || 0)).length;
+    return `<button class="novel-version-row" type="button" data-undo-project="${escapeHtml(id)}" data-undo-index="${escapeHtml(chapter.index ?? "")}" data-undo-label="${escapeHtml(label)}" data-undo-count="${count}">
+      <span>撤销到「${escapeHtml(label)}」之前</span>
+      <span>${count > 1 ? `回退 ${count} 章` : chapter.append ? "恢复到上一章" : "删除这个世界"}</span>
+    </button>`;
+  }).join("");
+  thread.insertAdjacentHTML("beforeend", `<div class="novel-version-bar">
+    <div class="novel-section-head">章节撤销<span>${chapters.length} 章</span></div>
+    <p class="creator-note">按快照链回退：撤销较早章节会连同它之后的章节一起回退。追加章节恢复采用前的世界书并删除新增场景；新建世界会连同该世界、角色和场景一起删除。采用后新增的聊天记录不会被这条撤销回滚。</p>
     <div class="novel-version-list">${rows}</div>
   </div>`);
 }
@@ -1673,6 +1698,29 @@ export function initCreator() {
         });
       const instruction = `只修下面这些审稿问题，其他世界书、角色、场景、大纲和开局包保持不变；不要新增原文没有的事实，也不要重写没有问题的部分。\n${lines.join("\n")}\n输出完整 JSON。`;
       await remixNovel(data, instruction);
+      return;
+    }
+    const undoButton = event.target.closest("[data-undo-project]");
+    if (undoButton) {
+      const projectId = undoButton.dataset.undoProject || novelProjectId;
+      const label = undoButton.dataset.undoLabel || "最后一章";
+      const index = undoButton.dataset.undoIndex;
+      const count = Number(undoButton.dataset.undoCount || 1);
+      if (!projectId) return;
+      if (!window.confirm(`撤销到「${label}」之前？将回退 ${count} 章，删除这些章节采用时新增的场景和角色，不能撤销。`)) return;
+      try {
+        undoButton.disabled = true;
+        const body = index ? { chapter_index: Number(index) } : {};
+        const result = await postJSON(
+          `api/creator/novel/projects/${encodeURIComponent(projectId)}/undo`,
+          body,
+        );
+        toast(`已回退 ${result.undone_chapters?.length ?? 1} 章，还剩 ${result.remaining_chapters ?? 0} 章`);
+        await openNovelProject(projectId);
+      } catch (err) {
+        undoButton.disabled = false;
+        toast(`撤销失败：${err.message}`, true);
+      }
       return;
     }
     const restoreButton = event.target.closest("[data-restore-version]");

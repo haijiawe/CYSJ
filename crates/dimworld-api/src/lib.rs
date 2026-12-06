@@ -22,17 +22,17 @@ use axum::{
 };
 use dimworld_agent::{AgentCancellation, Tool};
 use dimworld_contract::{
-    BackupListResponse, BackupResponse, BackupSummary, BookmarksResponse, BranchChatResponse,
-    CharacterImportResponse, CharacterSummary, ChatIdResponse, ChatWriteResponse, CountResponse,
-    CreatedChatResponse, ExtensionInfo, ExtensionScope, ExtensionsResponse, ExtractMemoryResponse,
-    GenerateMode, GenerateRequest, GroupGreetingItem, GroupGreetingsResponse,
-    GroupSummarizeResponse, GroupVectorIndexResponse, Health, ImageResponse, ImportResponse,
-    MemoryListResponse, MemoryOverviewResponse, MemoryRecordResponse, MemoryScopeSummary,
-    OkResponse, PresetSavedResponse, PromptSectionInfo, ProviderSummary, ProvidersResponse,
-    RecallResponse, RestoreBackupResponse, ServerInfo, ServiceFlags, SettingsResponse, StreamEvent,
-    SummarizeResponse, TimelineDay, TimelineResponse, TranslateResponse, TtsResponse,
-    UsageResponse, VectorHitSummary, VectorHitsResponse, VectorIndexResponse, VectorIndexState,
-    VectorStatus, WorldCreatedResponse, WorldSavedResponse,
+    AsrResponse, BackupListResponse, BackupResponse, BackupSummary, BookmarksResponse,
+    BranchChatResponse, CharacterImportResponse, CharacterSummary, ChatIdResponse,
+    ChatWriteResponse, CountResponse, CreatedChatResponse, ExtensionInfo, ExtensionScope,
+    ExtensionsResponse, ExtractMemoryResponse, GenerateMode, GenerateRequest, GroupGreetingItem,
+    GroupGreetingsResponse, GroupSummarizeResponse, GroupVectorIndexResponse, Health,
+    ImageResponse, ImportResponse, MemoryListResponse, MemoryOverviewResponse,
+    MemoryRecordResponse, MemoryScopeSummary, OkResponse, PresetSavedResponse, PromptSectionInfo,
+    ProviderSummary, ProvidersResponse, RecallResponse, RestoreBackupResponse, ServerInfo,
+    ServiceFlags, SettingsResponse, StreamEvent, SummarizeResponse, TimelineDay, TimelineResponse,
+    TranslateResponse, TtsResponse, UsageResponse, VectorHitSummary, VectorHitsResponse,
+    VectorIndexResponse, VectorIndexState, VectorStatus, WorldCreatedResponse, WorldSavedResponse,
 };
 use dimworld_core::{
     ChatContextInput, Engine, EngineError, ExtractedFact, GroupContextInput,
@@ -503,6 +503,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/api/creator/novel/projects/{id}/restore",
             post(novel::restore_project),
         )
+        .route(
+            "/api/creator/novel/projects/{id}/undo",
+            post(novel::undo_adopt),
+        )
         .route("/api/providers", get(list_providers))
         .route("/api/extensions", get(list_extensions))
         .route("/api/extensions/reload", post(reload_extensions))
@@ -576,6 +580,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/memory/recall", post(recall_memory_api))
         .route("/api/memory/overview", get(memory_overview))
         .route("/api/memory/archive", post(archive_memory))
+        .route("/api/memory/purge", post(purge_memory))
         .route("/api/memory/{id}", axum::routing::put(update_memory))
         .route("/api/chats/{character}/{chat}/branch", post(branch_chat))
         .route(
@@ -763,6 +768,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route("/api/presets/{name}/export", get(export_preset))
         .route("/api/tts", post(tts))
+        .route("/api/asr", post(asr))
         .route("/api/translate", post(translate))
         .route("/api/images/generate", post(generate_image))
         .route("/api/generate", post(generate))
@@ -1438,6 +1444,7 @@ mod tests {
     use dimworld_core::EngineConfig;
     use dimworld_domain::{ActorKind, ActorMemoryPolicy};
     use dimworld_llm::{ChatDelta, ChatRequest, ChatStream, LlmError, ModelPort};
+    use dimworld_services::TranscriptionRequest;
     use dimworld_store::Store;
     use http_body_util::BodyExt;
     use std::time::Duration;
@@ -1468,6 +1475,30 @@ mod tests {
                 bytes: Some(self.bytes.clone()),
                 url: None,
                 revised_prompt: None,
+            })
+        }
+    }
+
+    struct FakeTranscription {
+        seen: Arc<std::sync::Mutex<(String, Vec<u8>)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl TranscriptionPort for FakeTranscription {
+        async fn transcribe(
+            &self,
+            request: TranscriptionRequest,
+        ) -> Result<dimworld_services::TranscriptionResult, ServiceError> {
+            let bytes = std::fs::read(&request.path).unwrap_or_default();
+            let ext = request
+                .path
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default()
+                .to_string();
+            *self.seen.lock().unwrap() = (ext, bytes);
+            Ok(dimworld_services::TranscriptionResult {
+                text: " 这是一段语音测试。 ".into(),
             })
         }
     }
@@ -1662,6 +1693,46 @@ mod tests {
             None,
             Some(image),
         )
+    }
+
+    fn test_app_with_transcription(transcription: Arc<dyn TranscriptionPort>) -> TestApp {
+        let root = std::env::temp_dir().join(format!("dimworld-asr-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = Store::new(&root).unwrap();
+        let engine = Arc::new(Engine::new(
+            store.clone(),
+            Arc::new(EmptyModel),
+            EngineConfig::default(),
+        ));
+        let mut services = MediaServices::disabled(&root);
+        services.transcription = Some(transcription);
+        let state = Arc::new(ApiState {
+            engine,
+            web_dir: root.join("web"),
+            agent_workspace: root.join("agent-workspace"),
+            provider_id: "openai".into(),
+            services,
+            extensions: Arc::new(ExtensionHost::new(&root)),
+            limits: ApiLimits::default(),
+            auth_token: None,
+            maintenance: Arc::new(AsyncRwLock::new(())),
+            cors_origins: Vec::new(),
+            agent_tools: Vec::new(),
+            mcp_tools: Arc::new(RwLock::new(Vec::new())),
+            mcp_config_path: Arc::new(RwLock::new(None)),
+            mcp_status: Arc::new(Mutex::new(McpRuntimeStatus::default())),
+            mcp_oauth_pending: Arc::new(Mutex::new(HashMap::new())),
+            agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
+            agent_approvals: Arc::new(AgentApprovalHub::new()),
+            director_enabled: false,
+            director_mode: String::new(),
+        });
+        TestApp {
+            router: router(state.clone()),
+            store,
+            state,
+            _root: root,
+        }
     }
 
     fn test_app_full_with_mcp(
@@ -2528,6 +2599,145 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn novel_undo_restores_append_world_and_removes_chapter_assets() {
+        let app = test_app();
+        let draft = novel_import_draft();
+        let (status, saved) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/projects",
+            Some(json!({ "draft": draft, "note": "导入" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let project_id = saved["id"].as_str().unwrap();
+        let (status, first) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({ "draft": draft, "project_id": project_id })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let world = first["world"].as_str().unwrap();
+        let first_entries = first["entries"].as_u64().unwrap();
+        let (status, second) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({
+                "draft": novel_chapter_two_draft(),
+                "target_world": world,
+                "project_id": project_id
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{second}");
+        assert_eq!(app.store.list_groups().unwrap().len(), 4);
+
+        let (status, undone) = call(
+            &app,
+            Method::POST,
+            &format!("/api/creator/novel/projects/{project_id}/undo"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{undone}");
+        assert_eq!(undone["undone"]["append"], true);
+        assert_eq!(undone["remaining_chapters"], 1);
+        assert_eq!(app.store.list_groups().unwrap().len(), 2);
+        assert_eq!(app.store.list_characters().unwrap().len(), 2);
+        let book = app.store.load_world(world).unwrap();
+        assert_eq!(book.entries.len() as u64, first_entries);
+
+        let (status, undone) = call(
+            &app,
+            Method::POST,
+            &format!("/api/creator/novel/projects/{project_id}/undo"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{undone}");
+        assert_eq!(undone["undone"]["append"], false);
+        assert_eq!(undone["remaining_chapters"], 0);
+        assert!(!app.store.world_exists(world));
+        assert!(app.store.list_groups().unwrap().is_empty());
+        assert!(app.store.list_characters().unwrap().is_empty());
+
+        let (status, again) = call(
+            &app,
+            Method::POST,
+            &format!("/api/creator/novel/projects/{project_id}/undo"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{again}");
+    }
+
+    #[tokio::test]
+    async fn novel_undo_can_rewind_to_an_earlier_chapter() {
+        let app = test_app();
+        let draft = novel_import_draft();
+        let (status, saved) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/projects",
+            Some(json!({ "draft": draft, "note": "导入" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let project_id = saved["id"].as_str().unwrap();
+        let (status, first) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({ "draft": draft, "project_id": project_id })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let world = first["world"].as_str().unwrap();
+        let (status, second) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({
+                "draft": novel_chapter_two_draft(),
+                "target_world": world,
+                "project_id": project_id
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{second}");
+
+        let (status, undone) = call(
+            &app,
+            Method::POST,
+            &format!("/api/creator/novel/projects/{project_id}/undo"),
+            Some(json!({ "chapter_index": 1 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{undone}");
+        assert_eq!(undone["remaining_chapters"], 0);
+        assert_eq!(undone["undone_chapters"].as_array().unwrap().len(), 2);
+        assert_eq!(undone["undone_chapters"][0]["index"], 1);
+        assert_eq!(undone["undone_chapters"][1]["index"], 2);
+        assert!(!app.store.world_exists(world));
+        assert!(app.store.list_groups().unwrap().is_empty());
+        assert!(app.store.list_characters().unwrap().is_empty());
+
+        let (status, project) = call(
+            &app,
+            Method::GET,
+            &format!("/api/creator/novel/projects/{project_id}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        assert!(project["chapters"].as_array().unwrap().is_empty());
+        assert_eq!(project["adopted_world"], serde_json::Value::Null);
+    }
+
+    #[tokio::test]
     async fn novel_adopt_appends_chapter_and_records_project() {
         let app = test_app();
         let draft = novel_import_draft();
@@ -3321,6 +3531,29 @@ mod tests {
             Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
                 ChatDelta::Reasoning("我先想想怎么回答。".into()),
             )])))
+        }
+    }
+
+    /// 第一次只推理、第二次正常出正文：验证服务端自动重试且不泄漏
+    /// 第一次失败的推理内容。
+    struct ReasoningThenContentModel {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for ReasoningThenContentModel {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if call == 0 {
+                Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                    ChatDelta::Reasoning("第一次只想了很久。".into()),
+                )])))
+            } else {
+                Ok(ChatStream::new(futures_util::stream::iter(vec![
+                    Ok(ChatDelta::Reasoning("第二次想清楚了。".into())),
+                    Ok(ChatDelta::Content("这次有正文了。".into())),
+                ])))
+            }
         }
     }
 
@@ -4192,6 +4425,35 @@ mod tests {
         assert!(chat.messages[0].is_user);
     }
 
+    #[tokio::test]
+    async fn generate_retries_once_when_first_reply_has_only_reasoning() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let app = new_lyra_app(Arc::new(ReasoningThenContentModel {
+            calls: calls.clone(),
+        }));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/generate",
+            Some(json!({
+                "character_id": "lyra",
+                "chat_id": "default",
+                "user_input": "说说看",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let raw = body["raw"].as_str().unwrap_or_default();
+        assert!(raw.contains("这次有正文了。"), "{raw}");
+        assert!(!raw.contains("第一次只想了很久。"), "{raw}");
+        assert!(raw.contains("第二次想清楚了。"), "{raw}");
+
+        let chat = app.store.load_chat("lyra", "default").unwrap();
+        assert_eq!(chat.messages.len(), 2);
+        assert_eq!(chat.messages[1].active_text(), "这次有正文了。");
+    }
+
     /// 计次模型：生成一次、抽取一次，用调用次数证明后台任务真的跑了。
     struct CountingModel {
         calls: Arc<std::sync::atomic::AtomicUsize>,
@@ -4520,6 +4782,206 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn asr_uploads_webm_transcribes_and_removes_temp_file() {
+        let seen = Arc::new(std::sync::Mutex::new((String::new(), Vec::new())));
+        let app = test_app_with_transcription(Arc::new(FakeTranscription { seen: seen.clone() }));
+        let payload = b"fake-webm-opus-bytes".to_vec();
+        let (status, bytes) = call_raw(
+            &app,
+            Method::POST,
+            "/api/asr?language=Chinese",
+            payload.clone(),
+            "audio/webm;codecs=opus",
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["text"], "这是一段语音测试。");
+        assert_eq!(body["language"], "Chinese");
+        assert_eq!(body["bytes"].as_u64().unwrap(), payload.len() as u64);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.0, "webm", "content-type 应映射成 webm 临时文件");
+        assert_eq!(seen.1, payload);
+        let asr_dir = app.store.media_dir().join("asr");
+        assert_eq!(
+            std::fs::read_dir(asr_dir).unwrap().count(),
+            0,
+            "转写完成后必须删掉临时录音"
+        );
+    }
+
+    #[tokio::test]
+    async fn asr_returns_503_without_transcription_service() {
+        let app = test_app();
+        let (status, bytes) = call_raw(
+            &app,
+            Method::POST,
+            "/api/asr?language=Chinese",
+            b"fake".to_vec(),
+            "audio/webm",
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(body["error"].as_str().unwrap().contains("语音转写"));
+    }
+
+    #[tokio::test]
+    async fn memory_recall_filters_private_and_faction_then_purges() {
+        let app = test_app();
+        let create = |text: &str, visibility: &str, visible_to: Value| {
+            json!({
+                "scope": { "type": "global" },
+                "kind": "fact",
+                "text": text,
+                "importance": 60,
+                "confidence": 0.9,
+                "visibility": visibility,
+                "visible_to": visible_to,
+                "tags": [],
+                "source": {}
+            })
+        };
+        let (status, shared) = call(
+            &app,
+            Method::POST,
+            "/api/memory",
+            Some(create("公开：北塔有灯。", "shared", json!([]))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{shared}");
+        let (status, private) = call(
+            &app,
+            Method::POST,
+            "/api/memory",
+            Some(create(
+                "私密：钥匙在第三级台阶。",
+                "private",
+                json!(["lyra"]),
+            )),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{private}");
+        let private_id = private["record"]["id"].as_str().unwrap().to_string();
+        let (status, faction) = call(
+            &app,
+            Method::POST,
+            "/api/memory",
+            Some(create(
+                "阵营：守夜人知道暗号。",
+                "faction",
+                json!(["night-watch"]),
+            )),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{faction}");
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/memory/recall",
+            Some(json!({
+                "scope": { "type": "global" },
+                "query": "钥匙",
+                "actor_id": "lyra",
+                "faction": "night-watch",
+                "limit": 10
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let texts: Vec<&str> = body["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|hit| hit["record"]["text"].as_str())
+            .collect();
+        assert!(texts.iter().any(|text| text.contains("公开")));
+        assert!(texts.iter().any(|text| text.contains("私密")));
+        assert!(texts.iter().any(|text| text.contains("阵营")));
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/memory/recall",
+            Some(json!({
+                "scope": { "type": "global" },
+                "query": "钥匙",
+                "actor_id": "rowan",
+                "faction": "thieves",
+                "limit": 10
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let texts: Vec<&str> = body["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|hit| hit["record"]["text"].as_str())
+            .collect();
+        assert!(texts.iter().any(|text| text.contains("公开")));
+        assert!(!texts.iter().any(|text| text.contains("私密")));
+        assert!(!texts.iter().any(|text| text.contains("阵营")));
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/memory",
+            Some(json!({
+                "scope": { "type": "global" },
+                "kind": "fact",
+                "text": "公开：钥匙记录已被新记录覆盖。",
+                "importance": 50,
+                "confidence": 0.8,
+                "visibility": "shared",
+                "supersedes": [private_id.clone()],
+                "tags": [],
+                "source": {}
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/memory/purge",
+            Some(json!({
+                "scope": { "type": "global" },
+                "id": private_id,
+                "reason": "测试隐私删除"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = call(&app, Method::GET, "/api/memory?scope_type=global", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            body["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|record| record["id"].as_str() != Some(private_id.as_str()))
+        );
+        assert!(
+            body["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|record| record["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("覆盖")))
+                .all(|record| record["supersedes"].as_array().unwrap().is_empty())
+        );
+    }
+
+    #[tokio::test]
     async fn memory_overview_all_lists_every_container() {
         let app = test_app();
         app.store
@@ -4824,7 +5286,10 @@ mod tests {
 
     #[tokio::test]
     async fn group_auto_continue_does_not_add_user_message() {
-        let app = test_app();
+        let app = group_app(Arc::new(JsonModel {
+            output: "炉火更旺了。".into(),
+            seen: Default::default(),
+        }));
         for (id, name) in [("lyra", "Lyra"), ("rowan", "Rowan")] {
             app.store
                 .save_character_json(&CharacterCard {
@@ -5260,7 +5725,10 @@ mod tests {
 
     #[tokio::test]
     async fn group_private_message_is_only_visible_to_target() {
-        let app = test_app();
+        let app = group_app(Arc::new(JsonModel {
+            output: "钥匙在钟楼，我记住了。".into(),
+            seen: Default::default(),
+        }));
         for (id, name) in [("lyra", "Lyra"), ("rowan", "Rowan")] {
             let card = CharacterCard {
                 id: id.into(),

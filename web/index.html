@@ -8,7 +8,7 @@
   <title>次元世界 · 角色扮演工作台</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261205stage26">
-  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261206team3" media="not all">
+  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261206team5" media="not all">
   </head>
 <body class="theme-anime">
   <div class="app">
@@ -201,6 +201,9 @@
               <span id="tokenText">上下文 —</span>
             </div>
             <span class="spacer"></span>
+            <button class="continue-btn voice-btn" id="voiceBtn" type="button" title="免提语音：点击开启麦克风，说完自动发送并朗读回复" aria-pressed="false">
+              语音
+            </button>
             <button class="continue-btn" id="narrateBtn" title="把输入框内容作为 system 旁白插入聊天，不触发回复">
               旁白
             </button>
@@ -616,7 +619,7 @@
 
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
-  <script type="module" src="assets/dist/app.bundle.js?v=20261206team3"></script>
+  <script type="module" src="assets/dist/app.bundle.js?v=20261206team5"></script>
 </body>
 </html>
 

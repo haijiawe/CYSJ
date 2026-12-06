@@ -1,0 +1,322 @@
+// 工作台 · 免提语音对话：麦克风 + 能量 VAD + 文件级 ASR + 自动 TTS
+//
+// 浏览器端不做流式识别：一段话说完后上传整段 webm，由后端调用本地/远端
+// 转写服务。播放回复时仍然监听麦克风，检测到用户开口会立刻暂停 TTS，
+// 形成可打断的免提对话。所有麦克风访问都必须由用户点击按钮触发。
+import { apiUrl, askToken, clearToken, setStatus, toast, withToken } from "./api.js";
+import { $ } from "./dom.js";
+import { state } from "./state.js";
+import { send } from "./generate.js";
+import { sendSceneMessage } from "./scenes.js";
+import { lastAssistantMessage, speakMessage, stopSpeaking } from "./services.js";
+
+const SILENCE_MS = 900;
+const MIN_VOICED_MS = 320;
+const MAX_RECORD_MS = 30_000;
+const SPEECH_THRESHOLD = 0.034;
+const BARGE_IN_THRESHOLD = 0.085;
+const FRAME_MS = 50;
+
+let active = false;
+let busy = false;
+let stream = null;
+let audioContext = null;
+let analyser = null;
+let meterTimer = 0;
+let recorder = null;
+let chunks = [];
+let recordingStarted = 0;
+let lastVoiceAt = 0;
+let voicedMs = 0;
+let ignoreUntil = 0;
+let bargeFrames = 0;
+let currentAudio = null;
+
+function button() {
+  return $("#voiceBtn");
+}
+
+function setButtonState(label, listening = false) {
+  const el = button();
+  if (!el) return;
+  el.textContent = label;
+  el.classList.toggle("listening", listening);
+  el.setAttribute("aria-pressed", listening ? "true" : "false");
+}
+
+function messageCount() {
+  const messages = state.sceneMode === "group"
+    ? state.groupChat?.messages || []
+    : state.chat?.messages || [];
+  return messages.length;
+}
+
+function stopRecorder() {
+  if (recorder && recorder.state !== "inactive") {
+    try {
+      recorder.stop();
+    } catch (_) {
+      recorder = null;
+      chunks = [];
+    }
+  }
+}
+
+function startRecorder() {
+  if (!stream || recorder || busy || !active) return;
+  const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
+  const mimeType = preferred.find((type) => window.MediaRecorder?.isTypeSupported?.(type)) || "";
+  try {
+    recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  } catch (err) {
+    toast(`无法启动录音：${err.message}`, true);
+    return;
+  }
+  chunks = [];
+  recordingStarted = performance.now();
+  lastVoiceAt = recordingStarted;
+  voicedMs = 0;
+  recorder.ondataavailable = (event) => {
+    if (event.data?.size) chunks.push(event.data);
+  };
+  recorder.onstop = () => {
+    const type = recorder?.mimeType || mimeType || "audio/webm";
+    const measured = voicedMs;
+    recorder = null;
+    const blob = new Blob(chunks, { type });
+    chunks = [];
+    if (measured < MIN_VOICED_MS || blob.size < 1200) return;
+    void (async () => {
+      try {
+        const wav = await toSpeechWav(blob);
+        await transcribeAndReply(wav);
+      } catch (err) {
+        toast(err.message || "录音转 WAV 失败", true);
+      }
+    })();
+  };
+  recorder.start(200);
+  setButtonState("正在听…", true);
+  setStatus("正在听你说话…");
+}
+
+function finishRecording() {
+  if (!recorder) return;
+  stopRecorder();
+}
+
+/**
+ * 浏览器录到的是 webm/opus，Windows SAPI 只吃 WAV。这里在本地解码并
+ * 重采样成 16 kHz 单声道 PCM，避免服务端为了转码再依赖 ffmpeg。
+ */
+async function toSpeechWav(blob) {
+  const context = audioContext;
+  if (!context) throw new Error("音频上下文已关闭");
+  const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+  const rate = 16_000;
+  const frames = Math.max(1, Math.ceil(decoded.duration * rate));
+  const OfflineContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!OfflineContext) throw new Error("当前浏览器不支持音频重采样");
+  const offline = new OfflineContext(1, frames, rate);
+  const source = offline.createBufferSource();
+  source.buffer = decoded;
+  source.connect(offline.destination);
+  source.start();
+  const rendered = await offline.startRendering();
+  const samples = rendered.getChannelData(0);
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const write = (offset, text) => {
+    for (let i = 0; i < text.length; i += 1) {
+      view.setUint8(offset + i, text.charCodeAt(i));
+    }
+  };
+  write(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  write(8, "WAVE");
+  write(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i += 1) {
+    const value = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+    offset += 2;
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+async function readError(response) {
+  try {
+    const data = await response.json();
+    return data?.error || data?.message || `HTTP ${response.status}`;
+  } catch (_) {
+    return `HTTP ${response.status}`;
+  }
+}
+
+async function uploadAudio(blob) {
+  const language = (navigator.language || "").toLowerCase().startsWith("zh") ? "Chinese" : "Auto";
+  const request = () => fetch(
+    apiUrl(`api/asr?language=${encodeURIComponent(language)}`),
+    withToken({
+      method: "POST",
+      headers: { "content-type": blob.type || "audio/webm" },
+      body: blob,
+    }),
+  );
+  let response = await request();
+  if (response.status === 401) {
+    clearToken();
+    if (askToken()) response = await request();
+  }
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json();
+}
+
+async function transcribeAndReply(blob) {
+  if (!active || busy) return;
+  busy = true;
+  setButtonState("识别中…", true);
+  setStatus("正在识别语音…");
+  try {
+    const result = await uploadAudio(blob);
+    const text = String(result.text || "").trim();
+    if (!text) throw new Error("没有识别到内容");
+    const input = $("#composerInput");
+    if (!input) throw new Error("输入框不存在");
+    input.value = text;
+    if (state.streaming) throw new Error("上一条回复还在生成，请稍后再试");
+    const before = messageCount();
+    setStatus("已识别，正在发送…");
+    if (state.sceneMode === "group") {
+      await sendSceneMessage("normal");
+    } else {
+      await send("normal");
+    }
+    // 发送被前置条件拦下时不会产生新消息，此时不要朗读旧回复。
+    if (!active || messageCount() <= before) return;
+    const reply = lastAssistantMessage();
+    if (!reply) return;
+    currentAudio = await speakMessage(reply);
+    if (currentAudio) {
+      currentAudio.addEventListener("ended", () => {
+        currentAudio = null;
+        ignoreUntil = performance.now() + 300;
+      }, { once: true });
+    }
+  } catch (err) {
+    toast(err.message || "语音处理失败", true);
+  } finally {
+    busy = false;
+    if (active) setButtonState("语音中", true);
+    setStatus("");
+  }
+}
+
+function meterTick() {
+  if (!active || !analyser) return;
+  const now = performance.now();
+  const data = new Uint8Array(analyser.fftSize);
+  analyser.getByteTimeDomainData(data);
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    const value = (data[i] - 128) / 128;
+    sum += value * value;
+  }
+  const level = Math.sqrt(sum / data.length);
+  const audioPlaying = currentAudio && !currentAudio.paused && !currentAudio.ended;
+  const threshold = audioPlaying ? BARGE_IN_THRESHOLD : SPEECH_THRESHOLD;
+  const voiced = level > threshold && now >= ignoreUntil;
+
+  if (audioPlaying && voiced) {
+    bargeFrames += 1;
+    if (bargeFrames >= 3) {
+      stopSpeaking();
+      currentAudio = null;
+      bargeFrames = 0;
+      toast("已打断朗读");
+    }
+    return;
+  }
+  bargeFrames = 0;
+
+  if (voiced) {
+    lastVoiceAt = now;
+    if (recorder) voicedMs += FRAME_MS;
+    else if (!busy) startRecorder();
+  }
+  if (!recorder) return;
+  const elapsed = now - recordingStarted;
+  if (elapsed > MAX_RECORD_MS || (elapsed > 420 && now - lastVoiceAt > SILENCE_MS)) {
+    finishRecording();
+  }
+}
+
+async function startVoice() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    throw new Error("当前浏览器不支持麦克风录音");
+  }
+  if (!state.globalSettings?.services?.asr) {
+    throw new Error("这个实例没有配置语音转写服务");
+  }
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioContext.state === "suspended") await audioContext.resume();
+  const source = audioContext.createMediaStreamSource(stream);
+  analyser = audioContext.createAnalyser();
+  analyser.fftSize = 1024;
+  analyser.smoothingTimeConstant = 0.2;
+  source.connect(analyser);
+  active = true;
+  ignoreUntil = performance.now() + 600;
+  setButtonState("语音中", true);
+  meterTimer = window.setInterval(meterTick, FRAME_MS);
+  toast("免提语音已开启：说完停顿约 1 秒自动发送，播放回复时开口可打断");
+}
+
+function stopVoice() {
+  active = false;
+  busy = false;
+  window.clearInterval(meterTimer);
+  meterTimer = 0;
+  stopRecorder();
+  stopSpeaking();
+  currentAudio = null;
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = null;
+  analyser = null;
+  if (audioContext) {
+    void audioContext.close().catch(() => {});
+    audioContext = null;
+  }
+  setButtonState("语音", false);
+  setStatus("");
+}
+
+export function initVoice() {
+  const el = button();
+  if (!el) return;
+  el.addEventListener("click", async () => {
+    if (active) {
+      stopVoice();
+      toast("语音对话已关闭");
+      return;
+    }
+    try {
+      await startVoice();
+    } catch (err) {
+      stopVoice();
+      toast(err.message || "无法开启语音", true);
+    }
+  });
+}

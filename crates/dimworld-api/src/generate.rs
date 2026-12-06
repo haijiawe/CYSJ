@@ -423,59 +423,78 @@ fn persist_opening_turn(
 /// 开流之后的正戏：拉上游流、攒正文、按模式落盘、发 done。
 async fn run_generation(
     mut generation: Generation,
-    request: dimworld_llm::ChatRequest,
+    mut request: dimworld_llm::ChatRequest,
     tx: SseSender,
 ) {
-    let mut stream = match tokio::time::timeout(
-        UPSTREAM_CONNECT_TIMEOUT,
-        generation.engine.model.stream_chat(request),
-    )
-    .await
-    {
-        Ok(Ok(stream)) => stream,
-        Ok(Err(err)) => {
-            send_event(
-                &tx,
-                StreamEvent::Error {
-                    message: err.to_string(),
-                },
-            )
-            .await;
-            return;
-        }
-        Err(_) => {
-            send_event(
-                &tx,
-                StreamEvent::Error {
-                    message: "上游模型连接超时".into(),
-                },
-            )
-            .await;
-            return;
-        }
-    };
-
-    let Some(reply) = pump(&mut stream, &tx).await else {
-        return;
-    };
-    let text = finalize_text(&generation.regex_rules, &generation.card, &reply.text);
-    // 上游可能只吐推理或直接空流。空正文不能当成一条 assistant 消息落盘，
-    // 否则会话里会留下一个永远无法继续的空回合；明确报错让客户端重试。
-    if text.trim().is_empty() {
-        let message = if reply.reasoning.trim().is_empty() {
-            "模型没有返回正文，本轮未保存"
-        } else {
-            "模型只返回了推理、没有正文，本轮未保存；请重试"
-        };
-        send_event(
-            &tx,
-            StreamEvent::Error {
-                message: message.into(),
-            },
+    // 上游偶尔只吐推理、没有正文。先静默重试一次，并给第二次更大的
+    // token 预算；推理模型常把预算全花在 reasoning 上，预算翻倍后通常
+    // 能留出正文空间。两次都没有正文才向客户端报错。
+    let mut attempt = 0;
+    let (reply, text) = loop {
+        attempt += 1;
+        let mut stream = match tokio::time::timeout(
+            UPSTREAM_CONNECT_TIMEOUT,
+            generation.engine.model.stream_chat(request.clone()),
         )
-        .await;
-        return;
-    }
+        .await
+        {
+            Ok(Ok(stream)) => stream,
+            Ok(Err(err)) => {
+                send_event(
+                    &tx,
+                    StreamEvent::Error {
+                        message: err.to_string(),
+                    },
+                )
+                .await;
+                return;
+            }
+            Err(_) => {
+                send_event(
+                    &tx,
+                    StreamEvent::Error {
+                        message: "上游模型连接超时".into(),
+                    },
+                )
+                .await;
+                return;
+            }
+        };
+
+        let Some(reply) = pump(&mut stream, &tx).await else {
+            return;
+        };
+        let text = finalize_text(&generation.regex_rules, &generation.card, &reply.text);
+        // 上游可能只吐推理或直接空流。空正文不能当成一条 assistant 消息落盘，
+        // 否则会话里会留下一个永远无法继续的空回合；明确报错让客户端重试。
+        if text.trim().is_empty() {
+            if attempt <= 1 {
+                let previous = request.max_tokens.unwrap_or(2048);
+                request.max_tokens = Some(previous.saturating_mul(2).min(16_384));
+                tracing::warn!(
+                    attempt,
+                    reasoning_chars = reply.reasoning.chars().count(),
+                    next_max_tokens = request.max_tokens.unwrap_or_default(),
+                    "上游只返回推理或空正文，自动重试一次"
+                );
+                continue;
+            }
+            let message = if reply.reasoning.trim().is_empty() {
+                "模型没有返回正文，本轮未保存"
+            } else {
+                "模型只返回了推理、没有正文，本轮未保存；请重试"
+            };
+            send_event(
+                &tx,
+                StreamEvent::Error {
+                    message: message.into(),
+                },
+            )
+            .await;
+            return;
+        }
+        break (reply, text);
+    };
     let mut reasoning = reply.reasoning;
     let advance_world_info = matches!(
         &generation.finish,
@@ -528,6 +547,9 @@ pub(crate) struct Reply {
 /// 返回 `None` 表示这一轮已经结束（对端断开、上游报错或生成超时）。
 pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) -> Option<Reply> {
     let mut reply = Reply::default();
+    // 推理先攒着，等第一段正文出现再一起下发。这样上游只吐推理、没有
+    // 正文时，调用方可以静默重试，不会让客户端先看到一遍失败的推理。
+    let mut content_started = false;
     let deadline = tokio::time::Instant::now() + UPSTREAM_TOTAL_TIMEOUT;
     loop {
         let idle = tokio::time::Instant::now() + UPSTREAM_IDLE_TIMEOUT;
@@ -548,6 +570,19 @@ pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) 
         };
         match item {
             Ok(ChatDelta::Content(text)) => {
+                if !content_started {
+                    content_started = true;
+                    if !reply.reasoning.trim().is_empty()
+                        && tx
+                            .send(Ok(sse_event(&StreamEvent::Reasoning {
+                                text: reply.reasoning.clone(),
+                            })))
+                            .await
+                            .is_err()
+                    {
+                        return None;
+                    }
+                }
                 reply.text.push_str(&text);
                 if tx
                     .send(Ok(sse_event(&StreamEvent::Delta { text })))
@@ -559,10 +594,11 @@ pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) 
             }
             Ok(ChatDelta::Reasoning(text)) => {
                 reply.reasoning.push_str(&text);
-                if tx
-                    .send(Ok(sse_event(&StreamEvent::Reasoning { text })))
-                    .await
-                    .is_err()
+                if content_started
+                    && tx
+                        .send(Ok(sse_event(&StreamEvent::Reasoning { text })))
+                        .await
+                        .is_err()
                 {
                     return None;
                 }

@@ -1549,6 +1549,23 @@ impl Store {
         Ok(true)
     }
 
+    /// 隐私删除：物理移除记录，并清掉同 scope 其它记录里对它的
+    /// `supersedes` 引用，避免删除后仍能从覆盖链里看到 id。
+    pub fn purge_memory(&self, scope: &MemoryScope, id: &str) -> Result<bool, StoreError> {
+        let _guard = self.memory_lock.lock().expect("memory lock poisoned");
+        let mut records = self.load_memory(scope)?;
+        let before = records.len();
+        records.retain(|record| record.id != id);
+        if records.len() == before {
+            return Ok(false);
+        }
+        for record in &mut records {
+            record.supersedes.retain(|item| item != id);
+        }
+        self.write_memory(scope, &records)?;
+        Ok(true)
+    }
+
     /// 会话重命名时迁移 chat scope 记忆，并把记录里的 scope/source chat_id
     /// 一起改掉。只移动一个文件不够，因为 scope 也存在于每条记录内部。
     pub fn move_chat_memory(

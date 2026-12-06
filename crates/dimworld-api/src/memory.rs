@@ -664,12 +664,23 @@ pub(crate) struct MemoryRecallRequest {
     query: String,
     subject: Option<String>,
     limit: Option<usize>,
+    /// 可选：按某个角色/阵营的访问边界过滤；后台总览不传时返回全部。
+    actor_id: Option<String>,
+    faction: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct MemoryDeleteRequest {
     scope: MemoryScope,
     id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct MemoryPurgeRequest {
+    scope: MemoryScope,
+    id: String,
+    #[serde(default)]
+    reason: Option<String>,
 }
 
 pub(crate) fn scope_from_query(query: &MemoryListQuery) -> Result<MemoryScope, ApiError> {
@@ -743,6 +754,19 @@ pub(crate) fn filter_memory_records(
         true
     });
     records.into_iter().take(limit).collect()
+}
+
+/// 生成上下文必须按“当前说话者”过滤，不能只按 scope 过滤：
+/// 同一个群共享 scope 里可能有 faction/character-only 记录。
+pub(crate) fn visible_memory_records(
+    records: Vec<MemoryRecord>,
+    actor_id: &str,
+    faction: Option<&str>,
+) -> Vec<MemoryRecord> {
+    records
+        .into_iter()
+        .filter(|record| record.is_visible_to(actor_id, faction))
+        .collect()
 }
 
 /// 事实的字段定义在 `dimworld-core`，契约层不引 core（会把 engine 拖进前端依赖），
@@ -882,6 +906,29 @@ pub(crate) async fn delete_memory(
     Ok(Json(OkResponse::default()))
 }
 
+/// 隐私删除：不仅移除记录，还从同 scope 的覆盖链里清掉 id。
+/// 只影响这条记录本身；已生成的摘要文本不会被猜测性改写。
+pub(crate) async fn purge_memory(
+    State(state): State<Arc<ApiState>>,
+    Json(body): Json<MemoryPurgeRequest>,
+) -> Result<Json<OkResponse>, ApiError> {
+    let removed = state
+        .engine
+        .store
+        .purge_memory(&body.scope, &body.id)
+        .map_err(ApiError::from_store)?;
+    if !removed {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "记忆不存在"));
+    }
+    tracing::info!(
+        scope = body.scope.owner_key(),
+        id = body.id.as_str(),
+        reason = body.reason.as_deref().unwrap_or(""),
+        "记忆已隐私删除"
+    );
+    Ok(Json(OkResponse::default()))
+}
+
 pub(crate) async fn recall_memory_api(
     State(state): State<Arc<ApiState>>,
     Json(body): Json<MemoryRecallRequest>,
@@ -891,6 +938,15 @@ pub(crate) async fn recall_memory_api(
         .store
         .load_memory(&body.scope)
         .map_err(ApiError::from_store)?;
+    let records = match body
+        .actor_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(actor_id) => visible_memory_records(records, actor_id, body.faction.as_deref()),
+        None => records,
+    };
     let hits = rank_memory_records(
         records,
         &body.query,
@@ -1088,6 +1144,22 @@ pub(crate) fn validate_memory_record(record: &MemoryRecord) -> Result<(), ApiErr
             "confidence 必须在 0..=1",
         ));
     }
+    if record.visible_to.len() > 50 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "visible_to 最多 50 项",
+        ));
+    }
+    if record
+        .visible_to
+        .iter()
+        .any(|value| value.trim().is_empty() || value.chars().count() > 200)
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "visible_to 每项必须是非空且不超过 200 字符",
+        ));
+    }
     Ok(())
 }
 
@@ -1151,25 +1223,44 @@ pub(crate) async fn recall_memory_bundle(
 ) -> MemoryBundle {
     let mut bundle = MemoryBundle::default();
     let limit = 6usize;
+    let viewer = state.engine.store.load_actor(character_id).ok();
+    let faction = viewer.as_ref().and_then(|actor| actor.faction.as_deref());
 
     if let Ok(records) = state.engine.store.load_memory(&MemoryScope::Global) {
-        bundle.global = rank_memory_records(records, query, None, limit);
+        bundle.global = rank_memory_records(
+            visible_memory_records(records, character_id, faction),
+            query,
+            None,
+            limit,
+        );
     }
     let character_scope = MemoryScope::Character {
         character_id: character_id.to_string(),
     };
     if let Ok(records) = state.engine.store.load_memory(&character_scope) {
-        bundle.character = rank_memory_records(records, query, None, limit);
+        bundle.character = rank_memory_records(
+            visible_memory_records(records, character_id, faction),
+            query,
+            None,
+            limit,
+        );
     }
     // 单聊角色如果挂了 actor.world_id，也召回世界记忆；没有挂就不跨世界串记忆。
-    if let Ok(actor) = state.engine.store.load_actor(character_id)
-        && let Some(world_id) = actor.world_id.as_deref().filter(|v| !v.trim().is_empty())
+    if let Some(world_id) = viewer
+        .as_ref()
+        .and_then(|actor| actor.world_id.as_deref())
+        .filter(|v| !v.trim().is_empty())
     {
         let world_scope = MemoryScope::World {
             world_id: world_id.to_string(),
         };
         if let Ok(records) = state.engine.store.load_memory(&world_scope) {
-            bundle.world = rank_memory_records(records, query, None, limit);
+            bundle.world = rank_memory_records(
+                visible_memory_records(records, character_id, faction),
+                query,
+                None,
+                limit,
+            );
         }
     }
     let chat_scope = MemoryScope::Chat {
@@ -1185,7 +1276,12 @@ pub(crate) async fn recall_memory_bundle(
             .import_chat_summary(character_id, chat_id, &summary);
     }
     if let Ok(records) = state.engine.store.load_memory(&chat_scope) {
-        bundle.chat = rank_memory_records(records, query, None, limit);
+        bundle.chat = rank_memory_records(
+            visible_memory_records(records, character_id, faction),
+            query,
+            None,
+            limit,
+        );
     }
 
     // 兼容现有聊天向量索引：命中转成 chat scope 的临时记忆，UI 能看到来源。
@@ -1229,16 +1325,21 @@ pub(crate) async fn recall_group_memory_bundle(
 ) -> MemoryBundle {
     let mut bundle = MemoryBundle::default();
     let limit = 6usize;
-    let policy = state
-        .engine
-        .store
-        .load_actor(speaker_id)
-        .map(|actor| actor.memory_policy)
+    let actor = state.engine.store.load_actor(speaker_id).ok();
+    let faction = actor.as_ref().and_then(|actor| actor.faction.as_deref());
+    let policy = actor
+        .as_ref()
+        .map(|actor| actor.memory_policy.clone())
         .unwrap_or_default();
     if policy.allow_global
         && let Ok(records) = state.engine.store.load_memory(&MemoryScope::Global)
     {
-        bundle.global = rank_memory_records(records, query, None, limit);
+        bundle.global = rank_memory_records(
+            visible_memory_records(records, speaker_id, faction),
+            query,
+            None,
+            limit,
+        );
     }
     let character_scope = MemoryScope::Character {
         character_id: speaker_id.to_string(),
@@ -1246,7 +1347,12 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_character
         && let Ok(records) = state.engine.store.load_memory(&character_scope)
     {
-        bundle.character = rank_memory_records(records, query, None, limit);
+        bundle.character = rank_memory_records(
+            visible_memory_records(records, speaker_id, faction),
+            query,
+            None,
+            limit,
+        );
     }
     let group_scope = MemoryScope::Group {
         group_id: group.id.clone(),
@@ -1254,7 +1360,12 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_group_shared
         && let Ok(records) = state.engine.store.load_memory(&group_scope)
     {
-        bundle.group = rank_memory_records(records, query, None, limit);
+        bundle.group = rank_memory_records(
+            visible_memory_records(records, speaker_id, faction),
+            query,
+            None,
+            limit,
+        );
     }
     let member_scope = MemoryScope::GroupMember {
         group_id: group.id.clone(),
@@ -1263,14 +1374,24 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_group_private
         && let Ok(records) = state.engine.store.load_memory(&member_scope)
     {
-        bundle.group_member = rank_memory_records(records, query, None, limit);
+        bundle.group_member = rank_memory_records(
+            visible_memory_records(records, speaker_id, faction),
+            query,
+            None,
+            limit,
+        );
     }
     if let Some(world_id) = group.world_id.as_deref().filter(|v| !v.trim().is_empty()) {
         let world_scope = MemoryScope::World {
             world_id: world_id.to_string(),
         };
         if let Ok(records) = state.engine.store.load_memory(&world_scope) {
-            bundle.world = rank_memory_records(records, query, None, limit);
+            bundle.world = rank_memory_records(
+                visible_memory_records(records, speaker_id, faction),
+                query,
+                None,
+                limit,
+            );
         }
     }
     // 群聊向量索引的命中作为群共享临时记忆，与会话摘要一起进入 memory 块。

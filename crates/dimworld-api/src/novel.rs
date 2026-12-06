@@ -578,6 +578,14 @@ fn remix_requirement_issues(instruction: &str, draft: &Value) -> Vec<String> {
     issues
 }
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct NovelUndoRequest {
+    /// 不传则撤销项目里最后一章；传第 N 章则撤销第 N 章及之后所有章节，
+    /// 回到采用第 N 章之前的状态。
+    #[serde(default)]
+    pub(crate) chapter_index: Option<u32>,
+}
+
 pub(crate) async fn adopt(
     State(state): State<Arc<ApiState>>,
     Json(mut body): Json<NovelAdoptRequest>,
@@ -652,6 +660,8 @@ pub(crate) async fn adopt(
     } else {
         build_book(&body.draft)
     };
+    // 追加章节的撤销基准是合并前的世界书；新世界则是“删除整个世界”。
+    let world_before = if is_append { Some(book.clone()) } else { None };
     if is_append {
         merge_chapter_book(&mut book, &body.draft, chapter_index, &source_hash)?;
     }
@@ -659,6 +669,7 @@ pub(crate) async fn adopt(
     let mut created_groups: Vec<String> = Vec::new();
     let mut created_characters: Vec<String> = Vec::new();
     let mut created_actors: Vec<String> = Vec::new();
+    let mut actor_world_before: Vec<(String, Option<String>)> = Vec::new();
     let result = (|| -> Result<Value, ApiError> {
         let all_characters = store.list_characters().map_err(ApiError::from_store)?;
         let target_character_ids: HashSet<String> = if is_append {
@@ -694,6 +705,7 @@ pub(crate) async fn adopt(
                 if let Ok(mut actor) = store.load_actor(&existing_id)
                     && actor.world_id.as_deref() != Some(world_name.as_str())
                 {
+                    actor_world_before.push((actor.id.clone(), actor.world_id.clone()));
                     actor.world_id = Some(world_name.clone());
                     store.save_actor(&actor).map_err(ApiError::from_store)?;
                 }
@@ -977,6 +989,11 @@ pub(crate) async fn adopt(
                     &title,
                     &source_hash,
                     source_chars,
+                    world_before.as_ref(),
+                    &created_groups,
+                    &created_characters,
+                    &created_actors,
+                    &actor_world_before,
                 )
             {
                 eprintln!("小说章节记录写入失败（不影响已采用资产）：{err}");
@@ -999,6 +1016,188 @@ pub(crate) async fn adopt(
             Err(err)
         }
     }
+}
+
+/// 对单章执行采用时的逆操作：追加章节恢复世界书快照，新世界则删除。
+/// 撤销多章时从最新一章往前逐条执行，保证快照链不会倒序覆盖。
+fn apply_chapter_undo(store: &dimworld_store::Store, chapter: &Value) -> Result<Value, ApiError> {
+    let undo = chapter
+        .get("undo")
+        .filter(|value| value.is_object())
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "这一章是旧版本采用的，没有撤销快照；只能手动删除资产",
+            )
+        })?;
+    let world = chapter
+        .get("world")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "章节记录缺少世界名"))?;
+    let is_append = undo.get("append").and_then(Value::as_bool).unwrap_or(false);
+
+    if is_append {
+        let before = undo
+            .get("world_before")
+            .filter(|value| value.is_object())
+            .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "章节缺少追加前的世界书快照"))?;
+        let book: dimworld_domain::WorldInfoBook =
+            serde_json::from_value(before.clone()).map_err(|err| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("世界书快照损坏：{err}"),
+                )
+            })?;
+        store
+            .save_world(&world, &book)
+            .map_err(ApiError::from_store)?;
+    } else {
+        let _ = store.delete_world(&world);
+    }
+
+    let ids = |key: &str| -> Vec<String> {
+        undo.get(key)
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    for group_id in ids("created_groups").iter().rev() {
+        let _ = store.delete_group(group_id);
+    }
+    for actor_id in ids("created_actors").iter().rev() {
+        let _ = store.delete_actor(actor_id);
+    }
+    for character_id in ids("created_characters").iter().rev() {
+        let _ = store.delete_character(character_id);
+    }
+    // 追加时复用的跨世界角色，恢复它原来的世界归属。
+    if let Some(rows) = undo.get("actor_world_before").and_then(Value::as_array) {
+        for row in rows {
+            let Some(id) = row.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            if let Ok(mut actor) = store.load_actor(id) {
+                actor.world_id = row
+                    .get("world_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let _ = store.save_actor(&actor);
+            }
+        }
+    }
+
+    Ok(json!({
+        "index": chapter.get("index").cloned().unwrap_or(Value::Null),
+        "title": chapter.get("title").cloned().unwrap_or(Value::Null),
+        "world": world,
+        "append": is_append,
+    }))
+}
+
+pub(crate) async fn undo_adopt(
+    State(state): State<Arc<ApiState>>,
+    Path(project_id): Path<String>,
+    Json(body): Json<NovelUndoRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let store = &state.engine.store;
+    let mut project = store
+        .load_novel_project(&project_id)
+        .map_err(ApiError::from_store)?;
+    let mut chapters: Vec<Value> = project
+        .get("chapters")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    chapters.sort_by_key(|chapter| chapter.get("index").and_then(Value::as_u64).unwrap_or(0));
+    if chapters.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "这个项目还没有采用过章节",
+        ));
+    }
+    let target_index = match body.chapter_index {
+        Some(index) => index,
+        None => chapters
+            .iter()
+            .filter_map(|chapter| chapter.get("index").and_then(Value::as_u64))
+            .max()
+            .unwrap_or(chapters.len() as u64) as u32,
+    };
+    let position = chapters
+        .iter()
+        .position(|chapter| {
+            chapter.get("index").and_then(Value::as_u64) == Some(target_index as u64)
+        })
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                format!("项目里没有第 {target_index} 章"),
+            )
+        })?;
+    // 章节撤销是有顺序的快照链：撤销第 N 章必须先把 N 之后的章节按
+    // 逆序撤回。这样用户既能撤销最后一章，也能一次退回到任意早章节。
+    let targets = &chapters[position..];
+    for chapter in targets {
+        let undo = chapter
+            .get("undo")
+            .filter(|value| value.is_object())
+            .ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::CONFLICT,
+                    format!(
+                        "第 {} 章是旧版本采用的，没有撤销快照；请先手动删除这一章及之后的资产",
+                        chapter
+                            .get("index")
+                            .and_then(Value::as_u64)
+                            .unwrap_or_default()
+                    ),
+                )
+            })?;
+        if undo.get("append").and_then(Value::as_bool).unwrap_or(false)
+            && !undo
+                .get("world_before")
+                .is_some_and(|value| value.is_object())
+        {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "章节缺少追加前的世界书快照，无法撤销",
+            ));
+        }
+    }
+    let mut undone_chapters = Vec::with_capacity(targets.len());
+    for chapter in targets.iter().rev() {
+        undone_chapters.push(apply_chapter_undo(store, chapter)?);
+    }
+    undone_chapters.reverse();
+    let target = undone_chapters
+        .first()
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    chapters.truncate(position);
+    chapters.sort_by_key(|item| item.get("index").and_then(Value::as_u64).unwrap_or(0));
+    project["chapters"] = Value::Array(chapters.clone());
+    project["updated_at_ms"] = json!(current_time_ms());
+    if let Some(last) = chapters.last() {
+        project["adopted_world"] = last.get("world").cloned().unwrap_or(Value::Null);
+    } else {
+        project["adopted_world"] = Value::Null;
+    }
+    store
+        .save_novel_project(&project_id, &project)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(json!({
+        "ok": true,
+        "undone": target,
+        "undone_chapters": undone_chapters,
+        "remaining_chapters": chapters.len(),
+    })))
 }
 
 pub(crate) async fn list_projects(
@@ -3816,6 +4015,11 @@ fn record_novel_chapter(
     title: &str,
     source_hash: &str,
     source_chars: u64,
+    world_before: Option<&dimworld_domain::WorldInfoBook>,
+    created_groups: &[String],
+    created_characters: &[String],
+    created_actors: &[String],
+    actor_world_before: &[(String, Option<String>)],
 ) -> Result<(), dimworld_store::StoreError> {
     let now = current_time_ms();
     let mut project = store
@@ -3836,6 +4040,10 @@ fn record_novel_chapter(
                 .collect()
         })
         .unwrap_or_default();
+    let undo_world_before = match world_before {
+        Some(book) => serde_json::to_value(book)?,
+        None => Value::Null,
+    };
     let chapter = json!({
         "index": chapter_index,
         "title": title,
@@ -3845,6 +4053,17 @@ fn record_novel_chapter(
         "starter": result.get("starter").cloned().unwrap_or(Value::Null),
         "scene_ids": scene_ids,
         "imported_at_ms": now,
+        "undo": {
+            "append": world_before.is_some(),
+            "world_before": undo_world_before,
+            "created_groups": created_groups,
+            "created_characters": created_characters,
+            "created_actors": created_actors,
+            "actor_world_before": actor_world_before.iter().map(|(id, world)| json!({
+                "id": id,
+                "world_id": world,
+            })).collect::<Vec<Value>>(),
+        },
     });
     let mut chapters = project
         .get("chapters")

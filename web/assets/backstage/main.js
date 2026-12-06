@@ -9,8 +9,8 @@ import {
   providerDisplayName,
   withToken,
   toast,
-} from "./core.js?v=20261206team3";
-import { assetUrl, downloadFile } from "../shared.js?v=20261206team3";
+} from "./core.js?v=20261206team4";
+import { assetUrl, downloadFile } from "../shared.js?v=20261206team4";
 
 const esc = escapeHtml;
 
@@ -868,7 +868,7 @@ function memoryForm(record, isNew) {
         <div><h3>${esc(isNew ? "新增记忆" : "编辑记忆")}</h3><span class="sub">${esc(record.id || "尚未保存")}</span></div>
         <div class="bsx-actions">
           ${isNew ? "" : `<button class="bsx-btn" type="button" data-act="mem-archive">${record.status === "archived" ? "恢复" : "归档"}</button>`}
-          ${isNew ? "" : `<button class="bsx-btn danger" type="button" data-act="mem-delete">删除</button>`}
+          ${isNew ? "" : `<button class="bsx-btn danger" type="button" data-act="mem-purge">隐私删除</button>`}
           <button class="bsx-btn primary" type="submit">保存</button>
         </div>
       </div>
@@ -881,7 +881,13 @@ function memoryForm(record, isNew) {
         ${field("故事内时间", "in_world_time", record.in_world_time || "", { placeholder: "第 3 天傍晚" })}
         ${field("生效开始", "valid_from_ms", memoryStampInput(record.valid_from_ms), { type: "datetime-local" })}
         ${field("生效结束", "valid_to_ms", memoryStampInput(record.valid_to_ms), { type: "datetime-local" })}
-        <div class="bsx-field"><label for="bsx-memory-visibility">可见性</label><select id="bsx-memory-visibility" name="visibility"><option value="shared" ${record.visibility !== "private" ? "selected" : ""}>shared</option><option value="private" ${record.visibility === "private" ? "selected" : ""}>private</option></select></div>
+        <div class="bsx-field"><label for="bsx-memory-visibility">可见性</label><select id="bsx-memory-visibility" name="visibility">${[
+          ["shared", "shared · 作用域内公开"],
+          ["private", "private · 指定角色"],
+          ["faction", "faction · 指定阵营/角色"],
+          ["character_only", "character_only · 仅所属角色"],
+        ].map(([value, label]) => `<option value="${value}" ${(record.visibility || "shared") === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+        ${field("可见角色/阵营（逗号分隔）", "visible_to", (record.visible_to || []).join(", "), { placeholder: "lyra, night-watch" })}
       </div>
       ${field("正文", "text", record.text || "", { textarea: true, rows: 5 })}
       ${field("标签（逗号分隔）", "tags", (record.tags || []).join(", "))}
@@ -932,7 +938,7 @@ function bindMemory(panel) {
     }
     const act = event.target.closest("[data-act]")?.dataset.act;
     if (act === "mem-new") {
-      memory.record = { id: "", scope: memory.scope, kind: "fact", text: "", importance: 50, confidence: 0.8, visibility: "shared", tags: [] };
+      memory.record = { id: "", scope: memory.scope, kind: "fact", text: "", importance: 50, confidence: 0.8, visibility: "shared", visible_to: [], tags: [] };
       memory.isNew = true;
       renderMemory(panel);
     }
@@ -952,13 +958,17 @@ function bindMemory(panel) {
         toast(err.message, true);
       }
     }
-    if (act === "mem-delete" && memory.record?.id) {
-      if (!confirm("删除这条记忆？")) return;
+    if (act === "mem-purge" && memory.record?.id) {
+      if (!confirm("隐私删除会物理移除这条记忆，并清掉同作用域覆盖链里的 id，不能撤销。继续？")) return;
       try {
-        await send("DELETE", "api/memory", { scope: memory.scope, id: memory.record.id });
+        await postJSON("api/memory/purge", {
+          scope: memory.scope,
+          id: memory.record.id,
+          reason: "后台隐私删除",
+        });
         memory.record = null;
         await loadMemory(panel);
-        toast("记忆已删除");
+        toast("记忆已隐私删除");
       } catch (err) {
         toast(err.message, true);
       }
@@ -1003,6 +1013,7 @@ function bindMemory(panel) {
       importance: Math.max(0, Math.min(100, Number.isFinite(importance) ? importance : 50)),
       confidence: Math.max(0, Math.min(1, Number.isFinite(confidence) ? confidence : 0.8)),
       visibility: String(data.get("visibility") || "shared"),
+      visible_to: String(data.get("visible_to") || "").split(",").map((v) => v.trim()).filter(Boolean),
       tags: String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean),
       supersedes: String(data.get("supersedes") || "").split(",").map((v) => v.trim()).filter(Boolean),
       in_world_time: String(data.get("in_world_time") || "").trim() || null,

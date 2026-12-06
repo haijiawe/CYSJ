@@ -428,6 +428,7 @@ pub struct PromptSectionInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServiceFlags {
     pub tts: bool,
+    pub asr: bool,
     pub image: bool,
     pub embedding: bool,
     pub embedding_model: String,
@@ -489,6 +490,14 @@ pub struct GroupGreetingsResponse {
 pub struct TtsResponse {
     pub url: String,
     pub mime: String,
+    pub bytes: usize,
+}
+
+/// 语音转写结果。`language` 回显请求语言；模型自动检测时保持原值。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AsrResponse {
+    pub text: String,
+    pub language: String,
     pub bytes: usize,
 }
 

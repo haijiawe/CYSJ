@@ -46,23 +46,41 @@ export function renderServiceBadges() {
   }
 }
 
-export async function speakLast() {
-  const msg = lastAssistantMessage();
+/** 朗读一条消息；返回播放中的 HTMLAudioElement，调用方可以暂停以实现打断。 */
+export async function speakMessage(msg) {
   if (!msg) throw new Error("没有可朗读的回复");
+  const text = messageText(msg);
+  if (!text.trim()) throw new Error("这条消息没有可朗读的文本");
   const result = await postJSON("api/tts", {
-    text: messageText(msg),
+    text,
     voice: voiceForMessage(msg),
     format: "mp3",
   });
   const audio = $("#ttsAudio");
   audio.src = assetUrl(result.url);
   audio.hidden = false;
+  audio.dataset.voiceMessage = "1";
   let blocked = false;
   await audio.play().catch((err) => {
     blocked = true;
     console.warn("音频播放被浏览器拦截", err);
   });
-  toast(blocked ? "语音已生成；浏览器拦截了自动播放，请点音频控件播放" : "语音已生成");
+  if (blocked) toast("语音已生成；浏览器拦截了自动播放，请点音频控件播放");
+  return audio;
+}
+
+export function stopSpeaking() {
+  const audio = $("#ttsAudio");
+  if (!audio) return;
+  audio.pause();
+  audio.currentTime = 0;
+}
+
+export async function speakLast() {
+  const msg = lastAssistantMessage();
+  if (!msg) throw new Error("没有可朗读的回复");
+  await speakMessage(msg);
+  toast("语音已生成");
 }
 
 export async function translateLast() {

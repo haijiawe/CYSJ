@@ -938,6 +938,16 @@ pub(crate) async fn generate_group(
             usage,
         } = reply;
         let text = finalize_text(&rules, &card_regex, &text);
+        if text.trim().is_empty() {
+            send_event(
+                &tx,
+                StreamEvent::Error {
+                    message: "模型只返回了推理、没有正文，本轮未保存；请重试".into(),
+                },
+            )
+            .await;
+            return;
+        }
         let turn = GroupTurn {
             group_id: &group_id,
             chat_id: &chat_id,

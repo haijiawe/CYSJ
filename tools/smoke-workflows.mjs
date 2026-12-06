@@ -90,10 +90,13 @@ async function waitForHealth(timeoutMs = 60000) {
   throw new Error(`等待 ${base} 健康检查超时：${last}`);
 }
 
-async function request(method, pathname, body, { timeout = 30000 } = {}) {
+async function request(method, pathname, body, { timeout = 30000, contentType = '' } = {}) {
   const headers = {};
   let payload;
-  if (body !== undefined) {
+  if (Buffer.isBuffer(body)) {
+    headers['content-type'] = contentType || 'application/octet-stream';
+    payload = body;
+  } else if (body !== undefined) {
     headers['content-type'] = 'application/json';
     payload = JSON.stringify(body);
   }
@@ -202,7 +205,11 @@ async function main() {
   }
   log(`CYSJ smoke base=${base} media=${localSkills ? 'local-skills' : 'none'}`);
 
-  const expectedTools = localSkills ? 50 : 45;
+  const settings = await request('GET', '/api/settings');
+  const services = settings.data.services || {};
+  const expectedTools = localSkills
+    ? 50
+    : 45 + (services.image ? 2 : 0) + (services.tts ? 1 : 0) + (services.asr ? 1 : 0);
   const ids = {
     world: `smoke-world-${suffix}`,
     preset: `smoke-preset-${suffix}`,
@@ -244,9 +251,10 @@ async function main() {
         assert(names.has(required), `缺少媒体工具 ${required}`);
       }
     }
+    const mediaTools = (services.tts ? 1 : 0) + (services.asr ? 1 : 0) + (services.image ? 2 : 0);
     const expectedProfiles = localSkills
       ? { roleplay: 11, creator: 23, engineering: 25, general: 28 }
-      : { roleplay: 11, creator: 18, engineering: 25, general: 23 };
+      : { roleplay: 11, creator: 18 + mediaTools, engineering: 25, general: 23 + mediaTools };
     for (const [profile, count] of Object.entries(expectedProfiles)) {
       const response = await request('GET', `/api/agent/tools?profile=${profile}`);
       assert(response.data.count === count, `${profile} count=${response.data.count}，期望 ${count}`);
@@ -461,6 +469,34 @@ async function main() {
     return `${png.length} bytes PNG + ${wav.length} bytes WAV`;
   });
 
+  await step('离线语音合成与识别', async () => {
+    if (!services.tts && !services.asr) return 'TTS/ASR 均未启用，跳过';
+    let ttsBytes = 0;
+    let wav = null;
+    if (services.tts) {
+      const tts = await request('POST', '/api/tts', { text: '你好，这是次元世界的语音链路测试。', format: 'wav' }, { timeout: 60000 });
+      assert(tts.status === 200, `TTS HTTP ${tts.status}`);
+      assert(tts.data.mime === 'audio/wav', `TTS mime=${tts.data.mime}`);
+      const audio = await fetch(`${base}/${tts.data.url}`, { signal: AbortSignal.timeout(15000) });
+      assert(audio.ok, `TTS 文件 HTTP ${audio.status}`);
+      wav = Buffer.from(await audio.arrayBuffer());
+      ttsBytes = wav.length;
+      assert(wav.subarray(0, 4).toString('ascii') === 'RIFF', 'TTS 不是 WAV');
+    }
+    let asrText = '';
+    if (services.asr) {
+      assert(wav, 'ASR 已启用但 TTS 未产出音频，无法验证识别');
+      const asr = await request('POST', '/api/asr?language=Chinese', wav, {
+        timeout: 120000,
+        contentType: 'audio/wav',
+      });
+      assert(asr.status === 200, `ASR HTTP ${asr.status}: ${JSON.stringify(asr.data)}`);
+      asrText = String(asr.data.text || '');
+      assert(asrText.length > 0, 'ASR 文本为空');
+    }
+    return `tts=${ttsBytes} bytes，asr="${asrText}"`;
+  });
+
   await step('Agent 新工具：翻译 / OCR / ASR / 图片编辑', async () => {
     if (!localSkills || baseUrl) return '未启动隔离本地技能实例，跳过';
     const mediaDir = path.join(agentWorkspace, 'smoke-media');
@@ -563,7 +599,7 @@ async function main() {
 
   const report = {
     base,
-    media: Boolean(localSkills),
+    media: { localSkills: Boolean(localSkills), tts: Boolean(services.tts), asr: Boolean(services.asr), image: Boolean(services.image) },
     expectedTools,
     passed: results.filter((item) => item.ok && !item.skipped).length,
     skipped: results.filter((item) => item.skipped).length,

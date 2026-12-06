@@ -1490,6 +1490,190 @@ impl OcrPort for LocalSkillMedia {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Windows 自带 SAPI 离线语音
+// ---------------------------------------------------------------------------
+
+/// Windows 10/11 自带的离线 TTS / ASR。它不依赖 Intel AIPC 技能，
+/// 因此在没有 Intel GPU/NPU 的机器上也能给语音入口提供真实能力。
+///
+/// `SpeechTool.exe` 很小，直接嵌进主程序；首次使用时释放到临时目录。
+/// 只支持 WAV 输入：浏览器录音会先在前端转成 16 kHz 单声道 WAV。
+pub struct WindowsSpeechMedia {
+    helper: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct WindowsSpeechCapabilities {
+    pub tts: bool,
+    pub asr: bool,
+}
+
+const WINDOWS_SPEECH_HELPER: &[u8] =
+    include_bytes!("../../../tools/windows-speech/bin/SpeechTool.exe");
+
+impl WindowsSpeechMedia {
+    /// 释放到系统临时目录。部分 Windows 安全策略会禁止从 `%TEMP%`
+    /// 启动 .NET Framework 程序，生产装配应优先用 [`Self::new_at`] 指定
+    /// 数据目录或程序目录。
+    pub fn new() -> Result<Self, ServiceError> {
+        Self::new_at(std::env::temp_dir().join("dimworld-windows-speech"))
+    }
+
+    pub fn new_at(dir: impl Into<PathBuf>) -> Result<Self, ServiceError> {
+        if !cfg!(windows) {
+            return Err(ServiceError::Protocol(
+                "Windows 离线语音只能在 Windows 上使用".into(),
+            ));
+        }
+        let dir = dir.into();
+        fs::create_dir_all(&dir)?;
+        let helper = dir.join("SpeechTool-20261206.exe");
+        if !helper.is_file() {
+            let temp = dir.join(format!("SpeechTool-20261206-{}.tmp", std::process::id()));
+            fs::write(&temp, WINDOWS_SPEECH_HELPER)?;
+            match fs::rename(&temp, &helper) {
+                Ok(()) => {}
+                Err(_error) if helper.is_file() => {
+                    let _ = fs::remove_file(&temp);
+                }
+                Err(error) => {
+                    let _ = fs::remove_file(&temp);
+                    return Err(ServiceError::Io(error));
+                }
+            }
+        }
+        Ok(Self { helper })
+    }
+
+    fn command(&self) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(&self.helper);
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        command
+    }
+
+    pub async fn probe(&self) -> Result<WindowsSpeechCapabilities, ServiceError> {
+        let output = self.command().arg("probe").output().await?;
+        if !output.status.success() {
+            return Err(ServiceError::Protocol(format!(
+                "Windows 语音探测失败（exit {}）: {}",
+                output.status.code().unwrap_or(-1),
+                command_tail(&output.stdout, &output.stderr)
+            )));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let read = |key: &str| {
+            text.lines()
+                .find_map(|line| line.strip_prefix(key).map(str::trim))
+                .is_some_and(|value| value == "1")
+        };
+        Ok(WindowsSpeechCapabilities {
+            tts: read("TTS="),
+            asr: read("ASR="),
+        })
+    }
+
+    fn language(language: Option<&str>) -> &'static str {
+        match language
+            .unwrap_or("Auto")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "english" | "en" | "en-us" | "en_us" => "en-US",
+            _ => "zh-CN",
+        }
+    }
+
+    async fn run(&self, args: &[&std::ffi::OsStr]) -> Result<std::process::Output, ServiceError> {
+        let output = self.command().args(args).output().await?;
+        if !output.status.success() {
+            return Err(ServiceError::Protocol(format!(
+                "Windows 离线语音失败（exit {}）: {}",
+                output.status.code().unwrap_or(-1),
+                command_tail(&output.stdout, &output.stderr)
+            )));
+        }
+        Ok(output)
+    }
+}
+
+#[async_trait]
+impl TtsPort for WindowsSpeechMedia {
+    async fn synthesize(&self, request: TtsRequest) -> Result<AudioResult, ServiceError> {
+        if request.text.trim().is_empty() {
+            return Err(ServiceError::Protocol("TTS 文本不能为空".into()));
+        }
+        let text_path = temp_path("windows-tts-text", "txt");
+        let wav_path = temp_path("windows-tts", "wav");
+        tokio::fs::write(&text_path, request.text.as_bytes()).await?;
+        let voice = request.voice.clone().unwrap_or_default();
+        let speed = format!("{:.3}", request.speed.clamp(0.25, 4.0));
+        let args = [
+            std::ffi::OsStr::new("tts"),
+            text_path.as_os_str(),
+            wav_path.as_os_str(),
+            std::ffi::OsStr::new(&voice),
+            std::ffi::OsStr::new(&speed),
+        ];
+        let result = self.run(&args).await;
+        let _ = tokio::fs::remove_file(&text_path).await;
+        result?;
+        let bytes = tokio::fs::read(&wav_path).await?;
+        let _ = tokio::fs::remove_file(&wav_path).await;
+        if bytes.is_empty() {
+            return Err(ServiceError::Protocol(
+                "Windows 离线 TTS 返回成功但没有生成 WAV".into(),
+            ));
+        }
+        Ok(AudioResult {
+            bytes,
+            mime: "audio/wav".into(),
+        })
+    }
+}
+
+#[async_trait]
+impl TranscriptionPort for WindowsSpeechMedia {
+    async fn transcribe(
+        &self,
+        request: TranscriptionRequest,
+    ) -> Result<TranscriptionResult, ServiceError> {
+        let extension = request
+            .path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if extension != "wav" {
+            return Err(ServiceError::Protocol(
+                "Windows 离线识别只支持 WAV；浏览器端会先转成 16 kHz WAV".into(),
+            ));
+        }
+        let text_path = temp_path("windows-asr", "txt");
+        let language = Self::language(request.language.as_deref());
+        let args = [
+            std::ffi::OsStr::new("asr"),
+            request.path.as_os_str(),
+            text_path.as_os_str(),
+            std::ffi::OsStr::new(language),
+        ];
+        let result = self.run(&args).await;
+        let text = match result {
+            Ok(_) => tokio::fs::read_to_string(&text_path)
+                .await
+                .unwrap_or_default(),
+            Err(error) => {
+                let _ = tokio::fs::remove_file(&text_path).await;
+                return Err(error);
+            }
+        };
+        let _ = tokio::fs::remove_file(&text_path).await;
+        Ok(TranscriptionResult { text })
+    }
+}
+
 fn newest_png_after(started: std::time::SystemTime) -> Option<PathBuf> {
     let pictures = std::env::var_os("USERPROFILE")
         .map(PathBuf::from)

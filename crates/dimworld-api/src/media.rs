@@ -1,6 +1,7 @@
 //! 媒体能力：TTS、翻译、生图。
 
 use super::*;
+use dimworld_services::TranscriptionRequest;
 
 /// 有些 TTS 端口（例如本地技能）只能返回 WAV，不能按请求格式转码。
 /// 文件名必须以实际 mime 为准，避免出现 `.mp3` 里装 WAV 的假扩展名。
@@ -11,8 +12,79 @@ pub(crate) fn extension_for_mime(mime: &str, fallback: &str) -> String {
         "audio/ogg" => "ogg".into(),
         "audio/aac" => "aac".into(),
         "audio/flac" | "audio/x-flac" => "flac".into(),
+        "audio/webm" => "webm".into(),
+        "audio/mp4" | "audio/m4a" | "audio/x-m4a" => "m4a".into(),
         _ => fallback.to_string(),
     }
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub(crate) struct AsrQuery {
+    #[serde(default)]
+    language: Option<String>,
+}
+
+/// 浏览器录音上传转写。请求体是原始音频字节，Content-Type 决定临时文件后缀；
+/// 文件只用于一次本地/远端转写，返回前删除。
+pub(crate) async fn asr(
+    State(state): State<Arc<ApiState>>,
+    Query(query): Query<AsrQuery>,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> Result<Json<AsrResponse>, ApiError> {
+    require_extension(&state, "asr")?;
+    if body.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "录音内容为空"));
+    }
+    if body.len() > 16 * 1024 * 1024 {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "录音不能超过 16 MB",
+        ));
+    }
+    let service = state
+        .services
+        .transcription
+        .as_ref()
+        .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "未配置语音转写服务"))?;
+    let mime = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("application/octet-stream");
+    let ext = extension_for_mime(mime, "webm");
+    let dir = state.engine.store.media_dir().join("asr");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let name = format!("{}.{ext}", uuid::Uuid::new_v4());
+    let path = dir.join(&name);
+    std::fs::write(&path, &body)
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let language = query
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Auto")
+        .to_string();
+    let result = service
+        .transcribe(TranscriptionRequest {
+            path: path.clone(),
+            language: Some(language.clone()),
+        })
+        .await;
+    let _ = std::fs::remove_file(&path);
+    let result = result.map_err(ApiError::from_service)?;
+    if result.text.trim().is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "没有识别到语音内容",
+        ));
+    }
+    Ok(Json(AsrResponse {
+        text: result.text.trim().to_string(),
+        language,
+        bytes: body.len(),
+    }))
 }
 
 pub(crate) async fn tts(

@@ -14,7 +14,7 @@ use dimworld_llm::{RetryPolicy, RetryingModel, create_provider};
 use dimworld_prompt::TokenizerKind;
 use dimworld_services::{
     CdpBrowser, EmbeddingPort, HashEmbedding, ImagePort, LocalSkillMedia, OcrPort, OpenAiEmbedding,
-    OpenAiImage, OpenAiTts, TranscriptionPort, TtsPort, VectorStore,
+    OpenAiImage, OpenAiTts, TranscriptionPort, TtsPort, VectorStore, WindowsSpeechMedia,
 };
 use dimworld_store::Store;
 use tracing_subscriber::EnvFilter;
@@ -524,6 +524,34 @@ async fn main() -> anyhow::Result<()> {
                     tracing::warn!(%error, "本地 OCR AIPC 检查失败；不注册 ocr.extract")
                 }
             }
+        }
+    }
+
+    // Intel AIPC 技能不可用时，Windows 自带的 SAPI 仍能提供离线 TTS/ASR。
+    // 它不是“降级成占位”：真实合成 WAV、真实识别中文语音，只是音色和
+    // 识别精度受系统语音包限制。
+    if tts.is_none() || transcription.is_none() {
+        match WindowsSpeechMedia::new_at(args.data_dir.join("windows-speech")) {
+            Ok(windows) => {
+                let windows = Arc::new(windows);
+                match windows.probe().await {
+                    Ok(caps) => {
+                        if tts.is_none() && caps.tts {
+                            tts = Some(windows.clone());
+                            tracing::info!("Windows 离线 SAPI TTS 已启用");
+                        }
+                        if transcription.is_none() && caps.asr {
+                            transcription = Some(windows.clone());
+                            tracing::info!("Windows 离线 SAPI ASR 已启用");
+                        }
+                        if !caps.tts && !caps.asr {
+                            tracing::warn!("Windows SAPI 没有可用的语音包；TTS/ASR 不注册");
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "Windows SAPI 探测失败；TTS/ASR 不注册"),
+                }
+            }
+            Err(error) => tracing::warn!(%error, "Windows SAPI 初始化失败；TTS/ASR 不注册"),
         }
     }
 
