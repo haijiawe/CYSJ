@@ -440,6 +440,16 @@ pub struct AgentRunLimits {
     pub allow_process: bool,
     #[serde(default)]
     pub allow_filesystem: bool,
+    /// 测试/诊断失败后，是否禁止 Agent 直接结束并要求继续修复。
+    #[serde(default)]
+    pub auto_repair: bool,
+    /// 自动修复守卫最多拒绝结束的次数。
+    #[serde(default = "default_repair_attempts")]
+    pub max_repair_attempts: usize,
+}
+
+fn default_repair_attempts() -> usize {
+    3
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -599,6 +609,10 @@ pub struct AgentPolicy {
     /// 工具能力闸门；默认拒绝网络、子进程和文件系统能力。
     pub sandbox: SandboxPolicy,
     pub timeout_ms: u64,
+    /// 测试/诊断失败后禁止直接结束，强制下一轮继续修复。
+    pub auto_repair: bool,
+    /// 自动修复守卫最多拒绝结束的次数。
+    pub max_repair_attempts: usize,
 }
 
 impl AgentPolicy {
@@ -625,6 +639,8 @@ impl Default for AgentPolicy {
             denied_tools: Vec::new(),
             sandbox: SandboxPolicy::default(),
             timeout_ms: 300_000,
+            auto_repair: false,
+            max_repair_attempts: default_repair_attempts(),
         }
     }
 }

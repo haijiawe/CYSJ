@@ -55,12 +55,13 @@
 }
 ```
 
-- 内置目录随实现增长；2026-12-06 在未配置媒体端口时为 26 个
+- 内置目录随实现增长；2026-12-06 在未配置媒体端口时为 30 个
   （`chat.search`、`memory.search`、`memory.write`、`dice.roll`、`observation.read`、
   `worldbook.read`、`character.read`、`scene.read`、`scene.update`、`summary.create`、
   `web.search`、`web.fetch`、`file.list`、`file.read`、`file.write`、`file.edit`、
   `file.glob`、`file.grep`、`file.delete`、`file.move`、`file.patch`、`file.rollback`、
-  `code.search`、`code.diagnostics`、`test.run`、`shell.run`）。
+  `code.search`、`code.index`、`code.diagnostics`、`test.run`、`git.status`、
+  `git.diff`、`git.log`、`shell.run`）。
   `image.generate` / `tts.speak` 只在服务端配置了对应端口时注册。
 
 - `workspace` 是本次进程给 `file.*` / `shell.run` 用的根目录；`draft_workspace` 是考证笔记和草稿箱固定使用的数据目录，两者相互独立。前端在「可用工具」下方直接显示这两个路径。
@@ -86,9 +87,13 @@
 | `file.patch` | `filesystem` + `write` | 应用标准 unified diff，支持多文件修改、创建和删除；先校验所有 hunk 再统一写入，写入前自动创建 checkpoint，任一写入失败自动回滚；需要审批。 |
 | `file.rollback` | `filesystem` + `write` | 按 `file.patch` 返回的 checkpoint id 恢复文件；只接受当前工作区的 checkpoint，可重复回滚；需要审批。 |
 | `code.search` | `filesystem` | 文本符号索引：`symbols` 列出函数/结构体/类等定义，`definition` 按名找定义，`references` 找标识符引用；不执行代码。 |
+| `code.index` | `filesystem` | 语法级代码索引：`map` 输出仓库地图（文件、语言、行数、定义、导入），`outline` 输出单文件结构化大纲；Rust 用 `syn` AST，TS/JS、Python、Go 用轻量语法扫描；只读、不执行代码。 |
 | `code.diagnostics` | `process` + `filesystem` + `write` | 运行诊断命令（默认 `cargo check --message-format=json --quiet`），解析文件、行列、错误码和消息；需要进程能力与审批，用于修改后复验。 |
 | `test.run` | `process` + `filesystem` + `write` | 运行项目测试（默认 `cargo test --quiet`），解析 passed/failed/ignored、失败测试名、panic 消息、文件与行号；Windows 上当前 shell 没有 `link.exe` 时会自动注入已安装 Visual Studio 的 MSVC 与 Windows SDK 环境；需要进程能力与审批。 |
-| `shell.run` | `process` + `filesystem` + `write` | 在工作区执行命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。 |
+| `git.status` | `process` + `filesystem` | 执行 `git status --short --branch`，解析分支、暂存/未暂存/未跟踪条目和 clean；只读，不修改分支。 |
+| `git.diff` | `process` + `filesystem` | 执行 `git diff --no-ext-diff --unified=3`，支持暂存区和单个工作区相对路径，最多返回 20KB；只读。 |
+| `git.log` | `process` + `filesystem` | 执行 `git log --oneline --decorate -n N`，默认 10 条、最多 50 条；只读。 |
+| `shell.run` | `process` + `filesystem` + `write` | 在工作区执行命令；命令文本统一经过 `validate_command`：拒绝盘符/UNC/POSIX 绝对路径、`..` 跳出、变量展开、命令替换、解释器壳、内联代码和危险系统命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。 |
 
 文件工具不支持任意磁盘路径，也不读取二进制；`web.fetch` 不做浏览器渲染，只返回服务端可见的文本/HTML/JSON/XML。
 
@@ -117,6 +122,15 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 - 历史只作为对话消息放在当前 goal 之前；工具轨迹不跨运行复用。
 - 前端在同一个工作区连续发送追问时自动带上最近对话；“新任务”清空上下文。
 - 群聊和独立 Agent 页没有单聊上下文时仍可普通问答，只是 `scene.*` 不可用。
+
+#### 自动修复守卫
+
+`run` / `run/stream` / `resume` 可选传 `auto_repair`（默认 `false`）和
+`max_repair_attempts`（默认 3，API 限制 1–8）。开启后，运行时记录最近一次
+`test.run` 和 `code.diagnostics` 的结果：验证仍失败时 Agent 选择 `finish` 会被拒绝，
+运行时插入一条 `Invalid` 步骤并提示“自动修复守卫第 N 轮”，强制继续修复；
+超过次数上限则运行状态置为 `failed`，错误信息保留最近失败摘要。`test.run`
+成功会同时清除测试失败和诊断失败，`code.diagnostics` 成功只清除诊断失败。
 
 ### 3.2 审批
 
@@ -208,7 +222,7 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 - `max_tool_calls`：0–24
 - 能力开关：`allow_write`、`allow_network`、`allow_process`、`allow_filesystem`
 - 工具多选：默认全选；取消勾选后写入 `denied_tools`，避免出现“只选了一个工具却不知道其余工具仍可用”的歧义。
-- 输入框左侧「编程」按钮：设置 `allow_write/network/process/filesystem=true`，`max_steps=24`、`max_tool_calls=24`；写操作和命令仍需逐次审批。默认「标准」不打开 `allow_process`，所以 `shell.run` 和 `code.diagnostics` 会被运行层拒绝。
+- 输入框左侧「编程」按钮：设置 `allow_write/network/process/filesystem=true`、`auto_repair=true`，`max_steps=24`、`max_tool_calls=24`；写操作和命令仍需逐次审批。默认「标准」不打开 `allow_process`，所以 `shell.run`、`code.diagnostics`、`test.run` 和 `git.*` 会被运行层拒绝。
 
 提交前校验：
 
@@ -251,10 +265,10 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 5. 页面在 1280px、900px 和手机宽度下可用；键盘可操作审批按钮与表单。
 6. `cargo fmt --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、
    `cargo test --locked --workspace` 通过；前端静态资源可被服务端正确返回。
-7. 未配置媒体端口时 `/api/agent/tools` 返回 26 个内置工具；`web.search`/`web.fetch`
-   声明 `network`，`file.*` 声明 `filesystem`，`shell.run`、`code.diagnostics` 与 `test.run`
-   声明 `process + filesystem + write`。`file.edit` / `file.delete` / `file.move` /
-   `file.patch` / `file.rollback` 同时是 `write` 权限。
+7. 未配置媒体端口时 `/api/agent/tools` 返回 30 个内置工具；`web.search`/`web.fetch`
+   声明 `network`，`file.*` / `code.search` / `code.index` 声明 `filesystem`，`shell.run`、
+   `code.diagnostics`、`test.run`、`git.*` 声明 `process + filesystem + write`。
+   `file.edit` / `file.delete` / `file.move` / `file.patch` / `file.rollback` 同时是 `write` 权限。
 8. 2026-12-05 本机实测：中文 `web.search("宿州天气")` 返回 5 条去重结果，摘要来自天气页；
    英文 `web.search("OpenAI")` 走 Bing RSS 返回官网；`web.fetch("https://example.com/")` 返回
    `Example Domain` 文本。对应手动网络测试为 `live_web_search_returns_distinct_results` 和
@@ -316,3 +330,15 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     Windows 未进入 VS 开发环境时，`test.run` 自动注入 MSVC/SDK 环境，
     实际使用 `C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat`。
     临时项目已清理。
+
+21. 2026-12-06 基础编程能力门禁：`cargo fmt --all -- --check`、
+    `cargo clippy --offline --workspace --all-targets -- -D warnings`、
+    `cargo test --offline --workspace` 全部通过；新增
+    `git_tools_read_a_real_repository`，在临时 Git 仓库中真实调用
+    `git.status` / `git.diff` / `git.log` 并校验分支、改动和提交。
+
+22. 2026-12-06 部署验收：重建 release 后以 PID `17864` 重启 8014，
+    `GET /api/agent/tools` 返回 30 个工具，包含 `code.index`、`git.status`、
+    `git.diff`、`git.log`；浏览器打开 `http://127.0.0.1:8014/agent` 显示
+    「标准 · 30/30 工具」，点「编程」后显示「编程 · 30/30 工具」，
+    `#autoRepair` 已勾选，步数与工具调用均为 24。

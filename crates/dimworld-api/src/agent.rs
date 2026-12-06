@@ -53,6 +53,10 @@ pub struct RunAgentRequest {
     #[serde(default)]
     pub allow_filesystem: Option<bool>,
     #[serde(default)]
+    pub auto_repair: Option<bool>,
+    #[serde(default)]
+    pub max_repair_attempts: Option<usize>,
+    #[serde(default)]
     pub denied_tools: Vec<String>,
     #[serde(default)]
     pub history: Vec<AgentHistoryMessage>,
@@ -414,6 +418,8 @@ async fn prepare_run(
 
     let max_steps = body.max_steps.unwrap_or(6).clamp(1, 24);
     let max_tool_calls = body.max_tool_calls.unwrap_or(6).clamp(0, 24);
+    let auto_repair = body.auto_repair.unwrap_or(false);
+    let max_repair_attempts = body.max_repair_attempts.unwrap_or(3).clamp(1, 8);
     let policy = AgentPolicy {
         max_steps,
         max_tool_calls,
@@ -427,6 +433,8 @@ async fn prepare_run(
             allow_filesystem: body.allow_filesystem.unwrap_or(false),
         },
         timeout_ms: 300_000,
+        auto_repair,
+        max_repair_attempts,
     };
     let estimated = 900u64.saturating_mul(max_steps as u64);
     let quota = reserve_token_quota_for(state, estimated).await?;
@@ -493,6 +501,10 @@ pub struct ResumeAgentRequest {
     pub allow_process: Option<bool>,
     #[serde(default)]
     pub allow_filesystem: Option<bool>,
+    #[serde(default)]
+    pub auto_repair: Option<bool>,
+    #[serde(default)]
+    pub max_repair_attempts: Option<usize>,
     #[serde(default)]
     pub denied_tools: Vec<String>,
     #[serde(default)]
@@ -567,6 +579,8 @@ async fn prepare_resume(
         allow_network: false,
         allow_process: false,
         allow_filesystem: false,
+        auto_repair: false,
+        max_repair_attempts: 3,
     });
     let max_steps = body
         .max_steps
@@ -594,6 +608,11 @@ async fn prepare_resume(
     let allow_filesystem = body
         .allow_filesystem
         .unwrap_or(prior_limits.allow_filesystem);
+    let auto_repair = body.auto_repair.unwrap_or(prior_limits.auto_repair);
+    let max_repair_attempts = body
+        .max_repair_attempts
+        .unwrap_or(prior_limits.max_repair_attempts)
+        .clamp(1, 8);
     // 恢复运行时以轨迹里的 limits 为准；这里把本次请求覆盖后的预算写回快照，
     // 否则 runtime 会继续沿用旧 max_steps / max_tool_calls，API 的覆盖参数就失效了。
     prior.limits = Some(AgentRunLimits {
@@ -603,6 +622,8 @@ async fn prepare_resume(
         allow_network,
         allow_process,
         allow_filesystem,
+        auto_repair,
+        max_repair_attempts,
     });
     let quota = reserve_token_quota_for(state, estimated).await?;
 
@@ -619,6 +640,8 @@ async fn prepare_resume(
             allow_filesystem,
         },
         timeout_ms: 300_000,
+        auto_repair,
+        max_repair_attempts,
     };
     let registry = match build_registry(state) {
         Ok(registry) => registry,
@@ -2017,8 +2040,12 @@ fn is_builtin_tool(name: &str) -> bool {
             | "file.patch"
             | "file.rollback"
             | "code.search"
+            | "code.index"
             | "code.diagnostics"
             | "test.run"
+            | "git.status"
+            | "git.diff"
+            | "git.log"
             | "shell.run"
     )
 }
@@ -2270,6 +2297,8 @@ mod tests {
             "file.list",
             "file.read",
             "file.write",
+            "code.index",
+            "git.status",
             "shell.run",
         ] {
             assert!(is_builtin_tool(name), "{name} 应被标记为 builtin");

@@ -32,6 +32,7 @@ const el = {
   allowNetwork: $("allowNetwork"),
   allowProcess: $("allowProcess"),
   allowFilesystem: $("allowFilesystem"),
+  autoRepair: $("autoRepair"),
   codingModeBtn: $("codingModeBtn"),
   toolPicker: $("toolPicker"),
   toolCount: $("toolCount"),
@@ -154,7 +155,7 @@ const STATUS_LABELS = {
 
 const CODING_MODE_INFO = {
   label: "编程",
-  detail: "文件、搜索、命令与测试；写操作和命令逐次审批",
+  detail: "文件、索引、Git、诊断、测试与自动修复；写操作和命令逐次审批",
 };
 
 const PROTOCOL_KEY = "dimworld.agent.protocol.";
@@ -270,6 +271,7 @@ function applyRunLimits(run) {
   el.allowNetwork.checked = Boolean(limits.allow_network);
   el.allowProcess.checked = Boolean(limits.allow_process);
   el.allowFilesystem.checked = Boolean(limits.allow_filesystem);
+  if (el.autoRepair) el.autoRepair.checked = Boolean(limits.auto_repair);
   updatePermissionSummary();
 }
 
@@ -362,8 +364,9 @@ function applyCodingMode() {
   state.codingMode = true;
   if (el.maxSteps) el.maxSteps.value = "24";
   if (el.maxToolCalls) el.maxToolCalls.value = "24";
+  if (el.autoRepair) el.autoRepair.checked = true;
   updatePermissionSummary();
-  toast("已切到编程模式：文件、搜索、命令与测试；写操作和命令仍逐次审批。");
+  toast("已切到编程模式：文件、索引、Git、诊断、测试；测试失败会自动继续修复，写操作和命令仍逐次审批。");
   el.goal?.focus();
 }
 
@@ -1493,6 +1496,8 @@ function validationBody({ requireGoal }) {
     allow_network: el.allowNetwork.checked,
     allow_process: el.allowProcess.checked,
     allow_filesystem: el.allowFilesystem.checked,
+    auto_repair: Boolean(el.autoRepair?.checked),
+    max_repair_attempts: 3,
   };
   if (requireGoal) body.goal = goal;
   const system = el.system.value.trim();

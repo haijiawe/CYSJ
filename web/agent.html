@@ -186,7 +186,7 @@
                     <span aria-hidden="true">⚙</span> 运行设置
                   </button>
                   <button class="agent-composer-tool" id="codingModeBtn" type="button"
-                    title="编程模式：打开文件、搜索、命令与测试，并把步数调到 24">
+                    title="编程模式：打开文件、索引、Git、诊断、测试与自动修复，并把步数调到 24">
                     <span aria-hidden="true">&lt;/&gt;</span> 编程
                   </button>
                   <div class="permission-wrap">
@@ -264,6 +264,10 @@
               <input id="maxToolCalls" type="number" min="0" max="24" step="1" value="6" inputmode="numeric">
             </label>
           </div>
+          <label class="check-row auto-repair-row">
+            <input id="autoRepair" type="checkbox">
+            <span><strong>测试失败后自动继续修复</strong><small>最近一次 test.run / code.diagnostics 未通过时，Agent 不能直接结束，最多继续 3 轮</small></span>
+          </label>
           <label class="field">
             <span>系统提示 <small>可选</small></span>
             <textarea id="system" rows="3" maxlength="8000"
@@ -403,7 +407,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261206agent28"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261206codingv2"></script>
 </body>
 </html>
 

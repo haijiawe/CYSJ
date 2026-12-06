@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::timeout;
 
@@ -122,6 +123,8 @@ impl AgentRuntime {
             allow_network: false,
             allow_process: false,
             allow_filesystem: false,
+            auto_repair: self.policy.auto_repair,
+            max_repair_attempts: self.policy.max_repair_attempts,
         });
         request.goal = prior.goal.clone();
         let seed = RunSeed {
@@ -169,12 +172,16 @@ impl AgentRuntime {
                         allow_network: self.policy.sandbox.allow_network,
                         allow_process: self.policy.sandbox.allow_process,
                         allow_filesystem: self.policy.sandbox.allow_filesystem,
+                        auto_repair: self.policy.auto_repair,
+                        max_repair_attempts: self.policy.max_repair_attempts,
                     },
                     false,
                 ),
             };
         let started = Instant::now();
         let deadline = Duration::from_millis(self.policy.timeout_ms.max(1));
+        let mut verification = VerificationState::from_steps(&steps);
+        let mut repair_attempts = 0usize;
         let mut parse_errors = 0usize;
         let mut answer = None;
         let mut error = None;
@@ -318,6 +325,44 @@ impl AgentRuntime {
                     answer: final_answer,
                     thought,
                 } => {
+                    if limits.auto_repair
+                        && let Some(failure) = verification.failure()
+                    {
+                        if repair_attempts >= limits.max_repair_attempts {
+                            status = Some(AgentStatus::Failed);
+                            error = Some(format!(
+                                "自动修复守卫：已连续 {} 轮未通过验证，停止。最近失败：{}",
+                                repair_attempts, failure
+                            ));
+                            break;
+                        }
+                        repair_attempts += 1;
+                        let message = format!(
+                            "自动修复守卫（第 {}/{} 轮）：最近的测试或诊断仍未通过，不能结束。请先定位并修复，再重新运行 test.run 或 code.diagnostics。最近失败：{}",
+                            repair_attempts, limits.max_repair_attempts, failure
+                        );
+                        push_step(
+                            &mut steps,
+                            &events,
+                            AgentStep {
+                                index,
+                                thought: None,
+                                action: AgentAction::Invalid {
+                                    message: message.clone(),
+                                },
+                                observation: None,
+                                error: Some(message),
+                                duration_ms: step_started.elapsed().as_millis() as u64,
+                            },
+                            &run_id,
+                            &request.goal,
+                            started_at_ms,
+                            &limits,
+                            &usage,
+                            tool_calls,
+                        );
+                        continue;
+                    }
                     push_step(
                         &mut steps,
                         &events,
@@ -587,6 +632,14 @@ impl AgentRuntime {
                         }
                         Ok(Some(Ok(result))) => {
                             tool_calls += 1;
+                            verification.record(
+                                &tool,
+                                Some(&result.output),
+                                result.error.as_deref(),
+                            );
+                            if verification.is_clear() {
+                                repair_attempts = 0;
+                            }
                             let observation = result.output.clone();
                             let tool_error = result.error.clone();
                             push_step(
@@ -613,6 +666,11 @@ impl AgentRuntime {
                         }
                         Ok(Some(Err(err))) => {
                             tool_calls += 1;
+                            let error_text = err.to_string();
+                            verification.record(&tool, None, Some(&error_text));
+                            if verification.is_clear() {
+                                repair_attempts = 0;
+                            }
                             push_step(
                                 &mut steps,
                                 &events,
@@ -624,7 +682,7 @@ impl AgentRuntime {
                                         arguments,
                                     },
                                     observation: None,
-                                    error: Some(err.to_string()),
+                                    error: Some(error_text),
                                     duration_ms: tool_started.elapsed().as_millis() as u64,
                                 },
                                 &run_id,
@@ -659,6 +717,100 @@ impl AgentRuntime {
         emit(&events, AgentEvent::Finished { run: run.clone() });
         run
     }
+}
+
+#[derive(Default)]
+struct VerificationState {
+    test_failure: Option<String>,
+    diagnostic_failure: Option<String>,
+}
+
+impl VerificationState {
+    fn from_steps(steps: &[AgentStep]) -> Self {
+        let mut state = Self::default();
+        for step in steps {
+            if let AgentAction::Tool { name, .. } = &step.action {
+                state.record(name, step.observation.as_ref(), step.error.as_deref());
+            }
+        }
+        state
+    }
+
+    fn record(&mut self, tool: &str, output: Option<&Value>, error: Option<&str>) {
+        match tool {
+            "test.run" => {
+                if let Some(failure) = verification_failure(tool, output, error) {
+                    self.test_failure = Some(failure);
+                    // 测试命令会重新编译整个测试目标；它失败时诊断状态也一并保留，
+                    // 避免模型只修测试断言却忽略真实编译错误。
+                } else {
+                    self.test_failure = None;
+                    self.diagnostic_failure = None;
+                }
+            }
+            "code.diagnostics" => {
+                if let Some(failure) = verification_failure(tool, output, error) {
+                    self.diagnostic_failure = Some(failure);
+                } else {
+                    self.diagnostic_failure = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn failure(&self) -> Option<String> {
+        self.test_failure
+            .clone()
+            .or_else(|| self.diagnostic_failure.clone())
+    }
+
+    fn is_clear(&self) -> bool {
+        self.test_failure.is_none() && self.diagnostic_failure.is_none()
+    }
+}
+
+fn verification_failure(tool: &str, output: Option<&Value>, error: Option<&str>) -> Option<String> {
+    if let Some(error) = error {
+        return Some(format!("{tool} 执行失败: {error}"));
+    }
+    let output = output?;
+    let success = output.get("success").and_then(Value::as_bool);
+    if success == Some(true) {
+        return None;
+    }
+    if tool == "test.run" {
+        let failed = output.get("failed").and_then(Value::as_u64).unwrap_or(0);
+        let names = output
+            .get("failed_tests")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.get("name").and_then(Value::as_str))
+                    .take(3)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        if failed > 0 || success == Some(false) || !names.is_empty() {
+            return Some(format!(
+                "test.run 未通过: failed={failed}{}",
+                if names.is_empty() {
+                    String::new()
+                } else {
+                    format!(", 失败用例: {names}")
+                }
+            ));
+        }
+    }
+    if tool == "code.diagnostics" {
+        let errors = output.get("errors").and_then(Value::as_u64).unwrap_or(0);
+        if errors > 0 || success == Some(false) {
+            return Some(format!("code.diagnostics 未通过: errors={errors}"));
+        }
+    }
+    None
 }
 
 #[allow(clippy::too_many_arguments)]

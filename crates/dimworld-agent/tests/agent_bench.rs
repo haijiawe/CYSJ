@@ -305,6 +305,8 @@ fn policy(max_steps: usize, max_tool_calls: usize, allow_write: bool) -> AgentPo
         denied_tools: Vec::new(),
         sandbox: crate::SandboxPolicy::default(),
         timeout_ms: 5_000,
+        auto_repair: false,
+        max_repair_attempts: 3,
     }
 }
 
@@ -381,6 +383,8 @@ fn prior_running_run() -> AgentRun {
             allow_network: false,
             allow_process: false,
             allow_filesystem: false,
+            auto_repair: false,
+            max_repair_attempts: 3,
         }),
     }
 }

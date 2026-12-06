@@ -21,6 +21,9 @@ url = "2"
 base64 = "0.22"
 sha2 = "0.10"
 regex = "1"
+syn = { version = "2", default-features = false, features = ["full", "parsing", "printing", "extra-traits"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "stream"] }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "io-util", "process"] }

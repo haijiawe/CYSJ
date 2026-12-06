@@ -29,6 +29,132 @@ const MAX_SEARCH_FILES: usize = 50_000;
 const MAX_SEARCH_DEPTH: usize = 32;
 const MAX_GREP_MATCHES: usize = 500;
 const MAX_GREP_LINE_CHARS: usize = 500;
+const MAX_COMMAND_CHARS: usize = 4_000;
+
+/// 命令字符串的安全边界。它不是操作系统级沙箱：子进程仍可能通过程序自身的
+/// 配置或网络访问工作区外资源；这里先挡住“命令文本里直接写绝对路径 / ..
+/// / 环境变量展开 / 解释器内联代码”的常见逃逸路径，所有进程工具共用。
+const DENIED_COMMAND_HEADS: &[&str] = &[
+    "powershell",
+    "pwsh",
+    "cmd",
+    "wsl",
+    "bash",
+    "sh",
+    "zsh",
+    "cscript",
+    "wscript",
+    "mshta",
+    "rundll32",
+    "regsvr32",
+];
+
+pub(crate) fn validate_command(command: &str) -> Result<(), ToolError> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return Err(ToolError::InvalidArguments("command 不能为空".into()));
+    }
+    if trimmed.chars().count() > MAX_COMMAND_CHARS {
+        return Err(ToolError::InvalidArguments(format!(
+            "command 最多 {MAX_COMMAND_CHARS} 字"
+        )));
+    }
+    if trimmed.contains('\0') || trimmed.contains('\n') || trimmed.contains('\r') {
+        return Err(ToolError::Denied(
+            "命令不能包含 NUL、换行或回车；请拆成单条命令".into(),
+        ));
+    }
+
+    let head = trimmed
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim_matches(['"', '\''])
+        .to_ascii_lowercase();
+    let file_name = head.rsplit(['\\', '/']).next().unwrap_or(head.as_str());
+    let head = file_name.strip_suffix(".exe").unwrap_or(file_name);
+    if DENIED_COMMAND_HEADS.contains(&head) {
+        return Err(ToolError::Denied(format!(
+            "命令解释器 {head} 被安全边界拒绝；请直接调用目标程序"
+        )));
+    }
+
+    if dangerous_command_re().is_match(trimmed) {
+        return Err(ToolError::Denied(
+            "命令包含系统级危险操作，已被安全边界拒绝".into(),
+        ));
+    }
+    if inline_interpreter_re().is_match(trimmed) {
+        return Err(ToolError::Denied(
+            "不允许通过解释器内联执行代码；请把脚本写入工作区后再运行".into(),
+        ));
+    }
+    if absolute_path_re().is_match(trimmed) {
+        return Err(ToolError::Denied(
+            "命令不能直接引用工作区外的绝对路径".into(),
+        ));
+    }
+    if parent_path_re().is_match(trimmed) {
+        return Err(ToolError::Denied(
+            "命令不能通过 .. 跳出 Agent 工作区".into(),
+        ));
+    }
+    if expansion_re().is_match(trimmed) {
+        return Err(ToolError::Denied(
+            "命令不能使用环境变量、反引号或 $() 展开；请直接使用工作区内相对路径".into(),
+        ));
+    }
+    if home_path_re().is_match(trimmed) {
+        return Err(ToolError::Denied("命令不能使用 ~ 家目录路径".into()));
+    }
+    Ok(())
+}
+
+fn dangerous_command_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(
+            r"(?i)(?:^|[\s;&|])(?:format|diskpart|bcdedit|shutdown|restart-computer|stop-computer|reg(?:\.exe)?\s+(?:add|delete|import|load|restore|save)|net\s+user|sc(?:\.exe)?\s+(?:create|delete|config)|takeown|icacls)(?:\s|$)",
+        )
+        .expect("危险命令正则")
+    })
+}
+
+fn inline_interpreter_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(r"(?i)(?:^|[\s;&|])(?:python[0-9.]*|py|node|perl|ruby|php)\s+(?:-c|-e|-r)\b")
+            .expect("解释器内联正则")
+    })
+}
+
+fn absolute_path_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(
+            r#"(?i)(?:^|[\s"'=])(?:[a-z]:[\\/]|\\\\|/(?:home|tmp|etc|var|usr|mnt|opt|root|proc|dev|sys|bin|sbin|lib|lib64|boot|srv|media|run)(?:[\\/]|$))"#,
+        )
+        .expect("绝对路径正则")
+    })
+}
+
+fn parent_path_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| Regex::new(r"(?:^|[\s\\/])\.\.(?:[\\/]|\s|$)").expect("父目录路径正则"))
+}
+
+fn expansion_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(r#"%[A-Za-z_][A-Za-z0-9_]*%|\$\{?[A-Za-z_][A-Za-z0-9_]|\$\(|`"#)
+            .expect("展开表达式正则")
+    })
+}
+
+fn home_path_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| Regex::new(r"(?:^|\s)~[\\/]?(?:\s|$)").expect("家目录正则"))
+}
 
 #[derive(Clone)]
 pub(crate) struct Workspace {
@@ -1269,6 +1395,7 @@ pub(crate) async fn run_workspace_command_with_env(
     timeout_ms: u64,
     extra_env: &[(String, String)],
 ) -> Result<CommandOutput, ToolError> {
+    validate_command(command)?;
     let dir = workspace.resolve(cwd, false)?;
     let metadata = tokio::fs::metadata(&dir)
         .await
@@ -2051,6 +2178,57 @@ mod tests {
             .expect("执行");
         assert_eq!(result["exit_code"], json!(0));
         assert!(result["stdout"].as_str().unwrap().contains("dimworld"));
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    #[test]
+    fn command_guard_allows_normal_build_commands() {
+        for command in [
+            "cargo test --quiet",
+            "cargo check --message-format=json",
+            "git status --short",
+            "git diff --no-ext-diff --unified=3",
+            "echo dimworld",
+        ] {
+            validate_command(command).unwrap_or_else(|err| panic!("{command}: {err}"));
+        }
+    }
+
+    #[test]
+    fn command_guard_blocks_escape_paths_and_inline_code() {
+        for command in [
+            "type C:\\Windows\\win.ini",
+            "cat /etc/passwd",
+            "type ..\\secret.txt",
+            "cd .. && dir",
+            "echo %USERPROFILE%\\secret",
+            "echo $HOME/secret",
+            "echo `whoami`",
+            "powershell -Command Get-ChildItem",
+            "cmd /c dir",
+            "python -c \"print(1)\"",
+            "node -e \"require('fs')\"",
+            "format C:",
+            "reg delete HKLM\\Software\\Test /f",
+        ] {
+            assert!(validate_command(command).is_err(), "{command} 应被拒绝");
+        }
+    }
+
+    #[tokio::test]
+    async fn shell_rejects_escape_before_spawning() {
+        let workspace = temp_workspace("shell-guard");
+        let tool = ShellRunTool {
+            workspace: workspace.clone(),
+        };
+        let error = tool
+            .call(
+                json!({"command": "type ..\\secret.txt"}),
+                &ToolContext::default(),
+            )
+            .await
+            .expect_err("越界命令应被拒绝");
+        assert!(error.to_string().contains("工作区"), "{error}");
         let _ = std::fs::remove_dir_all(&workspace.root);
     }
 }

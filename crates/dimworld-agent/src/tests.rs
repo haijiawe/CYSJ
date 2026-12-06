@@ -4,6 +4,7 @@
 //! 文本 finish、多个工具拒绝，以及原生请求失败后回退 JSON 协议。
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -14,8 +15,9 @@ use serde_json::json;
 use tokio::sync::mpsc::unbounded_channel;
 
 use crate::{
-    AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentStep, NativeToolPlanner,
-    PlannerRequest, ToolSpec,
+    AgentAction, AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentPolicy, AgentRunRequest,
+    AgentRuntime, AgentStep, NativeToolPlanner, PlannerOutput, PlannerRequest, Tool, ToolContext,
+    ToolError, ToolRegistry, ToolSpec,
 };
 
 struct ScriptedModel {
@@ -388,4 +390,159 @@ async fn layered_planner_uses_native_when_available() {
 
     assert!(matches!(output.decision, AgentDecision::Tool { .. }));
     assert_eq!(model.requests().len(), 1);
+}
+
+struct QueuePlanner {
+    decisions: Mutex<VecDeque<AgentDecision>>,
+}
+
+#[async_trait]
+impl AgentPlanner for QueuePlanner {
+    async fn decide(&self, _request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+        Ok(PlannerOutput {
+            decision: self
+                .decisions
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("scripted decision"),
+            usage: Default::default(),
+        })
+    }
+}
+
+struct FlakyTestTool {
+    calls: AtomicUsize,
+}
+
+#[async_trait]
+impl Tool for FlakyTestTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::read(
+            "test.run",
+            "scripted test runner",
+            json!({"type": "object"}),
+        )
+    }
+
+    async fn call(
+        &self,
+        _arguments: serde_json::Value,
+        _context: &ToolContext,
+    ) -> Result<serde_json::Value, ToolError> {
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        if call == 0 {
+            Ok(json!({
+                "success": false,
+                "failed": 1,
+                "failed_tests": [{"name": "tests::needs_fix"}]
+            }))
+        } else {
+            Ok(json!({
+                "success": true,
+                "failed": 0,
+                "failed_tests": []
+            }))
+        }
+    }
+}
+
+fn auto_repair_runtime(
+    decisions: Vec<AgentDecision>,
+    max_steps: usize,
+    max_repair_attempts: usize,
+) -> AgentRuntime {
+    let mut registry = ToolRegistry::new();
+    registry
+        .register(Arc::new(FlakyTestTool {
+            calls: AtomicUsize::new(0),
+        }))
+        .expect("注册测试工具");
+    let planner = Arc::new(QueuePlanner {
+        decisions: Mutex::new(decisions.into()),
+    });
+    AgentRuntime::new(
+        planner,
+        Arc::new(registry),
+        AgentPolicy {
+            max_steps,
+            max_tool_calls: max_steps,
+            auto_repair: true,
+            max_repair_attempts,
+            ..AgentPolicy::default()
+        },
+    )
+}
+
+#[tokio::test]
+async fn auto_repair_guard_blocks_finish_until_tests_pass() {
+    let runtime = auto_repair_runtime(
+        vec![
+            AgentDecision::Tool {
+                tool: "test.run".into(),
+                arguments: json!({}),
+                thought: None,
+            },
+            AgentDecision::Finish {
+                answer: "修好了".into(),
+                thought: None,
+            },
+            AgentDecision::Tool {
+                tool: "test.run".into(),
+                arguments: json!({}),
+                thought: None,
+            },
+            AgentDecision::Finish {
+                answer: "修好了".into(),
+                thought: None,
+            },
+        ],
+        5,
+        2,
+    );
+    let run = runtime.run(AgentRunRequest::new("修复测试")).await;
+
+    assert!(run.status.is_success(), "{run:?}");
+    assert_eq!(run.steps.len(), 4);
+    assert!(matches!(run.steps[1].action, AgentAction::Invalid { .. }));
+    assert_eq!(run.tool_calls, 2);
+    assert_eq!(run.answer.as_deref(), Some("修好了"));
+}
+
+#[tokio::test]
+async fn auto_repair_guard_fails_after_attempts_are_exhausted() {
+    let runtime = auto_repair_runtime(
+        vec![
+            AgentDecision::Tool {
+                tool: "test.run".into(),
+                arguments: json!({}),
+                thought: None,
+            },
+            AgentDecision::Finish {
+                answer: "先这样".into(),
+                thought: None,
+            },
+            AgentDecision::Finish {
+                answer: "还是这样".into(),
+                thought: None,
+            },
+            AgentDecision::Finish {
+                answer: "仍然这样".into(),
+                thought: None,
+            },
+        ],
+        5,
+        2,
+    );
+    let run = runtime.run(AgentRunRequest::new("修复测试")).await;
+
+    assert_eq!(run.status, crate::AgentStatus::Failed);
+    assert!(
+        run.error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("自动修复守卫"),
+        "{run:?}"
+    );
+    assert_eq!(run.tool_calls, 1);
 }

@@ -14,9 +14,12 @@ use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use proc_macro2::Span;
+use quote::ToTokens;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use syn::spanned::Spanned;
 
 use dimworld_agent::{Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolSpec};
 
@@ -44,10 +47,22 @@ pub(crate) fn coding_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
         Arc::new(CodeSearchTool {
             workspace: workspace.clone(),
         }),
+        Arc::new(CodeIndexTool {
+            workspace: workspace.clone(),
+        }),
         Arc::new(CodeDiagnosticsTool {
             workspace: workspace.clone(),
         }),
-        Arc::new(TestRunTool { workspace }),
+        Arc::new(TestRunTool {
+            workspace: workspace.clone(),
+        }),
+        Arc::new(GitStatusTool {
+            workspace: workspace.clone(),
+        }),
+        Arc::new(GitDiffTool {
+            workspace: workspace.clone(),
+        }),
+        Arc::new(GitLogTool { workspace }),
     ])
 }
 
@@ -264,6 +279,877 @@ impl Tool for CodeSearchTool {
         .map_err(|err| ToolError::Failed(format!("代码检索任务失败: {err}")))??;
         Ok(output)
     }
+}
+
+struct CodeIndexTool {
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for CodeIndexTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "code.index",
+            "构建工作区语法索引。mode=map 返回仓库地图（文件、语言、定义、导入）；mode=outline 返回单个文件的定义和导入。Rust 用 syn 解析 AST，TypeScript/JavaScript/Python 用轻量语法扫描；只读，不执行代码。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "enum": ["map", "outline"],
+                        "description": "map 返回仓库地图，outline 返回单文件大纲，默认 map"
+                    },
+                    "path": {
+                        "type": "string",
+                        "description": "工作区相对路径；map 默认 .，outline 必须是文件"
+                    },
+                    "max_files": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 5000,
+                        "description": "最多扫描文件数，默认 1200"
+                    },
+                    "max_symbols": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 20000,
+                        "description": "最多返回符号数，默认 8000"
+                    }
+                }
+            }),
+            ToolPermission::Read,
+        )
+        .with_capabilities(vec![ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let mode = arguments
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("map");
+        let path = arguments.get("path").and_then(Value::as_str).unwrap_or(".");
+        let root = self.workspace.resolve(path, false)?;
+        let max_files = arguments
+            .get("max_files")
+            .and_then(Value::as_u64)
+            .unwrap_or(1_200)
+            .clamp(1, 5_000) as usize;
+        let max_symbols = arguments
+            .get("max_symbols")
+            .and_then(Value::as_u64)
+            .unwrap_or(8_000)
+            .clamp(1, 20_000) as usize;
+        let metadata = tokio::fs::metadata(&root)
+            .await
+            .map_err(|err| ToolError::Failed(format!("读取索引路径失败: {err}")))?;
+
+        if mode == "outline" {
+            if !metadata.is_file() {
+                return Err(ToolError::InvalidArguments(
+                    "outline 模式的 path 必须是文件".into(),
+                ));
+            }
+            let content = read_code_text(&root).await?;
+            let outline = parse_code_outline(&root, &content);
+            return Ok(json!({
+                "mode": "outline",
+                "path": self.workspace.display(&root),
+                "language": outline.language,
+                "lines": outline.lines,
+                "parsed": outline.parsed,
+                "symbols": outline.symbols,
+                "imports": outline.imports,
+            }));
+        }
+        if mode != "map" {
+            return Err(ToolError::InvalidArguments(
+                "mode 只能是 map 或 outline".into(),
+            ));
+        }
+
+        let workspace = self.workspace.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            build_code_index(&workspace, &root, max_files, max_symbols)
+        })
+        .await
+        .map_err(|err| ToolError::Failed(format!("代码索引任务失败: {err}")))??;
+        Ok(result)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct CodeSymbol {
+    name: String,
+    kind: String,
+    line: usize,
+    column: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    container: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct CodeImport {
+    module: String,
+    line: usize,
+}
+
+#[derive(Debug, Default, Serialize)]
+struct CodeOutline {
+    language: String,
+    lines: usize,
+    parsed: bool,
+    symbols: Vec<CodeSymbol>,
+    imports: Vec<CodeImport>,
+}
+
+fn build_code_index(
+    workspace: &Workspace,
+    root: &Path,
+    max_files: usize,
+    max_symbols: usize,
+) -> Result<Value, ToolError> {
+    let (files, mut truncated) =
+        workspace.collect_files(root, max_files.saturating_mul(3).max(1))?;
+    let mut files_scanned = 0usize;
+    let mut total_symbols = 0usize;
+    let mut total_imports = 0usize;
+    let mut languages = std::collections::BTreeMap::<String, usize>::new();
+    let mut map = String::new();
+    let mut entries = 0usize;
+
+    for file in files {
+        let Some(_language) = code_language(&file) else {
+            continue;
+        };
+        if entries >= max_files {
+            truncated = true;
+            break;
+        }
+        let relative = workspace.display(&file);
+        if relative.is_empty() {
+            continue;
+        }
+        let Ok(content) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        if content.len() > MAX_CODE_FILE_BYTES as usize || content.contains('\0') {
+            continue;
+        }
+        files_scanned += 1;
+        let outline = parse_code_outline(&file, &content);
+        *languages.entry(outline.language.clone()).or_default() += 1;
+        entries += 1;
+        total_symbols += outline.symbols.len();
+        total_imports += outline.imports.len();
+        if map.len() < 160_000 {
+            map.push_str(&format!(
+                "{} ({}, {} lines)\n",
+                relative, outline.language, outline.lines
+            ));
+            for symbol in outline.symbols.iter().take(80) {
+                let prefix = symbol
+                    .container
+                    .as_ref()
+                    .map(|container| format!("{container}::"))
+                    .unwrap_or_default();
+                map.push_str(&format!(
+                    "  {} {}{} @ {}\n",
+                    symbol.kind, prefix, symbol.name, symbol.line
+                ));
+                if map.len() >= 160_000 {
+                    truncated = true;
+                    break;
+                }
+            }
+            for import in outline.imports.iter().take(12) {
+                map.push_str(&format!("  import {} @ {}\n", import.module, import.line));
+                if map.len() >= 160_000 {
+                    truncated = true;
+                    break;
+                }
+            }
+        } else {
+            truncated = true;
+            break;
+        }
+        if total_symbols >= max_symbols {
+            truncated = true;
+            break;
+        }
+    }
+
+    Ok(json!({
+        "mode": "map",
+        "path": workspace.display(root),
+        "files": entries,
+        "files_scanned": files_scanned,
+        "symbols": total_symbols,
+        "imports": total_imports,
+        "languages": languages,
+        "map": map,
+        "truncated": truncated,
+    }))
+}
+
+async fn read_code_text(path: &Path) -> Result<String, ToolError> {
+    let metadata = tokio::fs::metadata(path)
+        .await
+        .map_err(|err| ToolError::Failed(format!("读取代码文件失败: {err}")))?;
+    if metadata.len() > MAX_CODE_FILE_BYTES {
+        return Err(ToolError::InvalidArguments("文件超过 1MB 索引上限".into()));
+    }
+    let bytes = tokio::fs::read(path)
+        .await
+        .map_err(|err| ToolError::Failed(format!("读取代码文件失败: {err}")))?;
+    if bytes.contains(&0) {
+        return Err(ToolError::InvalidArguments("不是 UTF-8 文本文件".into()));
+    }
+    String::from_utf8(bytes).map_err(|_| ToolError::InvalidArguments("文件不是 UTF-8".into()))
+}
+
+fn code_language(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_string_lossy().to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "rs" => "rust",
+        "ts" | "tsx" | "mts" | "cts" => "typescript",
+        "js" | "jsx" | "mjs" | "cjs" => "javascript",
+        "py" | "pyi" => "python",
+        "go" => "go",
+        "java" => "java",
+        "kt" | "kts" => "kotlin",
+        "c" | "h" => "c",
+        "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => "cpp",
+        "cs" => "csharp",
+        "rb" => "ruby",
+        "php" => "php",
+        "swift" => "swift",
+        "scala" => "scala",
+        "lua" => "lua",
+        "sh" | "bash" | "zsh" => "shell",
+        _ => return None,
+    })
+}
+
+fn parse_code_outline(path: &Path, content: &str) -> CodeOutline {
+    let language = code_language(path).unwrap_or("text");
+    let mut outline = CodeOutline {
+        language: language.to_string(),
+        lines: content.lines().count(),
+        parsed: false,
+        symbols: Vec::new(),
+        imports: Vec::new(),
+    };
+    match language {
+        "rust" => {
+            if let Some(parsed) = parse_rust_outline(content) {
+                return parsed;
+            }
+        }
+        "typescript" | "javascript" => parse_braced_outline(content, false, &mut outline),
+        "python" => parse_python_outline(content, &mut outline),
+        "go" => parse_go_outline(content, &mut outline),
+        _ => {}
+    }
+    if outline.symbols.is_empty() {
+        parse_generic_outline(content, &mut outline);
+    }
+    outline
+}
+
+fn parse_rust_outline(content: &str) -> Option<CodeOutline> {
+    let file = syn::parse_file(content).ok()?;
+    let mut outline = CodeOutline {
+        language: "rust".into(),
+        lines: content.lines().count(),
+        parsed: true,
+        symbols: Vec::new(),
+        imports: Vec::new(),
+    };
+    walk_rust_items(&file.items, None, &mut outline);
+    Some(outline)
+}
+
+fn walk_rust_items(items: &[syn::Item], container: Option<&str>, outline: &mut CodeOutline) {
+    for item in items {
+        match item {
+            syn::Item::Fn(item) => push_rust_symbol(
+                &mut outline.symbols,
+                &item.sig.ident.to_string(),
+                "fn",
+                item.span(),
+                container,
+            ),
+            syn::Item::Struct(item) => push_rust_symbol(
+                &mut outline.symbols,
+                &item.ident.to_string(),
+                "struct",
+                item.span(),
+                container,
+            ),
+            syn::Item::Enum(item) => push_rust_symbol(
+                &mut outline.symbols,
+                &item.ident.to_string(),
+                "enum",
+                item.span(),
+                container,
+            ),
+            syn::Item::Trait(item) => {
+                let name = item.ident.to_string();
+                push_rust_symbol(&mut outline.symbols, &name, "trait", item.span(), container);
+                for trait_item in &item.items {
+                    if let syn::TraitItem::Fn(method) = trait_item {
+                        push_rust_symbol(
+                            &mut outline.symbols,
+                            &method.sig.ident.to_string(),
+                            "method",
+                            method.span(),
+                            Some(&name),
+                        );
+                    }
+                }
+            }
+            syn::Item::Impl(item) => {
+                let name = rust_type_name(&item.self_ty);
+                for impl_item in &item.items {
+                    match impl_item {
+                        syn::ImplItem::Fn(method) => push_rust_symbol(
+                            &mut outline.symbols,
+                            &method.sig.ident.to_string(),
+                            "method",
+                            method.span(),
+                            Some(&name),
+                        ),
+                        syn::ImplItem::Const(value) => push_rust_symbol(
+                            &mut outline.symbols,
+                            &value.ident.to_string(),
+                            "const",
+                            value.span(),
+                            Some(&name),
+                        ),
+                        syn::ImplItem::Type(value) => push_rust_symbol(
+                            &mut outline.symbols,
+                            &value.ident.to_string(),
+                            "type",
+                            value.span(),
+                            Some(&name),
+                        ),
+                        _ => {}
+                    }
+                }
+            }
+            syn::Item::Mod(item) => {
+                let name = item.ident.to_string();
+                if let Some((_, items)) = &item.content {
+                    walk_rust_items(items, Some(&name), outline);
+                } else {
+                    push_rust_symbol(&mut outline.symbols, &name, "mod", item.span(), container);
+                }
+            }
+            syn::Item::Type(item) => push_rust_symbol(
+                &mut outline.symbols,
+                &item.ident.to_string(),
+                "type",
+                item.span(),
+                container,
+            ),
+            syn::Item::Union(item) => push_rust_symbol(
+                &mut outline.symbols,
+                &item.ident.to_string(),
+                "union",
+                item.span(),
+                container,
+            ),
+            syn::Item::Const(item) => push_rust_symbol(
+                &mut outline.symbols,
+                &item.ident.to_string(),
+                "const",
+                item.span(),
+                container,
+            ),
+            syn::Item::Static(item) => push_rust_symbol(
+                &mut outline.symbols,
+                &item.ident.to_string(),
+                "static",
+                item.span(),
+                container,
+            ),
+            syn::Item::Macro(item) => {
+                if let Some(ident) = &item.ident {
+                    push_rust_symbol(
+                        &mut outline.symbols,
+                        &ident.to_string(),
+                        "macro",
+                        item.span(),
+                        container,
+                    );
+                }
+            }
+            syn::Item::Use(item) => {
+                let line = span_line(item.span());
+                outline.imports.push(CodeImport {
+                    module: item.tree.to_token_stream().to_string(),
+                    line,
+                });
+            }
+            syn::Item::ExternCrate(item) => {
+                let line = span_line(item.span());
+                outline.imports.push(CodeImport {
+                    module: item.ident.to_string(),
+                    line,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+fn push_rust_symbol(
+    symbols: &mut Vec<CodeSymbol>,
+    name: &str,
+    kind: &str,
+    span: Span,
+    container: Option<&str>,
+) {
+    symbols.push(CodeSymbol {
+        name: name.to_string(),
+        kind: kind.to_string(),
+        line: span_line(span),
+        column: Some(span.start().column + 1),
+        container: container.map(str::to_string),
+    });
+}
+
+fn rust_type_name(ty: &syn::Type) -> String {
+    if let syn::Type::Path(path) = ty
+        && let Some(segment) = path.path.segments.last()
+    {
+        return segment.ident.to_string();
+    }
+    ty.to_token_stream().to_string()
+}
+
+fn span_line(span: Span) -> usize {
+    span.start().line
+}
+
+fn parse_braced_outline(content: &str, _typescript: bool, outline: &mut CodeOutline) {
+    let mut class_scope: Option<(String, usize)> = None;
+    let mut brace_depth = 0usize;
+    for (index, line) in content.lines().enumerate() {
+        let line_number = index + 1;
+        if let Some(module) = js_import_module(line) {
+            outline.imports.push(CodeImport {
+                module,
+                line: line_number,
+            });
+        }
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with("//") && !trimmed.starts_with('*') {
+            if let Some((kind, name)) = js_definition(line) {
+                if kind == "class" || kind == "interface" || kind == "enum" {
+                    class_scope = Some((name.clone(), brace_depth));
+                }
+                outline.symbols.push(CodeSymbol {
+                    name,
+                    kind: kind.to_string(),
+                    line: line_number,
+                    column: line.find(trimmed).map(|value| value + 1),
+                    container: None,
+                });
+            } else if let Some((name, _)) = class_scope.clone()
+                && brace_depth > 0
+                && let Some(method) = js_method(line)
+            {
+                outline.symbols.push(CodeSymbol {
+                    name: method,
+                    kind: "method".into(),
+                    line: line_number,
+                    column: line.find(trimmed).map(|value| value + 1),
+                    container: Some(name),
+                });
+            }
+        }
+        brace_depth = brace_depth
+            .saturating_add(line.matches('{').count())
+            .saturating_sub(line.matches('}').count());
+        if let Some((_, depth)) = &class_scope
+            && brace_depth <= *depth
+        {
+            class_scope = None;
+        }
+    }
+}
+
+fn js_import_module(line: &str) -> Option<String> {
+    let captures = js_import_re().captures(line)?;
+    captures
+        .get(1)
+        .or_else(|| captures.get(2))
+        .map(|value| value.as_str().to_string())
+}
+
+fn js_definition(line: &str) -> Option<(String, String)> {
+    if let Some(captures) = js_definition_re().captures(line) {
+        return Some((
+            captures.get(1)?.as_str().to_string(),
+            captures.get(2)?.as_str().to_string(),
+        ));
+    }
+    let captures = js_arrow_re().captures(line)?;
+    Some(("fn".into(), captures.get(1)?.as_str().to_string()))
+}
+
+fn js_method(line: &str) -> Option<String> {
+    let captures = js_method_re().captures(line)?;
+    let name = captures.get(1)?.as_str();
+    if matches!(
+        name,
+        "if" | "for" | "while" | "switch" | "catch" | "function" | "constructor"
+    ) {
+        return None;
+    }
+    Some(name.to_string())
+}
+
+fn parse_python_outline(content: &str, outline: &mut CodeOutline) {
+    let mut stack: Vec<(usize, String)> = Vec::new();
+    for (index, line) in content.lines().enumerate() {
+        let line_number = index + 1;
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        while stack.last().is_some_and(|(level, _)| indent <= *level) {
+            stack.pop();
+        }
+        if let Some(module) = python_import_module(trimmed) {
+            outline.imports.push(CodeImport {
+                module,
+                line: line_number,
+            });
+        }
+        if let Some((kind, name)) = python_definition(trimmed) {
+            let container = stack
+                .iter()
+                .rev()
+                .find(|(_, kind)| kind == "class" || kind == "fn")
+                .map(|(_, name)| name.clone());
+            outline.symbols.push(CodeSymbol {
+                name: name.clone(),
+                kind: kind.clone(),
+                line: line_number,
+                column: Some(indent + 1),
+                container,
+            });
+            stack.push((indent, name));
+        }
+    }
+}
+
+fn python_import_module(line: &str) -> Option<String> {
+    if let Some(rest) = line.strip_prefix("from ") {
+        return rest.split_whitespace().next().map(str::to_string);
+    }
+    if let Some(rest) = line.strip_prefix("import ") {
+        return Some(rest.split_whitespace().next()?.to_string());
+    }
+    None
+}
+
+fn python_definition(line: &str) -> Option<(String, String)> {
+    let line = line.strip_prefix("async ").unwrap_or(line);
+    for (prefix, kind) in [("def ", "fn"), ("class ", "class")] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            let name = rest.split(['(', ':', ' ']).next()?.trim();
+            if !name.is_empty() {
+                return Some((kind.to_string(), name.to_string()));
+            }
+        }
+    }
+    None
+}
+
+fn parse_go_outline(content: &str, outline: &mut CodeOutline) {
+    for (index, line) in content.lines().enumerate() {
+        let line_number = index + 1;
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("func ") {
+            let name = rest
+                .trim_start_matches('(')
+                .split(['(', ' '])
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !name.is_empty() {
+                outline.symbols.push(CodeSymbol {
+                    name: name.to_string(),
+                    kind: "fn".into(),
+                    line: line_number,
+                    column: line.find(name).map(|value| value + 1),
+                    container: None,
+                });
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("type ") {
+            let name = rest.split_whitespace().next().unwrap_or("");
+            if !name.is_empty() {
+                outline.symbols.push(CodeSymbol {
+                    name: name.to_string(),
+                    kind: "type".into(),
+                    line: line_number,
+                    column: line.find(name).map(|value| value + 1),
+                    container: None,
+                });
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("import ") {
+            outline.imports.push(CodeImport {
+                module: rest.trim_matches('"').to_string(),
+                line: line_number,
+            });
+        }
+    }
+}
+
+fn parse_generic_outline(content: &str, outline: &mut CodeOutline) {
+    for (index, line) in content.lines().enumerate() {
+        if let Some((kind, name)) = match_symbol(line) {
+            outline.symbols.push(CodeSymbol {
+                name,
+                kind,
+                line: index + 1,
+                column: None,
+                container: None,
+            });
+        }
+    }
+}
+
+fn js_import_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(
+            r#"(?i)^\s*import\s+(?:.*?\s+from\s+)?["']([^"']+)["']|require\(\s*["']([^"']+)["']"#,
+        )
+        .expect("JS import 正则")
+    })
+}
+
+fn js_definition_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(
+            r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(function|class|interface|type|enum|namespace)\s+([A-Za-z_$][A-Za-z0-9_$]*)",
+        )
+        .expect("JS 定义正则")
+    })
+}
+
+fn js_arrow_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(
+            r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>",
+        )
+        .expect("JS 箭头函数正则")
+    })
+}
+
+fn js_method_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(
+            r"^\s{2,}(?:public\s+|private\s+|protected\s+|static\s+|async\s+|get\s+|set\s+)*([A-Za-z_$][A-Za-z0-9_$]*)\s*\([^)]*\)\s*(?::\s*[^{]+)?\{",
+        )
+        .expect("JS 方法正则")
+    })
+}
+
+struct GitStatusTool {
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for GitStatusTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "git.status",
+            "读取当前工作区的 Git 状态：分支、暂存/未暂存改动、未跟踪文件。只执行 `git status --short --branch`，不修改分支。需要 process 和 filesystem 能力。",
+            json!({"type": "object", "properties": {}}),
+            ToolPermission::Read,
+        )
+        .with_capabilities(vec![
+            ToolCapability::Process,
+            ToolCapability::Filesystem,
+        ])
+    }
+
+    async fn call(&self, _arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let output =
+            run_workspace_command(&self.workspace, "git status --short --branch", ".", 20_000)
+                .await?;
+        let (branch, entries) = parse_git_status(&output.stdout);
+        Ok(json!({
+            "command": "git status --short --branch",
+            "cwd": output.cwd,
+            "exit_code": output.exit_code,
+            "branch": branch,
+            "entries": entries,
+            "clean": output.exit_code == 0 && entries.is_empty(),
+            "stdout": truncate_chars(&output.stdout, 12_000),
+            "stderr": truncate_chars(&output.stderr, 4_000),
+            "truncated": output.truncated,
+        }))
+    }
+}
+
+struct GitDiffTool {
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for GitDiffTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "git.diff",
+            "读取当前工作区的 git diff，支持 staged 和单个工作区相对路径。只读，不执行 git add/commit；输出最多 20KB。需要 process 和 filesystem 能力。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "可选，工作区相对路径；空表示全部改动"},
+                    "staged": {"type": "boolean", "description": "是否读取暂存区 diff（git diff --cached），默认 false"}
+                }
+            }),
+            ToolPermission::Read,
+        )
+        .with_capabilities(vec![
+            ToolCapability::Process,
+            ToolCapability::Filesystem,
+        ])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let staged = arguments
+            .get("staged")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let mut command = String::from("git diff --no-ext-diff --unified=3");
+        if staged {
+            command.push_str(" --cached");
+        }
+        let path = arguments.get("path").and_then(Value::as_str).unwrap_or("");
+        if !path.trim().is_empty() {
+            let resolved = self.workspace.resolve(path, true)?;
+            let relative = self.workspace.display(&resolved);
+            if relative.is_empty() {
+                return Err(ToolError::InvalidArguments(
+                    "path 不能是工作区根目录".into(),
+                ));
+            }
+            command.push_str(" -- ");
+            command.push_str(&quote_command_arg(&relative));
+        }
+        let output = run_workspace_command(&self.workspace, &command, ".", 20_000).await?;
+        Ok(json!({
+            "command": command,
+            "cwd": output.cwd,
+            "exit_code": output.exit_code,
+            "staged": staged,
+            "path": path,
+            "diff": truncate_chars(&output.stdout, 20_000),
+            "stderr": truncate_chars(&output.stderr, 4_000),
+            "truncated": output.truncated || output.stdout.chars().count() > 20_000,
+        }))
+    }
+}
+
+struct GitLogTool {
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for GitLogTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "git.log",
+            "读取当前工作区最近提交，返回 commit id、标题和相对时间。默认 10 条，最多 50 条。需要 process 和 filesystem 能力。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "提交条数，默认 10"}
+                }
+            }),
+            ToolPermission::Read,
+        )
+        .with_capabilities(vec![
+            ToolCapability::Process,
+            ToolCapability::Filesystem,
+        ])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let limit = arguments
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(10)
+            .clamp(1, 50);
+        let command = format!("git log --oneline --decorate -n {limit}");
+        let output = run_workspace_command(&self.workspace, &command, ".", 20_000).await?;
+        let commits: Vec<Value> = output
+            .stdout
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .take(limit as usize)
+            .map(|line| {
+                let (id, title) = line.split_once(' ').unwrap_or((line, ""));
+                json!({"id": id, "title": title})
+            })
+            .collect();
+        Ok(json!({
+            "command": command,
+            "cwd": output.cwd,
+            "exit_code": output.exit_code,
+            "commits": commits,
+            "stdout": truncate_chars(&output.stdout, 12_000),
+            "stderr": truncate_chars(&output.stderr, 4_000),
+            "truncated": output.truncated,
+        }))
+    }
+}
+
+fn parse_git_status(stdout: &str) -> (Option<String>, Vec<Value>) {
+    let mut branch = None;
+    let mut entries = Vec::new();
+    for line in stdout.lines() {
+        if let Some(value) = line.strip_prefix("## ") {
+            branch = Some(value.trim().to_string());
+            continue;
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        let status = line.chars().take(2).collect::<String>();
+        let path = if line.chars().count() > 3 {
+            line.chars().skip(3).collect::<String>()
+        } else {
+            String::new()
+        };
+        entries.push(json!({
+            "status": status.trim(),
+            "path": path.trim(),
+            "raw": line,
+        }));
+    }
+    (branch, entries)
+}
+
+fn quote_command_arg(value: &str) -> String {
+    if value
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/'))
+    {
+        return value.to_string();
+    }
+    format!("\"{}\"", value.replace('"', "\\\""))
 }
 
 struct CodeDiagnosticsTool {
@@ -2018,6 +2904,159 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; 
             .await
             .expect("引用检索");
         assert_eq!(references["count"], 2);
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    #[test]
+    fn rust_code_index_parses_impl_methods_and_use() {
+        let source = r#"
+use serde::Serialize;
+
+pub struct Demo {
+    value: i32,
+}
+
+impl Demo {
+    pub fn new(value: i32) -> Self {
+        Self { value }
+    }
+
+    fn value(&self) -> i32 {
+        self.value
+    }
+}
+"#;
+        let outline = parse_rust_outline(source).expect("Rust AST 应可解析");
+        assert_eq!(outline.language, "rust");
+        assert!(outline.parsed);
+        assert!(
+            outline
+                .imports
+                .iter()
+                .any(|item| item.module.contains("serde"))
+        );
+        let demo = outline
+            .symbols
+            .iter()
+            .find(|symbol| symbol.name == "Demo")
+            .expect("struct Demo");
+        assert_eq!(demo.kind, "struct");
+        let new = outline
+            .symbols
+            .iter()
+            .find(|symbol| symbol.name == "new")
+            .expect("impl method new");
+        assert_eq!(new.kind, "method");
+        assert_eq!(new.container.as_deref(), Some("Demo"));
+        assert!(new.line > 0, "span-locations 应给出真实行号");
+    }
+
+    #[tokio::test]
+    async fn code_index_builds_a_cross_language_repo_map() {
+        let workspace = temp_workspace("index");
+        let source = workspace.root.join("src");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::create_dir_all(workspace.root.join("web")).unwrap();
+        std::fs::write(
+            source.join("lib.rs"),
+            "pub fn work() {}\npub struct Runner;\nimpl Runner { pub fn run(&self) {} }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            workspace.root.join("web/app.ts"),
+            "import { x } from \"./x\";\nexport class App {\n  run(): void {}\n}\n",
+        )
+        .unwrap();
+        let tool = CodeIndexTool {
+            workspace: workspace.clone(),
+        };
+        let output = tool
+            .call(json!({"mode": "map"}), &ToolContext::default())
+            .await
+            .expect("构建索引");
+        assert_eq!(output["files"], 2);
+        assert_eq!(output["languages"]["rust"], 1);
+        assert_eq!(output["languages"]["typescript"], 1);
+        let map = output["map"].as_str().expect("仓库地图");
+        assert!(map.contains("src/lib.rs"), "{map}");
+        assert!(map.contains("Runner::run"), "{map}");
+        assert!(map.contains("App::run"), "{map}");
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    #[test]
+    fn parses_git_status_entries() {
+        let (branch, entries) = parse_git_status(
+            "## main...origin/main\n M src/lib.rs\n?? notes.md\nR  old.rs -> new.rs\n",
+        );
+        assert_eq!(branch.as_deref(), Some("main...origin/main"));
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0]["status"], "M");
+        assert_eq!(entries[0]["path"], "src/lib.rs");
+        assert_eq!(entries[2]["status"], "R");
+    }
+
+    #[tokio::test]
+    async fn git_tools_read_a_real_repository() {
+        let workspace = temp_workspace("git");
+        let run_git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&workspace.root)
+                .output()
+                .expect("执行 git");
+            assert!(
+                output.status.success(),
+                "git {:?} 失败：{}",
+                args,
+                String::from_utf8_lossy(&output.stderr)
+            );
+            output
+        };
+        run_git(&["init", "-q"]);
+        run_git(&["config", "user.email", "agent@example.com"]);
+        run_git(&["config", "user.name", "Agent Test"]);
+        std::fs::write(workspace.root.join("hello.txt"), "old\n").unwrap();
+        run_git(&["add", "hello.txt"]);
+        run_git(&["commit", "-q", "-m", "init"]);
+        std::fs::write(workspace.root.join("hello.txt"), "new\n").unwrap();
+
+        let status = GitStatusTool {
+            workspace: workspace.clone(),
+        }
+        .call(json!({}), &ToolContext::default())
+        .await
+        .expect("git status");
+        assert_eq!(status["clean"], false);
+        assert!(
+            status["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["path"] == "hello.txt")
+        );
+
+        let diff = GitDiffTool {
+            workspace: workspace.clone(),
+        }
+        .call(json!({"path": "hello.txt"}), &ToolContext::default())
+        .await
+        .expect("git diff");
+        assert!(diff["diff"].as_str().unwrap().contains("+new"));
+
+        let log = GitLogTool {
+            workspace: workspace.clone(),
+        }
+        .call(json!({"limit": 5}), &ToolContext::default())
+        .await
+        .expect("git log");
+        assert_eq!(log["commits"].as_array().unwrap().len(), 1);
+        assert!(
+            log["commits"][0]["title"]
+                .as_str()
+                .unwrap()
+                .contains("init")
+        );
         let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
