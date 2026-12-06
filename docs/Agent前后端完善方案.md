@@ -40,7 +40,7 @@
 
 ```json
 {
-  "count": 25,
+  "count": 38,
   "workspace": "E:\\GitHub\\CYSJ-hybrid-20261203",
   "draft_workspace": "E:\\GitHub\\CYSJ-recovery-20261203\\data-recovered-ui\\agent-workspace",
   "tools": [
@@ -55,13 +55,13 @@
 }
 ```
 
-- 内置目录随实现增长；2026-12-06 在未配置媒体端口时为 30 个
+- 内置目录随实现增长；2026-12-06 在未配置媒体端口时为 38 个
   （`chat.search`、`memory.search`、`memory.write`、`dice.roll`、`observation.read`、
   `worldbook.read`、`character.read`、`scene.read`、`scene.update`、`summary.create`、
   `web.search`、`web.fetch`、`file.list`、`file.read`、`file.write`、`file.edit`、
   `file.glob`、`file.grep`、`file.delete`、`file.move`、`file.patch`、`file.rollback`、
   `code.search`、`code.index`、`code.diagnostics`、`test.run`、`git.status`、
-  `git.diff`、`git.log`、`shell.run`）。
+  `git.diff`、`git.log`、`shell.run`、`worldbook.patch`、`character.patch`、`story.check`、`rag.search`、`memory.consolidate`、`chapter.read`、`chapter.patch`、`outline.patch`）。
   `image.generate` / `tts.speak` 只在服务端配置了对应端口时注册。
 
 - `workspace` 是本次进程给 `file.*` / `shell.run` 用的根目录；`draft_workspace` 是考证笔记和草稿箱固定使用的数据目录，两者相互独立。前端在「可用工具」下方直接显示这两个路径。
@@ -96,6 +96,33 @@
 | `shell.run` | `process` + `filesystem` + `write` | 在工作区执行命令；命令文本统一经过 `validate_command`：拒绝盘符/UNC/POSIX 绝对路径、`..` 跳出、变量展开、命令替换、解释器壳、内联代码和危险系统命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。 |
 
 文件工具不支持任意磁盘路径，也不读取二进制；`web.fetch` 不做浏览器渲染，只返回服务端可见的文本/HTML/JSON/XML。
+
+#### 创作域工具与工具画像
+
+2026-12-06 新增 8 个创作域工具，全部注册进同一 `ToolRegistry`，原有工具不删减；未配置媒体服务时目录总数由 30 增至 38。
+
+| 工具 | 权限 | 关键行为 |
+| --- | --- | --- |
+| `worldbook.patch` | `filesystem` + `write` | 按 `upsert` / `delete` 修改真实世界书，支持字段级合并、`create_world`、`dry_run`；不伪造版本号。 |
+| `character.patch` | `filesystem` + `write` | 只改角色白名单文本字段，拒绝 `id`、`avatar`、`raw` 等底层字段；支持 `dry_run`。 |
+| `story.check` | `filesystem` | 确定性结构检查：空正文、空触发词、重复 key、场景角色不存在、角色必填字段缺失；返回 `severity` / `code` / `message` / `evidence`。 |
+| `rag.search` | `filesystem` | 词面子串检索，明确返回 `method: "lexical_substring"`；覆盖世界书、聊天、记忆、小说，返回 `snippet` / `score` / `citation`。 |
+| `memory.consolidate` | `filesystem` + `write` | 支持 `dedupe` / `compact` / `forget`、`scope`、`keep`、`dry_run`；删除走 `delete_memory`。 |
+| `chapter.read` | `filesystem` | 列项目章节或读取项目章节/大纲；不伪造不存在的正文。 |
+| `chapter.patch` | `filesystem` + `write` | 只改项目 `chapters[]` 的真实元数据（标题、世界、起始、场景），正文不在项目 JSON 的 `chapters` 中。 |
+| `outline.patch` | `filesystem` + `write` | 修改 `draft.outline`，支持 `replace` / `append` / `upsert` / `delete` 与 `expected_updated_at_ms` 并发校验，并写入 `versions` 保留回滚草稿。 |
+
+工具画像通过 `?profile=` 过滤内置工具，宿主注入的 MCP 工具默认保留：
+
+| 画像 | 工具数 | 适用场景 |
+| --- | ---: | --- |
+| `all` | 38 | 不限制，保留全部内置工具。 |
+| `roleplay` | 11 | 角色卡、世界书、场景、记忆与骰子。 |
+| `creator` | 17 | 长篇创作、章节/大纲、检索与记忆整理。 |
+| `engineering` | 19 | 代码索引、文件、命令、测试与 Git。 |
+| `general` | 16 | 通用文件、联网、检索与摘要。 |
+
+`GET /api/agent/tools?profile=creator` 返回过滤后的目录；`POST /api/agent/run`、`/run/stream`、`/resume` 可传 `"profile": "creator"`，运行快照写入 `limits.tool_profile`，恢复时沿用。
 
 #### 工作区配置
 
@@ -265,7 +292,7 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 5. 页面在 1280px、900px 和手机宽度下可用；键盘可操作审批按钮与表单。
 6. `cargo fmt --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、
    `cargo test --locked --workspace` 通过；前端静态资源可被服务端正确返回。
-7. 未配置媒体端口时 `/api/agent/tools` 返回 30 个内置工具；`web.search`/`web.fetch`
+7. 未配置媒体端口时 `/api/agent/tools` 返回 38 个内置工具；`web.search`/`web.fetch`
    声明 `network`，`file.*` / `code.search` / `code.index` 声明 `filesystem`，`shell.run`、
    `code.diagnostics`、`test.run`、`git.*` 声明 `process + filesystem + write`。
    `file.edit` / `file.delete` / `file.move` / `file.patch` / `file.rollback` 同时是 `write` 权限。
@@ -342,3 +369,5 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     `git.diff`、`git.log`；浏览器打开 `http://127.0.0.1:8014/agent` 显示
     「标准 · 30/30 工具」，点「编程」后显示「编程 · 30/30 工具」，
     `#autoRepair` 已勾选，步数与工具调用均为 24。
+
+23. 2026-12-06 创作域与画像验收：`cargo fmt --all -- --check`、`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo test --offline --workspace` 全部通过（API 212 个测试中 210 通过、2 个手动联网测试忽略）。重建 release 后以 PID `30020` 重启 8014，`GET /api/agent/tools` 返回 38 个工具；画像实测 `all=38`、`roleplay=11`、`creator=17`、`engineering=19`、`general=16`。`/agent` 含 `id="agentProfile"`，前端资源版本为 `20261206profiles1`。真实运行 `bf4e3bf6-74ac-4fc0-a591-cde59cd55507`（roleplay）与 `d6647d2f-0135-45bc-95ad-1e24707db8fc`（creator）均调用 `rag.search` 后完成。现网世界书为空，命中结果为空；命中路径由 `rag_search_returns_worldbook_memory_and_novel_citations` 单测覆盖。
