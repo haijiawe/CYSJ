@@ -235,20 +235,20 @@
 |---|---|---|---|
 | 角色卡与多开场 | ✅ | PNG `chara`/`ccv3`、JSON 导入导出、备选开场、群专用开场 | 角色版本/来源管理较弱 |
 | 人格与表达 | 🟡 | 描述、人格、场景、示例、正则、作者注 | 缺显式“价值观/目标/恐惧/秘密”结构化字段；表达一致性靠 prompt |
-| 知识边界 | 🟡 | 在场过滤、群共享/私有、悄悄话隔离 | 没有逐条记忆的可见性/可信度/时间有效性；角色仍可能知道不该知道的事 |
+| 知识边界 | 🟡 | 在场过滤、群共享/私有、悄悄话隔离；记忆条目有状态、有效期和审计 | 没有逐条记忆的可见性/置信度；角色仍可能知道不该知道的事 |
 | 提示词编排 | ✅ | 16 区块、世界书位置、预算、宏、tokenizer、`/context` | Prompt Inspector 类“最终 prompt 可视化编辑”还不够强 |
 | 世界书 | ✅ | 关键词、递归、概率、分组、深度、计时、扫描源 | 世界书与“世界状态”仍是两套东西 |
 | 长期记忆 | ✅ | 6 种 scope、摘要、事实抽取、BM25、时间窗口、向量索引 | 记忆检索强，记忆治理弱 |
-| 记忆治理 | 🟡 | `supersedes`、去重、分支复制、删除清理 | 缺来源/置信度/有效期/访问边界的统一字段；缺选择性遗忘和审计 |
-| 时间/场景状态 | ✅ | `SceneState`（故事日/时段/地点/在场/最近事件/备注）+ `ActorBelief`；单聊/群聊 header 持久化，生成时注入 | 关系/任务/物品/事件图还没做；状态靠用户或 Agent 显式写 |
+| 记忆治理 | ✅ | 状态（active/superseded/archived）、有效期半开区间、来源/操作者/备注审计、归档/恢复、召回过滤、supersede 状态迁移、后台状态筛选与有效期编辑 | 更细的 public/private/faction/character-only 可见性、置信度和“选择性遗忘/隐私删除”全链路未做 |
+| 时间/场景状态 | ✅ | `SceneState`（故事日/时段/地点/在场/最近事件/备注/场景图）+ `ActorBelief`；单聊/群聊 header 持久化，生成时注入；可按本场状态生成并写回场景图 | 关系/任务/物品/事件图还没做；状态靠用户或 Agent 显式写 |
 | 单聊叙事控制 | ✅ | 分支、重生成、继续、swipe、隐藏、书签、旁白 | 长线剧情规划仍依赖模型和用户 |
 | 多角色调度 | ✅ | 手动/轮转/点名/随机/智能、权重/冷却、pass、悄悄话 | 调度是工程规则，不是社会认知 |
 | 多角色社会认知 | 🟡 | 每个角色可持有对指定角色的态度/信任/“认为对方知道什么”，只注入自己的提示词 | 还没有从对话自动更新 belief 的机制，也没有联盟/欺骗事件类型 |
 | 表现层 | ✅ | 流式、编辑、分支、搜索、书签、导入导出、后台 | 移动端/可访问性/阅读体验还可继续打磨 |
-| 语音/多模态 | 🟡 | TTS、翻译、场景图、头像、十种表情差分（SVG/模型/上传） | 没有实时双向语音、打断；表情是确定性 chibi 图标，不是模型级视觉一致性；场景图还没和场景状态联动 |
-| 安全/隐私 | 🟡 | 单用户令牌、多租户令牌路由、CORS、限流、配额、备份、文件锁 | 多租户默认仍是单进程多 Store，独立进程/容器模式是 Docker 级隔离，不是内核级 seccomp/AppArmor；缺年龄分级、依赖/情感操纵防护、危机干预、数据删除审计 |
-| 评测/可观测性 | 🟡 | 328 个测试、真实 Chrome 冒烟、usage 账本 | 缺角色扮演 benchmark harness；没有 OOC/知识越界/长程一致性指标 |
-| 扩展/创作者生态 | 🟡 | 扩展清单、scope、开关、API 闸门；表情差分已落地 | 不能加载外部 bundle；`assets/gallery/stable-diffusion` 仍是占位 |
+| 语音/多模态 | 🟡 | TTS、翻译、头像、十种表情差分（SVG/模型/上传）；场景图按本场状态生成并写回 | 仍没有实时双向语音、打断和低延迟通话；表情是确定性 chibi 图标，不是模型级视觉一致性 |
+| 安全/隐私 | 🟡 | 单用户令牌、CORS、限流、配额、备份、文件锁、记忆归档审计 | 缺年龄分级、依赖/情感操纵防护、危机干预、数据删除审计 |
+| 评测/可观测性 | 🟡 | 432 个测试、真实 Chrome 冒烟、浏览器 CDP 服务测试、多 Agent 会诊接口测试、usage 账本 | 真实模型的角色质量 30/100 轮评分仍需人工；Agent bench 未覆盖并发恢复/取消/MCP 任务 |
+| 扩展/创作者生态 | 🟡 | 扩展清单、scope、开关、API 闸门；表情差分已落地；浏览器扩展清单 | 不能加载外部 bundle；`assets/gallery/stable-diffusion` 仍是占位 |
 
 ---
 
@@ -267,15 +267,16 @@
 | 任务规划 | ✅ | `Planner` / `LayeredPlanner` 做任务分解与重规划；群聊 actor plan 仍是发言调度，不混为一谈 |
 | 执行—观察—反思循环 | ✅ | `AgentRuntime` 的 Plan-Act-Observe-Reflect 状态机，支持多步工具调用、失败重规划、取消 |
 | 长任务状态 / checkpoint | ✅ | `AgentRun` 每步落盘、SSE 恢复、审批恢复、并发租约、分页/删除/保留策略 |
-| 多 Agent 协作 | ✅ | 群聊编排 + `AgentTeam` fan-out/合并；仍没有成员间协商、共享黑板或递归委派 |
-| 任务级评测 | ✅ | `agent_bench` 20 个固定任务；角色扮演 prompt 合同测试见 `docs/角色扮演评测基线.md` |
+| 多 Agent 协作 | ✅ | 群聊编排 + `AgentTeam` fan-out/合并；`POST /api/agent/team` 与前端“多 Agent 会诊”已接通，只读并行、主编综合；仍没有成员间协商、共享黑板或递归委派 |
+| 浏览器自动化 | ✅ | 零依赖 CDP 驱动：`browser.open/snapshot/click/type/screenshot/close`，自动启动 headless Chrome/Edge；写操作走流式审批，需“全部能力” |
+| 任务级评测 | ✅ | `agent_bench` 20 个固定任务；角色扮演 prompt 合同测试见 `docs/角色扮演评测基线.md`；另有 17 项真实工作流冒烟 |
 | 成本/预算控制 | ✅ | token 预扣、结算、每日限额、每令牌每分钟请求限流（`DIMWORLD_RATE_LIMIT_PER_MINUTE`）、步数/工具预算 |
 | 多用户/远程部署 | ❌ | 已收敛为单用户：一个数据目录、一个令牌；旧 `--tenants-dir`、`--upstream-template`、RBAC、`/api/admin/*`、`/metrics` 已移除。单实例远程部署仍可用 systemd / Compose / Caddy |
 
 **判断：**
 
 - 如果“Agent”指角色本身：当前已经过了“能演、能记、能群聊”的门槛，属于可用的角色扮演 Agent。
-- 如果“Agent”指通用任务智能体：工具、规划、权限、运行状态、MCP、评测都已落地；仍缺的是更强的真实模型质量评测和产品级实时双向语音/表情差分。
+- 如果“Agent”指通用任务智能体：工具、规划、权限、运行状态、MCP、浏览器自动化、多 Agent 只读会诊、场景图、评测都已落地；仍缺的是更强的真实模型质量评测和产品级实时双向语音；表情差分仍是确定性 chibi 图标。
 - 设定师是“窄工作流 Agent”：生成 → 校验 → 一次自修 → 预览 → CRUD 落盘，和通用 Agent 运行时是两条链。
 
 ---
@@ -301,14 +302,20 @@
 
 #### P0-2 类型化记忆与可见性
 
-当前 `MemoryRecord` 已有 `scope`、`kind`、`subject`、`importance`、`confidence`、`visibility`、`source`、`in_world_time`、`supersedes`；后台记忆表单也能编辑这些字段。
+当前 `MemoryRecord` 已有 `scope`、`kind`、`subject`、`importance`、`confidence`、`visibility`、`source`、`in_world_time`、`supersedes`、`status`、`valid_from_ms`、`valid_to_ms` 和审计记录；后台记忆表单能编辑这些字段，并支持按状态筛选、归档/恢复。
+
+已补：
+
+- `valid_from_ms` / `valid_to_ms`：半开区间 `valid_from <= now < valid_to`，未生效、过期都退出召回。
+- `status`：active / superseded / archived 显式状态机；归档是软删除，保留审计，可恢复。
+- 审计：create / update / extract / confirm / supersede / summarize / archive 记录 actor、时间、备注。
+- 召回过滤：归档、被取代、未生效、已过期记录不进入上下文。
 
 仍缺：
 
-- `valid_from` / `valid_to`：这条记忆在剧情时间里的有效期。
-- `status`：active / superseded / deleted / disputed 的显式状态机。
-- 审计日志：谁在什么时候改了什么，而不只是看 `updated_at_ms`。
 - 更细的可见性：public / private / faction / character-only；当前只有 shared/private。
+- 冲突证据（disputed）与置信度衰减。
+- 真正的“选择性遗忘/隐私删除”全链路：当前归档保留原文，物理删除仍会留下摘要和派生数据。
 
 验收：
 
@@ -329,6 +336,7 @@ SceneState {
   present: Vec<String>,
   recent_events: Vec<String>,
   notes: String,
+  image_url: Option<String>,   // 本场场景图，不参与提示词渲染
   updated_at_ms: u64,
 }
 
@@ -343,6 +351,7 @@ ActorBelief {
 ```
 
 - API：`GET/PUT /api/chats/{character}/{chat}/state`、`GET/PUT /api/groups/{group}/chats/{chat}/state`；`POST .../state/extract` 从最近 4–40 条对话让模型推断状态，只返回预览，用户确认后再 PUT 保存。
+- 场景图：`POST .../state/image` 按故事日、时段、地点、在场、最近事件和补充生成图片，写入 `media/scenes/` 并把 `image_url` 写回聊天 header；后台场景页可预览并“按本场状态生成/重新生成”。没有图像服务时返回 503。
 - 写入是全量替换；空对象/空数组清空。服务端会去空、去重、截断超长文本并把信任夹到 -100…100。
 - 生成时场景状态追加到角色 `scenario` 之后；belief 只注入 `actor_id == 当前发言者` 的那几条，群聊里不会互相看穿。
 - 后台「世界 → 场景状态」可从最近会话里选一个单聊/群聊，编辑时间、地点、在场、最近事件和角色认知，也可以点「从最近对话推断」先拿一版预览。
