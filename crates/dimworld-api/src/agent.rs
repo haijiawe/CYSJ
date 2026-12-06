@@ -2018,6 +2018,7 @@ fn is_builtin_tool(name: &str) -> bool {
             | "file.rollback"
             | "code.search"
             | "code.diagnostics"
+            | "test.run"
             | "shell.run"
     )
 }

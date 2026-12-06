@@ -55,12 +55,12 @@
 }
 ```
 
-- 内置目录随实现增长；2026-12-06 在未配置媒体端口时为 25 个
+- 内置目录随实现增长；2026-12-06 在未配置媒体端口时为 26 个
   （`chat.search`、`memory.search`、`memory.write`、`dice.roll`、`observation.read`、
   `worldbook.read`、`character.read`、`scene.read`、`scene.update`、`summary.create`、
   `web.search`、`web.fetch`、`file.list`、`file.read`、`file.write`、`file.edit`、
   `file.glob`、`file.grep`、`file.delete`、`file.move`、`file.patch`、`file.rollback`、
-  `code.search`、`code.diagnostics`、`shell.run`）。
+  `code.search`、`code.diagnostics`、`test.run`、`shell.run`）。
   `image.generate` / `tts.speak` 只在服务端配置了对应端口时注册。
 
 - `workspace` 是本次进程给 `file.*` / `shell.run` 用的根目录；`draft_workspace` 是考证笔记和草稿箱固定使用的数据目录，两者相互独立。前端在「可用工具」下方直接显示这两个路径。
@@ -87,6 +87,7 @@
 | `file.rollback` | `filesystem` + `write` | 按 `file.patch` 返回的 checkpoint id 恢复文件；只接受当前工作区的 checkpoint，可重复回滚；需要审批。 |
 | `code.search` | `filesystem` | 文本符号索引：`symbols` 列出函数/结构体/类等定义，`definition` 按名找定义，`references` 找标识符引用；不执行代码。 |
 | `code.diagnostics` | `process` + `filesystem` + `write` | 运行诊断命令（默认 `cargo check --message-format=json --quiet`），解析文件、行列、错误码和消息；需要进程能力与审批，用于修改后复验。 |
+| `test.run` | `process` + `filesystem` + `write` | 运行项目测试（默认 `cargo test --quiet`），解析 passed/failed/ignored、失败测试名、panic 消息、文件与行号；Windows 上当前 shell 没有 `link.exe` 时会自动注入已安装 Visual Studio 的 MSVC 与 Windows SDK 环境；需要进程能力与审批。 |
 | `shell.run` | `process` + `filesystem` + `write` | 在工作区执行命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。 |
 
 文件工具不支持任意磁盘路径，也不读取二进制；`web.fetch` 不做浏览器渲染，只返回服务端可见的文本/HTML/JSON/XML。
@@ -250,9 +251,9 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 5. 页面在 1280px、900px 和手机宽度下可用；键盘可操作审批按钮与表单。
 6. `cargo fmt --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、
    `cargo test --locked --workspace` 通过；前端静态资源可被服务端正确返回。
-7. 未配置媒体端口时 `/api/agent/tools` 返回 25 个内置工具；`web.search`/`web.fetch`
-   声明 `network`，`file.*` 声明 `filesystem`，`shell.run` 与 `code.diagnostics` 声明
-   `process + filesystem + write`。`file.edit` / `file.delete` / `file.move` /
+7. 未配置媒体端口时 `/api/agent/tools` 返回 26 个内置工具；`web.search`/`web.fetch`
+   声明 `network`，`file.*` 声明 `filesystem`，`shell.run`、`code.diagnostics` 与 `test.run`
+   声明 `process + filesystem + write`。`file.edit` / `file.delete` / `file.move` /
    `file.patch` / `file.rollback` 同时是 `write` 权限。
 8. 2026-12-05 本机实测：中文 `web.search("宿州天气")` 返回 5 条去重结果，摘要来自天气页；
    英文 `web.search("OpenAI")` 走 Bing RSS 返回官网；`web.fetch("https://example.com/")` 返回
@@ -285,6 +286,7 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 16. 2026-12-06 部署后浏览器实测：`GET /api/agent/tools` 返回 25 个工具；页面默认
     「标准 · 25/25 工具」、步数 6，点「编程」后变为「编程 · 25/25 工具」，
     `allow_process=true`、`allow_write=true`，步数与工具调用均为 24。
+    （当时版本；加入 `test.run` 后为 26 个。）
 
 17. 2026-12-06 本机真实修复闭环（运行 `a11858b7-99f8-4520-ba53-34c188741e76`）：
     在隔离的 `agent-e2e/demo` 中，`code.diagnostics` 返回 `E0277`、文件
@@ -304,3 +306,13 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 19. 2026-12-06 重启最新 release 后浏览器实测：默认显示「标准 · 25/25 工具」，
     `maxSteps`/`maxToolCalls` 的 DOM 上限均为 24；点「编程」后显示
     「编程 · 25/25 工具」，输入值变为 24，按钮提示同步为「把步数调到 24」。
+    （该条记录的是加入 `test.run` 之前的 25 工具版本。）
+
+20. 2026-12-06 本机真实测试修复闭环（运行 `0e364d6d-74ac-4ce5-a9cf-7dfbf7d888e3`）：
+    在 `agent-e2e/testdemo` 中，`test.run` 首次返回 `passed=0`、`failed=1`，
+    失败用例 `tests::adds_two_numbers` 定位到 `agent-e2e/testdemo/src/lib.rs:11:9`，断言
+    `left: -1, right: 5`；`file.patch` 把 `a - b` 改为 `a + b` 后再次 `test.run`
+    返回 `success=true`、`passed=1`、`failed=0`，运行状态 `completed`，共 4 次工具调用。
+    Windows 未进入 VS 开发环境时，`test.run` 自动注入 MSVC/SDK 环境，
+    实际使用 `C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat`。
+    临时项目已清理。

@@ -1259,6 +1259,16 @@ pub(crate) async fn run_workspace_command(
     cwd: &str,
     timeout_ms: u64,
 ) -> Result<CommandOutput, ToolError> {
+    run_workspace_command_with_env(workspace, command, cwd, timeout_ms, &[]).await
+}
+
+pub(crate) async fn run_workspace_command_with_env(
+    workspace: &Workspace,
+    command: &str,
+    cwd: &str,
+    timeout_ms: u64,
+    extra_env: &[(String, String)],
+) -> Result<CommandOutput, ToolError> {
     let dir = workspace.resolve(cwd, false)?;
     let metadata = tokio::fs::metadata(&dir)
         .await
@@ -1311,6 +1321,9 @@ pub(crate) async fn run_workspace_command(
         if let Ok(value) = std::env::var(key) {
             process.env(key, value);
         }
+    }
+    for (key, value) in extra_env {
+        process.env(key, value);
     }
     let mut child = process
         .spawn()
