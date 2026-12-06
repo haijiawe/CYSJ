@@ -9,8 +9,8 @@ import {
   providerDisplayName,
   withToken,
   toast,
-} from "./core.js";
-import { assetUrl, downloadFile } from "../shared.js";
+} from "./core.js?v=20261206team3";
+import { assetUrl, downloadFile } from "../shared.js?v=20261206team3";
 
 const esc = escapeHtml;
 
@@ -135,6 +135,10 @@ const CSS = `
   background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:11.5px;line-height:1.55;outline:none;
 }
 #adminView .bsx-field textarea{resize:vertical;min-height:64px}
+#adminView .bsx-actions select{
+  padding:6px 9px;border:1px solid var(--line);border-radius:6px;
+  background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:11px;outline:none;
+}
 #adminView .bsx-field input:focus,#adminView .bsx-field textarea:focus,#adminView .bsx-field select:focus{
   border-color:rgba(211,165,102,.55);background:rgba(211,165,102,.04);
 }
@@ -780,7 +784,7 @@ function bindWorlds(panel) {
 }
 
 // ── 记忆 ────────────────────────────────────────────────────────────
-const memory = { scopes: [], scope: null, records: [], record: null, isNew: false };
+const memory = { scopes: [], scope: null, records: [], record: null, isNew: false, status: "" };
 
 function memoryQuery(scope) {
   const params = new URLSearchParams();
@@ -788,7 +792,31 @@ function memoryQuery(scope) {
   for (const key of ["character_id", "chat_id", "group_id", "world_id"]) {
     if (scope[key]) params.set(key, scope[key]);
   }
+  if (memory.status) params.set("status", memory.status);
   return params.toString();
+}
+
+function memoryStatusLabel(status) {
+  return { active: "有效", superseded: "已被取代", archived: "已归档" }[status] || status || "有效";
+}
+
+function memoryStatusTag(status) {
+  return `<span class="bsx-tag">${esc(memoryStatusLabel(status))}</span>`;
+}
+
+function memoryStampInput(ms) {
+  if (!ms) return "";
+  const date = new Date(Number(ms));
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function memoryStampValue(value) {
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const stamp = Date.parse(text);
+  return Number.isFinite(stamp) ? stamp : null;
 }
 
 function memoryScopeLabel(item) {
@@ -808,18 +836,22 @@ function renderMemory(panel) {
   const recordCards = records.length
     ? records.map((item) => `
       <button class="bsx-card" type="button" data-mem-record="${esc(item.id)}" style="text-align:left;width:100%;cursor:pointer">
-        <header><b>${esc(item.kind || "fact")}</b><span>${esc(String(item.importance ?? 0))} 重要度</span></header>
+        <header><b>${esc(item.kind || "fact")}</b><span>${esc(String(item.importance ?? 0))} 重要度 · ${esc(memoryStatusLabel(item.status))}</span></header>
         <p>${esc(item.text || "")}</p>
-        <div class="meta">${(item.tags || []).map((tag) => `<span class="bsx-tag">${esc(tag)}</span>`).join("")}</div>
+        <div class="meta">${(item.tags || []).map((tag) => `<span class="bsx-tag">${esc(tag)}</span>`).join("")}${item.audit?.length ? `<span class="bsx-tag">审计 ${item.audit.length}</span>` : ""}</div>
       </button>`).join("")
     : empty("这个作用域还没有记忆");
   const form = memory.record
     ? memoryForm(memory.record, memory.isNew)
     : `<p class="bsx-note">选择一条记忆进行编辑，或新增一条。</p>`;
+  const statusOptions = [["", "全部状态"], ["active", "有效"], ["superseded", "已被取代"], ["archived", "已归档"]];
   const detail = `
     <div class="bsx-detail-head">
-      <div><h3>${esc(memory.scope ? memoryScopeLabel(scopes.find((s) => JSON.stringify(s.scope) === JSON.stringify(memory.scope)) || { scope: memory.scope }) : "记忆")}</h3><span class="sub">按作用域隔离 · 保存后立即入库</span></div>
-      <div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="mem-new">新增记忆</button></div>
+      <div><h3>${esc(memory.scope ? memoryScopeLabel(scopes.find((s) => JSON.stringify(s.scope) === JSON.stringify(memory.scope)) || { scope: memory.scope }) : "记忆")}</h3><span class="sub">按作用域隔离 · 有有效期 · 归档不物理删除</span></div>
+      <div class="bsx-actions">
+        <select class="bsx-select" data-mem-status aria-label="按状态筛选">${statusOptions.map(([value, label]) => `<option value="${value}" ${memory.status === value ? "selected" : ""}>${label}</option>`).join("")}</select>
+        <button class="bsx-btn primary" type="button" data-act="mem-new">新增记忆</button>
+      </div>
     </div>
     <div class="bsx-cards">${recordCards}</div>
     ${form}`;
@@ -828,28 +860,35 @@ function renderMemory(panel) {
 
 function memoryForm(record, isNew) {
   const kinds = ["fact", "event", "relationship", "promise", "preference", "secret", "world_state", "summary"];
+  const statuses = [["active", "有效"], ["superseded", "已被取代"], ["archived", "已归档"]];
+  const audit = (record.audit || []).slice(-6).reverse();
   return `
     <form class="bsx-form" data-form="memory" autocomplete="off" style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)">
       <div class="bsx-detail-head">
         <div><h3>${esc(isNew ? "新增记忆" : "编辑记忆")}</h3><span class="sub">${esc(record.id || "尚未保存")}</span></div>
         <div class="bsx-actions">
+          ${isNew ? "" : `<button class="bsx-btn" type="button" data-act="mem-archive">${record.status === "archived" ? "恢复" : "归档"}</button>`}
           ${isNew ? "" : `<button class="bsx-btn danger" type="button" data-act="mem-delete">删除</button>`}
           <button class="bsx-btn primary" type="submit">保存</button>
         </div>
       </div>
       <div class="bsx-grid">
         <div class="bsx-field"><label for="bsx-memory-kind">类型</label><select id="bsx-memory-kind" name="kind">${kinds.map((kind) => `<option value="${kind}" ${record.kind === kind ? "selected" : ""}>${kind}</option>`).join("")}</select></div>
+        <div class="bsx-field"><label for="bsx-memory-status">状态</label><select id="bsx-memory-status" name="status">${statuses.map(([value, label]) => `<option value="${value}" ${(record.status || "active") === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
         ${field("主体", "subject", record.subject || "")}
         ${field("重要度 0-100", "importance", record.importance ?? 50, { type: "number" })}
         ${field("可信度 0-1", "confidence", record.confidence ?? 0.8, { type: "number" })}
         ${field("故事内时间", "in_world_time", record.in_world_time || "", { placeholder: "第 3 天傍晚" })}
+        ${field("生效开始", "valid_from_ms", memoryStampInput(record.valid_from_ms), { type: "datetime-local" })}
+        ${field("生效结束", "valid_to_ms", memoryStampInput(record.valid_to_ms), { type: "datetime-local" })}
         <div class="bsx-field"><label for="bsx-memory-visibility">可见性</label><select id="bsx-memory-visibility" name="visibility"><option value="shared" ${record.visibility !== "private" ? "selected" : ""}>shared</option><option value="private" ${record.visibility === "private" ? "selected" : ""}>private</option></select></div>
       </div>
       ${field("正文", "text", record.text || "", { textarea: true, rows: 5 })}
       ${field("标签（逗号分隔）", "tags", (record.tags || []).join(", "))}
       ${field("覆盖的旧记忆 id（逗号分隔）", "supersedes", (record.supersedes || []).join(", "))}
       ${field("来源 source（JSON，可修正）", "source", JSON.stringify(record.source || {}, null, 2), { textarea: true, rows: 4 })}
-      <p class="bsx-note">现实时钟 created_at ${esc(formatStamp(record.created_at_ms))} · updated_at ${esc(formatStamp(record.updated_at_ms))}。source 记录抽取来源，supersedes 用于人工合并。</p>
+      <p class="bsx-note">现实时钟 created_at ${esc(formatStamp(record.created_at_ms))} · updated_at ${esc(formatStamp(record.updated_at_ms))}。有效期留空表示永久有效；归档记录保留审计但不再召回。</p>
+      ${audit.length ? `<div class="bsx-note"><b>最近审计</b>${audit.map((entry) => `<div>${esc(entry.action)} · ${esc(entry.actor || "system")} · ${esc(formatStamp(entry.at_ms))}${entry.note ? ` · ${esc(entry.note)}` : ""}</div>`).join("")}</div>` : ""}
     </form>`;
 }
 
@@ -897,6 +936,22 @@ function bindMemory(panel) {
       memory.isNew = true;
       renderMemory(panel);
     }
+    if (act === "mem-archive" && memory.record?.id) {
+      const archived = memory.record.status !== "archived";
+      try {
+        const saved = await postJSON("api/memory/archive", {
+          scope: memory.scope,
+          id: memory.record.id,
+          archived,
+          reason: archived ? "后台手动归档" : "后台手动恢复",
+        });
+        memory.record = saved.record || saved;
+        await loadMemory(panel);
+        toast(archived ? "记忆已归档，不再参与召回" : "记忆已恢复");
+      } catch (err) {
+        toast(err.message, true);
+      }
+    }
     if (act === "mem-delete" && memory.record?.id) {
       if (!confirm("删除这条记忆？")) return;
       try {
@@ -908,6 +963,12 @@ function bindMemory(panel) {
         toast(err.message, true);
       }
     }
+  });
+  panel.addEventListener("change", async (event) => {
+    if (!event.target.matches("[data-mem-status]")) return;
+    memory.status = String(event.target.value || "");
+    memory.record = null;
+    await loadMemory(panel);
   });
   panel.addEventListener("submit", async (event) => {
     if (event.target.dataset.form !== "memory") return;
@@ -926,10 +987,17 @@ function bindMemory(panel) {
     }
     const confidence = Number(data.get("confidence") ?? 0.8);
     const importance = Number(data.get("importance") ?? 50);
+    const validFrom = memoryStampValue(data.get("valid_from_ms"));
+    const validTo = memoryStampValue(data.get("valid_to_ms"));
+    if (validFrom !== null && validTo !== null && validTo <= validFrom) {
+      toast("生效结束必须晚于生效开始", true);
+      return;
+    }
     const record = {
       ...memory.record,
       scope: memory.scope,
       kind: String(data.get("kind") || "fact"),
+      status: String(data.get("status") || "active"),
       subject: String(data.get("subject") || "").trim() || null,
       text: String(data.get("text") || "").trim(),
       importance: Math.max(0, Math.min(100, Number.isFinite(importance) ? importance : 50)),
@@ -938,6 +1006,8 @@ function bindMemory(panel) {
       tags: String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean),
       supersedes: String(data.get("supersedes") || "").split(",").map((v) => v.trim()).filter(Boolean),
       in_world_time: String(data.get("in_world_time") || "").trim() || null,
+      valid_from_ms: validFrom,
+      valid_to_ms: validTo,
       source,
     };
     try {
@@ -1384,6 +1454,12 @@ function sceneDetail() {
       </div>
     </div>
     <div class="bsx-note">场景状态和角色认知存在聊天 header 里，会跟着分支、导出和恢复一起走。角色认知只注入对应角色自己的提示词。</div>
+    <div class="bsx-card" style="margin-bottom:10px">
+      <header><b>场景图</b><button class="bsx-btn" type="button" data-act="scene-image">${value.image_url ? "重新生成" : "按本场状态生成"}</button></header>
+      ${value.image_url
+        ? `<img src="${esc(assetUrl(value.image_url))}" alt="本场场景图" style="width:100%;border-radius:8px;display:block" />`
+        : `<p class="bsx-note" style="margin:0">还没有场景图。生成时会读取故事日、时段、地点、在场、最近事件和补充，不需要再写提示词。</p>`}
+    </div>
     <form class="bsx-form" data-scene-form autocomplete="off">
       <div class="bsx-grid">
         ${field("故事日", "scene-day", value.day ?? "", { type: "number" })}
@@ -1457,12 +1533,12 @@ function splitLines(value) {
 
 async function saveScene(panel) {
   const form = panel.querySelector("[data-scene-form]");
-  if (!form || !scene.selected) return;
+  if (!form || !scene.selected) return false;
   const dayText = sceneFormValue(form, "scene-day");
   const day = dayText === "" ? null : Number(dayText);
   if (day !== null && !Number.isFinite(day)) {
     toast("故事日必须是数字", true);
-    return;
+    return false;
   }
   const beliefs = [...form.querySelectorAll("[data-belief]")].map((card) => {
     const get = (key) => card.querySelector(`[data-belief-key="${key}"]`)?.value ?? "";
@@ -1484,6 +1560,7 @@ async function saveScene(panel) {
       present: splitList(sceneFormValue(form, "scene-present")),
       recent_events: splitLines(sceneFormValue(form, "scene-events")),
       notes: sceneFormValue(form, "scene-notes"),
+      image_url: scene.data?.scene?.image_url ?? null,
     },
     beliefs,
   };
@@ -1492,8 +1569,10 @@ async function saveScene(panel) {
     scene.error = "";
     renderScene(panel);
     toast("本场状态已保存");
+    return true;
   } catch (err) {
     toast(err.message, true);
+    return false;
   }
 }
 
@@ -1538,6 +1617,23 @@ function bindScene(panel) {
         toast("已推断，确认后点保存");
       } catch (err) {
         toast(err.message, true);
+      } finally {
+        if (button?.isConnected) button.disabled = false;
+      }
+      return;
+    }
+    if (act === "scene-image") {
+      if (!scene.selected) return;
+      const button = event.target.closest("[data-act]");
+      if (button) button.disabled = true;
+      try {
+        if (!(await saveScene(panel))) return;
+        toast("正在按本场状态生成场景图…");
+        const result = await send("POST", scenePath(scene.selected, "/image"), {});
+        toast(result.url ? "场景图已生成并写回本场状态" : "场景图已生成");
+        await loadSceneState(panel, scene.selected);
+      } catch (err) {
+        toast(`生成场景图失败：${err.message}`, true);
       } finally {
         if (button?.isConnected) button.disabled = false;
       }

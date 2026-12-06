@@ -108,6 +108,16 @@ const el = {
   sidebarClose: $("sidebarClose"),
   historyToggle: $("historyToggle"),
   agentBody: $("agentBody"),
+  teamBtn: $("agentTeamBtn"),
+  teamDialog: $("teamDialog"),
+  teamDialogClose: $("teamDialogClose"),
+  teamDialogCancel: $("teamDialogCancel"),
+  teamGoal: $("teamGoal"),
+  teamRoles: $("teamRoles"),
+  teamSynthesize: $("teamSynthesize"),
+  teamResult: $("teamResult"),
+  teamStatus: $("teamStatus"),
+  teamRunBtn: $("teamRunBtn"),
 };
 
 const state = {
@@ -1899,7 +1909,91 @@ function initRolePickers() {
   setRole(document.querySelector(".app")?.classList.contains("creator-open") ? "creator" : "agent");
 }
 
+function teamRoles() {
+  return [...(el.teamRoles?.querySelectorAll(".team-role") || [])]
+    .map((role) => ({
+      name: role.querySelector("[data-team-name]")?.value?.trim() || "",
+      system: role.querySelector("[data-team-system]")?.value?.trim() || "",
+    }))
+    .filter((role) => role.name && role.system);
+}
+
+function renderTeamResult(data) {
+  if (!el.teamResult) return;
+  const members = Array.isArray(data.members) ? data.members : [];
+  el.teamResult.hidden = false;
+  el.teamResult.innerHTML = `
+    <div class="team-result-head"><b>主编结论</b><span class="muted">${members.filter((member) => member.status === "completed").length}/${members.length} 名成员完成 · ${Number(data.usage) || 0} token</span></div>
+    <div class="team-answer">${escapeHtml(data.answer || "没有返回结论")}</div>
+    ${data.synthesis_error ? `<p class="muted">主编综合失败：${escapeHtml(data.synthesis_error)}</p>` : ""}
+    <div class="team-member-grid">${members.map((member) => `
+      <article class="team-member">
+        <header><b>${escapeHtml(member.name || "成员")}</b><span>${escapeHtml(member.status || "")} · ${Number(member.steps) || 0} 步 · ${Number(member.tool_calls) || 0} 工具</span></header>
+        <p>${escapeHtml(member.answer || member.error || "没有返回内容")}</p>
+      </article>`).join("")}</div>`;
+}
+
+async function runAgentTeam() {
+  const goal = el.teamGoal?.value?.trim() || "";
+  const roles = teamRoles();
+  if (!goal) {
+    toast("先写一个会诊目标", true);
+    el.teamGoal?.focus();
+    return;
+  }
+  if (!roles.length) {
+    toast("至少保留一名成员，并填写名称和职责", true);
+    return;
+  }
+  if (state.streaming) {
+    toast("当前单 Agent 任务还在执行，先停止或等它结束", true);
+    return;
+  }
+  if (el.teamRunBtn) {
+    el.teamRunBtn.disabled = true;
+    el.teamRunBtn.textContent = "会诊中…";
+  }
+  if (el.teamStatus) el.teamStatus.textContent = `${roles.length} 名成员并行执行中，可能需要几十秒…`;
+  el.teamResult.hidden = true;
+  try {
+    const data = await postJSON("api/agent/team", {
+      goal,
+      roles,
+      max_steps: Math.min(8, Math.max(3, Number(el.maxSteps?.value) || 5)),
+      synthesize: el.teamSynthesize?.checked !== false,
+      profile: el.profile?.value || "general",
+    });
+    renderTeamResult(data);
+    if (el.teamStatus) el.teamStatus.textContent = `完成 ${Number(data.completed) || 0}/${roles.length} 名成员`;
+    toast("多 Agent 会诊完成");
+  } catch (err) {
+    if (el.teamStatus) el.teamStatus.textContent = "会诊失败";
+    toast(`会诊失败：${err.message}`, true);
+  } finally {
+    if (el.teamRunBtn) {
+      el.teamRunBtn.disabled = false;
+      el.teamRunBtn.textContent = "开始会诊";
+    }
+  }
+}
+
+function openTeamDialog() {
+  if (!el.teamDialog) return;
+  if (!el.teamDialog.open) el.teamDialog.showModal();
+  if (el.teamGoal && !el.teamGoal.value.trim()) {
+    el.teamGoal.value = el.goal?.value?.trim() || "";
+  }
+  el.teamGoal?.focus();
+}
+
 function bind() {
+  el.teamBtn?.addEventListener("click", openTeamDialog);
+  el.teamDialogClose?.addEventListener("click", () => el.teamDialog?.close());
+  el.teamDialogCancel?.addEventListener("click", () => el.teamDialog?.close());
+  el.teamRunBtn?.addEventListener("click", () => void runAgentTeam());
+  el.teamDialog?.addEventListener("click", (event) => {
+    if (event.target === el.teamDialog) el.teamDialog.close();
+  });
   el.form.addEventListener("submit", (event) => {
     event.preventDefault();
     void startRun("new");

@@ -21,6 +21,7 @@ pub(crate) fn rank_memory_records(
         .collect();
     let candidates: Vec<MemoryRecord> = records
         .into_iter()
+        .filter(|record| record.is_effective_at(now))
         .filter(|record| !superseded.contains(record.id.as_str()))
         .filter(|record| {
             subject
@@ -352,6 +353,22 @@ mod tests {
             hits[0].record.id, "short",
             "同样命中一次，长文档该被长度归一再压下去"
         );
+    }
+
+    #[test]
+    fn recall_skips_archived_and_expired_records() {
+        let now = current_time_ms();
+        let mut archived = recall_record("archived", "北边的路被雪封了", 100);
+        archived.status = dimworld_domain::MemoryStatus::Archived;
+        let mut expired = recall_record("expired", "北边的路暂时封了", 100);
+        expired.valid_from_ms = Some(now.saturating_sub(10_000));
+        expired.valid_to_ms = Some(now.saturating_sub(5_000));
+        let mut future = recall_record("future", "北边的路明天才封", 100);
+        future.valid_from_ms = Some(now + 60_000);
+        let active = recall_record("active", "北边的路今晚封了", 40);
+        let hits = rank_memory_records(vec![archived, expired, future, active], "北边", None, 10);
+        let ids: Vec<&str> = hits.iter().map(|hit| hit.record.id.as_str()).collect();
+        assert_eq!(ids, vec!["active"]);
     }
 
     #[test]

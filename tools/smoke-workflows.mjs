@@ -202,7 +202,7 @@ async function main() {
   }
   log(`CYSJ smoke base=${base} media=${localSkills ? 'local-skills' : 'none'}`);
 
-  const expectedTools = localSkills ? 44 : 39;
+  const expectedTools = localSkills ? 50 : 45;
   const ids = {
     world: `smoke-world-${suffix}`,
     preset: `smoke-preset-${suffix}`,
@@ -245,8 +245,8 @@ async function main() {
       }
     }
     const expectedProfiles = localSkills
-      ? { roleplay: 11, creator: 23, engineering: 19, general: 22 }
-      : { roleplay: 11, creator: 18, engineering: 19, general: 17 };
+      ? { roleplay: 11, creator: 23, engineering: 25, general: 28 }
+      : { roleplay: 11, creator: 18, engineering: 25, general: 23 };
     for (const [profile, count] of Object.entries(expectedProfiles)) {
       const response = await request('GET', `/api/agent/tools?profile=${profile}`);
       assert(response.data.count === count, `${profile} count=${response.data.count}，期望 ${count}`);

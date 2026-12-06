@@ -16,7 +16,9 @@ use axum::{
 use dimworld_contract::{ChatStateResponse, ChatStateUpdate};
 use dimworld_domain::{ActorBelief, ChatFile, SceneState};
 use dimworld_llm::{ChatRequest, InMessage};
+use dimworld_services::ImageRequest;
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 use crate::ApiError;
 use crate::ApiState;
@@ -34,6 +36,13 @@ pub(crate) enum ChatTarget {
 pub(crate) struct ExtractStateRequest {
     #[serde(default)]
     limit: Option<usize>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct SceneImageRequest {
+    /// 额外画面要求；为空时完全按场景状态构图。
+    #[serde(default)]
+    prompt: Option<String>,
 }
 
 fn load_chat(state: &ApiState, target: ChatTarget, chat_id: &str) -> Result<ChatFile, ApiError> {
@@ -115,6 +124,111 @@ pub(crate) async fn put_group_state(
     apply_update(&mut chat, body)?;
     save_chat(&state, ChatTarget::Group(group), &chat_id, &chat)?;
     Ok(Json(response(&chat)))
+}
+
+fn scene_image_prompt(scene: &SceneState, extra: Option<&str>) -> String {
+    let mut parts = Vec::new();
+    if let Some(day) = scene.day {
+        parts.push(format!("故事第 {day} 天"));
+    }
+    if !scene.time_of_day.trim().is_empty() {
+        parts.push(scene.time_of_day.trim().to_string());
+    }
+    if !scene.location.trim().is_empty() {
+        parts.push(format!("地点：{}", scene.location.trim()));
+    }
+    if !scene.present.is_empty() {
+        parts.push(format!("在场：{}", scene.present.join("、")));
+    }
+    if !scene.recent_events.is_empty() {
+        parts.push(format!("最近发生：{}", scene.recent_events.join("；")));
+    }
+    if !scene.notes.trim().is_empty() {
+        parts.push(format!("补充：{}", scene.notes.trim()));
+    }
+    if let Some(extra) = extra.map(str::trim).filter(|value| !value.is_empty()) {
+        parts.push(format!("画面要求：{extra}"));
+    }
+    format!(
+        "二次元动画场景插画，{}。电影感构图，环境光与氛围一致，不出现文字、水印或现代 UI。",
+        if parts.is_empty() {
+            "一个安静的角色扮演场景".to_string()
+        } else {
+            parts.join("；")
+        }
+    )
+}
+
+async fn generate_scene_image(
+    state: &Arc<ApiState>,
+    target: ChatTarget,
+    chat_id: &str,
+    body: SceneImageRequest,
+) -> Result<Json<Value>, ApiError> {
+    let mut chat = load_chat(state, target.clone(), chat_id)?;
+    let scene = chat.scene_state().unwrap_or_default();
+    let prompt = scene_image_prompt(&scene, body.prompt.as_deref());
+    let image = state
+        .services
+        .image
+        .as_ref()
+        .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "未配置图像服务"))?;
+    let result = image
+        .generate(ImageRequest {
+            prompt: prompt.clone(),
+            size: Some("1024x1024".into()),
+            model: Some(state.services.image_model.clone()),
+            response_format: Some("b64_json".into()),
+        })
+        .await
+        .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))?;
+    let url = if let Some(bytes) = result.bytes {
+        let dir = state.engine.store.media_dir().join("scenes");
+        std::fs::create_dir_all(&dir).map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("创建场景图目录失败: {err}"),
+            )
+        })?;
+        let name = format!("{}.png", uuid::Uuid::new_v4());
+        std::fs::write(dir.join(&name), &bytes).map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("保存场景图失败: {err}"),
+            )
+        })?;
+        format!("media/scenes/{name}")
+    } else {
+        result
+            .url
+            .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "图像服务没有返回图片"))?
+    };
+    let mut next = scene;
+    next.image_url = Some(url.clone());
+    next.updated_at_ms = dimworld_store::current_time_ms();
+    chat.set_scene_state(&next);
+    save_chat(state, target, chat_id, &chat)?;
+    Ok(Json(json!({
+        "url": url,
+        "prompt": prompt,
+        "scene": next,
+    })))
+}
+
+pub(crate) async fn generate_character_scene_image(
+    State(state): State<Arc<ApiState>>,
+    Path((character, chat_id)): Path<(String, String)>,
+    Json(body): Json<SceneImageRequest>,
+) -> Result<Json<Value>, ApiError> {
+    generate_scene_image(&state, ChatTarget::Character(character), &chat_id, body).await
+}
+
+pub(crate) async fn generate_group_scene_image(
+    State(state): State<Arc<ApiState>>,
+    Path((group, chat_id)): Path<(String, String)>,
+    Json(body): Json<SceneImageRequest>,
+) -> Result<Json<Value>, ApiError> {
+    generate_scene_image(&state, ChatTarget::Group(group), &chat_id, body).await
 }
 
 fn apply_update(chat: &mut ChatFile, body: ChatStateUpdate) -> Result<(), ApiError> {
@@ -476,6 +590,7 @@ mod tests {
                     present: vec!["lyra".into(), " lyra ".into(), "".into()],
                     recent_events: vec!["雪停了".into(), "雪停了".into()],
                     notes: "炉火很旺".into(),
+                    image_url: None,
                     updated_at_ms: 0,
                 },
                 beliefs: vec![

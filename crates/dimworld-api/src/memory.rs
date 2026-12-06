@@ -103,7 +103,7 @@ pub(crate) async fn summarize_group_memory(
         .filter(|record| record.kind == MemoryKind::Summary)
         .map(|record| record.id)
         .collect();
-    let record = MemoryRecord {
+    let mut record = MemoryRecord {
         scope,
         subject: member_id.map(|id| format!("character:{id}")),
         kind: MemoryKind::Summary,
@@ -126,6 +126,11 @@ pub(crate) async fn summarize_group_memory(
         supersedes,
         ..Default::default()
     };
+    record.audit(
+        "summarize",
+        Some("memory-agent".into()),
+        Some("会话摘要".into()),
+    );
     let saved = state
         .engine
         .store
@@ -375,6 +380,11 @@ pub(crate) fn save_extracted_facts(
             if !record.tags.iter().any(|tag| tag == "自动抽取") {
                 record.tags.push("自动抽取".into());
             }
+            record.audit(
+                "confirm",
+                Some("memory-agent".into()),
+                Some("抽取到同义事实，提升置信度".into()),
+            );
             let updated = record.clone();
             let saved_record = state
                 .engine
@@ -390,7 +400,18 @@ pub(crate) fn save_extracted_facts(
             .filter(|id| records.iter().any(|record| &record.id == *id))
             .cloned()
             .collect();
-        let record = MemoryRecord {
+        for old_id in &valid_supersedes {
+            if let Some(old) = records.iter_mut().find(|record| &record.id == old_id) {
+                old.status = MemoryStatus::Superseded;
+                old.updated_at_ms = now;
+                old.audit(
+                    "supersede",
+                    Some("memory-agent".into()),
+                    Some(fact.text.clone()),
+                );
+            }
+        }
+        let mut record = MemoryRecord {
             scope: scope.clone(),
             subject: canonical_memory_subject(fact.subject.as_deref(), subject_aliases),
             kind: fact.kind,
@@ -412,14 +433,28 @@ pub(crate) fn save_extracted_facts(
                 .map(str::to_string),
             created_at_ms: now,
             updated_at_ms: now,
-            supersedes: valid_supersedes,
+            supersedes: valid_supersedes.clone(),
             ..Default::default()
         };
+        record.audit(
+            "extract",
+            Some("memory-agent".into()),
+            Some(format!("来源 {:?}", source.chat_kind)),
+        );
         let saved_record = state
             .engine
             .store
             .save_memory_record(&record)
             .map_err(ApiError::from_store)?;
+        for old_id in &valid_supersedes {
+            if let Some(old) = records.iter().find(|record| &record.id == old_id).cloned() {
+                state
+                    .engine
+                    .store
+                    .save_memory_record(&old)
+                    .map_err(ApiError::from_store)?;
+            }
+        }
         records.push(saved_record.clone());
         saved.push(saved_record);
     }
@@ -602,8 +637,24 @@ pub(crate) struct MemoryListQuery {
     subject: Option<String>,
     q: Option<String>,
     limit: Option<usize>,
+    /// 可选状态过滤：active / superseded / archived；不传则返回全部。
+    status: Option<String>,
     /// 后台记忆总览：列出所有角色 / 最近会话 / 群 / 世界的作用域，而不只当前上下文。
     all: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct MemoryArchiveRequest {
+    scope: MemoryScope,
+    id: String,
+    #[serde(default = "default_archive_state")]
+    archived: bool,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+fn default_archive_state() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize)]
@@ -660,9 +711,21 @@ pub(crate) fn filter_memory_records(
     mut records: Vec<MemoryRecord>,
     subject: Option<&str>,
     q: Option<&str>,
+    status: Option<&str>,
     limit: usize,
 ) -> Vec<MemoryRecord> {
     records.retain(|record| {
+        if let Some(status) = status.map(str::trim).filter(|s| !s.is_empty()) {
+            let matches = match status {
+                "active" => record.status == MemoryStatus::Active,
+                "superseded" => record.status == MemoryStatus::Superseded,
+                "archived" => record.status == MemoryStatus::Archived,
+                _ => true,
+            };
+            if !matches {
+                return false;
+            }
+        }
         if let Some(subject) = subject.map(str::trim).filter(|s| !s.is_empty())
             && record.subject.as_deref() != Some(subject)
             && !record
@@ -718,6 +781,7 @@ pub(crate) async fn list_memory(
         records,
         query.subject.as_deref(),
         query.q.as_deref(),
+        query.status.as_deref(),
         query.limit.unwrap_or(100).min(500),
     );
     let owner = scope.owner_key();
@@ -734,6 +798,9 @@ pub(crate) async fn create_memory(
 ) -> Result<Json<MemoryRecordResponse>, ApiError> {
     validate_memory_record(&record)?;
     record.id.clear();
+    record.status = MemoryStatus::Active;
+    record.audit.clear();
+    record.audit("create", Some("api".into()), None);
     let saved = state
         .engine
         .store
@@ -748,7 +815,50 @@ pub(crate) async fn update_memory(
     Json(mut record): Json<MemoryRecord>,
 ) -> Result<Json<MemoryRecordResponse>, ApiError> {
     validate_memory_record(&record)?;
-    record.id = id;
+    record.id = id.clone();
+    let existing = state
+        .engine
+        .store
+        .load_memory(&record.scope)
+        .map_err(ApiError::from_store)?
+        .into_iter()
+        .find(|item| item.id == id);
+    if let Some(existing) = existing {
+        record.created_at_ms = existing.created_at_ms;
+        record.audit = existing.audit;
+    }
+    record.audit("update", Some("api".into()), None);
+    let saved = state
+        .engine
+        .store
+        .save_memory_record(&record)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(MemoryRecordResponse { record: saved }))
+}
+
+/// 软归档：保留记录和审计，不物理删除，召回时自动跳过。
+pub(crate) async fn archive_memory(
+    State(state): State<Arc<ApiState>>,
+    Json(body): Json<MemoryArchiveRequest>,
+) -> Result<Json<MemoryRecordResponse>, ApiError> {
+    let mut record = state
+        .engine
+        .store
+        .load_memory(&body.scope)
+        .map_err(ApiError::from_store)?
+        .into_iter()
+        .find(|item| item.id == body.id)
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "记忆不存在"))?;
+    record.status = if body.archived {
+        MemoryStatus::Archived
+    } else {
+        MemoryStatus::Active
+    };
+    record.audit(
+        if body.archived { "archive" } else { "restore" },
+        Some("api".into()),
+        body.reason,
+    );
     let saved = state
         .engine
         .store

@@ -279,6 +279,13 @@ pub fn builtin_manifests() -> Vec<ExtensionManifest> {
             &["/api/agent/tools"],
         ),
         ExtensionManifest::new(
+            "browser",
+            "浏览器自动化",
+            "无头 Chrome：打开网页、读取页面、点击、输入与截图；需要进程与网络能力",
+            ExtensionScope::Backend,
+            &["/api/agent/tools"],
+        ),
+        ExtensionManifest::new(
             "translate",
             "翻译",
             "用当前模型只输出译文，不写回聊天原文",

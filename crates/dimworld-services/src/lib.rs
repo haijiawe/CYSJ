@@ -219,6 +219,123 @@ pub trait OcrPort: Send + Sync {
     async fn extract(&self, request: OcrRequest) -> Result<OcrResult, ServiceError>;
 }
 
+// ---------------------------------------------------------------------------
+// 浏览器自动化（Chrome DevTools Protocol）
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BrowserRequest {
+    pub action: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub selector: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub submit: bool,
+    #[serde(default)]
+    pub path: Option<PathBuf>,
+    #[serde(default)]
+    pub expression: Option<String>,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrowserResult {
+    pub value: serde_json::Value,
+}
+
+#[async_trait]
+pub trait BrowserPort: Send + Sync {
+    async fn run(&self, request: BrowserRequest) -> Result<BrowserResult, ServiceError>;
+}
+
+/// 用本机 Node 驱动 Chrome CDP；脚本编译进二进制，不依赖项目目录。
+pub struct CdpBrowser {
+    node: String,
+    profile: PathBuf,
+    port: u16,
+}
+
+impl CdpBrowser {
+    pub fn new(profile_root: impl Into<PathBuf>) -> Self {
+        let port = std::env::var("DIMWORLD_BROWSER_PORT")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(9333);
+        Self {
+            node: std::env::var("DIMWORLD_NODE").unwrap_or_else(|_| "node".into()),
+            profile: profile_root.into().join("browser-profile"),
+            port,
+        }
+    }
+
+    fn script_path() -> Result<PathBuf, ServiceError> {
+        static SCRIPT: std::sync::OnceLock<Result<PathBuf, String>> = std::sync::OnceLock::new();
+        SCRIPT
+            .get_or_init(|| {
+                let path = std::env::temp_dir().join("dimworld-browser-cdp.mjs");
+                let source = include_str!("../../../tools/browser-cdp.mjs");
+                std::fs::write(&path, source).map_err(|error| error.to_string())?;
+                Ok(path)
+            })
+            .clone()
+            .map_err(ServiceError::Protocol)
+    }
+}
+
+#[async_trait]
+impl BrowserPort for CdpBrowser {
+    async fn run(&self, request: BrowserRequest) -> Result<BrowserResult, ServiceError> {
+        let script = Self::script_path()?;
+        let payload = serde_json::json!({
+            "action": request.action,
+            "url": request.url,
+            "selector": request.selector,
+            "text": request.text,
+            "submit": request.submit,
+            "path": request.path,
+            "expression": request.expression,
+            "timeout_ms": request.timeout_ms,
+            "port": self.port,
+            "profile": self.profile,
+        });
+        let mut command = tokio::process::Command::new(&self.node);
+        command.arg(script).arg(payload.to_string());
+        let timeout =
+            std::time::Duration::from_millis(request.timeout_ms.unwrap_or(30_000).max(5_000));
+        let output = tokio::time::timeout(timeout, command.output())
+            .await
+            .map_err(|_| ServiceError::Protocol("浏览器操作超时".into()))??;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let line = stdout
+            .lines()
+            .rev()
+            .find(|line| line.trim_start().starts_with('{'))
+            .ok_or_else(|| {
+                ServiceError::Protocol(format!(
+                    "浏览器脚本没有返回 JSON：{}",
+                    truncate(stderr.trim(), 400)
+                ))
+            })?;
+        let value: serde_json::Value = serde_json::from_str(line)
+            .map_err(|error| ServiceError::Protocol(format!("浏览器返回 JSON 无效：{error}")))?;
+        if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+            return Err(ServiceError::Protocol(
+                value
+                    .get("error")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("浏览器操作失败")
+                    .to_string(),
+            ));
+        }
+        Ok(BrowserResult { value })
+    }
+}
+
 pub struct OpenAiImage {
     client: reqwest::Client,
     base_url: String,
@@ -1550,6 +1667,61 @@ mod tests {
         let ocr = "\n[1/4] Checking environment...\n------------------------------------------------------------------------\n识别出的第一行\n识别出的第二行\n------------------------------------------------------------------------\n[OK] OCR complete | 1 image(s) | 2 line(s)\n";
         assert_eq!(parse_ocr_text(ocr), "识别出的第一行\n识别出的第二行");
         assert_eq!(parse_ocr_text("[no text found]"), "[no text found]");
+    }
+
+    #[tokio::test]
+    #[ignore = "需要本机 Chrome 与一个正在监听的网页，默认不跑"]
+    async fn cdp_browser_opens_and_snapshots_real_chrome() {
+        let dir =
+            std::env::temp_dir().join(format!("dimworld-cdp-browser-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let browser = CdpBrowser::new(dir.clone());
+        let opened = browser
+            .run(BrowserRequest {
+                action: "open".into(),
+                url: Some("http://127.0.0.1:8014".into()),
+                selector: None,
+                text: None,
+                submit: false,
+                path: None,
+                expression: None,
+                timeout_ms: Some(30_000),
+            })
+            .await
+            .expect("打开页面");
+        assert!(!opened.value["title"].as_str().unwrap_or("").is_empty());
+        let snapshot = browser
+            .run(BrowserRequest {
+                action: "snapshot".into(),
+                url: None,
+                selector: None,
+                text: None,
+                submit: false,
+                path: None,
+                expression: None,
+                timeout_ms: Some(30_000),
+            })
+            .await
+            .expect("读取快照");
+        assert!(
+            !snapshot.value["elements"]
+                .as_array()
+                .map(|items| items.is_empty())
+                .unwrap_or(true)
+        );
+        let _ = browser
+            .run(BrowserRequest {
+                action: "close".into(),
+                url: None,
+                selector: None,
+                text: None,
+                submit: false,
+                path: None,
+                expression: None,
+                timeout_ms: Some(10_000),
+            })
+            .await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

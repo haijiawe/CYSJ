@@ -20,7 +20,7 @@ Set-Location $root
 Invoke-Esbuild @(
     'assets/app.js', '--bundle', '--format=esm', '--minify', '--target=es2020',
     '--charset=utf8', '--legal-comments=none',
-    '--external:../backstage/main.js', '--external:../agent.js',
+    '--external:../backstage/main.js*', '--external:../agent.js',
     '--outfile=assets/dist/app.bundle.js'
 )
 Invoke-Esbuild @(

@@ -41,13 +41,13 @@ use dimworld_core::{
 use dimworld_domain::{
     ActorProfile, CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER,
     GenerationPreset, Group, GroupMemberProfile, InstructSettings, MemoryBundle, MemoryHit,
-    MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona, PromptSection,
-    QuickReply, RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
+    MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryStatus, MemoryVisibility, Persona,
+    PromptSection, QuickReply, RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
 };
 use dimworld_ext::{ExtensionError, ExtensionHost, ExtensionManifest};
 use dimworld_llm::{ChatDelta, provider_catalog, provider_info};
 use dimworld_services::{
-    EmbeddingPort, EmbeddingRequest, ImagePort, ImageRequest, OcrPort, ServiceError,
+    BrowserPort, EmbeddingPort, EmbeddingRequest, ImagePort, ImageRequest, OcrPort, ServiceError,
     TranscriptionPort, TtsPort, TtsRequest, VectorEntry, VectorStore,
 };
 use dimworld_store::{
@@ -72,6 +72,7 @@ pub struct MediaServices {
     pub image: Option<Arc<dyn ImagePort>>,
     pub transcription: Option<Arc<dyn TranscriptionPort>>,
     pub ocr: Option<Arc<dyn OcrPort>>,
+    pub browser: Option<Arc<dyn BrowserPort>>,
     pub embedding: Option<Arc<dyn EmbeddingPort>>,
     pub vectors: Arc<VectorStore>,
     pub tts_voice: String,
@@ -86,6 +87,7 @@ impl MediaServices {
             image: None,
             transcription: None,
             ocr: None,
+            browser: None,
             embedding: None,
             vectors: Arc::new(VectorStore::new(root)),
             tts_voice: "alloy".into(),
@@ -416,6 +418,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/usage", get(get_usage))
         .route("/api/agent/run", post(agent::run))
         .route("/api/agent/run/stream", post(agent::run_stream))
+        .route("/api/agent/team", post(agent::run_agent_team))
         .route("/api/agent/tools", get(agent::list_tools))
         .route("/api/agent/mcp", get(agent::mcp_status))
         .route("/api/agent/mcp/reload", post(agent::mcp_reload))
@@ -572,6 +575,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route("/api/memory/recall", post(recall_memory_api))
         .route("/api/memory/overview", get(memory_overview))
+        .route("/api/memory/archive", post(archive_memory))
         .route("/api/memory/{id}", axum::routing::put(update_memory))
         .route("/api/chats/{character}/{chat}/branch", post(branch_chat))
         .route(
@@ -632,6 +636,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(scene::extract_character_state),
         )
         .route(
+            "/api/chats/{character}/{chat}/state/image",
+            post(scene::generate_character_scene_image),
+        )
+        .route(
             "/api/chats/{character}/{chat}",
             get(get_chat).post(save_chat).delete(delete_chat),
         )
@@ -669,6 +677,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/groups/{id}/chats/{chat}/state/extract",
             post(scene::extract_group_state),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/state/image",
+            post(scene::generate_group_scene_image),
         )
         .route(
             "/api/groups/{id}/chats/{chat}/export",
@@ -3570,6 +3582,16 @@ mod tests {
         assert_eq!(chat.beliefs_for("lyra").len(), 1);
         assert_eq!(chat.messages.len(), 0);
 
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/chats/lyra/default/state/image",
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("图像服务"));
+
         // 全量写空 = 清掉状态，不留下空对象。
         let (status, body) = call(
             &app,
@@ -4365,6 +4387,8 @@ mod tests {
         let (status, body) = call(&app, Method::POST, "/api/memory", Some(global)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let id = body["record"]["id"].as_str().unwrap().to_string();
+        assert_eq!(body["record"]["status"], "active");
+        assert_eq!(body["record"]["audit"][0]["action"], "create");
 
         let (status, body) = call(&app, Method::GET, "/api/memory?scope_type=global", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -4423,6 +4447,64 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["record"]["text"], "用户偏好慢热，也喜欢雪。");
+        assert_eq!(body["record"]["status"], "active");
+        assert!(
+            body["record"]["audit"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["action"] == "update")
+        );
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/memory/archive",
+            Some(json!({
+                "scope": { "type": "global" },
+                "id": id,
+                "archived": true,
+                "reason": "测试软归档"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["record"]["status"], "archived");
+        assert_eq!(
+            body["record"]["audit"].as_array().unwrap().last().unwrap()["action"],
+            "archive"
+        );
+        let (status, body) = call(
+            &app,
+            Method::GET,
+            "/api/memory?scope_type=global&status=archived",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["records"].as_array().unwrap().len(), 1);
+        let (status, body) = call(
+            &app,
+            Method::GET,
+            "/api/memory?scope_type=global&status=active",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["records"].as_array().unwrap().len(), 0);
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/memory/archive",
+            Some(json!({
+                "scope": { "type": "global" },
+                "id": id,
+                "archived": false
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["record"]["status"], "active");
 
         let (status, body) = call(
             &app,
@@ -5532,6 +5614,32 @@ mod tests {
         let (status, body) = call(&app, Method::POST, "/api/agent/mcp/reload", None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert!(body["error"].as_str().unwrap().contains("--mcp-config"));
+    }
+
+    #[tokio::test]
+    async fn agent_team_rejects_empty_goal_and_empty_roles() {
+        let app = test_app();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/agent/team",
+            Some(json!({"goal": ""})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("goal"));
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/agent/team",
+            Some(json!({
+                "goal": "测试会诊",
+                "roles": [{"name": "", "system": "职责"}]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("name"));
     }
 
     #[tokio::test]

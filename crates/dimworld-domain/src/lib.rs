@@ -974,6 +974,8 @@ pub struct SceneState {
     pub present: Vec<String>,
     pub recent_events: Vec<String>,
     pub notes: String,
+    /// 与本场状态绑定的场景图；由服务端生成或后台写入，不参与提示词。
+    pub image_url: Option<String>,
     pub updated_at_ms: u64,
 }
 
@@ -1237,6 +1239,37 @@ pub struct MemoryRecord {
     pub updated_at_ms: u64,
     /// 新记录合并旧记录时，旧 id 记在这里，检索时跳过被覆盖记录。
     pub supersedes: Vec<String>,
+    /// 现实时间有效期；`None` 表示不设边界。召回时按当前时间过滤。
+    pub valid_from_ms: Option<u64>,
+    pub valid_to_ms: Option<u64>,
+    pub status: MemoryStatus,
+    /// 创建、确认、归档等人工/自动变更记录，旧数据为空。
+    pub audit: Vec<MemoryAuditEntry>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryStatus {
+    #[default]
+    Active,
+    Superseded,
+    Archived,
+}
+
+impl MemoryStatus {
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Active)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct MemoryAuditEntry {
+    /// `create` / `update` / `confirm` / `archive` / `supersede`。
+    pub action: String,
+    pub at_ms: u64,
+    pub actor: Option<String>,
+    pub note: Option<String>,
 }
 
 impl MemoryRecord {
@@ -1250,6 +1283,32 @@ impl MemoryRecord {
 
     pub fn normalized_confidence(&self) -> f32 {
         self.confidence.clamp(0.0, 1.0)
+    }
+
+    /// 当前时间是否可用于召回：状态必须是 active，且落在有效期内。
+    /// 有效期按半开区间处理：`valid_from_ms <= now < valid_to_ms`。
+    pub fn is_effective_at(&self, now_ms: u64) -> bool {
+        self.status.is_active()
+            && self.valid_from_ms.is_none_or(|from| now_ms >= from)
+            && self.valid_to_ms.is_none_or(|to| now_ms < to)
+    }
+
+    pub fn audit(
+        &mut self,
+        action: impl Into<String>,
+        actor: Option<String>,
+        note: Option<String>,
+    ) {
+        let at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_millis() as u64)
+            .unwrap_or_default();
+        self.audit.push(MemoryAuditEntry {
+            action: action.into(),
+            at_ms,
+            actor,
+            note,
+        });
     }
 }
 
@@ -3261,6 +3320,34 @@ fn prompt_section_for_identifier(identifier: &str) -> Option<PromptSection> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_record_effectiveness_respects_status_and_window() {
+        let mut record = MemoryRecord {
+            text: "北边的路被雪封了".into(),
+            ..Default::default()
+        };
+        assert!(record.is_effective_at(1_000));
+        record.valid_from_ms = Some(2_000);
+        assert!(!record.is_effective_at(1_000));
+        assert!(record.is_effective_at(2_000));
+        record.valid_to_ms = Some(3_000);
+        assert!(!record.is_effective_at(3_000));
+        record.status = MemoryStatus::Archived;
+        assert!(!record.is_effective_at(2_500));
+        record.status = MemoryStatus::Active;
+        assert!(record.is_effective_at(2_500));
+    }
+
+    #[test]
+    fn memory_audit_appends_actor_and_note() {
+        let mut record = MemoryRecord::default();
+        record.audit("create", Some("api".into()), Some("测试".into()));
+        assert_eq!(record.audit.len(), 1);
+        assert_eq!(record.audit[0].action, "create");
+        assert_eq!(record.audit[0].actor.as_deref(), Some("api"));
+        assert!(record.audit[0].at_ms > 0);
+    }
 
     #[test]
     fn chat_settings_roundtrip_keeps_custom_header_fields() {

@@ -13,7 +13,7 @@ use dimworld_ext::ExtensionHost;
 use dimworld_llm::{RetryPolicy, RetryingModel, create_provider};
 use dimworld_prompt::TokenizerKind;
 use dimworld_services::{
-    EmbeddingPort, HashEmbedding, ImagePort, LocalSkillMedia, OcrPort, OpenAiEmbedding,
+    CdpBrowser, EmbeddingPort, HashEmbedding, ImagePort, LocalSkillMedia, OcrPort, OpenAiEmbedding,
     OpenAiImage, OpenAiTts, TranscriptionPort, TtsPort, VectorStore,
 };
 use dimworld_store::Store;
@@ -555,6 +555,7 @@ async fn main() -> anyhow::Result<()> {
         image,
         transcription,
         ocr,
+        browser: Some(Arc::new(CdpBrowser::new(args.data_dir.join("browser")))),
         embedding: Some(embedding),
         vectors: Arc::new(VectorStore::new(store.vectors_dir())),
         tts_voice: args.tts_voice.clone(),

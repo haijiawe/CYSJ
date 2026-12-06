@@ -2327,6 +2327,7 @@ mod tests {
             present: vec!["hero".into(), "user".into()],
             recent_events: vec!["雪停了".into()],
             notes: "炉火烧得很旺".into(),
+            image_url: None,
             updated_at_ms: 1,
         });
         chat.set_actor_beliefs(&[

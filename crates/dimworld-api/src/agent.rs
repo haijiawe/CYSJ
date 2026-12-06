@@ -17,14 +17,15 @@ use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
-    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentToolProfile, ApprovalGate, ApprovalRequest,
-    FileAgentRunStore, LayeredPlanner, RunStoreError, SandboxPolicy, Tool, ToolCapability,
-    ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
+    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentTeam, AgentToolProfile, ApprovalGate,
+    ApprovalRequest, FileAgentRunStore, LayeredPlanner, RunStoreError, SandboxPolicy, TeamMember,
+    Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
 };
 use dimworld_contract::OkResponse;
 use dimworld_domain::{
     MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, SceneState,
 };
+use dimworld_llm::{ChatDelta, ChatRequest, InMessage};
 use dimworld_services::{
     ImageEditRequest, ImageRequest, OcrRequest, TranscriptionRequest, TtsRequest,
 };
@@ -2036,6 +2037,166 @@ impl Tool for OcrExtractTool {
     }
 }
 
+struct BrowserTool {
+    state: Arc<ApiState>,
+    workspace: Workspace,
+    action: &'static str,
+}
+
+#[async_trait]
+impl Tool for BrowserTool {
+    fn spec(&self) -> ToolSpec {
+        let (description, schema, permission, capabilities) = match self.action {
+            "open" => (
+                "在受控的无头 Chrome 中打开网页，返回标题、正文摘要和可交互元素；后续可用 browser.click / browser.type 继续操作。",
+                json!({
+                    "type": "object",
+                    "properties": {"url": {"type": "string", "description": "要打开的 http/https 地址"}},
+                    "required": ["url"]
+                }),
+                ToolPermission::Write,
+                vec![ToolCapability::Network, ToolCapability::Process],
+            ),
+            "snapshot" => (
+                "读取当前无头 Chrome 页面：标题、地址、正文摘要和带 CSS selector 的按钮/链接/输入框。",
+                json!({"type": "object", "properties": {}}),
+                ToolPermission::Read,
+                vec![ToolCapability::Network, ToolCapability::Process],
+            ),
+            "click" => (
+                "点击当前页面中匹配 CSS selector 的元素，返回点击后的地址。",
+                json!({
+                    "type": "object",
+                    "properties": {"selector": {"type": "string", "description": "CSS selector"}},
+                    "required": ["selector"]
+                }),
+                ToolPermission::Write,
+                vec![ToolCapability::Network, ToolCapability::Process],
+            ),
+            "type" => (
+                "聚焦 CSS selector 对应的输入框并填入文本；submit=true 时提交所在表单。",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "selector": {"type": "string", "description": "CSS selector"},
+                        "text": {"type": "string", "description": "要填入的文本"},
+                        "submit": {"type": "boolean", "description": "是否提交表单，默认 false"}
+                    },
+                    "required": ["selector", "text"]
+                }),
+                ToolPermission::Write,
+                vec![ToolCapability::Network, ToolCapability::Process],
+            ),
+            "screenshot" => (
+                "截取当前页面可视区域，保存到 Agent 工作区；path 省略时自动写入 browser/ 目录。",
+                json!({
+                    "type": "object",
+                    "properties": {"path": {"type": "string", "description": "可选，相对 Agent 工作区的 png 路径"}}
+                }),
+                ToolPermission::Write,
+                vec![
+                    ToolCapability::Network,
+                    ToolCapability::Process,
+                    ToolCapability::Filesystem,
+                ],
+            ),
+            _ => (
+                "关闭当前无头 Chrome 浏览器。",
+                json!({"type": "object", "properties": {}}),
+                ToolPermission::Write,
+                vec![ToolCapability::Process],
+            ),
+        };
+        ToolSpec::new(
+            format!("browser.{}", self.action),
+            description,
+            schema,
+            permission,
+        )
+        .with_capabilities(capabilities)
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        crate::system::require_extension(&self.state, "browser")
+            .map_err(|err| ToolError::Failed(err.message().to_string()))?;
+        let service = self
+            .state
+            .services
+            .browser
+            .as_ref()
+            .ok_or_else(|| ToolError::Failed("未配置浏览器自动化".into()))?;
+        let mut request = dimworld_services::BrowserRequest {
+            action: self.action.to_string(),
+            ..Default::default()
+        };
+        match self.action {
+            "open" => {
+                let url = optional_text_arg(&arguments, "url")
+                    .ok_or_else(|| ToolError::InvalidArguments("url 不能为空".into()))?;
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    return Err(ToolError::InvalidArguments(
+                        "browser.open 只接受 http/https 地址".into(),
+                    ));
+                }
+                request.url = Some(url);
+            }
+            "click" | "type" => {
+                request.selector = Some(
+                    optional_text_arg(&arguments, "selector")
+                        .ok_or_else(|| ToolError::InvalidArguments("selector 不能为空".into()))?,
+                );
+                if self.action == "type" {
+                    request.text = Some(
+                        optional_text_arg(&arguments, "text")
+                            .ok_or_else(|| ToolError::InvalidArguments("text 不能为空".into()))?,
+                    );
+                    request.submit = arguments
+                        .get("submit")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                }
+            }
+            "screenshot" => {
+                let path = if let Some(raw) = optional_text_arg(&arguments, "path") {
+                    let path = self.workspace.resolve(&raw, true)?;
+                    if path.extension().and_then(|value| value.to_str()) != Some("png") {
+                        return Err(ToolError::InvalidArguments(
+                            "screenshot 路径必须以 .png 结尾".into(),
+                        ));
+                    }
+                    path
+                } else {
+                    let dir = self.workspace.root.join("browser");
+                    std::fs::create_dir_all(&dir)
+                        .map_err(|err| ToolError::Failed(format!("创建截图目录失败: {err}")))?;
+                    dir.join(format!("{}.png", uuid::Uuid::new_v4()))
+                };
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|err| ToolError::Failed(format!("创建截图目录失败: {err}")))?;
+                }
+                request.path = Some(path);
+            }
+            _ => {}
+        }
+        let result = service
+            .run(request)
+            .await
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        let mut value = result.value;
+        if self.action == "screenshot" {
+            let display = value
+                .get("path")
+                .and_then(Value::as_str)
+                .map(|path| self.workspace.display(std::path::Path::new(path)));
+            if let (Some(display), Some(object)) = (display, value.as_object_mut()) {
+                object.insert("path".into(), Value::String(display));
+            }
+        }
+        Ok(value)
+    }
+}
+
 fn workspace_file(workspace: &Workspace, raw: &str) -> Result<std::path::PathBuf, ToolError> {
     let path = workspace.resolve(raw, false)?;
     let metadata = std::fs::metadata(&path)
@@ -2135,8 +2296,17 @@ fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
     if state.services.ocr.is_some() && state.extensions.is_enabled("ocr") {
         builtins.push(Arc::new(OcrExtractTool {
             state: Arc::clone(state),
-            workspace: media_workspace,
+            workspace: media_workspace.clone(),
         }));
+    }
+    if state.services.browser.is_some() && state.extensions.is_enabled("browser") {
+        for action in ["open", "snapshot", "click", "type", "screenshot", "close"] {
+            builtins.push(Arc::new(BrowserTool {
+                state: Arc::clone(state),
+                workspace: media_workspace.clone(),
+                action,
+            }));
+        }
     }
     for tool in builtins {
         let name = tool.spec().name;
@@ -2218,6 +2388,12 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "git.diff"
                 | "git.log"
                 | "shell.run"
+                | "browser.open"
+                | "browser.snapshot"
+                | "browser.click"
+                | "browser.type"
+                | "browser.screenshot"
+                | "browser.close"
                 | "observation.read"
         ),
         AgentToolProfile::General => matches!(
@@ -2244,6 +2420,12 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "tts.speak"
                 | "asr.transcribe"
                 | "ocr.extract"
+                | "browser.open"
+                | "browser.snapshot"
+                | "browser.click"
+                | "browser.type"
+                | "browser.screenshot"
+                | "browser.close"
         ),
     }
 }
@@ -2273,6 +2455,238 @@ fn filter_registry_by_profile(
 pub struct ListToolsQuery {
     #[serde(default)]
     pub profile: Option<AgentToolProfile>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TeamRoleRequest {
+    pub name: String,
+    pub system: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RunAgentTeamRequest {
+    pub goal: String,
+    #[serde(default)]
+    pub roles: Vec<TeamRoleRequest>,
+    #[serde(default)]
+    pub max_steps: Option<usize>,
+    #[serde(default)]
+    pub concurrency: Option<usize>,
+    #[serde(default)]
+    pub profile: Option<AgentToolProfile>,
+    #[serde(default = "default_team_synthesis")]
+    pub synthesize: bool,
+}
+
+fn default_team_synthesis() -> bool {
+    true
+}
+
+fn read_only_registry(registry: ToolRegistry) -> Result<ToolRegistry, ApiError> {
+    let mut filtered = ToolRegistry::new();
+    for spec in registry.specs() {
+        if spec.permission.is_write() {
+            continue;
+        }
+        let tool = registry
+            .get(&spec.name)
+            .cloned()
+            .ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "工具目录不一致"))?;
+        filtered.register(tool).map_err(agent_config_error)?;
+    }
+    Ok(filtered)
+}
+
+/// 多 Agent 并行会诊：成员各自只读执行，再由主模型综合成一份答复。
+pub async fn run_agent_team(
+    State(state): State<Arc<ApiState>>,
+    Json(body): Json<RunAgentTeamRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let goal = body.goal.trim().to_string();
+    if goal.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "goal 不能为空"));
+    }
+    if goal.chars().count() > 20_000 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "goal 过长"));
+    }
+    let roles = if body.roles.is_empty() {
+        vec![
+            TeamRoleRequest {
+                name: "规划者".into(),
+                system: "你负责拆解目标：列出约束、信息缺口、可选路径和可执行步骤。优先使用只读工具核对事实，不要编造。".into(),
+            },
+            TeamRoleRequest {
+                name: "执行者".into(),
+                system: "你负责落地：调用可用的只读工具收集证据，给出具体、可验证的结果和操作步骤。".into(),
+            },
+            TeamRoleRequest {
+                name: "审查者".into(),
+                system: "你负责挑错：检查事实、边界、风险和遗漏，指出哪些结论证据不足，并给出修正建议。".into(),
+            },
+        ]
+    } else {
+        body.roles
+    };
+    if roles.len() > 5 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "多 Agent 会诊最多 5 名成员",
+        ));
+    }
+    for role in &roles {
+        if role.name.trim().is_empty() || role.system.trim().is_empty() {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "每位成员都需要 name 和 system",
+            ));
+        }
+    }
+    let max_steps = body.max_steps.unwrap_or(5).clamp(1, 12);
+    let max_tool_calls = (max_steps * 2).min(12);
+    let profile = body.profile.unwrap_or(AgentToolProfile::General);
+    let registry = read_only_registry(filter_registry_by_profile(
+        build_registry(&state)?,
+        profile,
+    )?)?;
+    let registry = Arc::new(registry);
+    let policy = AgentPolicy {
+        max_steps,
+        max_tool_calls,
+        max_parse_errors: 2,
+        allow_write: false,
+        allowed_tools: Vec::new(),
+        denied_tools: Vec::new(),
+        sandbox: SandboxPolicy {
+            allow_network: true,
+            allow_process: false,
+            allow_filesystem: true,
+        },
+        timeout_ms: 180_000,
+        auto_repair: false,
+        max_repair_attempts: 1,
+        tool_profile: profile,
+    };
+    let mut members = Vec::with_capacity(roles.len());
+    for role in &roles {
+        let planner = LayeredPlanner::new(
+            Arc::clone(&state.engine.model),
+            state.engine.config.model.clone(),
+        )
+        .with_limits(900, 0.2);
+        members.push(
+            TeamMember::new(
+                role.name.trim(),
+                Arc::new(planner),
+                Arc::clone(&registry),
+                policy.clone(),
+            )
+            .with_system(role.system.clone()),
+        );
+    }
+    let team = AgentTeam::new(members)
+        .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, err.to_string()))?
+        .with_concurrency(
+            body.concurrency
+                .unwrap_or(roles.len())
+                .clamp(1, roles.len()),
+        );
+    let estimated = 900u64
+        .saturating_mul(max_steps as u64)
+        .saturating_mul(roles.len() as u64);
+    let quota = reserve_token_quota_for(&state, estimated).await?;
+    let run = team.run(goal.clone()).await;
+    let mut answer = run.answer.clone();
+    let mut synthesis_error = None;
+    if body.synthesize && run.completed() > 0 {
+        let opinions = run
+            .members
+            .iter()
+            .filter_map(|member| {
+                member
+                    .run
+                    .answer
+                    .as_deref()
+                    .map(|text| format!("【{}】\n{text}", member.name))
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let request = ChatRequest {
+            model: state.engine.config.model.clone(),
+            messages: vec![
+                InMessage::new(
+                    "system",
+                    "你是多 Agent 会诊的主编。综合成员意见，保留分歧和证据缺口，输出一份直接可用的结论；不要复述过程，不要编造成员没给出的事实。",
+                ),
+                InMessage::new(
+                    "user",
+                    format!("目标：\n{goal}\n\n成员意见：\n{opinions}\n\n请综合成一份结论。"),
+                ),
+            ],
+            temperature: 0.2,
+            top_p: 0.9,
+            max_tokens: Some(1200),
+            frequency_penalty: 0.0,
+            presence_penalty: 0.0,
+            top_k: None,
+            min_p: 0.0,
+            repetition_penalty: 1.0,
+            dynatemp_range: 0.0,
+            dynatemp_exponent: 1.0,
+            logit_bias: std::collections::BTreeMap::new(),
+            reasoning_effort: None,
+            stop: Vec::new(),
+            tools: Vec::new(),
+        };
+        match state.engine.model.stream_chat(request).await {
+            Ok(mut stream) => {
+                let mut text = String::new();
+                while let Some(chunk) = stream.next().await {
+                    match chunk {
+                        Ok(ChatDelta::Content(piece)) => text.push_str(&piece),
+                        Ok(_) => {}
+                        Err(error) => {
+                            synthesis_error = Some(error.to_string());
+                            break;
+                        }
+                    }
+                }
+                if !text.trim().is_empty() {
+                    answer = text.trim().to_string();
+                }
+            }
+            Err(error) => synthesis_error = Some(error.to_string()),
+        }
+    }
+    let usage: u64 = run
+        .members
+        .iter()
+        .map(|member| member.run.usage.prompt_tokens + member.run.usage.completion_tokens)
+        .sum();
+    quota.record_actual(usage);
+    quota.settle_agent().await;
+    let members = run
+        .members
+        .iter()
+        .map(|member| {
+            json!({
+                "name": member.name,
+                "status": member.run.status,
+                "answer": member.run.answer,
+                "steps": member.run.steps.len(),
+                "tool_calls": member.run.tool_calls,
+                "error": member.run.error,
+                "usage": member.run.usage,
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(Json(json!({
+        "goal": goal,
+        "answer": answer,
+        "members": members,
+        "completed": run.completed(),
+        "synthesis_error": synthesis_error,
+        "usage": usage,
+    })))
 }
 
 pub async fn list_tools(
@@ -2495,6 +2909,12 @@ fn is_builtin_tool(name: &str) -> bool {
             | "translate"
             | "asr.transcribe"
             | "ocr.extract"
+            | "browser.open"
+            | "browser.snapshot"
+            | "browser.click"
+            | "browser.type"
+            | "browser.screenshot"
+            | "browser.close"
             | "web.search"
             | "web.fetch"
             | "file.list"
@@ -2764,6 +3184,12 @@ mod tests {
             "translate",
             "asr.transcribe",
             "ocr.extract",
+            "browser.open",
+            "browser.snapshot",
+            "browser.click",
+            "browser.type",
+            "browser.screenshot",
+            "browser.close",
             "web.search",
             "web.fetch",
             "file.list",
@@ -2808,6 +3234,14 @@ mod tests {
 
         assert!(profile_allows(AgentToolProfile::Engineering, "file.patch"));
         assert!(profile_allows(AgentToolProfile::Engineering, "git.log"));
+        assert!(profile_allows(
+            AgentToolProfile::Engineering,
+            "browser.open"
+        ));
+        assert!(profile_allows(
+            AgentToolProfile::Engineering,
+            "browser.screenshot"
+        ));
         assert!(!profile_allows(
             AgentToolProfile::Engineering,
             "worldbook.patch"
