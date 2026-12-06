@@ -2481,7 +2481,9 @@ impl WindowsSpeechMedia {
     }
 
     fn command(&self) -> tokio::process::Command {
-        let mut command = tokio::process::Command::new(&self.helper);
+        let command = tokio::process::Command::new(&self.helper);
+        #[cfg(windows)]
+        let mut command = command;
         #[cfg(windows)]
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         command
