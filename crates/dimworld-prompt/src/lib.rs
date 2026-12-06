@@ -1090,6 +1090,17 @@ fn entry_scan_depth(entry: &WorldInfoEntry, default_depth: usize) -> usize {
     }
 }
 
+fn scan_text(chat: &[ChatMessage], depth: usize, user_input: &str) -> String {
+    let start = chat.len().saturating_sub(depth);
+    let mut text = String::new();
+    for message in &chat[start..] {
+        text.push_str(message.active_text());
+        text.push('\n');
+    }
+    text.push_str(user_input);
+    text
+}
+
 /// 按条目自己的 `scanDepth` 扫描聊天；0 表示只看本轮输入，超过聊天长度按全量。
 /// 每轮只按实际需要的深度建一次字符串，避免每个条目重复拼历史。
 struct ScanTexts {
@@ -1116,13 +1127,7 @@ impl ScanTexts {
         }
         let mut texts = BTreeMap::new();
         for depth in depths {
-            let start = chat.len().saturating_sub(depth);
-            let mut text = String::new();
-            for message in &chat[start..] {
-                text.push_str(message.active_text());
-                text.push('\n');
-            }
-            text.push_str(user_input);
+            let mut text = scan_text(chat, depth, user_input);
             if !recursion_text.is_empty() {
                 text.push('\n');
                 text.push_str(recursion_text);
@@ -1159,13 +1164,6 @@ impl ScanTexts {
                     .map(String::as_str)
             })
             .or_else(|| self.texts.values().next().map(String::as_str))
-            .unwrap_or("")
-    }
-
-    fn default_text(&self) -> &str {
-        self.texts
-            .get(&self.default_depth)
-            .map(String::as_str)
             .unwrap_or("")
     }
 }
@@ -1310,11 +1308,9 @@ fn scan_world_info<'a>(
         chat,
         user_input,
         settings,
-        extra,
         ..
     } = input;
-    let seed_scan = ScanTexts::new(chat, user_input, "", entries, settings.scan_depth, extra);
-    let seed = probability_seed(seed_scan.default_text(), entries);
+    let seed = probability_seed(&scan_text(chat, settings.scan_depth, user_input), entries);
     let base_timed = timed.clone();
     let mut best_timed = base_timed.clone();
     let mut best = scan_world_info_once(&input, settings.scan_depth, seed, &mut best_timed);
@@ -3483,6 +3479,97 @@ mod tests {
         });
         assert!(!plan.activated_world_info.contains(&40));
         assert!(plan.activated_world_info.contains(&41));
+    }
+
+    #[test]
+    fn world_info_probability_uses_default_depth_and_active_swipe() {
+        let card = card();
+        let preset = GenerationPreset::default();
+        let chat = [
+            ChatMessage::user("Traveler", "old map"),
+            ChatMessage {
+                swipes: vec!["ignored".into(), "星门".into()],
+                swipe_id: 1,
+                ..ChatMessage::assistant("Seraphina", "unselected")
+            },
+        ];
+        let entries = [
+            WorldInfoEntry {
+                uid: 51,
+                key: vec!["relic".into()],
+                scan_depth: Some(serde_json::json!(0)),
+                order: 20,
+                probability: 50,
+                use_probability: true,
+                sticky: 2,
+                content: "Lucky relic.".into(),
+                ..Default::default()
+            },
+            WorldInfoEntry {
+                uid: 52,
+                key: vec!["星门".into()],
+                order: 10,
+                cooldown: 3,
+                content: "The gate is open.".into(),
+                ..Default::default()
+            },
+            WorldInfoEntry {
+                uid: 53,
+                key: vec!["old map".into()],
+                scan_depth: Some(serde_json::json!(2)),
+                order: 30,
+                content: "An old map.".into(),
+                ..Default::default()
+            },
+        ];
+        for (scan_depth, activated) in [(0, &[53][..]), (1, &[52, 53]), (99, &[52, 51, 53])] {
+            let plan = compile(&PromptInput {
+                character: &card,
+                persona_name: "Traveler",
+                persona_description: "",
+                chat: &chat,
+                world_info: &entries,
+                preset: &preset,
+                user_input: "relic",
+                author_note: None,
+                author_note_depth: 0,
+                author_note_interval: 1,
+                author_note_position: 0,
+                author_note_role: 0,
+                settings: PromptSettings {
+                    scan_depth,
+                    world_info_timing: WorldInfoTiming {
+                        current_len: 2,
+                        after_len: 4,
+                    },
+                    tokenizer: TokenizerKind::Estimate,
+                    ..settings()
+                },
+            });
+            assert_eq!(plan.activated_world_info, activated);
+            for entry in &entries {
+                assert_eq!(
+                    plan.messages
+                        .iter()
+                        .any(|m| m.content.contains(&entry.content)),
+                    activated.contains(&entry.uid),
+                );
+            }
+            assert_eq!(
+                plan.timed_world_info
+                    .sticky
+                    .get(&51)
+                    .map(|e| (e.start, e.end)),
+                (scan_depth == 99).then_some((4, 6)),
+            );
+            assert_eq!(
+                plan.timed_world_info
+                    .cooldown
+                    .get(&52)
+                    .map(|e| (e.start, e.end)),
+                (scan_depth != 0).then_some((4, 7)),
+            );
+        }
     }
 
     #[test]

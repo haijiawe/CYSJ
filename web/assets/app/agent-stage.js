@@ -349,18 +349,14 @@ export function initAgentStage() {
     event.preventDefault();
     openAgent();
   });
-  for (const link of document.querySelectorAll(".menu-agent-link, #drawerAgentBtn")) {
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      openAgent();
-    });
-  }
+  $("#drawerAgentBtn")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    openAgent();
+  });
 
   $("#stageViewBtn")?.addEventListener("click", closeAgent);
   $("#readViewBtn")?.addEventListener("click", closeAgent);
-  for (const id of ["#interBtn", "#backstageBtn", "#panelMenuBtn"]) {
-    $(id)?.addEventListener("click", closeAgent);
-  }
+  $("#panelMenuBtn")?.addEventListener("click", closeAgent, { capture: true });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || stage.hidden) return;
     if (document.querySelector(".app.creator-from-agent")) {

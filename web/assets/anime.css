@@ -121,8 +121,6 @@ body.theme-anime .tb-btn.agent-entry:hover{
   color:var(--anime-ink);border-color:var(--anime-pink);background:var(--anime-pink);
   box-shadow:2px 2px 0 var(--anime-cyan);
 }
-body.theme-anime .tb-icon{border-radius:3px;color:var(--muted)}
-body.theme-anime .tb-icon:hover{color:var(--anime-cyan);border-color:rgba(116,240,255,.3);background:rgba(116,240,255,.08)}
 body.theme-anime .view-switch{
   border:1px solid rgba(116,240,255,.22);border-radius:3px;background:#090f20;
 }
@@ -134,28 +132,17 @@ body.theme-anime .status{
   color:var(--moss);background:rgba(141,255,196,.07);font-weight:600;
 }
 
-/* 后台下拉 */
+/* 更多菜单 */
 body.theme-anime .backstage-menu{
   border:2px solid var(--anime-pink);border-radius:4px;
   background:linear-gradient(180deg,#111a32,#0a1020);
   box-shadow:6px 6px 0 rgba(116,240,255,.2);
 }
-body.theme-anime .menu-label{color:var(--anime-pink);font-weight:800}
 body.theme-anime .backstage-menu button,
 body.theme-anime .backstage-menu a{color:#d5dcf5;border-radius:2px}
-body.theme-anime .backstage-menu button:hover,
-body.theme-anime .backstage-menu a:hover{background:rgba(116,240,255,.1);color:var(--anime-cyan)}
-body.theme-anime .backstage-menu .menu-sep{background:rgba(116,240,255,.16)}
-body.theme-anime .backstage-menu .menu-foot a{color:var(--anime-pink)}
-body.theme-anime .backstage-menu .menu-agent-link{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;
-  color:var(--anime-cyan);font-weight:800;
-}
-body.theme-anime .backstage-menu .menu-agent-link::after{
-  content:"AGENT";padding:1px 4px;border-radius:1px;
-  background:var(--anime-pink);color:var(--anime-ink);
-  font-size:7px;font-weight:900;letter-spacing:.12em;
-}
+body.theme-anime .backstage-menu button:is(:hover,:focus-visible),
+body.theme-anime .backstage-menu a:is(:hover,:focus-visible){background:rgba(116,240,255,.1);color:var(--anime-cyan)}
+body.theme-anime .backstage-menu .menu-group-label{color:rgba(213,220,245,.56)}
 
 /* ── 演员表 ─────────────────────────────────────────── */
 body.theme-anime .cast{
@@ -1304,7 +1291,9 @@ body.theme-anime .app.is-read .chat-avatar-fallback:not([hidden]){
 }
 @media (max-width:620px){
   body.theme-anime .app:not(.is-read) .brand-tag{display:none}
+  body.theme-anime .app:not(.is-read) .chat-head{height:58px}
   body.theme-anime .app:not(.is-read) .chat-title{font-size:20px}
+  body.theme-anime .app:not(.is-read) .scene-strip{padding-block:5px}
   body.theme-anime .app:not(.is-read) .msg-avatar{width:36px;height:36px}
   body.theme-anime .app:not(.is-read) .composer{box-shadow:4px 4px 0 var(--anime-pink),7px 7px 0 rgba(116,240,255,.22)}
   body.theme-anime .composer-bottom{gap:5px;padding-left:10px;padding-right:8px}

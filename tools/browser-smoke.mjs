@@ -11,6 +11,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { agentControls, layoutFailures, measureLayout, stageControls } from "./layout-probe.mjs";
 
 const args = process.argv.slice(2);
 const argOf = (name, fallback) => {
@@ -98,7 +99,7 @@ function collectErrors(events) {
 }
 
 async function evaluate(send, expression) {
-  const res = await send("Runtime.evaluate", { expression, returnByValue: true, userGesture: true });
+  const res = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (res.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text);
   return res.result.value;
 }
@@ -291,7 +292,39 @@ async function checkAgentUi(send, events) {
   out.errors.push(...collectErrors(events));
   events.length = 0;
 
+  out.layout = await measureLayout(send, evaluate, "agent");
+  out.layoutInvalidWidths = layoutFailures(out.layout);
+  out.behavior = await evaluate(send, `(${agentControls})()`);
   return out;
+}
+
+async function checkStageLayout(send, events) {
+  await send("Page.navigate", { url: `${BASE}/` });
+  for (let i = 0; i < 60; i += 1) {
+    const ready = await evaluate(send, `!!document.querySelector("#messages .msg")`).catch(() => false);
+    if (ready) break;
+    await sleep(250);
+  }
+  const layout = await measureLayout(send, evaluate, "stage");
+  const behavior = await evaluate(send, `(${stageControls})()`);
+  await evaluate(send, `document.querySelector("#agentBtn").click()`);
+  let opened = false;
+  for (let i = 0; i < 60; i += 1) {
+    opened = await evaluate(send, `!!document.querySelector("#agentStage:not([hidden]) #goal")`).catch(() => false);
+    if (opened) break;
+    await sleep(250);
+  }
+  const dock = opened ? await measureLayout(send, evaluate, "dock") : {};
+  await evaluate(send, `document.querySelector("#agentStage .agent-stage-close")?.click()`);
+  const closed = await evaluate(send, `document.querySelector("#agentStage").hidden`);
+  return {
+    layout,
+    layoutInvalidWidths: layoutFailures(layout),
+    behavior: { ...behavior, dockOpened: opened, dockClosed: closed },
+    dock,
+    dockInvalidWidths: layoutFailures(dock),
+    errors: collectErrors(events),
+  };
 }
 
 async function shoot(send, name) {
@@ -555,6 +588,8 @@ async function main() {
 
   // Agent 工作台与内置浏览器：页面、工具计数、右侧浏览器分栏、独立浏览器页、窄屏溢出。
   report.agentUi = await checkAgentUi(send, events);
+  events.length = 0;
+  report.stageUi = await checkStageLayout(send, events);
   console.log(JSON.stringify(report, null, 1));
 
   const failed =
@@ -586,7 +621,13 @@ async function main() {
     !report.agentUi?.browserPage?.address ||
     !report.agentUi?.browserPage?.elements ||
     !report.agentUi?.browserPage?.status ||
-    !report.agentUi?.mobile?.noOverflow;
+    !report.agentUi?.mobile?.noOverflow ||
+    report.agentUi.layoutInvalidWidths.length ||
+    Object.values(report.agentUi.behavior).some((ok) => !ok) ||
+    report.stageUi.errors.length ||
+    report.stageUi.layoutInvalidWidths.length ||
+    report.stageUi.dockInvalidWidths.length ||
+    Object.values(report.stageUi.behavior).some((ok) => !ok);
   if (!report.send.streamed) console.warn("提示：没观察到「生成中」中间态，可能是模型回得太快");
   process.exit(failed ? 1 : 0);
 }

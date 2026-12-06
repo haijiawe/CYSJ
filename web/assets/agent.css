@@ -19,6 +19,7 @@ body.agent-page {
   position: relative;
   z-index: 1;
   height: 100vh;
+  height: 100dvh;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1766,6 +1767,7 @@ details.observation { margin-top: 5px; }
   background: rgba(10, 16, 33, .85);
   box-shadow: 0 14px 34px -28px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .035);
   transition: border-color var(--ease), box-shadow var(--ease);
+  container: agent-composer / inline-size;
 }
 .agent-composer-box:focus-within {
   border-color: rgba(255, 92, 158, .62);
@@ -1803,7 +1805,11 @@ details.observation { margin-top: 5px; }
   gap: 5px;
   min-width: 0;
 }
-.agent-composer-left { position: relative; }
+.agent-composer-left {
+  position: relative;
+  flex-wrap: wrap;
+}
+.agent-composer-right { flex: 0 0 auto; }
 .agent-composer-tool {
   display: inline-flex;
   align-items: center;
@@ -1825,9 +1831,7 @@ details.observation { margin-top: 5px; }
 .permission-summary {
   min-width: 0;
   max-width: 230px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: block;
   padding: 3px 6px;
   border: 1px solid rgba(116, 240, 255, .14);
   border-radius: 4px;
@@ -1840,6 +1844,7 @@ details.observation { margin-top: 5px; }
   text-overflow: ellipsis;
 }
 .permission-summary::after {
+  margin-left: 4px;
   content: "⌄";
   color: #657294;
   font-size: 8px;
@@ -2701,6 +2706,24 @@ details.observation { margin-top: 5px; }
 .agent-sidebar-scrim[hidden] { display: none; }
 .agent-stage .agent-sidebar-scrim { position: absolute; inset: 0; }
 
+/* 分栏和独立页都按输入区的可用宽度排布。 */
+@container agent-composer (max-width: 540px) {
+  .agent-page #goal { min-height: 40px; font-size: 16px; }
+  .agent-composer-bar { flex-wrap: wrap; align-items: flex-start; }
+  .agent-composer-left { flex: 1 1 260px; }
+  .agent-composer-right { margin-left: auto; }
+  .agent-composer-bar button { min-width: 40px; min-height: 40px; }
+  .agent-composer-tool { font-size: 11px; }
+  .permission-wrap { flex: 1 1 110px; }
+  .permission-summary { width: 100%; max-width: none; font-size: 11px; }
+  .permission-menu { max-width: 100%; }
+}
+
+@media (max-width: 700px) {
+  .agent-page .agent-composer { padding: 8px 12px max(12px, env(safe-area-inset-bottom)); }
+  .agent-composer-hint { display: none; }
+}
+
 /* ── 窄屏：历史改成抽屉，聊天优先 ─────────────────── */
 
 @media (max-width: 900px) {
@@ -2734,9 +2757,6 @@ details.observation { margin-top: 5px; }
   .thread-empty { padding-top: 28px; }
   .suggestion-grid { grid-template-columns: minmax(0, 1fr); }
   .approval-dock { padding-inline: 12px; max-height: 46vh; }
-  .agent-composer { padding: 8px 12px 12px; }
-  .agent-composer-tool { font-size: 9.5px; }
-  .permission-summary { max-width: 150px; font-size: 9px; }
   .dialog-head { padding: 14px 15px 11px; }
   .dialog-body { padding: 13px 15px 15px; }
   .dialog-foot { padding: 9px 15px; }
@@ -2750,9 +2770,6 @@ details.observation { margin-top: 5px; }
   .head-actions .ghost-btn { padding-inline: 7px; }
   .approval-dock-head > div { display: block; }
   .approval-dock-head .eyebrow { margin-bottom: 2px; }
-  .agent-composer-left { gap: 1px; }
-  .agent-composer-tool { padding-inline: 4px; }
-  .permission-summary { max-width: 106px; }
   .field-grid { grid-template-columns: minmax(0, 1fr); }
   .field-grid .field:first-child { grid-column: auto; }
   .permission-preset-grid { grid-template-columns: minmax(0, 1fr); }
@@ -2801,18 +2818,11 @@ details.observation { margin-top: 5px; }
   .thread-empty { padding-top: 28px; }
   .suggestion-grid { grid-template-columns: minmax(0, 1fr); }
   .approval-dock { padding-inline: 12px; max-height: 46vh; }
-  .agent-composer { padding: 8px 12px 12px; }
-  .agent-composer-tool { font-size: 9.5px; }
-  .permission-summary { max-width: 150px; font-size: 9px; }
+  .agent-page .agent-composer { padding-inline: 12px; }
 }
 
 @container agent-drawer (max-width: 520px) {
   .agent-status { display: none; }
-  .agent-composer-left { gap: 1px; }
-  .agent-composer-tool { padding-inline: 4px; }
-  .agent-voice-btn { width: 29px; padding: 0; justify-content: center; }
-  .agent-voice-btn #agentVoiceLabel { display: none; }
-  .permission-summary { max-width: 106px; }
   .permission-preset-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
