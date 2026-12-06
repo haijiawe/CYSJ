@@ -3,3 +3,4 @@
 *.log
 *.pid
 *.tmp
+smoke-report-*.json

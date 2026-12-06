@@ -13,8 +13,8 @@ use dimworld_ext::ExtensionHost;
 use dimworld_llm::{RetryPolicy, RetryingModel, create_provider};
 use dimworld_prompt::TokenizerKind;
 use dimworld_services::{
-    EmbeddingPort, HashEmbedding, ImagePort, LocalSkillMedia, OpenAiEmbedding, OpenAiImage,
-    OpenAiTts, TtsPort, VectorStore,
+    EmbeddingPort, HashEmbedding, ImagePort, LocalSkillMedia, OcrPort, OpenAiEmbedding,
+    OpenAiImage, OpenAiTts, TranscriptionPort, TtsPort, VectorStore,
 };
 use dimworld_store::Store;
 use tracing_subscriber::EnvFilter;
@@ -462,35 +462,68 @@ async fn main() -> anyhow::Result<()> {
     } else {
         None
     };
+    let mut transcription: Option<Arc<dyn TranscriptionPort>> = None;
+    let mut ocr: Option<Arc<dyn OcrPort>> = None;
 
-    if let Some(local_root) = args.local_skills.as_deref()
-        && (tts.is_none() || image.is_none())
-    {
+    if let Some(local_root) = args.local_skills.as_deref() {
         let local = LocalSkillMedia::new(local_root)
             .map_err(|error| anyhow::anyhow!("初始化本地媒体技能失败: {error}"))?;
         let local = Arc::new(local);
         match local.aipc_supported().await {
             Ok(true) => {
-                if tts.is_none() {
+                let use_tts = tts.is_none();
+                let use_image = image.is_none();
+                if use_tts {
                     tts = Some(local.clone());
                 }
-                if image.is_none() {
-                    image = Some(local);
+                if use_image {
+                    image = Some(local.clone());
                 }
                 tracing::info!(
                     path = %local_root.display(),
-                    "本地 Intel AI PC 媒体技能已启用（TTS + 文生图）"
+                    tts = use_tts,
+                    image = use_image,
+                    "本地 Intel AI PC 媒体技能已启用"
                 );
             }
             Ok(false) => tracing::warn!(
                 path = %local_root.display(),
-                "本地媒体技能存在，但技能自身的 AIPC 检查未通过；不注册 image.generate / tts.speak"
+                "本地 TTS/文生图技能存在，但技能自身的 AIPC 检查未通过；不注册 image.generate / tts.speak"
             ),
             Err(error) => tracing::warn!(
                 path = %local_root.display(),
                 %error,
                 "本地媒体技能 AIPC 检查失败；不注册 image.generate / tts.speak"
             ),
+        }
+
+        if transcription.is_none() {
+            match local.skill_aipc_supported("local-asr").await {
+                Ok(true) => {
+                    transcription = Some(local.clone());
+                    tracing::info!("本地 Intel ASR 已启用");
+                }
+                Ok(false) => tracing::warn!(
+                    "本地 ASR 技能存在，但技能自身的 AIPC 检查未通过；不注册 asr.transcribe"
+                ),
+                Err(error) => {
+                    tracing::warn!(%error, "本地 ASR AIPC 检查失败；不注册 asr.transcribe")
+                }
+            }
+        }
+        if ocr.is_none() {
+            match local.skill_aipc_supported("local-ocr-npu").await {
+                Ok(true) => {
+                    ocr = Some(local.clone());
+                    tracing::info!("本地 Intel OCR 已启用");
+                }
+                Ok(false) => tracing::warn!(
+                    "本地 OCR 技能存在，但技能自身的 AIPC 检查未通过；不注册 ocr.extract"
+                ),
+                Err(error) => {
+                    tracing::warn!(%error, "本地 OCR AIPC 检查失败；不注册 ocr.extract")
+                }
+            }
         }
     }
 
@@ -520,6 +553,8 @@ async fn main() -> anyhow::Result<()> {
     let services = MediaServices {
         tts,
         image,
+        transcription,
+        ocr,
         embedding: Some(embedding),
         vectors: Arc::new(VectorStore::new(store.vectors_dir())),
         tts_voice: args.tts_voice.clone(),

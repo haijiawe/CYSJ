@@ -265,6 +265,20 @@ pub fn builtin_manifests() -> Vec<ExtensionManifest> {
             &["/api/tts"],
         ),
         ExtensionManifest::new(
+            "asr",
+            "本地语音识别",
+            "Intel AI PC 本地 ASR；音频/视频转文字，只在 AIPC 门槛通过时注册",
+            ExtensionScope::Backend,
+            &["/api/agent/tools"],
+        ),
+        ExtensionManifest::new(
+            "ocr",
+            "本地文字识别",
+            "Intel AI PC 本地 OCR；图片/PDF 提取文字，只在 AIPC 门槛通过时注册",
+            ExtensionScope::Backend,
+            &["/api/agent/tools"],
+        ),
+        ExtensionManifest::new(
             "translate",
             "翻译",
             "用当前模型只输出译文，不写回聊天原文",

@@ -47,8 +47,8 @@ use dimworld_domain::{
 use dimworld_ext::{ExtensionError, ExtensionHost, ExtensionManifest};
 use dimworld_llm::{ChatDelta, provider_catalog, provider_info};
 use dimworld_services::{
-    EmbeddingPort, EmbeddingRequest, ImagePort, ImageRequest, ServiceError, TtsPort, TtsRequest,
-    VectorEntry, VectorStore,
+    EmbeddingPort, EmbeddingRequest, ImagePort, ImageRequest, OcrPort, ServiceError,
+    TranscriptionPort, TtsPort, TtsRequest, VectorEntry, VectorStore,
 };
 use dimworld_store::{
     ChatSearchHit, StoreError, UsageRecord, UsageSummary, current_day_index, current_time_ms,
@@ -70,6 +70,8 @@ use tower_http::trace::TraceLayer;
 pub struct MediaServices {
     pub tts: Option<Arc<dyn TtsPort>>,
     pub image: Option<Arc<dyn ImagePort>>,
+    pub transcription: Option<Arc<dyn TranscriptionPort>>,
+    pub ocr: Option<Arc<dyn OcrPort>>,
     pub embedding: Option<Arc<dyn EmbeddingPort>>,
     pub vectors: Arc<VectorStore>,
     pub tts_voice: String,
@@ -82,6 +84,8 @@ impl MediaServices {
         Self {
             tts: None,
             image: None,
+            transcription: None,
+            ocr: None,
             embedding: None,
             vectors: Arc::new(VectorStore::new(root)),
             tts_voice: "alloy".into(),

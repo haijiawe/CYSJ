@@ -8,6 +8,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::agent_general::Workspace;
 use async_trait::async_trait;
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -24,7 +25,9 @@ use dimworld_contract::OkResponse;
 use dimworld_domain::{
     MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, SceneState,
 };
-use dimworld_services::{ImageRequest, TtsRequest};
+use dimworld_services::{
+    ImageEditRequest, ImageRequest, OcrRequest, TranscriptionRequest, TtsRequest,
+};
 use dimworld_store::Store;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -1761,6 +1764,288 @@ impl Tool for TtsSpeakTool {
     }
 }
 
+struct TranslateTool {
+    state: Arc<ApiState>,
+}
+
+#[async_trait]
+impl Tool for TranslateTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "translate",
+            "用当前模型翻译文本，只返回译文，不写聊天；适合把台词、设定或草稿转成目标语言。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "要翻译的文本"},
+                    "target_language": {"type": "string", "description": "目标语言，默认简体中文"}
+                },
+                "required": ["text"]
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let text = optional_text_arg(&arguments, "text")
+            .ok_or_else(|| ToolError::InvalidArguments("text 不能为空".into()))?;
+        if text.chars().count() > 20_000 {
+            return Err(ToolError::InvalidArguments(
+                "text 过长，单次最多 20000 字符".into(),
+            ));
+        }
+        crate::system::require_extension(&self.state, "translate")
+            .map_err(|err| ToolError::Failed(err.message().to_string()))?;
+        let target_language =
+            optional_text_arg(&arguments, "target_language").unwrap_or_else(|| "简体中文".into());
+        let translated = self
+            .state
+            .engine
+            .translate(&text, &target_language)
+            .await
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        Ok(json!({
+            "text": translated,
+            "target_language": target_language,
+            "chars": translated.chars().count()
+        }))
+    }
+}
+
+struct ImageEditTool {
+    state: Arc<ApiState>,
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for ImageEditTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "image.edit",
+            "读取 Agent 工作区内的 PNG/JPG/WEBP 源图，按提示词做图生图编辑，并把结果保存到媒体目录；需要服务端配置支持编辑的图像服务。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "相对 Agent 工作区的源图路径"},
+                    "prompt": {"type": "string", "description": "编辑要求，例如“改成水彩风格”"},
+                    "size": {"type": "string", "description": "可选输出尺寸，如 1024x1024"},
+                    "model": {"type": "string", "description": "可选模型名"}
+                },
+                "required": ["path", "prompt"]
+            }),
+            ToolPermission::Write,
+        )
+        .with_capabilities(vec![
+            ToolCapability::Network,
+            ToolCapability::Filesystem,
+        ])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let raw_path = optional_text_arg(&arguments, "path")
+            .ok_or_else(|| ToolError::InvalidArguments("path 不能为空".into()))?;
+        let prompt = optional_text_arg(&arguments, "prompt")
+            .ok_or_else(|| ToolError::InvalidArguments("prompt 不能为空".into()))?;
+        crate::system::require_extension(&self.state, "image")
+            .map_err(|err| ToolError::Failed(err.message().to_string()))?;
+        let path = workspace_file(&self.workspace, &raw_path)?;
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+            return Err(ToolError::InvalidArguments(
+                "image.edit 只支持 png/jpg/jpeg/webp 源图".into(),
+            ));
+        }
+        let metadata = std::fs::metadata(&path)
+            .map_err(|err| ToolError::Failed(format!("读取源图信息失败: {err}")))?;
+        if metadata.len() > 20 * 1024 * 1024 {
+            return Err(ToolError::InvalidArguments(
+                "源图超过 20MB，无法编辑".into(),
+            ));
+        }
+        let image = std::fs::read(&path)
+            .map_err(|err| ToolError::Failed(format!("读取源图失败: {err}")))?;
+        let service = self
+            .state
+            .services
+            .image
+            .as_ref()
+            .ok_or_else(|| ToolError::Failed("未配置图像服务".into()))?;
+        let edited = service
+            .edit(ImageEditRequest {
+                image,
+                extension,
+                prompt: prompt.clone(),
+                size: optional_text_arg(&arguments, "size"),
+                model: optional_text_arg(&arguments, "model")
+                    .or_else(|| Some(self.state.services.image_model.clone())),
+            })
+            .await
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        if let Some(bytes) = edited.bytes {
+            let dir = self.state.engine.store.media_dir().join("images");
+            std::fs::create_dir_all(&dir)
+                .map_err(|err| ToolError::Failed(format!("创建图片目录失败: {err}")))?;
+            let name = format!("{}.png", uuid::Uuid::new_v4());
+            std::fs::write(dir.join(&name), &bytes)
+                .map_err(|err| ToolError::Failed(format!("保存图片失败: {err}")))?;
+            return Ok(json!({
+                "url": format!("media/images/{name}"),
+                "remote": false,
+                "source": self.workspace.display(&path),
+                "bytes": bytes.len(),
+                "revised_prompt": edited.revised_prompt
+            }));
+        }
+        Ok(json!({
+            "url": edited.url,
+            "remote": true,
+            "source": self.workspace.display(&path),
+            "revised_prompt": edited.revised_prompt
+        }))
+    }
+}
+
+struct AsrTranscribeTool {
+    state: Arc<ApiState>,
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for AsrTranscribeTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "asr.transcribe",
+            "把 Agent 工作区内的音频或视频转成文字；需要本机 Intel AIPC 本地 ASR 技能通过门槛。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "相对 Agent 工作区的音频/视频路径"},
+                    "language": {"type": "string", "description": "可选语言：Auto/Chinese/English"}
+                },
+                "required": ["path"]
+            }),
+            ToolPermission::Write,
+        )
+        .with_capabilities(vec![ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let raw_path = optional_text_arg(&arguments, "path")
+            .ok_or_else(|| ToolError::InvalidArguments("path 不能为空".into()))?;
+        crate::system::require_extension(&self.state, "asr")
+            .map_err(|err| ToolError::Failed(err.message().to_string()))?;
+        let path = workspace_file(&self.workspace, &raw_path)?;
+        let metadata = std::fs::metadata(&path)
+            .map_err(|err| ToolError::Failed(format!("读取音频信息失败: {err}")))?;
+        if metadata.len() > 500 * 1024 * 1024 {
+            return Err(ToolError::InvalidArguments(
+                "音频/视频超过 500MB，无法转写".into(),
+            ));
+        }
+        let service = self
+            .state
+            .services
+            .transcription
+            .as_ref()
+            .ok_or_else(|| ToolError::Failed("未配置本地 ASR".into()))?;
+        let result = service
+            .transcribe(TranscriptionRequest {
+                path: path.clone(),
+                language: optional_text_arg(&arguments, "language"),
+            })
+            .await
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        let text: String = result.text.chars().take(100_000).collect();
+        Ok(json!({
+            "text": text,
+            "source": self.workspace.display(&path),
+            "chars": result.text.chars().count()
+        }))
+    }
+}
+
+struct OcrExtractTool {
+    state: Arc<ApiState>,
+    workspace: Workspace,
+}
+
+#[async_trait]
+impl Tool for OcrExtractTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "ocr.extract",
+            "识别 Agent 工作区内图片或 PDF 的文字；需要本机 Intel AIPC 本地 OCR 技能通过门槛。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "相对 Agent 工作区的图片/PDF 路径"}
+                },
+                "required": ["path"]
+            }),
+            ToolPermission::Write,
+        )
+        .with_capabilities(vec![ToolCapability::Filesystem])
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let raw_path = optional_text_arg(&arguments, "path")
+            .ok_or_else(|| ToolError::InvalidArguments("path 不能为空".into()))?;
+        crate::system::require_extension(&self.state, "ocr")
+            .map_err(|err| ToolError::Failed(err.message().to_string()))?;
+        let path = workspace_file(&self.workspace, &raw_path)?;
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !matches!(
+            extension.as_str(),
+            "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "pdf"
+        ) {
+            return Err(ToolError::InvalidArguments(
+                "ocr.extract 只支持 png/jpg/jpeg/bmp/tif/tiff/pdf".into(),
+            ));
+        }
+        let metadata = std::fs::metadata(&path)
+            .map_err(|err| ToolError::Failed(format!("读取图片信息失败: {err}")))?;
+        if metadata.len() > 100 * 1024 * 1024 {
+            return Err(ToolError::InvalidArguments(
+                "图片/PDF 超过 100MB，无法识别".into(),
+            ));
+        }
+        let service = self
+            .state
+            .services
+            .ocr
+            .as_ref()
+            .ok_or_else(|| ToolError::Failed("未配置本地 OCR".into()))?;
+        let result = service
+            .extract(OcrRequest { path: path.clone() })
+            .await
+            .map_err(|err| ToolError::Failed(err.to_string()))?;
+        let text: String = result.text.chars().take(100_000).collect();
+        Ok(json!({
+            "text": text,
+            "source": self.workspace.display(&path),
+            "chars": result.text.chars().count()
+        }))
+    }
+}
+
+fn workspace_file(workspace: &Workspace, raw: &str) -> Result<std::path::PathBuf, ToolError> {
+    let path = workspace.resolve(raw, false)?;
+    let metadata = std::fs::metadata(&path)
+        .map_err(|err| ToolError::Failed(format!("读取文件信息失败: {err}")))?;
+    if !metadata.is_file() {
+        return Err(ToolError::InvalidArguments("path 必须是文件".into()));
+    }
+    Ok(path)
+}
+
 fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
     let mut registry = ToolRegistry::new();
     let mcp_tools = state
@@ -1774,6 +2059,8 @@ fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
     }
     drop(mcp_tools);
     let store = state.engine.store.clone();
+    let media_workspace = Workspace::new(state.agent_workspace.clone())
+        .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err))?;
     let mut builtins: Vec<Arc<dyn Tool>> = vec![
         Arc::new(ObservationReadTool {
             store: agent_run_store(state),
@@ -1826,6 +2113,29 @@ fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
     if state.services.tts.is_some() && state.extensions.is_enabled("tts") {
         builtins.push(Arc::new(TtsSpeakTool {
             state: Arc::clone(state),
+        }));
+    }
+    if state.extensions.is_enabled("translate") {
+        builtins.push(Arc::new(TranslateTool {
+            state: Arc::clone(state),
+        }));
+    }
+    if state.services.image.is_some() && state.extensions.is_enabled("image") {
+        builtins.push(Arc::new(ImageEditTool {
+            state: Arc::clone(state),
+            workspace: media_workspace.clone(),
+        }));
+    }
+    if state.services.transcription.is_some() && state.extensions.is_enabled("asr") {
+        builtins.push(Arc::new(AsrTranscribeTool {
+            state: Arc::clone(state),
+            workspace: media_workspace.clone(),
+        }));
+    }
+    if state.services.ocr.is_some() && state.extensions.is_enabled("ocr") {
+        builtins.push(Arc::new(OcrExtractTool {
+            state: Arc::clone(state),
+            workspace: media_workspace,
         }));
     }
     for tool in builtins {
@@ -1882,7 +2192,11 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "dice.roll"
                 | "observation.read"
                 | "image.generate"
+                | "image.edit"
                 | "tts.speak"
+                | "translate"
+                | "asr.transcribe"
+                | "ocr.extract"
         ),
         AgentToolProfile::Engineering => matches!(
             name,
@@ -1924,6 +2238,12 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "file.read"
                 | "file.glob"
                 | "file.grep"
+                | "translate"
+                | "image.generate"
+                | "image.edit"
+                | "tts.speak"
+                | "asr.transcribe"
+                | "ocr.extract"
         ),
     }
 }
@@ -2170,7 +2490,11 @@ fn is_builtin_tool(name: &str) -> bool {
             | "chapter.patch"
             | "outline.patch"
             | "image.generate"
+            | "image.edit"
             | "tts.speak"
+            | "translate"
+            | "asr.transcribe"
+            | "ocr.extract"
             | "web.search"
             | "web.fetch"
             | "file.list"
@@ -2435,7 +2759,11 @@ mod tests {
             "scene.update",
             "summary.create",
             "image.generate",
+            "image.edit",
             "tts.speak",
+            "translate",
+            "asr.transcribe",
+            "ocr.extract",
             "web.search",
             "web.fetch",
             "file.list",
@@ -2471,6 +2799,10 @@ mod tests {
         assert!(profile_allows(AgentToolProfile::Creator, "character.patch"));
         assert!(profile_allows(AgentToolProfile::Creator, "chapter.patch"));
         assert!(profile_allows(AgentToolProfile::Creator, "outline.patch"));
+        assert!(profile_allows(AgentToolProfile::Creator, "image.edit"));
+        assert!(profile_allows(AgentToolProfile::Creator, "translate"));
+        assert!(profile_allows(AgentToolProfile::Creator, "asr.transcribe"));
+        assert!(profile_allows(AgentToolProfile::Creator, "ocr.extract"));
         assert!(!profile_allows(AgentToolProfile::Creator, "file.write"));
         assert!(!profile_allows(AgentToolProfile::Creator, "shell.run"));
 
@@ -2483,6 +2815,8 @@ mod tests {
 
         assert!(profile_allows(AgentToolProfile::General, "web.search"));
         assert!(profile_allows(AgentToolProfile::General, "memory.write"));
+        assert!(profile_allows(AgentToolProfile::General, "translate"));
+        assert!(profile_allows(AgentToolProfile::General, "ocr.extract"));
         assert!(!profile_allows(AgentToolProfile::General, "shell.run"));
         assert!(profile_allows(AgentToolProfile::All, "shell.run"));
     }

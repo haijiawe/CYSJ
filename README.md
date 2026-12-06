@@ -13,10 +13,10 @@
 - **记忆**：长期记忆增删改查、作用域隔离（global / character / chat / group / member / world）、抽取、摘要、向量召回、后台治理。
 - **场景状态**：故事日/时段/地点/在场/最近事件 + 角色对彼此的私有认知；单聊/群聊 header 持久化，生成时注入，后台可编辑，也能从最近对话推断出预览再确认保存。
 - **表情差分**：固定十种情绪（平静/微笑/大笑/害羞/难过/生气/惊讶/思考/困倦/得意）；默认用代码生成 512×512 二次元 chibi SVG，同角色共用发型/配色；可在后台逐张重绘、上传 PNG/JPEG/WebP，或配置 OpenAI 兼容图像端口后走模型重绘；聊天头像按消息文本推断情绪自动切换。
-- **Agent 工作台**：Plan-Act-Observe-Reflect 循环、工具注册表、MCP stdio 客户端、审批、取消、SSE 恢复、运行轨迹分页/删除/保留；内置联网搜索/网页读取、工作区文件读写/精确编辑/递归查找与搜索/删除/移动、多文件 unified patch 与 checkpoint 回滚、文本符号检索、语法级代码索引（`code.index`）、Rust/Syn 与多语言大纲、cargo 编译诊断、`test.run` 测试执行与失败解析、`git.status` / `git.diff` / `git.log` 只读 Git 工具、受控命令执行，按能力开关与审批放行；测试或诊断失败后可开启自动修复守卫，强制 Agent 继续修到通过或达到次数上限。页面「编程」按钮会把文件、索引、Git、诊断、测试、自动修复和 24 步预算一次配好。工作区可用 `--agent-workspace` 指向真实项目目录，默认仍是 `<data-dir>/agent-workspace`。
+- **Agent 工作台**：Plan-Act-Observe-Reflect 循环、工具注册表、MCP stdio 客户端、审批、取消、SSE 恢复、运行轨迹分页/删除/保留；内置联网搜索/网页读取、工作区文件读写/精确编辑/递归查找与搜索/删除/移动、多文件 unified patch 与 checkpoint 回滚、文本符号检索、语法级代码索引（`code.index`）、Rust/Syn 与多语言大纲、cargo 编译诊断、`test.run` 测试执行与失败解析、`git.status` / `git.diff` / `git.log` 只读 Git 工具、受控命令执行，另有 `translate`、`image.generate`、`image.edit`、`tts.speak`、`asr.transcribe`、`ocr.extract` 等模型/本地媒体工具，按能力开关与审批放行；测试或诊断失败后可开启自动修复守卫，强制 Agent 继续修到通过或达到次数上限。页面「编程」按钮会把文件、索引、Git、诊断、测试、自动修复和 24 步预算一次配好。工作区可用 `--agent-workspace` 指向真实项目目录，默认仍是 `<data-dir>/agent-workspace`。
 - **小说导入**：舞台顶栏「小说导入」或设定师「小说」页签，一次读一章 TXT/MD（最多 3 万字），六段 Agent 提取故事单元、人物图谱、世界书、大纲、角色和场景；导入预览带体检、世界书分类型/触发词/常驻/优先级/原文依据、角色与场景字段、开局包和审稿；确认后一次写入世界书、角色卡、Actor 和单人/多人群场景。导入后可输入自己的改编要求换大纲/剧情，原稿不覆盖。实现边界见 [`docs/小说导入与改编.md`](docs/小说导入与改编.md)。
 - **设定考证与草稿箱**：设定师「考证」查公开网页的人物、地点、年代和术语，结果带来源；可把单条来源存成 `agent-workspace/research/` 下的 Markdown 笔记。小说草稿箱同时列出 Agent 工作区文件，可进目录、预览文本，不自动改世界书。
-- **媒体服务**：OpenAI 兼容 TTS、翻译、图像生成、Embedding；未配置时对应接口返回 503，不影响核心聊天；表情 SVG 不需要任何外部服务。
+- **媒体服务**：OpenAI 兼容 TTS、翻译、图像生成/编辑、Embedding；未配置时对应接口返回 503，不影响核心聊天；本机 Intel AI PC 技能通过 AIPC 门槛后，可额外使用本地 TTS、文生图、图生图、ASR 和 OCR；表情 SVG 不需要任何外部服务。
 - **后台**：角色、表情差分、群像、世界书、记忆、场景状态、预设、快捷回复/正则、扩展九块资源管理，支持导入导出。
 - **部署**：单二进制 + 静态前端；systemd、Docker Compose、Caddy 反代。
 
@@ -85,7 +85,7 @@ cargo run -p dimworld-cli
 | `DIMWORLD_AGENT_RUN_RETENTION` | `500` | Agent 运行轨迹保留条数；0=不自动清理 |
 | `DIMWORLD_AGENT_WORKSPACE` | `<data-dir>/agent-workspace` | Agent 文件与命令工具的根目录；也可用 `--agent-workspace` |
 | `DIMWORLD_TTS_*` / `DIMWORLD_IMAGE_*` / `DIMWORLD_EMBEDDING_*` | 空 | 可选媒体/向量服务 |
-| `DIMWORLD_LOCAL_SKILLS_DIR` | 空 | 本地 Intel AI PC 技能根目录；也可用 `--local-skills`。只有技能自带 AIPC 检查全部通过才会注册 `tts.speak` / `image.generate` |
+| `DIMWORLD_LOCAL_SKILLS_DIR` | 空 | 本地 Intel AI PC 技能根目录；也可用 `--local-skills`。TTS/文生图通过 AIPC 检查后注册 `tts.speak` / `image.generate`，`local-asr` / `local-ocr-npu` 分别通过后注册 `asr.transcribe` / `ocr.extract`，`local-img2img` 用于 `image.edit` |
 | `DIMWORLD_MCP_CONFIG` | 空 | MCP server 配置文件路径 |
 
 ## 5. 前端构建
@@ -111,7 +111,7 @@ node --experimental-vm-modules tools/check-esm.mjs
 node tools/check-boundary.mjs
 ```
 
-`tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、媒体、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
+`tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、媒体、`translate` / `image.edit` / `asr.transcribe` / `ocr.extract`、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
 
 ```powershell
 node tools/smoke-workflows.mjs --local-skills <技能根目录>

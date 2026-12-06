@@ -99,7 +99,7 @@
 
 #### 创作域工具与工具画像
 
-2026-12-06 新增 8 个创作域工具，全部注册进同一 `ToolRegistry`，原有工具不删减；未配置媒体服务时目录总数由 30 增至 38。
+2026-12-06 新增 8 个创作域工具，全部注册进同一 `ToolRegistry`，原有工具不删减；未配置媒体服务时目录总数由 30 增至 38。随后又补 4 个模型/本地媒体工具，未配置本地技能时总数为 39，配置全部本地技能时总数为 44。
 
 | 工具 | 权限 | 关键行为 |
 | --- | --- | --- |
@@ -112,15 +112,26 @@
 | `chapter.patch` | `filesystem` + `write` | 只改项目 `chapters[]` 的真实元数据（标题、世界、起始、场景），正文不在项目 JSON 的 `chapters` 中。 |
 | `outline.patch` | `filesystem` + `write` | 修改 `draft.outline`，支持 `replace` / `append` / `upsert` / `delete` 与 `expected_updated_at_ms` 并发校验，并写入 `versions` 保留回滚草稿。 |
 
+新增的模型/本地媒体工具：
+
+| 工具 | 权限 | 关键行为 |
+| --- | --- | --- |
+| `translate` | 只读 | 调当前模型翻译最多 20,000 字符文本，只返回译文，不写聊天。 |
+| `image.edit` | `network` + `filesystem` + `write` | 读取 Agent 工作区内的 PNG/JPG/WEBP 源图（≤20MB），走远程 `/images/edits` 或本机 `local-img2img`，结果落到 `media/images/`。默认 `ImagePort::edit` 明确报不支持，不会静默降级成重新生成。 |
+| `asr.transcribe` | `filesystem` + `write` | 转写 Agent 工作区内的音频/视频（≤500MB），可选 `Auto/Chinese/English`，走本机 `local-asr`。 |
+| `ocr.extract` | `filesystem` + `write` | 识别工作区内 PNG/JPG/JPEG/BMP/TIF/TIFF/PDF（≤100MB），走本机 `local-ocr-npu`，只取脚本正文，不把 INFO 日志当识别结果。 |
+
+`asr` / `ocr` 仍是内置扩展，可在扩展后台单独关闭；本地技能入口会分别检查 `local-asr`、`local-ocr-npu` 的 AIPC 门槛，不再要求 TTS/文生图同时可用。
+
 工具画像通过 `?profile=` 过滤内置工具，宿主注入的 MCP 工具默认保留：
 
-| 画像 | 工具数 | 适用场景 |
-| --- | ---: | --- |
-| `all` | 38 | 不限制，保留全部内置工具。 |
-| `roleplay` | 11 | 角色卡、世界书、场景、记忆与骰子。 |
-| `creator` | 17 | 长篇创作、章节/大纲、检索与记忆整理。 |
-| `engineering` | 19 | 代码索引、文件、命令、测试与 Git。 |
-| `general` | 16 | 通用文件、联网、检索与摘要。 |
+| 画像 | 无本地媒体 | 本地媒体全开 | 适用场景 |
+| --- | ---: | ---: | --- |
+| `all` | 39 | 44 | 不限制，保留全部内置工具。 |
+| `roleplay` | 11 | 11 | 角色卡、世界书、场景、记忆与骰子。 |
+| `creator` | 18 | 23 | 长篇创作、章节/大纲、检索、记忆整理与媒体生成/编辑。 |
+| `engineering` | 19 | 19 | 代码索引、文件、命令、测试与 Git。 |
+| `general` | 17 | 22 | 通用文件、联网、检索、摘要、翻译与媒体工具。 |
 
 `GET /api/agent/tools?profile=creator` 返回过滤后的目录；`POST /api/agent/run`、`/run/stream`、`/resume` 可传 `"profile": "creator"`，运行快照写入 `limits.tool_profile`，恢复时沿用。
 
@@ -387,3 +398,5 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 30. 2026-12-06 生产部署与最终冒烟：8014 切到真实 UI 数据目录 `E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui`，PID `29120`，启动时设置 `DIMWORLD_LOCAL_SKILLS_DIR`；健康检查 200，`/api/characters` 返回 16 个角色，`/api/agent/tools` 返回 38 个工具。日志明确记录「本地媒体技能存在，但技能自身的 AIPC 检查未通过；不注册 image.generate / tts.speak」，与实机无 Intel NPU/Arc GPU 一致，不伪造媒体能力。`tools/smoke-workflows.mjs` 新增「群聊真实回合生成」后共 16 步，用 release 二进制实测 `passed=16 skipped=0 failed=0`，真实单聊回复「风声紧了，我会省着点亮它，但不会让北境的船失去归路。」，群聊真实生成「SmokeAlpha…压低帽檐，把火种拢进掌心」，Agent 只读运行 `aa5b569d-e2e0-487a-87d5-f05f5c88cafa` 两步完成。
 
 31. 2026-12-06 最终门禁：`cargo fmt --all -- --check`、`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo test --offline --workspace` 全部退出 0；API 214 个测试中 212 通过、2 个手动联网测试忽略，Agent 49 个、bench 5 个、services 10 个、store 29 个测试全部通过。产物为 `E:\cysj-target-perf\release\dimworld-cli.exe`（2026-12-06 14:07:23，25,075,200 字节）。
+
+32. 2026-12-06 Agent 工具层第二批（翻译 / 图片编辑 / ASR / OCR）：新增 `translate`、`image.edit`、`asr.transcribe`、`ocr.extract` 四个内置工具。`ImagePort` 增加默认 `edit()`，未实现时明确报“不支持图片编辑”，不静默降级为重新生成；`OpenAiImage::edit` 走 `/images/edits` multipart，`LocalSkillMedia` 分别桥接 `local-img2img`、`local-asr`、`local-ocr-npu`。`LocalSkillMedia::new` 不再强制要求 TTS/文生图脚本，只有 ASR/OCR 的技能目录也能启动；各技能仍按自己的 `bin/platform.ps1 --is-aipc` 独立注册。隔离实例 `8020`（测试替身五技能）实测 `all=44`、`roleplay=11`、`creator=23`、`engineering=19`、`general=22`；无本地技能实例 `8021` 为 `all=39`、`creator=18`、`general=17`。真实模型 + 流式审批实测：`translate` 运行 `4607244a-785d-4936-b9e6-6844e6f53ebb`（8014，返回「北路被雪封住了。」）；`ocr.extract` 运行 `de665fca-baa7-4c30-afd2-3b8195e0cf43`（返回「测试 OCR 第一行 / 第二行」）；`asr.transcribe` 运行 `70e41691-0408-49b7-8895-99ae51cb5070`（返回「这是一段本地语音识别测试文本」）；`image.edit` 运行 `1486437b-1ba3-4e1b-9cdc-83662a9c0b89`（返回 `media/images/952d48b2-be00-4386-8164-63b3440eb9cc.png`，68 字节 PNG）。`tools/smoke-workflows.mjs` 扩到 17 步，新步骤真实调用四个工具并自动批准，实测 `passed=17 skipped=0 failed=0`，报告 `E:\GitHub\CYSJ\target\smoke-report-20261206063848170.json`。最终门禁：fmt/clippy 退出 0；`cargo test --offline --workspace` 退出 0（API 212 通过/2 ignored，services 11 通过，store 29 通过）。重建 release 为 `E:\cysj-target-perf\release\dimworld-cli.exe`（2026-12-06 14:43:31，25,224,704 字节），8014 重启为 PID `35308`，健康 200、16 个角色、39 个工具（真实技能 AIPC 检查仍为 0，只注册 `translate`，不注册本地媒体工具）。`/agent` 截图 `E:\GitHub\CYSJ\target\agent-page-media-tools-20261206.png` 底部显示「标准 · 39/39 工具 · 全部工具」。

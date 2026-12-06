@@ -418,17 +418,21 @@ dimworld-ext    工具 scope / 权限 / 开关
 | `scene.update` | write | 本地存储 | 新增 |
 | `summary.create` | read | 内部模型调用 | 新增；只返回候选，不落库 |
 | `image.generate` | write | network + filesystem | 新增；按服务配置出现 |
+| `image.edit` | write | network + filesystem | 新增；工作区源图 → `/images/edits` 或 `local-img2img` |
 | `tts.speak` | write | network + filesystem | 新增；按服务配置出现 |
+| `translate` | read | 内部模型调用 | 新增；只返回译文，不写聊天 |
+| `asr.transcribe` | write | filesystem | 新增；按 `local-asr` AIPC 门槛出现 |
+| `ocr.extract` | write | filesystem | 新增；按 `local-ocr-npu` AIPC 门槛出现 |
 | `web.search` | read | network | 新增；中文搜狗、其他 Bing RSS，返回去重标题/链接/摘要 |
 | `web.fetch` | read | network | 新增；只读公开 http/https 文本，拒绝本机/内网 |
 | `file.list` / `file.read` | read | filesystem | 新增；限定 `agent-workspace` |
 | `file.write` | write | filesystem | 新增；写工作区，逐次审批 |
 | `shell.run` | write | process + filesystem | 新增；工作区命令，逐次审批 |
 
-因此 Windows 本机默认数据目录、未配置媒体端口时，目录里应有 **16 个**内置工具
-（5 个原有 + 5 个角色扮演 + 6 个通用）。`scene.update`、媒体工具、`file.write`
-和 `shell.run` 是写工具，默认“只读”模式不会执行；需要切到“标准”或“全部能力”
-并逐次审批。
+因此 2026-12-05 的第一版目录只有 **16 个**内置工具（5 个原有 + 5 个角色扮演 +
+6 个通用）。2026-12-06 扩到 39 个（未配置本地媒体）或 44 个（本地媒体全开）；
+`scene.update`、媒体工具、`file.write` 和 `shell.run` 是写工具，默认“只读”模式
+不会执行，需要切到“标准”或“全部能力”并逐次审批。
 
 运行上下文由右侧 Agent 前端从当前单聊注入：每次运行请求带 `actor_id` 和
 `chat_id`，`character.read`（不传 id 时）、`scene.read`、`scene.update`、

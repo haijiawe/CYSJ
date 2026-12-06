@@ -160,9 +160,63 @@ pub struct ImageResult {
     pub revised_prompt: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct ImageEditRequest {
+    /// 源图字节；由调用方从受限工作区读取，服务层不解析任意路径。
+    pub image: Vec<u8>,
+    /// 源图扩展名，不含点；用于临时文件和 multipart mime。
+    pub extension: String,
+    pub prompt: String,
+    pub size: Option<String>,
+    pub model: Option<String>,
+}
+
 #[async_trait]
 pub trait ImagePort: Send + Sync {
     async fn generate(&self, request: ImageRequest) -> Result<ImageResult, ServiceError>;
+
+    /// 图生图/图片编辑。默认明确报不支持，避免把编辑请求悄悄降级成重新生成。
+    async fn edit(&self, _request: ImageEditRequest) -> Result<ImageResult, ServiceError> {
+        Err(ServiceError::Protocol(
+            "当前图像服务不支持图片编辑（image.edit）".into(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TranscriptionRequest {
+    /// 已由调用方限制在 Agent 工作区内的音视频文件。
+    pub path: PathBuf,
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TranscriptionResult {
+    pub text: String,
+}
+
+#[async_trait]
+pub trait TranscriptionPort: Send + Sync {
+    async fn transcribe(
+        &self,
+        request: TranscriptionRequest,
+    ) -> Result<TranscriptionResult, ServiceError>;
+}
+
+#[derive(Debug, Clone)]
+pub struct OcrRequest {
+    /// 已由调用方限制在 Agent 工作区内的图片或 PDF。
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+pub struct OcrResult {
+    pub text: String,
+}
+
+#[async_trait]
+pub trait OcrPort: Send + Sync {
+    async fn extract(&self, request: OcrRequest) -> Result<OcrResult, ServiceError>;
 }
 
 pub struct OpenAiImage {
@@ -210,44 +264,90 @@ impl ImagePort for OpenAiImage {
             return Err(ServiceError::Upstream(status, truncate(&text, 400)));
         }
         let value: Value = response.json().await?;
-        if let Some(err) = value
-            .get("error")
-            .and_then(|e| e.get("message"))
-            .and_then(Value::as_str)
-        {
-            return Err(ServiceError::Upstream(200, err.to_string()));
-        }
-        let first = value
-            .get("data")
-            .and_then(|d| d.get(0))
-            .ok_or_else(|| ServiceError::Protocol("图像响应缺少 data[0]".into()))?;
-        let b64 = first.get("b64_json").and_then(Value::as_str);
-        let url = first.get("url").and_then(Value::as_str).map(str::to_string);
-        let revised_prompt = first
-            .get("revised_prompt")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        if let Some(data) = b64 {
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(data)
-                .map_err(|e| ServiceError::Protocol(format!("b64 解码失败: {e}")))?;
-            return Ok(ImageResult {
-                bytes: Some(bytes),
-                url,
-                revised_prompt,
-            });
-        }
-        if url.is_some() {
-            return Ok(ImageResult {
-                bytes: None,
-                url,
-                revised_prompt,
-            });
-        }
-        Err(ServiceError::Protocol(
-            "图像响应既没有 b64_json 也没有 url".into(),
-        ))
+        parse_image_response(value)
     }
+
+    async fn edit(&self, request: ImageEditRequest) -> Result<ImageResult, ServiceError> {
+        let extension = request
+            .extension
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
+        let mime = match extension.as_str() {
+            "jpg" | "jpeg" => "image/jpeg",
+            "webp" => "image/webp",
+            "png" => "image/png",
+            _ => {
+                return Err(ServiceError::Protocol(
+                    "图片编辑只支持 png/jpg/jpeg/webp 源图".into(),
+                ));
+            }
+        };
+        let filename = format!("source.{extension}");
+        let part = reqwest::multipart::Part::bytes(request.image)
+            .file_name(filename)
+            .mime_str(mime)
+            .map_err(|e| ServiceError::Protocol(format!("构造图片 multipart 失败: {e}")))?;
+        let form = reqwest::multipart::Form::new()
+            .part("image", part)
+            .text("prompt", request.prompt)
+            .text("model", request.model.unwrap_or_else(|| self.model.clone()))
+            .text("size", request.size.unwrap_or_else(|| "1024x1024".into()))
+            .text("n", "1");
+        let response = self
+            .client
+            .post(format!("{}/images/edits", self.base_url))
+            .bearer_auth(&self.api_key)
+            .multipart(form)
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let text = response.text().await.unwrap_or_default();
+            return Err(ServiceError::Upstream(status, truncate(&text, 400)));
+        }
+        let value: Value = response.json().await?;
+        parse_image_response(value)
+    }
+}
+
+fn parse_image_response(value: Value) -> Result<ImageResult, ServiceError> {
+    if let Some(err) = value
+        .get("error")
+        .and_then(|e| e.get("message"))
+        .and_then(Value::as_str)
+    {
+        return Err(ServiceError::Upstream(200, err.to_string()));
+    }
+    let first = value
+        .get("data")
+        .and_then(|d| d.get(0))
+        .ok_or_else(|| ServiceError::Protocol("图像响应缺少 data[0]".into()))?;
+    let b64 = first.get("b64_json").and_then(Value::as_str);
+    let url = first.get("url").and_then(Value::as_str).map(str::to_string);
+    let revised_prompt = first
+        .get("revised_prompt")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if let Some(data) = b64 {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|e| ServiceError::Protocol(format!("b64 解码失败: {e}")))?;
+        return Ok(ImageResult {
+            bytes: Some(bytes),
+            url,
+            revised_prompt,
+        });
+    }
+    if url.is_some() {
+        return Ok(ImageResult {
+            bytes: None,
+            url,
+            revised_prompt,
+        });
+    }
+    Err(ServiceError::Protocol(
+        "图像响应既没有 b64_json 也没有 url".into(),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -950,14 +1050,11 @@ pub struct LocalSkillMedia {
 impl LocalSkillMedia {
     pub fn new(skills_root: impl Into<PathBuf>) -> Result<Self, ServiceError> {
         let skills_root = skills_root.into();
-        for skill in ["local-tts", "local-txt2img"] {
-            let script = skills_root.join(skill).join("scripts").join("run.ps1");
-            if !script.is_file() {
-                return Err(ServiceError::Protocol(format!(
-                    "本地媒体技能缺少脚本: {}",
-                    script.display()
-                )));
-            }
+        if !skills_root.is_dir() {
+            return Err(ServiceError::Protocol(format!(
+                "本地技能根目录不存在: {}",
+                skills_root.display()
+            )));
         }
         Ok(Self {
             skills_root,
@@ -972,31 +1069,37 @@ impl LocalSkillMedia {
     pub async fn aipc_supported(&self) -> Result<bool, ServiceError> {
         // TTS 和文生图是两套技能；只有两个官方门槛都通过才注册媒体工具。
         for skill in ["local-tts", "local-txt2img"] {
-            let platform = self
-                .skills_root
-                .join(skill)
-                .join("bin")
-                .join("platform.ps1");
-            if !platform.is_file() {
-                return Ok(false);
-            }
-            let output = tokio::process::Command::new(&self.powershell)
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                ])
-                .arg(&platform)
-                .arg("--is-aipc")
-                .output()
-                .await?;
-            if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != "1" {
+            if !self.skill_aipc_supported(skill).await? {
                 return Ok(false);
             }
         }
         Ok(true)
+    }
+
+    /// 单项技能的 AIPC 门槛。ASR / OCR / 图生图各自判断，避免一个技能
+    /// 不可用就把整套本地能力全部关掉。
+    pub async fn skill_aipc_supported(&self, skill: &str) -> Result<bool, ServiceError> {
+        let platform = self
+            .skills_root
+            .join(skill)
+            .join("bin")
+            .join("platform.ps1");
+        if !platform.is_file() {
+            return Ok(false);
+        }
+        let output = tokio::process::Command::new(&self.powershell)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&platform)
+            .arg("--is-aipc")
+            .output()
+            .await?;
+        Ok(output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "1")
     }
 
     async fn run_tts_script(&self, request: &TtsRequest) -> Result<PathBuf, ServiceError> {
@@ -1044,17 +1147,113 @@ impl LocalSkillMedia {
         Ok(output_path)
     }
 
-    async fn run_image_script(&self, request: &ImageRequest) -> Result<PathBuf, ServiceError> {
+    async fn run_image_prompt_script(
+        &self,
+        skill: &str,
+        prompt: &str,
+        size: Option<&str>,
+        source: Option<&Path>,
+    ) -> Result<PathBuf, ServiceError> {
         let _guard = self.image_lock.lock().await;
         let started = std::time::SystemTime::now()
             .checked_sub(std::time::Duration::from_secs(2))
             .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-        let script = self
-            .skills_root
-            .join("local-txt2img")
-            .join("scripts")
-            .join("run.ps1");
-        let size = request.size.as_deref().unwrap_or("512x512");
+        let script = self.skills_root.join(skill).join("scripts").join("run.ps1");
+        if !script.is_file() {
+            return Err(ServiceError::Protocol(format!(
+                "本地技能缺少脚本: {}",
+                script.display()
+            )));
+        }
+        let mut command = tokio::process::Command::new(&self.powershell);
+        command
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&script);
+        if let Some(source) = source {
+            command.arg("-ImagePath").arg(source);
+        }
+        command
+            .arg("-UserPrompt")
+            .arg(prompt)
+            .env("NO_COLOR", "1")
+            .env("PYTHONIOENCODING", "utf-8");
+        if source.is_none() {
+            command.arg("-ImageSize").arg(size.unwrap_or("512x512"));
+        }
+        let output = command.output().await?;
+        if !output.status.success() {
+            return Err(ServiceError::Protocol(format!(
+                "本地{skill}失败（exit {}）: {}",
+                output.status.code().unwrap_or(-1),
+                command_tail(&output.stdout, &output.stderr)
+            )));
+        }
+        if let Some(path) = parse_generated_image_path(&output.stdout) {
+            return Ok(path);
+        }
+        // 技能把 PNG 写到 `%USERPROFILE%\Pictures`；串行化后取本次新文件，
+        // 避免依赖带 ANSI 颜色的中文 stdout。
+        newest_png_after(started).ok_or_else(|| {
+            ServiceError::Protocol(format!(
+                "本地{skill}返回成功但找不到新 PNG: {}",
+                command_tail(&output.stdout, &output.stderr)
+            ))
+        })
+    }
+
+    async fn run_image_script(&self, request: &ImageRequest) -> Result<PathBuf, ServiceError> {
+        self.run_image_prompt_script(
+            "local-txt2img",
+            &request.prompt,
+            request.size.as_deref(),
+            None,
+        )
+        .await
+    }
+
+    async fn run_edit_script(&self, request: &ImageEditRequest) -> Result<PathBuf, ServiceError> {
+        let extension = request
+            .extension
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
+        if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+            return Err(ServiceError::Protocol(
+                "本地图片编辑只支持 png/jpg/jpeg/webp 源图".into(),
+            ));
+        }
+        let source = temp_path("image-edit", &extension);
+        tokio::fs::write(&source, &request.image).await?;
+        let result = self
+            .run_image_prompt_script(
+                "local-img2img",
+                &request.prompt,
+                request.size.as_deref(),
+                Some(&source),
+            )
+            .await;
+        let _ = tokio::fs::remove_file(&source).await;
+        result
+    }
+
+    async fn run_text_skill(
+        &self,
+        skill: &str,
+        path: &Path,
+        extra_args: &[String],
+    ) -> Result<String, ServiceError> {
+        let script = self.skills_root.join(skill).join("scripts").join("run.ps1");
+        if !script.is_file() {
+            return Err(ServiceError::Protocol(format!(
+                "本地技能缺少脚本: {}",
+                script.display()
+            )));
+        }
         let mut command = tokio::process::Command::new(&self.powershell);
         command
             .args([
@@ -1065,56 +1264,51 @@ impl LocalSkillMedia {
                 "-File",
             ])
             .arg(&script)
-            .arg("-UserPrompt")
-            .arg(&request.prompt)
-            .arg("-ImageSize")
-            .arg(size)
+            .arg(path)
             .env("NO_COLOR", "1")
             .env("PYTHONIOENCODING", "utf-8");
+        for arg in extra_args {
+            command.arg(arg);
+        }
         let output = command.output().await?;
         if !output.status.success() {
             return Err(ServiceError::Protocol(format!(
-                "本地文生图失败（exit {}）: {}",
+                "本地{skill}失败（exit {}）: {}",
                 output.status.code().unwrap_or(-1),
                 command_tail(&output.stdout, &output.stderr)
             )));
         }
-        if let Some(path) = parse_generated_image_path(&output.stdout) {
-            return Ok(path);
+        let text = clean_skill_text(&output.stdout);
+        if text.trim().is_empty() {
+            return Err(ServiceError::Protocol(format!(
+                "本地{skill}返回成功但没有文本结果"
+            )));
         }
-        // 技能把 PNG 写到 `%USERPROFILE%\Pictures`；串行化后取本次新文件，
-        // 避免依赖带 ANSI 颜色的中文 stdout。
-        let pictures = std::env::var_os("USERPROFILE")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("Pictures");
-        let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
-        if let Ok(entries) = std::fs::read_dir(&pictures) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or_default();
-                if !name.starts_with("image_") || !name.ends_with(".png") {
-                    continue;
-                }
-                let Ok(modified) = entry.metadata().and_then(|m| m.modified()) else {
-                    continue;
-                };
-                if modified < started {
-                    continue;
-                }
-                if newest.as_ref().is_none_or(|(best, _)| modified > *best) {
-                    newest = Some((modified, path));
-                }
-            }
+        Ok(text)
+    }
+
+    async fn run_transcribe_script(
+        &self,
+        request: &TranscriptionRequest,
+    ) -> Result<TranscriptionResult, ServiceError> {
+        let mut args = Vec::new();
+        if let Some(language) = request.language.as_deref()
+            && !language.trim().is_empty()
+        {
+            args.push(language.trim().to_string());
         }
-        newest.map(|(_, path)| path).ok_or_else(|| {
-            ServiceError::Protocol(format!(
-                "本地文生图返回成功但找不到新 PNG: {}",
-                command_tail(&output.stdout, &output.stderr)
-            ))
+        let text = self
+            .run_text_skill("local-asr", &request.path, &args)
+            .await?;
+        Ok(TranscriptionResult { text })
+    }
+
+    async fn run_ocr_script(&self, request: &OcrRequest) -> Result<OcrResult, ServiceError> {
+        let text = self
+            .run_text_skill("local-ocr-npu", &request.path, &[])
+            .await?;
+        Ok(OcrResult {
+            text: parse_ocr_text(&text),
         })
     }
 }
@@ -1147,6 +1341,119 @@ impl ImagePort for LocalSkillMedia {
             revised_prompt: Some(request.prompt),
         })
     }
+
+    async fn edit(&self, request: ImageEditRequest) -> Result<ImageResult, ServiceError> {
+        let path = self.run_edit_script(&request).await?;
+        let bytes = tokio::fs::read(&path).await?;
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(ServiceError::Protocol("本地图生图返回的不是 PNG".into()));
+        }
+        Ok(ImageResult {
+            bytes: Some(bytes),
+            url: None,
+            revised_prompt: Some(request.prompt),
+        })
+    }
+}
+
+#[async_trait]
+impl TranscriptionPort for LocalSkillMedia {
+    async fn transcribe(
+        &self,
+        request: TranscriptionRequest,
+    ) -> Result<TranscriptionResult, ServiceError> {
+        self.run_transcribe_script(&request).await
+    }
+}
+
+#[async_trait]
+impl OcrPort for LocalSkillMedia {
+    async fn extract(&self, request: OcrRequest) -> Result<OcrResult, ServiceError> {
+        self.run_ocr_script(&request).await
+    }
+}
+
+fn newest_png_after(started: std::time::SystemTime) -> Option<PathBuf> {
+    let pictures = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Pictures");
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    if let Ok(entries) = std::fs::read_dir(&pictures) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default();
+            if !name.starts_with("image_") || !name.to_ascii_lowercase().ends_with(".png") {
+                continue;
+            }
+            let Ok(modified) = entry.metadata().and_then(|m| m.modified()) else {
+                continue;
+            };
+            if modified < started {
+                continue;
+            }
+            if newest.as_ref().is_none_or(|(best, _)| modified > *best) {
+                newest = Some((modified, path));
+            }
+        }
+    }
+    newest.map(|(_, path)| path)
+}
+
+/// 技能用 Write-Host 打横幅、Write-Output 打正文；这里只去掉 ANSI 和
+/// Python 客户端常见的日志前缀，保留正文换行。
+fn clean_skill_text(stdout: &[u8]) -> String {
+    let text = strip_ansi(&String::from_utf8_lossy(stdout));
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim_end();
+        if trimmed.trim().is_empty() {
+            continue;
+        }
+        let lower = trimmed.trim_start().to_ascii_lowercase();
+        if lower.starts_with("info:")
+            || lower.starts_with("debug:")
+            || lower.starts_with("warning:")
+            || lower.starts_with("warn:")
+        {
+            continue;
+        }
+        lines.push(trimmed);
+    }
+    lines.join("\n").trim().to_string()
+}
+
+/// OCR 脚本把正文放在两条虚线之间，横幅和结尾统计在虚线外；
+/// 没有虚线时退回清理后的全文。
+fn parse_ocr_text(output: &str) -> String {
+    let lines: Vec<&str> = output.lines().collect();
+    let mut blocks = Vec::new();
+    let mut current: Option<Vec<&str>> = None;
+    for line in lines {
+        let marker = line.trim();
+        if marker.starts_with("---") && marker.chars().all(|ch| ch == '-') {
+            if let Some(block) = current.take() {
+                blocks.push(block.join("\n").trim().to_string());
+            } else {
+                current = Some(Vec::new());
+            }
+            continue;
+        }
+        if let Some(block) = current.as_mut() {
+            block.push(line);
+        }
+    }
+    if let Some(block) = current {
+        blocks.push(block.join("\n").trim().to_string());
+    }
+    blocks.retain(|block| !block.is_empty());
+    if blocks.is_empty() {
+        return output.trim().to_string();
+    }
+    blocks.join("\n\n")
 }
 
 fn temp_path(label: &str, extension: &str) -> PathBuf {
@@ -1204,7 +1511,10 @@ fn parse_generated_image_path(stdout: &[u8]) -> Option<PathBuf> {
         let value = line
             .strip_prefix("✅ 图片已生成:")
             .or_else(|| line.strip_prefix("图片已生成:"))
-            .or_else(|| line.strip_prefix("图片已生成："))?;
+            .or_else(|| line.strip_prefix("图片已生成："))
+            .or_else(|| line.strip_prefix("✅ 图片已编辑:"))
+            .or_else(|| line.strip_prefix("图片已编辑:"))
+            .or_else(|| line.strip_prefix("图片已编辑："))?;
         let value = value.trim();
         if !value.is_empty() {
             return Some(PathBuf::from(value));
@@ -1226,20 +1536,42 @@ mod tests {
             Some(PathBuf::from("C:\\Users\\me\\Pictures\\image_1.png"))
         );
         assert_eq!(strip_ansi("\x1b[31mred\x1b[0m"), "red");
+        let edited = "✅ 图片已编辑: C:\\Users\\me\\Pictures\\image_2.png\n";
+        assert_eq!(
+            parse_generated_image_path(edited.as_bytes()),
+            Some(PathBuf::from("C:\\Users\\me\\Pictures\\image_2.png"))
+        );
     }
 
     #[test]
-    fn rejects_empty_local_media_scripts() {
-        let root =
-            std::env::temp_dir().join(format!("dimworld-local-media-test-{}", std::process::id()));
+    fn cleans_skill_logs_and_extracts_ocr_block() {
+        let raw = "INFO: loading model\n正文第一行\n正文第二行\nWARN: slow\n";
+        assert_eq!(clean_skill_text(raw.as_bytes()), "正文第一行\n正文第二行");
+        let ocr = "\n[1/4] Checking environment...\n------------------------------------------------------------------------\n识别出的第一行\n识别出的第二行\n------------------------------------------------------------------------\n[OK] OCR complete | 1 image(s) | 2 line(s)\n";
+        assert_eq!(parse_ocr_text(ocr), "识别出的第一行\n识别出的第二行");
+        assert_eq!(parse_ocr_text("[no text found]"), "[no text found]");
+    }
+
+    #[test]
+    fn accepts_partial_local_skill_sets() {
+        let root = std::env::temp_dir().join(format!(
+            "dimworld-local-media-partial-test-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("local-tts").join("scripts")).unwrap();
-        std::fs::write(root.join("local-tts").join("scripts").join("run.ps1"), "").unwrap();
-        let error = match LocalSkillMedia::new(&root) {
-            Ok(_) => panic!("missing local-txt2img must fail"),
-            Err(error) => error.to_string(),
-        };
-        assert!(error.contains("local-txt2img"), "{error}");
+        std::fs::create_dir_all(root.join("local-ocr-npu").join("scripts")).unwrap();
+        std::fs::write(
+            root.join("local-ocr-npu").join("scripts").join("run.ps1"),
+            "",
+        )
+        .unwrap();
+        let media = LocalSkillMedia::new(&root).expect("只装 OCR 技能也应允许启动");
+        assert!(!media.skills_root.join("local-tts").exists());
+        let missing = LocalSkillMedia::new(root.join("missing-root"))
+            .err()
+            .expect("不存在的根目录必须报错")
+            .to_string();
+        assert!(missing.contains("不存在"), "{missing}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

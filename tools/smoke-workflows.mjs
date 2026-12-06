@@ -35,6 +35,7 @@ const suffix = `${stamp}${Math.floor(Math.random() * 1000)}`;
 
 let child = null;
 let tempDir = '';
+let agentWorkspace = '';
 let base = baseUrl;
 const results = [];
 let failures = 0;
@@ -119,9 +120,59 @@ async function request(method, pathname, body, { timeout = 30000 } = {}) {
   return { status: response.status, data, bytes, headers: response.headers };
 }
 
+async function runAgentStream(goal, { allowNetwork = false } = {}) {
+  const response = await fetch(`${base}/api/agent/run/stream`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      goal,
+      profile: 'general',
+      max_steps: 3,
+      max_tool_calls: 1,
+      allow_write: true,
+      allow_network: allowNetwork,
+      allow_filesystem: true,
+    }),
+    signal: AbortSignal.timeout(180000),
+  });
+  if (!response.ok) throw new Error(`agent stream -> ${response.status} ${await response.text()}`);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finished = null;
+  while (!finished) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let index;
+    while ((index = buffer.indexOf('\n\n')) >= 0) {
+      const chunk = buffer.slice(0, index);
+      buffer = buffer.slice(index + 2);
+      for (const rawLine of chunk.split('\n')) {
+        const line = rawLine.replace(/\r$/, '');
+        if (!line.startsWith('data:')) continue;
+        const event = JSON.parse(line.slice(5).trim());
+        if (event.type === 'approval_required') {
+          const approval = await request(
+            'POST',
+            `/api/agent/runs/${event.run_id}/approvals/${event.approval_id}`,
+            { approve: true },
+          );
+          assert(approval.data.approve === true, `${event.tool} 审批未通过`);
+        }
+        if (event.type === 'finished') finished = event.run;
+      }
+    }
+  }
+  if (!finished) throw new Error('Agent 流式运行没有返回 finished');
+  return finished;
+}
+
 async function main() {
   if (!baseUrl) {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cysj-smoke-'));
+    agentWorkspace = path.join(tempDir, 'agent');
+    fs.mkdirSync(agentWorkspace, { recursive: true });
     const args = [
       '--data-dir', tempDir,
       '--web-dir', webDir,
@@ -131,6 +182,7 @@ async function main() {
       '--api-base', apiBase,
       '--api-key', apiKey,
       '--model', model,
+      '--agent-workspace', agentWorkspace,
     ];
     if (localSkills) args.push('--local-skills', localSkills);
     child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -150,7 +202,7 @@ async function main() {
   }
   log(`CYSJ smoke base=${base} media=${localSkills ? 'local-skills' : 'none'}`);
 
-  const expectedTools = localSkills ? 40 : 38;
+  const expectedTools = localSkills ? 44 : 39;
   const ids = {
     world: `smoke-world-${suffix}`,
     preset: `smoke-preset-${suffix}`,
@@ -183,15 +235,18 @@ async function main() {
     assert(all.data.all_count === expectedTools, `all_count=${all.data.all_count}，期望 ${expectedTools}`);
     const names = new Set(all.data.tools.map((tool) => tool.name));
     for (const required of ['worldbook.read', 'worldbook.patch', 'character.read', 'character.patch',
-      'story.check', 'rag.search', 'memory.consolidate', 'chapter.read', 'chapter.patch', 'outline.patch']) {
+      'story.check', 'rag.search', 'memory.consolidate', 'chapter.read', 'chapter.patch', 'outline.patch',
+      'translate']) {
       assert(names.has(required), `缺少工具 ${required}`);
     }
     if (localSkills) {
-      for (const required of ['image.generate', 'tts.speak']) assert(names.has(required), `缺少媒体工具 ${required}`);
+      for (const required of ['image.generate', 'tts.speak', 'image.edit', 'asr.transcribe', 'ocr.extract']) {
+        assert(names.has(required), `缺少媒体工具 ${required}`);
+      }
     }
     const expectedProfiles = localSkills
-      ? { roleplay: 11, creator: 19, engineering: 19, general: 16 }
-      : { roleplay: 11, creator: 17, engineering: 19, general: 16 };
+      ? { roleplay: 11, creator: 23, engineering: 19, general: 22 }
+      : { roleplay: 11, creator: 18, engineering: 19, general: 17 };
     for (const [profile, count] of Object.entries(expectedProfiles)) {
       const response = await request('GET', `/api/agent/tools?profile=${profile}`);
       assert(response.data.count === count, `${profile} count=${response.data.count}，期望 ${count}`);
@@ -404,6 +459,47 @@ async function main() {
     const wav = Buffer.from(await audioBytes.arrayBuffer());
     assert(wav.subarray(0, 4).toString('ascii') === 'RIFF', 'TTS 不是 WAV');
     return `${png.length} bytes PNG + ${wav.length} bytes WAV`;
+  });
+
+  await step('Agent 新工具：翻译 / OCR / ASR / 图片编辑', async () => {
+    if (!localSkills || baseUrl) return '未启动隔离本地技能实例，跳过';
+    const mediaDir = path.join(agentWorkspace, 'smoke-media');
+    fs.mkdirSync(mediaDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(mediaDir, 'sample.png'),
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=', 'base64'),
+    );
+    const wav = Buffer.alloc(4096);
+    wav.write('RIFF', 0, 'ascii');
+    wav.writeUInt32LE(4088, 4);
+    wav.write('WAVEfmt ', 8, 'ascii');
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(16000, 24);
+    wav.writeUInt32LE(32000, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write('data', 36, 'ascii');
+    wav.writeUInt32LE(4060, 40);
+    fs.writeFileSync(path.join(mediaDir, 'sample.wav'), wav);
+
+    const translate = await runAgentStream('调用 translate 工具，把文本 "The northern road is closed by snow." 翻译成简体中文。只调用一次工具，然后结束。');
+    assert(translate.steps.some((item) => item.action?.type === 'tool' && item.action.name === 'translate'), 'translate 未被调用');
+    assert(translate.status === 'completed', `translate 状态 ${translate.status}`);
+
+    const ocr = await runAgentStream('调用 ocr.extract 工具，识别文件 smoke-media/sample.png 的文字。只调用一次工具，然后结束。');
+    const ocrStep = ocr.steps.find((item) => item.action?.name === 'ocr.extract');
+    assert(ocrStep?.observation?.text?.includes('测试 OCR 第一行'), `OCR 结果不对: ${JSON.stringify(ocrStep?.observation)}`);
+
+    const asr = await runAgentStream('调用 asr.transcribe 工具，转写文件 smoke-media/sample.wav，language 用 Chinese。只调用一次工具，然后结束。');
+    const asrStep = asr.steps.find((item) => item.action?.name === 'asr.transcribe');
+    assert(asrStep?.observation?.text?.includes('本地语音识别测试'), `ASR 结果不对: ${JSON.stringify(asrStep?.observation)}`);
+
+    const edit = await runAgentStream('调用 image.edit 工具，把 smoke-media/sample.png 改成水彩风格。只调用一次工具，然后结束。', { allowNetwork: true });
+    const editStep = edit.steps.find((item) => item.action?.name === 'image.edit');
+    assert(editStep?.observation?.bytes > 0, `图片编辑结果不对: ${JSON.stringify(editStep?.observation)}`);
+    return `translate=${translate.status}，ocr=${ocrStep.observation.chars} 字，asr=${asrStep.observation.chars} 字，edit=${editStep.observation.bytes} bytes`;
   });
 
   await step('真实模型单聊生成', async () => {
