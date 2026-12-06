@@ -174,7 +174,11 @@ async function checkAgentUi(send, events) {
         overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
       }))()`,
     );
-    if (out.page.body && out.page.toolCount && out.page.toolCount !== "0") break;
+    const mediaReady = Boolean(
+      out.page.imageStatus && !out.page.imageStatus.startsWith("正在读取")
+      && out.page.voiceStatus && !out.page.voiceStatus.startsWith("正在读取"),
+    );
+    if (out.page.body && out.page.toolCount && out.page.toolCount !== "0" && mediaReady) break;
   }
   out.errors.push(...collectErrors(events));
   events.length = 0;
