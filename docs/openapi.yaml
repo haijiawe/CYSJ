@@ -2,94 +2,111 @@ openapi: 3.1.0
 info:
   title: Dimworld API
   version: 0.1.0
-  description: |
-    单用户 Dimworld 服务的核心 HTTP 契约，不是全量路由清单。完整路由以
-    `crates/dimworld-api/src/lib.rs` 和 `crates/dimworld-api/src/browser_ui.rs` 为准；
-    这里覆盖健康检查、设置、角色/会话、书签/时间线、记忆、预设/世界书导入导出、
-    Agent 运行历史、Agent 浏览器和扩展清单。未列出的路由不表示不存在。
+  description: 'Dimworld API 路径清单。`paths` 已覆盖 `crates/dimworld-api/src/lib.rs` 和 `crates/dimworld-api/src/browser_ui.rs` 中
+    Axum router 的全部 path 和 method；核心路由有详细请求/响应 schema，其余路由的 operation 标记为 `x-dimworld-contract-level: inventory`，只保证路径和方法存在，具体
+    schema 仍需按源码补齐。可用 `node tools/check-openapi-routes.mjs` 检查漂移。'
+  x-route-inventory:
+    paths: 157
+    operations: 197
+    source: crates/dimworld-api/src/lib.rs + browser_ui.rs
 servers:
-  - url: http://127.0.0.1:8000
+- url: http://127.0.0.1:8000
 security:
-  - bearerAuth: []
-  - {}
+- bearerAuth: []
+- {}
 paths:
   /api/health:
     get:
       summary: 探活
       security: []
       responses:
-        "200":
+        '200':
           description: 服务正常
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Health"
+                $ref: '#/components/schemas/Health'
+      x-dimworld-contract-level: core
   /api/settings:
     get:
       summary: 读取服务设置
       responses:
-        "200":
+        '200':
           description: 设置
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: true
+      x-dimworld-contract-level: core
   /api/agent/browser:
     get:
       summary: 读取内置浏览器状态
       description: 返回当前受控 Chrome 的 URL、标题、正文摘要和截图 URL；未配置浏览器时 503。
       responses:
-        "200":
+        '200':
           description: 浏览器状态
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: true
+      x-dimworld-contract-level: core
   /api/agent/browser/action:
     post:
       summary: 操作内置浏览器
-      description: 支持 open/click/type/click_at/insert_text/scroll/back/forward/reload/close。默认拒绝回环、私网和带凭据 URL；宿主开启 `--allow-browser-local` 后才允许本地地址。
+      description: 支持 open/click/type/click_at/insert_text/scroll/back/forward/reload/close。默认拒绝回环、私网和带凭据 URL；宿主开启 `--allow-browser-local`
+        后才允许本地地址。
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [action]
+              required:
+              - action
               properties:
-                action: { type: string }
-                url: { type: string }
-                selector: { type: string }
-                text: { type: string }
-                submit: { type: boolean }
-                x: { type: number }
-                y: { type: number }
-                dy: { type: number }
+                action:
+                  type: string
+                url:
+                  type: string
+                selector:
+                  type: string
+                text:
+                  type: string
+                submit:
+                  type: boolean
+                x:
+                  type: number
+                y:
+                  type: number
+                dy:
+                  type: number
       responses:
-        "200":
+        '200':
           description: 操作结果与新状态
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: true
-        "403":
+        '403':
           description: 目标地址属于回环/私网或带凭据
+      x-dimworld-contract-level: core
   /api/agent/browser/screenshot:
     get:
       summary: 读取内置浏览器最新截图
       responses:
-        "200":
+        '200':
           description: PNG 截图
           content:
             image/png:
               schema:
                 type: string
                 format: binary
-        "404":
+        '404':
           description: 还没有截图
+      x-dimworld-contract-level: core
   /api/tts:
     post:
       summary: 合成语音
@@ -100,68 +117,92 @@ paths:
           application/json:
             schema:
               type: object
-              required: [text]
+              required:
+              - text
               properties:
-                text: { type: string }
-                voice: { type: string }
-                format: { type: string, default: wav }
+                text:
+                  type: string
+                voice:
+                  type: string
+                format:
+                  type: string
+                  default: wav
       responses:
-        "200":
+        '200':
           description: 已落盘的 WAV
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  url: { type: string }
-                  mime: { type: string }
-                  bytes: { type: integer }
+                  url:
+                    type: string
+                  mime:
+                    type: string
+                  bytes:
+                    type: integer
+      x-dimworld-contract-level: core
   /api/asr:
     post:
       summary: 整段录音转写
       description: 请求体是音频字节（webm/wav 等），≤16 MB；转写后删除临时录音。
       parameters:
-        - name: language
-          in: query
-          schema: { type: string, default: Auto }
+      - name: language
+        in: query
+        schema:
+          type: string
+          default: Auto
       requestBody:
         required: true
         content:
           audio/wav:
-            schema: { type: string, format: binary }
+            schema:
+              type: string
+              format: binary
           audio/webm:
-            schema: { type: string, format: binary }
+            schema:
+              type: string
+              format: binary
       responses:
-        "200":
+        '200':
           description: 转写结果
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  text: { type: string }
+                  text:
+                    type: string
+      x-dimworld-contract-level: core
   /api/asr/stream:
     get:
       summary: 实时 PCM 流式识别（WebSocket）
-      description: |
-        升级 WebSocket。客户端发送 16 kHz 单声道 s16le PCM 二进制帧；
+      description: '升级 WebSocket。客户端发送 16 kHz 单声道 s16le PCM 二进制帧；
+
         发送文本 `end` 结束。服务端回推 JSON：
+
         `{"type":"partial","text":"…"}`、`{"type":"final","text":"…"}`、
+
         `{"type":"done","error":null}`。未配置流式 ASR 时返回 503。
+
+        '
       parameters:
-        - name: language
-          in: query
-          schema: { type: string, default: Auto }
+      - name: language
+        in: query
+        schema:
+          type: string
+          default: Auto
       responses:
-        "101":
+        '101':
           description: WebSocket 已升级
-        "503":
+        '503':
           description: 未配置流式 ASR
+      x-dimworld-contract-level: core
   /api/characters:
     get:
       summary: 角色列表
       responses:
-        "200":
+        '200':
           description: 角色摘要数组
           content:
             application/json:
@@ -170,6 +211,7 @@ paths:
                 items:
                   type: object
                   additionalProperties: true
+      x-dimworld-contract-level: core
     post:
       summary: 新建角色
       requestBody:
@@ -180,20 +222,21 @@ paths:
               type: object
               additionalProperties: true
       responses:
-        "200":
+        '200':
           description: 保存后的角色
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: true
+      x-dimworld-contract-level: core
   /api/characters/{id}/chats:
     get:
       summary: 列出角色的会话 id
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
+      - $ref: '#/components/parameters/CharacterId'
       responses:
-        "200":
+        '200':
           description: 会话 id 数组
           content:
             application/json:
@@ -201,152 +244,163 @@ paths:
                 type: array
                 items:
                   type: string
+      x-dimworld-contract-level: core
   /api/chats/{character}/{chat}/state:
     get:
       summary: 读取单聊的场景状态与角色认知
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
       responses:
-        "200":
+        '200':
           description: 场景与认知；没写过时返回空对象和空数组
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ChatState"
+                $ref: '#/components/schemas/ChatState'
+      x-dimworld-contract-level: core
     put:
       summary: 全量写入单聊的场景状态与角色认知
       description: 传空对象/空数组会清空对应字段；写入后下一次生成立即生效。
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ChatState"
+              $ref: '#/components/schemas/ChatState'
       responses:
-        "200":
+        '200':
           description: 保存后的场景与认知
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ChatState"
+                $ref: '#/components/schemas/ChatState'
+      x-dimworld-contract-level: core
   /api/chats/{character}/{chat}/state/extract:
     post:
       summary: 从最近对话推断场景状态（只预览，不落盘）
       description: 调模型输出结构化 JSON；返回结果需再 PUT /state 才写入聊天。
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/StateExtractRequest"
+              $ref: '#/components/schemas/StateExtractRequest'
       responses:
-        "200":
+        '200':
           description: 推断出的场景与认知；确认后调 PUT /state 保存
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ChatState"
+                $ref: '#/components/schemas/ChatState'
+      x-dimworld-contract-level: core
   /api/groups/{id}/chats/{chat}/state/extract:
     post:
       summary: 从最近群聊推断场景状态（只预览，不落盘）
       parameters:
-        - $ref: "#/components/parameters/GroupId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/GroupId'
+      - $ref: '#/components/parameters/ChatId'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/StateExtractRequest"
+              $ref: '#/components/schemas/StateExtractRequest'
       responses:
-        "200":
+        '200':
           description: 推断出的场景与认知
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ChatState"
+                $ref: '#/components/schemas/ChatState'
+      x-dimworld-contract-level: core
   /api/groups/{id}/chats/{chat}/state:
     get:
       summary: 读取群聊的场景状态与角色认知
       parameters:
-        - $ref: "#/components/parameters/GroupId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/GroupId'
+      - $ref: '#/components/parameters/ChatId'
       responses:
-        "200":
+        '200':
           description: 场景与认知
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ChatState"
+                $ref: '#/components/schemas/ChatState'
+      x-dimworld-contract-level: core
     put:
       summary: 全量写入群聊的场景状态与角色认知
       parameters:
-        - $ref: "#/components/parameters/GroupId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/GroupId'
+      - $ref: '#/components/parameters/ChatId'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ChatState"
+              $ref: '#/components/schemas/ChatState'
       responses:
-        "200":
+        '200':
           description: 保存后的场景与认知
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ChatState"
+                $ref: '#/components/schemas/ChatState'
+      x-dimworld-contract-level: core
   /api/chats/{character}/{chat}/timeline:
     get:
       summary: 按故事日聚合的时间线
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
       responses:
-        "200":
+        '200':
           description: 时间线
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Timeline"
+                $ref: '#/components/schemas/Timeline'
+      x-dimworld-contract-level: core
   /api/chats/{character}/{chat}/bookmarks:
     get:
       summary: 书签列表
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
       responses:
-        "200":
+        '200':
           description: 书签
           content:
             application/json:
               schema:
                 type: object
-                required: [bookmarks]
+                required:
+                - bookmarks
                 properties:
                   bookmarks:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Bookmark"
+                      $ref: '#/components/schemas/Bookmark'
+      x-dimworld-contract-level: core
     post:
       summary: 给一条消息加书签
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [message_index]
+              required:
+              - message_index
               properties:
                 message_index:
                   type: integer
@@ -354,37 +408,39 @@ paths:
                 label:
                   type: string
       responses:
-        "200":
+        '200':
           description: 更新后的书签列表
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: true
+      x-dimworld-contract-level: core
   /api/chats/{character}/{chat}/bookmarks/{bookmark}:
     delete:
       summary: 删除书签
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
-        - $ref: "#/components/parameters/ChatId"
-        - name: bookmark
-          in: path
-          required: true
-          schema:
-            type: string
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
+      - name: bookmark
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: 已删除
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Ok"
+                $ref: '#/components/schemas/Ok'
+      x-dimworld-contract-level: core
   /api/chats/{character}/{chat}/memory/extract:
     post:
       summary: 从最近对话抽取长期记忆
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
-        - $ref: "#/components/parameters/ChatId"
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
       requestBody:
         required: false
         content:
@@ -399,10 +455,12 @@ paths:
                   default: 40
                 scope_type:
                   type: string
-                  enum: [chat, character]
+                  enum:
+                  - chat
+                  - character
                   default: chat
       responses:
-        "200":
+        '200':
           description: 抽取结果
           content:
             application/json:
@@ -423,6 +481,7 @@ paths:
                     items:
                       type: object
                       additionalProperties: true
+      x-dimworld-contract-level: core
   /api/presets/import:
     post:
       summary: 导入预设 JSON
@@ -432,7 +491,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [data]
+              required:
+              - data
               properties:
                 name:
                   type: string
@@ -440,55 +500,62 @@ paths:
                   type: object
                   additionalProperties: true
       responses:
-        "200":
+        '200':
           description: 已保存
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: true
+      x-dimworld-contract-level: core
   /api/worlds/{name}/export:
     get:
       summary: 导出世界书
       parameters:
-        - name: name
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: WorldInfoBook JSON
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: true
+      x-dimworld-contract-level: core
   /api/agent/runs:
     get:
       summary: 分页读取 Agent 运行历史
       parameters:
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: offset
-          in: query
-          schema:
-            type: integer
-            minimum: 0
-            default: 0
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
       responses:
-        "200":
+        '200':
           description: 运行历史
           content:
             application/json:
               schema:
                 type: object
-                required: [count, total, limit, offset, runs]
+                required:
+                - count
+                - total
+                - limit
+                - offset
+                - runs
                 properties:
                   count:
                     type: integer
@@ -501,115 +568,125 @@ paths:
                   runs:
                     type: array
                     items:
-                      $ref: "#/components/schemas/AgentRun"
+                      $ref: '#/components/schemas/AgentRun'
+      x-dimworld-contract-level: core
   /api/agent/runs/{id}:
     get:
       summary: 读取单条运行轨迹
       parameters:
-        - $ref: "#/components/parameters/RunId"
+      - $ref: '#/components/parameters/RunId'
       responses:
-        "200":
+        '200':
           description: 运行轨迹
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AgentRun"
-        "404":
-          $ref: "#/components/responses/NotFound"
+                $ref: '#/components/schemas/AgentRun'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-dimworld-contract-level: core
     delete:
       summary: 删除一条已结束的运行轨迹
       parameters:
-        - $ref: "#/components/parameters/RunId"
+      - $ref: '#/components/parameters/RunId'
       responses:
-        "200":
+        '200':
           description: 已删除
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Ok"
-        "409":
+                $ref: '#/components/schemas/Ok'
+        '409':
           description: 运行仍在进行
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: '#/components/schemas/Error'
+      x-dimworld-contract-level: core
   /api/expressions:
     get:
       summary: 列出所有角色的表情差分集
       responses:
-        "200":
+        '200':
           description: 角色表情集数组；没生成过的角色返回 10 个空占位
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/CharacterExpressions"
+                  $ref: '#/components/schemas/CharacterExpressions'
+      x-dimworld-contract-level: core
   /api/characters/{id}/expressions:
     get:
       summary: 读取一个角色的表情差分集
       parameters:
-        - $ref: "#/components/parameters/ExpressionCharacterId"
+      - $ref: '#/components/parameters/ExpressionCharacterId'
       responses:
-        "200":
+        '200':
           description: 表情集
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CharacterExpressions"
+                $ref: '#/components/schemas/CharacterExpressions'
+      x-dimworld-contract-level: core
     put:
       summary: 保存表情集的配色、发型和资产列表
       description: 只接受 `media/expressions/{角色 id}/` 下的本站资产 URL；外部 URL、跨角色 URL 和路径穿越会被丢弃。只改配色时应先 GET 当前列表再提交，避免覆盖刚生成的图。
       parameters:
-        - $ref: "#/components/parameters/ExpressionCharacterId"
+      - $ref: '#/components/parameters/ExpressionCharacterId'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CharacterExpressions"
+              $ref: '#/components/schemas/CharacterExpressions'
       responses:
-        "200":
+        '200':
           description: 保存后的表情集
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CharacterExpressions"
+                $ref: '#/components/schemas/CharacterExpressions'
+      x-dimworld-contract-level: core
   /api/characters/{id}/expressions/generate:
     post:
       summary: 生成表情差分
-      description: |
-        默认 `engine=svg`，用确定性二次元 chibi 绘制器生成，不依赖模型。
+      description: '默认 `engine=svg`，用确定性二次元 chibi 绘制器生成，不依赖模型。
+
         `engine=image` 走 OpenAI 兼容图像端口，需要服务启动时配置 `--image-base`，
+
         否则返回 503；每成功一张立即落盘，后续失败保留已生成部分。
+
+        '
       parameters:
-        - $ref: "#/components/parameters/ExpressionCharacterId"
+      - $ref: '#/components/parameters/ExpressionCharacterId'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/GenerateExpressionsRequest"
+              $ref: '#/components/schemas/GenerateExpressionsRequest'
       responses:
-        "200":
+        '200':
           description: 生成后的表情集
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CharacterExpressions"
-        "503":
+                $ref: '#/components/schemas/CharacterExpressions'
+        '503':
           description: 未配置图像服务
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: '#/components/schemas/Error'
+      x-dimworld-contract-level: core
   /api/characters/{id}/expressions/{emotion}/upload:
     post:
       summary: 上传一张表情图替换某个情绪
       description: 请求体是原始图片字节，Content-Type 支持 image/png、image/jpeg、image/webp，最大 8 MB；不接受 SVG 上传。
       parameters:
-        - $ref: "#/components/parameters/ExpressionCharacterId"
-        - $ref: "#/components/parameters/Emotion"
+      - $ref: '#/components/parameters/ExpressionCharacterId'
+      - $ref: '#/components/parameters/Emotion'
       requestBody:
         required: true
         content:
@@ -626,47 +703,2175 @@ paths:
               type: string
               format: binary
       responses:
-        "200":
+        '200':
           description: 上传后的表情集
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CharacterExpressions"
+                $ref: '#/components/schemas/CharacterExpressions'
+      x-dimworld-contract-level: core
   /api/characters/{id}/expressions/{emotion}:
     delete:
       summary: 清空某个情绪
       parameters:
-        - $ref: "#/components/parameters/ExpressionCharacterId"
-        - $ref: "#/components/parameters/Emotion"
+      - $ref: '#/components/parameters/ExpressionCharacterId'
+      - $ref: '#/components/parameters/Emotion'
       responses:
-        "200":
+        '200':
           description: 清空后的表情集；该情绪 URL 变为 null，文件被删除
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CharacterExpressions"
+                $ref: '#/components/schemas/CharacterExpressions'
+      x-dimworld-contract-level: core
   /api/extensions:
     get:
       summary: 扩展清单
       responses:
-        "200":
+        '200':
           description: 扩展与摘要
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: true
+      x-dimworld-contract-level: core
   /api/extensions/reload:
     post:
       summary: 重新扫描 data/extensions/*.json
       responses:
-        "200":
+        '200':
           description: 刷新后的扩展与摘要
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: true
+      x-dimworld-contract-level: core
+  /:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: index_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /admin:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /admin
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: legacy_admin_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /admin.html:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /admin.html
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: legacy_admin_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /agent:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /agent
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /agent.html:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /agent.html
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/actors:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/actors
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_actors
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/actors/{id}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/actors/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_actor
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/actors/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_actor
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/mcp
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_mcp_status
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/backups:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/mcp/backups
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_list_backups
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/backups/{name}/restore:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/backups/{name}/restore
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_restore_backup
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/config:
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/agent/mcp/config
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_set_config_path
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/export:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/mcp/export
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_export_config
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/import:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/import
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_import_config
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/reload:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/reload
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_mcp_reload
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/servers
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_upsert_server
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers/{name}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/mcp/servers/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_get_server
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/agent/mcp/servers/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_put_server
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    patch:
+      tags:
+      - 路由清单
+      summary: PATCH /api/agent/mcp/servers/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_patch_server
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/agent/mcp/servers/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_delete_server
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers/{name}/oauth/start:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/servers/{name}/oauth/start
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_start_oauth
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers/{name}/prompts:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/mcp/servers/{name}/prompts
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_list_prompts
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers/{name}/prompts/get:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/servers/{name}/prompts/get
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_get_prompt
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers/{name}/resources:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/mcp/servers/{name}/resources
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_list_resources
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers/{name}/resources/read:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/servers/{name}/resources/read
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_read_resource
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers/{name}/test:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/servers/{name}/test
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_test_named_server
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/test:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/test
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_test_server
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/run:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/run
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_run
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/run/stream:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/run/stream
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_run_stream
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/approvals:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/runs/{id}/approvals
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_list_approvals
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/approvals/{approval_id}:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/approvals/{approval_id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_decide_approval
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/cancel:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/cancel
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_cancel_run
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/resume:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/resume
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_resume_run
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/resume/stream:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/resume/stream
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_resume_run_stream
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/team:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/team
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_run_agent_team
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/tools:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/tools
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_list_tools
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/workspace/file:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/workspace/file
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: research_read_workspace_file
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/workspace/files:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/workspace/files
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: research_list_workspace
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/backups:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/backups
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_backups
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/backups
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: create_backup
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/backups/{id}:
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/backups/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_backup
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/backups/{id}/restore:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/backups/{id}/restore
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: restore_backup
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/characters/{id}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/characters/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_character
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/characters/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: update_character
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/characters/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_character
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/characters/{id}/avatar:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/characters/{id}/avatar
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_avatar
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/characters/{id}/avatar
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: put_avatar
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/characters/{id}/avatar
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_avatar
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/characters/{id}/export:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/characters/{id}/export
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: export_character
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/characters/{id}/world-info:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/characters/{id}/world-info
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_world_info
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/characters/import:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/characters/import
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: import_character
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/characters/import-json:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/characters/import-json
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: import_character_json
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/chats/{character}/{chat}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/chats/{character}/{chat}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/branch:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/branch
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: branch_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/context:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/context
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: context_preview
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/export:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/chats/{character}/{chat}/export
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: export_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/import:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/import
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: import_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/memory/summarize:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/memory/summarize
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: summarize_memory
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/messages:
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/chats/{character}/{chat}/messages
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: batch_update_messages
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/messages/{index}:
+    patch:
+      tags:
+      - 路由清单
+      summary: PATCH /api/chats/{character}/{chat}/messages/{index}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: update_message
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/chats/{character}/{chat}/messages/{index}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_message
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/messages/{index}/story-day:
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/chats/{character}/{chat}/messages/{index}/story-day
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: set_message_story_day
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/messages/{index}/swipe:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/messages/{index}/swipe
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: set_swipe
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/messages/{index}/swipes:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/messages/{index}/swipes
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: add_swipe
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/messages/{index}/swipes/{swipe}:
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/chats/{character}/{chat}/messages/{index}/swipes/{swipe}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_swipe
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/messages/system:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/messages/system
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: append_system_message
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/rename:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/rename
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: rename_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/settings:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/chats/{character}/{chat}/settings
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_chat_settings
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/chats/{character}/{chat}/settings
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_chat_settings
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/state/image:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/state/image
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: scene_generate_character_scene_image
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/vectors/index:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/vectors/index
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: index_vectors
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/vectors/search:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/chats/{character}/{chat}/vectors/search
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: search_vectors
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/vectors/status:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/chats/{character}/{chat}/vectors/status
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: vector_status
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/recent:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/chats/recent
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: recent_chats
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/chats/search:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/chats/search
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: search_chats
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/draft:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/creator/draft
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: creator_draft
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/novel/adopt:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/creator/novel/adopt
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_adopt
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/novel/projects:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/creator/novel/projects
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_list_projects
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/creator/novel/projects
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_save_project
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/novel/projects/{id}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/creator/novel/projects/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_get_project
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/creator/novel/projects/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_delete_project
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/novel/projects/{id}/restore:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/creator/novel/projects/{id}/restore
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_restore_project
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/novel/projects/{id}/undo:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/creator/novel/projects/{id}/undo
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_undo_adopt
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/novel/remix:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/creator/novel/remix
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_remix
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/novel/search:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/creator/novel/search
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_search_projects
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/research/fetch:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/creator/research/fetch
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: research_fetch
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/research/note:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/creator/research/note
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: research_save_note
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/creator/research/search:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/creator/research/search
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: research_search
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/extensions/{id}:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/extensions/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: toggle_extension
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/generate:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/generate
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: generate
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_groups
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: create_group
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_group
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/groups/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: update_group
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/groups/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_group
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups/{id}/chats
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_group_chats
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: create_group_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups/{id}/chats/{chat}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_group_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/groups/{id}/chats/{chat}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_group_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/groups/{id}/chats/{chat}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_group_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/context:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/context
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: group_context_preview
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/export:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups/{id}/chats/{chat}/export
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: export_group_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/generate:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/generate
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: generate_group
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/import:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/import
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: import_group_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/memory/extract:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/memory/extract
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: extract_group_memory
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/memory/summarize:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/memory/summarize
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: summarize_group_memory
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/messages/system:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/messages/system
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: append_group_system_message
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/rename:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/rename
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: rename_group_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/scene:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/scene
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: ensemble_generate_group_scene
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/settings:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups/{id}/chats/{chat}/settings
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_group_chat_settings
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/groups/{id}/chats/{chat}/settings
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_group_chat_settings
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/state/image:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/state/image
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: scene_generate_group_scene_image
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/vectors/index:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/vectors/index
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: index_group_vectors
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/vectors/search:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/vectors/search
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: search_group_vectors
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/vectors/status:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups/{id}/chats/{chat}/vectors/status
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: group_vector_status
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/export:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups/{id}/export
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: export_group
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/greetings:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups/{id}/greetings
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_group_greetings
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/next-scene:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/next-scene
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_next_novel_scene
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/novel/distill:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/novel/distill
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_distill_scene
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/novel/distill/apply:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/novel/distill/apply
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: novel_apply_scene_facts
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/import:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/import
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: import_group
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/images/generate:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/images/generate
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: generate_image
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/memory:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/memory
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_memory
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/memory
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: create_memory
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/memory
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_memory
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/memory/{id}:
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/memory/{id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: update_memory
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/memory/archive:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/memory/archive
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: archive_memory
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/memory/overview:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/memory/overview
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: memory_overview
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/memory/purge:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/memory/purge
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: purge_memory
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/memory/recall:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/memory/recall
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: recall_memory_api
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/personas:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/personas
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_personas
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/personas
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_personas
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/presets:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/presets
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_presets
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/presets
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: create_preset
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/presets/{name}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/presets/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_preset
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/presets/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_preset
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/presets/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_preset
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/presets/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_preset
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/presets/{name}/export:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/presets/{name}/export
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: export_preset
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/providers:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/providers
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_providers
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/quick-replies:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/quick-replies
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_quick_replies
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/quick-replies
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_quick_replies
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/regex-rules:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/regex-rules
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_regex_rules
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/regex-rules
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_regex_rules
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/server:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/server
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: server_info
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/translate:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/translate
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: translate
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/usage:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/usage
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_usage
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/worlds:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/worlds
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: list_worlds
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/worlds/{name}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/worlds/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: get_world
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/worlds/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: create_world
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/worlds/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: save_world
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/worlds/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: delete_world
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /backstage:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /backstage
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: backstage_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /backstage.html:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /backstage.html
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: backstage_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /browser:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /browser
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: browser_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /browser.html:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /browser.html
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: browser_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /index.html:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /index.html
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: index_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /manage.html:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /manage.html
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: legacy_manage_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /oauth/mcp/callback:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /oauth/mcp/callback
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_oauth_callback
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /ui-layout.html:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /ui-layout.html
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: layout_page
+      responses:
+        '200':
+          description: HTML 页面
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
 components:
   securitySchemes:
     bearerAuth:
@@ -706,7 +2911,17 @@ components:
       description: 固定十种情绪之一
       schema:
         type: string
-        enum: [neutral, smile, laugh, shy, sad, angry, surprised, thinking, sleepy, smug]
+        enum:
+        - neutral
+        - smile
+        - laugh
+        - shy
+        - sad
+        - angry
+        - surprised
+        - thinking
+        - sleepy
+        - smug
     RunId:
       name: id
       in: path
@@ -719,11 +2934,13 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/Error"
+            $ref: '#/components/schemas/Error'
   schemas:
     Health:
       type: object
-      required: [ok, service]
+      required:
+      - ok
+      - service
       properties:
         ok:
           type: boolean
@@ -731,19 +2948,23 @@ components:
           type: string
     Error:
       type: object
-      required: [error]
+      required:
+      - error
       properties:
         error:
           type: string
     Ok:
       type: object
-      required: [ok]
+      required:
+      - ok
       properties:
         ok:
           type: boolean
     Bookmark:
       type: object
-      required: [id, message_index]
+      required:
+      - id
+      - message_index
       properties:
         id:
           type: string
@@ -758,7 +2979,11 @@ components:
           description: Unix 秒
     TimelineDay:
       type: object
-      required: [day, from, to, count]
+      required:
+      - day
+      - from
+      - to
+      - count
       properties:
         day:
           type: number
@@ -772,20 +2997,26 @@ components:
           type: string
     Timeline:
       type: object
-      required: [character_id, chat_id, total, days]
+      required:
+      - character_id
+      - chat_id
+      - total
+      - days
       properties:
         character_id:
           type: string
         chat_id:
           type: string
         current_day:
-          type: [number, "null"]
+          type:
+          - number
+          - 'null'
         total:
           type: integer
         days:
           type: array
           items:
-            $ref: "#/components/schemas/TimelineDay"
+            $ref: '#/components/schemas/TimelineDay'
     StateExtractRequest:
       type: object
       properties:
@@ -800,7 +3031,9 @@ components:
       description: 当前场景快照；每个字段都可缺省。
       properties:
         day:
-          type: [number, "null"]
+          type:
+          - number
+          - 'null'
           description: 故事内天数，可带小数
         time_of_day:
           type: string
@@ -823,7 +3056,9 @@ components:
     ActorBelief:
       type: object
       description: 角色 A 对角色 B 的私有认知；只注入 A 自己的提示词。
-      required: [actor_id, target_id]
+      required:
+      - actor_id
+      - target_id
       properties:
         actor_id:
           type: string
@@ -843,62 +3078,97 @@ components:
           type: string
     ChatState:
       type: object
-      required: [scene, beliefs]
+      required:
+      - scene
+      - beliefs
       properties:
         scene:
-          $ref: "#/components/schemas/SceneState"
+          $ref: '#/components/schemas/SceneState'
         beliefs:
           type: array
           items:
-            $ref: "#/components/schemas/ActorBelief"
+            $ref: '#/components/schemas/ActorBelief'
     ExpressionPalette:
       type: object
-      required: [hair, eye, skin, outfit, accent]
+      required:
+      - hair
+      - eye
+      - skin
+      - outfit
+      - accent
       properties:
         hair:
           type: string
-          pattern: "^#[0-9a-fA-F]{6}$"
+          pattern: ^#[0-9a-fA-F]{6}$
         eye:
           type: string
-          pattern: "^#[0-9a-fA-F]{6}$"
+          pattern: ^#[0-9a-fA-F]{6}$
         skin:
           type: string
-          pattern: "^#[0-9a-fA-F]{6}$"
+          pattern: ^#[0-9a-fA-F]{6}$
         outfit:
           type: string
-          pattern: "^#[0-9a-fA-F]{6}$"
+          pattern: ^#[0-9a-fA-F]{6}$
         accent:
           type: string
-          pattern: "^#[0-9a-fA-F]{6}$"
+          pattern: ^#[0-9a-fA-F]{6}$
     ExpressionAsset:
       type: object
-      required: [emotion, label, source, updated_at_ms]
+      required:
+      - emotion
+      - label
+      - source
+      - updated_at_ms
       properties:
         emotion:
           type: string
-          enum: [neutral, smile, laugh, shy, sad, angry, surprised, thinking, sleepy, smug]
+          enum:
+          - neutral
+          - smile
+          - laugh
+          - shy
+          - sad
+          - angry
+          - surprised
+          - thinking
+          - sleepy
+          - smug
         label:
           type: string
           description: 中文标签
         url:
-          type: [string, "null"]
+          type:
+          - string
+          - 'null'
           description: 站内媒体路径；null 表示该情绪还没图
         source:
           type: string
-          enum: ["", svg, image, upload]
+          enum:
+          - ''
+          - svg
+          - image
+          - upload
         updated_at_ms:
           type: integer
     CharacterExpressions:
       type: object
-      required: [character_id, hair_style, palette, items, updated_at_ms]
+      required:
+      - character_id
+      - hair_style
+      - palette
+      - items
+      - updated_at_ms
       properties:
         character_id:
           type: string
         hair_style:
           type: string
-          enum: [bob, long, twin]
+          enum:
+          - bob
+          - long
+          - twin
         palette:
-          $ref: "#/components/schemas/ExpressionPalette"
+          $ref: '#/components/schemas/ExpressionPalette'
         style:
           type: string
           description: 自由备注，不参与绘制
@@ -906,7 +3176,7 @@ components:
           type: array
           description: 固定 10 项；缺项由服务端补齐
           items:
-            $ref: "#/components/schemas/ExpressionAsset"
+            $ref: '#/components/schemas/ExpressionAsset'
         updated_at_ms:
           type: integer
     GenerateExpressionsRequest:
@@ -917,19 +3187,34 @@ components:
           description: 空数组表示全部十种
           items:
             type: string
-            enum: [neutral, smile, laugh, shy, sad, angry, surprised, thinking, sleepy, smug]
+            enum:
+            - neutral
+            - smile
+            - laugh
+            - shy
+            - sad
+            - angry
+            - surprised
+            - thinking
+            - sleepy
+            - smug
         engine:
           type: string
-          enum: [svg, image]
+          enum:
+          - svg
+          - image
           default: svg
         prompt:
           type: string
           description: 仅 image 引擎使用的额外风格/服装提示
         palette:
-          $ref: "#/components/schemas/ExpressionPalette"
+          $ref: '#/components/schemas/ExpressionPalette'
         hair_style:
           type: string
-          enum: [bob, long, twin]
+          enum:
+          - bob
+          - long
+          - twin
         overwrite:
           type: boolean
           default: false
@@ -937,7 +3222,10 @@ components:
     AgentRun:
       type: object
       additionalProperties: true
-      required: [id, goal, status]
+      required:
+      - id
+      - goal
+      - status
       properties:
         id:
           type: string
@@ -945,9 +3233,18 @@ components:
           type: string
         status:
           type: string
-          enum: [running, completed, cancelled, max_steps, max_tool_calls, failed, timeout]
+          enum:
+          - running
+          - completed
+          - cancelled
+          - max_steps
+          - max_tool_calls
+          - failed
+          - timeout
         answer:
-          type: [string, "null"]
+          type:
+          - string
+          - 'null'
         steps:
           type: array
           items:

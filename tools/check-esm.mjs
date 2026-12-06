@@ -19,6 +19,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const ENTRIES = [
   "web/assets/app.js",
   "web/assets/agent.js",
+  "web/assets/agent-media-status.js",
   "web/assets/browser.js",
   "web/assets/backstage/main.js",
   "web/assets/backstage-redirect.js",

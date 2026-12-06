@@ -154,6 +154,146 @@ async function checkDigest(send, report) {
   report.digest = { file: DIGEST, status: problems.length ? "diff" : "match", problems: problems.slice(0, 12) };
 }
 
+async function checkAgentUi(send, events) {
+  const out = { page: null, browserDock: null, browserPage: null, mobile: null, errors: [] };
+
+  await send("Page.navigate", { url: `${BASE}/agent` });
+  for (let i = 0; i < 60; i += 1) {
+    await sleep(250);
+    out.page = await evaluate(
+      send,
+      `(() => ({
+        body: !!document.querySelector("#agentBody"),
+        toggle: !!document.querySelector("#agentBrowserToggle"),
+        voice: !!document.querySelector("#agentVoiceBtn"),
+        voiceLabel: document.querySelector("#agentVoiceLabel")?.textContent || "",
+        imageStatus: (document.querySelector("#imageBackendStatus")?.textContent || "").trim(),
+        voiceStatus: (document.querySelector("#voiceEngineStatus")?.textContent || "").trim(),
+        toolCount: (document.querySelector("#toolCount")?.textContent || "").trim(),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      }))()`,
+    );
+    if (out.page.body && out.page.toolCount && out.page.toolCount !== "0") break;
+  }
+  out.errors.push(...collectErrors(events));
+  events.length = 0;
+
+  await evaluate(send, `document.querySelector("#agentBrowserToggle")?.click()`);
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(250);
+    out.browserDock = await evaluate(
+      send,
+      `(() => {
+        const dock = document.querySelector("#agentBrowserDock");
+        const frame = document.querySelector("#agentBrowserFrame");
+        const doc = frame?.contentDocument;
+        return {
+          opened: !!dock && !dock.hidden,
+          frameSrc: frame?.getAttribute("src") || "",
+          frameLoaded: !!doc?.querySelector("#browserAddress"),
+          closed: !!dock?.hidden,
+        };
+      })()`,
+    );
+    if (out.browserDock.opened && out.browserDock.frameLoaded) break;
+  }
+  await evaluate(send, `document.querySelector("#agentBrowserClose")?.click()`);
+  for (let i = 0; i < 20; i += 1) {
+    await sleep(150);
+    const closed = await evaluate(send, `!!document.querySelector("#agentBrowserDock")?.hidden`);
+    if (closed) {
+      out.browserDock = { ...(out.browserDock || {}), closed: true };
+      break;
+    }
+  }
+  out.errors.push(...collectErrors(events));
+  events.length = 0;
+
+  // 有 TTS/ASR 的实例才点语音；Linux CI 没有宿主媒体服务时明确标记跳过。
+  let settings = null;
+  try {
+    settings = await (await fetch(`${BASE}/api/settings`)).json();
+  } catch (_) {}
+  const voiceAvailable = Boolean(settings?.services?.tts && settings?.services?.asr);
+  out.voice = { available: voiceAvailable, opened: false, closed: false, label: "", error: "" };
+  if (voiceAvailable) {
+    await evaluate(send, `document.querySelector("#agentVoiceBtn")?.click()`);
+    for (let i = 0; i < 40; i += 1) {
+      await sleep(250);
+      out.voice = await evaluate(
+        send,
+        `(() => {
+          const button = document.querySelector("#agentVoiceBtn");
+          return {
+            available: true,
+            opened: button?.getAttribute("aria-pressed") === "true",
+            closed: false,
+            label: document.querySelector("#agentVoiceLabel")?.textContent || "",
+            error: button?.disabled ? "语音按钮仍在初始化" : "",
+          };
+        })()`,
+      );
+      if (out.voice.opened) break;
+    }
+    if (out.voice.opened) {
+      await evaluate(send, `document.querySelector("#agentVoiceBtn")?.click()`);
+      for (let i = 0; i < 20; i += 1) {
+        await sleep(150);
+        const pressed = await evaluate(send, `document.querySelector("#agentVoiceBtn")?.getAttribute("aria-pressed")`);
+        if (pressed !== "true") {
+          out.voice.closed = true;
+          break;
+        }
+      }
+    }
+    out.errors.push(...collectErrors(events));
+    events.length = 0;
+  }
+
+  await send("Page.navigate", { url: `${BASE}/browser` });
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(250);
+    out.browserPage = await evaluate(
+      send,
+      `(() => ({
+        address: !!document.querySelector("#browserAddress"),
+        elements: !!document.querySelector("#browserElements"),
+        status: !!document.querySelector("#browserStatus"),
+        shot: !!document.querySelector("#browserShot"),
+      }))()`,
+    );
+    if (out.browserPage.address && out.browserPage.elements && out.browserPage.status) break;
+  }
+  out.errors.push(...collectErrors(events));
+  events.length = 0;
+
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await send("Page.navigate", { url: `${BASE}/agent` });
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(250);
+    out.mobile = await evaluate(
+      send,
+      `(() => ({
+        body: !!document.querySelector("#agentBody"),
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        noOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      }))()`,
+    );
+    if (out.mobile.body) break;
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  out.errors.push(...collectErrors(events));
+  events.length = 0;
+
+  return out;
+}
+
 async function shoot(send, name) {
   if (!SHOTS) return null;
   const metrics = await send("Page.getLayoutMetrics");
@@ -181,6 +321,8 @@ async function main() {
       "--no-first-run",
       "--no-default-browser-check",
       "--hide-scrollbars",
+      "--use-fake-ui-for-media-stream",
+      "--use-fake-device-for-media-stream",
       "--window-size=1440,960",
       `--remote-debugging-port=${CDP_PORT}`,
       `--user-data-dir=${profile}`,
@@ -409,6 +551,10 @@ async function main() {
   }
   groupsUi.errors = collectErrors(events);
   report.groupsUi = groupsUi;
+  events.length = 0;
+
+  // Agent 工作台与内置浏览器：页面、工具计数、右侧浏览器分栏、独立浏览器页、窄屏溢出。
+  report.agentUi = await checkAgentUi(send, events);
   console.log(JSON.stringify(report, null, 1));
 
   const failed =
@@ -422,7 +568,25 @@ async function main() {
     report.persisted.messages !== report.send.messages ||
     report.manage?.groups !== 4 ||
     report.manage?.tabs < 6 ||
-    report.digest?.status === "diff";
+    report.digest?.status === "diff" ||
+    !report.agentUi?.page?.body ||
+    !report.agentUi?.page?.toggle ||
+    !report.agentUi?.page?.voice ||
+    !report.agentUi?.page?.imageStatus ||
+    report.agentUi.page.imageStatus.startsWith("正在读取") ||
+    !report.agentUi?.page?.voiceStatus ||
+    report.agentUi.page.voiceStatus.startsWith("正在读取") ||
+    !report.agentUi?.page?.toolCount ||
+    report.agentUi.page.toolCount === "0" ||
+    !report.agentUi?.browserDock?.opened ||
+    !report.agentUi?.browserDock?.frameLoaded ||
+    !String(report.agentUi?.browserDock?.frameSrc || "").includes("/browser") ||
+    !report.agentUi?.browserDock?.closed ||
+    (report.agentUi?.voice?.available && (!report.agentUi.voice.opened || !report.agentUi.voice.closed)) ||
+    !report.agentUi?.browserPage?.address ||
+    !report.agentUi?.browserPage?.elements ||
+    !report.agentUi?.browserPage?.status ||
+    !report.agentUi?.mobile?.noOverflow;
   if (!report.send.streamed) console.warn("提示：没观察到「生成中」中间态，可能是模型回得太快");
   process.exit(failed ? 1 : 0);
 }

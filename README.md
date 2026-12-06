@@ -102,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File web/build-bundles.ps1
 node --experimental-vm-modules tools/check-esm.mjs
 ```
 
-`check-esm` 会从 `ENTRIES` 列表（当前 7 个，包含 `web/assets/browser.js`）遍历模块图，检查导入路径、循环依赖和未引用模块；说明符上的 `?v=` 查询串会先剥掉再解析。后台入口是 `web/backstage.html`，会跳到主舞台的 `#admin/characters`。
+`check-esm` 会从 `ENTRIES` 列表（当前 8 个，包含 `web/assets/browser.js` 和 `web/assets/agent-media-status.js`）遍历模块图，检查导入路径、循环依赖和未引用模块；说明符上的 `?v=` 查询串会先剥掉再解析。后台入口是 `web/backstage.html`，会跳到主舞台的 `#admin/characters`。
 
 ## 6. 测试与门禁
 
@@ -116,7 +116,11 @@ node tests/agent-media.test.mjs
 node tests/agent-history-label.test.mjs
 node --experimental-vm-modules tools/check-esm.mjs
 node tools/check-boundary.mjs
+node tools/check-openapi-routes.mjs
+cargo deny check
 ```
+
+`tools/check-openapi-routes.mjs` 会从 Axum router 提取 path/method，和 `docs/openapi.yaml` 对比；当前 157 个 path、197 个 operation 全覆盖。`docs/openapi.yaml` 的核心路由有详细 schema，其余路由标记为 `x-dimworld-contract-level: inventory`，不把“路径存在”冒充“请求体已定型”。
 
 `tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、媒体、`translate` / `image.edit` / `asr.transcribe` / `ocr.extract`、离线 TTS/ASR、流式 ASR WebSocket、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
 
@@ -143,7 +147,7 @@ node tools/smoke-workflows.mjs --local-skills <技能根目录>
 
 ## 8. API 与嵌入
 
-- 核心 HTTP 契约：[`docs/openapi.yaml`](docs/openapi.yaml)
+- HTTP 路径与核心契约：[`docs/openapi.yaml`](docs/openapi.yaml)，可用 `node tools/check-openapi-routes.mjs` 校验路由漂移
 - 共享层接入：[`docs/共享层接入指南.md`](docs/共享层接入指南.md)
 - 协议架构：[`docs/共享层与协议架构.md`](docs/共享层与协议架构.md)
 - 嵌入示例：

@@ -350,6 +350,7 @@
             <span>外部服务入口</span>
           </div>
           <p class="hint">点链接可直接去网页生成。想让本项目的 Agent 出图，按对应启动参数重启服务；本项目不会保存你的 Key。</p>
+          <p class="hint" id="imageBackendStatus">正在读取图像后端状态…</p>
           <p>
             <strong>智谱 CogView-3-Flash</strong> · 免费 Key，推荐
             · <a href="https://bigmodel.cn" target="_blank" rel="noopener">打开网页</a>
@@ -433,6 +434,7 @@
             </label>
           </div>
           <p class="hint" id="voiceDeviceHint">蓝牙耳机先在 Windows 设置里配对；刷新后出现在这里。</p>
+          <p class="hint" id="voiceEngineStatus">正在读取语音服务状态…</p>
           <button class="text-btn" id="refreshVoiceDevices" type="button">刷新设备</button>
         </section>
 
@@ -570,6 +572,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261207reviewfix1"></script>
+  <script type="module" src="assets/agent-media-status.js?v=20261207closure1"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261207closure1"></script>
 </body>
 </html>
