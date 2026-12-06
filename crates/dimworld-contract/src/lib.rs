@@ -429,6 +429,8 @@ pub struct PromptSectionInfo {
 pub struct ServiceFlags {
     pub tts: bool,
     pub asr: bool,
+    /// 是否支持 `/api/asr/stream` 的实时 PCM 推流。
+    pub streaming_asr: bool,
     pub image: bool,
     pub embedding: bool,
     pub embedding_model: String,

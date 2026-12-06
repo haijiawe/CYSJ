@@ -10,12 +10,16 @@
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, ChildStdin};
+use tokio::sync::mpsc;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServiceError {
@@ -201,6 +205,28 @@ pub trait TranscriptionPort: Send + Sync {
         &self,
         request: TranscriptionRequest,
     ) -> Result<TranscriptionResult, ServiceError>;
+}
+
+/// 流式识别的增量事件。`Partial` 是还在变化的假设，`Final` 是一句话
+/// 的稳定结果，`Done` 表示这一路音频结束。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamingAsrEvent {
+    Partial(String),
+    Final(String),
+    Done(Option<String>),
+}
+
+pub struct StreamingAsrSession {
+    pub child: Child,
+    pub stdin: ChildStdin,
+    pub events: mpsc::Receiver<StreamingAsrEvent>,
+}
+
+/// 真流式 ASR：调用方持续写 16 kHz 单声道 s16le PCM，按事件读取部分结果。
+/// 只有支持原生流式输入的实现才注册它；普通文件转写仍走 `TranscriptionPort`。
+#[async_trait]
+pub trait StreamingAsrPort: Send + Sync {
+    async fn start_stream(&self, language: &str) -> Result<StreamingAsrSession, ServiceError>;
 }
 
 #[derive(Debug, Clone)]
@@ -1526,10 +1552,30 @@ impl WindowsSpeechMedia {
                 "Windows 离线语音只能在 Windows 上使用".into(),
             ));
         }
-        let dir = dir.into();
+        let mut dir = dir.into();
+        // .NET Framework 在部分 Windows 策略下拒绝从 %TEMP% 启动托管程序
+        // （CLR 0x80131700）。隔离测试实例的数据目录通常就在 %TEMP% 下，
+        // 因此把 helper 缓存迁到 LocalAppData，避免语音能力在测试环境静默消失。
+        let temp = std::env::temp_dir();
+        let dir_text = dir.to_string_lossy().to_ascii_lowercase();
+        let temp_text = temp.to_string_lossy().to_ascii_lowercase();
+        if dir_text.starts_with(&temp_text) {
+            if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+                dir = PathBuf::from(base).join("Dimworld").join("windows-speech");
+            } else if let Some(base) = std::env::var_os("ProgramData") {
+                dir = PathBuf::from(base).join("Dimworld").join("windows-speech");
+            }
+        }
         fs::create_dir_all(&dir)?;
         let helper = dir.join("SpeechTool-20261206.exe");
-        if !helper.is_file() {
+        let needs_write = !helper.is_file()
+            || fs::metadata(&helper)
+                .map(|meta| meta.len() as usize != WINDOWS_SPEECH_HELPER.len())
+                .unwrap_or(true);
+        if needs_write {
+            if helper.is_file() {
+                let _ = fs::remove_file(&helper);
+            }
             let temp = dir.join(format!("SpeechTool-20261206-{}.tmp", std::process::id()));
             fs::write(&temp, WINDOWS_SPEECH_HELPER)?;
             match fs::rename(&temp, &helper) {
@@ -1671,6 +1717,59 @@ impl TranscriptionPort for WindowsSpeechMedia {
         };
         let _ = tokio::fs::remove_file(&text_path).await;
         Ok(TranscriptionResult { text })
+    }
+}
+
+#[async_trait]
+impl StreamingAsrPort for WindowsSpeechMedia {
+    async fn start_stream(&self, language: &str) -> Result<StreamingAsrSession, ServiceError> {
+        let language = Self::language(Some(language));
+        let mut child = self
+            .command()
+            .arg("stream")
+            .arg(language)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| ServiceError::Protocol("Windows 流式识别缺少 stdin".into()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| ServiceError::Protocol("Windows 流式识别缺少 stdout".into()))?;
+        let (tx, rx) = mpsc::channel(64);
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stdout).lines();
+            let mut done_sent = false;
+            while let Ok(Some(line)) = lines.next_line().await {
+                let (kind, text) = line.split_once('\t').unwrap_or((line.as_str(), ""));
+                let event = match kind {
+                    "PARTIAL" => StreamingAsrEvent::Partial(text.trim().to_string()),
+                    "FINAL" => StreamingAsrEvent::Final(text.trim().to_string()),
+                    "DONE" => {
+                        done_sent = true;
+                        let error = text.trim();
+                        StreamingAsrEvent::Done((!error.is_empty()).then(|| error.to_string()))
+                    }
+                    _ => continue,
+                };
+                if tx.send(event).await.is_err() {
+                    return;
+                }
+            }
+            if !done_sent {
+                let _ = tx.send(StreamingAsrEvent::Done(None)).await;
+            }
+        });
+        Ok(StreamingAsrSession {
+            child,
+            stdin,
+            events: rx,
+        })
     }
 }
 

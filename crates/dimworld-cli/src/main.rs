@@ -14,7 +14,8 @@ use dimworld_llm::{RetryPolicy, RetryingModel, create_provider};
 use dimworld_prompt::TokenizerKind;
 use dimworld_services::{
     CdpBrowser, EmbeddingPort, HashEmbedding, ImagePort, LocalSkillMedia, OcrPort, OpenAiEmbedding,
-    OpenAiImage, OpenAiTts, TranscriptionPort, TtsPort, VectorStore, WindowsSpeechMedia,
+    OpenAiImage, OpenAiTts, StreamingAsrPort, TranscriptionPort, TtsPort, VectorStore,
+    WindowsSpeechMedia,
 };
 use dimworld_store::Store;
 use tracing_subscriber::EnvFilter;
@@ -463,6 +464,7 @@ async fn main() -> anyhow::Result<()> {
         None
     };
     let mut transcription: Option<Arc<dyn TranscriptionPort>> = None;
+    let mut streaming_asr: Option<Arc<dyn StreamingAsrPort>> = None;
     let mut ocr: Option<Arc<dyn OcrPort>> = None;
 
     if let Some(local_root) = args.local_skills.as_deref() {
@@ -544,6 +546,10 @@ async fn main() -> anyhow::Result<()> {
                             transcription = Some(windows.clone());
                             tracing::info!("Windows 离线 SAPI ASR 已启用");
                         }
+                        if caps.asr {
+                            streaming_asr = Some(windows.clone());
+                            tracing::info!("Windows 离线 SAPI 流式 ASR 已启用");
+                        }
                         if !caps.tts && !caps.asr {
                             tracing::warn!("Windows SAPI 没有可用的语音包；TTS/ASR 不注册");
                         }
@@ -582,6 +588,7 @@ async fn main() -> anyhow::Result<()> {
         tts,
         image,
         transcription,
+        streaming_asr,
         ocr,
         browser: Some(Arc::new(CdpBrowser::new(args.data_dir.join("browser")))),
         embedding: Some(embedding),

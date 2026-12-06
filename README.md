@@ -16,7 +16,8 @@
 - **Agent 工作台**：Plan-Act-Observe-Reflect 循环、工具注册表、MCP stdio 客户端、审批、取消、SSE 恢复、运行轨迹分页/删除/保留；内置联网搜索/网页读取、工作区文件读写/精确编辑/递归查找与搜索/删除/移动、多文件 unified patch 与 checkpoint 回滚、文本符号检索、语法级代码索引（`code.index`）、Rust/Syn 与多语言大纲、cargo 编译诊断、`test.run` 测试执行与失败解析、`git.status` / `git.diff` / `git.log` 只读 Git 工具、受控命令执行，另有 `translate`、`image.generate`、`image.edit`、`tts.speak`、`asr.transcribe`、`ocr.extract` 等模型/本地媒体工具，按能力开关与审批放行；测试或诊断失败后可开启自动修复守卫，强制 Agent 继续修到通过或达到次数上限。页面「编程」按钮会把文件、索引、Git、诊断、测试、自动修复和 24 步预算一次配好。工作区可用 `--agent-workspace` 指向真实项目目录，默认仍是 `<data-dir>/agent-workspace`。
 - **小说导入**：舞台顶栏「小说导入」或设定师「小说」页签，一次读一章 TXT/MD（最多 3 万字），六段 Agent 提取故事单元、人物图谱、世界书、大纲、角色和场景；导入预览带体检、世界书分类型/触发词/常驻/优先级/原文依据、角色与场景字段、开局包和审稿；确认后一次写入世界书、角色卡、Actor 和单人/多人群场景。导入后可输入自己的改编要求换大纲/剧情，原稿不覆盖。实现边界见 [`docs/小说导入与改编.md`](docs/小说导入与改编.md)。
 - **设定考证与草稿箱**：设定师「考证」查公开网页的人物、地点、年代和术语，结果带来源；可把单条来源存成 `agent-workspace/research/` 下的 Markdown 笔记。小说草稿箱同时列出 Agent 工作区文件，可进目录、预览文本，不自动改世界书。
-- **媒体服务**：OpenAI 兼容 TTS、翻译、图像生成/编辑、Embedding；未配置时对应接口返回 503，不影响核心聊天；本机 Intel AI PC 技能通过 AIPC 门槛后，可额外使用本地 TTS、文生图、图生图、ASR 和 OCR；表情 SVG 不需要任何外部服务。
+- **媒体服务**：OpenAI 兼容 TTS、翻译、图像生成/编辑、Embedding；未配置时对应接口返回 503，不影响核心聊天；本机 Intel AI PC 技能通过 AIPC 门槛后，可额外使用本地 TTS、文生图、图生图、ASR 和 OCR；Windows 10/11 还会自动回退到系统 `System.Speech`，提供离线 TTS、文件级 `POST /api/asr` 和 `/api/asr/stream` 实时 PCM 流式识别，不依赖 Intel 硬件。流式识别按 `partial/final/done` 回推，句尾补静音后定稿；图像生成仍需外部 OpenAI 兼容图像端口或通过 AIPC 检查的本地文生图。表情 SVG 不需要任何外部服务。
+- **语音对话**：前端 `voice.js` 优先用 `ScriptProcessor` 把麦克风音频重采样为 16 kHz 单声道 PCM，推给 `/api/asr/stream`；VAD 停顿或 30 秒上限后发送 `end`，拿到 final 直接发送，失败时回退到 MediaRecorder → 16 kHz WAV → `/api/asr`。播放回复时检测到开口会暂停 TTS，形成可打断的免提对话。
 - **后台**：角色、表情差分、群像、世界书、记忆、场景状态、预设、快捷回复/正则、扩展九块资源管理，支持导入导出。
 - **部署**：单二进制 + 静态前端；systemd、Docker Compose、Caddy 反代。
 
@@ -111,7 +112,7 @@ node --experimental-vm-modules tools/check-esm.mjs
 node tools/check-boundary.mjs
 ```
 
-`tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、媒体、`translate` / `image.edit` / `asr.transcribe` / `ocr.extract`、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
+`tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、媒体、`translate` / `image.edit` / `asr.transcribe` / `ocr.extract`、离线 TTS/ASR、流式 ASR WebSocket、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
 
 ```powershell
 node tools/smoke-workflows.mjs --local-skills <技能根目录>

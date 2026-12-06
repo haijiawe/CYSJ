@@ -39,6 +39,7 @@ let agentWorkspace = '';
 let base = baseUrl;
 const results = [];
 let failures = 0;
+let voiceWav = null;
 
 function log(message) {
   process.stdout.write(`${message}\n`);
@@ -121,6 +122,55 @@ async function request(method, pathname, body, { timeout = 30000, contentType = 
     throw new Error(`${method} ${pathname} -> ${response.status} ${detail}`);
   }
   return { status: response.status, data, bytes, headers: response.headers };
+}
+
+async function streamAsr(wav, timeoutMs = 90000) {
+  if (typeof WebSocket !== 'function') throw new Error('当前 Node 没有 WebSocket，无法测流式 ASR');
+  if (!wav || wav.length < 100) throw new Error('没有可推流的 WAV');
+  const pcm = wav.subarray(44);
+  const wsUrl = `${base.replace(/^http/, 'ws')}/api/asr/stream?language=Chinese`;
+  const ws = new WebSocket(wsUrl);
+  ws.binaryType = 'arraybuffer';
+  const events = [];
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      try { ws.close(); } catch { /* ignore */ }
+      reject(new Error(`流式 ASR 超时，events=${JSON.stringify(events.slice(-5))}`));
+    }, timeoutMs);
+    ws.onopen = async () => {
+      try {
+        for (let offset = 0; offset < pcm.length; offset += 6400) {
+          ws.send(pcm.subarray(offset, Math.min(pcm.length, offset + 6400)));
+          await new Promise((done) => setTimeout(done, 80));
+        }
+        ws.send('end');
+      } catch (error) {
+        clearTimeout(timer);
+        reject(error);
+      }
+    };
+    ws.onmessage = (event) => {
+      const text = typeof event.data === 'string'
+        ? event.data
+        : Buffer.from(event.data).toString('utf8');
+      let payload;
+      try { payload = JSON.parse(text); } catch { return; }
+      events.push(payload);
+      if (payload.type === 'done') {
+        clearTimeout(timer);
+        try { ws.close(); } catch { /* ignore */ }
+        resolve({
+          final: String(events.filter((item) => item.type === 'final').at(-1)?.text || '').trim(),
+          partials: events.filter((item) => item.type === 'partial').length,
+          events,
+        });
+      }
+    };
+    ws.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error('流式 ASR WebSocket 出错'));
+    };
+  });
 }
 
 async function runAgentStream(goal, { allowNetwork = false } = {}) {
@@ -482,6 +532,7 @@ async function main() {
       wav = Buffer.from(await audio.arrayBuffer());
       ttsBytes = wav.length;
       assert(wav.subarray(0, 4).toString('ascii') === 'RIFF', 'TTS 不是 WAV');
+      voiceWav = wav;
     }
     let asrText = '';
     if (services.asr) {
@@ -495,6 +546,15 @@ async function main() {
       assert(asrText.length > 0, 'ASR 文本为空');
     }
     return `tts=${ttsBytes} bytes，asr="${asrText}"`;
+  });
+
+  await step('流式 ASR WebSocket', async () => {
+    if (!services.streaming_asr) return '未启用流式 ASR，跳过';
+    assert(voiceWav, '没有可推流的 TTS WAV');
+    const result = await streamAsr(voiceWav);
+    assert(result.partials > 0, '流式 ASR 没有返回 partial');
+    assert(result.final.length > 0, `流式 ASR 没有 final，events=${JSON.stringify(result.events.slice(-6))}`);
+    return `partial=${result.partials}，final="${result.final}"`;
   });
 
   await step('Agent 新工具：翻译 / OCR / ASR / 图片编辑', async () => {
@@ -599,7 +659,7 @@ async function main() {
 
   const report = {
     base,
-    media: { localSkills: Boolean(localSkills), tts: Boolean(services.tts), asr: Boolean(services.asr), image: Boolean(services.image) },
+    media: { localSkills: Boolean(localSkills), tts: Boolean(services.tts), asr: Boolean(services.asr), streamingAsr: Boolean(services.streaming_asr), image: Boolean(services.image) },
     expectedTools,
     passed: results.filter((item) => item.ok && !item.skipped).length,
     skipped: results.filter((item) => item.skipped).length,

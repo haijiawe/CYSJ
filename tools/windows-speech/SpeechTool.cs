@@ -7,9 +7,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Speech.AudioFormat;
 using System.Speech.Recognition;
 using System.Speech.Synthesis;
 using System.Text;
+using System.Threading;
 
 internal static class SpeechTool
 {
@@ -31,6 +33,8 @@ internal static class SpeechTool
                     return TextToSpeech(args);
                 case "asr":
                     return SpeechToText(args);
+                case "stream":
+                    return StreamToText(args);
                 default:
                     Usage();
                     return 2;
@@ -49,6 +53,7 @@ internal static class SpeechTool
         Console.Error.WriteLine("  SpeechTool.exe probe");
         Console.Error.WriteLine("  SpeechTool.exe tts <text-file> <wav> [voice] [speed]");
         Console.Error.WriteLine("  SpeechTool.exe asr <wav> <text-file> [language]");
+        Console.Error.WriteLine("  SpeechTool.exe stream [language]   # stdin: 16 kHz mono s16le PCM");
     }
 
     private static int Probe()
@@ -178,5 +183,171 @@ internal static class SpeechTool
             File.WriteAllText(outputPath, builder.ToString(), new UTF8Encoding(false));
         }
         return 0;
+    }
+
+    // 真流式识别：stdin 持续写入 16 kHz 单声道 16 bit PCM，stdout 逐行输出
+    // PARTIAL/FINAL/DONE。SAPI 的 SetInputToAudioStream 会在流结束时完成，
+    // 所以这里用一个可增长、读取时阻塞到填满缓冲的 Stream，避免把“暂时没
+    // 有新音频”误判成文件结束。
+    private static int StreamToText(string[] args)
+    {
+        var language = args.Length > 1 ? args[1] : "zh-CN";
+        CultureInfo culture;
+        try
+        {
+            culture = new CultureInfo(language);
+        }
+        catch (CultureNotFoundException)
+        {
+            culture = new CultureInfo("zh-CN");
+        }
+        Console.OutputEncoding = new UTF8Encoding(false);
+
+        var stream = new GrowingStream();
+        // 先灌 1 秒静音，保证 SAPI 建立输入时流不是零长度；真实麦克风数据
+        // 随后持续写入。
+        stream.Append(new byte[32000], 0, 32000);
+        var reader = new Thread(() =>
+        {
+            var input = Console.OpenStandardInput();
+            var buffer = new byte[8192];
+            int n;
+            while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                stream.Append(buffer, 0, n);
+            }
+            stream.Complete();
+        });
+        reader.IsBackground = true;
+        reader.Start();
+
+        var done = new ManualResetEventSlim(false);
+        using (var engine = new SpeechRecognitionEngine(culture))
+        {
+            engine.SetInputToAudioStream(
+                stream,
+                new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+            engine.LoadGrammar(new DictationGrammar());
+            engine.SpeechHypothesized += (sender, e) => Emit("PARTIAL", e.Result.Text);
+            engine.SpeechRecognized += (sender, e) => Emit("FINAL", e.Result.Text);
+            engine.RecognizeCompleted += (sender, e) =>
+            {
+                Emit("DONE", e.Error == null ? "" : e.Error.Message);
+                done.Set();
+            };
+            engine.RecognizeAsync(RecognizeMode.Multiple);
+            done.Wait(TimeSpan.FromMinutes(10));
+            try
+            {
+                engine.RecognizeAsyncCancel();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+        return 0;
+    }
+
+    private static void Emit(string kind, string text)
+    {
+        var clean = (text ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+        Console.WriteLine(kind + "\t" + clean);
+        Console.Out.Flush();
+    }
+
+    private sealed class GrowingStream : Stream
+    {
+        private readonly object gate = new object();
+        private byte[] data = new byte[1 << 20];
+        private int length;
+        private int position;
+        private bool eof;
+
+        public override bool CanRead { get { return true; } }
+        // 保持可 seek 的语义；SAPI 初始化时会 Seek(0, Current)，但不依赖
+        // 真正的随机访问。流只在 Complete() 之后才报告结束。
+        public override bool CanSeek { get { return true; } }
+        public override bool CanWrite { get { return false; } }
+        public override long Length
+        {
+            get { lock (gate) { return eof ? length : Math.Max(length, 32000 * 60); } }
+        }
+        public override long Position
+        {
+            get { lock (gate) { return position; } }
+            set { lock (gate) { position = (int)value; } }
+        }
+
+        public void Append(byte[] buffer, int offset, int count)
+        {
+            lock (gate)
+            {
+                Ensure(length + count);
+                Buffer.BlockCopy(buffer, offset, data, length, count);
+                length += count;
+                Monitor.PulseAll(gate);
+            }
+        }
+
+        public void Complete()
+        {
+            lock (gate)
+            {
+                eof = true;
+                Monitor.PulseAll(gate);
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            lock (gate)
+            {
+                // 必须凑满 SAPI 请求的长度；返回短读会被它当成流结束。
+                while (position + count > length && !eof)
+                {
+                    Monitor.Wait(gate, 250);
+                }
+                if (position >= length && eof) return 0;
+                var n = Math.Min(count, length - position);
+                Buffer.BlockCopy(data, position, buffer, offset, n);
+                position += n;
+                return n;
+            }
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            lock (gate)
+            {
+                long target = origin == SeekOrigin.Begin
+                    ? offset
+                    : origin == SeekOrigin.Current ? position + offset : length + offset;
+                if (target < 0) throw new IOException("negative seek");
+                position = (int)Math.Min(target, length);
+                return position;
+            }
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        private void Ensure(int needed)
+        {
+            if (needed <= data.Length) return;
+            var size = data.Length;
+            while (size < needed) size *= 2;
+            Array.Resize(ref data, size);
+        }
     }
 }

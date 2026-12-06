@@ -1,7 +1,10 @@
 //! 媒体能力：TTS、翻译、生图。
 
 use super::*;
-use dimworld_services::TranscriptionRequest;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::response::Response;
+use dimworld_services::{StreamingAsrEvent, StreamingAsrPort, TranscriptionRequest};
+use tokio::io::AsyncWriteExt;
 
 /// 有些 TTS 端口（例如本地技能）只能返回 WAV，不能按请求格式转码。
 /// 文件名必须以实际 mime 为准，避免出现 `.mp3` 里装 WAV 的假扩展名。
@@ -85,6 +88,129 @@ pub(crate) async fn asr(
         language,
         bytes: body.len(),
     }))
+}
+
+/// 真流式语音识别：WebSocket 二进制帧是 16 kHz 单声道 s16le PCM，
+/// 文本 `end` 表示这一句话结束。服务端把 PCM 直接写进 Windows SAPI
+/// 的流式识别进程，并把 PARTIAL/FINAL 事件回推给浏览器。
+pub(crate) async fn asr_stream(
+    State(state): State<Arc<ApiState>>,
+    Query(query): Query<AsrQuery>,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    require_extension(&state, "asr")?;
+    let service =
+        state.services.streaming_asr.clone().ok_or_else(|| {
+            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "未配置流式语音识别服务")
+        })?;
+    let language = query
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Auto")
+        .to_string();
+    Ok(ws.on_upgrade(move |socket| async move {
+        if let Err(error) = stream_asr_socket(socket, service, language).await {
+            tracing::warn!(%error, "流式语音识别连接结束");
+        }
+    }))
+}
+
+async fn stream_asr_socket(
+    mut socket: WebSocket,
+    service: Arc<dyn StreamingAsrPort>,
+    language: String,
+) -> Result<(), String> {
+    let session = service
+        .start_stream(&language)
+        .await
+        .map_err(|error| error.to_string())?;
+    let dimworld_services::StreamingAsrSession {
+        mut child,
+        stdin,
+        mut events,
+    } = session;
+    let mut stdin = Some(stdin);
+    let mut received = 0usize;
+    tracing::info!("流式 ASR 会话开始");
+    loop {
+        tokio::select! {
+            message = socket.recv() => {
+                match message {
+                    Some(Ok(Message::Binary(bytes))) => {
+                        received += bytes.len();
+                        if received > 32 * 1024 * 1024 {
+                            send_stream_event(&mut socket, json!({
+                                "type": "error",
+                                "message": "流式音频超过 32 MB",
+                            })).await?;
+                            break;
+                        }
+                        if let Some(pipe) = stdin.as_mut()
+                            && let Err(error) = pipe.write_all(&bytes).await
+                        {
+                            tracing::warn!(%error, "流式 ASR 写入失败");
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Text(text))) if text.as_str() == "end" => {
+                        tracing::info!("流式 ASR 收到 end，共 {received} 字节");
+                        if let Some(mut pipe) = stdin.take() {
+                            // SAPI 需要看到句尾静音才会把最后一个短语定稿。
+                            // 客户端在 VAD 判定停顿后立即 end，这里补 1 秒静音再关管道。
+                            let _ = pipe.write_all(&[0u8; 32_000]).await;
+                            let _ = pipe.flush().await;
+                            let _ = pipe.shutdown().await;
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | None => {
+                        tracing::info!("流式 ASR 连接关闭，共 {received} 字节");
+                        if let Some(mut pipe) = stdin.take() {
+                            let _ = pipe.shutdown().await;
+                        }
+                        break;
+                    }
+                    Some(Ok(_)) => {}
+                    Some(Err(error)) => return Err(error.to_string()),
+                }
+            }
+            event = events.recv() => {
+                let Some(event) = event else {
+                    tracing::info!("流式 ASR 事件通道结束");
+                    break;
+                };
+                tracing::info!(?event, "流式 ASR 事件");
+                let (done, payload) = match event {
+                    StreamingAsrEvent::Partial(text) => (false, json!({
+                        "type": "partial",
+                        "text": text,
+                    })),
+                    StreamingAsrEvent::Final(text) => (false, json!({
+                        "type": "final",
+                        "text": text,
+                    })),
+                    StreamingAsrEvent::Done(error) => (true, json!({
+                        "type": "done",
+                        "error": error,
+                    })),
+                };
+                send_stream_event(&mut socket, payload).await?;
+                if done {
+                    break;
+                }
+            }
+        }
+    }
+    let _ = child.kill().await;
+    Ok(())
+}
+
+async fn send_stream_event(socket: &mut WebSocket, payload: Value) -> Result<(), String> {
+    socket
+        .send(Message::Text(payload.to_string().into()))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) async fn tts(

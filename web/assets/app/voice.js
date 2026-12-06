@@ -25,6 +25,9 @@ let analyser = null;
 let meterTimer = 0;
 let recorder = null;
 let chunks = [];
+let processor = null;
+let silentGain = null;
+let streaming = null;
 let recordingStarted = 0;
 let lastVoiceAt = 0;
 let voicedMs = 0;
@@ -62,6 +65,122 @@ function stopRecorder() {
   }
 }
 
+function floatToPcm16k(input, sampleRate) {
+  const rate = 16_000;
+  const length = Math.max(1, Math.floor((input.length * rate) / sampleRate));
+  const buffer = new ArrayBuffer(length * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < length; i += 1) {
+    const index = Math.min(input.length - 1, Math.floor((i * sampleRate) / rate));
+    const value = Math.max(-1, Math.min(1, input[index]));
+    view.setInt16(i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+  }
+  return new Uint8Array(buffer);
+}
+
+function beginStreaming() {
+  if (streaming || !active || !window.WebSocket) return;
+  const language = (navigator.language || "").toLowerCase().startsWith("zh") ? "Chinese" : "Auto";
+  let ws;
+  try {
+    const url = apiUrl(`api/asr/stream?language=${encodeURIComponent(language)}`)
+      .replace(/^http:/, "ws:")
+      .replace(/^https:/, "wss:");
+    ws = new WebSocket(url);
+  } catch (_) {
+    return;
+  }
+  const session = {
+    ws,
+    open: false,
+    queue: [],
+    finalText: "",
+    finishRequested: false,
+    done: false,
+    heard: false,
+    resolveDone: null,
+  };
+  streaming = session;
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    session.open = true;
+    for (const chunk of session.queue) ws.send(chunk);
+    session.queue = [];
+    if (session.finishRequested) ws.send("end");
+  };
+  ws.onmessage = (event) => {
+    let data;
+    try {
+      data = JSON.parse(String(event.data));
+    } catch (_) {
+      return;
+    }
+    if (data.type === "partial" && !busy) {
+      session.heard = true;
+      const input = $("#composerInput");
+      if (input && data.text) input.value = data.text;
+      setStatus("正在识别…");
+    } else if (data.type === "final" && data.text) {
+      session.heard = true;
+      session.finalText = String(data.text).trim();
+    } else if (data.type === "done") {
+      session.done = true;
+      session.resolveDone?.(session.finalText || null);
+    }
+  };
+  ws.onerror = () => {
+    if (!session.done) {
+      session.done = true;
+      session.resolveDone?.(session.finalText || null);
+    }
+  };
+  ws.onclose = () => {
+    if (!session.done) {
+      session.done = true;
+      session.resolveDone?.(session.finalText || null);
+    }
+  };
+}
+
+function finishStreaming() {
+  const session = streaming;
+  streaming = null;
+  if (!session) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (text) => {
+      if (settled) return;
+      settled = true;
+      try {
+        session.ws.close();
+      } catch (_) {}
+      resolve(String(text || "").trim() || null);
+    };
+    session.resolveDone = finish;
+    if (session.open) {
+      session.finishRequested = true;
+      try {
+        session.ws.send("end");
+      } catch (_) {
+        finish(session.finalText);
+      }
+    } else {
+      session.finishRequested = true;
+    }
+    window.setTimeout(() => finish(session.finalText), 12_000);
+  });
+}
+
+function stopStreaming() {
+  const session = streaming;
+  streaming = null;
+  if (session) {
+    try {
+      session.ws.close();
+    } catch (_) {}
+  }
+}
+
 function startRecorder() {
   if (!stream || recorder || busy || !active) return;
   const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
@@ -76,18 +195,29 @@ function startRecorder() {
   recordingStarted = performance.now();
   lastVoiceAt = recordingStarted;
   voicedMs = 0;
+  beginStreaming();
   recorder.ondataavailable = (event) => {
     if (event.data?.size) chunks.push(event.data);
   };
   recorder.onstop = () => {
     const type = recorder?.mimeType || mimeType || "audio/webm";
     const measured = voicedMs;
+    const heard = Boolean(streaming?.heard);
     recorder = null;
     const blob = new Blob(chunks, { type });
     chunks = [];
-    if (measured < MIN_VOICED_MS || blob.size < 1200) return;
+    if (!heard && (measured < MIN_VOICED_MS || blob.size < 1200)) {
+      stopStreaming();
+      return;
+    }
     void (async () => {
       try {
+        const streamed = await finishStreaming();
+        if (streamed) {
+          await runTranscript(streamed);
+          return;
+        }
+        if (measured < MIN_VOICED_MS || blob.size < 1200) return;
         const wav = await toSpeechWav(blob);
         await transcribeAndReply(wav);
       } catch (err) {
@@ -181,6 +311,47 @@ async function uploadAudio(blob) {
   return response.json();
 }
 
+async function replyWithText(text) {
+  const input = $("#composerInput");
+  if (!input) throw new Error("输入框不存在");
+  input.value = text;
+  if (state.streaming) throw new Error("上一条回复还在生成，请稍后再试");
+  const before = messageCount();
+  setStatus("已识别，正在发送…");
+  if (state.sceneMode === "group") {
+    await sendSceneMessage("normal");
+  } else {
+    await send("normal");
+  }
+  // 发送被前置条件拦下时不会产生新消息，此时不要朗读旧回复。
+  if (!active || messageCount() <= before) return;
+  const reply = lastAssistantMessage();
+  if (!reply) return;
+  currentAudio = await speakMessage(reply);
+  if (currentAudio) {
+    currentAudio.addEventListener("ended", () => {
+      currentAudio = null;
+      ignoreUntil = performance.now() + 300;
+    }, { once: true });
+  }
+}
+
+async function runTranscript(text) {
+  if (!active || busy) return;
+  busy = true;
+  setButtonState("识别中…", true);
+  setStatus("正在识别语音…");
+  try {
+    await replyWithText(String(text || "").trim());
+  } catch (err) {
+    toast(err.message || "语音处理失败", true);
+  } finally {
+    busy = false;
+    if (active) setButtonState("语音中", true);
+    setStatus("");
+  }
+}
+
 async function transcribeAndReply(blob) {
   if (!active || busy) return;
   busy = true;
@@ -190,28 +361,7 @@ async function transcribeAndReply(blob) {
     const result = await uploadAudio(blob);
     const text = String(result.text || "").trim();
     if (!text) throw new Error("没有识别到内容");
-    const input = $("#composerInput");
-    if (!input) throw new Error("输入框不存在");
-    input.value = text;
-    if (state.streaming) throw new Error("上一条回复还在生成，请稍后再试");
-    const before = messageCount();
-    setStatus("已识别，正在发送…");
-    if (state.sceneMode === "group") {
-      await sendSceneMessage("normal");
-    } else {
-      await send("normal");
-    }
-    // 发送被前置条件拦下时不会产生新消息，此时不要朗读旧回复。
-    if (!active || messageCount() <= before) return;
-    const reply = lastAssistantMessage();
-    if (!reply) return;
-    currentAudio = await speakMessage(reply);
-    if (currentAudio) {
-      currentAudio.addEventListener("ended", () => {
-        currentAudio = null;
-        ignoreUntil = performance.now() + 300;
-      }, { once: true });
-    }
+    await replyWithText(text);
   } catch (err) {
     toast(err.message || "语音处理失败", true);
   } finally {
@@ -277,8 +427,25 @@ async function startVoice() {
   analyser.fftSize = 1024;
   analyser.smoothingTimeConstant = 0.2;
   source.connect(analyser);
+  processor = audioContext.createScriptProcessor(4096, 1, 1);
+  processor.onaudioprocess = (event) => {
+    if (!streaming) return;
+    const pcm = floatToPcm16k(event.inputBuffer.getChannelData(0), audioContext.sampleRate);
+    if (streaming.open) {
+      try {
+        streaming.ws.send(pcm);
+      } catch (_) {}
+    } else if (streaming.queue.length < 40) {
+      streaming.queue.push(pcm);
+    }
+  };
+  silentGain = audioContext.createGain();
+  silentGain.gain.value = 0;
+  source.connect(processor);
+  processor.connect(silentGain);
+  silentGain.connect(audioContext.destination);
   active = true;
-  ignoreUntil = performance.now() + 600;
+  ignoreUntil = 0;
   setButtonState("语音中", true);
   meterTimer = window.setInterval(meterTick, FRAME_MS);
   toast("免提语音已开启：说完停顿约 1 秒自动发送，播放回复时开口可打断");
@@ -290,8 +457,22 @@ function stopVoice() {
   window.clearInterval(meterTimer);
   meterTimer = 0;
   stopRecorder();
+  stopStreaming();
   stopSpeaking();
   currentAudio = null;
+  if (processor) {
+    try {
+      processor.disconnect();
+    } catch (_) {}
+    processor.onaudioprocess = null;
+    processor = null;
+  }
+  if (silentGain) {
+    try {
+      silentGain.disconnect();
+    } catch (_) {}
+    silentGain = null;
+  }
   stream?.getTracks().forEach((track) => track.stop());
   stream = null;
   analyser = null;

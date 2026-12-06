@@ -34,6 +34,73 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /api/tts:
+    post:
+      summary: 合成语音
+      description: 返回 `media/tts/*.wav` 的相对 URL；未配置 TTS 时 503。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string }
+                voice: { type: string }
+                format: { type: string, default: wav }
+      responses:
+        "200":
+          description: 已落盘的 WAV
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  mime: { type: string }
+                  bytes: { type: integer }
+  /api/asr:
+    post:
+      summary: 整段录音转写
+      description: 请求体是音频字节（webm/wav 等），≤16 MB；转写后删除临时录音。
+      parameters:
+        - name: language
+          in: query
+          schema: { type: string, default: Auto }
+      requestBody:
+        required: true
+        content:
+          audio/wav:
+            schema: { type: string, format: binary }
+          audio/webm:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: 转写结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  text: { type: string }
+  /api/asr/stream:
+    get:
+      summary: 实时 PCM 流式识别（WebSocket）
+      description: |
+        升级 WebSocket。客户端发送 16 kHz 单声道 s16le PCM 二进制帧；
+        发送文本 `end` 结束。服务端回推 JSON：
+        `{"type":"partial","text":"…"}`、`{"type":"final","text":"…"}`、
+        `{"type":"done","error":null}`。未配置流式 ASR 时返回 503。
+      parameters:
+        - name: language
+          in: query
+          schema: { type: string, default: Auto }
+      responses:
+        "101":
+          description: WebSocket 已升级
+        "503":
+          description: 未配置流式 ASR
   /api/characters:
     get:
       summary: 角色列表

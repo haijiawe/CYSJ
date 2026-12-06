@@ -48,7 +48,7 @@ use dimworld_ext::{ExtensionError, ExtensionHost, ExtensionManifest};
 use dimworld_llm::{ChatDelta, provider_catalog, provider_info};
 use dimworld_services::{
     BrowserPort, EmbeddingPort, EmbeddingRequest, ImagePort, ImageRequest, OcrPort, ServiceError,
-    TranscriptionPort, TtsPort, TtsRequest, VectorEntry, VectorStore,
+    StreamingAsrPort, TranscriptionPort, TtsPort, TtsRequest, VectorEntry, VectorStore,
 };
 use dimworld_store::{
     ChatSearchHit, StoreError, UsageRecord, UsageSummary, current_day_index, current_time_ms,
@@ -71,6 +71,7 @@ pub struct MediaServices {
     pub tts: Option<Arc<dyn TtsPort>>,
     pub image: Option<Arc<dyn ImagePort>>,
     pub transcription: Option<Arc<dyn TranscriptionPort>>,
+    pub streaming_asr: Option<Arc<dyn StreamingAsrPort>>,
     pub ocr: Option<Arc<dyn OcrPort>>,
     pub browser: Option<Arc<dyn BrowserPort>>,
     pub embedding: Option<Arc<dyn EmbeddingPort>>,
@@ -86,6 +87,7 @@ impl MediaServices {
             tts: None,
             image: None,
             transcription: None,
+            streaming_asr: None,
             ocr: None,
             browser: None,
             embedding: None,
@@ -769,6 +771,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/presets/{name}/export", get(export_preset))
         .route("/api/tts", post(tts))
         .route("/api/asr", post(asr))
+        .route("/api/asr/stream", get(asr_stream))
         .route("/api/translate", post(translate))
         .route("/api/images/generate", post(generate_image))
         .route("/api/generate", post(generate))

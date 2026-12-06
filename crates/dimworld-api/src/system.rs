@@ -291,6 +291,7 @@ pub(crate) async fn get_settings(State(state): State<Arc<ApiState>>) -> Json<Set
         services: ServiceFlags {
             tts: state.services.tts.is_some(),
             asr: state.services.transcription.is_some(),
+            streaming_asr: state.services.streaming_asr.is_some(),
             image: state.services.image.is_some(),
             embedding: state.services.embedding.is_some(),
             embedding_model: state.services.embedding_model.clone(),
