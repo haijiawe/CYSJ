@@ -1025,6 +1025,12 @@ async fn run_actor_plan(
         Ok(Ok((raw, reasoning, usage))) => {
             let decision = parse_actor_decision(&raw);
             if !decision.speak {
+                tracing::info!(
+                    speaker = %plan.name,
+                    raw_len = raw.len(),
+                    raw = %raw.chars().take(240).collect::<String>(),
+                    "群聊演员选择 pass"
+                );
                 return ActorOutcome::Passed;
             }
             let text = finalize_text(rules, &plan.card, &decision.text);
