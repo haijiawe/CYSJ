@@ -800,6 +800,54 @@ impl Store {
         self.chat_path(character_id, chat_id).exists()
     }
 
+    /// 覆盖或删除前把旧会话复制到 `chat-snapshots/`，每个会话最多保留 10 份。
+    /// 快照失败就中止写入，不能为了导入把原会话静默丢掉。
+    fn snapshot_chat_file(
+        &self,
+        path: &Path,
+        kind: &str,
+        owner_id: &str,
+        chat_id: &str,
+    ) -> Result<(), StoreError> {
+        if !path.is_file() {
+            return Ok(());
+        }
+        let dir = self
+            .root
+            .join("chat-snapshots")
+            .join(kind)
+            .join(safe_id(owner_id));
+        fs::create_dir_all(&dir)?;
+        let target = dir.join(format!(
+            "{}-{}-{}.jsonl",
+            safe_id(chat_id),
+            current_time_ms(),
+            std::process::id()
+        ));
+        fs::copy(path, &target)?;
+        self.prune_chat_snapshots(&dir)?;
+        Ok(())
+    }
+
+    fn prune_chat_snapshots(&self, dir: &Path) -> Result<(), StoreError> {
+        let mut snapshots = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("jsonl") {
+                snapshots.push(path);
+            }
+        }
+        const KEEP: usize = 10;
+        if snapshots.len() <= KEEP {
+            return Ok(());
+        }
+        snapshots.sort_by_key(|path| fs::metadata(path).and_then(|meta| meta.modified()).ok());
+        for path in &snapshots[..snapshots.len() - KEEP] {
+            let _ = fs::remove_file(path);
+        }
+        Ok(())
+    }
+
     /// 导入 JSONL 聊天记录；`overwrite=false` 时拒绝覆盖已有会话。
     pub fn import_chat_bytes(
         &self,
@@ -813,6 +861,9 @@ impl Store {
             return Err(StoreError::Conflict(format!("会话 {chat_id}")));
         }
         let chat = ensure_importable_chat(parse_chat_bytes(bytes)?)?;
+        if path.exists() {
+            self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
+        }
         write_chat_file(&path, &chat)?;
         Ok(chat)
     }
@@ -860,6 +911,7 @@ impl Store {
         if !path.exists() {
             return Err(StoreError::NotFound(format!("会话 {chat_id}")));
         }
+        self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
         fs::remove_file(path)?;
         let vector = self
             .vectors_dir()
@@ -1221,6 +1273,9 @@ impl Store {
             return Err(StoreError::Conflict(format!("群会话 {chat_id}")));
         }
         let chat = ensure_importable_chat(parse_chat_bytes(bytes)?)?;
+        if path.exists() {
+            self.snapshot_chat_file(&path, "groups", group_id, chat_id)?;
+        }
         write_chat_file(&path, &chat)?;
         Ok(chat)
     }
@@ -1252,6 +1307,7 @@ impl Store {
         if !path.exists() {
             return Err(StoreError::NotFound(format!("群会话 {chat_id}")));
         }
+        self.snapshot_chat_file(&path, "groups", group_id, chat_id)?;
         fs::remove_file(path)?;
         Ok(())
     }
@@ -2893,6 +2949,59 @@ mod tests {
             .import_group_chat_bytes("g", "default", b"plain text\n", true)
             .unwrap_err();
         assert!(matches!(group_error, StoreError::Import(_)));
+        assert!(!store.group_chat_path("g", "default").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn chat_overwrite_and_delete_leave_snapshots() {
+        let root = std::env::temp_dir().join(format!("dimworld-snapshots-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        let valid = "{\"name\":\"U\",\"is_user\":true,\"mes\":\"新会话\"}\n";
+        let mut chat = ChatFile::default();
+        chat.messages.push(ChatMessage::user("U", "原会话"));
+
+        store.save_chat("c", "default", &chat).unwrap();
+        store
+            .import_chat_bytes("c", "default", valid.as_bytes(), true)
+            .unwrap();
+        let character_dir = root.join("chat-snapshots").join("characters").join("c");
+        let count = |dir: &Path| {
+            fs::read_dir(dir)
+                .map(|entries| {
+                    entries
+                        .filter_map(Result::ok)
+                        .filter(|entry| {
+                            entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl")
+                        })
+                        .count()
+                })
+                .unwrap_or(0)
+        };
+        assert_eq!(count(&character_dir), 1);
+        let first = fs::read_dir(&character_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .next()
+            .unwrap()
+            .path();
+        assert!(fs::read_to_string(first).unwrap().contains("原会话"));
+
+        store.delete_chat("c", "default").unwrap();
+        assert_eq!(count(&character_dir), 2);
+        assert!(!store.chat_path("c", "default").exists());
+
+        store
+            .import_group_chat_bytes("g", "default", valid.as_bytes(), false)
+            .unwrap();
+        store
+            .import_group_chat_bytes("g", "default", valid.as_bytes(), true)
+            .unwrap();
+        let group_dir = root.join("chat-snapshots").join("groups").join("g");
+        assert_eq!(count(&group_dir), 1);
+        store.delete_group_chat("g", "default").unwrap();
+        assert_eq!(count(&group_dir), 2);
         assert!(!store.group_chat_path("g", "default").exists());
 
         let _ = fs::remove_dir_all(&root);
