@@ -37,9 +37,23 @@ function Wait-Health([int]$p, [int]$seconds = 45) {
 }
 
 function Start-Production {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Deploy 'scripts\run-production.ps1') `
-        -RuntimeDir $RuntimeDir -Deploy $Deploy -DataDir $DataDir -Port $Port
-    if ($LASTEXITCODE -ne 0) { throw "run-production.ps1 退出码 $LASTEXITCODE" }
+    $startLog = Join-Path $deployLogs "start-$stamp.out.log"
+    $startErr = Join-Path $deployLogs "start-$stamp.err.log"
+    $arguments = @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', (Join-Path $Deploy 'scripts\run-production.ps1'),
+        '-RuntimeDir', $RuntimeDir,
+        '-Deploy', $Deploy,
+        '-DataDir', $DataDir,
+        '-Port', "$Port"
+    )
+    $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments `
+        -Wait -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $startLog -RedirectStandardError $startErr
+    if ($process.ExitCode -ne 0) {
+        $detail = if (Test-Path $startErr) { (Get-Content $startErr -Raw).Trim() } else { '' }
+        throw "run-production.ps1 退出码 $($process.ExitCode)：$detail（日志 $startLog）"
+    }
 }
 
 function Stop-PortOwner([int]$p) {
