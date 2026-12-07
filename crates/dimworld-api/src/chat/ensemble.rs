@@ -1021,13 +1021,37 @@ async fn run_actor_plan(
             .messages
             .insert(at, InMessage::new("system", context));
     }
-    match tokio::time::timeout(Duration::from_secs(45), collect_actor_reply(model, request)).await {
+    let mut result = tokio::time::timeout(
+        Duration::from_secs(45),
+        collect_actor_reply(model.clone(), request.clone()),
+    )
+    .await;
+    // 推理模型偶尔只吐 reasoning、正文为空；和单聊一样给一次更大的预算重试，
+    // 否则群聊会把“空正文”误判成 actor 主动 pass。
+    if matches!(&result, Ok(Ok((raw, _, _))) if raw.trim().is_empty()) {
+        request.max_tokens = Some(
+            request
+                .max_tokens
+                .unwrap_or(ACTOR_MAX_TOKENS)
+                .saturating_mul(2)
+                .min(4096),
+        );
+        tracing::warn!(
+            speaker = %plan.name,
+            max_tokens = request.max_tokens.unwrap_or_default(),
+            "群聊演员只返回了 reasoning，增加预算重试"
+        );
+        result = tokio::time::timeout(Duration::from_secs(45), collect_actor_reply(model, request))
+            .await;
+    }
+    match result {
         Ok(Ok((raw, reasoning, usage))) => {
             let decision = parse_actor_decision(&raw);
             if !decision.speak {
                 tracing::info!(
                     speaker = %plan.name,
                     raw_len = raw.len(),
+                    reasoning_len = reasoning.len(),
                     raw = %raw.chars().take(240).collect::<String>(),
                     "群聊演员选择 pass"
                 );
