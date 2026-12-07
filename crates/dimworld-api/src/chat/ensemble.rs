@@ -691,6 +691,21 @@ pub(crate) async fn generate_group_scene(
     Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
 }
 
+fn ensemble_rules(force_multi: bool) -> String {
+    if !force_multi {
+        return ENSEMBLE_RULES.to_string();
+    }
+    ENSEMBLE_RULES
+        .replace(
+            "他先开口。你会在 [本轮已说] 里看到同一轮前面的人说了什么；主接话人已经说了，你默认让话；他没开口，才轮到你判断。",
+            "他先开口；你会在 [本轮已说] 里看到同一轮前面的人说了什么；这一轮允许多人各接一句，不要因为主接话人已经开口就默认 pass；有回应、补充、反对或追问就开口，没有新内容再 pass。",
+        )
+        .replace(
+            "如果玩家没有点你的名字，而另一个在场角色已经能回答，你默认 pass；只有你要纠正一个确定错误、阻止他暴露你的秘密，才插话；不要补充背景，不要抢答。",
+            "如果玩家没有点你的名字，但你有自己的回应、补充、反对或追问，就开口；不要替别人回答，不要抢答别人已经明确回答的问题。",
+        )
+}
+
 fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -> String {
     let mut note = String::new();
     if let Some(stage) = stage.map(str::trim).filter(|stage| !stage.is_empty()) {
@@ -701,7 +716,7 @@ fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -
     if private {
         note.push_str("这是悄悄话，只有你和玩家知道；群里其他人听不到。\n\n");
     }
-    note.push_str(ENSEMBLE_RULES);
+    note.push_str(&ensemble_rules(force_multi));
     note.push('\n');
     if force_multi {
         note.push_str(
@@ -718,14 +733,14 @@ fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -
 fn actor_baton_note(note: &str, is_baton: bool, baton_name: &str, force_multi: bool) -> String {
     if is_baton {
         let extra = if force_multi {
-            "其他在场角色也可能接话；你只写自己的动作和台词。"
+            "这一轮你必须开口，先写自己的动作和台词；其他在场角色也可能接话。"
         } else {
             "你可以开口；如果没有新内容，也可以 pass。"
         };
         format!("[本轮主接话] 主接话人是你。{extra}\n\n{note}")
     } else if force_multi {
         format!(
-            "[本轮主接话] 主接话人是{baton_name}。他先开口；这一轮允许多人各接一句，你有回应、补充、反对或追问就开口，没有新内容再 pass。\n\n{note}"
+            "[本轮主接话] 主接话人是{baton_name}。他先开口；这一轮允许多人各接一句，你有回应、补充、反对或追问就开口，不要默认 pass。\n\n{note}"
         )
     } else {
         format!(
@@ -1451,6 +1466,8 @@ mod tests {
         let note = ensemble_author_note(None, false, true);
         assert!(note.contains("[多人接话模式]"));
         assert!(note.contains("不要因为主接话人已经开口就默认 pass"));
+        assert!(!note.contains("主接话人已经说了，你默认让话"));
+        assert!(!note.contains("你默认 pass；只有你要纠正"));
     }
 
     #[test]
