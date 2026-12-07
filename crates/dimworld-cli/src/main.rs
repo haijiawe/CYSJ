@@ -110,7 +110,7 @@ struct Args {
     agent_run_retention: usize,
     /// 访问令牌。空串表示不校验。
     token: String,
-    /// 允许 Agent 与内置浏览器打开回环/私网地址；默认关闭。
+    /// 允许用户在页面内置浏览器中打开回环/私网地址；Agent 工具始终只读公网。
     allow_browser_local: bool,
     /// 非回环监听且没有 token 时仍允许启动；默认拒绝。
     allow_insecure_remote: bool,

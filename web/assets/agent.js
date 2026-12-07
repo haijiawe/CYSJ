@@ -218,7 +218,7 @@ const PERMISSION_PRESETS = {
     process: false,
     filesystem: true,
     label: "标准",
-    detail: "联网搜索、网页与工作区文件；写入逐次确认",
+    detail: "联网搜索、网页与工作区文件；写入逐次确认；内置浏览器需“全部能力”",
   },
   full: {
     write: true,
@@ -398,6 +398,13 @@ function permissionModeInfo(mode) {
   };
 }
 
+function toolAllowedByPermissions(tool, permissions = permissionSnapshot()) {
+  if (tool.permission === "write" && !permissions.write) return false;
+  return (tool.capabilities || []).every((capability) => (
+    !(capability in permissions) || permissions[capability]
+  ));
+}
+
 function setPermissionMode(mode) {
   const preset = PERMISSION_PRESETS[mode];
   if (!preset) return;
@@ -407,6 +414,7 @@ function setPermissionMode(mode) {
   el.allowProcess.checked = preset.process;
   el.allowFilesystem.checked = preset.filesystem;
   updatePermissionSummary();
+  renderToolPicker();
 }
 
 function applyCodingMode() {
@@ -448,7 +456,9 @@ function updatePermissionSummary() {
     ? CODING_MODE_INFO
     : permissionModeInfo(mode);
   const total = state.tools.length;
-  const selected = state.tools.filter((tool) => !state.disabledTools.has(tool.name)).length;
+  const selected = state.tools.filter((tool) => (
+    toolAllowedByPermissions(tool) && !state.disabledTools.has(tool.name)
+  )).length;
   const profileLabel = PROFILE_LABELS[el.profile?.value] || PROFILE_LABELS.all;
   el.permissionSummary.textContent =
     total > 0 ? `${info.label} · ${selected}/${total} 工具 · ${profileLabel}` : "正在读取工具…";
@@ -460,6 +470,7 @@ function updatePermissionSummary() {
     button.classList.toggle("is-on", on);
     button.setAttribute("aria-checked", String(on));
   });
+  renderSuggestionAvailability();
 }
 
 function openSettings(section) {
@@ -989,6 +1000,7 @@ async function loadTools() {
     }
     renderToolPicker();
     renderToolCatalog();
+    renderSuggestionAvailability();
   } catch (err) {
     el.toolPicker.innerHTML = `<p class="muted">工具目录读取失败：${escapeHtml(err.message || err)}</p>`;
     el.toolList.innerHTML = `<p class="muted">暂时无法读取工具目录。</p>`;
@@ -1519,18 +1531,32 @@ async function reloadMcpConfig() {
   }
 }
 
+function renderSuggestionAvailability() {
+  const names = new Set(
+    state.tools
+      .filter((tool) => toolAllowedByPermissions(tool))
+      .map((tool) => tool.name),
+  );
+  document.querySelectorAll("[data-requires-tool]").forEach((button) => {
+    button.hidden = !names.has(button.dataset.requiresTool);
+  });
+}
+
 function renderToolCount() {
   if (!state.tools.length) {
     el.toolCount.textContent = "0";
     updatePermissionSummary();
     return;
   }
-  const selected = state.tools.filter((tool) => !state.disabledTools.has(tool.name)).length;
+  const selected = state.tools.filter((tool) => (
+    toolAllowedByPermissions(tool) && !state.disabledTools.has(tool.name)
+  )).length;
   el.toolCount.textContent = `${selected}/${state.tools.length}`;
   updatePermissionSummary();
 }
 
 function renderToolPicker() {
+  if (!el.toolPicker) return;
   if (!state.tools.length) {
     el.toolPicker.innerHTML = '<p class="muted">没有可用工具。</p>';
     renderToolCount();
@@ -1539,17 +1565,19 @@ function renderToolPicker() {
   renderToolCount();
   el.toolPicker.innerHTML = state.tools
     .map((tool) => {
-      const checked = !state.disabledTools.has(tool.name);
+      const allowed = toolAllowedByPermissions(tool);
+      const checked = allowed && !state.disabledTools.has(tool.name);
       const badges = [
         tool.permission === "write" ? "写" : "读",
         ...(tool.capabilities || []),
         tool.source === "host" ? "宿主" : "",
+        allowed ? "" : "当前权限不可用",
       ]
         .filter(Boolean)
         .join(" · ");
       return `
-        <label class="tool-check">
-          <input type="checkbox" data-tool-name="${escapeHtml(tool.name)}" ${checked ? "checked" : ""}>
+        <label class="tool-check${allowed ? "" : " is-unavailable"}">
+          <input type="checkbox" data-tool-name="${escapeHtml(tool.name)}" ${checked ? "checked" : ""} ${allowed ? "" : "disabled"}>
           <span>
             <span class="tool-name">${escapeHtml(tool.name)}</span>
             <span class="tool-note">${escapeHtml(tool.description || "")}${badges ? ` · ${escapeHtml(badges)}` : ""}</span>
@@ -2391,6 +2419,7 @@ function bind() {
     input?.addEventListener("change", () => {
       state.codingMode = false;
       updatePermissionSummary();
+      renderToolPicker();
     });
   }
 

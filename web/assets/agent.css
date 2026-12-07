@@ -2588,6 +2588,8 @@ details.observation { margin-top: 5px; }
   cursor: pointer;
 }
 .tool-check:hover { background: rgba(116, 240, 255, .05); }
+.tool-check.is-unavailable { opacity: .55; cursor: not-allowed; }
+.tool-check.is-unavailable:hover { background: transparent; }
 .tool-check input {
   width: 13px;
   height: 13px;

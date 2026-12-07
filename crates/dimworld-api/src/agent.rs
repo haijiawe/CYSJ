@@ -2168,6 +2168,88 @@ impl Tool for OcrExtractTool {
     }
 }
 
+async fn browser_current_url(
+    service: &dyn dimworld_services::BrowserPort,
+) -> Result<String, ToolError> {
+    let result = service
+        .run(dimworld_services::BrowserRequest {
+            action: "eval".into(),
+            expression: Some("location.href".into()),
+            timeout_ms: Some(10_000),
+            ..Default::default()
+        })
+        .await
+        .map_err(|error| ToolError::Failed(format!("读取浏览器当前地址失败：{error}")))?;
+    let raw = result
+        .value
+        .get("url")
+        .and_then(Value::as_str)
+        .or_else(|| result.value.get("value").and_then(Value::as_str))
+        .unwrap_or_default()
+        .trim();
+    if raw.is_empty() {
+        return Err(ToolError::Failed("浏览器没有返回当前地址".into()));
+    }
+    Ok(raw.to_string())
+}
+
+async fn ensure_browser_url_allowed(raw: &str) -> Result<(), ToolError> {
+    let raw = raw.trim();
+    // about:blank 和 Chrome 自己的错误页不承载外部内容；其余页面必须和
+    // web.fetch 使用同一套公网地址校验。
+    if raw == "about:blank" || raw.starts_with("chrome-error://") {
+        return Ok(());
+    }
+    let parsed = url::Url::parse(raw)
+        .map_err(|error| ToolError::Failed(format!("浏览器当前地址无效：{error}")))?;
+    crate::agent_general::ensure_public_url(&parsed).await
+}
+
+async fn reset_browser_to_blank(service: &dyn dimworld_services::BrowserPort) {
+    let _ = service
+        .run(dimworld_services::BrowserRequest {
+            action: "open".into(),
+            url: Some("about:blank".into()),
+            timeout_ms: Some(10_000),
+            ..Default::default()
+        })
+        .await;
+}
+
+pub(crate) async fn guard_browser_current_page(
+    _state: &ApiState,
+    service: &dyn dimworld_services::BrowserPort,
+    allow_local: bool,
+) -> Result<(), ToolError> {
+    // 页面内置浏览器允许用户在本机调试时打开回环地址；Agent 工具不继承
+    // 这个信任，始终只读公网，避免网页提示注入把工具变成内网读取器。
+    if allow_local {
+        return Ok(());
+    }
+    let current = browser_current_url(service).await?;
+    ensure_browser_url_allowed(&current).await
+}
+
+pub(crate) async fn guard_browser_result(
+    _state: &ApiState,
+    service: &dyn dimworld_services::BrowserPort,
+    value: &Value,
+    allow_local: bool,
+) -> Result<(), ToolError> {
+    if allow_local {
+        return Ok(());
+    }
+    if let Some(raw) = value.get("url").and_then(Value::as_str)
+        && let Err(error) = ensure_browser_url_allowed(raw).await
+    {
+        // 页面可能被 302/JS 带到了本机；先脱离该页面，再拒绝把内容
+        // 交给 Agent，避免提示注入继续读取本机接口。
+        reset_browser_to_blank(service).await;
+        return Err(error);
+    }
+    Ok(())
+}
+
 struct BrowserTool {
     state: Arc<ApiState>,
     workspace: Workspace,
@@ -2269,6 +2351,9 @@ impl Tool for BrowserTool {
             .browser
             .as_ref()
             .ok_or_else(|| ToolError::Failed("未配置浏览器自动化".into()))?;
+        if self.action != "open" && self.action != "close" {
+            guard_browser_current_page(&self.state, service.as_ref(), false).await?;
+        }
         let mut request = dimworld_services::BrowserRequest {
             action: self.action.to_string(),
             ..Default::default()
@@ -2282,14 +2367,12 @@ impl Tool for BrowserTool {
                         "browser.open 只接受 http/https 地址".into(),
                     ));
                 }
-                // 与 web.fetch 共用同一套公网地址校验：默认禁止回环、私网、
-                // 链路本地和带凭据的 URL，防止提示注入把浏览器变成内网读取器。
-                if !self.state.browser_allow_local {
-                    let parsed = url::Url::parse(&url).map_err(|error| {
-                        ToolError::InvalidArguments(format!("无效地址：{error}"))
-                    })?;
-                    crate::agent_general::ensure_public_url(&parsed).await?;
-                }
+                // 与 web.fetch 共用同一套公网地址校验。这里不继承页面内置
+                // 浏览器的本地调试开关：Agent 看到的网页内容不可信，不能
+                // 让它借浏览器读取回环、私网或带凭据的地址。
+                let parsed = url::Url::parse(&url)
+                    .map_err(|error| ToolError::InvalidArguments(format!("无效地址：{error}")))?;
+                crate::agent_general::ensure_public_url(&parsed).await?;
                 request.url = Some(url);
             }
             "click" | "type" => {
@@ -2358,6 +2441,7 @@ impl Tool for BrowserTool {
             .await
             .map_err(|err| ToolError::Failed(err.to_string()))?;
         let mut value = result.value;
+        guard_browser_result(&self.state, service.as_ref(), &value, false).await?;
         if self.action == "screenshot" {
             let display = value
                 .get("path")
@@ -3181,6 +3265,21 @@ mod tests {
         PlannerOutput, PlannerRequest,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn browser_url_guard_allows_blank_and_blocks_loopback() {
+        assert!(ensure_browser_url_allowed("about:blank").await.is_ok());
+        for url in [
+            "http://127.0.0.1:8014/api/health",
+            "http://localhost:8014/api/health",
+            "file:///C:/Windows/win.ini",
+        ] {
+            assert!(
+                ensure_browser_url_allowed(url).await.is_err(),
+                "{url} 不应通过浏览器地址校验"
+            );
+        }
+    }
 
     #[test]
     fn image_backend_facts_cloud_only_tells_local_is_missing() {

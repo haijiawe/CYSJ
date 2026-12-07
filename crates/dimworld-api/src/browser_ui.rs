@@ -223,7 +223,24 @@ pub(crate) async fn action(
 
     let _guard = browser_lock().lock().await;
     let service = browser_service(&state)?;
+    if action != "open" && action != "close" {
+        crate::agent::guard_browser_current_page(
+            &state,
+            service.as_ref(),
+            state.browser_allow_local,
+        )
+        .await
+        .map_err(|error| ApiError::new(StatusCode::FORBIDDEN, error.to_string()))?;
+    }
     let result = service.run(request).await.map_err(service_error)?;
+    crate::agent::guard_browser_result(
+        &state,
+        service.as_ref(),
+        &result.value,
+        state.browser_allow_local,
+    )
+    .await
+    .map_err(|error| ApiError::new(StatusCode::FORBIDDEN, error.to_string()))?;
     if action == "close" {
         return Ok(Json(json!({ "closed": true, "result": result.value })));
     }

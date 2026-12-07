@@ -128,8 +128,9 @@ pub struct ApiState {
     /// 局域网，就该给它一个值——否则同网段任何人能读写全部数据、还能调用
     /// 模型消耗额度。
     pub auth_token: Option<String>,
-    /// 是否允许 Agent/内置浏览器打开回环或私网地址。默认关闭；本地调试
-    /// 必须由宿主显式开启，避免网页提示注入把浏览器变成内网读取器。
+    /// 是否允许用户在页面内置浏览器中打开回环或私网地址。默认关闭；
+    /// Agent 浏览器工具不继承这个开关，始终只读公网，避免提示注入把
+    /// 工具变成内网读取器。
     pub browser_allow_local: bool,
     /// 整库维护闸：备份恢复持写锁，普通 API 请求持读锁。
     ///
@@ -1332,9 +1333,23 @@ async fn require_token(State(state): State<Arc<ApiState>>, req: Request, next: N
         .then(|| query_param(req.uri().query(), "token"))
         .flatten();
     match bearer.or(header_token).or(query_token.as_deref()) {
-        Some(token) if token == expected => next.run(req).await,
+        Some(token) if constant_time_eq(token.as_bytes(), expected.as_bytes()) => {
+            next.run(req).await
+        }
         _ => ApiError::new(StatusCode::UNAUTHORIZED, "需要访问令牌").into_response(),
     }
+}
+
+/// 避免按字节短路比较访问令牌；长度不同也走完整循环。
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    let mut difference = left.len() ^ right.len();
+    let length = left.len().max(right.len());
+    for index in 0..length {
+        let left_byte = left.get(index).copied().unwrap_or(0);
+        let right_byte = right.get(index).copied().unwrap_or(0);
+        difference |= (left_byte ^ right_byte) as usize;
+    }
+    difference == 0
 }
 
 /// 从 `a=1&b=2` 里取一个值，只处理 `%XX` 与 `+`，够 `?token=` 用。
@@ -2908,6 +2923,70 @@ mod tests {
         let (status, list) = call(&app, Method::GET, "/api/creator/novel/projects", None).await;
         assert_eq!(status, StatusCode::OK);
         assert!(list["projects"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn novel_adopt_rolls_back_when_chapter_record_cannot_be_saved() {
+        let app = test_app();
+        let draft = novel_import_draft();
+        let (status, saved) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/projects",
+            Some(json!({ "draft": draft, "note": "回滚测试" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let project_id = saved["id"].as_str().unwrap();
+        let (status, first) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({ "draft": draft, "project_id": project_id })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let world = first["world"].as_str().unwrap().to_string();
+        let before_world = serde_json::to_value(app.store.load_world(&world).unwrap()).unwrap();
+        let before_groups = app.store.list_groups().unwrap().len();
+        let before_characters = app.store.list_characters().unwrap().len();
+        let before_actors = app.store.list_actors().unwrap().len();
+
+        // 把项目记录路径改成目录，模拟章节记录写入失败；采用过程必须完整回滚，
+        // 不能留下半更新的世界、场景或角色。
+        let project_path = app
+            ._root
+            .join("novel_projects")
+            .join(format!("{project_id}.json"));
+        std::fs::remove_file(&project_path).unwrap();
+        std::fs::create_dir(&project_path).unwrap();
+
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/api/creator/novel/adopt",
+            Some(json!({
+                "draft": novel_chapter_two_draft(),
+                "target_world": world,
+                "project_id": project_id
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+        assert!(
+            body["error"].as_str().unwrap_or_default().contains("回滚"),
+            "{body}"
+        );
+        assert_eq!(
+            serde_json::to_value(app.store.load_world(&world).unwrap()).unwrap(),
+            before_world
+        );
+        assert_eq!(app.store.list_groups().unwrap().len(), before_groups);
+        assert_eq!(
+            app.store.list_characters().unwrap().len(),
+            before_characters
+        );
+        assert_eq!(app.store.list_actors().unwrap().len(), before_actors);
     }
 
     fn novel_world_entries() -> serde_json::Value {

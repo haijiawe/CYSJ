@@ -127,7 +127,7 @@
                 <button class="suggestion" type="button" data-suggestion="查一下我和白石凛之间有哪些长期记忆，按时间整理。">
                   <span>整理长期记忆</span><small>memory.search</small>
                 </button>
-                <button class="suggestion" type="button" data-suggestion="生成一张戴红围巾的柴犬插画，扁平风格，纯色背景。">
+                <button class="suggestion" type="button" data-suggestion="生成一张戴红围巾的柴犬插画，扁平风格，纯色背景。" data-requires-tool="image.generate" hidden>
                   <span>生成一张图片</span><small>image.generate</small>
                 </button>
                 <button class="suggestion" type="button" data-suggestion="掷一个 d20，再根据结果写一句氛围描述。">
@@ -233,7 +233,7 @@
                         <span class="permission-check" aria-hidden="true">✓</span>
                       </button>
                       <button class="permission-option" type="button" role="menuitemradio" aria-checked="false" data-permission-mode="standard">
-                        <span class="permission-option-copy"><b>标准</b><small>允许写工具，写入前逐次确认</small></span>
+                        <span class="permission-option-copy"><b>标准</b><small>允许写工具，写入前逐次确认；内置浏览器需“全部能力”</small></span>
                         <span class="permission-check" aria-hidden="true">✓</span>
                       </button>
                       <button class="permission-option" type="button" role="menuitemradio" aria-checked="false" data-permission-mode="full">
@@ -573,6 +573,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="assets/agent-media-status.js?v=20261207closure1"></script>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261207closure1"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261207p2b"></script>
 </body>
 </html>

@@ -963,7 +963,7 @@ pub(crate) async fn adopt(
             .save_world(&world_name, &book)
             .map_err(ApiError::from_store)?;
 
-        Ok(json!({
+        let value = json!({
             "ok": true,
             "world": world_name,
             "book": book_name,
@@ -974,47 +974,111 @@ pub(crate) async fn adopt(
             "chapter_index": chapter_index,
             "append": is_append,
             "source_hash": source_hash,
-        }))
+        });
+        // 章节记录是采用事务的一部分：写不进去就回滚资产，避免出现
+        // “资产已采用但没有 undo 记录”的半成功状态。
+        if let Some(project_id) = project_id.as_deref() {
+            record_novel_chapter(
+                store,
+                project_id,
+                &value,
+                &world_name,
+                chapter_index,
+                &title,
+                &source_hash,
+                source_chars,
+                world_before.as_ref(),
+                &created_groups,
+                &created_characters,
+                &created_actors,
+                &actor_world_before,
+            )
+            .map_err(|error| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("章节记录写入失败，已回滚本次采用：{error}"),
+                )
+            })?;
+        }
+        Ok(value)
     })();
 
     match result {
-        Ok(value) => {
-            if let Some(project_id) = project_id.as_deref()
-                && let Err(err) = record_novel_chapter(
-                    store,
-                    project_id,
-                    &value,
-                    &world_name,
-                    chapter_index,
-                    &title,
-                    &source_hash,
-                    source_chars,
-                    world_before.as_ref(),
-                    &created_groups,
-                    &created_characters,
-                    &created_actors,
-                    &actor_world_before,
-                )
-            {
-                eprintln!("小说章节记录写入失败（不影响已采用资产）：{err}");
-            }
-            Ok(Json(value))
-        }
+        Ok(value) => Ok(Json(value)),
         Err(err) => {
-            for group_id in created_groups.iter().rev() {
-                let _ = store.delete_group(group_id);
-            }
-            for actor_id in created_actors.iter().rev() {
-                let _ = store.delete_actor(actor_id);
-            }
-            for character_id in created_characters.iter().rev() {
-                let _ = store.delete_character(character_id);
-            }
-            if !is_append {
-                let _ = store.delete_world(&world_name);
+            if let Err(rollback_error) = rollback_novel_adopt(
+                store,
+                &world_name,
+                is_append,
+                world_before.as_ref(),
+                &created_groups,
+                &created_characters,
+                &created_actors,
+                &actor_world_before,
+            ) {
+                return Err(ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("{}；回滚未完成：{rollback_error}", err.message()),
+                ));
             }
             Err(err)
         }
+    }
+}
+
+/// 撤销一次未完成的采用。新建世界删除全部本轮资产；追加章节恢复世界书
+/// 快照，并把复用角色的 world_id 改回采用前的值。
+#[allow(clippy::too_many_arguments)]
+fn rollback_novel_adopt(
+    store: &dimworld_store::Store,
+    world: &str,
+    is_append: bool,
+    world_before: Option<&dimworld_domain::WorldInfoBook>,
+    created_groups: &[String],
+    created_characters: &[String],
+    created_actors: &[String],
+    actor_world_before: &[(String, Option<String>)],
+) -> Result<(), String> {
+    let mut errors = Vec::new();
+    for (actor_id, previous_world) in actor_world_before.iter().rev() {
+        match store.load_actor(actor_id) {
+            Ok(mut actor) => {
+                actor.world_id = previous_world.clone();
+                if let Err(error) = store.save_actor(&actor) {
+                    errors.push(format!("恢复角色 {actor_id} 的世界失败：{error}"));
+                }
+            }
+            Err(error) => errors.push(format!("回滚时读取角色 {actor_id} 失败：{error}")),
+        }
+    }
+    for group_id in created_groups.iter().rev() {
+        if let Err(error) = store.delete_group(group_id) {
+            errors.push(format!("删除场景 {group_id} 失败：{error}"));
+        }
+    }
+    for actor_id in created_actors.iter().rev() {
+        if let Err(error) = store.delete_actor(actor_id) {
+            errors.push(format!("删除 Actor {actor_id} 失败：{error}"));
+        }
+    }
+    for character_id in created_characters.iter().rev() {
+        if let Err(error) = store.delete_character(character_id) {
+            errors.push(format!("删除角色 {character_id} 失败：{error}"));
+        }
+    }
+    if is_append {
+        if let Some(before) = world_before
+            && let Err(error) = store.save_world(world, before)
+        {
+            errors.push(format!("恢复世界 {world} 失败：{error}"));
+        }
+    } else if let Err(error) = store.delete_world(world) {
+        errors.push(format!("删除世界 {world} 失败：{error}"));
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("；"))
     }
 }
 
