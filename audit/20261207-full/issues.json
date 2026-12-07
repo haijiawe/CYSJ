@@ -203,7 +203,7 @@
       "impact": "未来构建可能因 yanked 版本不可获取而失败；重复版本增加体积和维护成本。",
       "recommendation": "cargo update -p pin-project-lite；用 cargo tree -d 收敛重复版本；评估是否把 yanked 警告提升为 CI 失败。",
       "status": "fixed",
-      "remediation": "已收敛：base64 统一 0.22，getrandom 0.4 消失；reqwest 0.12.28、hyper-util 0.1.20、uuid 1.18.1 对齐；直接 syn 依赖升到 3，移除 tracing-attributes 的 syn 2；cargo tree -d 已无不同版本重复 crate。"
+      "remediation": "已收敛：base64 统一 0.22，getrandom 0.4 消失；reqwest 0.12.28、hyper-util 0.1.20、uuid 1.18.1 对齐；直接 syn 依赖升到 3，移除 tracing-attributes 的 syn 2；Windows 生产目标 cargo tree -d 已无不同版本重复 crate。"
     },
     {
       "id": "P3-07",
