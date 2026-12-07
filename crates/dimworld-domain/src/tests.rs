@@ -1,0 +1,658 @@
+
+use super::*;
+
+#[test]
+fn memory_record_effectiveness_respects_status_and_window() {
+    let mut record = MemoryRecord {
+        text: "北边的路被雪封了".into(),
+        ..Default::default()
+    };
+    assert!(record.is_effective_at(1_000));
+    record.valid_from_ms = Some(2_000);
+    assert!(!record.is_effective_at(1_000));
+    assert!(record.is_effective_at(2_000));
+    record.valid_to_ms = Some(3_000);
+    assert!(!record.is_effective_at(3_000));
+    record.status = MemoryStatus::Archived;
+    assert!(!record.is_effective_at(2_500));
+    record.status = MemoryStatus::Active;
+    assert!(record.is_effective_at(2_500));
+}
+
+#[test]
+fn memory_audit_appends_actor_and_note() {
+    let mut record = MemoryRecord::default();
+    record.audit("create", Some("api".into()), Some("测试".into()));
+    assert_eq!(record.audit.len(), 1);
+    assert_eq!(record.audit[0].action, "create");
+    assert_eq!(record.audit[0].actor.as_deref(), Some("api"));
+    assert!(record.audit[0].at_ms > 0);
+}
+
+#[test]
+fn memory_visibility_honors_actor_faction_and_owner_fallback() {
+    let mut record = MemoryRecord {
+        scope: MemoryScope::Group {
+            group_id: "night".into(),
+        },
+        text: "北边的路被雪封了".into(),
+        ..Default::default()
+    };
+    assert!(record.is_visible_to("lyra", None));
+    record.visibility = MemoryVisibility::Private;
+    assert!(!record.is_visible_to("lyra", None));
+    record.visible_to = vec!["lyra".into()];
+    assert!(record.is_visible_to("lyra", None));
+    assert!(!record.is_visible_to("rowan", None));
+    record.visibility = MemoryVisibility::Faction;
+    record.visible_to = vec!["night-watch".into()];
+    assert!(record.is_visible_to("rowan", Some("night-watch")));
+    assert!(!record.is_visible_to("rowan", Some("thieves")));
+    record.visibility = MemoryVisibility::CharacterOnly;
+    record.visible_to.clear();
+    record.scope = MemoryScope::GroupMember {
+        group_id: "night".into(),
+        character_id: "lyra".into(),
+    };
+    assert!(record.is_visible_to("lyra", None));
+    assert!(!record.is_visible_to("rowan", None));
+}
+
+#[test]
+fn chat_settings_roundtrip_keeps_custom_header_fields() {
+    let mut chat = ChatFile::default();
+    chat.header["custom"] = serde_json::json!("keep-me");
+    let settings = ChatSettings {
+        user_name: Some("旅人".into()),
+        persona_description: Some("A traveler.".into()),
+        memory_summary: Some("They met at the forest inn.".into()),
+        author_note: Some("Stay in character.".into()),
+        author_note_depth: Some(3),
+        temperature: Some(1.1),
+        top_p: Some(0.95),
+        max_tokens: Some(320),
+        frequency_penalty: Some(0.2),
+        presence_penalty: Some(0.1),
+        persona_id: Some("traveler".into()),
+        hidden: true,
+        disabled_world_info: vec![2, 7],
+        prompt_order: Some(vec![
+            PromptSection::Persona,
+            PromptSection::ChatHistory,
+            PromptSection::System,
+        ]),
+        instruct: Some(InstructSettings {
+            enabled: true,
+            user_prefix: "### Instruction:\n".into(),
+            user_suffix: "\n\n".into(),
+            ..Default::default()
+        }),
+        vector_memory_enabled: Some(true),
+        ..Default::default()
+    };
+    chat.set_settings(&settings);
+    assert_eq!(chat.settings(), settings);
+    assert_eq!(chat.header["custom"], "keep-me");
+    let temperature = chat.header["chat_metadata"]["dimworld_rust_settings"]["temperature"]
+        .as_f64()
+        .unwrap();
+    assert!((temperature - 1.1).abs() < 0.0001);
+}
+
+#[test]
+fn parses_embedded_character_book() {
+    let value = serde_json::json!({
+        "data": {
+            "name": "Seraphina",
+            "character_book": {
+                "name": "Eldoria",
+                "entries": [{
+                    "id": 0,
+                    "keys": ["dragon", "forest"],
+                    "secondary_keys": [],
+                    "content": "Dragons live in the forest.",
+                    "comment": "lore",
+                    "insertion_order": 100,
+                    "enabled": true,
+                    "position": "before_char",
+                    "constant": false,
+                    "selective": true
+                }]
+            }
+        }
+    });
+    let card = CharacterCard::from_card_json(&value);
+    let entries = card.character_book_entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].key, vec!["dragon", "forest"]);
+    assert_eq!(entries[0].order, 100);
+    assert!(!entries[0].disable);
+    assert_eq!(entries[0].position_number(), 0);
+    assert!(card.character_book.is_some());
+}
+
+#[test]
+fn parses_character_depth_prompt() {
+    let value = serde_json::json!({
+        "data": {
+            "name": "Seraphina",
+            "extensions": {
+                "depth_prompt": {
+                    "prompt": "Stay in character.",
+                    "depth": 3,
+                    "role": "assistant"
+                }
+            }
+        }
+    });
+    let card = CharacterCard::from_card_json(&value);
+    let depth = card.depth_prompt.as_ref().unwrap();
+    assert_eq!(depth.prompt, "Stay in character.");
+    assert_eq!(depth.normalized_depth(), 3);
+    assert_eq!(depth.normalized_role(), "assistant");
+}
+
+#[test]
+fn group_strategy_round_robin_and_mention() {
+    let mut group = Group::new("inn", "北境旅店");
+    group.members = vec!["Lyra".into(), "Rowan".into()];
+    group.speaker_strategy = GroupSpeakerStrategy::RoundRobin;
+    let empty = ChatFile::default();
+    assert_eq!(group.pick_speaker(&empty, "").as_deref(), Some("Lyra"));
+
+    let mut chat = ChatFile::default();
+    chat.messages.push(ChatMessage {
+        is_user: true,
+        mes: "hello".into(),
+        ..Default::default()
+    });
+    chat.messages.push(ChatMessage {
+        mes: "first reply".into(),
+        ..Default::default()
+    });
+    assert_eq!(group.pick_speaker(&chat, "").as_deref(), Some("Rowan"));
+
+    group.speaker_strategy = GroupSpeakerStrategy::Mention;
+    assert_eq!(
+        group.pick_speaker(&empty, "@Rowan 你怎么看？").as_deref(),
+        Some("Rowan")
+    );
+    // 没有点名时退回轮转，不把群聊卡死。
+    assert_eq!(group.pick_speaker(&empty, "继续").as_deref(), Some("Lyra"));
+}
+
+#[test]
+fn group_round_robin_skips_last_speaker_only_when_self_responses_disabled() {
+    let mut group = Group::new("inn", "北境旅店");
+    group.members = vec!["Lyra".into(), "Rowan".into()];
+    group.speaker_strategy = GroupSpeakerStrategy::RoundRobin;
+    let profiles = vec![
+        member("Lyra", "莱拉", "旅店老板娘"),
+        member("Rowan", "罗文", "雪原猎手"),
+    ];
+    let mut chat = ChatFile::default();
+    chat.messages.push(ChatMessage {
+        name: "Rowan".into(),
+        mes: "北门封了。".into(),
+        ..Default::default()
+    });
+    chat.messages.push(ChatMessage {
+        name: "Lyra".into(),
+        mes: "那就先住下。".into(),
+        ..Default::default()
+    });
+    // spoken=2，轮转本会再选 Lyra；关闭连续发言后跳到 Rowan。
+    assert_eq!(
+        group.pick_speaker_profiled(&chat, "", &profiles).as_deref(),
+        Some("Lyra")
+    );
+    group.allow_self_responses = false;
+    assert_eq!(
+        group.pick_speaker_profiled(&chat, "", &profiles).as_deref(),
+        Some("Rowan")
+    );
+    // 只剩一个可用成员时不能卡死。
+    group.disabled_members = vec!["Rowan".into()];
+    assert_eq!(
+        group.pick_speaker_profiled(&chat, "", &profiles).as_deref(),
+        Some("Lyra")
+    );
+}
+
+#[test]
+fn group_manual_does_not_guess_speaker_and_old_json_defaults_to_manual() {
+    let group: Group = serde_json::from_value(serde_json::json!({
+        "id": "inn",
+        "name": "北境旅店",
+        "members": ["Lyra"]
+    }))
+    .unwrap();
+    assert_eq!(group.speaker_strategy, GroupSpeakerStrategy::Manual);
+    assert!(group.member_config.is_empty());
+    assert!(group.pick_speaker(&ChatFile::default(), "").is_none());
+}
+
+fn member(id: &str, name: &str, description: &str) -> GroupMemberProfile {
+    GroupMemberProfile {
+        id: id.into(),
+        name: name.into(),
+        description: description.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn group_smart_prefers_semantic_match_and_display_name_mention() {
+    let mut group = Group::new("inn", "北境旅店");
+    group.members = vec!["Lyra".into(), "Rowan".into()];
+    group.speaker_strategy = GroupSpeakerStrategy::Smart;
+    let profiles = vec![
+        member("Lyra", "莱拉", "城里的吟游诗人，擅长音乐与传闻"),
+        member("Rowan", "罗文", "雪原猎手，擅长弓与追踪"),
+    ];
+    assert_eq!(
+        group
+            .pick_speaker_profiled(&ChatFile::default(), "雪原上有什么动静？", &profiles)
+            .as_deref(),
+        Some("Rowan")
+    );
+    assert_eq!(
+        group
+            .pick_speaker_profiled(&ChatFile::default(), "@罗文 你来带路", &profiles)
+            .as_deref(),
+        Some("Rowan")
+    );
+}
+
+#[test]
+fn group_smart_respects_cooldown_but_never_blocks_everyone() {
+    let mut group = Group::new("inn", "北境旅店");
+    group.members = vec!["Lyra".into(), "Rowan".into()];
+    group.speaker_strategy = GroupSpeakerStrategy::Smart;
+    group.member_config.insert(
+        "Lyra".into(),
+        GroupMemberConfig {
+            weight: 10,
+            cooldown: 2,
+        },
+    );
+    let profiles = vec![
+        member("Lyra", "莱拉", "城里的吟游诗人，擅长音乐与传闻"),
+        member("Rowan", "罗文", "雪原猎手，擅长弓与追踪"),
+    ];
+    let mut chat = ChatFile::default();
+    chat.messages.push(ChatMessage {
+        is_user: true,
+        mes: "莱拉，唱首歌".into(),
+        ..Default::default()
+    });
+    chat.messages.push(ChatMessage {
+        name: "Lyra".into(),
+        mes: "……".into(),
+        ..Default::default()
+    });
+    // 莱拉刚说话，且语义虽然命中也要先冷却；只剩罗文可选。
+    assert_eq!(
+        group
+            .pick_speaker_profiled(&chat, "莱拉，唱首歌", &profiles)
+            .as_deref(),
+        Some("Rowan")
+    );
+    group.member_config.insert(
+        "Rowan".into(),
+        GroupMemberConfig {
+            weight: 1,
+            cooldown: 2,
+        },
+    );
+    chat.messages.push(ChatMessage {
+        name: "Rowan".into(),
+        mes: "……".into(),
+        ..Default::default()
+    });
+    // 两人都在冷却时仍必须有人开口，不能返回空。
+    assert!(
+        group
+            .pick_speaker_profiled(&chat, "谁来说说", &profiles)
+            .is_some()
+    );
+}
+
+#[test]
+fn group_member_config_round_trips_and_weights_are_clamped() {
+    let mut group = Group::new("inn", "北境旅店");
+    group.members = vec!["Lyra".into()];
+    group.speaker_strategy = GroupSpeakerStrategy::Smart;
+    group.member_config.insert(
+        "Lyra".into(),
+        GroupMemberConfig {
+            weight: 0,
+            cooldown: 3,
+        },
+    );
+    let json = serde_json::to_value(&group).unwrap();
+    assert_eq!(json["speaker_strategy"], "smart");
+    assert_eq!(json["member_config"]["Lyra"]["cooldown"], 3);
+    assert_eq!(group.member_config["Lyra"].normalized_weight(), 1);
+}
+
+#[test]
+fn timed_world_info_round_trips_through_chat_header() {
+    let mut chat = ChatFile::default();
+    let mut info = TimedWorldInfo::default();
+    info.sticky.insert(7, TimedWorldEffect { start: 2, end: 5 });
+    info.cooldown
+        .insert(8, TimedWorldEffect { start: 2, end: 9 });
+    chat.set_timed_world_info(&info);
+    assert_eq!(chat.timed_world_info(), info);
+    assert!(chat.header["chat_metadata"]["timedWorldInfo"].is_object());
+}
+
+#[test]
+fn floor_log_keeps_recent_turns_and_older_passes() {
+    let mut chat = ChatFile::default();
+    for turn in 1..=10 {
+        chat.record_floor_event(
+            FloorEvent {
+                turn,
+                baton: "艾琳".into(),
+                spoke: vec!["艾琳".into(), "巴伦".into()],
+                passed: if turn == 2 {
+                    vec!["米拉".into()]
+                } else {
+                    Vec::new()
+                },
+            },
+            24,
+        );
+    }
+    let summary = chat.floor_summary(3, 2).expect("floor summary");
+    assert!(summary.contains("第8轮：艾琳、巴伦开口。"));
+    assert!(summary.contains("第10轮：艾琳、巴伦开口。"));
+    assert!(summary.contains("[更早的让话记录]"));
+    assert!(summary.contains("第2轮：艾琳、巴伦开口；米拉没有开口。"));
+
+    // 同一 turn 重试时覆盖，不重复追加。
+    chat.record_floor_event(
+        FloorEvent {
+            turn: 10,
+            baton: "米拉".into(),
+            spoke: vec!["艾琳".into()],
+            passed: vec!["巴伦".into(), "米拉".into()],
+        },
+        24,
+    );
+    assert_eq!(chat.floor_log().len(), 10);
+    let summary = chat.floor_summary(1, 0).expect("floor summary");
+    assert!(summary.contains("第10轮：艾琳开口；巴伦、米拉没有开口。"));
+}
+
+#[test]
+fn floor_log_caps_entries_without_touching_other_header_fields() {
+    let mut chat = ChatFile::default();
+    chat.header["custom"] = serde_json::json!("keep-me");
+    for turn in 1..=30 {
+        chat.record_floor_event(
+            FloorEvent {
+                turn,
+                baton: "艾琳".into(),
+                spoke: vec!["艾琳".into()],
+                passed: Vec::new(),
+            },
+            5,
+        );
+    }
+    assert_eq!(chat.floor_log().len(), 5);
+    assert_eq!(chat.floor_log()[0].turn, 26);
+    assert_eq!(chat.header["custom"], "keep-me");
+}
+
+#[test]
+fn world_info_delay_until_recursion_accepts_bool_and_number() {
+    let book: WorldInfoBook = serde_json::from_value(serde_json::json!({
+        "entries": {
+            "0": {"delayUntilRecursion": true},
+            "1": {"delayUntilRecursion": 3},
+            "2": {},
+            "3": {"delayUntilRecursion": false}
+        }
+    }))
+    .unwrap();
+    assert_eq!(book.entries["0"].delay_until_recursion_level(), 1);
+    assert_eq!(book.entries["1"].delay_until_recursion_level(), 3);
+    assert_eq!(book.entries["2"].delay_until_recursion_level(), 0);
+    assert_eq!(book.entries["3"].delay_until_recursion_level(), 0);
+}
+
+#[test]
+fn group_only_greetings_and_card_regex_roundtrip() {
+    let card = CharacterCard::from_card_json(&serde_json::json!({
+        "spec": "chara_card_v2",
+        "data": {
+            "name": "Lyra",
+            "first_mes": "单聊开场",
+            "group_only_greetings": ["群开场一", "群开场二"],
+            "extensions": {
+                "regex_scripts": [{
+                    "scriptName": "替换名字",
+                    "findRegex": "/Lyra/g",
+                    "replaceString": "莱拉",
+                    "placement": [2],
+                    "disabled": false,
+                    "trimStrings": [],
+                    "runOnEdit": true
+                }]
+            }
+        }
+    }));
+    assert_eq!(card.group_only_greetings.len(), 2);
+    assert_eq!(card.regex_scripts.len(), 1);
+    assert_eq!(card.regex_scripts[0].find, "/Lyra/g");
+    assert_eq!(card.regex_scripts[0].placement, vec![2]);
+
+    let exported = card.to_card_json();
+    assert_eq!(exported["data"]["group_only_greetings"][1], "群开场二");
+    assert_eq!(
+        exported["data"]["extensions"]["regex_scripts"][0]["scriptName"],
+        "替换名字"
+    );
+    assert_eq!(
+        exported["data"]["extensions"]["regex_scripts"][0]["runOnEdit"],
+        false
+    );
+}
+
+#[test]
+fn group_json_reads_native_fields() {
+    let group = Group::from_json_value(&serde_json::json!({
+        "id": "inn",
+        "name": "北境旅店",
+        "members": ["Lyra", "Rowan"],
+        "avatar": "/img/inn.png",
+        "speaker_strategy": "smart",
+        "generation_mode": "append_disabled",
+        "auto_mode_delay_ms": 5000,
+        "generation_mode_join_prefix": "{{char}}：",
+        "generation_mode_join_suffix": "（{{char}}）",
+        "fav": true,
+        "hide_muted_sprites": true,
+        "chat_id": "night-1",
+        "chats": ["night-1", "night-2"]
+    }))
+    .unwrap();
+    assert_eq!(group.speaker_strategy, GroupSpeakerStrategy::Smart);
+    assert_eq!(group.generation_mode, GroupGenerationMode::AppendDisabled);
+    assert_eq!(group.auto_mode_delay_ms, 5000);
+    assert_eq!(group.avatar.as_deref(), Some("/img/inn.png"));
+    assert!(group.fav);
+    assert!(group.hide_muted_sprites);
+    assert_eq!(group.chat_id.as_deref(), Some("night-1"));
+    assert_eq!(group.chats, vec!["night-1", "night-2"]);
+}
+
+#[test]
+fn group_json_rejects_legacy_numeric_generation_mode() {
+    let error = Group::from_json_value(&serde_json::json!({
+        "id": "inn",
+        "name": "北境旅店",
+        "generation_mode": 2
+    }));
+    assert!(error.is_err());
+}
+
+#[test]
+fn chat_metadata_maps_native_author_note_and_clears_removed_values() {
+    let mut chat = ChatFile {
+        header: serde_json::json!({
+            "chat_metadata": {
+                "note_prompt": "保持克制。",
+                "note_interval": 3,
+                "note_depth": 2,
+                "note_position": 1,
+                "note_role": 2,
+                "scenario": "暴风雪封山。",
+                "system_prompt": "Stay in character.",
+                "world_info": ["frost"],
+                "persona": "traveler",
+                "preset": "导入 预设",
+                "variables": { "weather": "snow", "trust": 3 }
+            }
+        }),
+        ..Default::default()
+    };
+    let settings = chat.settings();
+    assert_eq!(settings.author_note.as_deref(), Some("保持克制。"));
+    assert_eq!(settings.author_note_interval, Some(3));
+    assert_eq!(settings.author_note_depth, Some(2));
+    assert_eq!(settings.author_note_position, Some(1));
+    assert_eq!(settings.author_note_role, Some(2));
+    assert_eq!(settings.scenario_override.as_deref(), Some("暴风雪封山。"));
+    assert_eq!(
+        settings.system_prompt_override.as_deref(),
+        Some("Stay in character.")
+    );
+    assert_eq!(settings.world_id.as_deref(), Some("frost"));
+    assert_eq!(settings.variables.as_ref().unwrap()["weather"], "snow");
+
+    chat.set_settings(&ChatSettings {
+        author_note_interval: Some(0),
+        author_note_position: Some(2),
+        author_note_role: Some(1),
+        scenario_override: None,
+        system_prompt_override: Some("New system".into()),
+        world_id: None,
+        ..settings
+    });
+    let metadata = chat.header["chat_metadata"].as_object().unwrap();
+    assert_eq!(metadata["note_interval"], 0);
+    assert_eq!(metadata["note_position"], 2);
+    assert_eq!(metadata["note_role"], 1);
+    assert!(metadata.get("scenario").is_none());
+    assert!(metadata.get("world_info").is_none());
+    assert_eq!(metadata["system_prompt"], "New system");
+}
+
+#[test]
+fn legacy_default_prompt_order_upgrades_to_named_blocks() {
+    let mut chat = ChatFile::default();
+    let stored = serde_json::to_value(ChatSettings {
+        prompt_order: Some(LEGACY_DEFAULT_PROMPT_ORDER.to_vec()),
+        ..Default::default()
+    })
+    .unwrap();
+    chat.header = serde_json::json!({
+        "chat_metadata": { "dimworld_rust_settings": stored }
+    });
+    assert_eq!(
+        chat.settings().prompt_order.unwrap(),
+        DEFAULT_PROMPT_ORDER.to_vec()
+    );
+
+    chat.header = serde_json::json!({
+        "chat_metadata": {
+            "dimworld_rust_settings": {
+                "prompt_order": ["persona", "chat_history", "system"]
+            }
+        }
+    });
+    assert_eq!(
+        chat.settings().prompt_order.unwrap(),
+        vec![
+            PromptSection::Persona,
+            PromptSection::ChatHistory,
+            PromptSection::System
+        ]
+    );
+}
+
+#[test]
+fn world_entry_position_role_and_character_filter() {
+    let entry: WorldInfoEntry = serde_json::from_value(serde_json::json!({
+        "uid": 7,
+        "key": ["snow"],
+        "content": "雪线以北没有回程。",
+        "position": 4,
+        "role": 2,
+        "depth": 3,
+        "outletName": "lore",
+        "characterFilter": {
+            "isExclude": false,
+            "names": ["Lyra", "Rowan"],
+            "tags": ["north"]
+        },
+        "extensions": { "position": 4 }
+    }))
+    .unwrap();
+    assert_eq!(entry.position_number(), 4);
+    assert_eq!(entry.role_name(), "assistant");
+    assert!(entry.applies_to_character("Lyra", "莱拉", &[]));
+    assert!(!entry.applies_to_character("Mira", "米拉", &[]));
+    assert!(entry.applies_to_character("Mira", "米拉", &["north".into()]));
+}
+
+#[test]
+fn hidden_message_stays_out_of_active_text_semantics() {
+    let mut message = ChatMessage::assistant("Lyra", "原始回复");
+    assert!(!message.is_hidden());
+    message.set_hidden(true);
+    assert!(message.is_hidden());
+    assert_eq!(message.active_text(), "原始回复");
+    message.set_hidden(false);
+    assert!(!message.is_hidden());
+
+    assert_eq!(message.reasoning(), None);
+    message.set_reasoning("先算 3×4×2。");
+    assert_eq!(message.reasoning(), Some("先算 3×4×2。"));
+    message.set_reasoning("  ");
+    assert_eq!(message.reasoning(), None);
+}
+
+#[test]
+fn character_voice_round_trips_through_extensions() {
+    let value = serde_json::json!({
+        "spec": "chara_card_v2",
+        "data": {
+            "name": "Lyra",
+            "extensions": { "dimworld_voice": "nova" }
+        }
+    });
+    let card = CharacterCard::from_card_json(&value);
+    assert_eq!(card.voice.as_deref(), Some("nova"));
+    let exported = card.to_card_json();
+    assert_eq!(
+        exported["data"]["extensions"]["dimworld_voice"],
+        serde_json::json!("nova")
+    );
+}
+
+#[test]
+fn emotion_inference_is_stable_and_writes_message_extra() {
+    assert_eq!(infer_emotion("哈哈哈，笑死我了"), "laugh");
+    assert_eq!(infer_emotion("我有点困，先睡了"), "sleepy");
+    assert_eq!(infer_emotion("嗯。"), "neutral");
+
+    let mut message = ChatMessage::assistant("Lyra", "她脸红了，别过脸去。");
+    assert_eq!(message.emotion(), None);
+    message.set_emotion_from_text();
+    assert_eq!(message.emotion(), Some("shy"));
+}

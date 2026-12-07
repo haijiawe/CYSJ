@@ -1,0 +1,469 @@
+
+use super::*;
+use axum::body::Body;
+use axum::http::{Method, Request};
+use dimworld_core::EngineConfig;
+use dimworld_domain::{ActorKind, ActorMemoryPolicy};
+use dimworld_llm::{ChatDelta, ChatRequest, ChatStream, LlmError, ModelPort};
+use dimworld_services::TranscriptionRequest;
+use dimworld_store::Store;
+use http_body_util::BodyExt;
+use std::time::Duration;
+use tower::ServiceExt;
+
+struct EmptyModel;
+
+#[async_trait::async_trait]
+impl ModelPort for EmptyModel {
+    async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+        Ok(ChatStream::new(futures_util::stream::empty()))
+    }
+}
+
+struct FakeImage {
+    prompt: Arc<std::sync::Mutex<String>>,
+    bytes: Vec<u8>,
+}
+
+#[async_trait::async_trait]
+impl ImagePort for FakeImage {
+    async fn generate(
+        &self,
+        request: ImageRequest,
+    ) -> Result<dimworld_services::ImageResult, ServiceError> {
+        *self.prompt.lock().unwrap() = request.prompt;
+        Ok(dimworld_services::ImageResult {
+            bytes: Some(self.bytes.clone()),
+            url: None,
+            revised_prompt: None,
+            backend: Some("test".into()),
+        })
+    }
+}
+
+struct FakeTranscription {
+    seen: Arc<std::sync::Mutex<(String, Vec<u8>)>>,
+}
+
+#[async_trait::async_trait]
+impl TranscriptionPort for FakeTranscription {
+    async fn transcribe(
+        &self,
+        request: TranscriptionRequest,
+    ) -> Result<dimworld_services::TranscriptionResult, ServiceError> {
+        let bytes = std::fs::read(&request.path).unwrap_or_default();
+        let ext = request
+            .path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_string();
+        *self.seen.lock().unwrap() = (ext, bytes);
+        Ok(dimworld_services::TranscriptionResult {
+            text: " 这是一段语音测试。 ".into(),
+        })
+    }
+}
+
+struct JsonModel {
+    output: String,
+    seen: Arc<std::sync::Mutex<String>>,
+}
+
+#[async_trait::async_trait]
+impl ModelPort for JsonModel {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if let Some(user) = request.messages.last() {
+            *self.seen.lock().unwrap() = user.content.clone();
+        }
+        Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+            ChatDelta::Content(self.output.clone()),
+        )])))
+    }
+}
+
+struct SequenceModel {
+    outputs: Vec<String>,
+    seen: Arc<std::sync::Mutex<Vec<String>>>,
+}
+#[async_trait::async_trait]
+impl ModelPort for SequenceModel {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        let index = {
+            let mut seen = self.seen.lock().unwrap();
+            let index = seen.len();
+            if let Some(user) = request.messages.last() {
+                seen.push(user.content.clone());
+            }
+            index
+        };
+        let output = self
+            .outputs
+            .get(index)
+            .or_else(|| self.outputs.last())
+            .cloned()
+            .unwrap_or_default();
+        Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+            ChatDelta::Content(output),
+        )])))
+    }
+}
+
+struct PromptRecordingModel {
+    outputs: Vec<String>,
+    systems: Arc<std::sync::Mutex<Vec<String>>>,
+    users: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+#[async_trait::async_trait]
+impl ModelPort for PromptRecordingModel {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        let system = request
+            .messages
+            .iter()
+            .filter(|message| message.role == "system")
+            .map(|message| message.content.clone())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let user = request
+            .messages
+            .iter()
+            .rev()
+            .find(|message| message.role == "user")
+            .map(|message| message.content.clone())
+            .unwrap_or_default();
+        let index = {
+            let mut systems = self.systems.lock().unwrap();
+            let mut users = self.users.lock().unwrap();
+            systems.push(system);
+            users.push(user);
+            systems.len() - 1
+        };
+        let output = self
+            .outputs
+            .get(index)
+            .or_else(|| self.outputs.last())
+            .cloned()
+            .unwrap_or_default();
+        Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+            ChatDelta::Content(output),
+        )])))
+    }
+}
+
+struct SceneAuditModel {
+    outputs: Vec<String>,
+    seen: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+#[async_trait::async_trait]
+impl ModelPort for SceneAuditModel {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        let joined = request
+            .messages
+            .iter()
+            .map(|message| message.content.clone())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let index = {
+            let mut seen = self.seen.lock().unwrap();
+            let index = seen.len();
+            seen.push(joined);
+            index
+        };
+        let output = self
+            .outputs
+            .get(index)
+            .or_else(|| self.outputs.last())
+            .cloned()
+            .unwrap_or_default();
+        Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+            ChatDelta::Content(output),
+        )])))
+    }
+}
+
+struct TestApp {
+    router: Router,
+    store: Store,
+    state: Arc<ApiState>,
+    _root: PathBuf,
+}
+
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self._root);
+    }
+}
+
+fn test_app() -> TestApp {
+    test_app_with_limits(ApiLimits::default())
+}
+
+fn test_app_with_limits(limits: ApiLimits) -> TestApp {
+    test_app_with_model(Arc::new(EmptyModel), limits)
+}
+
+fn test_app_with_model(model: Arc<dyn ModelPort>, limits: ApiLimits) -> TestApp {
+    test_app_full(model, limits, None, Vec::new())
+}
+
+/// 只放行指定来源的实例，用来验证跨域策略确实按白名单工作。
+fn test_app_with_cors(origin: &str) -> TestApp {
+    test_app_full(
+        Arc::new(EmptyModel),
+        ApiLimits::default(),
+        None,
+        vec![HeaderValue::from_str(origin).unwrap()],
+    )
+}
+
+fn test_app_with_token(token: &str) -> TestApp {
+    test_app_full(
+        Arc::new(EmptyModel),
+        ApiLimits::default(),
+        Some(token.into()),
+        Vec::new(),
+    )
+}
+
+fn test_app_full(
+    model: Arc<dyn ModelPort>,
+    limits: ApiLimits,
+    auth_token: Option<String>,
+    cors_origins: Vec<HeaderValue>,
+) -> TestApp {
+    test_app_full_with_mcp(model, limits, auth_token, cors_origins, None)
+}
+
+fn test_app_with_mcp_config(path: std::path::PathBuf) -> TestApp {
+    test_app_full_with_mcp(
+        Arc::new(EmptyModel),
+        ApiLimits::default(),
+        None,
+        Vec::new(),
+        Some(path),
+    )
+}
+
+fn test_app_with_image(image: Arc<dyn ImagePort>) -> TestApp {
+    test_app_full_services(
+        Arc::new(EmptyModel),
+        ApiLimits::default(),
+        None,
+        Vec::new(),
+        None,
+        Some(image),
+    )
+}
+
+fn test_app_with_transcription(transcription: Arc<dyn TranscriptionPort>) -> TestApp {
+    let root = std::env::temp_dir().join(format!("dimworld-asr-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let store = Store::new(&root).unwrap();
+    let engine = Arc::new(Engine::new(
+        store.clone(),
+        Arc::new(EmptyModel),
+        EngineConfig::default(),
+    ));
+    let mut services = MediaServices::disabled(&root);
+    services.transcription = Some(transcription);
+    let state = Arc::new(ApiState {
+        engine,
+        web_dir: root.join("web"),
+        agent_workspace: root.join("agent-workspace"),
+        provider_id: "openai".into(),
+        services,
+        extensions: Arc::new(ExtensionHost::new(&root)),
+        limits: ApiLimits::default(),
+        auth_token: None,
+        browser_allow_local: false,
+        maintenance: Arc::new(AsyncRwLock::new(())),
+        cors_origins: Vec::new(),
+        agent_tools: Vec::new(),
+        mcp_tools: Arc::new(RwLock::new(Vec::new())),
+        mcp_config_path: Arc::new(RwLock::new(None)),
+        mcp_status: Arc::new(Mutex::new(McpRuntimeStatus::default())),
+        mcp_oauth_pending: Arc::new(Mutex::new(HashMap::new())),
+        agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
+        agent_approvals: Arc::new(AgentApprovalHub::new()),
+        director_enabled: false,
+        director_mode: String::new(),
+    });
+    TestApp {
+        router: router(state.clone()),
+        store,
+        state,
+        _root: root,
+    }
+}
+
+fn test_app_full_with_mcp(
+    model: Arc<dyn ModelPort>,
+    limits: ApiLimits,
+    auth_token: Option<String>,
+    cors_origins: Vec<HeaderValue>,
+    mcp_config_path: Option<std::path::PathBuf>,
+) -> TestApp {
+    test_app_full_services(
+        model,
+        limits,
+        auth_token,
+        cors_origins,
+        mcp_config_path,
+        None,
+    )
+}
+
+fn test_app_full_services(
+    model: Arc<dyn ModelPort>,
+    limits: ApiLimits,
+    auth_token: Option<String>,
+    cors_origins: Vec<HeaderValue>,
+    mcp_config_path: Option<std::path::PathBuf>,
+    image: Option<Arc<dyn ImagePort>>,
+) -> TestApp {
+    test_app_full_services_director(
+        model,
+        limits,
+        auth_token,
+        cors_origins,
+        mcp_config_path,
+        image,
+        false,
+        String::new(),
+    )
+}
+
+fn test_app_with_director(model: Arc<dyn ModelPort>, mode: &str) -> TestApp {
+    test_app_full_services_director(
+        model,
+        ApiLimits::default(),
+        None,
+        Vec::new(),
+        None,
+        None,
+        true,
+        mode.to_string(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn test_app_full_services_director(
+    model: Arc<dyn ModelPort>,
+    limits: ApiLimits,
+    auth_token: Option<String>,
+    cors_origins: Vec<HeaderValue>,
+    mcp_config_path: Option<std::path::PathBuf>,
+    image: Option<Arc<dyn ImagePort>>,
+    director_enabled: bool,
+    director_mode: String,
+) -> TestApp {
+    let root = std::env::temp_dir().join(format!("dimworld-api-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let store = Store::new(&root).unwrap();
+    let engine = Arc::new(Engine::new(store.clone(), model, EngineConfig::default()));
+    let mut services = MediaServices::disabled(&root);
+    services.image = image;
+    services.image_model = "fake-image".into();
+    let state = Arc::new(ApiState {
+        engine,
+        web_dir: root.join("web"),
+        agent_workspace: root.join("agent-workspace"),
+        provider_id: "openai".into(),
+        services,
+        extensions: Arc::new(ExtensionHost::new(&root)),
+        limits,
+        auth_token,
+        browser_allow_local: false,
+        maintenance: Arc::new(AsyncRwLock::new(())),
+        cors_origins,
+        agent_tools: Vec::new(),
+        mcp_tools: Arc::new(RwLock::new(Vec::new())),
+        mcp_config_path: Arc::new(RwLock::new(mcp_config_path)),
+        mcp_status: Arc::new(Mutex::new(McpRuntimeStatus::default())),
+        mcp_oauth_pending: Arc::new(Mutex::new(HashMap::new())),
+        agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
+        agent_approvals: Arc::new(AgentApprovalHub::new()),
+        director_enabled,
+        director_mode,
+    });
+    TestApp {
+        router: router(state.clone()),
+        store,
+        state,
+        _root: root,
+    }
+}
+
+async fn call(
+    app: &TestApp,
+    method: Method,
+    uri: &str,
+    body: Option<serde_json::Value>,
+) -> (StatusCode, serde_json::Value) {
+    call_with_headers(app, method, uri, body, &[]).await
+}
+
+async fn call_raw(
+    app: &TestApp,
+    method: Method,
+    uri: &str,
+    body: Vec<u8>,
+    content_type: &str,
+) -> (StatusCode, Vec<u8>) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", content_type);
+    if body.is_empty() {
+        request = Request::builder().method("GET").uri(uri);
+    }
+    let response = app
+        .router
+        .clone()
+        .oneshot(request.body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, bytes.to_vec())
+}
+
+async fn call_with_headers(
+    app: &TestApp,
+    method: Method,
+    uri: &str,
+    body: Option<serde_json::Value>,
+    headers: &[(&str, &str)],
+) -> (StatusCode, serde_json::Value) {
+    let mut request = Request::builder().method(method).uri(uri);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let body = match body {
+        Some(value) => {
+            request = request.header("content-type", "application/json");
+            Body::from(value.to_string())
+        }
+        None => Body::empty(),
+    };
+    let response = app
+        .router
+        .clone()
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value = if bytes.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| json!({ "raw": String::from_utf8_lossy(&bytes) }))
+    };
+    (status, value)
+}
+
+mod part1;
+mod part2;
