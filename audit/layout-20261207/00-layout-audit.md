@@ -21,13 +21,13 @@
 
 | 源码根 | 文件数 | 现在混了哪些职责 | 建议目录 | 迁移风险 |
 | --- | ---: | --- | --- | --- |
-| `crates/dimworld-api/src/` | 34（根 26） | Agent HTTP/工具、聊天生成、群聊、角色资产、记忆/召回/向量、小说/设定师/考证、媒体、系统设置、浏览器 UI | `agent/`、`chat/`、`characters/`、`memory/`、`creation/`、`media/`、`browser/`、`settings/`、`tests/` | 高：26 个根模块互相 `super::*`，必须用 `#[path]` 保持 `crate::<module>` 不变 |
-| `crates/dimworld-agent/src/` | 9（根 9） | 运行循环、规划器、MCP 客户端/配置、进程沙箱、运行轨迹、多 Agent 团队、测试 | `runtime/`、`planner/`、`mcp/`、`sandbox/`、`run/`、`team/` | 中：公开类型多，运行层与 MCP 耦合深 |
-| `crates/dimworld-store/src/` | 8（根 8） | 存储门面、SQLite/FTS 索引、PNG 角色卡、角色/群/设置/用量、测试 | `assets/`、`index/`、`usage/`、`settings/`、`cards/` | 中：`lib.rs` 是门面，移动后要保留 re-export |
-| `crates/dimworld-core/src/` | 3（根 3） | `Engine` 门面、故事内时间轴、测试 | `engine/`、`time/` | 低到中：依赖 domain/prompt/store |
-| `crates/dimworld-domain/src/` | 3（根 3） | 领域类型、聊天模型、测试 | `chat/`、`assets/`、`generation/` | 高：公开类型和磁盘格式多，必须先冻结 API |
-| `crates/dimworld-prompt/src/` | 3（根 3） | 提示词编译器、世界书、测试 | `compiler/`、`world_info/` | 中：纯函数，可用 golden 测试兜底 |
-| `crates/dimworld-services/src/` | 2（根 2） | TTS/ASR/OCR、图像后端、浏览器 CDP、embedding/向量、Windows 语音/本地技能 | `media/`、`memory/`、`browser/`、`speech/`、`local/` | 高：单文件 2848 行，且有 `include_str!`/`include_bytes!` 相对路径 |
+| `crates/dimworld-api/src/` | 34（根 1，已完成） | Agent HTTP/工具、聊天生成、群聊、角色资产、记忆/召回/向量、小说/设定师/考证、媒体、系统设置、浏览器 UI | `agent/`、`chat/`、`characters/`、`memory/`、`creation/`、`media/`、`browser/`、`settings/`、`tests/` | 高：26 个根模块互相 `super::*`，必须用 `#[path]` 保持 `crate::<module>` 不变 |
+| `crates/dimworld-agent/src/` | 9（根 4，已完成） | 运行循环、规划器、MCP 客户端/配置、进程沙箱、运行轨迹、多 Agent 团队、测试 | `runtime/`、`planner/`、`mcp/`、`sandbox/`、`run/`、`team/` | 中：公开类型多，运行层与 MCP 耦合深 |
+| `crates/dimworld-store/src/` | 8（根 1，已完成） | 存储门面、SQLite/FTS 索引、PNG 角色卡、角色/群/设置/用量、测试 | `assets/`、`index/`、`usage/`、`settings/`、`cards/` | 中：`lib.rs` 是门面，移动后要保留 re-export |
+| `crates/dimworld-core/src/` | 3（根 1，已完成） | `Engine` 门面、故事内时间轴、测试 | `engine/`、`time/` | 低到中：依赖 domain/prompt/store |
+| `crates/dimworld-domain/src/` | 3（根 1，已完成） | 领域类型、聊天模型、测试 | `chat/`、`assets/`、`generation/` | 高：公开类型和磁盘格式多，必须先冻结 API |
+| `crates/dimworld-prompt/src/` | 3（根 1，已完成） | 提示词编译器、世界书、测试 | `compiler/`、`world_info/` | 中：纯函数，可用 golden 测试兜底 |
+| `crates/dimworld-services/src/` | 8（根 8，已完成） | TTS/ASR/OCR、图像后端、浏览器 CDP、embedding/向量、Windows 语音/本地技能 | `audio.rs`、`image.rs`、`browser.rs`、`memory.rs`、`local.rs`、`speech.rs`、`error.rs` + `tests/` | 中：单文件 2848 行已按能力拆开；`include_str!`/`include_bytes!` 文件深度未变 |
 | `crates/dimworld-cli/src/` | 1 | 启动参数、装配 | 保持 `main.rs` | 低 |
 | `crates/dimworld-contract/src/` | 1 | HTTP 协议类型 | 保持 `lib.rs` | 低 |
 | `crates/dimworld-ext/src/` | 1 | 扩展宿主 | 保持 `lib.rs` | 低 |
@@ -42,7 +42,7 @@
 - 生成物：`web/assets/dist/`（bundle）、`target/`、部署目录的 exe/web 副本；不搬、不手改。
 - 夹具/模板：`content/starter-packs/`、`deploy/tenants/`、`tests/e2e/`；与源码分离，保持原位。
 - 平台相关：`dimworld-services` 的 `CdpBrowser`、`WindowsSpeechMedia`；`tools/windows-speech/bin/SpeechTool.exe`；`tools/browser-cdp.mjs`。
-- `include_str!`/`include_bytes!`：仅在 `dimworld-services/src/lib.rs`，引用 `tools/browser-cdp.mjs` 与 `tools/windows-speech/bin/SpeechTool.exe`；拆分 services 时必须同步改相对路径。
+- `include_str!`/`include_bytes!`：现在在 `dimworld-services/src/browser.rs` 与 `speech.rs`，仍引用 `tools/browser-cdp.mjs` 与 `tools/windows-speech/bin/SpeechTool.exe`；因为仍在 `src/` 扁平层，相对路径深度与拆分前一致。
 
 ## 4. 建议推进顺序
 
@@ -88,3 +88,27 @@ mod agent_coding;
 ```
 
 这样 `crate::generate`、`crate::agent_coding` 等现有路径不变，外部 import 和公开 API 不受影响。
+
+## 6. 执行结果
+
+| 包 | 根 `.rs` 前 → 后 | 提交 | 单包门禁 |
+| --- | --- | --- | --- |
+| `dimworld-api` | 26 → 1 | `ab31e53` | 227 passed；clippy 通过 |
+| `dimworld-agent` | 9 → 4 | `315cbe2` | 通过 |
+| `dimworld-store` | 8 → 1 | `64f2e76` | 31 + 2 passed；clippy 通过 |
+| `dimworld-core` | 3 → 1 | `767f2f1` | 通过 |
+| `dimworld-domain` | 3 → 1 | `3da6109` | 25 passed；clippy 通过 |
+| `dimworld-prompt` | 3 → 1 | `76799bc` | 38 passed；clippy 通过 |
+| `dimworld-services` | 2 → 8（含 `tests/`） | `540b87d`、`dbb7aa8` | 21 passed + 1 ignored；clippy 通过 |
+
+全量门禁：
+
+```text
+cargo test --workspace --all-targets
+test result: ok. 462 passed; 0 failed; 4 ignored
+
+cargo clippy --workspace --all-targets -- -D warnings
+Finished `dev` profile ...
+```
+
+`web/`、`dimworld-cli`、`dimworld-contract`、`dimworld-ext`、`dimworld-llm`、`dimworld-sdk` 保持原样；`web/assets/app/` 已有业务分群，未改 bundle 契约。
