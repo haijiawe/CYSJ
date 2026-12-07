@@ -235,6 +235,9 @@ function renderSpeakerSelect() {
       : state.sceneMode === "group"
         ? `${multi ? "多人" : "单人"}场景 · ${castCount} 位`
         : "单人场景";
+    chip.title = scene
+      ? `当前场景：${scene.title || scene.name || "未命名"}。可在左侧场景列表切换`
+      : "当前未选择场景；先选一个场景，或点左侧「＋ 新建场景」";
   }
   const continueLabel = $("#continueLabel");
   const continueBtn = $("#continueBtn");

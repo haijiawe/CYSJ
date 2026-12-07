@@ -319,6 +319,9 @@ body.theme-anime .composer-top .mode{
   border:1px solid rgba(116,240,255,.22);border-radius:2px;color:var(--muted);
   background:rgba(116,240,255,.04);
 }
+body.theme-anime .composer-top .mode.mode-plain{
+  border:0;background:none;border-radius:0;color:var(--faint);
+}
 body.theme-anime .composer textarea{color:var(--ink)}
 body.theme-anime .composer textarea::placeholder{color:#6f7ba3}
 body.theme-anime .token-meter{color:var(--faint)}
