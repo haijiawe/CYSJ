@@ -17,8 +17,8 @@ const DEFAULT_MAX_MESSAGES: usize = 4;
 const MAX_MESSAGES: usize = 6;
 #[allow(dead_code)]
 const MAX_ACTOR_CALLS: usize = 4;
-const ACTOR_MAX_TOKENS: u32 = 260;
-const REACTION_MAX_TOKENS: u32 = 180;
+const ACTOR_MAX_TOKENS: u32 = 900;
+const REACTION_MAX_TOKENS: u32 = 600;
 
 const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 这是多人在群里聊天，不是每句话都必须回。先判断你此刻要不要开口：
