@@ -12,6 +12,7 @@
 //!
 //! 写文件统一走“临时文件 + rename”，避免流式生成中途崩溃把聊天写坏。
 
+#[path = "cards/png.rs"]
 mod png_card;
 
 use std::collections::{BTreeMap, HashSet};
