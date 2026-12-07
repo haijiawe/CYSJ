@@ -17,10 +17,14 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub mod mcp;
+#[path = "mcp/config.rs"]
 pub mod mcp_config;
 pub mod planner;
+#[path = "sandbox/process.rs"]
 pub mod process_sandbox;
+#[path = "run/store.rs"]
 mod run_store;
+#[path = "run/runtime.rs"]
 mod runtime;
 pub mod team;
 
