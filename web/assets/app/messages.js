@@ -116,6 +116,7 @@ function groupMessageActions(index, msg) {
 export function renderGroupMessages() {
   const container = $("#messages");
   if (!container) return;
+  container.classList.add("group-chat");
   const messages = state.groupChat?.messages || [];
   if (!messages.length) {
     container.innerHTML = `<div class="empty-state"><strong>这个场景还没有对话</strong>${escapeHtml(state.scene?.subtitle || "点左下角「新对话」，或者直接在下方写第一句。")}</div>`;
@@ -173,6 +174,7 @@ export function renderMessages() {
   }
   const container = $("#messages");
   if (!container) return;
+  container.classList.remove("group-chat");
   if (!state.character) {
     showEmptyChat("先选一个场景", "从左侧世界与场景里选一个场景，或者新建一个。");
     return;
