@@ -32,7 +32,7 @@ crates/
   dimworld-domain/    领域模型（角色卡、聊天、记忆、群像、预设）
   dimworld-store/     文件存储、索引、备份、向量持久化
   dimworld-llm/       四种协议族的流式客户端
-  dimworld-services/  TTS / 图像 / Embedding / 向量
+  dimworld-services/  TTS / 图像 / Embedding / 向量 / 浏览器 / 本地语音
   dimworld-prompt/    tokenizer 与预算
   dimworld-ext/       扩展 manifest 与开关
   dimworld-sdk/       嵌入宿主用的 SDK
