@@ -282,10 +282,13 @@ fn materialize_scene(
 
     let mut next = group.clone();
     next.id = uuid::Uuid::new_v4().to_string();
-    next.name = if group.name.contains(&scene_name) {
-        group.name.clone()
-    } else {
-        format!("{}·{}", group.name, scene_name)
+    // 用“时代前缀·场景名”而不是把父群名整串再拼一层，避免左侧出现
+    // “穿越做勇者·地下迷宫入口·临时水泥厂施工面”这种三截长标题。
+    next.name = match group.name.split_once('·') {
+        Some((prefix, _)) if !scene_name.contains(prefix.trim()) => {
+            format!("{}·{}", prefix.trim(), scene_name)
+        }
+        _ => scene_name.clone(),
     };
     next.scene_name = Some(scene_name.clone());
     next.scenario = Some(scene_scenario(group, payload));
@@ -331,6 +334,18 @@ fn materialize_scene(
     Some((saved.id, scene_name))
 }
 
+fn strip_sentence_end(text: &str) -> String {
+    text.trim()
+        .trim_end_matches(|ch: char| {
+            matches!(
+                ch,
+                '。' | '；' | '，' | '！' | '？' | '.' | ';' | ',' | '!' | '?'
+            )
+        })
+        .trim()
+        .to_string()
+}
+
 fn scene_scenario(group: &Group, payload: &Value) -> String {
     let mut parts = Vec::new();
     if let Some(base) = group
@@ -350,8 +365,8 @@ fn scene_scenario(group: &Group, payload: &Value) -> String {
         ("感官", "sensory"),
         ("危险", "danger"),
     ] {
-        let value = text_field(payload, key, "");
-        if !value.trim().is_empty() {
+        let value = strip_sentence_end(&text_field(payload, key, ""));
+        if !value.is_empty() {
             parts.push(format!("{label}：{value}"));
         }
     }
@@ -359,15 +374,15 @@ fn scene_scenario(group: &Group, payload: &Value) -> String {
 }
 
 fn scene_intro(payload: &Value) -> String {
-    let name = text_field(payload, "name", "附近的新地方");
-    let entrance = text_field(payload, "entrance", "从当前场景可以走过去");
-    let sensory = text_field(payload, "sensory", "");
-    let danger = text_field(payload, "danger", "");
+    let name = strip_sentence_end(&text_field(payload, "name", "附近的新地方"));
+    let entrance = strip_sentence_end(&text_field(payload, "entrance", "从当前场景可以走过去"));
+    let sensory = strip_sentence_end(&text_field(payload, "sensory", ""));
+    let danger = strip_sentence_end(&text_field(payload, "danger", ""));
     let mut parts = vec![format!("[场景] {name}。入口：{entrance}")];
-    if !sensory.trim().is_empty() {
+    if !sensory.is_empty() {
         parts.push(format!("可感知：{sensory}"));
     }
-    if !danger.trim().is_empty() {
+    if !danger.is_empty() {
         parts.push(format!("危险：{danger}"));
     }
     clip(&parts.join("。"), 600)
@@ -1694,6 +1709,18 @@ mod tests {
         assert_eq!(value["action"], "add_scene");
         assert_eq!(value["payload"]["name"], "水泥厂");
         assert!(value["reason"].as_str().unwrap().contains("水泥厂"));
+    }
+
+    #[test]
+    fn scene_intro_does_not_double_sentence_period() {
+        let intro = scene_intro(&json!({
+            "name": "水泥厂",
+            "entrance": "从牌后绕过去。",
+            "sensory": "石灰粉味呛鼻。",
+            "danger": "支护木裂开。"
+        }));
+        assert!(intro.contains("入口：从牌后绕过去。可感知"));
+        assert!(!intro.contains("。。"));
     }
 
     #[test]
