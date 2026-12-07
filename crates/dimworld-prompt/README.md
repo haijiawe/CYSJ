@@ -8,13 +8,11 @@
 | --- | --- |
 | `src/lib.rs` | 提示词编译、世界书扫描、token 预算、公开类型 |
 | `src/tests/` | golden 向量与回归测试 |
-| `src/legacy/world_info.rs` | 恢复快照残留的未编译片段，仅作参考 |
 
 ```text
 src/
 ├─ lib.rs
-├─ tests/mod.rs
-└─ legacy/world_info.rs
+└─ tests/mod.rs
 ```
 
-`legacy/` 不在 `lib.rs` 声明，不参与编译。
+`src/` 只保留参与编译的模块；2026-12-03 恢复快照残留已在 2026-12-07 清理。

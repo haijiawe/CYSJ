@@ -70,7 +70,10 @@ Finished `dev` profile ...
 ## 未做
 
 - 未改 `web/`、`dimworld-cli`、`dimworld-contract`、`dimworld-ext`、`dimworld-llm`、`dimworld-sdk`；这些仍是单文件 crate，按审计结论保持原样。
-- 未删除 `dimworld-store/src/legacy/`、`dimworld-prompt/src/legacy/` 的恢复残留；它们不参与编译，删除需单独确认。
+
+## 恢复残留清理
+
+2026-12-07 按用户确认删除 `dimworld-store/src/legacy/` 与 `dimworld-prompt/src/legacy/`：这些文件未在 `lib.rs` 声明、不参与编译，删除后存储/提示词测试及全量门禁通过。
 
 ## 全量门禁（7 个已重构 crate 合并后）
 
