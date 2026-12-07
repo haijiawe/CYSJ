@@ -819,12 +819,21 @@ pub fn router(state: Arc<ApiState>) -> Router {
 
 /// 给所有响应补一组不改变功能的安全头。
 ///
-/// 这里刻意不写 `default-src`：当前页面仍有内联脚本/样式和 blob 媒体，直接收紧
-/// 会打断舞台和 Agent 页面；先挡住点击劫持、MIME 嗅探、跨站 referrer 和危险
-/// 插件能力。`frame-ancestors 'self'` 与 `X-Frame-Options: SAMEORIGIN` 同时保留，
-/// 兼容老浏览器，也让 `/browser?embed=1` 仍能同源嵌入。
+/// 页面脚本已经全部外置到同源文件，因此正式页面加 `script-src 'self'`；
+/// `ui-layout.html` 是保留的三栏设计原型，仍带内联脚本，只为它保留
+/// `'unsafe-inline'`，避免原型页失效。样式和 blob 媒体仍需内联，所以
+/// 这里不写 `default-src`，只补脚本兜底和既有的点击劫持、MIME 嗅探、
+/// 跨站 referrer、危险插件能力限制。`frame-ancestors 'self'` 与
+/// `X-Frame-Options: SAMEORIGIN` 同时保留，兼容老浏览器，也让
+/// `/browser?embed=1` 仍能同源嵌入。
 async fn security_headers(request: Request, next: Next) -> Response {
+    let layout_prototype = request.uri().path() == "/ui-layout.html";
     let mut response = next.run(request).await;
+    let csp = if layout_prototype {
+        "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; script-src 'self' 'unsafe-inline'"
+    } else {
+        "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; script-src 'self'"
+    };
     let headers = response.headers_mut();
     for (name, value) in [
         ("x-content-type-options", "nosniff"),
@@ -834,10 +843,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
             "permissions-policy",
             "camera=(self), microphone=(self), geolocation=()",
         ),
-        (
-            "content-security-policy",
-            "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
-        ),
+        ("content-security-policy", csp),
     ] {
         headers
             .entry(HeaderName::from_static(name))

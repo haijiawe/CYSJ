@@ -3,11 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-  <script>
-    if (new URLSearchParams(location.search).get("embed") === "1") {
-      document.documentElement.classList.add("browser-embed");
-    }
-  </script>
+  <script src="assets/browser-embed.js"></script>
   <script src="assets/viewport.js"></script>
   <title>次元世界 · 内置浏览器</title>
   <link rel="icon" href="data:,">
@@ -65,7 +61,7 @@
       <div class="browser-stage">
         <section class="browser-view" aria-label="浏览器画面">
           <div class="browser-shot-wrap" id="browserShotWrap">
-            <img id="browserShot" alt="受控浏览器当前画面" draggable="false">
+            <img id="browserShot" alt="受控浏览器当前画面" draggable="false" hidden>
             <div class="browser-empty" id="browserEmpty">
               <div class="browser-empty-mark" aria-hidden="true">◎</div>
               <h2>还没有打开页面</h2>
@@ -116,3 +112,4 @@
   <script type="module" src="assets/browser.js?v=20261206browserdock2"></script>
 </body>
 </html>
+

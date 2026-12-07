@@ -196,6 +196,9 @@ function applyState(data) {
     el.shotHint.hidden = false;
     el.shotWrap.classList.add("is-clickable");
   } else {
+    el.shot.hidden = true;
+    el.shotHint.hidden = true;
+    el.shotWrap.classList.remove("is-clickable");
     setEmpty("还没有打开页面", "地址栏输入网址，或让 Agent 调用 browser.open。它打开的页面会出现在这里。");
     el.viewportMeta.textContent = "";
   }

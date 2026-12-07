@@ -20,6 +20,7 @@ const ENTRIES = [
   "web/assets/app.js",
   "web/assets/agent.js",
   "web/assets/agent-media-status.js",
+  "web/assets/browser-embed.js",
   "web/assets/browser.js",
   "web/assets/backstage/main.js",
   "web/assets/backstage-redirect.js",
@@ -27,8 +28,8 @@ const ENTRIES = [
   "web/assets/shared.js",
 ];
 const SCAN_DIRS = ["web/assets"];
-// 旧后台分模块面板保留但不加载；它们不作为线上入口检查。manage 残片已删除。
-const SKIP_DIRS = new Set(["dist", "backstage"]);
+// 旧后台分模块面板已清理；backstage/ 现在和 app/ 一样做完整模块图与孤儿检查。
+const SKIP_DIRS = new Set(["dist"]);
 const context = vm.createContext({});
 const cache = new Map();
 const problems = [];
