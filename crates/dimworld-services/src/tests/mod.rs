@@ -10,6 +10,35 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 #[test]
+fn vector_clear_namespace_removes_all_chat_indexes() {
+    let root = std::env::temp_dir().join(format!(
+        "dimworld-vector-clear-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    let store = VectorStore::new(&root);
+    store
+        .save("group-demo", "chat-a", &VectorIndex::default())
+        .unwrap();
+    store
+        .save("group-demo", "chat-b", &VectorIndex::default())
+        .unwrap();
+    assert!(store.index_path("group-demo", "chat-a").exists());
+    assert!(store.index_path("group-demo", "chat-b").exists());
+
+    store.clear_namespace("group-demo").unwrap();
+
+    assert!(!root.join("group-demo").exists());
+    assert!(!store.index_path("group-demo", "chat-a").exists());
+    assert!(!store.index_path("group-demo", "chat-b").exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn image_extension_detects_png_jpeg_and_webp() {
     assert_eq!(
         image_extension(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),

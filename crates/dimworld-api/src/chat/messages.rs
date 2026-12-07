@@ -39,10 +39,11 @@ pub(crate) async fn update_message(
     Path((character, chat, index)): Path<(String, String, usize)>,
     Json(body): Json<MessageUpdate>,
 ) -> Result<Json<ChatFile>, ApiError> {
+    let chat_id = chat.clone();
     let chat = state
         .engine
         .store
-        .update_message(&character, &chat, index, |message| {
+        .update_message(&character, &chat_id, index, |message| {
             message.mes = body.mes.clone();
             if let Some(slot) = message.swipes.get_mut(message.swipe_id) {
                 *slot = body.mes.clone();
@@ -53,6 +54,7 @@ pub(crate) async fn update_message(
             message.set_emotion_from_text();
         })
         .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(chat))
 }
 
@@ -86,6 +88,19 @@ pub(crate) async fn batch_update_messages(
         .load_chat(&character, &chat_id)
         .map_err(ApiError::from_store)?;
     for update in &body.updates {
+        if update.index >= chat.messages.len() {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!("消息下标越界: {}", update.index),
+            ));
+        }
+    }
+    state
+        .engine
+        .store
+        .snapshot_chat(&character, &chat_id)
+        .map_err(ApiError::from_store)?;
+    for update in &body.updates {
         let Some(message) = chat.messages.get_mut(update.index) else {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
@@ -103,6 +118,7 @@ pub(crate) async fn batch_update_messages(
         .store
         .save_chat(&character, &chat_id, &chat)
         .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(chat))
 }
 
@@ -110,11 +126,13 @@ pub(crate) async fn delete_message(
     State(state): State<Arc<ApiState>>,
     Path((character, chat, index)): Path<(String, String, usize)>,
 ) -> Result<Json<ChatFile>, ApiError> {
+    let chat_id = chat.clone();
     let chat = state
         .engine
         .store
-        .delete_message(&character, &chat, index)
+        .delete_message(&character, &chat_id, index)
         .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(chat))
 }
 
@@ -194,10 +212,11 @@ pub(crate) async fn set_swipe(
     Path((character, chat, index)): Path<(String, String, usize)>,
     Json(body): Json<SwipeUpdate>,
 ) -> Result<Json<ChatFile>, ApiError> {
+    let chat_id = chat.clone();
     let chat = state
         .engine
         .store
-        .update_message(&character, &chat, index, |message| {
+        .update_message(&character, &chat_id, index, |message| {
             if let Some(text) = message.swipes.get(body.swipe_id).cloned() {
                 message.swipe_id = body.swipe_id;
                 message.mes = text;
@@ -205,6 +224,7 @@ pub(crate) async fn set_swipe(
             }
         })
         .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(chat))
 }
 
@@ -221,10 +241,11 @@ pub(crate) async fn add_swipe(
     if body.text.trim().is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "swipe 正文不能为空"));
     }
+    let chat_id = chat.clone();
     let chat = state
         .engine
         .store
-        .update_message(&character, &chat, index, |message| {
+        .update_message(&character, &chat_id, index, |message| {
             if message.swipes.is_empty() {
                 message.swipes.push(message.mes.clone());
             }
@@ -234,6 +255,7 @@ pub(crate) async fn add_swipe(
             message.set_emotion_from_text();
         })
         .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(chat))
 }
 
@@ -241,10 +263,11 @@ pub(crate) async fn delete_swipe(
     State(state): State<Arc<ApiState>>,
     Path((character, chat, index, swipe)): Path<(String, String, usize, usize)>,
 ) -> Result<Json<ChatFile>, ApiError> {
+    let chat_id = chat.clone();
     let chat = state
         .engine
         .store
-        .update_message(&character, &chat, index, |message| {
+        .update_message(&character, &chat_id, index, |message| {
             if message.swipes.len() <= 1 || swipe >= message.swipes.len() {
                 return;
             }
@@ -260,6 +283,7 @@ pub(crate) async fn delete_swipe(
             }
         })
         .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(chat))
 }
 
@@ -423,8 +447,14 @@ pub(crate) async fn save_chat(
     state
         .engine
         .store
+        .snapshot_chat(&character, &chat_id)
+        .map_err(ApiError::from_store)?;
+    state
+        .engine
+        .store
         .save_chat(&character, &chat_id, &chat)
         .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(ChatWriteResponse {
         ok: true,
         messages: chat.messages.len(),

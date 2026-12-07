@@ -88,6 +88,7 @@ pub struct MediaServices {
 
 impl MediaServices {
     pub fn disabled(root: impl Into<PathBuf>) -> Self {
+        let root = root.into();
         Self {
             tts: None,
             image: None,
@@ -96,7 +97,9 @@ impl MediaServices {
             ocr: None,
             browser: None,
             embedding: None,
-            vectors: Arc::new(VectorStore::new(root)),
+            // 与 CLI 的 `VectorStore::new(store.vectors_dir())` 保持一致；
+            // 调用方传数据根目录，而不是已经拼好的 vectors 目录。
+            vectors: Arc::new(VectorStore::new(root.join("vectors"))),
             tts_voice: "alloy".into(),
             image_model: "gpt-image-1".into(),
             image_local: false,

@@ -11,6 +11,116 @@ fn vector_hit_summary(hit: dimworld_services::VectorHit) -> VectorHitSummary {
     }
 }
 
+/// 消息正文变了，旧向量就不再可信。清掉比重建便宜，也不会在嵌入服务
+/// 不可用时把一次编辑请求变成 503；下一轮生成或手动重建会补回来。
+pub(crate) fn invalidate_chat_vectors(state: &ApiState, character: &str, chat_id: &str) {
+    if let Err(err) = state.services.vectors.clear(character, chat_id) {
+        tracing::warn!(
+            character,
+            chat = chat_id,
+            error = %err,
+            "清理聊天向量索引失败，搜索端会按当前消息再过滤"
+        );
+    }
+}
+
+pub(crate) fn invalidate_group_chat_vectors(state: &ApiState, group_id: &str, chat_id: &str) {
+    let namespace = group_vector_namespace(group_id);
+    if let Err(err) = state.services.vectors.clear(&namespace, chat_id) {
+        tracing::warn!(
+            group = group_id,
+            chat = chat_id,
+            error = %err,
+            "清理群会话向量索引失败，搜索端会按当前消息再过滤"
+        );
+    }
+}
+
+/// 搜索结果必须仍然对应当前会话里的消息：
+/// 消息被删、索引下标越界、正文被改，都不能把旧句当成当前事实返回。
+/// 群聊共享索引还要再挡一次 `visible_to`，避免索引残留把悄悄话带给全员。
+fn vector_hit_matches_chat(
+    chat: &ChatFile,
+    hit: &dimworld_services::VectorHit,
+    include_private: bool,
+) -> bool {
+    let Some(index) = hit.metadata.get("message_index").and_then(Value::as_u64) else {
+        return false;
+    };
+    let Some(message) = chat.messages.get(index as usize) else {
+        return false;
+    };
+    if !include_private && message.extra.get("visible_to").is_some() {
+        return false;
+    }
+    let text = message.active_text();
+    !text.is_empty() && text.contains(hit.text.as_str())
+}
+
+/// 找到第一条与当前正文不一致的索引条目。中间删消息会让后续下标整体前移，
+/// 只看长度不够；从第一个不一致处重排，才能补回被前移覆盖的内容。
+fn first_stale_index(
+    index: &dimworld_services::VectorIndex,
+    chat: &ChatFile,
+    covered: usize,
+    include_private: bool,
+) -> Option<usize> {
+    let current_chunks: Vec<Vec<String>> = chat
+        .messages
+        .iter()
+        .take(covered)
+        .map(|message| dimworld_services::chunk_text(message.active_text().trim(), 240))
+        .collect();
+    let mut indexed: std::collections::BTreeMap<usize, std::collections::BTreeSet<usize>> =
+        std::collections::BTreeMap::new();
+    let mut stale_from: Option<usize> = None;
+    let mut mark = |message_index: usize| {
+        stale_from = Some(stale_from.map_or(message_index, |current| current.min(message_index)));
+    };
+    for entry in &index.entries {
+        let Some(message_index) = entry
+            .metadata
+            .get("message_index")
+            .and_then(serde_json::Value::as_u64)
+        else {
+            return Some(0);
+        };
+        let message_index = message_index as usize;
+        let Some(chunk_index) = entry
+            .metadata
+            .get("chunk_index")
+            .and_then(serde_json::Value::as_u64)
+        else {
+            mark(message_index);
+            continue;
+        };
+        indexed
+            .entry(message_index)
+            .or_default()
+            .insert(chunk_index as usize);
+        let expected = current_chunks
+            .get(message_index)
+            .and_then(|chunks| chunks.get(chunk_index as usize));
+        if expected.map(String::as_str) != Some(entry.text.as_str()) {
+            mark(message_index);
+        }
+    }
+    for (message_index, chunks) in current_chunks.iter().enumerate() {
+        let message = &chat.messages[message_index];
+        let should_index = !message.is_system
+            && (include_private || message.extra.get("visible_to").is_none())
+            && !message.active_text().trim().is_empty();
+        let expected = if should_index { chunks.len() } else { 0 };
+        let actual = indexed
+            .get(&message_index)
+            .map_or(0, std::collections::BTreeSet::len);
+        if actual != expected {
+            mark(message_index);
+        }
+    }
+    stale_from
+}
+
 pub(crate) async fn index_vectors(
     State(state): State<Arc<ApiState>>,
     Path((character, chat_id)): Path<(String, String)>,
@@ -101,6 +211,20 @@ pub(crate) async fn index_chat_file_vectors(
         });
         if index.entries.len() != before {
             rewrite = true;
+        }
+        // 光是长度变短还不够：中间删一条会把后续消息整体前移，旧索引
+        // 仍然指在原来的下标上。逐块比对当前正文，从第一个不一致处重排，
+        // 这样旧版本留下的脏索引、或者清理失败的索引也不会一直少召回。
+        if let Some(stale) = first_stale_index(index, chat, covered, include_private) {
+            start = stale;
+            rewrite = true;
+            index.entries.retain(|entry| {
+                entry
+                    .metadata
+                    .get("message_index")
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|value| (value as usize) < stale)
+            });
         }
     }
     if !incremental || index.model != state.services.embedding_model {
@@ -257,13 +381,22 @@ pub(crate) async fn search_vectors(
     let Some(query) = vectors.into_iter().next() else {
         return Err(ApiError::new(StatusCode::BAD_GATEWAY, "嵌入返回为空"));
     };
+    let chat = state
+        .engine
+        .store
+        .load_chat(&character, &chat_id)
+        .map_err(ApiError::from_store)?;
     let hits = state
         .services
         .vectors
         .search(&character, &chat_id, &query, body.top_k)
         .map_err(ApiError::from_service)?;
     Ok(Json(VectorHitsResponse {
-        hits: hits.into_iter().map(vector_hit_summary).collect(),
+        hits: hits
+            .into_iter()
+            .filter(|hit| vector_hit_matches_chat(&chat, hit, true))
+            .map(vector_hit_summary)
+            .collect(),
     }))
 }
 
@@ -291,6 +424,11 @@ pub(crate) async fn search_group_vectors(
     let Some(query) = vectors.into_iter().next() else {
         return Err(ApiError::new(StatusCode::BAD_GATEWAY, "嵌入返回为空"));
     };
+    let chat = state
+        .engine
+        .store
+        .load_group_chat(&group_id, &chat_id)
+        .map_err(ApiError::from_store)?;
     let namespace = group_vector_namespace(&group_id);
     let hits = state
         .services
@@ -298,7 +436,11 @@ pub(crate) async fn search_group_vectors(
         .search(&namespace, &chat_id, &query, body.top_k)
         .map_err(ApiError::from_service)?;
     Ok(Json(VectorHitsResponse {
-        hits: hits.into_iter().map(vector_hit_summary).collect(),
+        hits: hits
+            .into_iter()
+            .filter(|hit| vector_hit_matches_chat(&chat, hit, false))
+            .map(vector_hit_summary)
+            .collect(),
     }))
 }
 
@@ -354,4 +496,94 @@ pub(crate) async fn vector_status(
         model,
         embedding_configured: state.services.embedding.is_some(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hit(index: usize, text: &str) -> dimworld_services::VectorHit {
+        dimworld_services::VectorHit {
+            id: format!("m{index}-c0"),
+            text: text.to_string(),
+            score: 1.0,
+            metadata: serde_json::json!({ "message_index": index }),
+        }
+    }
+
+    fn entry(index: usize, text: &str) -> dimworld_services::VectorEntry {
+        dimworld_services::VectorEntry {
+            id: format!("m{index}-c0"),
+            text: text.to_string(),
+            vector: vec![0.0],
+            metadata: serde_json::json!({
+                "message_index": index,
+                "chunk_index": 0,
+            }),
+        }
+    }
+
+    #[test]
+    fn incremental_index_rebuilds_from_first_shifted_message() {
+        let mut chat = ChatFile {
+            messages: vec![
+                ChatMessage::user("Traveler", "第一条"),
+                ChatMessage::assistant("Serena", "第二条"),
+                ChatMessage::assistant("Serena", "第三条"),
+            ],
+            ..Default::default()
+        };
+        let mut index = dimworld_services::VectorIndex::default();
+        index.entries.push(entry(0, "第一条"));
+        index.entries.push(entry(1, "第二条"));
+        index.entries.push(entry(2, "第三条"));
+        assert_eq!(first_stale_index(&index, &chat, 3, true), None);
+
+        chat.messages[2].mes.push_str("（追加内容）");
+        assert_eq!(first_stale_index(&index, &chat, 3, true), Some(2));
+        chat.messages[2].mes = "第三条".into();
+
+        chat.messages.remove(1);
+        assert_eq!(first_stale_index(&index, &chat, 2, true), Some(1));
+
+        chat.messages[0].mes = "改过的第一条".into();
+        assert_eq!(first_stale_index(&index, &chat, 2, true), Some(0));
+    }
+
+    #[test]
+    fn vector_hit_must_match_current_message_text() {
+        let chat = ChatFile {
+            messages: vec![ChatMessage {
+                mes: "现在的正文".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(!vector_hit_matches_chat(
+            &chat,
+            &hit(0, "编辑前的旧正文"),
+            true
+        ));
+        assert!(vector_hit_matches_chat(&chat, &hit(0, "现在的正文"), true));
+        assert!(!vector_hit_matches_chat(&chat, &hit(5, "越界消息"), true));
+
+        let private = ChatFile {
+            messages: vec![ChatMessage {
+                mes: "只给一个人看的悄悄话".into(),
+                extra: serde_json::json!({ "visible_to": "lyra" }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(!vector_hit_matches_chat(
+            &private,
+            &hit(0, "只给一个人看的悄悄话"),
+            false
+        ));
+        assert!(vector_hit_matches_chat(
+            &private,
+            &hit(0, "只给一个人看的悄悄话"),
+            true
+        ));
+    }
 }

@@ -621,6 +621,12 @@ fn message_update_and_delete() {
     assert_eq!(deleted.messages.len(), 1);
     assert!(store.delete_message("c", "default", 9).is_err());
 
+    let snapshots = root.join("chat-snapshots").join("characters").join("c");
+    let snapshot_count = fs::read_dir(&snapshots)
+        .map(|entries| entries.filter_map(Result::ok).count())
+        .unwrap_or(0);
+    assert_eq!(snapshot_count, 2, "单条消息改写和删除都应各留一份会话快照");
+
     let _ = fs::remove_dir_all(&root);
 }
 

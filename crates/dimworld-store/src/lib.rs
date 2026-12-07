@@ -783,6 +783,13 @@ impl Store {
         write_chat_file(&self.chat_path(character_id, chat_id), chat)
     }
 
+    /// 显式给当前会话留一份快照。批量改消息、覆盖整份会话前调用；
+    /// 快照失败时调用方应中止写入。
+    pub fn snapshot_chat(&self, character_id: &str, chat_id: &str) -> Result<(), StoreError> {
+        let path = self.chat_path(character_id, chat_id);
+        self.snapshot_chat_file(&path, "characters", character_id, chat_id)
+    }
+
     /// 导出原始 JSONL 字节，保留 header 与所有消息字段，不经过二次序列化。
     pub fn export_chat_bytes(
         &self,
@@ -820,10 +827,11 @@ impl Store {
             .join(safe_id(owner_id));
         fs::create_dir_all(&dir)?;
         let target = dir.join(format!(
-            "{}-{}-{}.jsonl",
+            "{}-{}-{}-{}.jsonl",
             safe_id(chat_id),
             current_time_ms(),
-            std::process::id()
+            std::process::id(),
+            Uuid::new_v4().simple()
         ));
         fs::copy(path, &target)?;
         self.prune_chat_snapshots(&dir)?;
@@ -975,6 +983,12 @@ impl Store {
         F: FnOnce(&mut ChatMessage),
     {
         let mut chat = self.load_chat(character_id, chat_id)?;
+        if index >= chat.messages.len() {
+            return Err(StoreError::NotFound(format!("消息 {index}")));
+        }
+        // 先留旧文件快照，再改内存并落盘；快照失败就不写，避免误改不可回滚。
+        let path = self.chat_path(character_id, chat_id);
+        self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
         let message = chat
             .messages
             .get_mut(index)
@@ -994,6 +1008,8 @@ impl Store {
         if index >= chat.messages.len() {
             return Err(StoreError::NotFound(format!("消息 {index}")));
         }
+        let path = self.chat_path(character_id, chat_id);
+        self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
         chat.messages.remove(index);
         self.save_chat(character_id, chat_id, &chat)?;
         Ok(chat)
@@ -1244,6 +1260,12 @@ impl Store {
         chat: &ChatFile,
     ) -> Result<(), StoreError> {
         write_chat_file(&self.group_chat_path(group_id, chat_id), chat)
+    }
+
+    /// 整份覆盖群会话前留快照；群聊没有单条消息 API，编辑/删除都走全量保存。
+    pub fn snapshot_group_chat(&self, group_id: &str, chat_id: &str) -> Result<(), StoreError> {
+        let path = self.group_chat_path(group_id, chat_id);
+        self.snapshot_chat_file(&path, "groups", group_id, chat_id)
     }
 
     pub fn export_group_chat_bytes(

@@ -554,6 +554,23 @@ impl VectorStore {
         Ok(())
     }
 
+    /// 删除某个命名空间下的全部索引。群聊删除时必须走这里：
+    /// 只删单个 chat 会留下同群其他会话，只删群定义会让旧向量继续可搜。
+    pub fn clear_namespace(&self, namespace: &str) -> Result<(), ServiceError> {
+        let path = self.root.join(safe_id(namespace));
+        if path.exists() {
+            fs::remove_dir_all(path)?;
+        }
+        if let Ok(mut guard) = self.cache.lock()
+            && guard.as_ref().is_some_and(|hit| {
+                hit.character == namespace || hit.character == safe_id(namespace)
+            })
+        {
+            *guard = None;
+        }
+        Ok(())
+    }
+
     /// 以 `id` 为键覆盖同一条记忆，避免重复索引同一句。
     pub fn upsert(
         &self,

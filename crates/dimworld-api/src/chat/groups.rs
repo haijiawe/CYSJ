@@ -129,6 +129,20 @@ pub(crate) async fn delete_group(
     State(state): State<Arc<ApiState>>,
     Path(id): Path<String>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    // 先确认群存在，再按合法 id 清向量；否则符号-only 的 id 可能在
+    // store 拒绝之前就把清洗后同名的目录删掉。
+    state
+        .engine
+        .store
+        .load_group(&id)
+        .map_err(ApiError::from_store)?;
+    // 先清向量再删群定义：清失败就保留群，避免留下“群已删但内容还能搜”的孤儿。
+    let namespace = group_vector_namespace(&id);
+    state
+        .services
+        .vectors
+        .clear_namespace(&namespace)
+        .map_err(ApiError::from_service)?;
     state
         .engine
         .store
@@ -382,8 +396,14 @@ pub(crate) async fn save_group_chat(
     state
         .engine
         .store
+        .snapshot_group_chat(&id, &chat_id)
+        .map_err(ApiError::from_store)?;
+    state
+        .engine
+        .store
         .save_group_chat(&id, &chat_id, &chat)
         .map_err(ApiError::from_store)?;
+    invalidate_group_chat_vectors(&state, &id, &chat_id);
     Ok(Json(ChatWriteResponse {
         ok: true,
         messages: chat.messages.len(),
@@ -446,6 +466,18 @@ pub(crate) async fn delete_group_chat(
     State(state): State<Arc<ApiState>>,
     Path((id, chat)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    if !state.engine.store.group_chat_exists(&id, &chat) {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            format!("群会话 {chat} 不存在"),
+        ));
+    }
+    let namespace = group_vector_namespace(&id);
+    state
+        .services
+        .vectors
+        .clear(&namespace, &chat)
+        .map_err(ApiError::from_service)?;
     state
         .engine
         .store

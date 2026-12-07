@@ -1328,6 +1328,82 @@ pub(super) async fn creating_with_a_name_that_cleans_into_an_existing_file_is_a_
 }
 
 #[tokio::test]
+pub(super) async fn editing_or_deleting_message_drops_its_vector_index() {
+    let app = test_app();
+    let mut chat = ChatFile::default();
+    chat.messages
+        .push(ChatMessage::user("Traveler", "编辑前的旧正文"));
+    app.store.save_chat("lyra", "default", &chat).unwrap();
+
+    let vector = app.state.services.vectors.index_path("lyra", "default");
+    std::fs::create_dir_all(vector.parent().unwrap()).unwrap();
+
+    std::fs::write(&vector, b"[]").unwrap();
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        "/api/chats/lyra/default/messages/0",
+        Some(json!({ "mes": "编辑后的新正文" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["messages"][0]["mes"], "编辑后的新正文");
+    assert!(!vector.exists(), "编辑消息后旧向量索引必须删除");
+
+    std::fs::write(&vector, b"[]").unwrap();
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        "/api/chats/lyra/default/messages/0",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!vector.exists(), "删除消息后旧向量索引必须删除");
+}
+
+#[tokio::test]
+pub(super) async fn deleting_group_drops_all_group_vector_indexes() {
+    let app = test_app();
+    let group = Group {
+        id: "g".into(),
+        name: "测试群".into(),
+        ..Default::default()
+    };
+    app.store.save_group(&group).unwrap();
+    app.store
+        .save_group_chat("g", "default", &ChatFile::default())
+        .unwrap();
+    let vectors = app
+        .state
+        .services
+        .vectors
+        .index_path("group-g", "default")
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    std::fs::create_dir_all(&vectors).unwrap();
+    let vector_file = vectors.join("default.json");
+    std::fs::write(&vector_file, b"[]").unwrap();
+
+    let (status, body) = call(&app, Method::DELETE, "/api/groups/g/chats/default", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!vector_file.exists(), "删除群会话后对应向量索引必须移除");
+    assert!(app.store.load_group("g").is_ok());
+
+    app.store
+        .save_group_chat("g", "default-2", &ChatFile::default())
+        .unwrap();
+    let second_vector = vectors.join("default-2.json");
+    std::fs::write(&second_vector, b"[]").unwrap();
+
+    let (status, body) = call(&app, Method::DELETE, "/api/groups/g", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!vectors.exists(), "删除群后整个群向量目录必须移除");
+    assert!(app.store.load_group("g").is_err());
+}
+
+#[tokio::test]
 pub(super) async fn chat_rename_delete_over_http() {
     let app = test_app();
     app.store

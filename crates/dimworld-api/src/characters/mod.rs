@@ -352,6 +352,7 @@ pub(crate) async fn import_chat(
         .store
         .import_chat_bytes(&character, &chat, &body, query.overwrite)
         .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat);
     Ok(Json(ChatWriteResponse {
         ok: true,
         messages: imported.messages.len(),
@@ -388,6 +389,7 @@ pub(crate) async fn import_group_chat(
         .store
         .import_group_chat_bytes(&id, &chat, &body, query.overwrite)
         .map_err(ApiError::from_store)?;
+    invalidate_group_chat_vectors(&state, &id, &chat);
     Ok(Json(ChatWriteResponse {
         ok: true,
         messages: imported.messages.len(),
