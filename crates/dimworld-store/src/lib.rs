@@ -39,6 +39,8 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("角色卡错误: {0}")]
     Card(String),
+    #[error("导入错误: {0}")]
+    Import(String),
     #[error("找不到: {0}")]
     NotFound(String),
     #[error("已存在: {0}")]
@@ -810,7 +812,7 @@ impl Store {
         if path.exists() && !overwrite {
             return Err(StoreError::Conflict(format!("会话 {chat_id}")));
         }
-        let chat = parse_chat_bytes(bytes)?;
+        let chat = ensure_importable_chat(parse_chat_bytes(bytes)?)?;
         write_chat_file(&path, &chat)?;
         Ok(chat)
     }
@@ -1218,7 +1220,7 @@ impl Store {
         if path.exists() && !overwrite {
             return Err(StoreError::Conflict(format!("群会话 {chat_id}")));
         }
-        let chat = parse_chat_bytes(bytes)?;
+        let chat = ensure_importable_chat(parse_chat_bytes(bytes)?)?;
         write_chat_file(&path, &chat)?;
         Ok(chat)
     }
@@ -2191,29 +2193,74 @@ fn path_stats(path: &Path) -> Result<(u64, u64), StoreError> {
 }
 
 fn parse_chat_bytes(bytes: &[u8]) -> Result<ChatFile, StoreError> {
-    let text = String::from_utf8_lossy(bytes);
-    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
-    let header = match lines.next() {
-        Some(first) => serde_json::from_str(first).unwrap_or_else(|_| ChatFile::default().header),
-        None => ChatFile::default().header,
-    };
-    let mut messages = Vec::new();
-    for line in lines {
-        if let Ok(msg) = serde_json::from_str::<ChatMessage>(line) {
-            messages.push(msg);
-        }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|error| StoreError::Import(format!("聊天文件不是 UTF-8：{error}")))?
+        .trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        return Ok(ChatFile::default());
     }
-    if messages.is_empty() && !text.trim().is_empty() {
-        // 纯 JSON 对象/数组的导入也接受，方便用户手工整理后的聊天。
-        if let Ok(chat) = serde_json::from_slice::<ChatFile>(bytes) {
-            return Ok(chat);
+
+    // 先接受完整的 ChatFile JSON；JSONL 不是单个 JSON，解析失败后再按行解析。
+    if let Ok(chat) = serde_json::from_str::<ChatFile>(text) {
+        if !chat.header.is_object() {
+            return Err(StoreError::Import("聊天 header 必须是 JSON 对象".into()));
         }
+        return Ok(chat);
+    }
+
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim().is_empty());
+    let (first_index, first) = lines
+        .next()
+        .ok_or_else(|| StoreError::Import("聊天文件为空".into()))?;
+    let first_value: Value = serde_json::from_str(first).map_err(|error| {
+        StoreError::Import(format!("第 {} 行不是合法 JSON：{error}", first_index + 1))
+    })?;
+
+    // 兼容没有 header、直接以消息开头的 JSONL；真正的 header 不应带 mes 字段。
+    let (header, messages) = if first_value.get("mes").and_then(Value::as_str).is_some() {
+        (
+            ChatFile::default().header,
+            vec![parse_chat_message_value(first_value, first_index + 1)?],
+        )
+    } else {
+        if !first_value.is_object() {
+            return Err(StoreError::Import("聊天 header 必须是 JSON 对象".into()));
+        }
+        (first_value, Vec::new())
+    };
+
+    let mut messages = messages;
+    for (index, line) in lines {
+        let value: Value = serde_json::from_str(line).map_err(|error| {
+            StoreError::Import(format!("第 {} 行不是合法 JSON：{error}", index + 1))
+        })?;
+        messages.push(parse_chat_message_value(value, index + 1)?);
     }
     Ok(ChatFile {
         header,
         messages,
         ..Default::default()
     })
+}
+
+fn parse_chat_message_value(value: Value, line: usize) -> Result<ChatMessage, StoreError> {
+    if !value.get("mes").is_some_and(Value::is_string) {
+        return Err(StoreError::Import(format!(
+            "第 {line} 行不是合法聊天消息：缺少字符串 mes"
+        )));
+    }
+    serde_json::from_value(value)
+        .map_err(|error| StoreError::Import(format!("第 {line} 行不是合法聊天消息：{error}")))
+}
+
+fn ensure_importable_chat(chat: ChatFile) -> Result<ChatFile, StoreError> {
+    if chat.messages.is_empty() {
+        return Err(StoreError::Import("聊天文件没有消息".into()));
+    }
+    Ok(chat)
 }
 
 fn read_chat_file(path: &Path) -> Result<ChatFile, StoreError> {
@@ -2802,6 +2849,52 @@ mod tests {
         assert!(!store.export_chat_bytes("c", "imported").unwrap().is_empty());
         store.delete_backup(&backup.id).unwrap();
         assert!(!store.backup_path(&backup.id).exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn chat_import_rejects_invalid_without_overwriting() {
+        let root = std::env::temp_dir().join(format!("dimworld-import-{}", Uuid::new_v4()));
+        let store = Store::new(&root).unwrap();
+        let mut chat = ChatFile::default();
+        chat.messages.push(ChatMessage::user("U", "原会话不能丢"));
+        store.save_chat("c", "default", &chat).unwrap();
+        let before = store.export_chat_bytes("c", "default").unwrap();
+
+        let invalid_inputs: &[&[u8]] = &[
+            b"plain text\n",
+            b"{\"chat_metadata\":{}}\n",
+            b"{\"chat_metadata\":{}}\nnot-json\n",
+            b" \n\t\n",
+        ];
+        for input in invalid_inputs {
+            let error = store
+                .import_chat_bytes("c", "default", input, true)
+                .unwrap_err();
+            assert!(
+                matches!(error, StoreError::Import(_)),
+                "input={input:?} 实际错误={error:?}"
+            );
+            assert_eq!(
+                store.export_chat_bytes("c", "default").unwrap(),
+                before,
+                "input={input:?} 覆盖失败后原会话被改动"
+            );
+        }
+
+        let headerless = "{\"name\":\"U\",\"is_user\":true,\"mes\":\"没有 header\"}\n";
+        let imported = store
+            .import_chat_bytes("c", "headerless", headerless.as_bytes(), false)
+            .unwrap();
+        assert_eq!(imported.messages.len(), 1);
+        assert_eq!(imported.messages[0].mes, "没有 header");
+
+        let group_error = store
+            .import_group_chat_bytes("g", "default", b"plain text\n", true)
+            .unwrap_err();
+        assert!(matches!(group_error, StoreError::Import(_)));
+        assert!(!store.group_chat_path("g", "default").exists());
+
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -913,7 +913,7 @@ impl ApiError {
         match err {
             StoreError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, err.to_string()),
             StoreError::Conflict(_) => Self::new(StatusCode::CONFLICT, err.to_string()),
-            StoreError::Card(_) | StoreError::Json(_) => {
+            StoreError::Card(_) | StoreError::Import(_) | StoreError::Json(_) => {
                 Self::new(StatusCode::BAD_REQUEST, err.to_string())
             }
             StoreError::Io(_) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
