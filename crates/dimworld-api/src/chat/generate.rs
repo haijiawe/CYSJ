@@ -199,7 +199,10 @@ pub(crate) async fn generate(
 
 /// 把导演的舞台注放在作者注前面。导演只描述可感知的舞台变化，不能替角色说话；
 /// 明确这一句，避免模型把“门外有脚步”当成自己的台词。
-fn merge_director_note(author_note: Option<&str>, director_note: Option<&str>) -> Option<String> {
+pub(crate) fn merge_director_note(
+    author_note: Option<&str>,
+    director_note: Option<&str>,
+) -> Option<String> {
     let stage = director_note.map(str::trim).filter(|note| !note.is_empty());
     let Some(stage) = stage else {
         return author_note.map(str::to_string);
@@ -211,6 +214,18 @@ fn merge_director_note(author_note: Option<&str>, director_note: Option<&str>) -
         merged.push_str(note);
     }
     Some(merged)
+}
+
+/// 把输出风格/语言等前端注追加到已有舞台注后面，保留两段之间的空行。
+pub(crate) fn append_author_note(base: Option<&str>, extra: Option<&str>) -> Option<String> {
+    let base = base.map(str::trim).filter(|note| !note.is_empty());
+    let extra = extra.map(str::trim).filter(|note| !note.is_empty());
+    match (base, extra) {
+        (Some(base), Some(extra)) => Some(format!("{base}\n\n{extra}")),
+        (Some(base), None) => Some(base.to_string()),
+        (None, Some(extra)) => Some(extra.to_string()),
+        (None, None) => None,
+    }
 }
 
 /// 按模式准备这一轮的上下文。三个分支只差「历史怎么截、user_input 是什么、

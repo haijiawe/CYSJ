@@ -1417,6 +1417,33 @@ async fn generate_group_persists_user_turn_and_speaker_reply() {
 }
 
 #[tokio::test]
+async fn generate_group_forwards_composer_author_note() {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = group_app(Arc::new(SceneAuditModel {
+        outputs: vec!["好。".into()],
+        seen: seen.clone(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/generate",
+        Some(json!({
+            "speaker_id": "lyra",
+            "user_input": "在吗",
+            "author_note": "【输出语言】请用英文（English）回复。"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    let prompts = seen.lock().unwrap();
+    assert!(
+        prompts.iter().any(|prompt| prompt.contains("请用英文（English）回复")),
+        "author_note 没有进入群聊提示词：{prompts:?}"
+    );
+}
+
+#[tokio::test]
 async fn generate_group_rejects_second_concurrent_turn() {
     let app = group_app(Arc::new(JsonModel {
         output: "炉火很旺。".into(),

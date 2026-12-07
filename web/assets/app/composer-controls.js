@@ -1,0 +1,287 @@
+// 工作台 · 输入区快捷控制
+//
+// 「叙事模式 / 单人场景 / 中文」三个入口以前只是装饰标签。这里把它们接成
+// 真实菜单：模式与语言会写进生成请求的 author_note，场景菜单复用左侧场景
+// 导航的 openScene，不另造一套状态。
+import { $ } from "./dom.js";
+import { escapeAttr, escapeHtml, toast } from "./api.js";
+import { state } from "./state.js";
+
+const STORE_PREFIX = "Dimworld.composer.";
+const MODES = [
+  { id: "narrative", label: "叙事模式", hint: "环境、动作、对白都写" },
+  { id: "dialogue", label: "对话模式", hint: "只写台词和必要动作" },
+];
+const LANGUAGES = [
+  { id: "中文", label: "中文", hint: "默认", reply: "简体中文" },
+  { id: "English", label: "English", hint: "英文回复", reply: "英文（English）" },
+  { id: "日本語", label: "日本語", hint: "日文回复", reply: "日文（日本語）" },
+  { id: "한국어", label: "한국어", hint: "韩文回复", reply: "韩文（한국어）" },
+];
+
+let bound = false;
+let activeKind = "";
+let activeButton = null;
+
+function safeGet(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // 隐私模式/存储被禁用时，菜单仍可用，只是不跨刷新记忆。
+  }
+}
+
+function scopeKey() {
+  if (state.sceneMode === "group") {
+    return `${STORE_PREFIX}group:${state.scene?.id || "default"}:${state.groupChatId || ""}`;
+  }
+  if (state.chatId) return `${STORE_PREFIX}chat:${state.chatId}`;
+  if (state.scene?.id) return `${STORE_PREFIX}scene:${state.scene.id}`;
+  return `${STORE_PREFIX}default`;
+}
+
+function modeOf(id) {
+  return MODES.find((mode) => mode.id === id) || MODES[0];
+}
+
+function languageOf(id) {
+  return LANGUAGES.find((language) => language.id === id) || LANGUAGES[0];
+}
+
+function syncLabels() {
+  const mode = modeOf(state.composerMode);
+  const language = languageOf(state.composerLanguage);
+  const modeLabel = $("#composerModeLabel");
+  const languageLabel = $("#composerLanguageLabel");
+  const modeButton = $("#composerModeBtn");
+  const languageButton = $("#composerLanguageBtn");
+  if (modeLabel) modeLabel.textContent = mode.label;
+  if (languageLabel) languageLabel.textContent = language.label;
+  if (modeButton) modeButton.title = `当前：${mode.label}。点击切换`;
+  if (languageButton) languageButton.title = `当前回复语言：${language.label}。点击切换`;
+}
+
+function loadComposerState() {
+  const mode = safeGet(`${scopeKey()}:mode`);
+  const language = safeGet(`${scopeKey()}:language`);
+  state.composerMode = mode === "dialogue" ? "dialogue" : "narrative";
+  state.composerLanguage = LANGUAGES.some((item) => item.id === language) ? language : "中文";
+  syncLabels();
+}
+
+function saveComposerState(kind, value) {
+  safeSet(`${scopeKey()}:${kind}`, value);
+}
+
+/**
+ * 生成请求附带的输出约束。只有偏离默认「叙事 + 中文」时才追加，避免每轮
+ * 都重复一段默认提示词。
+ */
+export function composerInstruction() {
+  const parts = [];
+  if (state.composerMode === "dialogue") {
+    parts.push("【输出模式】对话模式：只写角色台词和必要动作，不写环境描写、旁白和内心独白。");
+  }
+  const language = languageOf(state.composerLanguage);
+  if (language.id !== "中文") {
+    parts.push(`【输出语言】请用${language.reply}回复。`);
+  }
+  return parts.join("\n");
+}
+
+function menuOption(attributes, label, hint, checked) {
+  return `<button type="button" class="composer-menu-item" role="menuitemradio" aria-checked="${checked ? "true" : "false"}" ${attributes}>
+    <span><b>${escapeHtml(label)}</b>${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</span>
+    <span class="check" aria-hidden="true">✓</span>
+  </button>`;
+}
+
+function worldSceneList() {
+  const world = state.activeWorld || "__unbound";
+  return (state.scenes || []).filter((scene) => (scene.worldId || "__unbound") === world);
+}
+
+function renderModeMenu() {
+  const current = modeOf(state.composerMode);
+  return `
+    <div class="composer-menu-head">叙事模式</div>
+    <p class="composer-menu-note">控制角色回复的写法，只影响后续生成，不改写已有消息。</p>
+    ${MODES.map((mode) =>
+      menuOption(`data-composer-mode="${escapeAttr(mode.id)}"`, mode.label, mode.hint, mode.id === current.id),
+    ).join("")}
+    <div class="composer-menu-sep"></div>
+    <button type="button" class="composer-menu-link" data-composer-action="preset">打开「预设与采样」调整文风</button>`;
+}
+
+function renderSceneMenu() {
+  const scenes = worldSceneList();
+  const currentId = state.scene?.id || "";
+  const items = scenes.length
+    ? scenes.map((scene) => {
+      const multi = scene.mode === "group" || (scene.castIds || []).length > 1;
+      const hint = `${multi ? "多人场景" : "单人场景"}${scene.subtitle ? ` · ${scene.subtitle}` : ""}`;
+      return menuOption(
+        `data-scene-id="${escapeAttr(scene.id)}"`,
+        scene.title || scene.name || "未命名场景",
+        hint,
+        scene.id === currentId,
+      );
+    }).join("")
+    : '<p class="composer-menu-note">这个世界里还没有场景。先新建一个，或到左侧切换世界。</p>';
+  return `
+    <div class="composer-menu-head">切换场景</div>
+    <p class="composer-menu-note">${scenes.length ? `当前世界共 ${scenes.length} 个场景。` : "当前世界没有可选场景。"}</p>
+    ${items}
+    <div class="composer-menu-sep"></div>
+    <button type="button" class="composer-menu-link" data-composer-action="new-scene">＋ 新建场景</button>`;
+}
+
+function renderLanguageMenu() {
+  const current = languageOf(state.composerLanguage);
+  return `
+    <div class="composer-menu-head">回复语言</div>
+    <p class="composer-menu-note">只影响后续生成的回复，不会翻译聊天记录。</p>
+    ${LANGUAGES.map((language) =>
+      menuOption(`data-composer-lang="${escapeAttr(language.id)}"`, language.label, language.hint, language.id === current.id),
+    ).join("")}`;
+}
+
+function positionMenu() {
+  const menu = $("#composerMenu");
+  if (!menu || !activeButton) return;
+  const rect = activeButton.getBoundingClientRect();
+  const width = menu.offsetWidth;
+  const height = menu.offsetHeight;
+  const margin = 12;
+  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
+  let top = rect.bottom + 8;
+  if (top + height > window.innerHeight - margin) {
+    top = Math.max(margin, rect.top - height - 8);
+  }
+  if (top + height > window.innerHeight - margin) top = margin;
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+}
+
+function closeMenu() {
+  const menu = $("#composerMenu");
+  if (menu) {
+    menu.hidden = true;
+    menu.innerHTML = "";
+  }
+  if (activeButton) activeButton.setAttribute("aria-expanded", "false");
+  activeKind = "";
+  activeButton = null;
+}
+
+function openMenu(kind, button) {
+  const menu = $("#composerMenu");
+  if (!menu || !button) return;
+  if (!menu.hidden && activeKind === kind && activeButton === button) {
+    closeMenu();
+    return;
+  }
+  if (activeButton) activeButton.setAttribute("aria-expanded", "false");
+  activeKind = kind;
+  activeButton = button;
+  if (kind === "scene") menu.innerHTML = renderSceneMenu();
+  else if (kind === "language") menu.innerHTML = renderLanguageMenu();
+  else menu.innerHTML = renderModeMenu();
+  menu.hidden = false;
+  menu.style.visibility = "hidden";
+  button.setAttribute("aria-expanded", "true");
+  positionMenu();
+  menu.style.visibility = "";
+}
+
+function setMode(modeId) {
+  const mode = modeOf(modeId);
+  state.composerMode = mode.id;
+  saveComposerState("mode", mode.id);
+  syncLabels();
+  closeMenu();
+  toast(`已切换到${mode.label}`);
+}
+
+function setLanguage(languageId) {
+  const language = languageOf(languageId);
+  state.composerLanguage = language.id;
+  saveComposerState("language", language.id);
+  syncLabels();
+  closeMenu();
+  toast(language.id === "中文" ? "已恢复中文回复" : `回复语言已切到${language.label}`);
+}
+
+function handleMenuClick(event) {
+  const target = event.target.closest("button");
+  if (!target) return;
+  if (target.dataset.composerMode) {
+    setMode(target.dataset.composerMode);
+    return;
+  }
+  if (target.dataset.composerLang) {
+    setLanguage(target.dataset.composerLang);
+    return;
+  }
+  if (target.dataset.sceneId) {
+    closeMenu();
+    document.dispatchEvent(new CustomEvent("dimworld:switch-scene", {
+      detail: { id: target.dataset.sceneId },
+    }));
+    return;
+  }
+  if (target.dataset.composerAction === "new-scene") {
+    closeMenu();
+    $("#newSceneBtn")?.click();
+    return;
+  }
+  if (target.dataset.composerAction === "preset") {
+    closeMenu();
+    $("#topSettingsBtn")?.click();
+  }
+}
+
+export function initComposerControls() {
+  if (bound) return;
+  bound = true;
+  const modeButton = $("#composerModeBtn");
+  const sceneButton = $("#sceneModeChip");
+  const languageButton = $("#composerLanguageBtn");
+  const menu = $("#composerMenu");
+  if (!modeButton || !languageButton || !menu) return;
+  loadComposerState();
+
+  modeButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openMenu("mode", modeButton);
+  });
+  sceneButton?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openMenu("scene", sceneButton);
+  });
+  languageButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openMenu("language", languageButton);
+  });
+  menu.addEventListener("click", handleMenuClick);
+  document.addEventListener("pointerdown", (event) => {
+    if (menu.hidden) return;
+    if (menu.contains(event.target) || event.target.closest(".mode-button")) return;
+    closeMenu();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !menu.hidden) closeMenu();
+  });
+  window.addEventListener("resize", closeMenu);
+  for (const name of ["dimworld:chat-loaded", "dimworld:scene-changed", "dimworld:scene-chats-changed"]) {
+    document.addEventListener(name, loadComposerState);
+  }
+}

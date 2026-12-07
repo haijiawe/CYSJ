@@ -17,6 +17,7 @@ import { chatPath, effective, formatMessage } from "./format.js";
 import { refreshUsage } from "./presets.js";
 import { persistSettings } from "./settings.js";
 import { loadChat } from "./chats.js";
+import { composerInstruction } from "./composer-controls.js";
 import {
   appendDelta,
   appendStreamingBubble,
@@ -133,7 +134,10 @@ export async function send(mode = "normal", regenerateIndex = null) {
     user_input: mode === "normal" ? text : "",
     mode,
     regenerate_index: mode === "regenerate" ? regenerateIndex : null,
-    author_note: $("#setAuthorNote")?.value?.trim() || null,
+    author_note: [
+      $("#setAuthorNote")?.value?.trim() || "",
+      composerInstruction(),
+    ].filter(Boolean).join("\n\n") || null,
   };
 
   try {

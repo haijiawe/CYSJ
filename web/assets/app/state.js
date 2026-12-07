@@ -45,6 +45,9 @@ export const state = {
   memoryInjected: [],
   controller: null,
   activeTab: "character",
+  /// 输入区快捷控制：叙事/对话模式与回复语言，按当前会话存在 localStorage。
+  composerMode: "narrative",
+  composerLanguage: "中文",
   greetingIndex: 0,
   promptOrderDraft: null,
   quickReplies: [],

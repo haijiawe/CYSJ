@@ -498,6 +498,9 @@ pub(crate) struct GroupGenerateRequest {
     /// 让下一位角色接着上一轮说，不追加新的用户消息；用于 NPC/bot 连发。
     #[serde(default)]
     continue_group: bool,
+    /// 前端传入的输出风格/语言注；与导演舞台注合并后进入作者注。
+    #[serde(default)]
+    author_note: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -845,6 +848,10 @@ pub(crate) async fn generate_group(
         }
     }
     let director_note = director_turn.note;
+    let author_note = super::generate::merge_director_note(
+        request.author_note.as_deref(),
+        director_note.as_deref(),
+    );
 
     let explicit = request
         .speaker_id
@@ -874,7 +881,7 @@ pub(crate) async fn generate_group(
             speaker_id: &speaker_id,
             chat: &chat,
             user_input: &user_input,
-            author_note: director_note.as_deref(),
+            author_note: author_note.as_deref(),
             continue_mode: is_continue,
             extra_memory: &[],
             memory: Some(&memory),

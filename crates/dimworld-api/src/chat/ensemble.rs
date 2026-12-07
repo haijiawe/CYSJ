@@ -54,6 +54,9 @@ pub(crate) struct GroupSceneRequest {
     /// 本轮最多落盘几条；默认 4。
     #[serde(default)]
     pub max_messages: Option<usize>,
+    /// 前端传入的输出风格/语言注；与舞台注合并后进入作者注。
+    #[serde(default)]
+    pub author_note: Option<String>,
 }
 
 struct SceneCast {
@@ -214,7 +217,14 @@ pub(crate) async fn generate_group_scene(
         })
         .map(|(_, (id, card))| (id.clone(), card.name.clone()))
         .unwrap_or_else(|| (cast[0].clone(), cast[0].clone()));
-    let note = ensemble_author_note(pending_note.as_deref(), private_to.is_some());
+    let note = super::generate::append_author_note(
+        Some(&ensemble_author_note(
+            pending_note.as_deref(),
+            private_to.is_some(),
+        )),
+        request.author_note.as_deref(),
+    )
+    .unwrap_or_default();
 
     let mut plans = Vec::with_capacity(cast_cards.len());
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
