@@ -236,6 +236,7 @@ async function loadBookmarks() {
     return;
   }
   if (bookmarksLoading) return;
+  bookmarksLoading = true;
   if (currentTab === "bookmarks") render();
   try {
     const data = await getJSON(`${chatPath()}/bookmarks`);
@@ -255,6 +256,7 @@ async function loadTimeline() {
     return;
   }
   if (timelineLoading) return;
+  timelineLoading = true;
   if (currentTab === "timeline") render();
   try {
     timelineCache = await getJSON(`${chatPath()}/timeline`);
