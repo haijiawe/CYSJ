@@ -23,6 +23,7 @@ use dimworld_prompt::{
 use dimworld_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 
+#[path = "time/story_time.rs"]
 pub mod story_time;
 
 #[cfg(windows)]
