@@ -14,7 +14,7 @@
 | `src/memory.rs` | `EmbeddingPort`、`OpenAiEmbedding`、`HashEmbedding`、JSON 向量索引与检索 |
 | `src/local.rs` | Intel AI PC 技能桥接：本地 TTS/ASR/OCR/文生图/图生图 |
 | `src/speech.rs` | Windows 自带 SAPI 离线 TTS/ASR 与流式识别 |
-| `src/tests.rs` | 端口、后端、索引与本地技能适配的单元测试 |
+| `src/tests/` | 端口、后端、索引与本地技能适配的单元测试 |
 
 ```text
 src/

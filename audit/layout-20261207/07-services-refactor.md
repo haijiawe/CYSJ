@@ -25,7 +25,7 @@
 | 本地技能 | 2095–2436 | `LocalSkillMedia` |
 | 系统语音 | 2438–末尾 | `WindowsSpeechMedia` |
 
-`tests.rs` 535 行，原在 crate 根，依赖 lib 根部的 `use` 和私有辅助函数。
+`tests.rs` 535 行，原在 crate 根，依赖 lib 根部的 `use` 和私有辅助函数。重构后移到 `src/tests/mod.rs`，crate 根只留 8 个 `.rs`。
 
 ## 重构后
 
@@ -39,7 +39,7 @@ crates/dimworld-services/src/
 ├─ memory.rs    685 行：Embedding 与向量索引
 ├─ local.rs     348 行：Intel AI PC 技能桥接
 ├─ speech.rs    268 行：Windows SAPI
-└─ tests.rs     535 行：单元测试
+└─ tests/mod.rs 535 行：单元测试
 ```
 
 模块路径通过 `pub use` 保持：`dimworld_services::TtsRequest`、`ImagePort`、`BrowserPort`、`VectorStore`、`ServiceError` 等外部 import 不变。
@@ -59,7 +59,7 @@ cargo test -p dimworld-services
 test result: ok. 21 passed; 0 failed; 1 ignored
 
 cargo clippy -p dimworld-services --all-targets -- -D warnings
-Finished `dev` profile ... 
+Finished `dev` profile ...
 ```
 
 日志：
@@ -71,3 +71,24 @@ Finished `dev` profile ...
 
 - 未改 `web/`、`dimworld-cli`、`dimworld-contract`、`dimworld-ext`、`dimworld-llm`、`dimworld-sdk`；这些仍是单文件 crate，按审计结论保持原样。
 - 未删除 `dimworld-store/src/legacy/`、`dimworld-prompt/src/legacy/` 的恢复残留；它们不参与编译，删除需单独确认。
+
+## 全量门禁（7 个已重构 crate 合并后）
+
+```text
+cargo test --workspace --all-targets
+test result: ok. 462 passed; 0 failed; 4 ignored
+
+cargo clippy --workspace --all-targets -- -D warnings
+Finished `dev` profile ...
+```
+
+日志：`audit/layout-20261207/workspace-test-final.log`、`workspace-clippy-final.log`。
+
+## 最终根目录计数
+
+```text
+dimworld-services/src: 8 个 .rs + tests/ 目录
+root .rs = lib.rs, audio.rs, browser.rs, error.rs, image.rs, local.rs, memory.rs, speech.rs
+```
+
+`tests/` 不计入根 `.rs`，满足根目录不超过 8 个源码文件的阈值。
