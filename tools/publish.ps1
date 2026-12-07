@@ -1,0 +1,169 @@
+param(
+    [string]$Source = 'E:\GitHub\CYSJ-hybrid-20261203',
+    [string]$Deploy = 'E:\GitHub\CYSJ',
+    [string]$TargetDir = 'D:\hearth-target',
+    [string]$RuntimeDir = 'E:\cysj-target-perf\release',
+    [string]$DataDir = 'E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui',
+    [int]$Port = 8014,
+    [switch]$SkipBuild,
+    [switch]$NoRestart,
+    [switch]$AllowDirty
+)
+
+$ErrorActionPreference = 'Stop'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$deployLogs = Join-Path $Deploy 'logs'
+$backupRoot = Join-Path $Deploy 'backups'
+New-Item -ItemType Directory -Force -Path $deployLogs, $backupRoot, $RuntimeDir | Out-Null
+$logPath = Join-Path $deployLogs "publish-$stamp.log"
+Start-Transcript -Path $logPath -Force | Out-Null
+
+function Get-FreePortOwner([int]$p) {
+    $conn = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($conn) { return [int]$conn.OwningProcess }
+    return 0
+}
+
+function Wait-Health([int]$p, [int]$seconds = 45) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $raw = & curl.exe -sS --noproxy '*' --max-time 3 "http://127.0.0.1:$p/api/health" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $raw -match '"ok"\s*:\s*true') { return $true }
+        } catch { }
+        Start-Sleep -Milliseconds 700
+    }
+    return $false
+}
+
+function Start-Production {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Deploy 'scripts\run-production.ps1') `
+        -RuntimeDir $RuntimeDir -Deploy $Deploy -DataDir $DataDir -Port $Port
+    if ($LASTEXITCODE -ne 0) { throw "run-production.ps1 退出码 $LASTEXITCODE" }
+}
+
+function Stop-PortOwner([int]$p) {
+    $owner = Get-FreePortOwner $p
+    if ($owner -gt 0) {
+        Write-Host "停止端口 $p 上的 PID $owner"
+        Stop-Process -Id $owner -Force -ErrorAction SilentlyContinue
+        for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Milliseconds 300
+            if ((Get-FreePortOwner $p) -eq 0) { return }
+        }
+        throw "端口 $p 仍被占用"
+    }
+}
+
+try {
+    if (-not (Test-Path (Join-Path $Source '.git'))) { throw "源码目录不是 Git 仓库: $Source" }
+    $commit = (& git -C $Source rev-parse HEAD).Trim()
+    $subject = (& git -C $Source log -1 --pretty=%s).Trim()
+    $dirty = [bool](& git -C $Source status --porcelain)
+    if ($dirty -and -not $AllowDirty) { throw "源码有未提交改动；先提交，或用 -AllowDirty 明确允许" }
+
+    if (-not $SkipBuild) {
+        Write-Host "构建 release: $commit"
+        & cargo build --release -p dimworld-cli --manifest-path (Join-Path $Source 'Cargo.toml')
+        if ($LASTEXITCODE -ne 0) { throw "cargo build 失败" }
+    }
+
+    $builtExe = Join-Path $TargetDir 'release\dimworld-cli.exe'
+    if (-not (Test-Path $builtExe)) { throw "找不到构建产物: $builtExe" }
+    $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $builtExe).Hash
+    $bytes = (Get-Item -LiteralPath $builtExe).Length
+
+    $oldExe = Join-Path $RuntimeDir 'dimworld-cli.exe'
+    $oldExeBackup = Join-Path $RuntimeDir "dimworld-cli.$stamp.exe"
+    if (Test-Path $oldExe) { Copy-Item -LiteralPath $oldExe -Destination $oldExeBackup -Force }
+
+    $webSource = Join-Path $Source 'web'
+    $webDeploy = Join-Path $Deploy 'web'
+    $webBackup = Join-Path $backupRoot "web-$stamp"
+    if (Test-Path $webDeploy) { Copy-Item -LiteralPath $webDeploy -Destination $webBackup -Recurse -Force }
+    if (-not (Test-Path $webSource)) { throw "找不到源码 web 目录: $webSource" }
+    New-Item -ItemType Directory -Force -Path $webDeploy | Out-Null
+    & robocopy.exe $webSource $webDeploy /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "robocopy 同步 web 失败: $LASTEXITCODE" }
+
+    $workflowSource = Join-Path $Source 'deploy\comfy\qwen21-t2i.json'
+    if (Test-Path $workflowSource) {
+        Copy-Item -LiteralPath $workflowSource -Destination (Join-Path $Deploy 'comfy-qwen21-t2i.json') -Force
+    }
+
+    $scriptSource = Join-Path $Source 'tools'
+    $scriptDeploy = Join-Path $Deploy 'scripts'
+    New-Item -ItemType Directory -Force -Path $scriptDeploy | Out-Null
+    foreach ($name in @('publish.ps1', 'run-production.ps1')) {
+        $file = Join-Path $scriptSource $name
+        if (Test-Path $file) { Copy-Item -LiteralPath $file -Destination (Join-Path $scriptDeploy $name) -Force }
+    }
+
+    $webFiles = Get-ChildItem -LiteralPath $webDeploy -Recurse -File |
+        Sort-Object FullName |
+        ForEach-Object {
+            [pscustomobject]@{
+                path = $_.FullName.Substring($webDeploy.Length).TrimStart('\').Replace('\', '/')
+                sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash
+                bytes = $_.Length
+            }
+        }
+    $webJson = $webFiles | ConvertTo-Json -Compress
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    $webManifestHash = [BitConverter]::ToString(
+        $sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes($webJson))
+    ).Replace('-', '')
+
+    $manifestPath = Join-Path $Deploy 'DEPLOY-MANIFEST.json'
+    $manifest = [ordered]@{
+        schema = 1
+        source_repo = $Source
+        source_commit = $commit
+        source_subject = $subject
+        source_dirty = $dirty
+        built_at = (Get-Date).ToString('o')
+        production_sha256 = $sha
+        production_bytes = $bytes
+        production_exe = $oldExe
+        web_files = $webFiles.Count
+        web_manifest_sha256 = $webManifestHash
+        comfy_base = 'http://127.0.0.1:8188'
+        comfy_checkpoint = 'qwen_image_2.1_turbo_int8_convrot.safetensors'
+        comfy_workflow = 'comfy-qwen21-t2i.json'
+        data_dir = $DataDir
+        port = $Port
+        deployed_at = (Get-Date).ToString('o')
+        backups = @(
+            $oldExeBackup,
+            $webBackup
+        )
+    }
+    $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+
+    Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
+
+    if (-not $NoRestart) {
+        Stop-PortOwner $Port
+        Start-Production
+        if (-not (Wait-Health $Port 60)) {
+            Write-Warning "新版本健康检查失败，回滚"
+            Stop-PortOwner $Port
+            if (Test-Path $oldExeBackup) { Copy-Item -LiteralPath $oldExeBackup -Destination $oldExe -Force }
+            if (Test-Path $webBackup) {
+                & robocopy.exe $webBackup $webDeploy /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+            }
+            Start-Production
+            throw "部署失败，已回滚到 $oldExeBackup"
+        }
+    }
+
+    if (Test-Path (Join-Path $Deploy '.git')) {
+        & git -C $Deploy add -A
+        & git -C $Deploy commit -m "deploy: $commit $stamp" | Out-Null
+    }
+
+    Write-Host "部署完成 commit=$commit sha256=$sha web=$($webFiles.Count) port=$Port"
+    Write-Host "manifest=$manifestPath"
+} finally {
+    Stop-Transcript | Out-Null
+}
