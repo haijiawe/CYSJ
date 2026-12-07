@@ -33,7 +33,7 @@
 | `crates/dimworld-ext/src/` | 1 | 扩展宿主 | 保持 `lib.rs` | 低 |
 | `crates/dimworld-llm/src/` | 1 | 模型供应商客户端 | 保持 `lib.rs` | 低 |
 | `crates/dimworld-sdk/src/` | 1 | 对外 SDK | 保持 `lib.rs` | 低 |
-| `web/` | 60（44 JS / 10 CSS / 5 HTML） | 页面入口、`assets/app/` 27 个业务模块、`assets/` 13 个共享脚本、生成 bundle | 保持 `assets/app/` 功能分群，补 `assets/README.md` | 中：HTML 仍引用 `assets/dist/*`，不能改 bundle 契约 |
+| `web/` | 60（44 JS / 10 CSS / 5 HTML） | 页面入口、`assets/app/` 27 个业务模块、`assets/` 13 个共享脚本、生成 bundle | 保持 `assets/app/` 功能分群，补 `web/README.md` 与 `web/AGENTS.md` | 中：HTML 仍引用 `assets/dist/*`，不能改 bundle 契约 |
 
 ## 3. 入口 / 测试 / 生成物
 
@@ -111,4 +111,4 @@ cargo clippy --workspace --all-targets -- -D warnings
 Finished `dev` profile ...
 ```
 
-`web/`、`dimworld-cli`、`dimworld-contract`、`dimworld-ext`、`dimworld-llm`、`dimworld-sdk` 保持原样；`web/assets/app/` 已有业务分群，未改 bundle 契约。
+`web/assets/app/` 已有业务分群，未改 bundle 契约；已补 `web/README.md` 与 `web/AGENTS.md` 说明页面入口和放置规则。`dimworld-cli`、`dimworld-contract`、`dimworld-ext`、`dimworld-llm`、`dimworld-sdk` 保持单文件。
