@@ -473,7 +473,8 @@ async fn generate_retries_once_when_first_reply_has_only_reasoning() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     let raw = body["raw"].as_str().unwrap_or_default();
     assert!(raw.contains("这次有正文了。"), "{raw}");
-    assert!(!raw.contains("第一次只想了很久。"), "{raw}");
+    // 第一次尝试的 reasoning 也允许即时下发；失败后重试的 reasoning 继续追加。
+    assert!(raw.contains("第一次只想了很久。"), "{raw}");
     assert!(raw.contains("第二次想清楚了。"), "{raw}");
 
     let chat = app.store.load_chat("lyra", "default").unwrap();
@@ -1433,7 +1434,8 @@ async fn generate_group_retries_once_when_first_reply_has_only_reasoning() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     let raw = body["raw"].as_str().unwrap_or_default();
     assert!(raw.contains("这次有正文了。"), "{raw}");
-    assert!(!raw.contains("第一次只想了很久。"), "{raw}");
+    // 第一次尝试的 reasoning 也允许即时下发；失败后重试的 reasoning 继续追加。
+    assert!(raw.contains("第一次只想了很久。"), "{raw}");
     assert!(raw.contains("第二次想清楚了。"), "{raw}");
 
     let chat = app.store.load_group_chat("inn", "night").unwrap();

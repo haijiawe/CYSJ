@@ -33,7 +33,7 @@ import { loadChat, newChat } from "./chats.js";
 import { setStreaming } from "./generate.js";
 import { composerInstruction } from "./composer-controls.js";
 import { closeModal, openModal } from "./actions.js";
-import { pendingIndicator, renderGroupMessages, revealStreaming, scrollMessagesToBottom } from "./messages.js";
+import { renderGroupMessages, revealStreaming, scrollMessagesToBottom } from "./messages.js";
 
 const SCENE_KEY = "Dimworld.scene";
 const WORLD_KEY = "Dimworld.world";
@@ -832,16 +832,14 @@ function speakerAvatar(speaker, fallback) {
 
 function appendSpeakerStreaming(speaker) {
   const row = document.createElement("div");
-  row.className = "msg streaming pending";
+  row.className = "msg streaming";
   row.style.display = "none";
   row.innerHTML = `${speakerAvatar(speaker, "角色")}
     <div class="msg-body">
       <div class="msg-top"><span class="msg-name">${escapeHtml(speaker?.name || "角色")}</span><span class="msg-time">刚刚</span></div>
-      <div class="bubble"><span class="bubble-content"></span><span class="typing"><i></i><i></i><i></i></span></div>
+      <div class="bubble" style="display:none"><span class="bubble-content"></span></div>
     </div>`;
   const container = $("#messages");
-  container.querySelectorAll(".chat-pending").forEach((node) => node.remove());
-  container.appendChild(pendingIndicator(speaker?.name || "角色"));
   container.appendChild(row);
   scrollMessagesToBottom();
   return row;
@@ -929,10 +927,11 @@ export async function sendSceneMessage(mode = "normal", speakerId = "") {
     );
     await readSSE(response, (event) => {
       if (event.type === "delta") {
-        revealStreaming(row);
+        revealStreaming(row, true);
         if (target) target.appendChild(document.createTextNode(event.text));
         scrollMessagesToBottom();
       } else if (event.type === "reasoning") {
+        revealStreaming(row, false);
         appendGroupReasoning(row, event.text);
       } else if (event.type === "error") {
         throw new Error(event.message || "生成失败");
@@ -974,10 +973,7 @@ export async function runFreeScene() {
   renderGroupMessagesForSend();
   appendUserRow(text);
   input.value = "";
-  const live = document.createElement("div");
-  live.className = "scene-live";
-  live.innerHTML = '<div class="scene-live-head">在场角色分别接话…</div>';
-  $("#messages").appendChild(live);
+  const drafts = new Map();
   try {
     const response = await groupRequest(
       group.id,
@@ -988,21 +984,40 @@ export async function runFreeScene() {
     );
     await readSSE(response, (event) => {
       if (event.type === "scene_start") {
-        const names = (event.cast || []).map((member) => member.name).filter(Boolean);
-        if (names.length) live.querySelector(".scene-live-head").textContent = `在场：${names.join("、")}`;
+        // 不再插入“正在输入…”面板；每位演员的第一段思考或正文直接落成消息行。
       } else if (event.type === "actor_start") {
-        const line = document.createElement("div");
-        line.className = "scene-live-line";
-        line.dataset.speaker = event.speaker_name || "";
-        line.textContent = `${event.speaker_name || "角色"} 正在输入…`;
-        live.appendChild(line);
-        scrollMessagesToBottom();
+        const row = appendSpeakerStreaming({
+          id: event.speaker_id,
+          name: event.speaker_name,
+        });
+        drafts.set(event.speaker_id || event.speaker_name, row);
+      } else if (event.type === "actor_reasoning") {
+        const key = event.speaker_id || event.speaker_name;
+        const row = drafts.get(key);
+        if (row) {
+          revealStreaming(row, false);
+          appendGroupReasoning(row, event.text || "");
+          scrollMessagesToBottom();
+        }
       } else if (event.type === "actor_done") {
-        const line = document.createElement("div");
-        line.className = "scene-live-line done";
-        line.innerHTML = `<b>${escapeHtml(event.speaker_name || "角色")}</b><span>${formatMessage(event.text || "")}</span>`;
-        live.appendChild(line);
-        scrollMessagesToBottom();
+        const key = event.speaker_id || event.speaker_name;
+        const row = drafts.get(key);
+        if (row) {
+          revealStreaming(row, true);
+          const target = row.querySelector(".bubble-content");
+          if (target) target.textContent = event.text || "";
+          const box = row.querySelector(".reasoning-box");
+          if (box) box.open = false;
+          drafts.delete(key);
+          scrollMessagesToBottom();
+        }
+      } else if (event.type === "actor_pass") {
+        const key = event.speaker_id || event.speaker_name;
+        const row = drafts.get(key);
+        if (row) {
+          row.remove();
+          drafts.delete(key);
+        }
       } else if (event.type === "error") {
         throw new Error(event.message || "生成失败");
       }
@@ -1017,6 +1032,7 @@ export async function runFreeScene() {
     }
     setStreaming(false);
     toast(`生成失败：${err.message}`, true);
+    await loadGroupChat(group.id, state.groupChatId).catch(() => {});
   } finally {
     // 自由接话的导演在 burst 结束后才跑；结束后再刷新一次 cast。
     await refreshSceneCast().catch(() => {});

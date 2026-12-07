@@ -457,6 +457,7 @@ pub(crate) async fn generate_group_scene(
                 &chat_id_for_task,
                 plan,
                 round_context,
+                &tx,
             )
             .await;
             match outcome {
@@ -970,6 +971,9 @@ fn parse_json_like(text: &str) -> Option<Value> {
 async fn collect_actor_reply(
     model: Arc<dyn ModelPort>,
     request: ChatRequest,
+    speaker_id: &str,
+    speaker_name: &str,
+    tx: &SseSender,
 ) -> Result<(String, String, Option<ChatUsage>), String> {
     let mut stream = model
         .stream_chat(request)
@@ -981,7 +985,20 @@ async fn collect_actor_reply(
     while let Some(item) = stream.next().await {
         match item {
             Ok(ChatDelta::Content(text)) => content.push_str(&text),
-            Ok(ChatDelta::Reasoning(text)) => reasoning.push_str(&text),
+            Ok(ChatDelta::Reasoning(text)) => {
+                reasoning.push_str(&text);
+                // 群聊演员的输出是 JSON，不能把原始 content 直接流给界面；
+                // 但 reasoning 可以立刻显示，用户不用盯着“正在输入…”的动画。
+                send_event(
+                    tx,
+                    StreamEvent::ActorReasoning {
+                        speaker_id: speaker_id.to_string(),
+                        speaker_name: speaker_name.to_string(),
+                        text,
+                    },
+                )
+                .await;
+            }
             Ok(ChatDelta::Usage(value)) => usage = Some(value),
             Ok(ChatDelta::ToolCall(_)) => {}
             Err(err) => return Err(err.to_string()),
@@ -1007,6 +1024,7 @@ async fn run_actor_plan(
     chat_id: &str,
     plan: SceneActorPlan,
     round_context: Option<String>,
+    tx: &SseSender,
 ) -> ActorOutcome {
     let mut request = plan.request;
     if let Some(context) = round_context {
@@ -1018,7 +1036,7 @@ async fn run_actor_plan(
     }
     let mut result = tokio::time::timeout(
         Duration::from_secs(45),
-        collect_actor_reply(model.clone(), request.clone()),
+        collect_actor_reply(model.clone(), request.clone(), &plan.id, &plan.name, tx),
     )
     .await;
     // 推理模型偶尔只吐 reasoning、正文为空；和单聊一样给一次更大的预算重试，
@@ -1036,8 +1054,11 @@ async fn run_actor_plan(
             max_tokens = request.max_tokens.unwrap_or_default(),
             "群聊演员只返回了 reasoning，增加预算重试"
         );
-        result = tokio::time::timeout(Duration::from_secs(45), collect_actor_reply(model, request))
-            .await;
+        result = tokio::time::timeout(
+            Duration::from_secs(45),
+            collect_actor_reply(model, request, &plan.id, &plan.name, tx),
+        )
+        .await;
     }
     match result {
         Ok(Ok((raw, reasoning, usage))) => {

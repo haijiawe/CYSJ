@@ -26,15 +26,12 @@ import {
   lastAssistantIndex,
   renderMessages,
   renderReasoning,
+  revealStreaming,
 } from "./messages.js";
 import { refreshContext } from "./context.js";
 
 export function setStreaming(value) {
   state.streaming = value;
-  if (!value) {
-    $$("#messages .chat-pending").forEach((node) => node.remove());
-    $$("#messages .msg.pending").forEach((node) => node.remove());
-  }
   const send = $("#sendBtn");
   const stop = $("#stopBtn");
   const cont = $("#continueBtn");
@@ -51,7 +48,7 @@ export function setStreaming(value) {
   if (generate) generate.disabled = value || state.memoryGenerating || !state.character || !state.chatId;
   const extract = $("#extractMemoryBtn");
   if (extract) extract.disabled = value || state.memoryExtracting || !state.character || !state.chatId;
-  setStatus(value ? "正在输入…" : state.server ? `${state.server.model} · 已连接` : "已连接", false);
+  setStatus(value ? "思考中" : state.server ? `${state.server.model} · 已连接` : "已连接", false);
 }
 
 export function stopGeneration() {
@@ -125,10 +122,6 @@ export async function send(mode = "normal", regenerateIndex = null) {
     }
     if (mode === "regenerate") {
       target.innerHTML = "";
-      const typing = document.createElement("span");
-      typing.className = "typing";
-      typing.innerHTML = "<i></i><i></i><i></i>";
-      target.parentElement.appendChild(typing);
     }
   }
 
@@ -168,6 +161,8 @@ export async function send(mode = "normal", regenerateIndex = null) {
       if (event.type === "delta") {
         appendDelta(target, event.text);
       } else if (event.type === "reasoning") {
+        const row = normalRow || target?.closest(".msg");
+        if (row) revealStreaming(row, false);
         renderReasoning(target, event.text);
       } else if (event.type === "done") {
         const box = target?.closest(".msg-body")?.querySelector(".reasoning-box");
@@ -176,7 +171,6 @@ export async function send(mode = "normal", regenerateIndex = null) {
           else box.remove();
         }
         toast("生成完成");
-        if (normalRow) normalRow.querySelector(".typing")?.remove();
       } else if (event.type === "error") {
         throw new Error(event.message || "生成失败");
       }

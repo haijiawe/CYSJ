@@ -298,7 +298,6 @@ body.theme-anime .memory{
 }
 body.theme-anime .memory .ic{color:var(--anime-cyan)}
 body.theme-anime .memory b{color:var(--anime-cyan)}
-body.theme-anime .typing i{background:var(--anime-cyan)}
 body.theme-anime .msg.streaming .bubble{box-shadow:4px 4px 0 rgba(116,240,255,.55),0 0 0 3px rgba(255,92,158,.16)}
 body.theme-anime .msg.flash .bubble{box-shadow:0 0 0 3px var(--anime-pink),4px 4px 0 rgba(116,240,255,.6)}
 

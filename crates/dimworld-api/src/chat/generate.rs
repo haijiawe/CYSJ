@@ -562,9 +562,6 @@ pub(crate) struct Reply {
 /// 返回 `None` 表示这一轮已经结束（对端断开、上游报错或生成超时）。
 pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) -> Option<Reply> {
     let mut reply = Reply::default();
-    // 推理先攒着，等第一段正文出现再一起下发。这样上游只吐推理、没有
-    // 正文时，调用方可以静默重试，不会让客户端先看到一遍失败的推理。
-    let mut content_started = false;
     let deadline = tokio::time::Instant::now() + UPSTREAM_TOTAL_TIMEOUT;
     loop {
         let idle = tokio::time::Instant::now() + UPSTREAM_IDLE_TIMEOUT;
@@ -585,19 +582,6 @@ pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) 
         };
         match item {
             Ok(ChatDelta::Content(text)) => {
-                if !content_started {
-                    content_started = true;
-                    if !reply.reasoning.trim().is_empty()
-                        && tx
-                            .send(Ok(sse_event(&StreamEvent::Reasoning {
-                                text: reply.reasoning.clone(),
-                            })))
-                            .await
-                            .is_err()
-                    {
-                        return None;
-                    }
-                }
                 reply.text.push_str(&text);
                 if tx
                     .send(Ok(sse_event(&StreamEvent::Delta { text })))
@@ -609,11 +593,10 @@ pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) 
             }
             Ok(ChatDelta::Reasoning(text)) => {
                 reply.reasoning.push_str(&text);
-                if content_started
-                    && tx
-                        .send(Ok(sse_event(&StreamEvent::Reasoning { text })))
-                        .await
-                        .is_err()
+                if tx
+                    .send(Ok(sse_event(&StreamEvent::Reasoning { text })))
+                    .await
+                    .is_err()
                 {
                     return None;
                 }

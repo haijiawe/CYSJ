@@ -247,38 +247,29 @@ export function appendStreamingBubble() {
   const oldEmpty = container.querySelector(".empty-state");
   if (oldEmpty) oldEmpty.remove();
   const name = state.character?.name || "角色";
-  // 生成时不要先塞一个空白消息气泡；只留一行很轻的“名字 + 呼吸点”，
-  // 第一段正文到了再把真正的消息行显示出来。
+  // 不先塞空气泡，也不做“呼吸点”动画：消息行先露头，正文气泡等第一段
+  // 正文到达才出现；如果上游先给 reasoning，就在这一行里直接显示思考过程。
   const row = document.createElement("div");
-  row.className = "msg streaming pending";
+  row.className = "msg streaming";
   row.style.display = "none";
   row.innerHTML = `
       <div class="msg-body">
         <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span><span class="msg-time">刚刚</span></div>
-        <div class="bubble"><span class="bubble-content"></span><span class="typing"><i></i><i></i><i></i></span></div>
+        <div class="bubble" style="display:none"><span class="bubble-content"></span></div>
       </div>`;
-  container.querySelectorAll(".chat-pending").forEach((node) => node.remove());
-  container.appendChild(pendingIndicator(name));
   container.appendChild(row);
   scrollMessagesToBottom();
   return row;
 }
 
-export function pendingIndicator(name) {
-  const pending = document.createElement("div");
-  pending.className = "chat-pending";
-  pending.innerHTML = `<span class="chat-pending-name">${escapeHtml(name || "角色")}</span><span class="typing"><i></i><i></i><i></i></span>`;
-  return pending;
-}
-
-/** 第一段正文到达：收起“正在输入”，显示真正消息行。 */
-export function revealStreaming(row) {
+/** 第一段正文到达：显示真正消息行和正文气泡。 */
+export function revealStreaming(row, withText = true) {
   if (!row) return;
   row.classList.remove("pending");
   row.style.display = "";
-  row.querySelector(".typing")?.remove();
-  const pending = $("#messages")?.querySelector(".chat-pending");
-  if (pending) pending.remove();
+  if (!withText) return;
+  const bubble = row.querySelector(".bubble");
+  if (bubble) bubble.style.display = "";
 }
 
 export function findAssistantContent(index) {

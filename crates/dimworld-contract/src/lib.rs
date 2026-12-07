@@ -112,11 +112,17 @@ pub enum StreamEvent {
     SceneStart {
         cast: Vec<SceneCastMember>,
     },
-    /// 某位演员开始“输入”；前端可显示 typing。
+    /// 某位演员开始生成；前端建立这一条草稿消息，不显示呼吸点动画。
     ActorStart {
         speaker_id: String,
         speaker_name: String,
         index: usize,
+    },
+    /// 某位演员的上游 reasoning；前端直接显示思考过程，不做呼吸点动画。
+    ActorReasoning {
+        speaker_id: String,
+        speaker_name: String,
+        text: String,
     },
     /// 某位演员已经落盘一条消息。
     ActorDone {
