@@ -33,7 +33,7 @@ import { loadChat, newChat } from "./chats.js";
 import { setStreaming } from "./generate.js";
 import { composerInstruction } from "./composer-controls.js";
 import { closeModal, openModal } from "./actions.js";
-import { renderGroupMessages, scrollMessagesToBottom } from "./messages.js";
+import { pendingIndicator, renderGroupMessages, revealStreaming, scrollMessagesToBottom } from "./messages.js";
 
 const SCENE_KEY = "Dimworld.scene";
 const WORLD_KEY = "Dimworld.world";
@@ -829,13 +829,17 @@ function speakerAvatar(speaker, fallback) {
 
 function appendSpeakerStreaming(speaker) {
   const row = document.createElement("div");
-  row.className = "msg streaming";
+  row.className = "msg streaming pending";
+  row.style.display = "none";
   row.innerHTML = `${speakerAvatar(speaker, "角色")}
     <div class="msg-body">
-      <div class="msg-top"><span class="msg-name">${escapeHtml(speaker?.name || "角色")}</span><span class="msg-time">生成中…</span></div>
+      <div class="msg-top"><span class="msg-name">${escapeHtml(speaker?.name || "角色")}</span><span class="msg-time">刚刚</span></div>
       <div class="bubble"><span class="bubble-content"></span><span class="typing"><i></i><i></i><i></i></span></div>
     </div>`;
-  $("#messages").appendChild(row);
+  const container = $("#messages");
+  container.querySelectorAll(".chat-pending").forEach((node) => node.remove());
+  container.appendChild(pendingIndicator(speaker?.name || "角色"));
+  container.appendChild(row);
   scrollMessagesToBottom();
   return row;
 }
@@ -922,7 +926,7 @@ export async function sendSceneMessage(mode = "normal", speakerId = "") {
     );
     await readSSE(response, (event) => {
       if (event.type === "delta") {
-        row?.querySelector(".typing")?.remove();
+        revealStreaming(row);
         if (target) target.appendChild(document.createTextNode(event.text));
         scrollMessagesToBottom();
       } else if (event.type === "reasoning") {

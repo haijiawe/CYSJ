@@ -31,6 +31,10 @@ import { refreshContext } from "./context.js";
 
 export function setStreaming(value) {
   state.streaming = value;
+  if (!value) {
+    $$("#messages .chat-pending").forEach((node) => node.remove());
+    $$("#messages .msg.pending").forEach((node) => node.remove());
+  }
   const send = $("#sendBtn");
   const stop = $("#stopBtn");
   const cont = $("#continueBtn");

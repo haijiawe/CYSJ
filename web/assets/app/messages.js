@@ -246,17 +246,39 @@ export function appendStreamingBubble() {
   if (!container) return null;
   const oldEmpty = container.querySelector(".empty-state");
   if (oldEmpty) oldEmpty.remove();
+  const name = state.character?.name || "角色";
+  // 生成时不要先塞一个空白消息气泡；只留一行很轻的“名字 + 呼吸点”，
+  // 第一段正文到了再把真正的消息行显示出来。
   const row = document.createElement("div");
-  row.className = "msg streaming";
+  row.className = "msg streaming pending";
+  row.style.display = "none";
   row.innerHTML = `
-      ${assistantAvatar(state.character)}
       <div class="msg-body">
-        <div class="msg-top"><span class="msg-name">${escapeHtml(state.character?.name || "角色")}</span><span class="msg-time">生成中…</span></div>
+        <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span><span class="msg-time">刚刚</span></div>
         <div class="bubble"><span class="bubble-content"></span><span class="typing"><i></i><i></i><i></i></span></div>
       </div>`;
+  container.querySelectorAll(".chat-pending").forEach((node) => node.remove());
+  container.appendChild(pendingIndicator(name));
   container.appendChild(row);
   scrollMessagesToBottom();
   return row;
+}
+
+export function pendingIndicator(name) {
+  const pending = document.createElement("div");
+  pending.className = "chat-pending";
+  pending.innerHTML = `<span class="chat-pending-name">${escapeHtml(name || "角色")}</span><span class="typing"><i></i><i></i><i></i></span>`;
+  return pending;
+}
+
+/** 第一段正文到达：收起“正在输入”，显示真正消息行。 */
+export function revealStreaming(row) {
+  if (!row) return;
+  row.classList.remove("pending");
+  row.style.display = "";
+  row.querySelector(".typing")?.remove();
+  const pending = $("#messages")?.querySelector(".chat-pending");
+  if (pending) pending.remove();
 }
 
 export function findAssistantContent(index) {
@@ -277,8 +299,8 @@ export function findLastAssistantContent() {
 
 export function appendDelta(target, text) {
   if (!target) return;
-  const typing = target.parentElement?.querySelector(".typing");
-  if (typing) typing.remove();
+  const row = target.closest(".msg");
+  if (row) revealStreaming(row);
   target.appendChild(document.createTextNode(text));
   scrollMessagesToBottom();
 }
