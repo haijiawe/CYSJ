@@ -3,7 +3,7 @@ param(
     [string]$Deploy = 'E:\GitHub\CYSJ',
     [string]$TargetDir = 'D:\hearth-target',
     [string]$RuntimeDir = 'E:\cysj-target-perf\release',
-    [string]$DataDir = 'E:\GitHub\CYSJ-recovery-20261203\data-recovered-ui',
+    [string]$DataDir = 'E:\GitHub\CYSJ\data',
     [int]$Port = 8014,
     [switch]$SkipBuild,
     [switch]$NoRestart,
