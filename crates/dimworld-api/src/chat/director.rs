@@ -60,6 +60,9 @@ struct DirectorState {
     /// 当前导演任务的目标；用于在“任务完成”后停止每轮巡场。
     #[serde(default)]
     task_goal: String,
+    /// 目标最后一次被玩家输入或导演改写的轮次；避免目标永远停在第一句。
+    #[serde(default)]
+    task_goal_turn: u32,
     /// active / done / idle。旧状态没有这个字段时按 active 处理。
     #[serde(default = "default_task_status")]
     task_status: String,
@@ -109,6 +112,9 @@ pub(crate) struct DirectorTurn {
     /// 本轮新落地、并已加进群成员的角色 `(id, name)`。
     /// 调用方拿它同步当前请求里的内存 group，避免这一轮还按旧 cast 选人。
     pub added_cast: Vec<(String, String)>,
+    /// 本轮新落地的可见场景 `(group_id, scene_name)`。前端刷新场景目录后
+    /// 会直接在左侧出现一个新的可进入场景。
+    pub added_scenes: Vec<(String, String)>,
 }
 
 #[derive(Clone, Copy)]
@@ -120,9 +126,13 @@ struct RunOptions<'a> {
 /// 导演生成的来客统一带这个标签，方便用户在角色库里识别和清理。
 const DIRECTOR_GUEST_TAG: &str = "暗场来客";
 const DIRECTOR_GUEST_CREATOR: &str = "暗场导演";
-const SINGLE_DIRECTOR_NOTE: &str = "当前是单聊，没有群 cast。禁止使用 add_character；需要来客感时用 add_event 写门外脚步、敲门、窗外动静等可感知事件。";
+const SINGLE_DIRECTOR_NOTE: &str = "当前是单聊，没有群 cast。禁止使用 add_character 或 add_scene；需要空间变化时用 state_patch.scene 或 add_event 写门外脚步、敲门、窗外动静等可感知事件。";
 /// 一个场景最多容纳的导演来客数，防止长聊后 cast 无限膨胀。
 const MAX_DIRECTOR_CAST: usize = 8;
+/// 一个导演状态最多保留的可见新场景数，避免左侧场景列表无限增长。
+const MAX_DIRECTOR_SCENES: usize = 8;
+/// 导演最多自动写入的世界书条目数，避免世界书被聊天内容撑爆。
+const MAX_DIRECTOR_WORLD_ENTRIES: usize = 6;
 
 /// 把导演刚写进 runtime state 的临时来客落成真正的角色卡、演员档案和群成员。
 ///
@@ -250,6 +260,172 @@ fn join_non_empty(parts: &[&str]) -> String {
         .join("；")
 }
 
+/// 把导演的 `add_scene` 落成一个真正可进入的场景：复制当前群成员和世界，
+/// 建立新群定义与 `opening` 会话，左侧场景目录刷新后就能看到它。
+///
+/// 这不是“改当前群的 scene_name”，而是隔壁空间：当前聊天仍留在原场景，
+/// 新场景作为独立入口存在，避免把同一条聊天记录突然搬到另一个地点。
+fn materialize_scene(
+    store: &dimworld_store::Store,
+    group: &Group,
+    state: &DirectorState,
+    payload: &Value,
+) -> Option<(String, String)> {
+    if state.scenes.len() >= MAX_DIRECTOR_SCENES {
+        tracing::info!(group = %group.id, "暗场导演：场景数已满，新场景不落地");
+        return None;
+    }
+    let scene_name = text_field(payload, "name", "").trim().to_string();
+    if scene_name.is_empty() {
+        return None;
+    }
+
+    let mut next = group.clone();
+    next.id = uuid::Uuid::new_v4().to_string();
+    next.name = if group.name.contains(&scene_name) {
+        group.name.clone()
+    } else {
+        format!("{}·{}", group.name, scene_name)
+    };
+    next.scene_name = Some(scene_name.clone());
+    next.scenario = Some(scene_scenario(group, payload));
+    next.chat_id = None;
+    next.chats.clear();
+    next.metadata = json!({
+        "dimworld_director_scene": {
+            "parent_group_id": group.id,
+            "created_by": DIRECTOR_GUEST_CREATOR,
+        }
+    });
+
+    let saved = match store.save_group(&next) {
+        Ok(group) => group,
+        Err(err) => {
+            tracing::warn!(error = %err, name = %scene_name, "暗场导演：新场景落盘失败");
+            return None;
+        }
+    };
+
+    let mut chat = ChatFile {
+        header: json!({
+            "user_name": "User",
+            "character_name": saved.name,
+            "chat_metadata": {
+                "group": saved.id,
+                "dimworld_director_scene": {
+                    "parent_group_id": group.id,
+                }
+            }
+        }),
+        ..Default::default()
+    };
+    let mut intro = ChatMessage::system("场景", scene_intro(payload));
+    intro.send_date = json!(current_time_ms());
+    intro.extra = json!({"dimworld_director_scene_intro": true});
+    chat.messages.push(intro);
+    if let Err(err) = store.save_group_chat(&saved.id, "opening", &chat) {
+        tracing::warn!(error = %err, name = %scene_name, "暗场导演：新场景开场会话落盘失败");
+        let _ = store.delete_group(&saved.id);
+        return None;
+    }
+    Some((saved.id, scene_name))
+}
+
+fn scene_scenario(group: &Group, payload: &Value) -> String {
+    let mut parts = Vec::new();
+    if let Some(base) = group
+        .scenario
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        parts.push(format!("原场景：{base}"));
+    }
+    for (label, key) in [
+        ("场景", "name"),
+        ("相邻", "adjacent_to"),
+        ("入口", "entrance"),
+        ("出口", "exit"),
+        ("道具", "prop"),
+        ("感官", "sensory"),
+        ("危险", "danger"),
+    ] {
+        let value = text_field(payload, key, "");
+        if !value.trim().is_empty() {
+            parts.push(format!("{label}：{value}"));
+        }
+    }
+    clip(&parts.join("；"), 1_600)
+}
+
+fn scene_intro(payload: &Value) -> String {
+    let name = text_field(payload, "name", "附近的新地方");
+    let entrance = text_field(payload, "entrance", "从当前场景可以走过去");
+    let sensory = text_field(payload, "sensory", "");
+    let danger = text_field(payload, "danger", "");
+    let mut parts = vec![format!("[场景] {name}。入口：{entrance}")];
+    if !sensory.trim().is_empty() {
+        parts.push(format!("可感知：{sensory}"));
+    }
+    if !danger.trim().is_empty() {
+        parts.push(format!("危险：{danger}"));
+    }
+    clip(&parts.join("。"), 600)
+}
+
+/// 把导演确认的 canon 世界观写进当前世界书。只接受一组很短的关键词，
+/// 并限制自动写入数量；失败时退回传闻注，不阻塞聊天。
+fn materialize_worldbuilding(
+    store: &dimworld_store::Store,
+    group: &Group,
+    payload: &Value,
+) -> Option<String> {
+    let world = group
+        .world_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())?;
+    let claim = text_field(payload, "claim", "").trim().to_string();
+    if claim.is_empty() {
+        return None;
+    }
+    let source = text_field(payload, "source", "暗场导演");
+    let mut book = store.load_world(world).ok()?;
+    if book
+        .entries
+        .values()
+        .any(|entry| entry.content.trim() == claim)
+    {
+        return Some(claim);
+    }
+    if book.entries.len() >= MAX_DIRECTOR_WORLD_ENTRIES {
+        return None;
+    }
+    let uid = book
+        .entries
+        .keys()
+        .filter_map(|key| key.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1);
+    let mut entry = dimworld_domain::WorldInfoEntry {
+        uid,
+        key: vec![clip(&claim, 8)],
+        comment: format!("暗场导演：{source}"),
+        content: claim.clone(),
+        constant: true,
+        position: json!(0),
+        order: 100,
+        group: "暗场导演".into(),
+        extensions: json!({"dimworld_director": true, "source": source}),
+        ..Default::default()
+    };
+    entry.key.retain(|key| !key.trim().is_empty());
+    book.entries.insert(uid.to_string(), entry);
+    store.save_world(world, &book).ok()?;
+    Some(claim)
+}
+
 pub(crate) async fn run(
     api: &Arc<ApiState>,
     group: &Group,
@@ -345,6 +521,14 @@ async fn run_with_options(
 
     let mut state = load_state(chat);
     initialize(api, group, &mut state, initial_time);
+    // 目标不能永远停在第一句“你们好呀”。玩家给出新的具体目标时滚动更新；
+    // 真正的细化仍可由导演在 state_patch.task_goal 里改。
+    if state.task_goal.trim().is_empty()
+        || (turn > state.task_goal_turn && should_refresh_goal(user_input))
+    {
+        state.task_goal = clip(user_input, 120);
+        state.task_goal_turn = turn;
+    }
     // 任务被标成 done 后，只有新目标/明确推进才重新开工；否则按检查点低频巡场。
     if task_status_of(&state) == "done" && is_director_trigger(user_input) {
         state.task_status = "active".into();
@@ -501,7 +685,11 @@ async fn run_with_options(
         action = "add_event".into();
     }
     let runtime_start = state.runtime_characters.len();
+    let goal_before = state.task_goal.clone();
     let mut note = apply_action(&mut state, &value);
+    if state.task_goal != goal_before {
+        state.task_goal_turn = turn;
+    }
     // 导演说“来客”后，把它落成真的角色卡、演员档案和群成员。单人群场景
     // 也走这条路：加完人后 cast 会从 1 变 2，下一轮就能选中新来客发言。
     // 单聊没有群 cast，`allow_cast=false` 时不落地任何角色。
@@ -531,6 +719,39 @@ async fn run_with_options(
     } else {
         Vec::new()
     };
+    let applied_action = state.last_actions.last().cloned().unwrap_or_default();
+    let added_scenes = if allow_cast && applied_action == "add_scene" {
+        let payload = value.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let state_for_scene = state.clone();
+        let materialized = api
+            .blocking({
+                let group = group.clone();
+                move |api| {
+                    Ok(materialize_scene(
+                        &api.engine.store,
+                        &group,
+                        &state_for_scene,
+                        &payload,
+                    ))
+                }
+            })
+            .await;
+        match materialized {
+            Ok(Some((id, name))) => {
+                if let Some(scene) = state.scenes.last_mut() {
+                    scene["group_id"] = json!(id);
+                }
+                vec![(id, name)]
+            }
+            Ok(None) => Vec::new(),
+            Err(err) => {
+                tracing::warn!(error = %err.message, "暗场导演：新场景落地任务失败");
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
     if !added_cast.is_empty() {
         note = note.map(|text| {
             format!(
@@ -543,6 +764,55 @@ async fn run_with_options(
                     .join("、")
             )
         });
+    }
+    if !added_scenes.is_empty() {
+        note = note.map(|text| {
+            format!(
+                "{} 已落地为可进入场景（{}），舞台导航里会出现新的场景入口。",
+                text,
+                added_scenes
+                    .iter()
+                    .map(|(_, name)| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("、")
+            )
+        });
+    }
+    let worldbook_written = if allow_cast && applied_action == "add_worldbuilding" {
+        let payload = value.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let canon = payload
+            .get("canon")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if canon {
+            let materialized = api
+                .blocking({
+                    let group = group.clone();
+                    move |api| {
+                        Ok(materialize_worldbuilding(
+                            &api.engine.store,
+                            &group,
+                            &payload,
+                        ))
+                    }
+                })
+                .await;
+            match materialized {
+                Ok(Some(claim)) => Some(claim),
+                Ok(None) => None,
+                Err(err) => {
+                    tracing::warn!(error = %err.message, "暗场导演：世界观落盘任务失败");
+                    None
+                }
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(claim) = worldbook_written.as_deref() {
+        note = note.map(|text| format!("{text} 已写入当前世界书：{claim}。"));
     }
     if action == "close_scene" {
         state.task_status = "done".into();
@@ -568,6 +838,7 @@ async fn run_with_options(
         note,
         changed: true,
         added_cast,
+        added_scenes,
     }
 }
 
@@ -603,6 +874,33 @@ fn should_run(mode: DirectorMode, state: &DirectorState, turn: u32, user_input: 
         return true;
     }
     turn >= state.next_check_turn || is_director_trigger(user_input)
+}
+
+/// 只把“有信息量”的玩家输入滚动成当前目标；寒暄、确认和单字回复不覆盖已有目标。
+fn should_refresh_goal(input: &str) -> bool {
+    let text = input.trim();
+    let normalized = text.trim_matches(|ch: char| {
+        ch.is_whitespace() || matches!(ch, '，' | '。' | '！' | '？' | ',' | '.' | '!' | '?' | '~')
+    });
+    let count = normalized.chars().count();
+    if count < 4 {
+        return false;
+    }
+    !matches!(
+        normalized,
+        "你们好"
+            | "你们好呀"
+            | "你好"
+            | "继续"
+            | "谢谢"
+            | "好的"
+            | "好"
+            | "可以"
+            | "行"
+            | "嗯"
+            | "哈哈"
+            | "不是"
+    )
 }
 
 fn is_director_trigger(input: &str) -> bool {
@@ -772,25 +1070,25 @@ fn initialize(
 fn director_system_prompt() -> &'static str {
     r#"你是《次元世界》的暗场导演。你不直接对玩家说话，只决定“下一拍舞台要不要变”。
 
-你的目标：让世界更真实、更有随机性、更好玩，但不抢角色的戏，不替玩家做决定。
+你的目标：让世界更真实、更有连续剧情、更可探索；在玩家需要时主动铺事件、地点、人物和世界观，但不替玩家做决定，也不抢当前角色的对白。
 
 每轮只选一个动作：
-- no_op：不变，让当前对话继续。
+- no_op：舞台稳定，当前对话可以自己继续。
 - add_event：加一个可被五感察觉的事件，不加人。
 - add_character：加一个临时来客，必须与在场角色有关系。
-- add_scene：开一个与当前地点相邻的可进入空间。
-- add_worldbuilding：加一条只能以“传闻/假说”出现的地方知识，canon 必须是 false。
+- add_scene：开一个与当前地点相邻的可进入空间；会落成左侧可见的新场景。
+- add_worldbuilding：加一条地方知识；canon=false 是传闻，canon=true 才写入世界书。
 - reveal_clue：让一条已有线索通过某个人/物/现象露出来。
 - advance_clock：推进一条势力时钟一格，先给征兆再给后果。
 - close_scene：这一幕收束，给下一个钩子。
 
 硬规则：
-1. 大多数轮次应该 no_op。只有玩家拖延、追问、验证、冷落、失败，或当前空间已经用尽时才动。
+1. no_op 只用于稳定场景，不是默认偷懒。玩家给出明确动作、目标、地点、人物需求，或连续两轮 no_op 且场景已经用尽时，必须至少推进一个可观察变化。
 2. 一次最多新增一个主要东西；新角色/新场景/新世界观之后至少冷却 2 轮。
-3. 能 add_event 就不 add_character，能 add_character 就不 add_scene，能 no_op 就不 add_event。
+3. 优先级：能 no_op 就不硬加；但玩家明确说“去/找/查看/离开/见某人/推进时间”时，优先 add_scene、add_character、reveal_clue 或 add_event，不要只回 no_op。
 4. 新角色必须有：名字、表面身份、一个可见特征、目的、秘密、与至少一个在场角色的关系、入场方式、离场条件。不能抢三名主演的戏。
 5. 新场景必须与当前地点相邻，有入口、出口、一个可互动道具、一个感官细节、一个危险或代价。
-6. 新世界观只能写成“传闻/假说”，不能改写已定事实；payload.canon 必须是 false。
+6. 新世界观默认只能是“传闻/假说”，不能改写已定事实；只有确实要成为世界设定时才填 payload.canon=true，代码会把它写入当前世界书。一次最多写一条，且不能与已有世界书冲突。
 7. 不能说出核心真相；只能给可观察迹象、错误答案或代价。
 8. 不要重复最近 3 轮已经加过的东西。
 9. 玩家说“如果/假如/要不要/会不会”时，是在假设，不是已经拖延；不要因为假设推进时钟。只有玩家明确选择留下、不走、继续等，才推进。
@@ -798,6 +1096,8 @@ fn director_system_prompt() -> &'static str {
 11. 只要动作改变了时间、在场人物或场景，就必须在 state_patch 里写清楚；advance_clock 必须把 time 往前推。角色只能看到更新后的世界状态。
 12. 写具体动作、声音、物件、代价，不写“气氛凝固”“仿佛时间静止”“命运的齿轮”这类套话。每条变化都要有因，有可验证的后果。
 13. 只输出 JSON，不要 markdown，不要解释 JSON 之外的内容。
+14. 当前 goal 是滚动目标。玩家提出新目标时，在 state_patch.task_goal 写一句短目标；不要把第一句寒暄永远当成目标。
+15. add_scene 会真正创建一个可进入场景；只有玩家愿意走过去、或当前空间已经用尽时才用。不要连续两轮 add_scene。
 
 输出格式：
 {
@@ -807,7 +1107,8 @@ fn director_system_prompt() -> &'static str {
   "payload": {},
   "state_patch": {
     "time": "可选，新的时间描述",
-    "scene": "可选，新的当前场景名",
+    "scene": "可选，新的当前场景名；add_scene 不要用它搬当前聊天",
+    "task_goal": "可选，玩家目标变化时更新当前目标",
     "present_add": ["可选，新进场人物"],
     "present_remove": ["可选，离场人物"]
   }
@@ -1163,15 +1464,25 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
         "add_worldbuilding" => {
             let claim = text_field(&payload, "claim", "");
             let source = text_field(&payload, "source", "村里人");
+            let canon = payload
+                .get("canon")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let mut rumor = payload.clone();
             if let Some(object) = rumor.as_object_mut() {
-                object.insert("canon".into(), Value::Bool(false));
+                object.insert("canon".into(), Value::Bool(canon));
             }
             state.rumors.push(rumor);
             state.turns_since_addition = 0;
-            Some(format!(
-                "[暗场] 地方传闻：{claim}。来源：{source}。只是传闻，不是确定事实。"
-            ))
+            if canon {
+                Some(format!(
+                    "[暗场] 世界设定：{claim}。来源：{source}。这是已确认设定，不是传闻。"
+                ))
+            } else {
+                Some(format!(
+                    "[暗场] 地方传闻：{claim}。来源：{source}。只是传闻，不是确定事实。"
+                ))
+            }
         }
         "reveal_clue" => {
             let clue = text_field(&payload, "clue", "");
@@ -1212,6 +1523,7 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
             let outcome = text_field(&payload, "outcome", "事情告一段落");
             let next_hook = text_field(&payload, "next_hook", "有人在外面等");
             state.events.push(outcome.clone());
+            state.task_goal = clip(&next_hook, 120);
             clear_runtime_present(state);
             Some(format!(
                 "[暗场] 这一幕收束：{outcome}。下一个钩子：{next_hook}。"
@@ -1225,12 +1537,20 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
     {
         state.time = time.trim().to_string();
     }
-    if let Some(scene) = patch.get("scene").and_then(Value::as_str)
+    // add_scene 已经落成独立的可进入场景，不能再把当前聊天搬到新场景；
+    // state_patch.scene 只用于“不新建场景、只改变当前叙事位置”的动作。
+    if action != "add_scene"
+        && let Some(scene) = patch.get("scene").and_then(Value::as_str)
         && !scene.trim().is_empty()
     {
         state.scene = scene.trim().to_string();
         state.turns_in_scene = 0;
         drop_stale_runtime_present(state);
+    }
+    if let Some(goal) = patch.get("task_goal").and_then(Value::as_str)
+        && !goal.trim().is_empty()
+    {
+        state.task_goal = clip(goal, 120);
     }
     if let Some(add) = patch.get("present_add").and_then(Value::as_array) {
         for name in add.iter().filter_map(Value::as_str) {
@@ -1253,7 +1573,7 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
 fn trim_state(state: &mut DirectorState) {
     keep_last(&mut state.events, 10);
     keep_last(&mut state.rumors, 8);
-    keep_last(&mut state.scenes, 6);
+    keep_last(&mut state.scenes, 8);
     keep_last(&mut state.clues, 8);
     keep_last(&mut state.clocks, 6);
     keep_last(&mut state.runtime_characters, 8);
@@ -1414,6 +1734,82 @@ mod tests {
     }
 
     #[test]
+    fn director_materializes_scene_into_selectable_group() {
+        let root =
+            std::env::temp_dir().join(format!("dimworld-director-scene-{}", uuid::Uuid::new_v4()));
+        let store = dimworld_store::Store::new(&root).unwrap();
+        let group = Group {
+            id: "maze".into(),
+            name: "地下迷宫入口".into(),
+            scene_name: Some("地下迷宫入口".into()),
+            world_id: Some("test-world".into()),
+            members: vec!["hero".into(), "alti".into()],
+            ..Default::default()
+        };
+        store.save_group(&group).unwrap();
+        let state = DirectorState {
+            scene: "地下迷宫入口".into(),
+            scenes: vec![json!({"name": "水泥厂"})],
+            ..Default::default()
+        };
+        let added = materialize_scene(
+            &store,
+            &group,
+            &state,
+            &json!({
+                "name": "水泥厂",
+                "adjacent_to": "地下迷宫入口",
+                "entrance": "沿矿车轨道往里走",
+                "exit": "原路返回",
+                "prop": "半截水泥搅拌机",
+                "sensory": "空气里有石灰味",
+                "danger": "支护不稳"
+            }),
+        )
+        .expect("场景应该落地");
+
+        let saved = store.load_group(&added.0).unwrap();
+        assert_eq!(saved.scene_name.as_deref(), Some("水泥厂"));
+        assert_eq!(saved.members, group.members);
+        assert!(saved.name.contains("水泥厂"));
+        assert!(saved.chat_id.is_none());
+        assert!(saved.chats.is_empty());
+        let opening = store.load_group_chat(&saved.id, "opening").unwrap();
+        assert_eq!(opening.messages.len(), 1);
+        assert!(opening.messages[0].is_system);
+        assert!(opening.messages[0].mes.contains("水泥厂"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn director_writes_canon_worldbuilding_to_worldbook() {
+        let root =
+            std::env::temp_dir().join(format!("dimworld-director-world-{}", uuid::Uuid::new_v4()));
+        let store = dimworld_store::Store::new(&root).unwrap();
+        let group = Group {
+            id: "maze".into(),
+            name: "地下迷宫入口".into(),
+            world_id: Some("test-world".into()),
+            ..Default::default()
+        };
+        let claim = "东桥下是旧桥和七户人家，雨夜能听到钟声。";
+        let written = materialize_worldbuilding(
+            &store,
+            &group,
+            &json!({"claim": claim, "source": "村口铁匠", "canon": true}),
+        );
+        assert_eq!(written.as_deref(), Some(claim));
+        let book = store.load_world("test-world").unwrap();
+        let entry = book.entries.values().next().expect("应该写入一条世界书");
+        assert_eq!(entry.content, claim);
+        assert!(entry.constant);
+        assert_eq!(entry.extensions["dimworld_director"], true);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn state_round_trips_through_chat_header() {
         let mut chat = ChatFile::default();
         let state = DirectorState {
@@ -1479,7 +1875,26 @@ mod tests {
     }
 
     #[test]
-    fn worldbuilding_rumor_is_always_non_canon() {
+    fn worldbuilding_rumor_stays_non_canon_by_default() {
+        let mut state = DirectorState::default();
+        let note = apply_action(
+            &mut state,
+            &json!({
+                "action": "add_worldbuilding",
+                "payload": {
+                    "claim": "东桥底下是旧桥和七户人家",
+                    "source": "陶顺",
+                    "canon": false
+                }
+            }),
+        )
+        .expect("add_worldbuilding 应该产生舞台注");
+        assert!(note.contains("只是传闻"));
+        assert_eq!(state.rumors[0]["canon"], false);
+    }
+
+    #[test]
+    fn worldbuilding_canon_keeps_canon_flag() {
         let mut state = DirectorState::default();
         let note = apply_action(
             &mut state,
@@ -1493,8 +1908,8 @@ mod tests {
             }),
         )
         .expect("add_worldbuilding 应该产生舞台注");
-        assert!(note.contains("只是传闻"));
-        assert_eq!(state.rumors[0]["canon"], false);
+        assert!(note.contains("世界设定"));
+        assert_eq!(state.rumors[0]["canon"], true);
     }
 
     #[test]

@@ -836,6 +836,17 @@ pub(crate) async fn generate_group(
         let turn = super::director::current_turn(&chat).saturating_add(1);
         super::director::run(&state, &group, &mut chat, &chat_id, &user_input, turn).await
     };
+    if !director_turn.added_scenes.is_empty() {
+        tracing::info!(
+            group = group_id.as_str(),
+            added_scenes = ?director_turn
+                .added_scenes
+                .iter()
+                .map(|(_, name)| name.as_str())
+                .collect::<Vec<_>>(),
+            "暗场导演：新场景已落地"
+        );
+    }
     // 导演可能刚把临时来客落成群成员；当前请求的内存 group 要同步，
     // 否则这一轮选人仍会用旧 cast，新来客要等下一轮才能说话。
     for (id, _name) in &director_turn.added_cast {
