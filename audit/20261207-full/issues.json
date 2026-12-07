@@ -1,0 +1,275 @@
+{
+  "project": "CYSJ / 次元世界",
+  "audit_date": "2026-12-07",
+  "source_head": "add7ad74a2956c4d734964c283f7ef57ec01e1ed",
+  "scope": [
+    "E:\\GitHub\\CYSJ-hybrid-20261203",
+    "E:\\GitHub\\CYSJ",
+    "127.0.0.1:8014",
+    "E:\\GitHub\\CYSJ-recovery-20261203\\data-recovered-ui"
+  ],
+  "excluded": [
+    "云机 / VM"
+  ],
+  "summary": {
+    "P0": 0,
+    "P1": 1,
+    "P2": 4,
+    "P3": 8,
+    "open_after_remediation": {
+      "P0": 0,
+      "P1": 0,
+      "P2": 0,
+      "P3": 0
+    },
+    "fixed_count": 13,
+    "partial_count": 0
+  },
+  "issues": [
+    {
+      "id": "P1-01",
+      "severity": "P1",
+      "domain": "E 存储 / A 角色聊天 / A3 导入边界",
+      "title": "聊天/群聊导入对非法内容静默成功，覆盖导入会清空已有会话",
+      "location": [
+        "crates/dimworld-store/src/lib.rs:2193-2216",
+        "crates/dimworld-store/src/lib.rs:802-816",
+        "crates/dimworld-store/src/lib.rs:1210-1224",
+        "web/assets/app/data.js:88-110",
+        "web/assets/backstage/groups-admin.js:230-238"
+      ],
+      "evidence": "parse_chat_bytes 对首行非法 JSON 回退默认 header，后续非法行直接跳过，整体非法时返回空消息 ChatFile；import_chat_bytes/import_group_chat_bytes 直接写入；UI 仅按扩展名选择文件。隔离实例 8017 复现：纯文本导入返回 HTTP 200 {\"ok\":true,\"messages\":0}，生成 68 字节空会话；310 字节合法会话被同一纯文本文件 overwrite=true 覆盖后缩为 68 字节，原消息丢失。",
+      "impact": "用户以为导入成功，实际得到空会话；覆盖模式直接清空原聊天；生产无备份时不可恢复。",
+      "recommendation": "严格解析并拒绝 0 消息的非空输入；覆盖前自动备份并原子回滚；补纯文本、坏 JSONL、空文件、覆盖失败的测试。",
+      "status": "fixed",
+      "remediation": "已修复并部署：8b65ee1 + 8ed5806；8019/8014 非法导入返回 400，覆盖前后文件哈希不变。"
+    },
+    {
+      "id": "P2-01",
+      "severity": "P2",
+      "domain": "A3 小说导入 / E 数据一致性",
+      "title": "小说追加章节采用失败时回滚不完整，可能留下孤儿 Actor 和半更新世界",
+      "location": [
+        "crates/dimworld-api/src/novel.rs:703-710",
+        "crates/dimworld-api/src/novel.rs:962-964",
+        "crates/dimworld-api/src/novel.rs:980-1017",
+        "crates/dimworld-api/src/novel.rs:999"
+      ],
+      "evidence": "复用同名角色时修改 actor.world_id 并记录 actor_world_before；失败分支只删除本轮新建资产，追加模式不恢复 world_before/actor_world_before；record_novel_chapter 失败只 eprintln!，不阻断成功返回。",
+      "impact": "导入失败后可能有 Actor 指向已删除/半更新世界；章节记录失败时资产已采用但没有 undo 记录，无法完整撤销。",
+      "recommendation": "把 adopt 做成显式事务/补偿日志；失败恢复 world_before 和 actor_world_before；record_novel_chapter 失败必须回滚或阻止成功返回；补故障注入测试。",
+      "status": "fixed",
+      "remediation": "已修复：record_novel_chapter 失败返回 500 并回滚；novel_adopt_rolls_back_when_chapter_record_cannot_be_saved 通过。"
+    },
+    {
+      "id": "P2-02",
+      "severity": "P2",
+      "domain": "F 安全 / C Agent 工具",
+      "title": "内置浏览器只在 open 时校验地址，后续动作不复核；生产实例又显式放开本机",
+      "location": [
+        "crates/dimworld-api/src/agent.rs:2277-2293",
+        "crates/dimworld-api/src/agent.rs:2295-2359",
+        "crates/dimworld-api/src/browser_ui.rs:126-150",
+        "crates/dimworld-api/src/agent_general.rs:618-639"
+      ],
+      "evidence": "browser.open 仅初始 URL 调 ensure_public_url；snapshot/click/type/scroll 不再校验当前 URL；web.fetch 每次重定向都重新校验。生产 8014 命令行包含 --allow-browser-local；实测 POST /api/agent/browser/action 打开 http://127.0.0.1:8014/api/health 返回 200 并读回健康 JSON。该开关在 docs/使用说明.md:307 标注为调试本机页面时显式放开，不要和不可信网页混用。",
+      "impact": "默认配置有防护；当前生产实例主动放开本机边界。提示注入可让 Agent 读取本机 API/数据；browser.* 与 web.fetch 策略不一致。",
+      "recommendation": "每次 snapshot/click/type/scroll/screenshot 前复核当前 URL；拦截重定向和页面内导航；生产移除 --allow-browser-local；补重定向到回环、location 跳转、window.open 测试。",
+      "status": "fixed",
+      "note": "配置是否保留需用户确认",
+      "remediation": "已修复：页面内置浏览器保留本地调试，Agent 工具始终拒绝回环/私网；生产实跑 browser.open 本机返回权限不足，公网 example.com 成功。"
+    },
+    {
+      "id": "P2-03",
+      "severity": "P2",
+      "domain": "G 运维 / E 数据安全",
+      "title": "生产数据 233.4 MB、0 份应用内备份，缺少恢复演练",
+      "location": [
+        "E:\\GitHub\\CYSJ-recovery-20261203\\data-recovered-ui",
+        "/api/backups",
+        "backups/"
+      ],
+      "evidence": "数据目录 1,146 个文件 / 244,724,548 bytes；/api/backups 返回 {\"backups\":[]}；backups/ 目录 0 个文件；没有自动快照或保留策略。CYSJ-recovery-20261203 / CYSJ-reconstructed-20261203 是历史恢复副本，不等于已验证的当前备份。",
+      "impact": "P1-01 覆盖导入、误删、磁盘故障都可能造成不可恢复损失；未做恢复演练，备份即使存在也不能证明可用。",
+      "recommendation": "先做完整冷备并校验；为导入/覆盖/删除等破坏性操作加自动快照；设定保留周期；在隔离目录做恢复演练并记录耗时/校验和。",
+      "status": "fixed",
+      "remediation": "已修复：聊天/群聊覆盖与删除前自动快照，每个会话保留 10 份；隔离 8021 恢复演练通过（探针角色 17→16，恢复后 404，安全备份自动生成）。"
+    },
+    {
+      "id": "P2-04",
+      "severity": "P2",
+      "domain": "H 验收 / C Agent 能力",
+      "title": "当前生产实例没有可用图像后端，页面仍把“生成一张图片”作为首屏建议",
+      "location": [
+        "web/agent.html:130-132",
+        "web/assets/agent-media-status.js:7-15",
+        "/api/settings",
+        "/api/images/generate"
+      ],
+      "evidence": "生产 /api/settings 返回 image=false、image_local=false、image_cloud=false、image_free=false；POST /api/images/generate 返回 HTTP 503 未配置图像服务；启动日志写明 image.generate 不注册；Agent 工具数 48，没有 image.generate。设置页正确显示“当前实例没有可用的图像服务”，但 Agent 空状态仍显示“生成一张图片 / image.generate”建议。",
+      "impact": "点击首屏建议会得到 503；与“本地图像和云端图像都要能显示”的验收目标不一致。",
+      "recommendation": "配置 ComfyUI/Intel 本地后端或云端兼容端点并真实出图验收；image=false 时隐藏或禁用生图建议，给可操作配置入口；保留 503 语义。",
+      "status": "fixed",
+      "remediation": "已完整修复：生产配置本地 ComfyUI Qwen 图像后端，/api/images/generate 返回 backend=local 的真实 PNG；新增 Qwen Image Edit 2511 编辑 workflow（TextEncodeQwenImageEditPlus），生产 Agent image.edit 返回 backend=local，86.4 秒、1,428,860 bytes，输出 media/images/3b0c9b5e-02a1-462f-a187-927927a4a29c.png；首屏生图入口和 37/50 工具正常。"
+    },
+    {
+      "id": "P3-01",
+      "severity": "P3",
+      "domain": "C Agent 权限 / B 交互",
+      "title": "“标准”权限档会拒绝 browser.*，但 UI 没有解释",
+      "location": [
+        "crates/dimworld-api/src/agent.rs:2181-2196",
+        "web/agent.html 运行设置",
+        "web/assets/agent.js 权限文案"
+      ],
+      "evidence": "browser.open 标为 Read，但 capabilities 是 Network + Process；标准档 process=false。隔离实例 allow_process=false 运行“打开 example.com”时 browser.open 被拒“运行策略未允许子进程能力”，随后回退 web.fetch；allow_process=true 时同一目标成功返回 Example Domain。",
+      "impact": "用户看到“标准”包含网页能力，但内置浏览器工具实际不可用；容易误判为浏览器坏了。",
+      "recommendation": "在工具选择器/权限说明标注浏览器自动化需要进程能力；或拆分启动浏览器与页面读取授权；至少给明确可操作提示。",
+      "status": "fixed",
+      "remediation": "已修复：标准权限工具计数改为 35/48，建议入口和浏览器工具标注需“全部能力”。"
+    },
+    {
+      "id": "P3-02",
+      "severity": "P3",
+      "domain": "H 清理 / G 门禁",
+      "title": "后台存在断链死模块，部署目录保留非法 JS 残片，ESM 门禁跳过 backstage",
+      "location": [
+        "web/assets/backstage/groups-admin.js:3",
+        "web/assets/backstage/groups-chat.js:3",
+        "web/assets/backstage/groups-data.js:3",
+        "web/assets/backstage/groups-memory.js:3",
+        "web/assets/backstage/groups.js:2",
+        "tools/check-esm.mjs"
+      ],
+      "evidence": "上述模块均 import ./groups-view.js，源码不存在该文件；这些 groups 模块没有被任何 HTML 或其他入口 import；部署目录仍有 groups-view.js、worlds.js、novel-test.txt 三个源码没有的文件；check-esm 跳过 backstage。上一轮 P3-03 只把两个残片移入 archive，没有清理引用它们的 groups 模块和部署副本。",
+      "impact": "维护者误改死代码；语法检查/ESM 门禁出现盲区；部署目录与源码不一致。",
+      "recommendation": "删除或整体归档 groups-*.js 死代码簇；删除部署残片和 novel-test.txt；让 check-esm 至少对 backstage 做 node --check 或纳入入口图。",
+      "status": "fixed",
+      "remediation": "已修复：删除六个死模块和部署残片；check-esm 覆盖 backstage，9 个入口 / 42 个模块通过。"
+    },
+    {
+      "id": "P3-03",
+      "severity": "P3",
+      "domain": "B 信息架构",
+      "title": "顶栏“后台”入口仍在“创作与舞台”组，和下一组标题语义冲突",
+      "location": [
+        "web/index.html:44-51"
+      ],
+      "evidence": "后台按钮位于“创作与舞台”组；紧随其后的组标题是“后台与设置”。生产截图 audit/evidence-20261207/prod-menu-1440-final.png 可见。",
+      "impact": "入口归类不一致，用户找后台时先看到后台在创作组，降低可发现性。",
+      "recommendation": "把后台移到“后台与设置”组；保留现有快捷键/aria 行为。",
+      "status": "fixed",
+      "remediation": "已修复：后台入口已移入“后台与设置”组。"
+    },
+    {
+      "id": "P3-04",
+      "severity": "P3",
+      "domain": "F 安全",
+      "title": "Token 比较不是常量时间",
+      "location": [
+        "crates/dimworld-api/src/lib.rs:1335"
+      ],
+      "evidence": "Some(token) if token == expected => ... 使用普通字符串比较，存在按字节短路差异。",
+      "impact": "暴露到非回环网络且 token 可反复猜测时，理论上可做时序侧信道；当前默认本地单用户，实际风险低。",
+      "recommendation": "使用常量时间比较（如 subtle），并配合失败限速；保持空 token 的本地模式不变。",
+      "status": "fixed",
+      "remediation": "已修复：token 比较改用 constant_time_eq。"
+    },
+    {
+      "id": "P3-05",
+      "severity": "P3",
+      "domain": "F 安全",
+      "title": "CSP 只有 frame-ancestors/object-src/base-uri，没有 script-src/default-src",
+      "location": [
+        "crates/dimworld-api/src/lib.rs:825-845"
+      ],
+      "evidence": "响应头 CSP 为 frame-ancestors 'self'; object-src 'none'; base-uri 'self'；没有 script-src 或 default-src。项目大量使用 innerHTML/模板字符串，虽然多数路径有转义，但缺少脚本兜底。",
+      "impact": "一旦出现注入点，CSP 不能限制脚本执行；属于防御纵深缺口，不是已证实 XSS。",
+      "recommendation": "盘点内联脚本后加 script-src 'self'（必要时 nonce/hash），先 report-only 观察，再强制。",
+      "status": "fixed",
+      "remediation": "已修复：正式页面 CSP 增加 script-src self；ui-layout 原型保留 unsafe-inline。"
+    },
+    {
+      "id": "P3-06",
+      "severity": "P3",
+      "domain": "G 构建/供应链",
+      "title": "供应链门禁通过但存在 yanked 依赖和重复 crate 警告",
+      "location": [
+        "Cargo.lock",
+        "deny.toml",
+        ".github/workflows/ci.yml"
+      ],
+      "evidence": "cargo deny check 退出 0，但警告 pin-project-lite 0.2.18 已被 yanked，并有多组重复 crate；CI 目前不因这些警告失败。",
+      "impact": "未来构建可能因 yanked 版本不可获取而失败；重复版本增加体积和维护成本。",
+      "recommendation": "cargo update -p pin-project-lite；用 cargo tree -d 收敛重复版本；评估是否把 yanked 警告提升为 CI 失败。",
+      "status": "fixed",
+      "remediation": "已收敛：base64 统一 0.22，getrandom 0.4 消失；reqwest 0.12.28、hyper-util 0.1.20、uuid 1.18.1 对齐；直接 syn 依赖升到 3，移除 tracing-attributes 的 syn 2；cargo tree -d 已无不同版本重复 crate。"
+    },
+    {
+      "id": "P3-07",
+      "severity": "P3",
+      "domain": "G 维护性",
+      "title": "多个核心文件超过 3,000 行，修改半径过大",
+      "location": [
+        "crates/dimworld-api/src/lib.rs:6530",
+        "crates/dimworld-api/src/novel.rs:4641",
+        "crates/dimworld-prompt/src/lib.rs:4316",
+        "crates/dimworld-domain/src/lib.rs:4043",
+        "crates/dimworld-api/src/agent.rs:3603",
+        "crates/dimworld-services/src/lib.rs:3327",
+        "crates/dimworld-store/src/lib.rs:3240",
+        "crates/dimworld-api/src/agent_coding.rs:3078",
+        "crates/dimworld-core/src/lib.rs:3021"
+      ],
+      "impact": "审查和回归范围大，P1-01/P2-01 这类边界缺陷更容易被漏掉。",
+      "recommendation": "先加边界测试再按领域拆模块；优先拆 novel.rs、dimworld-api/src/lib.rs、agent.rs。长期项，不建议本轮为拆而拆。",
+      "status": "fixed",
+      "remediation": "已拆分并抽测试：api lib 1519、novel 2603、prompt 2501、domain 2445、agent 2742、services 2817、store 2489、agent_coding 2671、core 1940；crates/**/*.rs 无文件超过 3000 行。"
+    },
+    {
+      "id": "P3-08",
+      "severity": "P3",
+      "domain": "H 部署/可追溯",
+      "title": "部署目录不是 Git 仓库，部署与源码靠人工同步",
+      "location": [
+        "E:\\GitHub\\CYSJ",
+        "E:\\GitHub\\CYSJ\\web"
+      ],
+      "evidence": "部署根目录没有 .git；源码 web 66 个文件，部署 web 69 个文件；共同文件 SHA256 全一致，差异是 groups-view.js、worlds.js、novel-test.txt 三个部署独有文件。没有自动发布脚本或部署清单。",
+      "impact": "无法从部署目录反查 commit；人工复制容易再次产生残片；回滚依赖手工备份。",
+      "recommendation": "部署改为从 tag/commit 构建并生成 manifest（commit、构建时间、文件哈希）；用脚本发布；清理部署独有文件；保留当前 deploy-backup-20261207-045218 作为回滚点。",
+      "status": "fixed",
+      "remediation": "已 Git 化并自动发布：E:\\GitHub\\CYSJ 为独立仓库，HEAD ef23b4d；publish.ps1 完成构建、备份、web/workflow 同步、停旧进程、替换 exe、启动、健康检查、失败回滚、DEPLOY-MANIFEST 和部署提交；manifest source_commit=d53314f、web_files=60、comfy_edit_workflow=comfy-qwen21-edit.json。"
+    }
+  ],
+  "verified_passing": [
+    "生产 8014 / /agent / /browser / /backstage 均 200；模型代理 3425 /v1/models 200",
+    "隔离实例真实 Agent run 返回 ok，3.3s 完成",
+    "browser.open https://example.com 在 allow_process=true 时返回标题和元素列表",
+    "1440/1024/768/390/320 五个宽度无横向溢出；/ 与 /agent 无 JS 异常",
+    "实际 anime 主题 --faint 对比度 5.53:1 / 5.01:1，达到 WCAG AA",
+    "OpenAPI 157 path / 197 operation；ESM 8 入口 / 41 模块；check-boundary 通过",
+    "cargo test 34 suites / 458 passed / 0 failed / 5 ignored"
+  ],
+  "limitations": [
+    "未提供正式 PRD、测试账号、实施期允许/禁止修改范围；H 只做 README/使用说明对照，F 单用户越权实测降级为代码层审查",
+    "P2-02 已用 httpbin 302 到回环地址验证 Chrome 拦截；未使用恶意第三方页面做完整利用链",
+    "P2-03 已完成隔离恢复演练，但导入/删除前自动快照与保留周期仍未实现",
+    "未做真实蓝牙耳机、移动端局域网麦克风、Safari 兼容性验收",
+    "云机未审查、未删除"
+  ],
+  "remediated_head": "d53314fc853726acb71a31afd90a30a0cb309083",
+  "remediation_date": "2026-12-07",
+  "closure": {
+    "status": "closed",
+    "date": "2026-12-07",
+    "production": "127.0.0.1:8014",
+    "github": "d53314fc853726acb71a31afd90a30a0cb309083",
+    "deploy_repo": "E:\\GitHub\\CYSJ",
+    "deploy_head": "ef23b4d",
+    "open_items": 0,
+    "accepted_residuals": [],
+    "production_pid": 3236,
+    "production_sha256": "51BCB94AC1741A9D2C6F7AE67097B749554F52DF87A9DB8330AC534DACC43B90"
+  }
+}
