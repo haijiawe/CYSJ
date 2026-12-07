@@ -1,6 +1,6 @@
 # 源码目录审计（2026-12-07）
 
-对象：`E:\GitHub\CYSJ-hybrid-20261203`，分支 `refactor/layout-audit`。
+对象：`E:\GitHub\CYSJ-hybrid-20261203`，分支 `main`（原 `refactor/layout-audit` 已合入并删除）。
 
 ## 1. 构建边界与门禁
 

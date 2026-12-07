@@ -1,6 +1,6 @@
 # dimworld-api 样板重构记录
 
-分支：`refactor/layout-audit`
+分支：`main`（原 `refactor/layout-audit` 已合入并删除）
 范围：只移动源码文件、补 `#[path]` 和目录文档；不改业务行为、公开 API、依赖。
 
 ## 结果
