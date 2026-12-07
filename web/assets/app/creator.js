@@ -28,6 +28,9 @@ let researchRequestSeq = 0;
 let agentDraftPath = ".";
 let agentDraftRequestSeq = 0;
 let agentPreviewRequestSeq = 0;
+let threadBeforeProjects = null;
+let threadBeforeProjectsScroll = 0;
+let novelProjectsRequestSeq = 0;
 const drafts = new Map();
 const contextOn = { scene: true, cast: true, recent: true };
 
@@ -1099,6 +1102,7 @@ async function openAgentDraftFile(path) {
 async function showNovelProjects() {
   const thread = $("#creatorThread");
   if (!thread) return;
+  const requestSeq = ++novelProjectsRequestSeq;
   let projects = [];
   try {
     const response = await getJSON("api/creator/novel/projects");
@@ -1106,6 +1110,11 @@ async function showNovelProjects() {
   } catch (err) {
     toast(`草稿箱读不出来：${err.message}`, true);
     return;
+  }
+  if (requestSeq !== novelProjectsRequestSeq || kind !== "novel") return;
+  if (!thread.querySelector(".novel-preview")) {
+    threadBeforeProjects = thread.innerHTML;
+    threadBeforeProjectsScroll = thread.scrollTop;
   }
   thread.innerHTML = `<div class="novel-preview"><div class="novel-section-head">小说草稿箱<span id="novelProjectCount">${projects.length} 本</span></div>
     <p class="creator-note">这里保存的是导入草稿和章节记录；点一本继续改，或从第一章开始追加下一章。</p>
@@ -1460,6 +1469,14 @@ async function adoptPlot(draft) {
 
 function switchKind(next) {
   kind = next;
+  const thread = $("#creatorThread");
+  if (thread && next !== "novel" && thread.querySelector(".novel-preview")) {
+    thread.innerHTML = threadBeforeProjects || "";
+    thread.scrollTop = threadBeforeProjectsScroll;
+    threadBeforeProjects = null;
+    threadBeforeProjectsScroll = 0;
+    novelProjectsRequestSeq += 1;
+  }
   const researchMode = next === "research";
   document.querySelectorAll("#creatorTabs [data-kind]").forEach((button) => {
     const on = button.dataset.kind === next;
