@@ -38,9 +38,3 @@
 - [`远程多用户部署.md`](远程多用户部署.md)：历史多租户部署说明；当前二进制不再支持，只作参考。
 - [`timezone.md`](timezone.md)：时间与时区处理约定。
 - [`许可与来源说明.md`](许可与来源说明.md)：第三方依赖与素材来源。
-
-## 恢复记录
-
-- [`../RECOVERY.md`](../RECOVERY.md)：恢复工程入口。
-- [`../RECOVERY-STATUS-20261203.md`](../RECOVERY-STATUS-20261203.md)：恢复范围与差额。
-- [`../SOURCE-RECOVERY-AUDIT-20261203.md`](../SOURCE-RECOVERY-AUDIT-20261203.md)：源码恢复审计。

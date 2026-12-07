@@ -130,7 +130,7 @@ node tools/smoke-workflows.mjs --local-skills <技能根目录>
 
 不传 `--local-skills` 时媒体步骤跳过；`--base-url http://127.0.0.1:8014` 可直接冒烟现有实例。
 
-当前恢复工程的测试数以 `cargo test --workspace` 为准；`RECOVERY-STATUS-20261203.md` 记录了恢复范围与差额。
+测试数以 `cargo test --workspace` 为准。
 
 角色扮演基线见 [`docs/角色扮演评测基线.md`](docs/角色扮演评测基线.md)，Agent 运行层基线见 [`docs/Agent运行层评测基线.md`](docs/Agent运行层评测基线.md)。
 
