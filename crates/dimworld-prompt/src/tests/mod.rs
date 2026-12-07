@@ -1,4 +1,3 @@
-
 use super::*;
 use dimworld_domain::WorldInfoBook;
 

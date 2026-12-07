@@ -1,12 +1,12 @@
 //! Windows 自带 SAPI 离线语音。
 
 use super::*;
+use async_trait::async_trait;
 use std::fs;
-use tokio::io::{AsyncBufReadExt, BufReader};
 use std::path::PathBuf;
 use std::process::Stdio;
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
-use async_trait::async_trait;
 
 // ---------------------------------------------------------------------------
 // Windows 自带 SAPI 离线语音

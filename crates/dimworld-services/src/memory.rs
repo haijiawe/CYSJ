@@ -1,13 +1,13 @@
 //! Embedding 与本地 JSON 向量索引。
 
 use super::*;
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 // ---------------------------------------------------------------------------
 // 向量嵌入

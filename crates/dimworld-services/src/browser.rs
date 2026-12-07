@@ -1,9 +1,9 @@
 //! 内置浏览器 CDP 端口。
 
 use super::*;
-use std::path::PathBuf;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 // ---------------------------------------------------------------------------
 // 浏览器自动化（Chrome DevTools Protocol）
@@ -137,4 +137,3 @@ impl BrowserPort for CdpBrowser {
         Ok(BrowserResult { value })
     }
 }
-

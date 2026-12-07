@@ -1,11 +1,11 @@
 //! 图像生成/编辑端口与后端：OpenAI、Pollinations、ComfyUI、路由。
 
 use super::*;
-use std::sync::Arc;
 use async_trait::async_trait;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 /// 根据图片文件头选择落盘扩展名，避免把免费云端的 JPEG 存成 `.png`
 /// 后由静态文件服务发错 Content-Type。
@@ -102,7 +102,6 @@ pub trait ImagePort: Send + Sync {
         ))
     }
 }
-
 
 pub struct OpenAiImage {
     client: reqwest::Client,

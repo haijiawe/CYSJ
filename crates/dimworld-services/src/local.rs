@@ -1,8 +1,8 @@
 //! 本地 Intel AI PC 技能桥接。
 
 use super::*;
-use std::path::{Path, PathBuf};
 use async_trait::async_trait;
+use std::path::{Path, PathBuf};
 
 // ---------------------------------------------------------------------------
 // 本地 Intel AI PC 技能

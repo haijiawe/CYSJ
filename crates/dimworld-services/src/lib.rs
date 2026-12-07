@@ -23,8 +23,8 @@ pub use audio::{
 pub use browser::{BrowserPort, BrowserRequest, BrowserResult, CdpBrowser};
 pub use error::ServiceError;
 pub use image::{
-    ComfyUiImage, ImageBackend, ImageEditRequest, ImagePort, ImageRequest, ImageResult, OpenAiImage,
-    PollinationsImage, RoutedImage, image_extension,
+    ComfyUiImage, ImageBackend, ImageEditRequest, ImagePort, ImageRequest, ImageResult,
+    OpenAiImage, PollinationsImage, RoutedImage, image_extension,
 };
 pub use local::LocalSkillMedia;
 pub use memory::{
