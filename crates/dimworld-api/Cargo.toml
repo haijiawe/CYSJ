@@ -24,7 +24,7 @@ regex = "1"
 syn = { version = "2", default-features = false, features = ["full", "parsing", "printing", "extra-traits"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
-reqwest = { version = "0.13", default-features = false, features = ["native-tls", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "stream"] }
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "io-util", "process"] }
 tokio-stream = { version = "0.1", features = ["sync"] }

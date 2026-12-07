@@ -10,7 +10,7 @@ description = "文件存储：角色卡 PNG tEXt、聊天 JSONL、世界书 JSON
 dimworld-domain = { path = "../dimworld-domain" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-base64 = "0.23"
+base64 = "0.22"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2"

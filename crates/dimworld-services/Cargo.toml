@@ -8,8 +8,8 @@ description = "TTS、图像、嵌入与本地向量索引；全部走普通 HTTP
 
 [dependencies]
 async-trait = "0.1"
-base64 = "0.23"
-reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls", "multipart", "query"] }
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "native-tls", "multipart"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
