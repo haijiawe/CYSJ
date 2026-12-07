@@ -1417,6 +1417,32 @@ async fn generate_group_persists_user_turn_and_speaker_reply() {
 }
 
 #[tokio::test]
+async fn generate_group_retries_once_when_first_reply_has_only_reasoning() {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let app = group_app(Arc::new(ReasoningThenContentModel {
+        calls: calls.clone(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/generate",
+        Some(json!({ "speaker_id": "lyra", "user_input": "今晚怎么样" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let raw = body["raw"].as_str().unwrap_or_default();
+    assert!(raw.contains("这次有正文了。"), "{raw}");
+    assert!(!raw.contains("第一次只想了很久。"), "{raw}");
+    assert!(raw.contains("第二次想清楚了。"), "{raw}");
+
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    assert_eq!(chat.messages.len(), 2);
+    assert_eq!(chat.messages[1].speaker_id(), Some("lyra"));
+    assert_eq!(chat.messages[1].active_text(), "这次有正文了。");
+}
+
+#[tokio::test]
 async fn generate_group_forwards_composer_author_note() {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let app = group_app(Arc::new(SceneAuditModel {
@@ -1438,7 +1464,9 @@ async fn generate_group_forwards_composer_author_note() {
     tokio::time::sleep(std::time::Duration::from_millis(80)).await;
     let prompts = seen.lock().unwrap();
     assert!(
-        prompts.iter().any(|prompt| prompt.contains("请用英文（English）回复")),
+        prompts
+            .iter()
+            .any(|prompt| prompt.contains("请用英文（English）回复")),
         "author_note 没有进入群聊提示词：{prompts:?}"
     );
 }

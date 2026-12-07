@@ -923,7 +923,7 @@ pub(crate) async fn generate_group(
             .map_err(ApiError::from_store)?;
     }
 
-    let chat_request = state.engine.chat_request_for(&build);
+    let mut chat_request = state.engine.chat_request_for(&build);
     let engine = state.engine.clone();
     let auto_extract = state
         .engine
@@ -953,40 +953,61 @@ pub(crate) async fn generate_group(
     tokio::spawn(async move {
         // 租约活到这一轮回复落盘、usage 结算和 Done 帧发完。
         let _generation_lease = generation_lease;
-        let mut stream = match engine.model.stream_chat(chat_request).await {
-            Ok(stream) => stream,
-            Err(err) => {
-                send_event(
-                    &tx,
-                    StreamEvent::Error {
-                        message: err.to_string(),
-                    },
-                )
-                .await;
-                return;
-            }
-        };
+        // 上游偶尔只吐推理、没有正文。群聊和单聊一样先静默重试一次，
+        // 第二次给更大的 token 预算；两次都没有正文才向客户端报错。
+        let mut attempt = 0;
+        let (reply, text) = loop {
+            attempt += 1;
+            let mut stream = match engine.model.stream_chat(chat_request.clone()).await {
+                Ok(stream) => stream,
+                Err(err) => {
+                    send_event(
+                        &tx,
+                        StreamEvent::Error {
+                            message: err.to_string(),
+                        },
+                    )
+                    .await;
+                    return;
+                }
+            };
 
-        // 取消、上游报错、客户端断开：和单聊走同一条 pump，语义只有一份。
-        let Some(reply) = pump(&mut stream, &tx).await else {
-            return;
-        };
-        let Reply {
-            text,
-            reasoning,
-            usage,
-        } = reply;
-        let text = finalize_text(&rules, &card_regex, &text);
-        if text.trim().is_empty() {
+            // 取消、上游报错、客户端断开：和单聊走同一条 pump，语义只有一份。
+            let Some(reply) = pump(&mut stream, &tx).await else {
+                return;
+            };
+            let current_text = finalize_text(&rules, &card_regex, &reply.text);
+            if !current_text.trim().is_empty() {
+                break (reply, current_text);
+            }
+            if attempt <= 1 {
+                let previous = chat_request.max_tokens.unwrap_or(2048);
+                chat_request.max_tokens = Some(previous.saturating_mul(2).min(16_384));
+                tracing::warn!(
+                    attempt,
+                    reasoning_chars = reply.reasoning.chars().count(),
+                    next_max_tokens = chat_request.max_tokens.unwrap_or_default(),
+                    "群聊上游只返回推理或空正文，自动重试一次"
+                );
+                continue;
+            }
+            let message = if reply.reasoning.trim().is_empty() {
+                "模型没有返回正文，本轮未保存"
+            } else {
+                "模型只返回了推理、没有正文，本轮未保存；请重试"
+            };
             send_event(
                 &tx,
                 StreamEvent::Error {
-                    message: "模型只返回了推理、没有正文，本轮未保存；请重试".into(),
+                    message: message.into(),
                 },
             )
             .await;
             return;
-        }
+        };
+        let Reply {
+            reasoning, usage, ..
+        } = reply;
         let turn = GroupTurn {
             group_id: &group_id,
             chat_id: &chat_id,
