@@ -7,9 +7,9 @@
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
-        "E:\\GitHub\\CYSJ-hybrid-20261203"
+        "E:\\GitHub\\CYSJ-source"
       ],
-      "cwd": "E:\\GitHub\\CYSJ-hybrid-20261203",
+      "cwd": "E:\\GitHub\\CYSJ-source",
       "permission": "read",
       "tool_prefix": "fs.",
       "timeout_ms": 20000,

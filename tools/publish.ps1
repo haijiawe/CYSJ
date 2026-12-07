@@ -1,5 +1,5 @@
 param(
-    [string]$Source = 'E:\GitHub\CYSJ-hybrid-20261203',
+    [string]$Source = 'E:\GitHub\CYSJ-source',
     [string]$Deploy = 'E:\GitHub\CYSJ',
     [string]$TargetDir = 'D:\hearth-target',
     [string]$RuntimeDir = 'E:\cysj-target-perf\release',

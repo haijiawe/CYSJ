@@ -3,7 +3,7 @@ param(
     [string]$Deploy = 'E:\GitHub\CYSJ',
     [string]$DataDir = 'E:\GitHub\CYSJ\data',
     [int]$Port = 8014,
-    [string]$Workspace = 'E:\GitHub\CYSJ-hybrid-20261203',
+    [string]$Workspace = 'E:\GitHub\CYSJ-source',
     [string]$ApiBase = 'http://127.0.0.1:3425/v1',
     [string]$Model = 'auto/hy4flash-free',
     [string]$ComfyBase = 'http://127.0.0.1:8188',
