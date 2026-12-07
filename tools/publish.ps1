@@ -140,10 +140,9 @@ try {
     }
     $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding utf8
 
-    Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
-
     if (-not $NoRestart) {
         Stop-PortOwner $Port
+        Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
         Start-Production
         if (-not (Wait-Health $Port 60)) {
             Write-Warning "新版本健康检查失败，回滚"
@@ -155,6 +154,10 @@ try {
             Start-Production
             throw "部署失败，已回滚到 $oldExeBackup"
         }
+    } elseif ((Get-FreePortOwner $Port) -eq 0) {
+        Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
+    } else {
+        Write-Warning "NoRestart 且端口 $Port 仍在运行；保留旧 exe，不替换运行中的文件"
     }
 
     if (Test-Path (Join-Path $Deploy '.git')) {
