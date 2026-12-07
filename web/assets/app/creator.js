@@ -1557,7 +1557,13 @@ function clearNovelFile() {
 }
 
 export function initCreator() {
-  document.addEventListener("dimworld:open-creator", () => openCreator({ fromAgent: true }));
+  document.addEventListener("dimworld:open-creator", (event) => {
+    const detail = event.detail || {};
+    openCreator({
+      fromAgent: detail.fromAgent !== false,
+      kind: detail.kind,
+    });
+  });
   document.addEventListener("dimworld:close-creator", closeCreator);
   $("#novelImportBtn")?.addEventListener("click", () => openCreator({ kind: "novel" }));
   $("#researchBtn")?.addEventListener("click", () => openCreator({ kind: "research" }));

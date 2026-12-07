@@ -497,7 +497,10 @@ function sceneWorldOptions(selected) {
 
 function openNewSceneModal() {
   if (!state.characters.length) {
-    toast("角色库还是空的，先导入角色卡", true);
+    toast("角色库还是空的，先让设定师生成一组，或导入角色卡", true);
+    document.dispatchEvent(new CustomEvent("dimworld:open-creator", {
+      detail: { fromAgent: false, kind: "ensemble" },
+    }));
     return;
   }
   const defaultWorld = state.activeWorld && state.activeWorld !== UNBOUND
