@@ -90,6 +90,10 @@ try {
     if (Test-Path $workflowSource) {
         Copy-Item -LiteralPath $workflowSource -Destination (Join-Path $Deploy 'comfy-qwen21-t2i.json') -Force
     }
+    $editWorkflowSource = Join-Path $Source 'deploy\comfy\qwen21-edit.json'
+    if (Test-Path $editWorkflowSource) {
+        Copy-Item -LiteralPath $editWorkflowSource -Destination (Join-Path $Deploy 'comfy-qwen21-edit.json') -Force
+    }
 
     $scriptSource = Join-Path $Source 'tools'
     $scriptDeploy = Join-Path $Deploy 'scripts'
@@ -130,9 +134,11 @@ try {
         comfy_base = 'http://127.0.0.1:8188'
         comfy_checkpoint = 'qwen_image_2.1_turbo_int8_convrot.safetensors'
         comfy_workflow = 'comfy-qwen21-t2i.json'
+        comfy_edit_workflow = 'comfy-qwen21-edit.json'
         image_mode = 'local'
         image_model = 'qwen_image_2.1_turbo'
         image_backend = 'comfyui-qwen-image-2.1-turbo'
+        image_edit_backend = 'comfyui-qwen-image-edit-2511'
         data_dir = $DataDir
         port = $Port
         deployed_at = (Get-Date).ToString('o')

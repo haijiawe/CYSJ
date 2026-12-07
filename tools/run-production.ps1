@@ -8,7 +8,8 @@ param(
     [string]$Model = 'auto/hy4flash-free',
     [string]$ComfyBase = 'http://127.0.0.1:8188',
     [string]$ComfyCheckpoint = 'qwen_image_2.1_turbo_int8_convrot.safetensors',
-    [string]$ComfyWorkflow = ''
+    [string]$ComfyWorkflow = '',
+    [string]$ComfyEditWorkflow = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,6 +18,7 @@ if (-not (Test-Path -LiteralPath $exe)) { throw "找不到可执行文件: $exe"
 if (-not (Test-Path -LiteralPath $DataDir)) { throw "找不到数据目录: $DataDir" }
 if (-not (Test-Path -LiteralPath (Join-Path $Deploy 'web'))) { throw "找不到部署 web 目录" }
 if (-not $ComfyWorkflow) { $ComfyWorkflow = Join-Path $Deploy 'comfy-qwen21-t2i.json' }
+if (-not $ComfyEditWorkflow) { $ComfyEditWorkflow = Join-Path $Deploy 'comfy-qwen21-edit.json' }
 
 $existing = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($existing) { throw "端口 $Port 已被 PID $($existing.OwningProcess) 占用；先停止旧进程" }
@@ -42,6 +44,7 @@ $arguments = @(
     '--comfy-base', $ComfyBase,
     '--comfy-checkpoint', $ComfyCheckpoint,
     '--comfy-workflow', $ComfyWorkflow,
+    '--comfy-edit-workflow', $ComfyEditWorkflow,
     '--image-mode', 'local',
     '--image-model', 'qwen_image_2.1_turbo'
 )

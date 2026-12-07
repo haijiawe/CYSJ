@@ -678,14 +678,15 @@ fn parse_image_response(value: Value) -> Result<ImageResult, ServiceError> {
 ///
 /// 走 ComfyUI 自带的 `/prompt`、`/history`、`/view`、`/upload/image` 接口，
 /// 不依赖 OpenAI 兼容层。默认文生图工作流使用标准 KSampler 节点；也可以用
-/// `workflow` 覆盖成宿主自己的 JSON 工作流，模板变量支持
+/// `workflow` / `edit_workflow` 覆盖成宿主自己的 JSON 工作流，模板变量支持
 /// `{{prompt}}`、`{{negative}}`、`{{width}}`、`{{height}}`、`{{seed}}`、
-/// `{{checkpoint}}`。
+/// `{{checkpoint}}`、`{{image}}`。
 pub struct ComfyUiImage {
     client: reqwest::Client,
     base_url: String,
     checkpoint: Option<String>,
     workflow: Option<Value>,
+    edit_workflow: Option<Value>,
     negative_prompt: String,
 }
 
@@ -703,6 +704,18 @@ impl ComfyUiImage {
         base_url: impl Into<String>,
         checkpoint: Option<String>,
         workflow: Option<Value>,
+        negative_prompt: Option<String>,
+    ) -> Result<Self, ServiceError> {
+        Self::connect_with_edit(base_url, checkpoint, workflow, None, negative_prompt).await
+    }
+
+    /// 同 [`Self::connect`]，额外提供图片编辑工作流；编辑工作流可使用
+    /// `{{image}}` 引用已上传到 ComfyUI 的源图。
+    pub async fn connect_with_edit(
+        base_url: impl Into<String>,
+        checkpoint: Option<String>,
+        workflow: Option<Value>,
+        edit_workflow: Option<Value>,
         negative_prompt: Option<String>,
     ) -> Result<Self, ServiceError> {
         let base_url = trim_base(&base_url.into());
@@ -731,6 +744,7 @@ impl ComfyUiImage {
             base_url,
             checkpoint,
             workflow,
+            edit_workflow,
             negative_prompt: negative_prompt
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| "low quality, blurry, watermark, text".into()),
@@ -951,17 +965,34 @@ impl ImagePort for ComfyUiImage {
     async fn edit(&self, request: ImageEditRequest) -> Result<ImageResult, ServiceError> {
         let (width, height) = comfy_size(request.size.as_deref())?;
         let seed = comfy_seed();
-        let checkpoint = self.checkpoint()?.to_string();
         let source = self.upload(request.image, &request.extension).await?;
-        let workflow = comfy_img2img_workflow(
-            &source,
-            &request.prompt,
-            &self.negative_prompt,
-            width,
-            height,
-            seed,
-            &checkpoint,
-        );
+        let workflow = if let Some(template) = &self.edit_workflow {
+            let vars = vec![
+                ("prompt", Value::String(request.prompt.clone())),
+                ("negative", Value::String(self.negative_prompt.clone())),
+                ("seed", json!(seed)),
+                ("image", Value::String(source.clone())),
+            ];
+            let workflow = apply_comfy_template(template.clone(), &vars);
+            if contains_comfy_placeholder(&workflow) {
+                return Err(ServiceError::Protocol(
+                    "ComfyUI 编辑 workflow 还有未解析的模板变量；只支持 prompt/negative/seed/image"
+                        .into(),
+                ));
+            }
+            workflow
+        } else {
+            let checkpoint = self.checkpoint()?.to_string();
+            comfy_img2img_workflow(
+                &source,
+                &request.prompt,
+                &self.negative_prompt,
+                width,
+                height,
+                seed,
+                &checkpoint,
+            )
+        };
         let prompt_id = self.queue(workflow).await?;
         let image = self.wait_for_image(&prompt_id).await?;
         let bytes = self.download(&image).await?;

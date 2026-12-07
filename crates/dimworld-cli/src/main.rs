@@ -93,6 +93,8 @@ struct Args {
     comfy_checkpoint: String,
     /// 可选的 ComfyUI API workflow JSON；支持 prompt/negative/width/height/seed/checkpoint 模板变量。
     comfy_workflow: Option<PathBuf>,
+    /// 可选的 ComfyUI 图片编辑 workflow JSON；支持 prompt/negative/seed/image 模板变量。
+    comfy_edit_workflow: Option<PathBuf>,
     /// ComfyUI 负面提示词；留空时用内置的低质量/水印排除词。
     comfy_negative: String,
     /// 本地 Intel AI PC 技能根目录；仅当本机通过技能自带 AIPC 检查时注册媒体工具。
@@ -216,6 +218,12 @@ impl Default for Args {
             comfy_workflow: env_any(&["DIMWORLD_COMFY_WORKFLOW", "dimworld_COMFY_WORKFLOW"])
                 .map(PathBuf::from)
                 .filter(|path| !path.as_os_str().is_empty()),
+            comfy_edit_workflow: env_any(&[
+                "DIMWORLD_COMFY_EDIT_WORKFLOW",
+                "dimworld_COMFY_EDIT_WORKFLOW",
+            ])
+            .map(PathBuf::from)
+            .filter(|path| !path.as_os_str().is_empty()),
             comfy_negative: env_or(&["DIMWORLD_COMFY_NEGATIVE", "dimworld_COMFY_NEGATIVE"], ""),
             local_skills: env_any(&["DIMWORLD_LOCAL_SKILLS_DIR", "dimworld_LOCAL_SKILLS_DIR"])
                 .map(PathBuf::from)
@@ -368,6 +376,7 @@ fn parse_args() -> anyhow::Result<Args> {
             "--comfy-base" => args.comfy_base = value()?,
             "--comfy-checkpoint" => args.comfy_checkpoint = value()?,
             "--comfy-workflow" => args.comfy_workflow = Some(PathBuf::from(value()?)),
+            "--comfy-edit-workflow" => args.comfy_edit_workflow = Some(PathBuf::from(value()?)),
             "--comfy-negative" => args.comfy_negative = value()?,
             "--local-skills" => args.local_skills = Some(PathBuf::from(value()?)),
             "--embedding-base" => args.embedding_base = value()?,
@@ -565,7 +574,7 @@ async fn main() -> anyhow::Result<()> {
     // ComfyUI 是通用本地后端，不要求 Intel AIPC。配置了地址才探测，
     // 探测失败不阻塞启动；auto 模式仍有云端可用。
     if !args.comfy_base.trim().is_empty() {
-        let workflow = match args.comfy_workflow.as_deref() {
+        let load_workflow = |path: Option<&std::path::Path>| match path {
             Some(path) => match std::fs::read_to_string(path) {
                 Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
                     Ok(value) if value.is_object() => Some(value),
@@ -585,12 +594,15 @@ async fn main() -> anyhow::Result<()> {
             },
             None => None,
         };
+        let workflow = load_workflow(args.comfy_workflow.as_deref());
+        let edit_workflow = load_workflow(args.comfy_edit_workflow.as_deref());
         let checkpoint = (!args.comfy_checkpoint.trim().is_empty())
             .then(|| args.comfy_checkpoint.trim().to_string());
-        match ComfyUiImage::connect(
+        match ComfyUiImage::connect_with_edit(
             args.comfy_base.clone(),
             checkpoint,
             workflow,
+            edit_workflow,
             Some(args.comfy_negative.clone()),
         )
         .await

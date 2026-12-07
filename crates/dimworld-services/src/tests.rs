@@ -1,4 +1,3 @@
-
 use super::*;
 
 #[test]
@@ -405,6 +404,25 @@ fn comfy_template_leaves_unknown_placeholder_visible() {
         &[("prompt", Value::String("猫".into()))],
     );
     assert!(contains_comfy_placeholder(&out));
+}
+
+#[test]
+fn comfy_edit_template_binds_uploaded_image() {
+    let template = json!({
+        "4": {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}},
+        "5": {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"prompt": "{{prompt}}"}}
+    });
+    let vars = vec![
+        ("prompt", Value::String("改成夜晚".into())),
+        ("image", Value::String("dimworld-source.png".into())),
+    ];
+    let out = apply_comfy_template(template, &vars);
+    assert_eq!(
+        out.pointer("/4/inputs/image").unwrap(),
+        "dimworld-source.png"
+    );
+    assert_eq!(out.pointer("/5/inputs/prompt").unwrap(), "改成夜晚");
+    assert!(!contains_comfy_placeholder(&out));
 }
 
 struct FakeImagePort {
