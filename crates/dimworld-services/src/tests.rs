@@ -1,4 +1,11 @@
 use super::*;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use async_trait::async_trait;
+use serde_json::{Value, json};
+use crate::image::{apply_comfy_template, comfy_size, contains_comfy_placeholder, pollinations_url};
+use crate::memory::hash_embed;
 
 #[test]
 fn image_extension_detects_png_jpeg_and_webp() {
