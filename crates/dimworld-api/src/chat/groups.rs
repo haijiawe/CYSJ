@@ -981,8 +981,10 @@ pub(crate) async fn generate_group(
                 break (reply, current_text);
             }
             if attempt <= 1 {
-                let previous = chat_request.max_tokens.unwrap_or(2048);
-                chat_request.max_tokens = Some(previous.saturating_mul(2).min(16_384));
+                let previous = chat_request.max_tokens.unwrap_or(1024);
+                // 群聊提示词比单聊更长，角色也更容易先进行大段推理；
+                // 只翻倍到 2048 仍可能被推理吃满，直接给 4 倍预算。
+                chat_request.max_tokens = Some(previous.saturating_mul(4).min(16_384));
                 tracing::warn!(
                     attempt,
                     reasoning_chars = reply.reasoning.chars().count(),
