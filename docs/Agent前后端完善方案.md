@@ -324,7 +324,7 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 12. 2026-12-06 本机实测：以 `--agent-workspace E:\GitHub\CYSJ-hybrid-20261203` 启动后，
     `GET /api/agent/tools` 返回 21 个工具，`workspace` 为项目根目录；Agent 页面显示
     「文件工作区：E:\GitHub\CYSJ-hybrid-20261203」，工具计数 `21/21`（当时版本；本轮已扩到 25）。
-13. 2026-12-06 本机真实运行：`file.glob` 找到 `crates/dimworld-api/src/agent_general.rs`，
+13. 2026-12-06 本机真实运行：`file.glob` 找到 `crates/dimworld-api/src/agent/general.rs`，
     `file.grep` 搜到 `file.delete` 第 1085 行；另一轮流式运行中批准 `file.write` 写入
     `agent-e2e/note.txt`（内容 `first`），再依次批准 `file.edit` 改成 `second`、`file.move`
     改名为 `renamed.txt`、`file.delete` 删除；运行后文件确实不存在，测试目录已清理。
@@ -345,7 +345,7 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     `agent-e2e/demo/src/main.rs:3:26`；`file.patch` 修改后再次诊断返回
     `success=true`、`errors=0`、`exit_code=0`，运行状态 `completed`，最终只改了该文件。
     同一轮真实运行 `274b23df-d818-421d-91ee-1baef2478849` 用 `code.search`
-    把 `FilePatchTool` 定位到 `crates/dimworld-api/src/agent_coding.rs:47`。
+    把 `FilePatchTool` 定位到 `crates/dimworld-api/src/agent/coding/mod.rs:47`。
     `file.patch` 创建/修改/删除与 `file.rollback` 恢复另有单元测试
     `patch_edits_multiple_files_and_rolls_back`、`patch_creates_and_deletes_files`、
     `patch_rejects_bad_hunk_without_writing`；临时 E2E 项目已清理。

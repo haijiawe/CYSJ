@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 const SOURCES = [
   "crates/dimworld-api/src/lib.rs",
-  "crates/dimworld-api/src/browser_ui.rs",
+  "crates/dimworld-api/src/browser/ui.rs",
 ];
 
 /** 从 openParen 位置找到配对的右括号，跳过字符串与注释。 */

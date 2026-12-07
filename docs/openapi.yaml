@@ -2,13 +2,13 @@ openapi: 3.1.0
 info:
   title: Dimworld API
   version: 0.1.0
-  description: 'Dimworld API 路径清单。`paths` 已覆盖 `crates/dimworld-api/src/lib.rs` 和 `crates/dimworld-api/src/browser_ui.rs` 中
+  description: 'Dimworld API 路径清单。`paths` 已覆盖 `crates/dimworld-api/src/lib.rs` 和 `crates/dimworld-api/src/browser/ui.rs` 中
     Axum router 的全部 path 和 method；核心路由有详细请求/响应 schema，其余路由的 operation 标记为 `x-dimworld-contract-level: inventory`，只保证路径和方法存在，具体
     schema 仍需按源码补齐。可用 `node tools/check-openapi-routes.mjs` 检查漂移。'
   x-route-inventory:
     paths: 157
     operations: 197
-    source: crates/dimworld-api/src/lib.rs + browser_ui.rs
+    source: crates/dimworld-api/src/lib.rs + browser/ui.rs
 servers:
 - url: http://127.0.0.1:8000
 security:

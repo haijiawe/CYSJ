@@ -332,17 +332,29 @@ pub struct PendingMcpOAuth {
 }
 
 mod agent;
+#[path = "agent/approval.rs"]
 mod agent_approval;
+#[path = "agent/coding/mod.rs"]
 mod agent_coding;
+#[path = "agent/creator.rs"]
 mod agent_creator;
+#[path = "agent/general.rs"]
 mod agent_general;
+#[path = "agent/aux_stream.rs"]
 mod aux_stream;
+#[path = "browser/ui.rs"]
 mod browser_ui;
+#[path = "creation/creator.rs"]
 mod creator;
+#[path = "chat/ensemble.rs"]
 mod ensemble;
+#[path = "settings/mcp.rs"]
 mod mcp_admin;
+#[path = "creation/novel/mod.rs"]
 mod novel;
+#[path = "memory/recall.rs"]
 mod recall;
+#[path = "creation/research.rs"]
 mod research;
 
 pub use agent_approval::AgentApprovalHub;
@@ -1494,16 +1506,25 @@ async fn asset_version(web_dir: &std::path::Path, asset: &str) -> Option<String>
     Some(secs.to_string())
 }
 mod characters;
+#[path = "chat/director.rs"]
 mod director;
+#[path = "characters/expressions.rs"]
 mod expressions;
+#[path = "chat/generate.rs"]
 mod generate;
+#[path = "chat/groups.rs"]
 mod groups;
 mod media;
 mod memory;
+#[path = "chat/messages.rs"]
 mod messages;
+#[path = "settings/prefs.rs"]
 mod prefs;
+#[path = "chat/scene.rs"]
 mod scene;
+#[path = "settings/system.rs"]
 mod system;
+#[path = "memory/vectors.rs"]
 mod vectors;
 
 use characters::*;

@@ -125,7 +125,7 @@ node tools/check-boundary.mjs
 
 新增一个工作面时，按这条链改：
 
-1. `crates/dimworld-api/src/creator.rs`：`kind` 分发、请求字段、检查与修复。
+1. `crates/dimworld-api/src/creation/creator.rs`：`kind` 分发、请求字段、检查与修复。
 2. `crates/dimworld-api/src/lib.rs`：路由注册与路由测试。
 3. `web/index.html`：页签和输入区 DOM。
 4. `web/assets/app/creator.js`：`KIND_LABEL`、预览卡、检查、采用函数。
