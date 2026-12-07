@@ -242,11 +242,14 @@ function renderSpeakerSelect() {
   }
   const continueLabel = $("#continueLabel");
   const continueBtn = $("#continueBtn");
-  if (continueLabel) continueLabel.textContent = multi ? "自由接话" : "继续";
-  if (continueBtn) continueBtn.title = multi ? "把这一句交给在场角色，由他们自己接" : "让角色接着上一句继续";
+  const sendBtn = $("#sendBtn");
+  if (sendBtn) sendBtn.title = multi ? "发送给在场角色，由多个角色分别接话" : "发送";
+  if (continueLabel) continueLabel.textContent = multi ? "多人接话" : "继续";
+  if (continueBtn) continueBtn.title = multi ? "把这一句交给在场角色，由他们分别接话" : "让角色接着上一句继续";
   if (!wrap || !select) return;
   const groupMode = scene && state.sceneMode === "group" && group;
-  wrap.hidden = !groupMode || !multi;
+  // 多人场景的发送键默认走多 agent 接话，不再让用户误以为要手动指定一个发言人。
+  wrap.hidden = !groupMode || multi;
   if (!groupMode) {
     state.sceneSpeakerId = "";
     select.innerHTML = "";
@@ -973,14 +976,14 @@ export async function runFreeScene() {
   input.value = "";
   const live = document.createElement("div");
   live.className = "scene-live";
-  live.innerHTML = '<div class="scene-live-head">在场角色正在接话…</div>';
+  live.innerHTML = '<div class="scene-live-head">在场角色分别接话…</div>';
   $("#messages").appendChild(live);
   try {
     const response = await groupRequest(
       group.id,
       state.groupChatId,
       "scene",
-      { user_input: text, max_messages: 4, author_note: composerInstruction() || null },
+      { user_input: text, max_messages: 2, force_multi: true, author_note: composerInstruction() || null },
       state.controller.signal,
     );
     await readSSE(response, (event) => {

@@ -57,6 +57,9 @@ pub(crate) struct GroupSceneRequest {
     /// 前端传入的输出风格/语言注；与舞台注合并后进入作者注。
     #[serde(default)]
     pub author_note: Option<String>,
+    /// 多人接话：允许多个在场角色各说一句，而不是主接话人开口后其他人默认 pass。
+    #[serde(default)]
+    pub force_multi: bool,
 }
 
 struct SceneCast {
@@ -221,6 +224,7 @@ pub(crate) async fn generate_group_scene(
         Some(&ensemble_author_note(
             pending_note.as_deref(),
             private_to.is_some(),
+            request.force_multi,
         )),
         request.author_note.as_deref(),
     )
@@ -230,7 +234,7 @@ pub(crate) async fn generate_group_scene(
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
         let is_baton = speaker_id == baton_id;
         let actor_input = apply_character_regex_scripts(&card, &user_input, RegexTarget::UserInput);
-        let actor_note = actor_baton_note(&note, is_baton, &baton_name);
+        let actor_note = actor_baton_note(&note, is_baton, &baton_name, request.force_multi);
         let actor_note = actor_voice_note(&actor_note, &chat, &speaker_id, is_baton);
         let memory =
             recall_group_memory_bundle(&state, &scene_group, &chat_id, &speaker_id, &actor_input)
@@ -346,6 +350,7 @@ pub(crate) async fn generate_group_scene(
     let baton_id_for_task = baton_id.clone();
     let baton_name_for_task = baton_name.clone();
     let max_messages_for_task = max_messages;
+    let force_multi_for_task = request.force_multi;
     let force_all_attempts = !request.speaker_ids.is_empty();
 
     tokio::spawn(async move {
@@ -374,7 +379,9 @@ pub(crate) async fn generate_group_scene(
             // 时先轮到主接话人、被点名的人反而没机会。
             attempts.sort_by_key(|plan| !addressed_names.iter().any(|name| name == &plan.name));
         }
-        let effective_max_messages = if force_all_attempts {
+        let effective_max_messages = if force_multi_for_task {
+            max_messages_for_task
+        } else if force_all_attempts {
             max_messages_for_task
         } else {
             match addressed_names.len() {
@@ -684,7 +691,7 @@ pub(crate) async fn generate_group_scene(
     Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
 }
 
-fn ensemble_author_note(stage: Option<&str>, private: bool) -> String {
+fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -> String {
     let mut note = String::new();
     if let Some(stage) = stage.map(str::trim).filter(|stage| !stage.is_empty()) {
         note.push_str("[当前舞台]\n");
@@ -696,14 +703,30 @@ fn ensemble_author_note(stage: Option<&str>, private: bool) -> String {
     }
     note.push_str(ENSEMBLE_RULES);
     note.push('\n');
+    if force_multi {
+        note.push_str(
+            "\n[多人接话模式]\n\
+             这一轮允许多个在场角色各说一句。主接话人先说；其他角色不要因为主接话人已经开口就默认 pass。\n\
+             有回应、补充、反对或追问就开口；没有新内容再 pass。每人仍然只写自己的动作和台词，不要替别人说话。\n",
+        );
+    }
     note
 }
 
 /// 把“你是主接话人 / 你本轮让话”压成一句具体指令，贴在通用规则后面。
 /// 每个演员的上下文独立，但都知道同一个主接话人，避免三个人同时抢答。
-fn actor_baton_note(note: &str, is_baton: bool, baton_name: &str) -> String {
+fn actor_baton_note(note: &str, is_baton: bool, baton_name: &str, force_multi: bool) -> String {
     if is_baton {
-        format!("[本轮主接话] 主接话人是你。你可以开口；如果没有新内容，也可以 pass。\n\n{note}")
+        let extra = if force_multi {
+            "其他在场角色也可能接话；你只写自己的动作和台词。"
+        } else {
+            "你可以开口；如果没有新内容，也可以 pass。"
+        };
+        format!("[本轮主接话] 主接话人是你。{extra}\n\n{note}")
+    } else if force_multi {
+        format!(
+            "[本轮主接话] 主接话人是{baton_name}。他先开口；这一轮允许多人各接一句，你有回应、补充、反对或追问就开口，没有新内容再 pass。\n\n{note}"
+        )
     } else {
         format!(
             "[本轮主接话] 主接话人是{baton_name}。他先开口；他开口后你默认 pass，只有必须纠正、阻止泄密或追问才插话。如果他没有开口，就轮到你判断。\n\n{note}"
@@ -1415,18 +1438,27 @@ mod tests {
 
     #[test]
     fn ensemble_note_keeps_stage_before_rules() {
-        let note = ensemble_author_note(Some("[暗场] 当前时间：晌午。"), false);
+        let note = ensemble_author_note(Some("[暗场] 当前时间：晌午。"), false, false);
         assert!(note.starts_with("[当前舞台]"));
         assert!(note.contains("晌午"));
         assert!(note.contains("群聊接话规则"));
         assert!(note.contains("主接话人"));
+        assert!(!note.contains("[多人接话模式]"));
+    }
+
+    #[test]
+    fn ensemble_note_allows_multi_speaker_when_requested() {
+        let note = ensemble_author_note(None, false, true);
+        assert!(note.contains("[多人接话模式]"));
+        assert!(note.contains("不要因为主接话人已经开口就默认 pass"));
     }
 
     #[test]
     fn baton_note_only_gives_the_floor_to_one_actor() {
-        let note = ensemble_author_note(None, false);
-        assert!(actor_baton_note(&note, true, "米拉").contains("主接话人是你"));
-        assert!(actor_baton_note(&note, false, "米拉").contains("你默认 pass"));
+        let note = ensemble_author_note(None, false, false);
+        assert!(actor_baton_note(&note, true, "米拉", false).contains("主接话人是你"));
+        assert!(actor_baton_note(&note, false, "米拉", false).contains("你默认 pass"));
+        assert!(actor_baton_note(&note, false, "米拉", true).contains("允许多人各接一句"));
     }
 
     #[test]

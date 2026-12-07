@@ -105,6 +105,10 @@ export function bind() {
     handleMessageAction(event).catch((err) => toast(err.message, true));
   });
   $("#sendBtn").addEventListener("click", () => {
+    if (state.sceneMode === "group" && (state.scene?.castIds?.length || 0) > 1) {
+      runFreeScene().catch((err) => toast(err.message, true));
+      return;
+    }
     if (state.sceneMode === "group") {
       sendSceneMessage("normal").catch((err) => toast(err.message, true));
       return;
@@ -133,7 +137,9 @@ export function bind() {
   $("#composerInput").addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (state.sceneMode === "group") {
+      if (state.sceneMode === "group" && (state.scene?.castIds?.length || 0) > 1) {
+        runFreeScene().catch((err) => toast(err.message, true));
+      } else if (state.sceneMode === "group") {
         sendSceneMessage("normal").catch((err) => toast(err.message, true));
       } else {
         send("normal");
