@@ -534,10 +534,14 @@ async fn run_with_options(
         state.task_status = "active".into();
     }
     if !should_run(mode, &state, turn, user_input) {
+        // 即使本轮不调用导演，也要把任务目标和初始化后的场景状态写回；
+        // 否则目标会永远停在第一次输入，检查点也会被反复重置。
+        save_state(chat, &state);
         return DirectorTurn::default();
     }
     if enforce_token_quota(api).await.is_err() {
         tracing::warn!("暗场导演：日额度已到，跳过本轮");
+        save_state(chat, &state);
         return DirectorTurn::default();
     }
 
@@ -611,6 +615,7 @@ async fn run_with_options(
             mode = ?mode,
             "暗场导演上下文超过预算，跳过本轮"
         );
+        save_state(chat, &state);
         return DirectorTurn::default();
     }
 
@@ -619,44 +624,72 @@ async fn run_with_options(
         InMessage::new("user", body),
     ];
     let max_tokens = if mode == DirectorMode::Full {
-        2_000
+        // 本地推理模型常先吐一千多 token 的思考，2000 会正好把正文挤空。
+        // 导演只是一次小决策，给足 4096 比整轮 no_op 更划算。
+        4_096
     } else {
         700
     };
-    let text = match ask_model(api, messages, max_tokens).await {
-        Ok((text, usage)) => {
-            let prompt_tokens = usage
-                .as_ref()
-                .map(|value| value.prompt_tokens as usize)
-                .unwrap_or(prompt_tokens);
-            let completion_tokens = usage
-                .as_ref()
-                .map(|value| value.completion_tokens as usize)
-                .unwrap_or_else(|| api.engine.count_tokens(&text));
-            let cached_tokens = usage
-                .as_ref()
-                .map(|value| value.cached_tokens as usize)
-                .unwrap_or(0);
-            record_generation_usage_tokens(
-                api.engine.as_ref(),
-                "director",
-                "导演",
-                chat_id,
-                prompt_tokens as u64,
-                completion_tokens as u64,
-                cached_tokens as u64,
-            )
-            .await;
-            text
+    let mut last_text = String::new();
+    let mut parsed = None;
+    // 本地模型常见“只出推理、不出正文”或 JSON 未闭合。导演一次失败就整轮
+    // no_op 会让目标滚动和场景推进看起来完全没生效，所以这里重试一次，
+    // 并明确要求第二次只交 JSON。
+    for attempt in 0..2 {
+        let mut attempt_messages = messages.clone();
+        if attempt > 0 {
+            attempt_messages.push(InMessage::new(
+                "user",
+                "上一次没有返回可解析的 JSON。现在只输出一个 JSON 对象，不要 markdown，不要解释，reason 不超过 30 字。",
+            ));
         }
-        Err(err) => {
-            tracing::warn!(error = %err, "暗场导演调用失败，本轮按无动作处理");
-            return DirectorTurn::default();
+        match ask_model(api, attempt_messages, max_tokens).await {
+            Ok((text, usage)) => {
+                let prompt_tokens = usage
+                    .as_ref()
+                    .map(|value| value.prompt_tokens as usize)
+                    .unwrap_or(prompt_tokens);
+                let completion_tokens = usage
+                    .as_ref()
+                    .map(|value| value.completion_tokens as usize)
+                    .unwrap_or_else(|| api.engine.count_tokens(&text));
+                let cached_tokens = usage
+                    .as_ref()
+                    .map(|value| value.cached_tokens as usize)
+                    .unwrap_or(0);
+                record_generation_usage_tokens(
+                    api.engine.as_ref(),
+                    "director",
+                    "导演",
+                    chat_id,
+                    prompt_tokens as u64,
+                    completion_tokens as u64,
+                    cached_tokens as u64,
+                )
+                .await;
+                last_text = text;
+                if let Some(value) = parse_json(&last_text) {
+                    parsed = Some(value);
+                    break;
+                }
+                tracing::warn!(
+                    attempt,
+                    output = %clip(&last_text, 240),
+                    "暗场导演返回的不是 JSON"
+                );
+            }
+            Err(err) => {
+                tracing::warn!(attempt, error = %err, "暗场导演调用失败");
+            }
         }
-    };
+    }
 
-    let Some(mut value) = parse_json(&text) else {
-        tracing::warn!(output = %clip(&text, 240), "暗场导演返回的不是 JSON，本轮跳过");
+    let Some(mut value) = parsed else {
+        save_state(chat, &state);
+        tracing::warn!(
+            output = %clip(&last_text, 240),
+            "暗场导演连续两次没有给出 JSON，本轮跳过"
+        );
         return DirectorTurn::default();
     };
 
@@ -1267,15 +1300,21 @@ async fn ask_model(
             .await
             .map_err(|err| err.to_string())?;
         let mut out = String::new();
+        let mut reasoning = String::new();
         let mut usage = None;
         while let Some(item) = stream.next().await {
             match item {
                 Ok(ChatDelta::Content(text)) => out.push_str(&text),
-                Ok(ChatDelta::Reasoning(_)) => {}
+                Ok(ChatDelta::Reasoning(text)) => reasoning.push_str(&text),
                 Ok(ChatDelta::Usage(value)) => usage = Some(value),
                 Ok(ChatDelta::ToolCall(_)) => {}
                 Err(err) => return Err(err.to_string()),
             }
+        }
+        // 有的本地推理模型把整段判断都放进 reasoning，正文为空。导演只需要
+        // 一个 JSON，正文为空时把 reasoning 交给上层解析，能救回一部分回合。
+        if out.trim().is_empty() {
+            out = reasoning;
         }
         Ok((out, usage))
     })
@@ -1296,7 +1335,49 @@ fn parse_json(text: &str) -> Option<Value> {
     if end <= start {
         return None;
     }
-    serde_json::from_str(&trimmed[start..=end]).ok()
+    let candidate = &trimmed[start..=end];
+    if let Ok(value) = serde_json::from_str(candidate) {
+        return Some(value);
+    }
+    // 模型常在 reason 字符串里直接换行，严格 JSON 会拒绝；只修字符串内的
+    // 裸控制字符，不碰结构，避免把合法转义改坏。
+    serde_json::from_str(&escape_raw_json_controls(candidate)).ok()
+}
+
+fn escape_raw_json_controls(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in input.chars() {
+        if in_string {
+            if escaped {
+                out.push(ch);
+                escaped = false;
+            } else {
+                match ch {
+                    '\\' => {
+                        out.push(ch);
+                        escaped = true;
+                    }
+                    '"' => {
+                        out.push(ch);
+                        in_string = false;
+                    }
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+                    _ => out.push(ch),
+                }
+            }
+        } else {
+            out.push(ch);
+            if ch == '"' {
+                in_string = true;
+            }
+        }
+    }
+    out
 }
 
 fn load_state(chat: &ChatFile) -> DirectorState {
@@ -1604,6 +1685,15 @@ mod tests {
         let text = "```json\n{\"action\":\"no_op\"}\n```";
         let value = parse_json(text).expect("应该能剥掉代码围栏");
         assert_eq!(value["action"], "no_op");
+    }
+
+    #[test]
+    fn parse_json_repairs_raw_newlines_in_string() {
+        let text = "{\n  \"action\": \"add_scene\",\n  \"reason\": \"玩家要去\n水泥厂\",\n  \"payload\": {\"name\": \"水泥厂\"}\n}";
+        let value = parse_json(text).expect("应该修掉字符串里的裸换行");
+        assert_eq!(value["action"], "add_scene");
+        assert_eq!(value["payload"]["name"], "水泥厂");
+        assert!(value["reason"].as_str().unwrap().contains("水泥厂"));
     }
 
     #[test]
