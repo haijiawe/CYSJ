@@ -130,6 +130,9 @@ try {
         comfy_base = 'http://127.0.0.1:8188'
         comfy_checkpoint = 'qwen_image_2.1_turbo_int8_convrot.safetensors'
         comfy_workflow = 'comfy-qwen21-t2i.json'
+        image_mode = 'local'
+        image_model = 'qwen_image_2.1_turbo'
+        image_backend = 'comfyui-qwen-image-2.1-turbo'
         data_dir = $DataDir
         port = $Port
         deployed_at = (Get-Date).ToString('o')
