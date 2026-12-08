@@ -7,7 +7,7 @@
   <script src="assets/viewport.js?v=1796269076"></script>
   <title>次元世界 · 角色扮演工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261208multiagent">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261208narrator">
   <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261207agent-layout" media="not all">
   </head>
 <body class="theme-anime">
@@ -202,7 +202,7 @@
             <button class="continue-btn voice-btn" id="voiceBtn" type="button" title="免提语音：点击开启麦克风，说完自动发送并朗读回复" aria-pressed="false">
               语音
             </button>
-            <button class="continue-btn" id="narrateBtn" title="把输入框内容作为 system 旁白插入聊天，不触发回复">
+            <button class="continue-btn" id="narrateBtn" title="输入为空时让独立旁白 Agent 写当前场景；有内容时作为手动 system 旁白插入">
               旁白
             </button>
             <button class="continue-btn" id="continueBtn" title="让角色接着上一句继续">
@@ -617,6 +617,7 @@
 
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
-  <script type="module" src="assets/dist/app.bundle.js?v=20261208multiagent"></script>
+  <script type="module" src="assets/dist/app.bundle.js?v=20261208narrator"></script>
 </body>
 </html>
+

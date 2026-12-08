@@ -351,6 +351,8 @@ mod browser_ui;
 mod creator;
 #[path = "chat/ensemble.rs"]
 mod ensemble;
+#[path = "chat/narrator.rs"]
+mod narrator;
 #[path = "settings/mcp.rs"]
 mod mcp_admin;
 #[path = "creation/novel/mod.rs"]
@@ -742,6 +744,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/groups/{id}/chats/{chat}/scene",
             post(ensemble::generate_group_scene),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/narrate",
+            post(narrator::generate_scene_narrator),
         )
         .route(
             "/api/groups/{id}/chats/{chat}/context",

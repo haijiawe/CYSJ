@@ -968,6 +968,18 @@ export async function runFreeScene() {
     toast("先写一句，让在场角色自己接", true);
     return;
   }
+  // 开场/转场的第一拍前先让独立旁白铺一次场景；同一场景已有旁白就跳过。
+  if (state.narrating) {
+    toast("旁白正在铺场景，稍等一拍", true);
+    return;
+  }
+  state.narrating = true;
+  try {
+    await ensureSceneNarration(text);
+  } finally {
+    state.narrating = false;
+  }
+  input.value = text;
   state.controller = new AbortController();
   setStreaming(true);
   renderGroupMessagesForSend();
@@ -1066,8 +1078,10 @@ export async function insertSceneNarration() {
   }
   const input = $("#composerInput");
   const text = input.value.trim();
+  // 输入框为空时，点「旁白」交给独立旁白 Agent 写当前画面；
+  // 输入框有内容时仍然保持原来的手动 system 旁白。
   if (!text) {
-    toast("先在输入框写下旁白内容", true);
+    await generateSceneNarration();
     return;
   }
   try {
@@ -1080,6 +1094,69 @@ export async function insertSceneNarration() {
     toast("旁白已插入");
   } catch (err) {
     toast(`插入旁白失败：${err.message}`, true);
+  }
+}
+
+function currentNarratorSceneKey() {
+  return state.scene?.group?.scene_name
+    || state.scene?.group?.name
+    || state.scene?.name
+    || "";
+}
+
+function hasSceneNarrator() {
+  const key = currentNarratorSceneKey();
+  return (state.groupChat?.messages || []).some((msg) => {
+    if (msg.extra?.narrator !== true) return false;
+    const tagged = msg.extra?.scene || "";
+    return !tagged || tagged === key;
+  });
+}
+
+async function requestSceneNarration(focus) {
+  const group = state.scene?.group;
+  if (!group || !state.groupChatId) return false;
+  try {
+    await postJSON(`${groupChatPath()}/narrate`, { focus: focus || null });
+    await loadGroupChat(group.id, state.groupChatId);
+    return true;
+  } catch (err) {
+    console.warn("旁白生成失败", err);
+    return false;
+  }
+}
+
+export async function generateSceneNarration() {
+  if (!state.scene?.group || state.narrating) return;
+  if (!state.groupChatId) {
+    await newSceneChat();
+    if (!state.groupChatId) return;
+  }
+  const focus = $("#composerInput")?.value.trim() || "";
+  state.narrating = true;
+  let ok = false;
+  try {
+    ok = await requestSceneNarration(focus);
+  } finally {
+    state.narrating = false;
+  }
+  toast(ok ? "旁白已生成" : "旁白没有生成，角色仍可继续", !ok);
+}
+
+async function ensureSceneNarration(focus) {
+  const castCount = state.scene?.castIds?.length || 0;
+  if (state.sceneMode !== "group" || castCount < 2 || !state.groupChat) return;
+  if (hasSceneNarrator()) return;
+  // 只在场景第一拍自动铺旁白；老会话已经演到一半时不补旁白，避免突然插入。
+  const turnsInScene = Number(
+    state.groupChat?.header?.chat_metadata?.dimworld_director?.turns_in_scene || 0,
+  );
+  const userTurns = (state.groupChat?.messages || []).filter((msg) => msg.is_user).length;
+  if (turnsInScene > 0 || userTurns > 1) return;
+  const ok = await requestSceneNarration(focus);
+  if (!ok) {
+    // 旁白是增强层，失败不能挡住玩家这一拍。
+    console.warn("开场旁白失败，继续让角色接话");
   }
 }
 

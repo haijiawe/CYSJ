@@ -134,14 +134,15 @@ export function renderGroupMessages() {
       return `<div class="memory"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div></div>`;
     }
     const isUser = !!msg.is_user;
+    const isNarrator = !isUser && msg.extra?.narrator === true;
     const hidden = !!msg.extra?.dimworld_hidden;
     const speaker = isUser ? null : findSpeaker(msg);
-    const name = msg.name || (isUser ? effective("user_name") || "User" : speaker?.name || "角色");
+    const name = isNarrator ? "旁白" : (msg.name || (isUser ? effective("user_name") || "User" : speaker?.name || "角色"));
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
       : assistantGroupAvatar(speaker, name, msg);
     return `
-        <div class="msg${isUser ? " user" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
+        <div class="msg${isUser ? " user" : ""}${isNarrator ? " narrator" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
           ${avatar}
           <div class="msg-body">
             <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span><span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>

@@ -209,6 +209,12 @@ a{color:inherit;text-decoration:none}
 .msg-top{display:flex;align-items:center;gap:7px;margin-bottom:5px;color:var(--faint);font-size:10px}
 .msg.user .msg-top{justify-content:flex-end}
 .msg-name{font-family:var(--serif);font-size:12.5px;color:#d9cdb9;letter-spacing:.02em}
+/* 旁白是独立层：不抢角色对白的边框，只留一段安静的画面文字。 */
+#messages.group-chat .msg.narrator{margin-top:4px;margin-bottom:22px}
+#messages.group-chat .msg.narrator .msg-body{max-width:min(700px,100%)}
+#messages.group-chat .msg.narrator .msg-name{color:#b7a483;font-size:11px;letter-spacing:.16em}
+#messages.group-chat .msg.narrator .bubble{padding:0 2px;background:transparent;border:0;box-shadow:none;color:#a99b87;font-style:italic;line-height:1.9}
+#messages.group-chat .msg.narrator .bubble-content{display:block}
 .msg-time{letter-spacing:.02em}
 .msg-token{
   margin-left:auto;padding:1px 5px;border:1px solid rgba(201,169,113,.16);border-radius:999px;
