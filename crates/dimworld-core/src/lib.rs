@@ -1289,7 +1289,7 @@ impl Engine {
             group_note.push_str(&format!("\n所属世界：{world}。"));
         }
         group_note.push_str(
-            "\n请只写当前发言者这一轮的动作与对白，不要替其他角色说话，不要复述整段群聊。保持各角色称呼与关系一致。",
+            "\n你不是旁白，也不是导演。请只写当前发言者这一轮的第一人称动作与对白；不要写其他角色的动作、台词、心理或旁白，不要用“他/她”叙述别人，不要替其他角色说话，不要复述整段群聊。保持各角色称呼与关系一致。",
         );
         if speaker.description.trim().is_empty() {
             speaker.description = group_note.trim().to_string();

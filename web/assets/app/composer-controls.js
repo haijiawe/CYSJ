@@ -127,7 +127,8 @@ function renderSceneMenu() {
   const items = scenes.length
     ? scenes.map((scene) => {
       const multi = scene.mode === "group" || (scene.castIds || []).length > 1;
-      const hint = `${multi ? "多人场景" : "单人场景"}${scene.subtitle ? ` · ${scene.subtitle}` : ""}`;
+      const agentCount = (scene.castIds || []).length;
+      const hint = `${multi ? "多人" : "单人"} · ${agentCount} 个 Agent${scene.subtitle ? ` · ${scene.subtitle}` : ""}`;
       return menuOption(
         `data-scene-id="${escapeAttr(scene.id)}"`,
         scene.title || scene.name || "未命名场景",
@@ -138,7 +139,7 @@ function renderSceneMenu() {
     : '<p class="composer-menu-note">这个世界里还没有场景。先新建一个，或到左侧切换世界。</p>';
   return `
     <div class="composer-menu-head">切换场景</div>
-    <p class="composer-menu-note">${scenes.length ? `当前世界共 ${scenes.length} 个场景。` : "当前世界没有可选场景。"}</p>
+    <p class="composer-menu-note">${scenes.length ? `当前世界共 ${scenes.length} 个场景；多人场景由每个角色独立接话，不是同一个模型扮演多人。` : "当前世界没有可选场景。"}</p>
     ${items}
     <div class="composer-menu-sep"></div>
     <button type="button" class="composer-menu-link" data-composer-action="new-scene">＋ 新建场景</button>`;

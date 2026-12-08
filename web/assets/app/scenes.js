@@ -169,7 +169,7 @@ function renderSceneList() {
       <span class="scene-kind ${scene.mode}">${kind}</span>
       <span class="scene-copy">
         <span class="scene-name">${escapeHtml(scene.title)}</span>
-        <span class="scene-sub">${escapeHtml(scene.subtitle || "")}${scene.castIds.length ? ` · ${scene.castIds.length} 位` : ""}</span>
+        <span class="scene-sub">${escapeHtml(scene.subtitle || "")}${scene.castIds.length ? ` · ${scene.castIds.length} 个 Agent` : ""}</span>
       </span>
       <span class="scene-arrow" aria-hidden="true">${scene.completed ? '<span class="scene-done" title="已走完">✓</span>' : ""}›</span>
     </button>`;
@@ -234,8 +234,8 @@ function renderSpeakerSelect() {
     chip.textContent = !scene
       ? "未选择场景"
       : state.sceneMode === "group"
-        ? `${multi ? "多人" : "单人"}场景 · ${castCount} 位`
-        : "单人场景";
+        ? `${multi ? "多人" : "单人"}场景 · ${castCount} 个 Agent`
+        : "单人场景 · 1 个 Agent";
     chip.title = scene
       ? `当前场景：${scene.title || scene.name || "未命名"}。点击切换`
       : "当前未选择场景；点击选择或新建";
@@ -979,7 +979,7 @@ export async function runFreeScene() {
       group.id,
       state.groupChatId,
       "scene",
-      { user_input: text, max_messages: 2, force_multi: true, author_note: composerInstruction() || null },
+      { user_input: text, max_messages: Math.min(Math.max(state.scene?.castIds?.length || 2, 2), 4), force_multi: true, author_note: composerInstruction() || null },
       state.controller.signal,
     );
     await readSSE(response, (event) => {

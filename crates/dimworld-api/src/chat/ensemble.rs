@@ -17,8 +17,8 @@ const DEFAULT_MAX_MESSAGES: usize = 4;
 const MAX_MESSAGES: usize = 6;
 #[allow(dead_code)]
 const MAX_ACTOR_CALLS: usize = 4;
-const ACTOR_MAX_TOKENS: u32 = 2400;
-const REACTION_MAX_TOKENS: u32 = 1600;
+const ACTOR_MAX_TOKENS: u32 = 900;
+const REACTION_MAX_TOKENS: u32 = 600;
 
 const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 这是多人在群里聊天，不是每句话都必须回。先判断你此刻要不要开口：
@@ -36,6 +36,8 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 12. 你可以回玩家，也可以回另一个角色；`to` 写你要回的人名，不知道就留空。
 13. 本轮有一个主接话人；他先开口。你会在 [本轮已说] 里看到同一轮前面的人说了什么；主接话人已经说了，你默认让话；他没开口，才轮到你判断。
 14. 同一轮已经发生的话以 [本轮已说] 为准；不要和它矛盾，不要重复，也不要假装没听见。
+15. 你只扮演当前角色一个人。只写自己的第一人称动作和台词；禁止写其他角色的动作、台词、心理或旁白，禁止用“他/她/他们”叙述别人。你不是旁白，也不是导演。
+16. 正文最多 120 个汉字：最多一句动作加两句台词。不要写小说段落，不要写镜头、环境总结或别人的反应。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
 {"speak":true,"text":"...","delay_ms":600,"to":"","interrupt":false}
@@ -694,7 +696,7 @@ fn ensemble_rules(force_multi: bool) -> String {
     ENSEMBLE_RULES
         .replace(
             "他先开口。你会在 [本轮已说] 里看到同一轮前面的人说了什么；主接话人已经说了，你默认让话；他没开口，才轮到你判断。",
-            "他先开口；你会在 [本轮已说] 里看到同一轮前面的人说了什么；这一轮允许多人各接一句，不要因为主接话人已经开口就默认 pass；有回应、补充、反对或追问就开口，没有新内容再 pass。",
+            "他先开口；你会在 [本轮已说] 里看到同一轮前面的人说了什么；这一轮是多 Agent 接话，每个在场角色都必须开口说一句，不要因为主接话人已经开口就 pass；只写自己的回应，不要替别人说话。",
         )
         .replace(
             "如果玩家没有点你的名字，而另一个在场角色已经能回答，你默认 pass；只有你要纠正一个确定错误、阻止他暴露你的秘密，才插话；不要补充背景，不要抢答。",
@@ -717,8 +719,8 @@ fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -
     if force_multi {
         note.push_str(
             "\n[多人接话模式]\n\
-             这一轮允许多个在场角色各说一句。主接话人先说；其他角色不要因为主接话人已经开口就默认 pass。\n\
-             有回应、补充、反对或追问就开口；没有新内容再 pass。每人仍然只写自己的动作和台词，不要替别人说话。\n",
+             这一轮是多 Agent 接话：每个在场角色都必须开口说一句。主接话人先说；其他角色不要因为主接话人已经开口就 pass。\n\
+             每人只写自己的动作和台词，不要替别人说话；没有新内容也必须给出自己的一个态度或一句短话。\n",
         );
     }
     note
@@ -727,20 +729,21 @@ fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -
 /// 把“你是主接话人 / 你本轮让话”压成一句具体指令，贴在通用规则后面。
 /// 每个演员的上下文独立，但都知道同一个主接话人，避免三个人同时抢答。
 fn actor_baton_note(note: &str, is_baton: bool, baton_name: &str, force_multi: bool) -> String {
+    let lock = "[角色锁定] 你只扮演当前角色一个人，不是旁白。只写自己的第一人称动作和台词；不要写其他角色的动作、台词、心理或旁白，不要用“他/她”叙述别人。\n\n";
     if is_baton {
         let extra = if force_multi {
             "这一轮你必须开口，先写自己的动作和台词；其他在场角色也可能接话。"
         } else {
             "你可以开口；如果没有新内容，也可以 pass。"
         };
-        format!("[本轮主接话] 主接话人是你。{extra}\n\n{note}")
+        format!("{lock}[本轮主接话] 主接话人是你。{extra}\n\n{note}")
     } else if force_multi {
         format!(
-            "[本轮主接话] 主接话人是{baton_name}。他先开口；这一轮允许多人各接一句，你有回应、补充、反对或追问就开口，不要默认 pass。\n\n{note}"
+            "{lock}[本轮主接话] 主接话人是{baton_name}。他先开口；这是多 Agent 接话，本轮每个在场角色都必须开口说一句，你不能 pass。只写自己的回应，不要替别人说话。\n\n{note}"
         )
     } else {
         format!(
-            "[本轮主接话] 主接话人是{baton_name}。他先开口；他开口后你默认 pass，只有必须纠正、阻止泄密或追问才插话。如果他没有开口，就轮到你判断。\n\n{note}"
+            "{lock}[本轮主接话] 主接话人是{baton_name}。他先开口；他开口后你默认 pass，只有必须纠正、阻止泄密或追问才插话。如果他没有开口，就轮到你判断。\n\n{note}"
         )
     }
 }
@@ -897,6 +900,7 @@ fn actor_voice_note(note: &str, chat: &ChatFile, speaker_id: &str, is_baton: boo
     } else {
         "这条如果要写动作，最多一句；能直接说就直说。".to_string()
     };
+    prefix.push_str(" 你是当前角色本人，不是旁白，也不是导演：只写自己的第一人称动作和台词，禁止写其他角色的动作、台词、心理或用“他/她”叙述别人。");
     if !is_baton {
         prefix.push_str(" 你是插话，最多两句。");
     }
@@ -1075,6 +1079,7 @@ async fn run_actor_plan(
             }
             let text = finalize_text(rules, &plan.card, &decision.text);
             let text = sanitize_actor_text(&text, &plan.name, actor_names);
+            let text = clamp_actor_text(&text, 220);
             if text.trim().is_empty() {
                 return ActorOutcome::Passed;
             }
@@ -1331,6 +1336,22 @@ fn sanitize_actor_text(text: &str, speaker: &str, actor_names: &[String]) -> Str
         }
     }
     out[..cut].trim_end().to_string()
+}
+
+fn clamp_actor_text(text: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_chars {
+        return text.trim().to_string();
+    }
+    let mut cut = max_chars;
+    let window: String = chars[..max_chars].iter().collect();
+    if let Some(pos) = window.rfind(['。', '！', '？', '\n']) {
+        let boundary = window[..=pos].chars().count();
+        if boundary >= max_chars / 2 {
+            cut = boundary;
+        }
+    }
+    chars[..cut].iter().collect::<String>().trim_end().to_string()
 }
 
 fn set_message_present(message: &mut ChatMessage, present_ids: &[String]) {
