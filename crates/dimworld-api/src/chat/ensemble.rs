@@ -558,6 +558,27 @@ pub(crate) async fn generate_group_scene(
     if let Some(target) = private_to.as_deref() {
         user_message.set_visibility(true, &[target.to_string()]);
     }
+    // 舞台指令本身也带着低声内容。若只把演员回复标成 aside，
+    // 玩家的指令仍会以公开消息进入其他人的上下文，等于当场泄密。
+    if let Some(stage) = stage_aside.as_ref() {
+        let speaker_id = stage.speaker.as_deref().and_then(|name| {
+            present_ids_by_name
+                .iter()
+                .find(|(known_name, _)| known_name == name)
+                .map(|(_, id)| id.clone())
+        });
+        if let Some(speaker_id) = speaker_id {
+            let earshot = aside_earshot(
+                &speaker_id,
+                &stage.target,
+                &present_ids_by_name,
+                &user_name_for_task,
+            );
+            if let Some(earshot) = earshot {
+                set_message_earshot(&mut user_message, None, Some(&earshot));
+            }
+        }
+    }
     set_message_present(&mut user_message, &present_ids);
     dimworld_core::story_time::stamp_story_days(&mut saved.messages);
     dimworld_core::story_time::stamp_next(&saved.messages, &mut user_message);

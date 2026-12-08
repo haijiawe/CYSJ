@@ -1777,6 +1777,16 @@ async fn generate_group_scene_derives_aside_from_stage_direction() {
         .expect("舞台指令应补出听觉范围");
     assert!(earshot.iter().any(|id| id == "lyra"));
     assert!(earshot.iter().any(|id| id == "rowan"));
+    let user_message = chat
+        .messages
+        .iter()
+        .find(|message| message.is_user)
+        .expect("玩家消息应落盘");
+    let user_earshot = user_message.extra["dimworld_earshot"]
+        .as_array()
+        .expect("舞台指令本身也必须限制听觉范围，不能把低声内容公开给其他人");
+    assert!(user_earshot.iter().any(|id| id == "lyra"));
+    assert!(user_earshot.iter().any(|id| id == "rowan"));
 }
 
 #[tokio::test]
