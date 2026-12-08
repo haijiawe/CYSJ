@@ -874,11 +874,11 @@ function setReplyTarget(row, target, asideTo) {
   const name = (target || "").trim();
   const aside = (asideTo || "").trim();
   if (aside) {
-    label.textContent = `低声给 ${aside}`;
+    label.textContent = `低声给${aside === "你" ? "" : " "}${aside}`;
     label.hidden = false;
     return;
   }
-  label.textContent = name ? `回 ${name}` : "";
+  label.textContent = name ? `回${name === "你" ? "" : " "}${name}` : "";
   label.hidden = !name;
 }
 
