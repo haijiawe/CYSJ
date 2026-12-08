@@ -19,6 +19,17 @@ const MAX_MESSAGES: usize = 6;
 const MAX_ACTOR_CALLS: usize = 4;
 const ACTOR_MAX_TOKENS: u32 = 900;
 const REACTION_MAX_TOKENS: u32 = 600;
+/// 群聊演员必须尽快出正文；主模型如果是 high reasoning，单句要等十几秒。
+/// 默认给演员换低延迟模型，部署时可用 DIMWORLD_ACTOR_MODEL 覆盖。
+const DEFAULT_ACTOR_MODEL: &str = "workbuddy/deepseek-v4.1-flash";
+
+pub(super) fn actor_model() -> String {
+    std::env::var("DIMWORLD_ACTOR_MODEL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_ACTOR_MODEL.to_string())
+}
 
 const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 这是多人在群里聊天，不是每句话都必须回。先判断你此刻要不要开口：
@@ -292,8 +303,10 @@ pub(crate) async fn generate_group_scene(
             REACTION_MAX_TOKENS
         };
         chat_request.max_tokens = Some(actor_budget);
-        // 演员只输出一小段 JSON；别把预算全花在 reasoning 上。
-        chat_request.reasoning_effort = None;
+        // 演员只输出一小段 JSON；用低延迟模型并关掉 reasoning，
+        // 否则主模型会先想十几秒，正文迟迟不出现。
+        chat_request.model = actor_model();
+        chat_request.reasoning_effort = Some("none".to_string());
         let card_name = card.name.clone();
         plans.push(SceneActorPlan {
             id: speaker_id.clone(),
@@ -977,6 +990,19 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
         || lower.contains("\"speak\":false")
     {
         return ActorDecision::default();
+    }
+    // 模型偶尔会把 JSON 截断（预算或流式结束），serde 解析失败；
+    // 这时不能把整段 `{"speak":true,"text":"...` 当成角色台词。
+    // 复用流式提取器，至少保住已经写出来的正文。
+    if let Some(text) = actor_stream_text(trimmed) {
+        let text = text.trim().to_string();
+        if !text.is_empty() {
+            return ActorDecision {
+                speak: true,
+                text,
+                delay_ms: 600,
+            };
+        }
     }
     let text = trimmed
         .strip_prefix("[speak]")
@@ -1677,6 +1703,19 @@ mod tests {
             Some("半截中")
         );
         assert_eq!(actor_stream_text("{\"speak\":false}"), None);
+    }
+
+    #[test]
+    fn parse_actor_decision_recovers_truncated_json() {
+        let decision = parse_actor_decision(
+            "{\"speak\":true,\"text\":\"我按紧剑柄。我最在意戒律堂别往我身后看。活下来，丹药我给你双份；丹和",
+        );
+        assert!(decision.speak);
+        assert_eq!(
+            decision.text,
+            "我按紧剑柄。我最在意戒律堂别往我身后看。活下来，丹药我给你双份；丹和"
+        );
+        assert!(!decision.text.contains("\"speak\""));
     }
 
     #[test]

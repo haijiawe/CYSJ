@@ -112,7 +112,7 @@ pub(crate) async fn generate_scene_narrator_locked(
     let focus = focus.trim().to_string();
     let present = present_names(state, &group);
     let history = narrator_history(&chat);
-    let request = narrator_request(state, &group, &scene, &present, &history, &focus);
+    let request = narrator_request(&group, &scene, &present, &history, &focus);
     let (mut raw, reasoning, mut usage) =
         collect_narrator(state.engine.model.clone(), request.clone()).await?;
     // 推理模型偶尔只吐 reasoning、正文为空，或 JSON 被 reasoning 挤到截断；
@@ -174,7 +174,6 @@ pub(crate) async fn generate_scene_narrator_locked(
 }
 
 fn narrator_request(
-    state: &ApiState,
     group: &Group,
     scene: &str,
     present: &[String],
@@ -212,7 +211,7 @@ fn narrator_request(
         }
     );
     ChatRequest {
-        model: state.engine.config.model.clone(),
+        model: super::ensemble::actor_model(),
         messages: vec![
             InMessage::new("system", NARRATOR_RULES),
             InMessage::new("user", user),
@@ -220,6 +219,7 @@ fn narrator_request(
         temperature: 0.85,
         top_p: 0.95,
         max_tokens: Some(NARRATOR_MAX_TOKENS),
+        reasoning_effort: Some("none".to_string()),
         ..Default::default()
     }
 }
