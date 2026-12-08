@@ -784,15 +784,17 @@ pub(crate) async fn generate_group_scene(
                     } else {
                         None
                     };
-                    // 玩家名字可能是默认的 User；界面标签应说“低声给你”，
+                    // 玩家名字可能是默认的 User；界面标签应说“低声给你”/“回你”，
                     // 而不是把内部用户名暴露出来。
-                    let aside_display = aside_to.as_deref().map(|target| {
+                    let display_target = |target: &str| {
                         if target == user_name_for_task {
                             "你".to_string()
                         } else {
                             target.to_string()
                         }
-                    });
+                    };
+                    let aside_display = aside_to.as_deref().map(display_target);
+                    let reply_display = draft.reply_to.as_deref().map(display_target);
                     match commit_actor_reply(
                         &engine,
                         &group_id_for_task,
@@ -803,7 +805,7 @@ pub(crate) async fn generate_group_scene(
                         &draft.timed_world_info,
                         &text,
                         draft.reasoning,
-                        draft.reply_to.clone(),
+                        reply_display.clone(),
                         aside_display.as_deref(),
                         earshot.as_deref(),
                         &present_ids_for_task,
@@ -818,7 +820,7 @@ pub(crate) async fn generate_group_scene(
                             said.push(SaidLine {
                                 name: speaker_name.clone(),
                                 text: text.clone(),
-                                reply_to: draft.reply_to.clone(),
+                                reply_to: reply_display.clone(),
                                 aside_to: aside_display.clone(),
                                 earshot: earshot.clone(),
                             });
@@ -829,7 +831,7 @@ pub(crate) async fn generate_group_scene(
                                     speaker_name,
                                     text,
                                     message_count,
-                                    reply_to: draft.reply_to.clone(),
+                                    reply_to: reply_display,
                                     aside_to: aside_display,
                                 },
                             )
