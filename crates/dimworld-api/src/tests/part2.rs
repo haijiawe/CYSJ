@@ -1747,6 +1747,39 @@ async fn generate_group_scene_persists_aside_earshot() {
 }
 
 #[tokio::test]
+async fn generate_group_scene_derives_aside_from_stage_direction() {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = group_app(Arc::new(SceneAuditModel {
+        outputs: vec![r#"（压低声音）你过来，我只跟你说。"#.into()],
+        seen: seen.clone(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({
+            "user_input": "Lyra，你压低声音，只让 Rowan 一个人听见。",
+            "speaker_ids": ["lyra"],
+            "max_messages": 1
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    let reply = chat
+        .messages
+        .iter()
+        .find(|message| message.speaker_id() == Some("lyra"))
+        .expect("演员消息应落盘");
+    assert_eq!(reply.extra["dimworld_aside_to"], "Rowan");
+    let earshot = reply.extra["dimworld_earshot"]
+        .as_array()
+        .expect("舞台指令应补出听觉范围");
+    assert!(earshot.iter().any(|id| id == "lyra"));
+    assert!(earshot.iter().any(|id| id == "rowan"));
+}
+
+#[tokio::test]
 async fn generate_group_scene_writes_actor_private_memory_when_enabled() {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let app = group_app(Arc::new(SequenceModel {

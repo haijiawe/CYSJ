@@ -175,6 +175,14 @@ struct SceneAddressees {
     expects_reply: bool,
 }
 
+/// 玩家这一拍明确要求“低声只让某人听见”时，抽出来的舞台指令。
+/// 模型偶尔只把“压低声音”写进正文、不填 `aside`，后端用这条指令兜底。
+#[derive(Debug, Clone)]
+struct StageAside {
+    speaker: Option<String>,
+    target: String,
+}
+
 struct ActorDraft {
     id: String,
     name: String,
@@ -366,6 +374,24 @@ pub(crate) async fn generate_group_scene(
         .iter()
         .map(|(id, card)| (card.name.clone(), id.clone()))
         .collect();
+    // 低声话的听众不一定在 cast 里（例如只让旁边沉默的第三人听见），
+    // 所以听觉范围要用“在场所有人”的名字表，而不只是本轮可能开口的人。
+    let mut present_ids_by_name = actor_ids_by_name.clone();
+    for id in &present_ids {
+        if present_ids_by_name
+            .iter()
+            .any(|(_, known_id)| known_id == id)
+        {
+            continue;
+        }
+        if let Ok(card) = state.engine.store.load_character(id) {
+            present_ids_by_name.push((card.name, id.clone()));
+        }
+    }
+    let present_names: Vec<String> = present_ids_by_name
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect();
     let last_actor_name = last_speaker.as_ref().and_then(|id| {
         cast_cards
             .iter()
@@ -500,6 +526,28 @@ pub(crate) async fn generate_group_scene(
         .collect();
     let user_name = plans[0].user_name.clone();
     let user_name_for_task = user_name.clone();
+    // 玩家明确说“只让某人听见”时，模型偶尔只把低声写进正文。
+    // 这里把舞台指令抽出来，等演员落盘时作为 aside 兜底。
+    let stage_aside =
+        requested_aside_target(&user_input, &present_names, &user_name).and_then(|target| {
+            let explicit_speaker = if request.speaker_ids.len() == 1 {
+                actor_ids_by_name
+                    .iter()
+                    .find(|(_, id)| id == &request.speaker_ids[0])
+                    .map(|(name, _)| name.clone())
+            } else {
+                None
+            };
+            let speaker = explicit_speaker
+                .or_else(|| {
+                    first_mentioned(&user_input, &actor_names).filter(|name| name != &target)
+                })
+                .unwrap_or_else(|| baton_name.clone());
+            (speaker != target).then_some(StageAside {
+                speaker: Some(speaker),
+                target,
+            })
+        });
     let next_variables = plans[0].variables.clone();
     let timed_world_info = plans[0].timed_world_info.clone();
     let mut saved = chat;
@@ -534,7 +582,8 @@ pub(crate) async fn generate_group_scene(
     let private_for_task = private_to.clone();
     let is_private_scene = private_to.is_some();
     let present_ids_for_task = present_ids.clone();
-    let actor_ids_for_task = actor_ids_by_name.clone();
+    let actor_ids_for_task = present_ids_by_name.clone();
+    let stage_aside_for_task = stage_aside.clone();
     let baton_id_for_task = baton_id.clone();
     let baton_name_for_task = baton_name.clone();
     let max_messages_for_task = max_messages;
@@ -697,7 +746,12 @@ pub(crate) async fn generate_group_scene(
                     let speaker_id = draft.id.clone();
                     let speaker_name = draft.name.clone();
                     let text = draft.text.clone();
-                    let requested_aside = draft.aside_to.clone();
+                    let requested_aside = draft.aside_to.clone().or_else(|| {
+                        stage_aside_for_task
+                            .as_ref()
+                            .filter(|stage| stage.speaker.as_deref() == Some(draft.name.as_str()))
+                            .map(|stage| stage.target.clone())
+                    });
                     let earshot = requested_aside.as_deref().and_then(|target| {
                         aside_earshot(&draft.id, target, &actor_ids_for_task, &user_name_for_task)
                     });
@@ -1224,6 +1278,75 @@ fn normalize_reply_to(
         !name.trim().is_empty() && (value == name.as_str() || value.starts_with(name.as_str()))
     }) {
         return Some(name.clone());
+    }
+    None
+}
+
+/// 玩家是否明确下了“低声 / 耳语 / 只让某人听见”的舞台指令。
+fn is_low_voice_instruction(input: &str) -> bool {
+    input.contains("低声")
+        || input.contains("耳语")
+        || input.contains("压低声音")
+        || input.contains("小声")
+        || (input.contains("只让") && (input.contains("听见") || input.contains("听到")))
+}
+
+fn first_mentioned(text: &str, names: &[String]) -> Option<String> {
+    names
+        .iter()
+        .filter(|name| !name.trim().is_empty())
+        .filter_map(|name| text.find(name).map(|index| (index, name.clone())))
+        .min_by_key(|(index, _)| *index)
+        .map(|(_, name)| name)
+}
+
+/// 从玩家输入里抽“低声给谁听”。只认明确的舞台说法，
+/// 不从角色台词或普通对话里猜。
+fn requested_aside_target(input: &str, names: &[String], user_name: &str) -> Option<String> {
+    if !is_low_voice_instruction(input) {
+        return None;
+    }
+    let mut candidates = names.to_vec();
+    if !user_name.trim().is_empty() {
+        candidates.push(user_name.to_string());
+    }
+    // “只让沈照微一个人听见”“只对陆无咎说”这类最明确。
+    for marker in [
+        "只让",
+        "只给",
+        "只对",
+        "单独对",
+        "单独给",
+        "私下对",
+        "私下给",
+    ] {
+        if let Some(index) = input.find(marker) {
+            let rest = &input[index + marker.len()..];
+            if let Some(name) = first_mentioned(rest, &candidates) {
+                return Some(name);
+            }
+        }
+    }
+    // “对沈照微低声说”“在沈照微耳边”这类常见变体。
+    if let Some(index) = input.find("耳边").or_else(|| input.find("耳畔")) {
+        let before = &input[..index];
+        let nearest = candidates
+            .iter()
+            .filter(|name| !name.trim().is_empty())
+            .filter_map(|name| before.rfind(name).map(|pos| (pos, name.clone())))
+            .max_by_key(|(pos, _)| *pos)
+            .map(|(_, name)| name);
+        if nearest.is_some() {
+            return nearest;
+        }
+    }
+    for marker in ["对", "给"] {
+        if let Some(index) = input.find(marker) {
+            let rest = &input[index + marker.len()..];
+            if let Some(name) = first_mentioned(rest, &candidates) {
+                return Some(name);
+            }
+        }
     }
     None
 }
@@ -2361,6 +2484,27 @@ mod tests {
         );
         assert_eq!(
             normalize_reply_to(Some("无关的人"), "陆无咎", &names, "旅人"),
+            None
+        );
+    }
+
+    #[test]
+    fn requested_aside_target_reads_explicit_stage_direction() {
+        let names = vec!["沈照微".to_string(), "陆无咎".to_string()];
+        assert_eq!(
+            requested_aside_target(
+                "陆无咎，你压低声音，只让沈照微一个人听见：今晚别信何守拙。",
+                &names,
+                "旅人"
+            ),
+            Some("沈照微".to_string())
+        );
+        assert_eq!(
+            requested_aside_target("你低声对陆无咎说一句。", &names, "旅人"),
+            Some("陆无咎".to_string())
+        );
+        assert_eq!(
+            requested_aside_target("今晚大家怎么看？", &names, "旅人"),
             None
         );
     }
