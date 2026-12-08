@@ -9,7 +9,7 @@ use dimworld_llm::{ChatDelta, ChatRequest, ChatUsage, InMessage, ModelPort};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const NARRATOR_MAX_TOKENS: u32 = 520;
+const NARRATOR_MAX_TOKENS: u32 = 1600;
 const NARRATOR_TEXT_LIMIT: usize = 360;
 
 const NARRATOR_RULES: &str = r#"你是「次元世界」的旁白 Agent，不是角色，也不参与角色对话。
@@ -66,7 +66,23 @@ pub(crate) async fn generate_scene_narrator(
     let present = present_names(&state, &group);
     let history = narrator_history(&chat);
     let request = narrator_request(&state, &group, &scene, &present, &history, &focus);
-    let (raw, usage) = collect_narrator(state.engine.model.clone(), request).await?;
+    let (mut raw, reasoning, mut usage) =
+        collect_narrator(state.engine.model.clone(), request.clone()).await?;
+    // 推理模型偶尔只吐 reasoning、正文为空；和演员一样给一次更大的预算重试。
+    if raw.trim().is_empty() {
+        tracing::warn!(
+            reasoning_chars = reasoning.chars().count(),
+            "旁白首次只返回 reasoning，按更大预算重试"
+        );
+        let mut retry = request;
+        retry.max_tokens = Some(NARRATOR_MAX_TOKENS.saturating_mul(2).min(2048));
+        let (retry_raw, _, retry_usage) =
+            collect_narrator(state.engine.model.clone(), retry).await?;
+        raw = retry_raw;
+        if retry_usage.is_some() {
+            usage = retry_usage;
+        }
+    }
     let text = parse_narrator_text(&raw);
     if text.is_empty() {
         return Err(ApiError::new(
@@ -161,22 +177,24 @@ fn narrator_request(
 async fn collect_narrator(
     model: Arc<dyn ModelPort>,
     request: ChatRequest,
-) -> Result<(String, Option<ChatUsage>), ApiError> {
+) -> Result<(String, String, Option<ChatUsage>), ApiError> {
     let mut stream = model
         .stream_chat(request)
         .await
         .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))?;
     let mut content = String::new();
+    let mut reasoning = String::new();
     let mut usage = None;
     while let Some(item) = stream.next().await {
         match item {
             Ok(ChatDelta::Content(text)) => content.push_str(&text),
+            Ok(ChatDelta::Reasoning(text)) => reasoning.push_str(&text),
             Ok(ChatDelta::Usage(value)) => usage = Some(value),
-            Ok(ChatDelta::Reasoning(_)) | Ok(ChatDelta::ToolCall(_)) => {}
+            Ok(ChatDelta::ToolCall(_)) => {}
             Err(err) => return Err(ApiError::new(StatusCode::BAD_GATEWAY, err.to_string())),
         }
     }
-    Ok((content, usage))
+    Ok((content, reasoning, usage))
 }
 
 fn present_names(state: &ApiState, group: &Group) -> Vec<String> {
