@@ -50,11 +50,76 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 15. 你只扮演当前角色一个人。只写自己的第一人称动作和台词；禁止写其他角色的动作、台词、心理或旁白，禁止用“他/她/他们”叙述别人。你不是旁白，也不是导演。
 16. 正文最多 120 个汉字：最多一句动作加两句台词。不要写小说段落，不要写镜头、环境总结或别人的反应。
 17. 聊天里 name 为“旁白”的消息是独立的环境/镜头层，不是角色。只把它当已经发生的画面，不要回复旁白，也不要模仿旁白口吻。
+18. 旁白、镜头和视角是舞台层，不是你的知识来源；你只能依据自己在场看见、听见的部分说话，不能因为旁白写了就全知。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
 {"speak":true,"text":"...","delay_ms":600,"to":"","interrupt":false}
 不想说就只输出：
 {"speak":false}"#;
+
+/// 场景镜头层。角色始终是自己的第一人称；这里控制旁白能知道多少、
+/// 以及画面是贴着玩家还是可以切到别处。默认第一人称在场。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ScenePerspective {
+    #[default]
+    FirstPerson,
+    ThirdLimited,
+    ThirdOmniscient,
+}
+
+impl ScenePerspective {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::FirstPerson => "first_person",
+            Self::ThirdLimited => "third_limited",
+            Self::ThirdOmniscient => "third_omniscient",
+        }
+    }
+
+    pub(crate) fn from_key(value: &str) -> Option<Self> {
+        match value.trim() {
+            "first_person" => Some(Self::FirstPerson),
+            "third_limited" => Some(Self::ThirdLimited),
+            "third_omniscient" => Some(Self::ThirdOmniscient),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::FirstPerson => "第一人称在场",
+            Self::ThirdLimited => "第三人称有限",
+            Self::ThirdOmniscient => "第三人称全知",
+        }
+    }
+}
+
+const PERSPECTIVE_KEY: &str = "dimworld_perspective";
+
+/// 视角跟着聊天文件走；旧会话没有这个字段时按第一人称处理。
+pub(crate) fn perspective_from_header(chat: &ChatFile) -> ScenePerspective {
+    chat.header
+        .pointer("/chat_metadata/dimworld_perspective")
+        .and_then(Value::as_str)
+        .and_then(ScenePerspective::from_key)
+        .unwrap_or_default()
+}
+
+pub(crate) fn set_perspective_in_header(chat: &mut ChatFile, perspective: ScenePerspective) {
+    if !chat.header.is_object() {
+        chat.header = json!({ "chat_metadata": {} });
+    }
+    let header = chat.header.as_object_mut().expect("header 已确保为对象");
+    let metadata = header.entry("chat_metadata").or_insert_with(|| json!({}));
+    if !metadata.is_object() {
+        *metadata = json!({});
+    }
+    metadata
+        .as_object_mut()
+        .expect("chat_metadata 已确保为对象")
+        .insert(PERSPECTIVE_KEY.into(), json!(perspective.as_str()));
+}
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct GroupSceneRequest {
@@ -78,6 +143,9 @@ pub(crate) struct GroupSceneRequest {
     /// 由前端按“当前场景还没有旁白、且还没演到第二拍”判断。
     #[serde(default)]
     pub narrate_before: bool,
+    /// 本场镜头层。省略时沿用聊天 header 里保存的值，默认第一人称。
+    #[serde(default)]
+    pub perspective: Option<ScenePerspective>,
 }
 
 struct SceneCast {
@@ -174,12 +242,29 @@ pub(crate) async fn generate_group_scene(
         .load_group_chat(&group_id, &chat_id)
         .map_err(ApiError::from_store)?;
     backfill_group_speakers(&state, &group, &mut chat);
+    // 视角是会话级配置：前端显式传了就先落 header，旁白和演员共用同一套。
+    let requested_perspective = request.perspective;
+    let perspective = requested_perspective.unwrap_or_else(|| perspective_from_header(&chat));
+    if requested_perspective.is_some() {
+        set_perspective_in_header(&mut chat, perspective);
+        state
+            .engine
+            .store
+            .save_group_chat(&group_id, &chat_id, &chat)
+            .map_err(ApiError::from_store)?;
+    }
     // 开场/转场旁白在同一个 /scene 请求里先生成并落盘，再让演员接话。
     // 这样前端不用先 await 一次 /narrate；玩家消息可以立刻回显，也不会
     // 出现“旁白正在铺场景”的中间态提示。
     let narrator_text = if request.narrate_before {
-        match super::narrator::generate_scene_narrator_locked(&state, &group_id, &chat_id, "")
-            .await
+        match super::narrator::generate_scene_narrator_locked(
+            &state,
+            &group_id,
+            &chat_id,
+            "",
+            Some(perspective),
+        )
+        .await
         {
             Ok(outcome) => {
                 chat = state
@@ -269,20 +354,16 @@ pub(crate) async fn generate_group_scene(
             .find(|(speaker_id, _)| speaker_id == id)
             .map(|(_, card)| card.name.clone())
     });
-    let addressees = resolve_scene_addressees(
-        &user_input,
-        &actor_names,
-        last_actor_name.as_deref(),
-    );
+    let addressees =
+        resolve_scene_addressees(&user_input, &actor_names, last_actor_name.as_deref());
     // “多人接话”是允许，不是强制。单个被点名/被“你”指代时，
     // 即使前端或调试参数传了 force_multi，也只让这个人先回。
     let multi_mode = addressees.group
         || addressees.names.len() > 1
         || (request.force_multi && addressees.names.is_empty());
     let must_reply = addressees.expects_reply;
-    let short_reaction = addressees.names.is_empty()
-        && !addressees.group
-        && is_short_reaction(&user_input);
+    let short_reaction =
+        addressees.names.is_empty() && !addressees.group && is_short_reaction(&user_input);
     let fallback_baton = cast_cards
         .iter()
         .enumerate()
@@ -313,6 +394,7 @@ pub(crate) async fn generate_group_scene(
             pending_note.as_deref(),
             private_to.is_some(),
             multi_mode,
+            perspective,
         )),
         request.author_note.as_deref(),
     )
@@ -322,13 +404,7 @@ pub(crate) async fn generate_group_scene(
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
         let is_baton = speaker_id == baton_id;
         let actor_input = apply_character_regex_scripts(&card, &user_input, RegexTarget::UserInput);
-        let actor_note = actor_baton_note(
-            &note,
-            is_baton,
-            &baton_name,
-            multi_mode,
-            must_reply,
-        );
+        let actor_note = actor_baton_note(&note, is_baton, &baton_name, multi_mode, must_reply);
         let actor_note = actor_voice_note(&actor_note, &chat, &speaker_id, is_baton);
         let memory =
             recall_group_memory_bundle(&state, &scene_group, &chat_id, &speaker_id, &actor_input)
@@ -618,11 +694,7 @@ pub(crate) async fn generate_group_scene(
                                 baton_spoke = true;
                             }
                             spoke_ids.push(speaker_id.clone());
-                            said.push((
-                                speaker_name.clone(),
-                                text.clone(),
-                                draft.reply_to.clone(),
-                            ));
+                            said.push((speaker_name.clone(), text.clone(), draft.reply_to.clone()));
                             send_event(
                                 &tx,
                                 StreamEvent::ActorDone {
@@ -815,7 +887,26 @@ fn ensemble_rules(multi_mode: bool) -> String {
         )
 }
 
-fn ensemble_author_note(stage: Option<&str>, private: bool, multi_mode: bool) -> String {
+fn perspective_actor_note(perspective: ScenePerspective) -> &'static str {
+    match perspective {
+        ScenePerspective::FirstPerson => {
+            "[视角] 这一场是第一人称在场：玩家和你都在场内。你只知道自己的感官、记忆和立场；旁白只写玩家能感知到的画面。不要因为旁白写了什么，就把它变成你的知识。\n\n"
+        }
+        ScenePerspective::ThirdLimited => {
+            "[视角] 这一场是第三人称有限：镜头跟随玩家或当前焦点人物，但你仍然只是自己的第一人称。你只能知道自己在场听见、看见的事，镜头外的内容不自动成为你的知识。\n\n"
+        }
+        ScenePerspective::ThirdOmniscient => {
+            "[视角] 这一场旁白可能是第三人称全知镜头，但你仍然只是自己的第一人称。旁白写到的其他线程、别人心理，不自动成为你的知识；你只能依据自己在场感知到的部分说话。\n\n"
+        }
+    }
+}
+
+fn ensemble_author_note(
+    stage: Option<&str>,
+    private: bool,
+    multi_mode: bool,
+    perspective: ScenePerspective,
+) -> String {
     let mut note = String::new();
     if let Some(stage) = stage.map(str::trim).filter(|stage| !stage.is_empty()) {
         note.push_str("[当前舞台]\n");
@@ -825,6 +916,7 @@ fn ensemble_author_note(stage: Option<&str>, private: bool, multi_mode: bool) ->
     if private {
         note.push_str("这是悄悄话，只有你和玩家知道；群里其他人听不到。\n\n");
     }
+    note.push_str(perspective_actor_note(perspective));
     note.push_str(&ensemble_rules(multi_mode));
     note.push('\n');
     if multi_mode {
@@ -989,9 +1081,18 @@ fn resolve_scene_addressees(
 }
 
 fn is_group_addressed(input: &str) -> bool {
-    ["你们", "大家", "各位", "诸位", "你们俩", "你们两个", "都说说", "都来"]
-        .iter()
-        .any(|marker| input.contains(marker))
+    [
+        "你们",
+        "大家",
+        "各位",
+        "诸位",
+        "你们俩",
+        "你们两个",
+        "都说说",
+        "都来",
+    ]
+    .iter()
+    .any(|marker| input.contains(marker))
 }
 
 /// “你们”不算单数“你”；“您”也算单数。
@@ -1022,9 +1123,30 @@ fn looks_like_prompt(input: &str) -> bool {
         return true;
     }
     [
-        "吗", "呢", "么", "嘛", "咋", "怎么", "为什么", "为啥", "什么", "谁", "哪", "多少",
-        "几点", "是不是", "能不能", "要不要", "有没有", "行不行", "好不好", "说说", "讲讲",
-        "告诉我", "解释", "回答",
+        "吗",
+        "呢",
+        "么",
+        "嘛",
+        "咋",
+        "怎么",
+        "为什么",
+        "为啥",
+        "什么",
+        "谁",
+        "哪",
+        "多少",
+        "几点",
+        "是不是",
+        "能不能",
+        "要不要",
+        "有没有",
+        "行不行",
+        "好不好",
+        "说说",
+        "讲讲",
+        "告诉我",
+        "解释",
+        "回答",
     ]
     .iter()
     .any(|marker| input.contains(marker))
@@ -1052,10 +1174,9 @@ fn normalize_reply_to(
     if matches!(value, "玩家" | "User" | "user" | "你" | "您") {
         return Some(user_name.to_string());
     }
-    if let Some(name) = actor_names
-        .iter()
-        .find(|name| !name.trim().is_empty() && (value == name.as_str() || value.starts_with(name.as_str())))
-    {
+    if let Some(name) = actor_names.iter().find(|name| {
+        !name.trim().is_empty() && (value == name.as_str() || value.starts_with(name.as_str()))
+    }) {
         return Some(name.clone());
     }
     None
@@ -1485,7 +1606,10 @@ fn scene_round_context(
     }
     for (name, text, reply_to) in said {
         let clipped: String = text.chars().take(280).collect();
-        let label = match reply_to.as_deref().filter(|target| !target.trim().is_empty()) {
+        let label = match reply_to
+            .as_deref()
+            .filter(|target| !target.trim().is_empty())
+        {
             Some(target) => format!("{name}（回{target}）"),
             None => name.clone(),
         };
@@ -1713,7 +1837,11 @@ fn clamp_actor_text(text: &str, max_chars: usize) -> String {
             cut = boundary;
         }
     }
-    chars[..cut].iter().collect::<String>().trim_end().to_string()
+    chars[..cut]
+        .iter()
+        .collect::<String>()
+        .trim_end()
+        .to_string()
 }
 
 fn set_message_reply_to(message: &mut ChatMessage, target: Option<&str>) {
@@ -1872,6 +2000,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn perspective_defaults_to_first_person_and_round_trips() {
+        let mut chat = ChatFile {
+            header: json!({ "chat_metadata": {} }),
+            messages: Vec::new(),
+            timing_len_hint: None,
+        };
+        assert_eq!(
+            perspective_from_header(&chat),
+            ScenePerspective::FirstPerson
+        );
+        set_perspective_in_header(&mut chat, ScenePerspective::ThirdLimited);
+        assert_eq!(
+            perspective_from_header(&chat),
+            ScenePerspective::ThirdLimited
+        );
+        assert_eq!(
+            chat.header
+                .pointer("/chat_metadata/dimworld_perspective")
+                .and_then(Value::as_str),
+            Some("third_limited")
+        );
+    }
+
+    #[test]
+    fn group_scene_request_accepts_optional_perspective() {
+        let request: GroupSceneRequest = serde_json::from_value(json!({
+            "user_input": "我推门进去。",
+            "perspective": "third_omniscient"
+        }))
+        .expect("场景请求应接受视角字段");
+        assert_eq!(request.perspective, Some(ScenePerspective::ThirdOmniscient));
+    }
+
+    #[test]
     fn parse_actor_decision_accepts_fenced_json() {
         let decision = parse_actor_decision(
             "```json\n{\"speak\":true,\"text\":\"你等等。\",\"delay_ms\":420,\"to\":\"巴伦\"}\n```",
@@ -1902,17 +2064,17 @@ mod tests {
         let raw = "```json\n{\"speak\":true,\"text\":\"地下迷宫";
         assert_eq!(actor_stream_text(raw).as_deref(), Some("地下迷宫"));
         let raw = "{\"speak\":true,\"text\":\"他说：\\\"别动。\\\"\"}";
-        assert_eq!(
-            actor_stream_text(raw).as_deref(),
-            Some("他说：\"别动。\"")
-        );
+        assert_eq!(actor_stream_text(raw).as_deref(), Some("他说：\"别动。\""));
         let raw = "{\"speak\":true,\"text\":\"第一行\\n第二行\"}";
         assert_eq!(actor_stream_text(raw).as_deref(), Some("第一行\n第二行"));
     }
 
     #[test]
     fn actor_stream_text_waits_for_complete_escape() {
-        assert_eq!(actor_stream_text("{\"text\":\"半截\\").as_deref(), Some("半截"));
+        assert_eq!(
+            actor_stream_text("{\"text\":\"半截\\").as_deref(),
+            Some("半截")
+        );
         assert_eq!(
             actor_stream_text("{\"text\":\"半截\\u4e2").as_deref(),
             Some("半截")
@@ -1939,26 +2101,33 @@ mod tests {
 
     #[test]
     fn ensemble_note_keeps_stage_before_rules() {
-        let note = ensemble_author_note(Some("[暗场] 当前时间：晌午。"), false, false);
+        let note = ensemble_author_note(
+            Some("[暗场] 当前时间：晌午。"),
+            false,
+            false,
+            ScenePerspective::FirstPerson,
+        );
         assert!(note.starts_with("[当前舞台]"));
         assert!(note.contains("晌午"));
         assert!(note.contains("群聊接话规则"));
         assert!(note.contains("主接话人"));
+        assert!(note.contains("第一人称在场"));
         assert!(!note.contains("[多人接话模式]"));
     }
 
     #[test]
     fn ensemble_note_allows_multi_speaker_when_requested() {
-        let note = ensemble_author_note(None, false, true);
+        let note = ensemble_author_note(None, false, true, ScenePerspective::ThirdLimited);
         assert!(note.contains("[多人接话模式]"));
         assert!(note.contains("不是每个人都必须说"));
         assert!(note.contains("只有明确补充、反对或追问才开口"));
+        assert!(note.contains("第三人称有限"));
         assert!(!note.contains("不要因为主接话人已经开口就默认 pass"));
     }
 
     #[test]
     fn baton_note_only_gives_the_floor_to_one_actor() {
-        let note = ensemble_author_note(None, false, false);
+        let note = ensemble_author_note(None, false, false, ScenePerspective::FirstPerson);
         assert!(actor_baton_note(&note, true, "米拉", false, true).contains("主接话人是你"));
         assert!(actor_baton_note(&note, true, "米拉", false, false).contains("也可以 pass"));
         assert!(actor_baton_note(&note, false, "米拉", false, true).contains("你默认 pass"));

@@ -1,9 +1,10 @@
 //! 群场景的独立旁白 Agent。
 //!
 //! 旁白不是角色，也不是状态导演：它只把当前场景里看得见、听得见的东西写成
-//! 一段第三人称画面，不替任何角色说台词、做决定或写内心。前端在场景首次
-//! 进入/转场后的第一拍前调用一次；也可以由手动入口单独触发。
+//! 一段画面，不替任何角色说台词或做决定。镜头层由场景视角决定：默认是
+//! 贴着玩家的第一人称感官，也可以切到第三人称有限或全知。
 
+use super::ensemble::{ScenePerspective, perspective_from_header, set_perspective_in_header};
 use super::*;
 use dimworld_llm::{ChatDelta, ChatRequest, ChatUsage, InMessage, ModelPort};
 use serde::{Deserialize, Serialize};
@@ -13,22 +14,58 @@ const NARRATOR_MAX_TOKENS: u32 = 3200;
 const NARRATOR_RETRY_MAX_TOKENS: u32 = 4096;
 const NARRATOR_TEXT_LIMIT: usize = 360;
 
-const NARRATOR_RULES: &str = r#"你是「次元世界」的旁白 Agent，不是角色，也不参与角色对话。
-你只负责把当前场景的客观画面写出来：环境、光线、声音、天气、镜头、人物可见的动作，以及动作造成的结果。
+const NARRATOR_RULES_FIRST_PERSON: &str = r#"你是「次元世界」的旁白 Agent，不是角色，也不参与角色对话。
+这一场采用第一人称在场视角：你写的是玩家角色此刻的感官，不是全知旁白。
 
 硬规则：
-1. 第三人称，现在时；不要用“我”“你”指代角色。
-2. 不写任何角色的内心、想法、情绪判断、台词或未说出口的反应；不替角色做决定。
-3. 不推进剧情，不新增重要设定、人物、线索或反转；只写这一刻看得见、听得见的东西。
-4. 如果玩家刚做了一个动作，只写这个动作造成的可见结果，不写角色如何回应。
-5. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
-6. 只输出 JSON：{"text":"..."}。"#;
+1. 用第二人称“你”指玩家角色；不要用“我”指角色，也不要跳出玩家的感官范围。
+2. 只写玩家看得见、听得见、闻得到、摸得到的东西：环境、光线、声音、气味、身体感受、人物可见的动作和动作结果。
+3. 不写任何角色的内心、想法、情绪判断、台词或未说出口的反应；不替角色做决定。
+4. 玩家听不清的侧对话，只写声音碎片、语气和方向，不补全内容；玩家看不见的地方不写。
+5. 不推进剧情，不新增重要设定、人物、线索或反转；只写这一刻的感官画面。
+6. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
+7. 只输出 JSON：{"text":"..."}。"#;
+
+const NARRATOR_RULES_THIRD_LIMITED: &str = r#"你是「次元世界」的旁白 Agent，不是角色，也不参与角色对话。
+这一场采用第三人称有限视角：镜头跟随玩家角色或当前焦点人物，但不会知道镜头外的事。
+
+硬规则：
+1. 用第三人称写“玩家角色 / 他 / 她”，不要用“我”“你”指代角色。
+2. 只写镜头范围内的环境、光线、声音、气味、人物可见的动作和动作结果。
+3. 不写任何角色的内心、想法、情绪判断、台词或未说出口的反应；不替角色做决定。
+4. 镜头外的声音只写焦点人物能听到的碎片，不补全内容；镜头外的人物和事件不写。
+5. 不推进剧情，不新增重要设定、人物、线索或反转；只写这一刻的画面。
+6. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
+7. 只输出 JSON：{"text":"..."}。"#;
+
+const NARRATOR_RULES_THIRD_OMNISCIENT: &str = r#"你是「次元世界」的旁白 Agent，不是角色，也不参与角色对话。
+这一场采用第三人称全知视角：镜头可以切到不同对话簇，也可以写角色心理。
+
+硬规则：
+1. 用第三人称写“他 / 她 / 他们”，不要用“我”“你”指代角色。
+2. 可以写其他线程和角色内心，但必须明确归属，例如“他以为”“她没说出来”；不要写成旁白的判断。
+3. 旁白知道不等于角色知道；不要把旁白写到的信息自动塞给任何角色，也不要替角色做决定。
+4. 切换线程时写清地点或人物，不要让画面无提示地跳走。
+5. 不推进剧情，不新增重要设定、人物、线索或反转；只写这一刻的画面和已有心理。
+6. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
+7. 只输出 JSON：{"text":"..."}。"#;
+
+fn narrator_rules(perspective: ScenePerspective) -> &'static str {
+    match perspective {
+        ScenePerspective::FirstPerson => NARRATOR_RULES_FIRST_PERSON,
+        ScenePerspective::ThirdLimited => NARRATOR_RULES_THIRD_LIMITED,
+        ScenePerspective::ThirdOmniscient => NARRATOR_RULES_THIRD_OMNISCIENT,
+    }
+}
 
 #[derive(Debug, Deserialize, Default)]
 pub(crate) struct NarratorRequest {
     /// 玩家刚做的动作或想聚焦的画面；为空时按“场景刚开场/刚转场”处理。
     #[serde(default)]
     focus: Option<String>,
+    /// 本场镜头层；省略时沿用聊天 header，默认第一人称。
+    #[serde(default)]
+    perspective: Option<ScenePerspective>,
 }
 
 #[derive(Debug, Serialize)]
@@ -74,6 +111,7 @@ pub(crate) async fn generate_scene_narrator(
         &group_id,
         &chat_id,
         body.focus.as_deref().unwrap_or_default(),
+        body.perspective,
     )
     .await?;
     Ok(Json(NarratorResponse {
@@ -90,6 +128,7 @@ pub(crate) async fn generate_scene_narrator_locked(
     group_id: &str,
     chat_id: &str,
     focus: &str,
+    perspective: Option<ScenePerspective>,
 ) -> Result<NarratorOutcome, ApiError> {
     let group = state
         .engine
@@ -101,6 +140,10 @@ pub(crate) async fn generate_scene_narrator_locked(
         .store
         .load_group_chat(group_id, chat_id)
         .map_err(ApiError::from_store)?;
+    let perspective = perspective.unwrap_or_else(|| perspective_from_header(&chat));
+    if perspective != perspective_from_header(&chat) {
+        set_perspective_in_header(&mut chat, perspective);
+    }
 
     let scene = group
         .scene_name
@@ -112,14 +155,12 @@ pub(crate) async fn generate_scene_narrator_locked(
     let focus = focus.trim().to_string();
     let present = present_names(state, &group);
     let history = narrator_history(&chat);
-    let request = narrator_request(&group, &scene, &present, &history, &focus);
+    let request = narrator_request(&group, &scene, &present, &history, &focus, perspective);
     let (mut raw, reasoning, mut usage) =
         collect_narrator(state.engine.model.clone(), request.clone()).await?;
     // 推理模型偶尔只吐 reasoning、正文为空，或 JSON 被 reasoning 挤到截断；
     // 和演员一样给一次更大的预算重试。
-    if raw.trim().is_empty()
-        || (raw.contains("\"text\"") && narrator_payload(&raw).is_none())
-    {
+    if raw.trim().is_empty() || (raw.contains("\"text\"") && narrator_payload(&raw).is_none()) {
         tracing::warn!(
             reasoning_chars = reasoning.chars().count(),
             raw_chars = raw.chars().count(),
@@ -146,6 +187,7 @@ pub(crate) async fn generate_scene_narrator_locked(
     message.extra = json!({
         "narrator": true,
         "scene": scene,
+        "perspective": perspective.as_str(),
     });
     dimworld_core::story_time::stamp_next(&chat.messages, &mut message);
     chat.messages.push(message);
@@ -179,6 +221,7 @@ fn narrator_request(
     present: &[String],
     history: &str,
     focus: &str,
+    perspective: ScenePerspective,
 ) -> ChatRequest {
     let world = group
         .world_id
@@ -198,7 +241,8 @@ fn narrator_request(
         focus
     };
     let user = format!(
-        "[场景] {scene}\n[世界] {world}\n[在场] {}\n[场景设定] {scenario}\n\n[最近公开对话]\n{}\n\n[这一拍要写的画面]\n{focus}\n\n请只写环境与可见动作，不写角色台词、内心和回应。只输出 JSON。",
+        "[场景] {scene}\n[世界] {world}\n[视角] {}\n[在场] {}\n[场景设定] {scenario}\n\n[最近公开对话]\n{}\n\n[这一拍要写的画面]\n{focus}\n\n请按这个视角只写画面，不写角色台词、内心和回应。只输出 JSON。",
+        perspective.label(),
         if present.is_empty() {
             "无".to_string()
         } else {
@@ -213,7 +257,7 @@ fn narrator_request(
     ChatRequest {
         model: super::ensemble::actor_model(),
         messages: vec![
-            InMessage::new("system", NARRATOR_RULES),
+            InMessage::new("system", narrator_rules(perspective)),
             InMessage::new("user", user),
         ],
         temperature: 0.85,
@@ -392,5 +436,23 @@ mod tests {
         let history = narrator_history(&chat);
         assert!(!history.contains("只对陆无咎说"));
         assert!(history.contains("山风到了。"));
+    }
+
+    #[test]
+    fn narrator_rules_follow_scene_perspective() {
+        assert!(narrator_rules(ScenePerspective::FirstPerson).contains("第二人称"));
+        assert!(narrator_rules(ScenePerspective::FirstPerson).contains("玩家"));
+        assert!(narrator_rules(ScenePerspective::ThirdLimited).contains("第三人称有限"));
+        assert!(narrator_rules(ScenePerspective::ThirdLimited).contains("镜头范围"));
+        assert!(narrator_rules(ScenePerspective::ThirdOmniscient).contains("第三人称全知"));
+        assert!(narrator_rules(ScenePerspective::ThirdOmniscient).contains("角色知道"));
+    }
+
+    #[test]
+    fn narrator_request_accepts_optional_perspective() {
+        let request: NarratorRequest =
+            serde_json::from_value(json!({ "focus": "推门", "perspective": "third_limited" }))
+                .expect("旁白请求应接受视角字段");
+        assert_eq!(request.perspective, Some(ScenePerspective::ThirdLimited));
     }
 }

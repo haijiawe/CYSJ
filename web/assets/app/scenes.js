@@ -31,7 +31,7 @@ import { renderAll, renderChatHeader } from "./render.js";
 import { loadCharacters, renderCharacters, selectCharacter } from "./characters.js";
 import { loadChat, newChat } from "./chats.js";
 import { setStreaming } from "./generate.js";
-import { composerInstruction } from "./composer-controls.js";
+import { composerInstruction, composerPerspective } from "./composer-controls.js";
 import { closeModal, openModal } from "./actions.js";
 import { renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom } from "./messages.js";
 
@@ -1018,6 +1018,7 @@ export async function runFreeScene() {
         // 多人接话由后端按“点名/你们/大家”判断；这里不再每轮强开多人。
         force_multi: false,
         narrate_before: narrateBefore,
+        perspective: composerPerspective(),
         author_note: composerInstruction() || null,
       },
       state.controller.signal,
@@ -1138,7 +1139,10 @@ async function requestSceneNarration(focus) {
   const group = state.scene?.group;
   if (!group || !state.groupChatId) return false;
   try {
-    await postJSON(`${groupChatPath()}/narrate`, { focus: focus || null });
+    await postJSON(`${groupChatPath()}/narrate`, {
+      focus: focus || null,
+      perspective: composerPerspective(),
+    });
     await loadGroupChat(group.id, state.groupChatId);
     return true;
   } catch (err) {

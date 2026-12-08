@@ -12,6 +12,11 @@ const MODES = [
   { id: "narrative", label: "叙事模式", hint: "环境、动作、对白都写" },
   { id: "dialogue", label: "对话模式", hint: "只写台词和必要动作" },
 ];
+const PERSPECTIVES = [
+  { id: "first_person", label: "第一人称", hint: "玩家在场，只知道自己的感官" },
+  { id: "third_limited", label: "第三人称有限", hint: "镜头跟随主角，不全知" },
+  { id: "third_omniscient", label: "第三人称全知", hint: "可切全场，只建议回放" },
+];
 const LANGUAGES = [
   { id: "中文", label: "中文", hint: "默认", reply: "简体中文" },
   { id: "English", label: "English", hint: "英文回复", reply: "英文（English）" },
@@ -52,12 +57,17 @@ function modeOf(id) {
   return MODES.find((mode) => mode.id === id) || MODES[0];
 }
 
+function perspectiveOf(id) {
+  return PERSPECTIVES.find((perspective) => perspective.id === id) || PERSPECTIVES[0];
+}
+
 function languageOf(id) {
   return LANGUAGES.find((language) => language.id === id) || LANGUAGES[0];
 }
 
 function syncLabels() {
   const mode = modeOf(state.composerMode);
+  const perspective = perspectiveOf(state.composerPerspective);
   const language = languageOf(state.composerLanguage);
   const modeLabel = $("#composerModeLabel");
   const languageLabel = $("#composerLanguageLabel");
@@ -65,15 +75,25 @@ function syncLabels() {
   const languageButton = $("#composerLanguageBtn");
   if (modeLabel) modeLabel.textContent = mode.label;
   if (languageLabel) languageLabel.textContent = language.label;
-  if (modeButton) modeButton.title = `当前：${mode.label}。点击切换`;
+  if (modeButton) modeButton.title = `当前：${mode.label} · ${perspective.label}。点击切换`;
   if (languageButton) languageButton.title = `当前回复语言：${language.label}。点击切换`;
 }
 
 function loadComposerState() {
   const mode = safeGet(`${scopeKey()}:mode`);
+  // 群场景的视角以聊天 header 为准；换设备打开同一场时不会被本地默认值覆盖。
+  const headerPerspective =
+    state.sceneMode === "group"
+      ? state.groupChat?.header?.chat_metadata?.dimworld_perspective
+      : null;
+  const perspective = headerPerspective || safeGet(`${scopeKey()}:perspective`);
   const language = safeGet(`${scopeKey()}:language`);
   state.composerMode = mode === "dialogue" ? "dialogue" : "narrative";
+  state.composerPerspective = PERSPECTIVES.some((item) => item.id === perspective)
+    ? perspective
+    : "first_person";
   state.composerLanguage = LANGUAGES.some((item) => item.id === language) ? language : "中文";
+  if (headerPerspective) saveComposerState("perspective", state.composerPerspective);
   syncLabels();
 }
 
@@ -97,6 +117,11 @@ export function composerInstruction() {
   return parts.join("\n");
 }
 
+/** 当前场景镜头层；/scene 与 /narrate 都按这个值走。 */
+export function composerPerspective() {
+  return perspectiveOf(state.composerPerspective).id;
+}
+
 function menuOption(attributes, label, hint, checked) {
   return `<button type="button" class="composer-menu-item" role="menuitemradio" aria-checked="${checked ? "true" : "false"}" ${attributes}>
     <span><b>${escapeHtml(label)}</b>${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</span>
@@ -111,11 +136,23 @@ function worldSceneList() {
 
 function renderModeMenu() {
   const current = modeOf(state.composerMode);
+  const currentPerspective = perspectiveOf(state.composerPerspective);
   return `
     <div class="composer-menu-head">叙事模式</div>
     <p class="composer-menu-note">控制角色回复的写法，只影响后续生成，不改写已有消息。</p>
     ${MODES.map((mode) =>
       menuOption(`data-composer-mode="${escapeAttr(mode.id)}"`, mode.label, mode.hint, mode.id === current.id),
+    ).join("")}
+    <div class="composer-menu-sep"></div>
+    <div class="composer-menu-head">场景视角</div>
+    <p class="composer-menu-note">角色始终是自己的第一人称；这里控制旁白和镜头能知道多少。第一人称最适合实时在场。</p>
+    ${PERSPECTIVES.map((perspective) =>
+      menuOption(
+        `data-composer-perspective="${escapeAttr(perspective.id)}"`,
+        perspective.label,
+        perspective.hint,
+        perspective.id === currentPerspective.id,
+      ),
     ).join("")}
     <div class="composer-menu-sep"></div>
     <button type="button" class="composer-menu-link" data-composer-action="preset">打开「预设与采样」调整文风</button>`;
@@ -221,11 +258,24 @@ function setLanguage(languageId) {
   toast(language.id === "中文" ? "已恢复中文回复" : `回复语言已切到${language.label}`);
 }
 
+function setPerspective(perspectiveId) {
+  const perspective = perspectiveOf(perspectiveId);
+  state.composerPerspective = perspective.id;
+  saveComposerState("perspective", perspective.id);
+  syncLabels();
+  closeMenu();
+  toast(`场景视角已切到${perspective.label}`);
+}
+
 function handleMenuClick(event) {
   const target = event.target.closest("button");
   if (!target) return;
   if (target.dataset.composerMode) {
     setMode(target.dataset.composerMode);
+    return;
+  }
+  if (target.dataset.composerPerspective) {
+    setPerspective(target.dataset.composerPerspective);
     return;
   }
   if (target.dataset.composerLang) {

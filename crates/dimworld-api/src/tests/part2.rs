@@ -1566,6 +1566,60 @@ async fn generate_group_scene_fans_out_and_persists_speaker_messages() {
 }
 
 #[tokio::test]
+async fn generate_group_scene_persists_perspective_in_chat_header() {
+    let app = group_app(Arc::new(JsonModel {
+        output: "炉火很旺。".into(),
+        seen: Default::default(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({
+            "user_input": "今晚怎么样",
+            "perspective": "third_limited"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    assert_eq!(
+        chat.header
+            .pointer("/chat_metadata/dimworld_perspective")
+            .and_then(|value| value.as_str()),
+        Some("third_limited")
+    );
+}
+
+#[tokio::test]
+async fn narrate_persists_perspective_in_chat_header() {
+    let app = group_app(Arc::new(JsonModel {
+        output: r#"{"text":"灯影在墙上晃了一下。"}"#.into(),
+        seen: Default::default(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/narrate",
+        Some(json!({ "perspective": "third_omniscient" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    assert_eq!(
+        chat.header
+            .pointer("/chat_metadata/dimworld_perspective")
+            .and_then(|value| value.as_str()),
+        Some("third_omniscient")
+    );
+    let narrator = chat.messages.last().expect("旁白应写入一条消息");
+    assert_eq!(
+        narrator.extra.get("perspective").and_then(|v| v.as_str()),
+        Some("third_omniscient")
+    );
+}
+
+#[tokio::test]
 async fn generate_group_scene_rejects_when_token_quota_is_too_small() {
     let app = group_app_with_limits(
         Arc::new(JsonModel {
