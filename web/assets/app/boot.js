@@ -49,7 +49,6 @@ import { insertNarration, send, stopGeneration } from "./generate.js";
 import { loadPersonas, loadQuickReplies, openDataModal, openPersonaManager } from "./data.js";
 import { initShell } from "./shell.js";
 import { initAdmin } from "./admin.js";
-import { initView } from "./view.js";
 import { initCreator } from "./creator.js";
 import { initIntermission } from "./intermission.js";
 import { initVoice } from "./voice.js";
@@ -378,7 +377,6 @@ export async function boot() {
   initVoice();
   initShell();
   initAdmin();
-  initView();
   initCreator();
   initIntermission();
   try {

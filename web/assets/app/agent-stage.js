@@ -146,16 +146,6 @@ function setStyles(active) {
   if (link) link.media = active ? "all" : "not all";
 }
 
-function syncViewButtons() {
-  const read = $(".app")?.classList.contains("is-read");
-  const stageBtn = $("#stageViewBtn");
-  const readBtn = $("#readViewBtn");
-  stageBtn?.classList.toggle("on", !read);
-  readBtn?.classList.toggle("on", read);
-  stageBtn?.setAttribute("aria-pressed", String(!read));
-  readBtn?.setAttribute("aria-pressed", String(read));
-}
-
 function setAgentButton(active) {
   if (!agentBtn) return;
   agentBtn.classList.toggle("on", active);
@@ -267,8 +257,6 @@ export function openAgent() {
   if (Number.isFinite(customWidth)) applyDockWidth(customWidth);
   stage.tabIndex = -1;
   stage.focus({ preventScroll: true });
-  $("#stageViewBtn")?.classList.remove("on");
-  $("#readViewBtn")?.classList.remove("on");
 
   if (shellLoaded) {
     ensureResizer();
@@ -310,7 +298,6 @@ export function closeAgent() {
   document.body.classList.remove("agent-stage-open");
   setStyles(false);
   setAgentButton(false);
-  syncViewButtons();
   if (hadFocus) agentBtn?.focus({ preventScroll: true });
 }
 
@@ -354,8 +341,6 @@ export function initAgentStage() {
     openAgent();
   });
 
-  $("#stageViewBtn")?.addEventListener("click", closeAgent);
-  $("#readViewBtn")?.addEventListener("click", closeAgent);
   $("#panelMenuBtn")?.addEventListener("click", closeAgent, { capture: true });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || stage.hidden) return;
