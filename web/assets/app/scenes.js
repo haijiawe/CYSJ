@@ -33,7 +33,7 @@ import { loadChat, newChat } from "./chats.js";
 import { setStreaming } from "./generate.js";
 import { composerInstruction } from "./composer-controls.js";
 import { closeModal, openModal } from "./actions.js";
-import { renderGroupMessages, revealStreaming, scrollMessagesToBottom } from "./messages.js";
+import { renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom } from "./messages.js";
 
 const SCENE_KEY = "Dimworld.scene";
 const WORLD_KEY = "Dimworld.world";
@@ -949,7 +949,9 @@ export async function sendSceneMessage(mode = "normal", speakerId = "") {
       state.controller.signal,
     );
     await readSSE(response, (event) => {
-      if (event.type === "delta") {
+      if (event.type === "reasoning") {
+        renderReasoning(row, event.text || "");
+      } else if (event.type === "delta") {
         revealStreaming(row, true);
         if (target) target.appendChild(document.createTextNode(event.text));
         scrollMessagesToBottom();
@@ -1022,6 +1024,10 @@ export async function runFreeScene() {
           name: event.speaker_name,
         });
         drafts.set(event.speaker_id || event.speaker_name, row);
+      } else if (event.type === "actor_reasoning") {
+        const key = event.speaker_id || event.speaker_name;
+        const row = drafts.get(key);
+        if (row) renderReasoning(row, event.text || "");
       } else if (event.type === "actor_delta") {
         const key = event.speaker_id || event.speaker_name;
         const row = drafts.get(key);

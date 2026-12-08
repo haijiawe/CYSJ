@@ -303,10 +303,10 @@ pub(crate) async fn generate_group_scene(
             REACTION_MAX_TOKENS
         };
         chat_request.max_tokens = Some(actor_budget);
-        // 演员只输出一小段 JSON；用低延迟模型并关掉 reasoning，
-        // 否则主模型会先想十几秒，正文迟迟不出现。
+        // 演员用低延迟模型；保留 low reasoning，让前端能同时看到
+        // “思考过程”和正文，但不回到主模型十几秒的首字延迟。
         chat_request.model = actor_model();
-        chat_request.reasoning_effort = Some("none".to_string());
+        chat_request.reasoning_effort = Some("low".to_string());
         let card_name = card.name.clone();
         plans.push(SceneActorPlan {
             id: speaker_id.clone(),
@@ -1159,9 +1159,16 @@ async fn collect_actor_reply(
                 }
             }
             Ok(ChatDelta::Reasoning(text)) => {
-                // reasoning 只用于落盘和排查；界面上不展示“思考过程”，
-                // 让用户看到的是正在生成的正文。
                 reasoning.push_str(&text);
+                send_event(
+                    tx,
+                    StreamEvent::ActorReasoning {
+                        speaker_id: speaker_id.to_string(),
+                        speaker_name: speaker_name.to_string(),
+                        text,
+                    },
+                )
+                .await;
             }
             Ok(ChatDelta::Usage(value)) => usage = Some(value),
             Ok(ChatDelta::ToolCall(_)) => {}

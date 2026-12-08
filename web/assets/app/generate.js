@@ -25,6 +25,7 @@ import {
   findLastAssistantContent,
   lastAssistantIndex,
   renderMessages,
+  renderReasoning,
 } from "./messages.js";
 import { refreshContext } from "./context.js";
 
@@ -156,7 +157,9 @@ export async function send(mode = "normal", regenerateIndex = null) {
       throw new Error(message);
     }
     await readSSE(res, (event) => {
-      if (event.type === "delta") {
+      if (event.type === "reasoning") {
+        renderReasoning(target, event.text || "");
+      } else if (event.type === "delta") {
         appendDelta(target, event.text);
       } else if (event.type === "done") {
         toast("生成完成");

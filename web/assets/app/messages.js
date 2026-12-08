@@ -93,6 +93,11 @@ export function messageActions(index, msg) {
       </div>`;
 }
 
+export function reasoningHtml(text, open = false) {
+  if (!text) return "";
+  return `<details class="reasoning-box"${open ? " open" : ""}><summary>思考过程</summary><div class="reasoning-content">${escapeHtml(text).replace(/\n/g, "<br>")}</div></details>`;
+}
+
 function groupMessageActions(index, msg) {
   const hidden = !!msg.extra?.dimworld_hidden;
   return `
@@ -141,6 +146,7 @@ export function renderGroupMessages() {
           ${avatar}
           <div class="msg-body">
             <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span><span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
           </div>
           ${groupMessageActions(index, msg)}
@@ -194,6 +200,7 @@ export function renderMessages() {
           ${avatar}
           <div class="msg-body">
             <div class="msg-top"><span class="msg-name">${escapeHtml(msg.name || (isUser ? effective("user_name") || "User" : state.character.name))}</span><span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
             ${messageActions(index, msg)}
           </div>
@@ -211,6 +218,33 @@ export function showEmptyChat(title, body) {
 export function scrollMessagesToBottom() {
   const container = $("#messages");
   if (container) container.scrollTop = container.scrollHeight;
+}
+
+/** 流式生成时按需建立“思考过程”；已有则复用。 */
+export function ensureReasoning(target) {
+  const body = target?.classList?.contains("msg")
+    ? target.querySelector(".msg-body")
+    : target?.closest(".msg-body");
+  if (!body) return null;
+  let box = body.querySelector(".reasoning-box");
+  if (!box) {
+    box = document.createElement("details");
+    box.className = "reasoning-box";
+    box.open = true;
+    box.innerHTML = `<summary>思考过程</summary><div class="reasoning-content"></div>`;
+    body.insertBefore(box, body.querySelector(".bubble"));
+  }
+  return box.querySelector(".reasoning-content");
+}
+
+export function renderReasoning(target, text) {
+  if (!text) return;
+  const row = target?.classList?.contains("msg") ? target : target?.closest(".msg");
+  if (row) revealStreaming(row, false);
+  const content = ensureReasoning(target);
+  if (!content) return;
+  content.textContent += text;
+  scrollMessagesToBottom();
 }
 
 export function appendStreamingBubble() {
