@@ -953,9 +953,6 @@ export async function sendSceneMessage(mode = "normal", speakerId = "") {
         revealStreaming(row, true);
         if (target) target.appendChild(document.createTextNode(event.text));
         scrollMessagesToBottom();
-      } else if (event.type === "reasoning") {
-        revealStreaming(row, false);
-        appendGroupReasoning(row, event.text);
       } else if (event.type === "error") {
         throw new Error(event.message || "生成失败");
       }
@@ -1025,12 +1022,13 @@ export async function runFreeScene() {
           name: event.speaker_name,
         });
         drafts.set(event.speaker_id || event.speaker_name, row);
-      } else if (event.type === "actor_reasoning") {
+      } else if (event.type === "actor_delta") {
         const key = event.speaker_id || event.speaker_name;
         const row = drafts.get(key);
         if (row) {
-          revealStreaming(row, false);
-          appendGroupReasoning(row, event.text || "");
+          revealStreaming(row, true);
+          const target = row.querySelector(".bubble-content");
+          if (target) target.appendChild(document.createTextNode(event.text || ""));
           scrollMessagesToBottom();
         }
       } else if (event.type === "actor_done") {
@@ -1040,8 +1038,6 @@ export async function runFreeScene() {
           revealStreaming(row, true);
           const target = row.querySelector(".bubble-content");
           if (target) target.textContent = event.text || "";
-          const box = row.querySelector(".reasoning-box");
-          if (box) box.open = false;
           drafts.delete(key);
           scrollMessagesToBottom();
         }
@@ -1075,19 +1071,6 @@ export async function runFreeScene() {
 
 function renderGroupMessagesForSend() {
   renderGroupMessages();
-}
-
-function appendGroupReasoning(row, text) {
-  if (!row) return;
-  let box = row.querySelector(".reasoning-box");
-  if (!box) {
-    box = document.createElement("details");
-    box.className = "reasoning-box";
-    box.open = true;
-    box.innerHTML = '<summary>思考过程</summary><div class="reasoning-content"></div>';
-    row.querySelector(".msg-body")?.insertBefore(box, row.querySelector(".bubble"));
-  }
-  box.querySelector(".reasoning-content").textContent += text;
 }
 
 export async function insertSceneNarration() {

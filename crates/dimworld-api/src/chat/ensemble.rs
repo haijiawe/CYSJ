@@ -1009,6 +1009,92 @@ fn parse_json_like(text: &str) -> Option<Value> {
     serde_json::from_str(&unfenced[start..=end]).ok()
 }
 
+/// 从还在增长的 actor JSON 里取出已经稳定的 `text` 字段前缀。
+///
+/// 演员的正文包在 `{"speak":true,"text":"..."}` 里，不能把原始 JSON 直接丢给
+/// 前端；但只在 `actor_done` 时一次性显示，用户会先盯着“思考过程”等很久。
+/// 这里在流式内容里找到 text 字段，按 JSON 字符串规则解码已经完整的部分，
+/// 让正文可以边生成边出现。遇到尚未收完的转义（如半个 `\uXXXX`）就停在
+/// 前一个安全字符，下一块内容到达时从整段重新解码，因此不会吐出半截转义。
+fn actor_stream_text(raw: &str) -> Option<String> {
+    let key_at = raw.find("\"text\"")?;
+    let rest = raw[key_at + "\"text\"".len()..].trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => break,
+            '\\' => {
+                let Some(esc) = chars.next() else { break };
+                match esc {
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'b' => out.push('\u{0008}'),
+                    'f' => out.push('\u{000C}'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    'u' => {
+                        let mut code = String::with_capacity(4);
+                        for _ in 0..4 {
+                            match chars.next() {
+                                Some(c) => code.push(c),
+                                None => break,
+                            }
+                        }
+                        if code.len() < 4 {
+                            break;
+                        }
+                        let Ok(value) = u16::from_str_radix(&code, 16) else {
+                            break;
+                        };
+                        // 代理对：emoji 之类的字符可能被序列化成两个 \uXXXX。
+                        if (0xD800..=0xDBFF).contains(&value) {
+                            let (Some('\\'), Some('u')) = (chars.next(), chars.next()) else {
+                                break;
+                            };
+                            let mut low = String::with_capacity(4);
+                            for _ in 0..4 {
+                                match chars.next() {
+                                    Some(c) => low.push(c),
+                                    None => break,
+                                }
+                            }
+                            if low.len() < 4 {
+                                break;
+                            }
+                            let Ok(low) = u16::from_str_radix(&low, 16) else {
+                                break;
+                            };
+                            if !(0xDC00..=0xDFFF).contains(&low) {
+                                break;
+                            }
+                            let code = 0x10000
+                                + (((value as u32) - 0xD800) << 10)
+                                + ((low as u32) - 0xDC00);
+                            if let Some(ch) = char::from_u32(code) {
+                                out.push(ch);
+                            } else {
+                                break;
+                            }
+                        } else if let Some(ch) = char::from_u32(value as u32) {
+                            out.push(ch);
+                        } else {
+                            break;
+                        }
+                    }
+                    _ => break,
+                }
+            }
+            _ => out.push(ch),
+        }
+    }
+    Some(out)
+}
+
 async fn collect_actor_reply(
     model: Arc<dyn ModelPort>,
     request: ChatRequest,
@@ -1022,23 +1108,34 @@ async fn collect_actor_reply(
         .map_err(|err| err.to_string())?;
     let mut content = String::new();
     let mut reasoning = String::new();
+    let mut streamed_text = String::new();
     let mut usage = None;
     while let Some(item) = stream.next().await {
         match item {
-            Ok(ChatDelta::Content(text)) => content.push_str(&text),
+            Ok(ChatDelta::Content(text)) => {
+                content.push_str(&text);
+                if let Some(full) = actor_stream_text(&content) {
+                    if full.len() > streamed_text.len() && full.starts_with(&streamed_text) {
+                        let fresh = full[streamed_text.len()..].to_string();
+                        streamed_text = full;
+                        if !fresh.is_empty() {
+                            send_event(
+                                tx,
+                                StreamEvent::ActorDelta {
+                                    speaker_id: speaker_id.to_string(),
+                                    speaker_name: speaker_name.to_string(),
+                                    text: fresh,
+                                },
+                            )
+                            .await;
+                        }
+                    }
+                }
+            }
             Ok(ChatDelta::Reasoning(text)) => {
+                // reasoning 只用于落盘和排查；界面上不展示“思考过程”，
+                // 让用户看到的是正在生成的正文。
                 reasoning.push_str(&text);
-                // 群聊演员的输出是 JSON，不能把原始 content 直接流给界面；
-                // 但 reasoning 可以立刻显示，用户不用盯着“正在输入…”的动画。
-                send_event(
-                    tx,
-                    StreamEvent::ActorReasoning {
-                        speaker_id: speaker_id.to_string(),
-                        speaker_name: speaker_name.to_string(),
-                        text,
-                    },
-                )
-                .await;
             }
             Ok(ChatDelta::Usage(value)) => usage = Some(value),
             Ok(ChatDelta::ToolCall(_)) => {}
@@ -1553,6 +1650,33 @@ mod tests {
         let decision = parse_actor_decision("都快晌午了。");
         assert!(decision.speak);
         assert_eq!(decision.text, "都快晌午了。");
+    }
+
+    #[test]
+    fn actor_stream_text_reads_partial_json() {
+        let raw = "```json\n{\"speak\":true,\"text\":\"地下迷宫";
+        assert_eq!(actor_stream_text(raw).as_deref(), Some("地下迷宫"));
+        let raw = "{\"speak\":true,\"text\":\"他说：\\\"别动。\\\"\"}";
+        assert_eq!(
+            actor_stream_text(raw).as_deref(),
+            Some("他说：\"别动。\"")
+        );
+        let raw = "{\"speak\":true,\"text\":\"第一行\\n第二行\"}";
+        assert_eq!(actor_stream_text(raw).as_deref(), Some("第一行\n第二行"));
+    }
+
+    #[test]
+    fn actor_stream_text_waits_for_complete_escape() {
+        assert_eq!(actor_stream_text("{\"text\":\"半截\\").as_deref(), Some("半截"));
+        assert_eq!(
+            actor_stream_text("{\"text\":\"半截\\u4e2").as_deref(),
+            Some("半截")
+        );
+        assert_eq!(
+            actor_stream_text("{\"text\":\"半截\\u4e2d\"}").as_deref(),
+            Some("半截中")
+        );
+        assert_eq!(actor_stream_text("{\"speak\":false}"), None);
     }
 
     #[test]

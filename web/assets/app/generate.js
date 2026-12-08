@@ -25,8 +25,6 @@ import {
   findLastAssistantContent,
   lastAssistantIndex,
   renderMessages,
-  renderReasoning,
-  revealStreaming,
 } from "./messages.js";
 import { refreshContext } from "./context.js";
 
@@ -160,16 +158,7 @@ export async function send(mode = "normal", regenerateIndex = null) {
     await readSSE(res, (event) => {
       if (event.type === "delta") {
         appendDelta(target, event.text);
-      } else if (event.type === "reasoning") {
-        const row = normalRow || target?.closest(".msg");
-        if (row) revealStreaming(row, false);
-        renderReasoning(target, event.text);
       } else if (event.type === "done") {
-        const box = target?.closest(".msg-body")?.querySelector(".reasoning-box");
-        if (box) {
-          if (box.querySelector(".reasoning-content")?.textContent.trim()) box.open = false;
-          else box.remove();
-        }
         toast("生成完成");
       } else if (event.type === "error") {
         throw new Error(event.message || "生成失败");

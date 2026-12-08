@@ -121,7 +121,13 @@ pub enum StreamEvent {
         speaker_name: String,
         index: usize,
     },
-    /// 某位演员的上游 reasoning；前端直接显示思考过程，不做呼吸点动画。
+    /// 某位演员已经生成的正文片段；前端直接追加到这条草稿里。
+    ActorDelta {
+        speaker_id: String,
+        speaker_name: String,
+        text: String,
+    },
+    /// 某位演员的上游 reasoning；前端不再展示，只保留事件兼容。
     ActorReasoning {
         speaker_id: String,
         speaker_name: String,
