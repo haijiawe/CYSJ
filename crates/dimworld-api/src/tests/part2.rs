@@ -1737,7 +1737,7 @@ async fn generate_group_scene_persists_aside_earshot() {
         .iter()
         .find(|message| message.speaker_id() == Some("lyra"))
         .expect("演员消息应落盘");
-    assert_eq!(reply.extra["dimworld_aside_to"], chat.messages[0].name);
+    assert_eq!(reply.extra["dimworld_aside_to"], "你");
     let earshot = reply.extra["dimworld_earshot"]
         .as_array()
         .expect("低声话应带听觉范围");
