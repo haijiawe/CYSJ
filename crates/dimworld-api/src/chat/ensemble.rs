@@ -51,7 +51,7 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 16. 正文最多 120 个汉字：最多一句动作加两句台词。不要写小说段落，不要写镜头、环境总结或别人的反应。
 17. 聊天里 name 为“旁白”的消息是独立的环境/镜头层，不是角色。只把它当已经发生的画面，不要回复旁白，也不要模仿旁白口吻。
 18. 旁白、镜头和视角是舞台层，不是你的知识来源；你只能依据自己在场看见、听见的部分说话，不能因为旁白写了就全知。
-19. 只有当你确实要压低声音、只让某一个人听见时，才把 `aside` 设为 true，并在 `to` 写那个人；这个人可以是玩家或在场角色。`aside` 的话其他在场角色听不见。普通对话不要用 `aside`，否则会像在密谋。
+19. 只有当你确实要压低声音、只让某一个人听见时，才把 `aside` 设为 true，并在 `to` 写那个人；这个人可以是玩家或在场角色。`aside` 的话其他在场角色听不见。普通对话不要用 `aside`，否则会像在密谋。玩家明确说“低声 / 耳语 / 只让某人听见”时，这是舞台指令，必须落实为 `aside` 和 `to`，不能只在正文里写“压低声音”。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
 {"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"interrupt":false}
@@ -961,6 +961,9 @@ fn ensemble_author_note(
     }
     note.push_str(perspective_actor_note(perspective));
     note.push_str(&ensemble_rules(multi_mode));
+    note.push_str(
+        "\n[舞台字段] 玩家明确要求“低声 / 耳语 / 只让某人听见”时，必须把这句话写成 JSON 的 `aside:true` 和 `to:\"目标名\"`；只在正文里写“压低声音”不算执行指令。\n",
+    );
     note.push('\n');
     if multi_mode {
         note.push_str(
