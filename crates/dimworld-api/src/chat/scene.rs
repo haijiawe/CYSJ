@@ -472,6 +472,8 @@ fn transcript(chat: &ChatFile, names: &BTreeMap<String, String>, limit: usize) -
     let start = chat.messages.len().saturating_sub(limit);
     chat.messages[start..]
         .iter()
+        // 低声话只属于说话人和目标，不能变成所有人都能读到的场景事件。
+        .filter(|message| message.extra.get("dimworld_earshot").is_none())
         .filter_map(|message| {
             let text = clip(message.active_text().trim(), 500);
             if text.is_empty() {

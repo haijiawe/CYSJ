@@ -145,7 +145,7 @@ export function renderGroupMessages() {
         <div class="msg${isUser ? " user" : ""}${isNarrator ? " narrator" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
           ${avatar}
           <div class="msg-body">
-            <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${msg.extra?.dimworld_reply_to ? `<span class="msg-reply">回 ${escapeHtml(msg.extra.dimworld_reply_to)}</span>` : ""}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${msg.extra?.dimworld_aside_to ? `<span class="msg-reply">低声给 ${escapeHtml(msg.extra.dimworld_aside_to)}</span>` : (msg.extra?.dimworld_reply_to ? `<span class="msg-reply">回 ${escapeHtml(msg.extra.dimworld_reply_to)}</span>` : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
             ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
           </div>

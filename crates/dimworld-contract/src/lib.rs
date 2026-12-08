@@ -142,6 +142,9 @@ pub enum StreamEvent {
         /// 这条消息在回谁；空表示对玩家或全场说。
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reply_to: Option<String>,
+        /// 如果这是一句只给某个人听的低声话，这里写目标名；空表示公开。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        aside_to: Option<String>,
     },
     /// 某位演员这一拍选择不接话，或调用失败。前端用它清掉 typing。
     ActorPass {

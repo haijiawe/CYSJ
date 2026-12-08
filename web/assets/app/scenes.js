@@ -868,10 +868,16 @@ function appendSpeakerStreaming(speaker) {
   return row;
 }
 
-function setReplyTarget(row, target) {
+function setReplyTarget(row, target, asideTo) {
   const label = row?.querySelector(".msg-reply");
   if (!label) return;
   const name = (target || "").trim();
+  const aside = (asideTo || "").trim();
+  if (aside) {
+    label.textContent = `低声给 ${aside}`;
+    label.hidden = false;
+    return;
+  }
   label.textContent = name ? `回 ${name}` : "";
   label.hidden = !name;
 }
@@ -1052,7 +1058,7 @@ export async function runFreeScene() {
         const row = drafts.get(key);
         if (row) {
           revealStreaming(row, true);
-          setReplyTarget(row, event.reply_to);
+          setReplyTarget(row, event.reply_to, event.aside_to);
           const target = row.querySelector(".bubble-content");
           if (target) target.textContent = event.text || "";
           drafts.delete(key);

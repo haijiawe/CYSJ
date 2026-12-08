@@ -328,12 +328,13 @@ fn narrator_history(chat: &ChatFile) -> String {
         if message.is_hidden() {
             continue;
         }
-        // 旁白只写公共画面；悄悄话和私密消息不能进入旁白上下文。
-        if message
-            .extra
-            .get("visibility")
-            .and_then(Value::as_str)
-            .is_some_and(|value| value != "public")
+        // 旁白只写公共画面；悄悄话、低声话和私密消息不能进入旁白上下文。
+        if message.extra.get("dimworld_earshot").is_some()
+            || message
+                .extra
+                .get("visibility")
+                .and_then(Value::as_str)
+                .is_some_and(|value| value != "public")
         {
             continue;
         }
@@ -431,10 +432,17 @@ mod tests {
         let mut private = ChatMessage::assistant("沈照微", "只对陆无咎说");
         private.set_visibility(true, &["xiuxian_lu".to_string()]);
         chat.messages.push(private);
+        let mut aside = ChatMessage::assistant("沈照微", "低声只让陆无咎听见");
+        aside.extra = serde_json::json!({
+            "dimworld_earshot": ["xiuxian_shen", "xiuxian_lu"],
+            "dimworld_aside_to": "陆无咎"
+        });
+        chat.messages.push(aside);
         chat.messages
             .push(ChatMessage::assistant("陆无咎", "山风到了。"));
         let history = narrator_history(&chat);
         assert!(!history.contains("只对陆无咎说"));
+        assert!(!history.contains("低声只让陆无咎听见"));
         assert!(history.contains("山风到了。"));
     }
 

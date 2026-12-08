@@ -51,9 +51,10 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 16. 正文最多 120 个汉字：最多一句动作加两句台词。不要写小说段落，不要写镜头、环境总结或别人的反应。
 17. 聊天里 name 为“旁白”的消息是独立的环境/镜头层，不是角色。只把它当已经发生的画面，不要回复旁白，也不要模仿旁白口吻。
 18. 旁白、镜头和视角是舞台层，不是你的知识来源；你只能依据自己在场看见、听见的部分说话，不能因为旁白写了就全知。
+19. 只有当你确实要压低声音、只让某一个人听见时，才把 `aside` 设为 true，并在 `to` 写那个人；这个人可以是玩家或在场角色。`aside` 的话其他在场角色听不见。普通对话不要用 `aside`，否则会像在密谋。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
-{"speak":true,"text":"...","delay_ms":600,"to":"","interrupt":false}
+{"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"interrupt":false}
 不想说就只输出：
 {"speak":false}"#;
 
@@ -182,6 +183,8 @@ struct ActorDraft {
     delay_ms: u64,
     /// 演员自己声明的回话对象；只接受在场角色名或玩家名。
     reply_to: Option<String>,
+    /// 只给 reply_to 听的低声道白；其他在场角色不会进入上下文。
+    aside_to: Option<String>,
     timed_world_info: TimedWorldInfo,
 }
 
@@ -191,6 +194,17 @@ struct ActorDecision {
     text: String,
     delay_ms: u64,
     reply_to: Option<String>,
+    aside: bool,
+}
+
+/// 同一轮里已经落盘的一句，用来给后面的演员接话。
+struct SaidLine {
+    name: String,
+    text: String,
+    reply_to: Option<String>,
+    aside_to: Option<String>,
+    /// 只有这些角色听见了；`None` 表示全场公开。
+    earshot: Option<Vec<String>>,
 }
 
 enum ActorOutcome {
@@ -348,6 +362,10 @@ pub(crate) async fn generate_group_scene(
         .iter()
         .map(|(_, card)| card.name.clone())
         .collect();
+    let actor_ids_by_name: Vec<(String, String)> = cast_cards
+        .iter()
+        .map(|(id, card)| (card.name.clone(), id.clone()))
+        .collect();
     let last_actor_name = last_speaker.as_ref().and_then(|id| {
         cast_cards
             .iter()
@@ -405,7 +423,9 @@ pub(crate) async fn generate_group_scene(
         let is_baton = speaker_id == baton_id;
         let actor_input = apply_character_regex_scripts(&card, &user_input, RegexTarget::UserInput);
         let actor_note = actor_baton_note(&note, is_baton, &baton_name, multi_mode, must_reply);
-        let actor_note = actor_voice_note(&actor_note, &chat, &speaker_id, is_baton);
+        // 每个演员只看自己听得见的历史；低声话不会进入旁听者的上下文。
+        let heard_chat = chat_for_listener(&chat, &speaker_id);
+        let actor_note = actor_voice_note(&actor_note, &heard_chat, &speaker_id, is_baton);
         let memory =
             recall_group_memory_bundle(&state, &scene_group, &chat_id, &speaker_id, &actor_input)
                 .await;
@@ -414,7 +434,7 @@ pub(crate) async fn generate_group_scene(
             .build_group_context_with_memory(GroupContextInput {
                 group: &scene_group,
                 speaker_id: &speaker_id,
-                chat: &chat,
+                chat: &heard_chat,
                 user_input: &actor_input,
                 author_note: Some(&actor_note),
                 continue_mode: false,
@@ -479,6 +499,7 @@ pub(crate) async fn generate_group_scene(
         })
         .collect();
     let user_name = plans[0].user_name.clone();
+    let user_name_for_task = user_name.clone();
     let next_variables = plans[0].variables.clone();
     let timed_world_info = plans[0].timed_world_info.clone();
     let mut saved = chat;
@@ -513,6 +534,7 @@ pub(crate) async fn generate_group_scene(
     let private_for_task = private_to.clone();
     let is_private_scene = private_to.is_some();
     let present_ids_for_task = present_ids.clone();
+    let actor_ids_for_task = actor_ids_by_name.clone();
     let baton_id_for_task = baton_id.clone();
     let baton_name_for_task = baton_name.clone();
     let max_messages_for_task = max_messages;
@@ -568,7 +590,7 @@ pub(crate) async fn generate_group_scene(
             }
         };
 
-        let mut said: Vec<(String, String, Option<String>)> = Vec::new();
+        let mut said: Vec<SaidLine> = Vec::new();
         let mut spoke_ids: Vec<String> = Vec::new();
         let mut passed: Vec<(String, String)> = Vec::new();
         let mut spoke = 0usize;
@@ -619,6 +641,7 @@ pub(crate) async fn generate_group_scene(
                     &said,
                     &baton_name_for_task,
                     baton_spoke,
+                    &plan.id,
                 ))
             };
             send_event(
@@ -649,7 +672,7 @@ pub(crate) async fn generate_group_scene(
                     // 这种重复对群聊没有信息量，直接记为 pass。
                     if said
                         .iter()
-                        .any(|(_, earlier, _)| text_too_similar(earlier, &draft.text))
+                        .any(|line| text_too_similar(&line.text, &draft.text))
                     {
                         passed.push((draft.id.clone(), draft.name.clone()));
                         send_event(
@@ -674,6 +697,17 @@ pub(crate) async fn generate_group_scene(
                     let speaker_id = draft.id.clone();
                     let speaker_name = draft.name.clone();
                     let text = draft.text.clone();
+                    let requested_aside = draft.aside_to.clone();
+                    let earshot = requested_aside.as_deref().and_then(|target| {
+                        aside_earshot(&draft.id, target, &actor_ids_for_task, &user_name_for_task)
+                    });
+                    // 目标不在场/无法解析时，不要留下一条“看起来是低声、
+                    // 实际全场都听得见”的消息。
+                    let aside_to = if earshot.is_some() {
+                        requested_aside
+                    } else {
+                        None
+                    };
                     match commit_actor_reply(
                         &engine,
                         &group_id_for_task,
@@ -685,6 +719,8 @@ pub(crate) async fn generate_group_scene(
                         &text,
                         draft.reasoning,
                         draft.reply_to.clone(),
+                        aside_to.as_deref(),
+                        earshot.as_deref(),
                         &present_ids_for_task,
                     ) {
                         Ok(chat) => {
@@ -694,7 +730,13 @@ pub(crate) async fn generate_group_scene(
                                 baton_spoke = true;
                             }
                             spoke_ids.push(speaker_id.clone());
-                            said.push((speaker_name.clone(), text.clone(), draft.reply_to.clone()));
+                            said.push(SaidLine {
+                                name: speaker_name.clone(),
+                                text: text.clone(),
+                                reply_to: draft.reply_to.clone(),
+                                aside_to: aside_to.clone(),
+                                earshot: earshot.clone(),
+                            });
                             send_event(
                                 &tx,
                                 StreamEvent::ActorDone {
@@ -703,6 +745,7 @@ pub(crate) async fn generate_group_scene(
                                     text,
                                     message_count,
                                     reply_to: draft.reply_to.clone(),
+                                    aside_to,
                                 },
                             )
                             .await;
@@ -750,7 +793,7 @@ pub(crate) async fn generate_group_scene(
         // pass 是模型学“可以让话”的唯一反例。悄悄话不记，避免把私密在场
         // 信息写进公共 header；调用失败也不记成 pass。
         if !is_private_scene {
-            let spoke_names: Vec<String> = said.iter().map(|(name, _, _)| name.clone()).collect();
+            let spoke_names: Vec<String> = said.iter().map(|line| line.name.clone()).collect();
             let passed_names: Vec<String> = passed.iter().map(|(_, name)| name.clone()).collect();
             if !spoke_names.is_empty() || !passed_names.is_empty() {
                 match engine
@@ -1182,6 +1225,25 @@ fn normalize_reply_to(
     None
 }
 
+/// 一句低声话的听觉范围：说话人自己，加上唯一的目标。
+/// 目标是玩家时用 `user` 作为哨兵，前端仍然能看到这条演出；
+/// 但其他演员的上下文会把它过滤掉。
+fn aside_earshot(
+    speaker_id: &str,
+    target: &str,
+    actor_ids_by_name: &[(String, String)],
+    user_name: &str,
+) -> Option<Vec<String>> {
+    if target == user_name {
+        return Some(vec![speaker_id.to_string(), "user".to_string()]);
+    }
+    let target_id = actor_ids_by_name
+        .iter()
+        .find(|(name, _)| name == target)
+        .map(|(_, id)| id.clone())?;
+    Some(vec![speaker_id.to_string(), target_id])
+}
+
 fn actor_priority(
     group: &Group,
     user_input: &str,
@@ -1273,6 +1335,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
             text,
             delay_ms: value.get("delay_ms").and_then(Value::as_u64).unwrap_or(600),
             reply_to,
+            aside: value.get("aside").and_then(Value::as_bool).unwrap_or(false),
         };
     }
 
@@ -1295,6 +1358,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
                 text,
                 delay_ms: 600,
                 reply_to: None,
+                aside: false,
             };
         }
     }
@@ -1308,6 +1372,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
         text,
         delay_ms: 600,
         reply_to: None,
+        aside: false,
     }
 }
 
@@ -1551,6 +1616,12 @@ async fn run_actor_plan(
                 actor_names,
                 &plan.user_name,
             );
+            // `aside` 必须依附于一个明确的对象；没有对象就退化为公开说话。
+            let aside_to = if decision.aside {
+                reply_to.clone()
+            } else {
+                None
+            };
             let prompt_tokens = usage
                 .map(|usage| usage.prompt_tokens)
                 .unwrap_or(plan.prompt_tokens as u64);
@@ -1575,6 +1646,7 @@ async fn run_actor_plan(
                 reasoning,
                 delay_ms: decision.delay_ms.min(1200),
                 reply_to,
+                aside_to,
                 timed_world_info: plan.timed_world_info,
             })
         }
@@ -1590,9 +1662,10 @@ fn fallback_context(baton_name: &str) -> String {
 }
 
 fn scene_round_context(
-    said: &[(String, String, Option<String>)],
+    said: &[SaidLine],
     baton_name: &str,
     baton_spoke: bool,
+    listener_id: &str,
 ) -> String {
     let mut context = String::from(
         "[本轮已说]\n这是同一轮里已经发生的话。你可以回应他们，也可以 pass；不要重复。\n\
@@ -1604,14 +1677,29 @@ fn scene_round_context(
     if !baton_spoke {
         context.push_str(&format!("主接话人{baton_name}没有开口。\n"));
     }
-    for (name, text, reply_to) in said {
-        let clipped: String = text.chars().take(280).collect();
-        let label = match reply_to
+    for line in said {
+        // 低声话只有说话人和目标知道。其他演员既看不到正文，
+        // 也不能在下一句里“恰好”回应没听见的内容。
+        if let Some(earshot) = line.earshot.as_deref() {
+            if !earshot.iter().any(|id| id == listener_id) {
+                continue;
+            }
+        }
+        let clipped: String = line.text.chars().take(280).collect();
+        let label = match line
+            .aside_to
             .as_deref()
             .filter(|target| !target.trim().is_empty())
         {
-            Some(target) => format!("{name}（回{target}）"),
-            None => name.clone(),
+            Some(target) => format!("{}（低声给{target}）", line.name),
+            None => match line
+                .reply_to
+                .as_deref()
+                .filter(|target| !target.trim().is_empty())
+            {
+                Some(target) => format!("{}（回{target}）", line.name),
+                None => line.name.clone(),
+            },
         };
         context.push_str(&format!("{label}：{clipped}\n"));
     }
@@ -1858,6 +1946,55 @@ fn set_message_reply_to(message: &mut ChatMessage, target: Option<&str>) {
     }
 }
 
+fn set_message_earshot(
+    message: &mut ChatMessage,
+    aside_to: Option<&str>,
+    earshot: Option<&[String]>,
+) {
+    let Some(earshot) = earshot.filter(|ids| !ids.is_empty()) else {
+        return;
+    };
+    if let Some(object) = message.extra.as_object_mut() {
+        object.insert("dimworld_earshot".into(), serde_json::json!(earshot));
+        if let Some(target) = aside_to.map(str::trim).filter(|target| !target.is_empty()) {
+            object.insert(
+                "dimworld_aside_to".into(),
+                serde_json::json!(target.to_string()),
+            );
+        }
+    } else {
+        message.extra = serde_json::json!({
+            "dimworld_earshot": earshot,
+            "dimworld_aside_to": aside_to,
+        });
+    }
+}
+
+fn message_heard_by(message: &ChatMessage, listener_id: &str) -> bool {
+    let Some(earshot) = message
+        .extra
+        .get("dimworld_earshot")
+        .and_then(Value::as_array)
+    else {
+        // 没有 earshot 字段的历史消息按公开消息处理。
+        return true;
+    };
+    earshot
+        .iter()
+        .filter_map(Value::as_str)
+        .any(|id| id == listener_id)
+}
+
+/// 给某个演员看的历史：公开消息 + 明确包含他的低声话。
+/// 不改原 chat，避免影响本轮后续落盘和别的演员。
+fn chat_for_listener(chat: &ChatFile, listener_id: &str) -> ChatFile {
+    let mut heard = chat.clone();
+    heard
+        .messages
+        .retain(|message| message_heard_by(message, listener_id));
+    heard
+}
+
 fn set_message_present(message: &mut ChatMessage, present_ids: &[String]) {
     if present_ids.is_empty() {
         return;
@@ -1959,6 +2096,8 @@ fn commit_actor_reply(
     text: &str,
     reasoning: String,
     reply_to: Option<String>,
+    aside_to: Option<&str>,
+    earshot: Option<&[String]>,
     present_ids: &[String],
 ) -> Result<ChatFile, String> {
     let mut chat = engine
@@ -1984,6 +2123,7 @@ fn commit_actor_reply(
         assistant.set_visibility(true, &[target.to_string()]);
     }
     set_message_reply_to(&mut assistant, reply_to.as_deref());
+    set_message_earshot(&mut assistant, aside_to, earshot);
     set_message_present(&mut assistant, present_ids);
     dimworld_core::story_time::stamp_next(&chat.messages, &mut assistant);
     chat.messages.push(assistant);
@@ -2036,12 +2176,13 @@ mod tests {
     #[test]
     fn parse_actor_decision_accepts_fenced_json() {
         let decision = parse_actor_decision(
-            "```json\n{\"speak\":true,\"text\":\"你等等。\",\"delay_ms\":420,\"to\":\"巴伦\"}\n```",
+            "```json\n{\"speak\":true,\"text\":\"你等等。\",\"delay_ms\":420,\"to\":\"巴伦\",\"aside\":true}\n```",
         );
         assert!(decision.speak);
         assert_eq!(decision.text, "你等等。");
         assert_eq!(decision.delay_ms, 420);
         assert_eq!(decision.reply_to.as_deref(), Some("巴伦"));
+        assert!(decision.aside);
     }
 
     #[test]
@@ -2222,16 +2363,56 @@ mod tests {
     }
 
     #[test]
+    fn aside_earshot_only_includes_speaker_and_target() {
+        let cast = vec![
+            ("沈照微".to_string(), "shen".to_string()),
+            ("陆无咎".to_string(), "lu".to_string()),
+        ];
+        assert_eq!(
+            aside_earshot("lu", "沈照微", &cast, "旅人"),
+            Some(vec!["lu".to_string(), "shen".to_string()])
+        );
+        assert_eq!(
+            aside_earshot("lu", "旅人", &cast, "旅人"),
+            Some(vec!["lu".to_string(), "user".to_string()])
+        );
+        assert_eq!(aside_earshot("lu", "不在场", &cast, "旅人"), None);
+    }
+
+    #[test]
+    fn message_earshot_filters_listener_context() {
+        let mut message = ChatMessage::assistant("陆无咎", "别让她听见。");
+        assert!(message_heard_by(&message, "沈照微"));
+        set_message_earshot(
+            &mut message,
+            Some("沈照微"),
+            Some(&["lu".to_string(), "shen".to_string()]),
+        );
+        assert!(message_heard_by(&message, "lu"));
+        assert!(message_heard_by(&message, "shen"));
+        assert!(!message_heard_by(&message, "he"));
+        assert_eq!(message.extra["dimworld_aside_to"], "沈照微");
+    }
+
+    #[test]
     fn scene_round_context_carries_prior_lines_and_baton_fallback() {
         let said = vec![
-            ("艾琳".to_string(), "我听见了。".to_string(), None),
-            (
-                "巴伦".to_string(),
-                "别急。".to_string(),
-                Some("艾琳".to_string()),
-            ),
+            SaidLine {
+                name: "艾琳".to_string(),
+                text: "我听见了。".to_string(),
+                reply_to: None,
+                aside_to: None,
+                earshot: None,
+            },
+            SaidLine {
+                name: "巴伦".to_string(),
+                text: "别急。".to_string(),
+                reply_to: Some("艾琳".to_string()),
+                aside_to: None,
+                earshot: None,
+            },
         ];
-        let context = scene_round_context(&said, "米拉", false);
+        let context = scene_round_context(&said, "米拉", false, "米拉");
         assert!(context.contains("[本轮已说]"));
         assert!(context.contains("艾琳：我听见了。"));
         assert!(context.contains("巴伦（回艾琳）：别急。"));
@@ -2239,6 +2420,31 @@ mod tests {
         assert!(context.contains("不要复述"));
         assert!(context.contains("只写当前角色"));
         assert!(context.contains("不要写其他角色"));
+    }
+
+    #[test]
+    fn scene_round_context_hides_aside_from_other_listeners() {
+        let said = vec![
+            SaidLine {
+                name: "巴伦".to_string(),
+                text: "别走。".to_string(),
+                reply_to: Some("艾琳".to_string()),
+                aside_to: Some("艾琳".to_string()),
+                earshot: Some(vec!["巴伦".into(), "艾琳".into()]),
+            },
+            SaidLine {
+                name: "艾琳".to_string(),
+                text: "我不走。".to_string(),
+                reply_to: Some("巴伦".to_string()),
+                aside_to: None,
+                earshot: None,
+            },
+        ];
+        let listener = scene_round_context(&said, "米拉", false, "米拉");
+        assert!(!listener.contains("别走。"));
+        assert!(listener.contains("艾琳（回巴伦）：我不走。"));
+        let target = scene_round_context(&said, "米拉", false, "艾琳");
+        assert!(target.contains("巴伦（低声给艾琳）：别走。"));
     }
 
     #[test]

@@ -181,6 +181,25 @@ fn message_present_for(message: &ChatMessage, member_id: &str) -> bool {
         .unwrap_or(true)
 }
 
+/// 低声话只进入能听见它的人的记忆：成员抽取按 earshot 判断，
+/// 群级抽取只收公开消息，避免悄悄话被摘要成所有人都知道的事实。
+fn message_in_earshot(message: &ChatMessage, member: Option<&str>) -> bool {
+    let Some(earshot) = message
+        .extra
+        .get("dimworld_earshot")
+        .and_then(Value::as_array)
+    else {
+        return true;
+    };
+    let Some(member) = member else {
+        return false;
+    };
+    earshot
+        .iter()
+        .filter_map(Value::as_str)
+        .any(|id| id == member)
+}
+
 pub(crate) fn memory_transcript(
     chat: &ChatFile,
     user_name: &str,
@@ -193,8 +212,16 @@ pub(crate) fn memory_transcript(
         .enumerate()
         .filter(|(_, message)| !message.is_system && !message.active_text().trim().is_empty())
         .filter(|(_, message)| match visible_to {
-            Some(member) => message.is_visible_to(member) && message_present_for(message, member),
-            None => message.is_visible_to(""),
+            Some(member) => {
+                message.is_visible_to(member)
+                    && message_present_for(message, member)
+                    && message_in_earshot(message, Some(member))
+            }
+            None => {
+                message.is_visible_to("")
+                    && message_present_for(message, "")
+                    && message_in_earshot(message, None)
+            }
         })
         .map(|(index, message)| {
             let speaker = if message.is_user {

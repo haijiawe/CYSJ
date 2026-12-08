@@ -1652,7 +1652,13 @@ fn memory_transcript_skips_messages_from_absent_members() {
     absent.extra = json!({"present": ["rowan"]});
     let mut both = ChatMessage::assistant("Rowan", "BOTH_PRESENT");
     both.extra = json!({"present": ["lyra", "rowan"]});
-    chat.messages = vec![absent, both];
+    let mut aside = ChatMessage::assistant("Lyra", "ASIDE_ONLY");
+    aside.extra = json!({
+        "present": ["lyra", "rowan"],
+        "dimworld_earshot": ["lyra", "rowan"],
+        "dimworld_aside_to": "Rowan"
+    });
+    chat.messages = vec![absent, both, aside];
     let transcript = memory_transcript(&chat, "User", Some("lyra"), 40);
     assert!(
         transcript.text().contains("BOTH_PRESENT"),
@@ -1660,9 +1666,20 @@ fn memory_transcript_skips_messages_from_absent_members() {
         transcript.text()
     );
     assert!(
+        transcript.text().contains("ASIDE_ONLY"),
+        "{}",
+        transcript.text()
+    );
+    assert!(
         !transcript.text().contains("ROWAN_ONLY"),
         "{}",
         transcript.text()
+    );
+    let public = memory_transcript(&chat, "User", None, 40);
+    assert!(
+        !public.text().contains("ASIDE_ONLY"),
+        "群级记忆不能收低声话：{}",
+        public.text()
     );
 }
 
@@ -1691,6 +1708,42 @@ async fn generate_group_scene_lets_later_actors_hear_earlier_lines() {
     assert!(seen[0].contains("今晚怎么样"), "{}", seen[0]);
     assert!(seen[1].contains("[本轮已说]"), "{}", seen[1]);
     assert!(seen[1].contains("Lyra：我先说。"), "{}", seen[1]);
+}
+
+#[tokio::test]
+async fn generate_group_scene_persists_aside_earshot() {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = group_app(Arc::new(SceneAuditModel {
+        outputs: vec![r#"{"speak":true,"text":"只让你听见。","to":"玩家","aside":true}"#.into()],
+        seen: seen.clone(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({
+            "user_input": "你过来，我有话问你。",
+            "speaker_ids": ["lyra"],
+            "max_messages": 1
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let raw = body["raw"].as_str().unwrap_or_default();
+    assert!(raw.contains("\"aside_to\""), "{raw}");
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    let reply = chat
+        .messages
+        .iter()
+        .find(|message| message.speaker_id() == Some("lyra"))
+        .expect("演员消息应落盘");
+    assert_eq!(reply.extra["dimworld_aside_to"], chat.messages[0].name);
+    let earshot = reply.extra["dimworld_earshot"]
+        .as_array()
+        .expect("低声话应带听觉范围");
+    assert!(earshot.iter().any(|id| id == "lyra"));
+    assert!(earshot.iter().any(|id| id == "user"));
+    assert!(!earshot.iter().any(|id| id == "rowan"));
 }
 
 #[tokio::test]
