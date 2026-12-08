@@ -129,6 +129,11 @@ export function renderGroupMessages() {
       || cast.find((card) => card.name === msg.name)
       || null;
   };
+  const relationLabel = (prefix, target) => {
+    const name = String(target || "");
+    const gap = name === "你" ? "" : " ";
+    return `<span class="msg-reply">${prefix}${gap}${escapeHtml(name)}</span>`;
+  };
   container.innerHTML = messages.map((msg, index) => {
     if (msg.is_system) {
       return `<div class="memory"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div></div>`;
@@ -145,7 +150,7 @@ export function renderGroupMessages() {
         <div class="msg${isUser ? " user" : ""}${isNarrator ? " narrator" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
           ${avatar}
           <div class="msg-body">
-            <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${msg.extra?.dimworld_aside_to ? `<span class="msg-reply">低声给 ${escapeHtml(msg.extra.dimworld_aside_to)}</span>` : (msg.extra?.dimworld_reply_to ? `<span class="msg-reply">回 ${escapeHtml(msg.extra.dimworld_reply_to)}</span>` : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${msg.extra?.dimworld_aside_to ? relationLabel("低声给", msg.extra.dimworld_aside_to) : (msg.extra?.dimworld_reply_to ? relationLabel("回", msg.extra.dimworld_reply_to) : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
             ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
           </div>
