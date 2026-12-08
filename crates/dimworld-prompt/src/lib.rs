@@ -2205,6 +2205,16 @@ fn fill_history(
             continue;
         }
         let content = env.text(text);
+        let reply_to = msg
+            .extra
+            .get("dimworld_reply_to")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|target| !target.is_empty());
+        let content = match reply_to {
+            Some(target) => format!("{content}（回{target}）"),
+            None => content,
+        };
         let name = if msg.name.trim().is_empty() {
             if msg.is_user {
                 input.persona_name

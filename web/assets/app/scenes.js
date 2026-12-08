@@ -859,13 +859,21 @@ function appendSpeakerStreaming(speaker) {
   row.style.display = "none";
   row.innerHTML = `${speakerAvatar(speaker, "角色")}
     <div class="msg-body">
-      <div class="msg-top"><span class="msg-name">${escapeHtml(speaker?.name || "角色")}</span><span class="msg-time">刚刚</span></div>
+      <div class="msg-top"><span class="msg-name">${escapeHtml(speaker?.name || "角色")}</span><span class="msg-reply" hidden></span><span class="msg-time">刚刚</span></div>
       <div class="bubble" style="display:none"><span class="bubble-content"></span></div>
     </div>`;
   const container = $("#messages");
   container.appendChild(row);
   scrollMessagesToBottom();
   return row;
+}
+
+function setReplyTarget(row, target) {
+  const label = row?.querySelector(".msg-reply");
+  if (!label) return;
+  const name = (target || "").trim();
+  label.textContent = name ? `回 ${name}` : "";
+  label.hidden = !name;
 }
 
 function currentSpeaker() {
@@ -1007,7 +1015,8 @@ export async function runFreeScene() {
       {
         user_input: text,
         max_messages: Math.min(Math.max(state.scene?.castIds?.length || 2, 2), 4),
-        force_multi: true,
+        // 多人接话由后端按“点名/你们/大家”判断；这里不再每轮强开多人。
+        force_multi: false,
         narrate_before: narrateBefore,
         author_note: composerInstruction() || null,
       },
@@ -1042,6 +1051,7 @@ export async function runFreeScene() {
         const row = drafts.get(key);
         if (row) {
           revealStreaming(row, true);
+          setReplyTarget(row, event.reply_to);
           const target = row.querySelector(".bubble-content");
           if (target) target.textContent = event.text || "";
           drafts.delete(key);

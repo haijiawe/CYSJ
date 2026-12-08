@@ -98,12 +98,22 @@ struct SceneActorPlan {
     priority: i32,
 }
 
+/// 这一拍玩家在跟谁说话。`names` 为空且 `group` 为真，表示对着全场说。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct SceneAddressees {
+    names: Vec<String>,
+    group: bool,
+    expects_reply: bool,
+}
+
 struct ActorDraft {
     id: String,
     name: String,
     text: String,
     reasoning: String,
     delay_ms: u64,
+    /// 演员自己声明的回话对象；只接受在场角色名或玩家名。
+    reply_to: Option<String>,
     timed_world_info: TimedWorldInfo,
 }
 
@@ -112,6 +122,7 @@ struct ActorDecision {
     speak: bool,
     text: String,
     delay_ms: u64,
+    reply_to: Option<String>,
 }
 
 enum ActorOutcome {
@@ -237,8 +248,8 @@ pub(crate) async fn generate_group_scene(
         .max_messages
         .unwrap_or(DEFAULT_MAX_MESSAGES)
         .clamp(1, MAX_MESSAGES);
-    // 群聊不是圆桌轮流表态。先选一个“主接话人”，其他人默认把话让给他；
-    // 这样每个演员仍然独立判断，但不会人人都抢着接一句。
+    // 群聊不是圆桌轮流表态。先判断玩家在跟谁说话，再决定谁拿第一拍；
+    // 只有被点名/被指代的人必须回，其他人默认让话。
     let mut cast_cards = Vec::with_capacity(cast.len());
     for id in &cast {
         let card = state
@@ -248,7 +259,31 @@ pub(crate) async fn generate_group_scene(
             .map_err(ApiError::from_store)?;
         cast_cards.push((id.clone(), card));
     }
-    let (baton_id, baton_name) = cast_cards
+    let actor_names: Vec<String> = cast_cards
+        .iter()
+        .map(|(_, card)| card.name.clone())
+        .collect();
+    let last_actor_name = last_speaker.as_ref().and_then(|id| {
+        cast_cards
+            .iter()
+            .find(|(speaker_id, _)| speaker_id == id)
+            .map(|(_, card)| card.name.clone())
+    });
+    let addressees = resolve_scene_addressees(
+        &user_input,
+        &actor_names,
+        last_actor_name.as_deref(),
+    );
+    // “多人接话”是允许，不是强制。单个被点名/被“你”指代时，
+    // 即使前端或调试参数传了 force_multi，也只让这个人先回。
+    let multi_mode = addressees.group
+        || addressees.names.len() > 1
+        || (request.force_multi && addressees.names.is_empty());
+    let must_reply = addressees.expects_reply;
+    let short_reaction = addressees.names.is_empty()
+        && !addressees.group
+        && is_short_reaction(&user_input);
+    let fallback_baton = cast_cards
         .iter()
         .enumerate()
         .max_by_key(|(order, (id, card))| {
@@ -263,11 +298,21 @@ pub(crate) async fn generate_group_scene(
         })
         .map(|(_, (id, card))| (id.clone(), card.name.clone()))
         .unwrap_or_else(|| (cast[0].clone(), cast[0].clone()));
+    let (baton_id, baton_name) = addressees
+        .names
+        .first()
+        .and_then(|name| {
+            cast_cards
+                .iter()
+                .find(|(_, card)| &card.name == name)
+                .map(|(id, card)| (id.clone(), card.name.clone()))
+        })
+        .unwrap_or(fallback_baton);
     let note = super::generate::append_author_note(
         Some(&ensemble_author_note(
             pending_note.as_deref(),
             private_to.is_some(),
-            request.force_multi,
+            multi_mode,
         )),
         request.author_note.as_deref(),
     )
@@ -277,7 +322,13 @@ pub(crate) async fn generate_group_scene(
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
         let is_baton = speaker_id == baton_id;
         let actor_input = apply_character_regex_scripts(&card, &user_input, RegexTarget::UserInput);
-        let actor_note = actor_baton_note(&note, is_baton, &baton_name, request.force_multi);
+        let actor_note = actor_baton_note(
+            &note,
+            is_baton,
+            &baton_name,
+            multi_mode,
+            must_reply,
+        );
         let actor_note = actor_voice_note(&actor_note, &chat, &speaker_id, is_baton);
         let memory =
             recall_group_memory_bundle(&state, &scene_group, &chat_id, &speaker_id, &actor_input)
@@ -343,8 +394,7 @@ pub(crate) async fn generate_group_scene(
         })
         .sum();
     let quota = reserve_token_quota_for(&state, scene_estimate).await?;
-    let actor_names: Vec<String> = plans.iter().map(|plan| plan.name.clone()).collect();
-    let addressed_names = addressed_speakers(&user_input, &actor_names);
+    let addressed_names = addressees.names.clone();
     let cast_json: Vec<SceneCastMember> = plans
         .iter()
         .map(|plan| SceneCastMember {
@@ -390,7 +440,7 @@ pub(crate) async fn generate_group_scene(
     let baton_id_for_task = baton_id.clone();
     let baton_name_for_task = baton_name.clone();
     let max_messages_for_task = max_messages;
-    let force_multi_for_task = request.force_multi;
+    let multi_mode_for_task = multi_mode;
     let force_all_attempts = !request.speaker_ids.is_empty();
 
     tokio::spawn(async move {
@@ -426,10 +476,15 @@ pub(crate) async fn generate_group_scene(
             // 时先轮到主接话人、被点名的人反而没机会。
             attempts.sort_by_key(|plan| !addressed_names.iter().any(|name| name == &plan.name));
         }
-        let effective_max_messages = if force_multi_for_task {
+        let effective_max_messages = if force_all_attempts {
             max_messages_for_task
-        } else if force_all_attempts {
-            max_messages_for_task
+        } else if short_reaction {
+            // “嗯 / 哈哈 / 收到”这类短反应最多一个人接，避免全员刷存在感。
+            max_messages_for_task.min(1)
+        } else if multi_mode_for_task {
+            // 多人接话也只是“允许插话”，默认最多两个人；
+            // 否则三人在场就会变成圆桌轮流表态。
+            max_messages_for_task.min(2)
         } else {
             match addressed_names.len() {
                 0 => max_messages_for_task.min(2),
@@ -437,7 +492,7 @@ pub(crate) async fn generate_group_scene(
             }
         };
 
-        let mut said: Vec<(String, String)> = Vec::new();
+        let mut said: Vec<(String, String, Option<String>)> = Vec::new();
         let mut spoke_ids: Vec<String> = Vec::new();
         let mut passed: Vec<(String, String)> = Vec::new();
         let mut spoke = 0usize;
@@ -518,7 +573,7 @@ pub(crate) async fn generate_group_scene(
                     // 这种重复对群聊没有信息量，直接记为 pass。
                     if said
                         .iter()
-                        .any(|(_, earlier)| text_too_similar(earlier, &draft.text))
+                        .any(|(_, earlier, _)| text_too_similar(earlier, &draft.text))
                     {
                         passed.push((draft.id.clone(), draft.name.clone()));
                         send_event(
@@ -553,6 +608,7 @@ pub(crate) async fn generate_group_scene(
                         &draft.timed_world_info,
                         &text,
                         draft.reasoning,
+                        draft.reply_to.clone(),
                         &present_ids_for_task,
                     ) {
                         Ok(chat) => {
@@ -562,7 +618,11 @@ pub(crate) async fn generate_group_scene(
                                 baton_spoke = true;
                             }
                             spoke_ids.push(speaker_id.clone());
-                            said.push((speaker_name.clone(), text.clone()));
+                            said.push((
+                                speaker_name.clone(),
+                                text.clone(),
+                                draft.reply_to.clone(),
+                            ));
                             send_event(
                                 &tx,
                                 StreamEvent::ActorDone {
@@ -570,6 +630,7 @@ pub(crate) async fn generate_group_scene(
                                     speaker_name,
                                     text,
                                     message_count,
+                                    reply_to: draft.reply_to.clone(),
                                 },
                             )
                             .await;
@@ -617,7 +678,7 @@ pub(crate) async fn generate_group_scene(
         // pass 是模型学“可以让话”的唯一反例。悄悄话不记，避免把私密在场
         // 信息写进公共 header；调用失败也不记成 pass。
         if !is_private_scene {
-            let spoke_names: Vec<String> = said.iter().map(|(name, _)| name.clone()).collect();
+            let spoke_names: Vec<String> = said.iter().map(|(name, _, _)| name.clone()).collect();
             let passed_names: Vec<String> = passed.iter().map(|(_, name)| name.clone()).collect();
             if !spoke_names.is_empty() || !passed_names.is_empty() {
                 match engine
@@ -739,22 +800,22 @@ pub(crate) async fn generate_group_scene(
     Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
 }
 
-fn ensemble_rules(force_multi: bool) -> String {
-    if !force_multi {
+fn ensemble_rules(multi_mode: bool) -> String {
+    if !multi_mode {
         return ENSEMBLE_RULES.to_string();
     }
     ENSEMBLE_RULES
         .replace(
             "他先开口。你会在 [本轮已说] 里看到同一轮前面的人说了什么；主接话人已经说了，你默认让话；他没开口，才轮到你判断。",
-            "他先开口；你会在 [本轮已说] 里看到同一轮前面的人说了什么；这一轮允许多人各接一句，不要因为主接话人已经开口就默认 pass；有回应、补充、反对或追问就开口，没有新内容再 pass。",
+            "他先开口。你会在 [本轮已说] 里看到同一轮前面的人说了什么；这一轮最多两三个人接话，但不是每个人都必须说；其他人只有明确补充、反对或追问才开口，否则 pass。",
         )
         .replace(
             "如果玩家没有点你的名字，而另一个在场角色已经能回答，你默认 pass；只有你要纠正一个确定错误、阻止他暴露你的秘密，才插话；不要补充背景，不要抢答。",
-            "如果玩家没有点你的名字，但你有自己的回应、补充、反对或追问，就开口；不要替别人回答，不要抢答别人已经明确回答的问题。",
+            "如果玩家没有点你的名字，但你有明确补充、反对或追问，可以插一句；不要为了热闹开口，不要抢答别人已经明确回答的问题。",
         )
 }
 
-fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -> String {
+fn ensemble_author_note(stage: Option<&str>, private: bool, multi_mode: bool) -> String {
     let mut note = String::new();
     if let Some(stage) = stage.map(str::trim).filter(|stage| !stage.is_empty()) {
         note.push_str("[当前舞台]\n");
@@ -764,13 +825,13 @@ fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -
     if private {
         note.push_str("这是悄悄话，只有你和玩家知道；群里其他人听不到。\n\n");
     }
-    note.push_str(&ensemble_rules(force_multi));
+    note.push_str(&ensemble_rules(multi_mode));
     note.push('\n');
-    if force_multi {
+    if multi_mode {
         note.push_str(
             "\n[多人接话模式]\n\
-             这一轮允许多个在场角色各说一句。主接话人先说；其他角色不要因为主接话人已经开口就默认 pass。\n\
-             有回应、补充、反对或追问就开口；没有新内容再 pass。每人仍然只写自己的动作和台词，不要替别人说话。\n",
+             这一轮允许两三个人接话，但不是每个人都必须说。主接话人先说；其他人只有明确补充、反对或追问才开口，否则 pass。\n\
+             每人仍然只写自己的动作和台词，不要替别人说话。\n",
         );
     }
     note
@@ -778,18 +839,24 @@ fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -
 
 /// 把“你是主接话人 / 你本轮让话”压成一句具体指令，贴在通用规则后面。
 /// 每个演员的上下文独立，但都知道同一个主接话人，避免三个人同时抢答。
-fn actor_baton_note(note: &str, is_baton: bool, baton_name: &str, force_multi: bool) -> String {
+fn actor_baton_note(
+    note: &str,
+    is_baton: bool,
+    baton_name: &str,
+    multi_mode: bool,
+    must_reply: bool,
+) -> String {
     let lock = "[角色锁定] 你只扮演当前角色一个人，不是旁白。只写自己的第一人称动作和台词；不要写其他角色的动作、台词、心理或旁白，不要用“他/她”叙述别人。\n\n";
     if is_baton {
-        let extra = if force_multi {
-            "这一轮你必须开口，先写自己的动作和台词；其他在场角色也可能接话。"
+        let extra = if must_reply {
+            "这一轮你必须先开口；有内容就写，没内容也别硬编。其他在场角色可能接话。"
         } else {
-            "你可以开口；如果没有新内容，也可以 pass。"
+            "你可以开口；如果只是短反应或没有新内容，也可以 pass。其他在场角色可能接话。"
         };
         format!("{lock}[本轮主接话] 主接话人是你。{extra}\n\n{note}")
-    } else if force_multi {
+    } else if multi_mode {
         format!(
-            "{lock}[本轮主接话] 主接话人是{baton_name}。他先开口；这一轮允许多人各接一句，你有回应、补充、反对或追问就开口，不要默认 pass；没有新内容就 pass。只写自己的回应，不要替别人说话。\n\n{note}"
+            "{lock}[本轮主接话] 主接话人是{baton_name}。他先开口；这一轮允许少量插话，你有明确补充、反对或追问才开口，否则 pass。只写自己的回应，不要替别人说话。\n\n{note}"
         )
     } else {
         format!(
@@ -896,6 +963,104 @@ fn resolve_scene_cast(
     Ok(SceneCast { cast, present })
 }
 
+fn resolve_scene_addressees(
+    input: &str,
+    actor_names: &[String],
+    last_actor_name: Option<&str>,
+) -> SceneAddressees {
+    let explicit = addressed_speakers(input, actor_names);
+    let group = is_group_addressed(input);
+    let singular_you = has_singular_you(input);
+    let names = if !explicit.is_empty() {
+        explicit
+    } else if !group && singular_you {
+        last_actor_name
+            .map(|name| vec![name.to_string()])
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let expects_reply = !names.is_empty() || group || looks_like_prompt(input);
+    SceneAddressees {
+        names,
+        group,
+        expects_reply,
+    }
+}
+
+fn is_group_addressed(input: &str) -> bool {
+    ["你们", "大家", "各位", "诸位", "你们俩", "你们两个", "都说说", "都来"]
+        .iter()
+        .any(|marker| input.contains(marker))
+}
+
+/// “你们”不算单数“你”；“您”也算单数。
+fn has_singular_you(input: &str) -> bool {
+    let chars: Vec<char> = input.chars().collect();
+    chars.iter().enumerate().any(|(index, ch)| {
+        (*ch == '你' || *ch == '您')
+            && chars
+                .get(index + 1)
+                .map(|next| *next != '们')
+                .unwrap_or(true)
+    })
+}
+
+fn is_short_reaction(input: &str) -> bool {
+    let trimmed = input.trim_matches(|ch: char| {
+        ch.is_whitespace()
+            || matches!(
+                ch,
+                '，' | ',' | '。' | '.' | '！' | '!' | '？' | '?' | '；' | ';' | '：' | ':'
+            )
+    });
+    !trimmed.is_empty() && trimmed.chars().count() <= 4 && !looks_like_prompt(trimmed)
+}
+
+fn looks_like_prompt(input: &str) -> bool {
+    if input.contains('?') || input.contains('？') {
+        return true;
+    }
+    [
+        "吗", "呢", "么", "嘛", "咋", "怎么", "为什么", "为啥", "什么", "谁", "哪", "多少",
+        "几点", "是不是", "能不能", "要不要", "有没有", "行不行", "好不好", "说说", "讲讲",
+        "告诉我", "解释", "回答",
+    ]
+    .iter()
+    .any(|marker| input.contains(marker))
+}
+
+fn normalize_reply_to(
+    raw: Option<&str>,
+    speaker_name: &str,
+    actor_names: &[String],
+    user_name: &str,
+) -> Option<String> {
+    let raw = raw?.trim().trim_matches(|ch: char| {
+        ch.is_whitespace() || matches!(ch, '“' | '”' | '"' | '\'' | '「' | '」')
+    });
+    let mut value = raw;
+    for prefix in ["回复", "回", "对", "@"] {
+        if let Some(rest) = value.strip_prefix(prefix) {
+            value = rest.trim();
+            break;
+        }
+    }
+    if value.is_empty() || value == speaker_name {
+        return None;
+    }
+    if matches!(value, "玩家" | "User" | "user" | "你" | "您") {
+        return Some(user_name.to_string());
+    }
+    if let Some(name) = actor_names
+        .iter()
+        .find(|name| !name.trim().is_empty() && (value == name.as_str() || value.starts_with(name.as_str())))
+    {
+        return Some(name.clone());
+    }
+    None
+}
+
 fn actor_priority(
     group: &Group,
     user_input: &str,
@@ -973,6 +1138,12 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
             .get("speak")
             .and_then(Value::as_bool)
             .unwrap_or(!text.is_empty());
+        let reply_to = value
+            .get("to")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|target| !target.is_empty())
+            .map(ToOwned::to_owned);
         if !speak {
             return ActorDecision::default();
         }
@@ -980,6 +1151,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
             speak: true,
             text,
             delay_ms: value.get("delay_ms").and_then(Value::as_u64).unwrap_or(600),
+            reply_to,
         };
     }
 
@@ -1001,6 +1173,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
                 speak: true,
                 text,
                 delay_ms: 600,
+                reply_to: None,
             };
         }
     }
@@ -1013,6 +1186,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
         speak: !text.is_empty(),
         text,
         delay_ms: 600,
+        reply_to: None,
     }
 }
 
@@ -1250,6 +1424,12 @@ async fn run_actor_plan(
             if text.trim().is_empty() {
                 return ActorOutcome::Passed;
             }
+            let reply_to = normalize_reply_to(
+                decision.reply_to.as_deref(),
+                &plan.name,
+                actor_names,
+                &plan.user_name,
+            );
             let prompt_tokens = usage
                 .map(|usage| usage.prompt_tokens)
                 .unwrap_or(plan.prompt_tokens as u64);
@@ -1273,6 +1453,7 @@ async fn run_actor_plan(
                 text,
                 reasoning,
                 delay_ms: decision.delay_ms.min(1200),
+                reply_to,
                 timed_world_info: plan.timed_world_info,
             })
         }
@@ -1287,7 +1468,11 @@ fn fallback_context(baton_name: &str) -> String {
     )
 }
 
-fn scene_round_context(said: &[(String, String)], baton_name: &str, baton_spoke: bool) -> String {
+fn scene_round_context(
+    said: &[(String, String, Option<String>)],
+    baton_name: &str,
+    baton_spoke: bool,
+) -> String {
     let mut context = String::from(
         "[本轮已说]\n这是同一轮里已经发生的话。你可以回应他们，也可以 pass；不要重复。\n\
          群聊历史里，你的旧发言是 assistant；其他角色的发言是 user，并以 [名字] 开头。\n\
@@ -1298,9 +1483,13 @@ fn scene_round_context(said: &[(String, String)], baton_name: &str, baton_spoke:
     if !baton_spoke {
         context.push_str(&format!("主接话人{baton_name}没有开口。\n"));
     }
-    for (name, text) in said {
+    for (name, text, reply_to) in said {
         let clipped: String = text.chars().take(280).collect();
-        context.push_str(&format!("{name}：{clipped}\n"));
+        let label = match reply_to.as_deref().filter(|target| !target.trim().is_empty()) {
+            Some(target) => format!("{name}（回{target}）"),
+            None => name.clone(),
+        };
+        context.push_str(&format!("{label}：{clipped}\n"));
     }
     context.push_str("如果你要接，只回最后一条或玩家，不要复述。");
     context
@@ -1394,6 +1583,8 @@ fn addressed_speakers(input: &str, actor_names: &[String]) -> Vec<String> {
             hits.push(name.clone());
         }
     }
+    // 多个称呼按在输入里第一次出现的位置排，确保先叫到的人先接。
+    hits.sort_by_key(|name| input.find(name).unwrap_or(usize::MAX));
     hits
 }
 
@@ -1491,14 +1682,18 @@ fn sanitize_actor_text(text: &str, speaker: &str, actor_names: &[String]) -> Str
         if other.trim().is_empty() || other == speaker {
             continue;
         }
-        for pattern in [
-            format!("[{other}]"),
-            format!("【{other}】"),
-            format!("{other}："),
-            format!("{other}:"),
+        for (pattern, keep_bytes) in [
+            (format!("[{other}]"), 0),
+            (format!("【{other}】"), 0),
+            // 保留“我看向沈照微”里的名字，只切掉后面的冒号和别人的台词。
+            (format!("{other}："), other.len()),
+            (format!("{other}:"), other.len()),
         ] {
             if let Some(pos) = out.find(&pattern) {
-                cut = cut.min(pos);
+                let line_start = out[..pos].rfind('\n').map(|index| index + 1).unwrap_or(0);
+                let at_line_start = out[line_start..pos].trim().is_empty();
+                let keep = if at_line_start { 0 } else { keep_bytes };
+                cut = cut.min(pos + keep);
             }
         }
     }
@@ -1519,6 +1714,20 @@ fn clamp_actor_text(text: &str, max_chars: usize) -> String {
         }
     }
     chars[..cut].iter().collect::<String>().trim_end().to_string()
+}
+
+fn set_message_reply_to(message: &mut ChatMessage, target: Option<&str>) {
+    let Some(target) = target.map(str::trim).filter(|target| !target.is_empty()) else {
+        return;
+    };
+    if let Some(object) = message.extra.as_object_mut() {
+        object.insert(
+            "dimworld_reply_to".into(),
+            serde_json::json!(target.to_string()),
+        );
+    } else {
+        message.extra = serde_json::json!({ "dimworld_reply_to": target });
+    }
 }
 
 fn set_message_present(message: &mut ChatMessage, present_ids: &[String]) {
@@ -1621,6 +1830,7 @@ fn commit_actor_reply(
     timed_world_info: &TimedWorldInfo,
     text: &str,
     reasoning: String,
+    reply_to: Option<String>,
     present_ids: &[String],
 ) -> Result<ChatFile, String> {
     let mut chat = engine
@@ -1645,6 +1855,7 @@ fn commit_actor_reply(
     if let Some(target) = private_to {
         assistant.set_visibility(true, &[target.to_string()]);
     }
+    set_message_reply_to(&mut assistant, reply_to.as_deref());
     set_message_present(&mut assistant, present_ids);
     dimworld_core::story_time::stamp_next(&chat.messages, &mut assistant);
     chat.messages.push(assistant);
@@ -1668,6 +1879,7 @@ mod tests {
         assert!(decision.speak);
         assert_eq!(decision.text, "你等等。");
         assert_eq!(decision.delay_ms, 420);
+        assert_eq!(decision.reply_to.as_deref(), Some("巴伦"));
     }
 
     #[test]
@@ -1739,17 +1951,18 @@ mod tests {
     fn ensemble_note_allows_multi_speaker_when_requested() {
         let note = ensemble_author_note(None, false, true);
         assert!(note.contains("[多人接话模式]"));
-        assert!(note.contains("不要因为主接话人已经开口就默认 pass"));
-        assert!(!note.contains("主接话人已经说了，你默认让话"));
-        assert!(!note.contains("你默认 pass；只有你要纠正"));
+        assert!(note.contains("不是每个人都必须说"));
+        assert!(note.contains("只有明确补充、反对或追问才开口"));
+        assert!(!note.contains("不要因为主接话人已经开口就默认 pass"));
     }
 
     #[test]
     fn baton_note_only_gives_the_floor_to_one_actor() {
         let note = ensemble_author_note(None, false, false);
-        assert!(actor_baton_note(&note, true, "米拉", false).contains("主接话人是你"));
-        assert!(actor_baton_note(&note, false, "米拉", false).contains("你默认 pass"));
-        assert!(actor_baton_note(&note, false, "米拉", true).contains("允许多人各接一句"));
+        assert!(actor_baton_note(&note, true, "米拉", false, true).contains("主接话人是你"));
+        assert!(actor_baton_note(&note, true, "米拉", false, false).contains("也可以 pass"));
+        assert!(actor_baton_note(&note, false, "米拉", false, true).contains("你默认 pass"));
+        assert!(actor_baton_note(&note, false, "米拉", true, true).contains("允许少量插话"));
     }
 
     #[test]
@@ -1794,15 +2007,65 @@ mod tests {
     }
 
     #[test]
+    fn scene_addressees_prefer_vocative_then_pronoun_then_group() {
+        let names = vec!["沈照微".to_string(), "陆无咎".to_string()];
+        let directed = resolve_scene_addressees("哦。你不想活了", &names, Some("沈照微"));
+        assert_eq!(directed.names, vec!["沈照微"]);
+        assert!(!directed.group);
+        assert!(directed.expects_reply);
+
+        let explicit = resolve_scene_addressees("陆无咎，你怎么看？", &names, Some("沈照微"));
+        assert_eq!(explicit.names, vec!["陆无咎"]);
+
+        let group = resolve_scene_addressees("你们也是这么想的么", &names, Some("沈照微"));
+        assert!(group.group);
+        assert!(group.names.is_empty());
+        assert!(group.expects_reply);
+
+        let quiet = resolve_scene_addressees("嗯", &names, Some("沈照微"));
+        assert!(quiet.names.is_empty());
+        assert!(!quiet.group);
+        assert!(!quiet.expects_reply);
+        assert!(is_short_reaction("嗯"));
+        assert!(is_short_reaction("哈哈"));
+        assert!(!is_short_reaction("嗯，你不想活了"));
+    }
+
+    #[test]
+    fn reply_target_normalization_accepts_names_and_players() {
+        let names = vec!["沈照微".to_string(), "陆无咎".to_string()];
+        assert_eq!(
+            normalize_reply_to(Some("回复 沈照微"), "陆无咎", &names, "旅人"),
+            Some("沈照微".to_string())
+        );
+        assert_eq!(
+            normalize_reply_to(Some("玩家"), "沈照微", &names, "旅人"),
+            Some("旅人".to_string())
+        );
+        assert_eq!(
+            normalize_reply_to(Some("沈照微"), "沈照微", &names, "旅人"),
+            None
+        );
+        assert_eq!(
+            normalize_reply_to(Some("无关的人"), "陆无咎", &names, "旅人"),
+            None
+        );
+    }
+
+    #[test]
     fn scene_round_context_carries_prior_lines_and_baton_fallback() {
         let said = vec![
-            ("艾琳".to_string(), "我听见了。".to_string()),
-            ("巴伦".to_string(), "别急。".to_string()),
+            ("艾琳".to_string(), "我听见了。".to_string(), None),
+            (
+                "巴伦".to_string(),
+                "别急。".to_string(),
+                Some("艾琳".to_string()),
+            ),
         ];
         let context = scene_round_context(&said, "米拉", false);
         assert!(context.contains("[本轮已说]"));
         assert!(context.contains("艾琳：我听见了。"));
-        assert!(context.contains("巴伦：别急。"));
+        assert!(context.contains("巴伦（回艾琳）：别急。"));
         assert!(context.contains("主接话人米拉没有开口"));
         assert!(context.contains("不要复述"));
         assert!(context.contains("只写当前角色"));
@@ -1811,7 +2074,16 @@ mod tests {
 
     #[test]
     fn actor_text_drops_own_prefix_and_other_speaker_tail() {
-        let names = vec!["艾琳".to_string(), "巴伦".to_string(), "米拉".to_string()];
+        let names = vec![
+            "艾琳".to_string(),
+            "巴伦".to_string(),
+            "米拉".to_string(),
+            "沈照微".to_string(),
+        ];
+        assert_eq!(
+            sanitize_actor_text("我看向沈照微：她走了。", "米拉", &names),
+            "我看向沈照微"
+        );
         assert_eq!(
             sanitize_actor_text(
                 "[米拉] [米拉] （把药箱放下）我答过了。\n[巴伦] 别问了。\n[艾琳] 走吧。",
@@ -1842,6 +2114,15 @@ mod tests {
         assert_eq!(scene_max_attempts(false, 1, 8), 1);
         assert_eq!(scene_max_attempts(true, 4, 8), 8);
         assert_eq!(scene_max_attempts(false, 6, 3), 3);
+    }
+
+    #[test]
+    fn set_message_reply_to_keeps_existing_extra_fields() {
+        let mut message = ChatMessage::assistant("米拉", "别告诉别人。");
+        message.extra = serde_json::json!({"speaker_id": "mira"});
+        set_message_reply_to(&mut message, Some("巴伦"));
+        assert_eq!(message.extra["speaker_id"], "mira");
+        assert_eq!(message.extra["dimworld_reply_to"], "巴伦");
     }
 
     #[test]
