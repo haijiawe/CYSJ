@@ -1291,7 +1291,7 @@ async fn ask_model(
     max_tokens: u32,
 ) -> Result<(String, Option<dimworld_llm::ChatUsage>), String> {
     let request = ChatRequest {
-        model: api.engine.config.model.clone(),
+        model: super::ensemble::actor_model(),
         messages,
         temperature: 0.65,
         top_p: 0.95,
@@ -1304,7 +1304,7 @@ async fn ask_model(
         dynatemp_range: 0.0,
         dynatemp_exponent: 1.0,
         logit_bias: Default::default(),
-        reasoning_effort: None,
+        reasoning_effort: Some("none".to_string()),
         stop: vec![],
         tools: vec![],
     };

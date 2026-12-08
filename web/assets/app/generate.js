@@ -46,7 +46,7 @@ export function setStreaming(value) {
   if (generate) generate.disabled = value || state.memoryGenerating || !state.character || !state.chatId;
   const extract = $("#extractMemoryBtn");
   if (extract) extract.disabled = value || state.memoryExtracting || !state.character || !state.chatId;
-  setStatus(value ? "思考中" : state.server ? `${state.server.model} · 已连接` : "已连接", false);
+  setStatus(value ? (state.sceneMode === "group" ? "演出中" : "思考中") : state.server ? `${state.server.model} · 已连接` : "已连接", false);
 }
 
 export function stopGeneration() {
