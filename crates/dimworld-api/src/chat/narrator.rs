@@ -9,7 +9,8 @@ use dimworld_llm::{ChatDelta, ChatRequest, ChatUsage, InMessage, ModelPort};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const NARRATOR_MAX_TOKENS: u32 = 1600;
+const NARRATOR_MAX_TOKENS: u32 = 3200;
+const NARRATOR_RETRY_MAX_TOKENS: u32 = 4096;
 const NARRATOR_TEXT_LIMIT: usize = 360;
 
 const NARRATOR_RULES: &str = r#"你是「次元世界」的旁白 Agent，不是角色，也不参与角色对话。
@@ -68,14 +69,18 @@ pub(crate) async fn generate_scene_narrator(
     let request = narrator_request(&state, &group, &scene, &present, &history, &focus);
     let (mut raw, reasoning, mut usage) =
         collect_narrator(state.engine.model.clone(), request.clone()).await?;
-    // 推理模型偶尔只吐 reasoning、正文为空；和演员一样给一次更大的预算重试。
-    if raw.trim().is_empty() {
+    // 推理模型偶尔只吐 reasoning、正文为空，或 JSON 被 reasoning 挤到截断；
+    // 和演员一样给一次更大的预算重试。
+    if raw.trim().is_empty()
+        || (raw.contains("\"text\"") && narrator_payload(&raw).is_none())
+    {
         tracing::warn!(
             reasoning_chars = reasoning.chars().count(),
-            "旁白首次只返回 reasoning，按更大预算重试"
+            raw_chars = raw.chars().count(),
+            "旁白首次输出不可用，按更大预算重试"
         );
         let mut retry = request;
-        retry.max_tokens = Some(NARRATOR_MAX_TOKENS.saturating_mul(2).min(2048));
+        retry.max_tokens = Some(NARRATOR_RETRY_MAX_TOKENS);
         let (retry_raw, _, retry_usage) =
             collect_narrator(state.engine.model.clone(), retry).await?;
         raw = retry_raw;
@@ -84,7 +89,7 @@ pub(crate) async fn generate_scene_narrator(
         }
     }
     let text = parse_narrator_text(&raw);
-    if text.is_empty() {
+    if text.is_empty() || text.trim_start().starts_with("{\"") {
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "旁白没有返回可用正文",
@@ -262,10 +267,10 @@ fn narrator_history(chat: &ChatFile) -> String {
     lines.join("\n")
 }
 
-fn parse_narrator_text(raw: &str) -> String {
+fn narrator_payload(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return String::new();
+        return None;
     }
     let unfenced = trimmed
         .strip_prefix("```json")
@@ -273,7 +278,7 @@ fn parse_narrator_text(raw: &str) -> String {
         .map(|rest| rest.trim_start())
         .map(|rest| rest.strip_suffix("```").unwrap_or(rest).trim())
         .unwrap_or(trimmed);
-    let candidate = serde_json::from_str::<Value>(unfenced)
+    serde_json::from_str::<Value>(unfenced)
         .ok()
         .or_else(|| {
             let start = unfenced.find('{')?;
@@ -288,7 +293,22 @@ fn parse_narrator_text(raw: &str) -> String {
                 .and_then(Value::as_str)
                 .map(str::to_string)
         })
-        .unwrap_or_else(|| unfenced.to_string());
+}
+
+fn parse_narrator_text(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let candidate = narrator_payload(trimmed).unwrap_or_else(|| {
+        let unfenced = trimmed
+            .strip_prefix("```json")
+            .or_else(|| trimmed.strip_prefix("```"))
+            .map(|rest| rest.trim_start())
+            .map(|rest| rest.strip_suffix("```").unwrap_or(rest).trim())
+            .unwrap_or(trimmed);
+        unfenced.to_string()
+    });
     let cleaned = candidate
         .trim()
         .trim_matches('"')
