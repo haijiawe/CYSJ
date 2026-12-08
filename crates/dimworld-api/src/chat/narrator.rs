@@ -45,6 +45,24 @@ pub(crate) async fn generate_scene_narrator(
 ) -> Result<Json<NarratorResponse>, ApiError> {
     require_extension(&state, "groups")?;
     enforce_token_quota(&state).await?;
+    // 和 /scene、/generate 共用同一把群会话锁，避免旁白与演员同时改聊天文件。
+    let lease_group = group_id.clone();
+    let lease_chat = chat_id.clone();
+    let _generation_lease = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .try_lock_generation("group", &lease_group, &lease_chat)
+                .map_err(ApiError::from_store)
+        })
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "这个群聊正在生成，请等当前回复完成后再试",
+            )
+        })?;
     let group = state
         .engine
         .store
