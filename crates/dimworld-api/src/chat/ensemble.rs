@@ -1306,7 +1306,7 @@ fn normalize_reply_to(
 
 /// 玩家是否明确下了“低声 / 耳语 / 只让某人听见”的舞台指令。
 fn is_low_voice_instruction(input: &str) -> bool {
-    input.contains("低声")
+    (input.contains("低声") && !input.contains("低声下气"))
         || input.contains("耳语")
         || input.contains("压低声音")
         || input.contains("小声")
@@ -1331,7 +1331,20 @@ fn requested_aside_target(input: &str, names: &[String], user_name: &str) -> Opt
     let mut candidates = names.to_vec();
     if !user_name.trim().is_empty() {
         candidates.push(user_name.to_string());
+        // 玩家常用“我 / 玩家”指自己；落到存储时统一成 user_name。
+        for alias in ["我", "玩家"] {
+            if !candidates.iter().any(|existing| existing == alias) {
+                candidates.push(alias.to_string());
+            }
+        }
     }
+    let canonical = |name: String| {
+        if name == "我" || name == "玩家" {
+            user_name.to_string()
+        } else {
+            name
+        }
+    };
     // “只让沈照微一个人听见”“只对陆无咎说”这类最明确。
     for marker in [
         "只让",
@@ -1345,7 +1358,7 @@ fn requested_aside_target(input: &str, names: &[String], user_name: &str) -> Opt
         if let Some(index) = input.find(marker) {
             let rest = &input[index + marker.len()..];
             if let Some(name) = first_mentioned(rest, &candidates) {
-                return Some(name);
+                return Some(canonical(name));
             }
         }
     }
@@ -1357,7 +1370,7 @@ fn requested_aside_target(input: &str, names: &[String], user_name: &str) -> Opt
             .filter(|name| !name.trim().is_empty())
             .filter_map(|name| before.rfind(name).map(|pos| (pos, name.clone())))
             .max_by_key(|(pos, _)| *pos)
-            .map(|(_, name)| name);
+            .map(|(_, name)| canonical(name));
         if nearest.is_some() {
             return nearest;
         }
@@ -1366,7 +1379,7 @@ fn requested_aside_target(input: &str, names: &[String], user_name: &str) -> Opt
         if let Some(index) = input.find(marker) {
             let rest = &input[index + marker.len()..];
             if let Some(name) = first_mentioned(rest, &candidates) {
-                return Some(name);
+                return Some(canonical(name));
             }
         }
     }
@@ -2524,6 +2537,22 @@ mod tests {
         assert_eq!(
             requested_aside_target("你低声对陆无咎说一句。", &names, "旅人"),
             Some("陆无咎".to_string())
+        );
+        assert_eq!(
+            requested_aside_target(
+                "沈照微，你压低声音，只让我一个人听见：别回头。",
+                &names,
+                "旅人"
+            ),
+            Some("旅人".to_string())
+        );
+        assert_eq!(
+            requested_aside_target("你耳语给玩家听。", &names, "旅人"),
+            Some("旅人".to_string())
+        );
+        assert_eq!(
+            requested_aside_target("你别低声下气地对陆无咎说话。", &names, "旅人"),
+            None
         );
         assert_eq!(
             requested_aside_target("今晚大家怎么看？", &names, "旅人"),
