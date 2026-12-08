@@ -63,6 +63,10 @@ pub(crate) struct GroupSceneRequest {
     /// 多人接话：允许多个在场角色各说一句，而不是主接话人开口后其他人默认 pass。
     #[serde(default)]
     pub force_multi: bool,
+    /// 开场/转场第一拍：先让独立旁白写一段画面，再让演员接话。
+    /// 由前端按“当前场景还没有旁白、且还没演到第二拍”判断。
+    #[serde(default)]
+    pub narrate_before: bool,
 }
 
 struct SceneCast {
@@ -148,6 +152,31 @@ pub(crate) async fn generate_group_scene(
         .load_group_chat(&group_id, &chat_id)
         .map_err(ApiError::from_store)?;
     backfill_group_speakers(&state, &group, &mut chat);
+    // 开场/转场旁白在同一个 /scene 请求里先生成并落盘，再让演员接话。
+    // 这样前端不用先 await 一次 /narrate；玩家消息可以立刻回显，也不会
+    // 出现“旁白正在铺场景”的中间态提示。
+    let narrator_text = if request.narrate_before {
+        match super::narrator::generate_scene_narrator_locked(&state, &group_id, &chat_id, "")
+            .await
+        {
+            Ok(outcome) => {
+                chat = state
+                    .engine
+                    .store
+                    .load_group_chat(&group_id, &chat_id)
+                    .map_err(ApiError::from_store)?;
+                backfill_group_speakers(&state, &group, &mut chat);
+                Some(outcome.text)
+            }
+            Err(err) => {
+                // 旁白是增强层；失败不能挡住玩家这一拍。
+                tracing::warn!(error = ?err, "开场旁白生成失败，继续演员接话");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let rules = state
         .engine
         .store
@@ -354,7 +383,14 @@ pub(crate) async fn generate_group_scene(
     tokio::spawn(async move {
         // 租约和整轮 token 预扣都活到最后一个演员、导演和 Done 帧结束。
         let _generation_lease = generation_lease;
-        send_event(&tx, StreamEvent::SceneStart { cast: cast_json }).await;
+        send_event(
+            &tx,
+            StreamEvent::SceneStart {
+                cast: cast_json,
+                narrator: narrator_text,
+            },
+        )
+        .await;
         if tx.is_closed() {
             return;
         }

@@ -111,6 +111,9 @@ pub enum StreamEvent {
     /// 自由接话开始：这几位演员收到了同一条玩家消息。
     SceneStart {
         cast: Vec<SceneCastMember>,
+        /// 这一拍如果新生成了开场/转场旁白，放在演员之前显示。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        narrator: Option<String>,
     },
     /// 某位演员开始生成；前端建立这一条草稿消息，不显示呼吸点动画。
     ActorStart {

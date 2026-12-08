@@ -38,6 +38,7 @@ import { renderGroupMessages, revealStreaming, scrollMessagesToBottom } from "./
 const SCENE_KEY = "Dimworld.scene";
 const WORLD_KEY = "Dimworld.world";
 const UNBOUND = "__unbound";
+let groupChatLoadSeq = 0;
 let navigationBound = false;
 
 function visibleScenes() {
@@ -424,12 +425,17 @@ async function openGroupScene(scene, { render = true } = {}) {
 export async function loadGroupChat(groupId, chatId, { render = true } = {}) {
   const scene = state.scene;
   if (!scene?.group || scene.group.id !== groupId) return;
+  const loadSeq = ++groupChatLoadSeq;
   state.groupChatId = chatId;
   state.chatId = chatId;
   state.chatReady = false;
   try {
-    state.groupChat = await getJSON(`api/groups/${encodeURIComponent(groupId)}/chats/${encodeURIComponent(chatId)}`);
-    state.sceneChats = await getJSON(`api/groups/${encodeURIComponent(groupId)}/chats`).catch(() => state.sceneChats);
+    const data = await getJSON(`api/groups/${encodeURIComponent(groupId)}/chats/${encodeURIComponent(chatId)}`);
+    const chats = await getJSON(`api/groups/${encodeURIComponent(groupId)}/chats`).catch(() => state.sceneChats);
+    // 切换会话时旧请求可能后返回；只让最后一次点击的响应落到 state。
+    if (loadSeq !== groupChatLoadSeq) return;
+    state.groupChat = data;
+    state.sceneChats = chats;
     state.chatReady = true;
     window.__dimworldAgentContext = null;
     document.dispatchEvent(new CustomEvent("dimworld:agent-context", { detail: null }));
@@ -441,6 +447,7 @@ export async function loadGroupChat(groupId, chatId, { render = true } = {}) {
     document.dispatchEvent(new CustomEvent("dimworld:chat-loaded"));
     document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
   } catch (err) {
+    if (loadSeq !== groupChatLoadSeq) return;
     toast(`对话加载失败：${err.message}`, true);
     state.groupChat = null;
     if (render) renderAll();
@@ -823,6 +830,22 @@ function appendUserRow(text) {
   return row;
 }
 
+function appendNarratorRow(text, anchor) {
+  const row = document.createElement("div");
+  row.className = "msg narrator";
+  row.innerHTML = `<div class="msg-body">
+      <div class="msg-top"><span class="msg-name">旁白</span><span class="msg-time">刚刚</span></div>
+      <div class="bubble"><span class="bubble-content"></span></div>
+    </div>`;
+  const content = row.querySelector(".bubble-content");
+  if (content) content.textContent = text || "";
+  const container = $("#messages");
+  if (anchor?.parentNode === container) anchor.before(row);
+  else container.appendChild(row);
+  scrollMessagesToBottom();
+  return row;
+}
+
 function speakerAvatar(speaker, fallback) {
   const url = speaker ? avatarUrl(speaker) : "";
   const initial = escapeHtml(firstChar(speaker?.name || fallback || "角"));
@@ -968,22 +991,13 @@ export async function runFreeScene() {
     toast("先写一句，让在场角色自己接", true);
     return;
   }
-  // 开场/转场的第一拍前先让独立旁白铺一次场景；同一场景已有旁白就跳过。
-  if (state.narrating) {
-    toast("旁白正在铺场景，稍等一拍", true);
-    return;
-  }
-  state.narrating = true;
-  try {
-    await ensureSceneNarration(text);
-  } finally {
-    state.narrating = false;
-  }
-  input.value = text;
+  // 开场/转场旁白不再单独 await 一个接口；交给 /scene 在演员前面生成。
+  // 玩家消息先落屏，发送按钮当场收起，避免“稍等一拍”这类中间态。
+  const narrateBefore = shouldAutoNarrate();
   state.controller = new AbortController();
   setStreaming(true);
   renderGroupMessagesForSend();
-  appendUserRow(text);
+  const userRow = appendUserRow(text);
   input.value = "";
   const drafts = new Map();
   try {
@@ -991,11 +1005,19 @@ export async function runFreeScene() {
       group.id,
       state.groupChatId,
       "scene",
-      { user_input: text, max_messages: Math.min(Math.max(state.scene?.castIds?.length || 2, 2), 4), force_multi: true, author_note: composerInstruction() || null },
+      {
+        user_input: text,
+        max_messages: Math.min(Math.max(state.scene?.castIds?.length || 2, 2), 4),
+        force_multi: true,
+        narrate_before: narrateBefore,
+        author_note: composerInstruction() || null,
+      },
       state.controller.signal,
     );
     await readSSE(response, (event) => {
       if (event.type === "scene_start") {
+        // 旁白先于用户消息落盘；这里插到刚回显的用户行前面，保持和服务器顺序一致。
+        if (event.narrator) appendNarratorRow(event.narrator, userRow);
         // 不再插入“正在输入…”面板；每位演员的第一段思考或正文直接落成消息行。
       } else if (event.type === "actor_start") {
         const row = appendSpeakerStreaming({
@@ -1143,21 +1165,16 @@ export async function generateSceneNarration() {
   toast(ok ? "旁白已生成" : "旁白没有生成，角色仍可继续", !ok);
 }
 
-async function ensureSceneNarration(focus) {
+function shouldAutoNarrate() {
   const castCount = state.scene?.castIds?.length || 0;
-  if (state.sceneMode !== "group" || castCount < 2 || !state.groupChat) return;
-  if (hasSceneNarrator()) return;
+  if (state.sceneMode !== "group" || castCount < 2 || !state.groupChat) return false;
+  if (hasSceneNarrator()) return false;
   // 只在场景第一拍自动铺旁白；老会话已经演到一半时不补旁白，避免突然插入。
   const turnsInScene = Number(
     state.groupChat?.header?.chat_metadata?.dimworld_director?.turns_in_scene || 0,
   );
   const userTurns = (state.groupChat?.messages || []).filter((msg) => msg.is_user).length;
-  if (turnsInScene > 0 || userTurns > 1) return;
-  const ok = await requestSceneNarration(focus);
-  if (!ok) {
-    // 旁白是增强层，失败不能挡住玩家这一拍。
-    console.warn("开场旁白失败，继续让角色接话");
-  }
+  return turnsInScene === 0 && userTurns <= 1;
 }
 
 function groupChatPath() {

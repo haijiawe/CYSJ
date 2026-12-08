@@ -38,6 +38,12 @@ pub(crate) struct NarratorResponse {
     message_count: usize,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct NarratorOutcome {
+    pub text: String,
+    pub message_count: usize,
+}
+
 pub(crate) async fn generate_scene_narrator(
     State(state): State<Arc<ApiState>>,
     Path((group_id, chat_id)): Path<(String, String)>,
@@ -63,15 +69,37 @@ pub(crate) async fn generate_scene_narrator(
                 "这个群聊正在生成，请等当前回复完成后再试",
             )
         })?;
+    let outcome = generate_scene_narrator_locked(
+        &state,
+        &group_id,
+        &chat_id,
+        body.focus.as_deref().unwrap_or_default(),
+    )
+    .await?;
+    Ok(Json(NarratorResponse {
+        ok: true,
+        text: outcome.text,
+        message_count: outcome.message_count,
+    }))
+}
+
+/// 生成并落盘一条旁白。调用方必须已经持有这个群会话的生成锁；
+/// `/narrate` 自己加锁，`/scene` 在开场第一拍里复用它。
+pub(crate) async fn generate_scene_narrator_locked(
+    state: &Arc<ApiState>,
+    group_id: &str,
+    chat_id: &str,
+    focus: &str,
+) -> Result<NarratorOutcome, ApiError> {
     let group = state
         .engine
         .store
-        .load_group(&group_id)
+        .load_group(group_id)
         .map_err(ApiError::from_store)?;
     let mut chat = state
         .engine
         .store
-        .load_group_chat(&group_id, &chat_id)
+        .load_group_chat(group_id, chat_id)
         .map_err(ApiError::from_store)?;
 
     let scene = group
@@ -81,10 +109,10 @@ pub(crate) async fn generate_scene_narrator(
         .filter(|value| !value.is_empty())
         .unwrap_or(group.name.trim())
         .to_string();
-    let focus = body.focus.unwrap_or_default().trim().to_string();
-    let present = present_names(&state, &group);
+    let focus = focus.trim().to_string();
+    let present = present_names(state, &group);
     let history = narrator_history(&chat);
-    let request = narrator_request(&state, &group, &scene, &present, &history, &focus);
+    let request = narrator_request(state, &group, &scene, &present, &history, &focus);
     let (mut raw, reasoning, mut usage) =
         collect_narrator(state.engine.model.clone(), request.clone()).await?;
     // 推理模型偶尔只吐 reasoning、正文为空，或 JSON 被 reasoning 挤到截断；
@@ -124,14 +152,14 @@ pub(crate) async fn generate_scene_narrator(
     state
         .engine
         .store
-        .save_group_chat(&group_id, &chat_id, &chat)
+        .save_group_chat(group_id, chat_id, &chat)
         .map_err(ApiError::from_store)?;
     if let Some(usage) = usage {
         crate::record_generation_usage_tokens(
             &state.engine,
             "group_narrator",
             "旁白",
-            &chat_id,
+            chat_id,
             usage.prompt_tokens,
             usage.completion_tokens,
             usage.cached_tokens,
@@ -139,11 +167,10 @@ pub(crate) async fn generate_scene_narrator(
         .await;
     }
 
-    Ok(Json(NarratorResponse {
-        ok: true,
+    Ok(NarratorOutcome {
         text,
         message_count: chat.messages.len(),
-    }))
+    })
 }
 
 fn narrator_request(
