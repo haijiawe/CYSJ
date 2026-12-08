@@ -696,7 +696,7 @@ fn ensemble_rules(force_multi: bool) -> String {
     ENSEMBLE_RULES
         .replace(
             "他先开口。你会在 [本轮已说] 里看到同一轮前面的人说了什么；主接话人已经说了，你默认让话；他没开口，才轮到你判断。",
-            "他先开口；你会在 [本轮已说] 里看到同一轮前面的人说了什么；这一轮是多 Agent 接话，每个在场角色都必须开口说一句，不要因为主接话人已经开口就 pass；只写自己的回应，不要替别人说话。",
+            "他先开口；你会在 [本轮已说] 里看到同一轮前面的人说了什么；这一轮允许多人各接一句，不要因为主接话人已经开口就默认 pass；有回应、补充、反对或追问就开口，没有新内容再 pass。",
         )
         .replace(
             "如果玩家没有点你的名字，而另一个在场角色已经能回答，你默认 pass；只有你要纠正一个确定错误、阻止他暴露你的秘密，才插话；不要补充背景，不要抢答。",
@@ -719,8 +719,8 @@ fn ensemble_author_note(stage: Option<&str>, private: bool, force_multi: bool) -
     if force_multi {
         note.push_str(
             "\n[多人接话模式]\n\
-             这一轮是多 Agent 接话：每个在场角色都必须开口说一句。主接话人先说；其他角色不要因为主接话人已经开口就 pass。\n\
-             每人只写自己的动作和台词，不要替别人说话；没有新内容也必须给出自己的一个态度或一句短话。\n",
+             这一轮允许多个在场角色各说一句。主接话人先说；其他角色不要因为主接话人已经开口就默认 pass。\n\
+             有回应、补充、反对或追问就开口；没有新内容再 pass。每人仍然只写自己的动作和台词，不要替别人说话。\n",
         );
     }
     note
@@ -739,7 +739,7 @@ fn actor_baton_note(note: &str, is_baton: bool, baton_name: &str, force_multi: b
         format!("{lock}[本轮主接话] 主接话人是你。{extra}\n\n{note}")
     } else if force_multi {
         format!(
-            "{lock}[本轮主接话] 主接话人是{baton_name}。他先开口；这是多 Agent 接话，本轮每个在场角色都必须开口说一句，你不能 pass。只写自己的回应，不要替别人说话。\n\n{note}"
+            "{lock}[本轮主接话] 主接话人是{baton_name}。他先开口；这一轮允许多人各接一句，你有回应、补充、反对或追问就开口，不要默认 pass；没有新内容就 pass。只写自己的回应，不要替别人说话。\n\n{note}"
         )
     } else {
         format!(
