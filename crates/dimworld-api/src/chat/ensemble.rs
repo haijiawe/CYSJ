@@ -885,8 +885,9 @@ pub(crate) async fn generate_group_scene(
             .filter(|model| !model.is_empty())
             .unwrap_or_else(actor_model);
         chat_request.model = selected_model;
-        chat_request.reasoning_effort =
-            Some(if reaction_only { "none" } else { "low" }.to_string());
+        // 每个上台的角色都要留下可见的思考过程，反应短句也不能为了省延迟
+        // 把 reasoning 关掉；否则同一屏里会出现“有的有思考、有的没有”。
+        chat_request.reasoning_effort = Some("low".to_string());
         let card_name = card.name.clone();
         plans.push(SceneActorPlan {
             id: speaker_id.clone(),
