@@ -1,8 +1,8 @@
 // 工作台 · 会话摘要与本轮记忆注入预览。
 // 长期记忆的增删改已迁到后台「世界 → 记忆」，这里不再维护记忆库。
-import { escapeAttr, escapeHtml, postJSON, toast } from "./api.js";
-import { state } from "./state.js";
-import { $, $$ } from "./dom.js";
+import { escapeAttr, escapeHtml, postJSON, toast } from "./api.ts";
+import { state } from "./state.ts";
+import { $, $$ } from "./dom.ts";
 import { chatPath } from "./format.js";
 
 // 当前是手动摘要：不会自动删除或改写聊天记录，只把用户写下的

@@ -1,7 +1,7 @@
 // 工作台 · 共享服务面板：TTS、翻译、配图与向量
-import { assetUrl, escapeHtml, getJSON, postJSON, toast } from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+import { assetUrl, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import { chatPath, messageText } from "./format.js";
 
 export function lastAssistantMessage() {

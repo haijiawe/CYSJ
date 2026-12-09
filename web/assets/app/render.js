@@ -1,7 +1,7 @@
 // 工作台 · 整体重绘与会话头部
-import { clampText, creatorLabel, escapeAttr, escapeHtml, firstChar } from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+import { clampText, creatorLabel, escapeAttr, escapeHtml, firstChar } from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import {
   activeWorldEntries,
   avatarUrl,

@@ -2,7 +2,7 @@
 //
 // 页面主体仍由 /agent 提供，避免两套表单/审批逻辑漂移；这里只把
 // `.agent-shell` 取回来放进舞台层，再把样式与脚本按需启用。
-import { $ } from "./dom.js";
+import { $ } from "./dom.ts";
 import { closeStageOverlays } from "./shell.js";
 
 const AGENT_URL = new URL("../../agent", import.meta.url).toString();

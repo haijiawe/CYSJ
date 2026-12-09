@@ -1,6 +1,6 @@
 // 工作台 · 舞台壳：舞台面板菜单、设定师抽屉、幕间入口、窄屏演员表。
-import { $ } from "./dom.js";
-import { clearGroupSession } from "./state.js";
+import { $ } from "./dom.ts";
+import { clearGroupSession } from "./state.ts";
 import { closeIntermission, isIntermissionOpen, openIntermission } from "./intermission.js";
 import { closeCreator, isCreatorOpen, openCreator } from "./creator.js";
 

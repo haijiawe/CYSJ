@@ -1,7 +1,7 @@
 // 工作台 · 上下文预算与右栏注入卡片
-import { escapeAttr, escapeHtml, postJSON } from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+import { escapeAttr, escapeHtml, postJSON } from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import { chatPath, contextWorldActivation } from "./format.js";
 import { renderChatHeader } from "./render.js";
 import { renderMemoryInjected } from "./memory.js";

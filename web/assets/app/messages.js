@@ -1,7 +1,7 @@
 // 工作台 · 消息列表、流式气泡与 reasoning 渲染
-import { escapeAttr, escapeHtml, firstChar } from "./api.js";
-import { state } from "./state.js";
-import { $, $$ } from "./dom.js";
+import { escapeAttr, escapeHtml, firstChar } from "./api.ts";
+import { state } from "./state.ts";
+import { $, $$ } from "./dom.ts";
 import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.js";
 import { emotionForMessage, expressionUrl } from "./expressions.js";
 

@@ -1,6 +1,6 @@
 // 工作台 · 表情差分：情绪推断、消息到图标 URL 的映射
-import { assetUrl, getJSON } from "./api.js";
-import { state } from "./state.js";
+import { assetUrl, getJSON } from "./api.ts";
+import { state } from "./state.ts";
 
 export const EXPRESSION_EMOTIONS = [
   "neutral",

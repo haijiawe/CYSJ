@@ -1,7 +1,7 @@
 // 工作台 · 事件绑定与启动
-import { escapeAttr, escapeHtml, getJSON, setStatus, toast } from "./api.js";
-import { state } from "./state.js";
-import { $, $$ } from "./dom.js";
+import { escapeAttr, escapeHtml, getJSON, setStatus, toast } from "./api.ts";
+import { state } from "./state.ts";
+import { $, $$ } from "./dom.ts";
 import { chatLabel, effective, messageText } from "./format.js";
 import {
   addCustomPrompt,

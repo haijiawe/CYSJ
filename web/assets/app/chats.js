@@ -7,9 +7,9 @@ import {
   postJSONWithMeta,
   putJSONWithMeta,
   toast,
-} from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+} from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import { chatPath, dateLabel, settingsPath } from "./format.js";
 import { buildSettingsFromForm } from "./settings.js";
 import { renderCharacters, selectCharacter } from "./characters.js";

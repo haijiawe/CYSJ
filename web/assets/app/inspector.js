@@ -1,7 +1,7 @@
 // 工作台 · 右侧角色与世界书面板
-import { clampText, escapeAttr, escapeHtml, firstChar } from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+import { clampText, escapeAttr, escapeHtml, firstChar } from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import { avatarUrl } from "./format.js";
 import { persistSettings } from "./settings.js";
 import { greetingList } from "./chats.js";

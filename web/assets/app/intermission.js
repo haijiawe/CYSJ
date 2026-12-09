@@ -1,9 +1,9 @@
 // 工作台 · 幕间：回看 / 书签 / 时间线 / 分支 / 小结。
 //
 // 只读当前会话，不改盘；分支按钮调现有 branch 接口，然后切到新会话。
-import { deleteJSON, escapeHtml, getJSON, postJSON, toast } from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+import { deleteJSON, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import { chatPath, messageText } from "./format.js";
 import { loadChat } from "./chats.js";
 

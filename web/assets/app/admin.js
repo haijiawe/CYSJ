@@ -1,8 +1,8 @@
 // 舞台内的全屏后台：同一个 shell 里切换，不跳独立页面。
 // 后台样式和组件在第一次进入时才加载，避免舞台首屏白白下载 100KB+。
-import { toast } from "./api.js";
+import { toast } from "./api.ts";
 import { closeStageOverlays } from "./shell.js";
-import { clearGroupSession } from "./state.js";
+import { clearGroupSession } from "./state.ts";
 
 let controller = null;
 let tabs = null;

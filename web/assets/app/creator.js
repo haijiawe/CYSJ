@@ -2,9 +2,9 @@
 //
 // 一句 brief → 结构化草稿 → 采用。小说草稿会同步到 novel_projects，
 // 采用后还能把下一章追加到同一个世界。
-import { escapeAttr, escapeHtml, getJSON, postJSON, putJSON, deleteJSON, toast } from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+import { escapeAttr, escapeHtml, getJSON, postJSON, putJSON, deleteJSON, toast } from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import { messageText } from "./format.js";
 import { renderAll } from "./render.js";
 import { loadCharacters, selectCharacter } from "./characters.js";

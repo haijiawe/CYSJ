@@ -3,9 +3,9 @@
 // 「叙事模式 / 单人场景 / 中文」三个入口以前只是装饰标签。这里把它们接成
 // 真实菜单：模式与语言会写进生成请求的 author_note，场景菜单复用左侧场景
 // 导航的 openScene，不另造一套状态。
-import { $ } from "./dom.js";
-import { escapeAttr, escapeHtml, toast } from "./api.js";
-import { state } from "./state.js";
+import { $ } from "./dom.ts";
+import { escapeAttr, escapeHtml, toast } from "./api.ts";
+import { state } from "./state.ts";
 
 const STORE_PREFIX = "Dimworld.composer.";
 const MODES = [

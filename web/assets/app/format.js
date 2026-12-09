@@ -1,6 +1,6 @@
 // 工作台 · 路径、时间、消息文本与世界书激活的格式化
-import { assetUrl, escapeAttr, escapeHtml } from "./api.js";
-import { state } from "./state.js";
+import { assetUrl, escapeAttr, escapeHtml } from "./api.ts";
+import { state } from "./state.ts";
 
 export function avatarUrl(card) {
   if (!card || card.has_avatar === false) return "";

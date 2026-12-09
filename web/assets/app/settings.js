@@ -1,7 +1,7 @@
 // 工作台 · 设置表单、logit_bias 与 Persona
-import { firstChar, putJSON, putJSONWithMeta, toast } from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+import { firstChar, putJSON, putJSONWithMeta, toast } from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import { effective, settingsPath } from "./format.js";
 import { collectCustomPromptsFromDom, currentPromptOrder, renderPreset } from "./presets.js";
 import { renderChatHeader } from "./render.js";

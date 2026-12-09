@@ -1,7 +1,7 @@
 // 工作台 · 消息操作：复制、编辑、删除、分支、滑动与书签
-import { clampText, escapeHtml, getJSON, postJSON, toast } from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+import { clampText, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import { chatPath, messageText } from "./format.js";
 import { loadChat } from "./chats.js";
 import { send } from "./generate.js";

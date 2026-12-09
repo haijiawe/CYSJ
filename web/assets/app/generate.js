@@ -9,10 +9,10 @@ import {
   setStatus,
   toast,
   withToken,
-} from "./api.js";
+} from "./api.ts";
 import { readSSE } from "../sse.js";
-import { state } from "./state.js";
-import { $, $$ } from "./dom.js";
+import { state } from "./state.ts";
+import { $, $$ } from "./dom.ts";
 import { chatPath, effective, formatMessage } from "./format.js";
 import { refreshUsage } from "./presets.js";
 import { persistSettings } from "./settings.js";

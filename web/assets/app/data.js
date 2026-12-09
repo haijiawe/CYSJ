@@ -8,9 +8,9 @@ import {
   postJSON,
   putJSON,
   toast,
-} from "./api.js";
-import { state } from "./state.js";
-import { $, $$ } from "./dom.js";
+} from "./api.ts";
+import { state } from "./state.ts";
+import { $, $$ } from "./dom.ts";
 import { chatPath } from "./format.js";
 import { renderPreset } from "./presets.js";
 import { renderPersona } from "./settings.js";

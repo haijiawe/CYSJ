@@ -1,7 +1,7 @@
 // 工作台 · 提示词顺序、自定义提示词、采样参数与预设面板
-import { escapeAttr, escapeHtml, getJSON, providerDisplayName } from "./api.js";
-import { state } from "./state.js";
-import { $, $$ } from "./dom.js";
+import { escapeAttr, escapeHtml, getJSON, providerDisplayName } from "./api.ts";
+import { state } from "./state.ts";
+import { $, $$ } from "./dom.ts";
 import { effective } from "./format.js";
 import { formatLogitBias, numberOrNull, templateToInput } from "./settings.js";
 import { setDisabledState } from "./memory.js";

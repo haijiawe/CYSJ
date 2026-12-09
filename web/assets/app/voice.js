@@ -3,9 +3,9 @@
 // 浏览器端不做流式识别：一段话说完后上传整段 webm，由后端调用本地/远端
 // 转写服务。播放回复时仍然监听麦克风，检测到用户开口会立刻暂停 TTS，
 // 形成可打断的免提对话。所有麦克风访问都必须由用户点击按钮触发。
-import { apiUrl, askToken, clearToken, readToken, setStatus, toast, withToken } from "./api.js";
-import { $ } from "./dom.js";
-import { state } from "./state.js";
+import { apiUrl, askToken, clearToken, readToken, setStatus, toast, withToken } from "./api.ts";
+import { $ } from "./dom.ts";
+import { state } from "./state.ts";
 import { send } from "./generate.js";
 import { sendSceneMessage } from "./scenes.js";
 import { lastAssistantMessage, speakMessage, stopSpeaking } from "./services.js";

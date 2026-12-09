@@ -1,7 +1,7 @@
 // 工作台 · 角色列表与选中
-import { clampText, creatorLabel, escapeAttr, escapeHtml, firstChar, getJSON, toast } from "./api.js";
-import { state } from "./state.js";
-import { $ } from "./dom.js";
+import { clampText, creatorLabel, escapeAttr, escapeHtml, firstChar, getJSON, toast } from "./api.ts";
+import { state } from "./state.ts";
+import { $ } from "./dom.ts";
 import { avatarUrl, worldInfoPath } from "./format.js";
 import { loadChat } from "./chats.js";
 import { renderAll } from "./render.js";

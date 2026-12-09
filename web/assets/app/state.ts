@@ -3,7 +3,65 @@ import { getGroupSession } from "../group-session.js";
 
 export { clearGroupSession, setGroupSession } from "../group-session.js";
 
-export const state = {
+export type SceneMode = "single" | "group";
+export type ComposerMode = "narrative" | "dialogue";
+
+/**
+ * 工作台的前端状态。这里先覆盖会被多个模块读写的字段；
+ * 其余逐步收窄，避免一次性重写把运行时行为带偏。
+ */
+export interface AppState {
+  characters: any[];
+  character: any;
+  actor: any;
+  actors: any[];
+  worlds: any[];
+  groups: any[];
+  scenes: any[];
+  scene: any;
+  sceneMode: SceneMode;
+  sceneChats: any[];
+  sceneSpeakerId: string;
+  activeWorld: string;
+  groupChat: any;
+  groupChatId: string;
+  chats: any[];
+  chatId: string | null;
+  chatReady: boolean;
+  chatRevision: string | number | null;
+  chatSettingsRevision: string | number | null;
+  chat: any;
+  server: any;
+  globalSettings: any;
+  presets: any[];
+  usage: any;
+  expressions: any[];
+  readonly groupSession: any;
+  chatSettings: Record<string, any>;
+  customPromptDraft: any;
+  worldEntries: any[];
+  context: any;
+  streaming: boolean;
+  memoryGenerating: boolean;
+  memoryInjected: any[];
+  controller: AbortController | null;
+  activeTab: string;
+  composerMode: ComposerMode;
+  composerPerspective: string;
+  composerLanguage: string;
+  greetingIndex: number;
+  promptOrderDraft: any;
+  quickReplies: any[];
+  personas: any[];
+  recentChats: any[];
+  chatSearchHits: any[];
+  searchTimer: number;
+  contextTimer: number;
+  modalConfirm: any;
+  [key: string]: any;
+}
+
+export const state: AppState = {
   characters: [],
   character: null,
   actor: null,
