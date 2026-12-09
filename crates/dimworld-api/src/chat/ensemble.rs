@@ -2419,11 +2419,17 @@ fn parse_json_like(text: &str) -> Option<Value> {
         return Some(value);
     }
     let start = unfenced.find('{')?;
-    let end = unfenced.rfind('}')?;
-    if end <= start {
-        return None;
+    // 模型偶尔会先输出一条完整 JSON，又在后面补一句 `{"speak":false}`。
+    // 这时不能把整段从第一个 `{` 截到最后一个 `}`，那样必然解析失败，
+    // 随后又被字符串里的 `"speak":false` 误判成 pass。逐个闭合括号尝试，
+    // 取第一个能独立解析的对象，保住已经流出去的正文。
+    for (offset, _) in unfenced[start..].match_indices('}') {
+        let end = start + offset + 1;
+        if let Ok(value) = serde_json::from_str(&unfenced[start..end]) {
+            return Some(value);
+        }
     }
-    serde_json::from_str(&unfenced[start..=end]).ok()
+    None
 }
 
 /// 从还在增长的 actor JSON 里取出已经稳定的 `text` 字段前缀。
@@ -3327,6 +3333,14 @@ mod tests {
         assert!(!decision.speak);
         let decision = parse_actor_decision("[pass]");
         assert!(!decision.speak);
+    }
+
+    #[test]
+    fn parse_actor_decision_keeps_first_complete_object() {
+        let decision =
+            parse_actor_decision("{\"speak\":true,\"text\":\"我退半步。\"}\n{\"speak\":false}");
+        assert!(decision.speak);
+        assert_eq!(decision.text, "我退半步。");
     }
 
     #[test]
