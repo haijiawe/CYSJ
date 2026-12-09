@@ -30,7 +30,10 @@ const MEDIUM_CAST_FOCUS: usize = 4;
 const MAX_THREAD_TURNS: usize = 4;
 const FOCUS_KEY: &str = "dimworld_focus";
 const ACTOR_MAX_TOKENS: u32 = 900;
-const REACTION_MAX_TOKENS: u32 = 600;
+/// 旁听者只写一个动作或一句短话，不需要完整回答的预算。
+const REACTION_MAX_TOKENS: u32 = 240;
+/// 旁听反应超过这个时间就放弃，不能让一个慢演员拖住整拍。
+const REACTION_TIMEOUT_SECS: u64 = 5;
 /// 群聊演员必须尽快出正文；主模型如果是 high reasoning，单句要等十几秒。
 /// 默认给演员换低延迟模型，部署时可用 DIMWORLD_ACTOR_MODEL 覆盖。
 const DEFAULT_ACTOR_MODEL: &str = "workbuddy/deepseek-v4.1-flash";
@@ -782,9 +785,14 @@ pub(crate) async fn generate_group_scene(
             is_baton,
             reaction_only,
         );
-        let memory =
+        // 旁听者只做一个即时反应，不需要拉整套长期记忆；少一次检索、
+        // 少几千 token 的上下文，首字和落盘都会更快。
+        let memory = if reaction_only {
+            MemoryBundle::default()
+        } else {
             recall_group_memory_bundle(&state, &scene_group, &chat_id, &speaker_id, &actor_input)
-                .await;
+                .await
+        };
         let build = state
             .engine
             .build_group_context_with_memory(GroupContextInput {
@@ -795,21 +803,22 @@ pub(crate) async fn generate_group_scene(
                 author_note: Some(&actor_note),
                 continue_mode: false,
                 extra_memory: &[],
-                memory: Some(&memory),
+                memory: if reaction_only { None } else { Some(&memory) },
                 present_ids: Some(&present_ids),
             })
             .map_err(ApiError::from_engine)?;
         let mut chat_request = state.engine.chat_request_for(&build);
-        let actor_budget = if is_baton || !reaction_only {
-            ACTOR_MAX_TOKENS
-        } else {
+        let actor_budget = if reaction_only {
             REACTION_MAX_TOKENS
+        } else {
+            ACTOR_MAX_TOKENS
         };
         chat_request.max_tokens = Some(actor_budget);
-        // 演员用低延迟模型；保留 low reasoning，让前端能同时看到
-        // “思考过程”和正文，但不回到主模型十几秒的首字延迟。
+        // 主接话人保留 low reasoning，前端能同时看到思考和正文；
+        // 旁听反应不展示思考，直接给动作/短句，避免思考 token 拖慢整拍。
         chat_request.model = actor_model();
-        chat_request.reasoning_effort = Some("low".to_string());
+        chat_request.reasoning_effort =
+            Some(if reaction_only { "none" } else { "low" }.to_string());
         let card_name = card.name.clone();
         plans.push(SceneActorPlan {
             id: speaker_id.clone(),
@@ -928,6 +937,34 @@ pub(crate) async fn generate_group_scene(
         .iter()
         .filter(|message| message.is_user)
         .count();
+    // 导演和演员并发生成：导演只读这一拍的“拍前”快照，先把它自己的
+    // 世界状态算完；演员落盘后再把导演状态合并回最新 chat。这样导演的
+    // 几秒调用不再串在演员之后，也不会和演员同时写同一个 chat 文件。
+    let director_task = if private_to.is_none() && state.director_enabled {
+        let mut director_chat = saved.clone();
+        let director_state = state.clone();
+        let director_group = group.clone();
+        let director_chat_id = chat_id.clone();
+        let director_input = user_input.clone();
+        let director_turn = turn_index as u32;
+        Some(tokio::spawn(async move {
+            let result = tokio::time::timeout(
+                Duration::from_secs(45),
+                director::run(
+                    &director_state,
+                    &director_group,
+                    &mut director_chat,
+                    &director_chat_id,
+                    &director_input,
+                    director_turn,
+                ),
+            )
+            .await;
+            (director_chat, result)
+        }))
+    } else {
+        None
+    };
     let base_thread_id = format!("turn-{turn_index}");
     // 侧对话续写只用焦点簇里已经建好的演员上下文，不再为背景角色生成。
     let thread_plan_pool = plans.clone();
@@ -939,8 +976,6 @@ pub(crate) async fn generate_group_scene(
     let rules_for_tasks = rules.clone();
     let group_id_for_task = group_id.clone();
     let chat_id_for_task = chat_id.clone();
-    let user_input_for_task = user_input.clone();
-    let group_for_task = group.clone();
     let state_for_task = state.clone();
     let private_for_task = private_to.clone();
     let is_private_scene = private_to.is_some();
@@ -1020,6 +1055,9 @@ pub(crate) async fn generate_group_scene(
         let mut parallel_ids: HashSet<String> = HashSet::new();
         let mut prefetched_started: HashSet<String> = HashSet::new();
         let mut prefetched: HashMap<String, ActorOutcome> = HashMap::new();
+        // 预取任务保持到主循环结束：谁先完成谁先落盘，不能等最慢的
+        // 旁听者把主接话人的正文一起压住。
+        let mut pending = FuturesUnordered::new();
 
         if !short_reaction && attempts.len() >= 2 {
             let force_all_parallel = force_all_attempts;
@@ -1150,10 +1188,10 @@ pub(crate) async fn generate_group_scene(
                     jobs.push((index, context));
                 }
 
-                let mut pending = FuturesUnordered::new();
                 for (index, context) in jobs {
                     let plan = attempts[index].clone();
                     let id = plan.id.clone();
+                    let reaction_only = plan.reaction_only;
                     let engine_task = engine.clone();
                     let model_task = model.clone();
                     let rules_task = rules_for_tasks.clone();
@@ -1161,22 +1199,40 @@ pub(crate) async fn generate_group_scene(
                     let chat_task = chat_id_for_task.clone();
                     let tx_task = tx.clone();
                     pending.push(async move {
-                        let outcome = run_actor_plan(
-                            &engine_task,
-                            model_task,
-                            &rules_task,
-                            &names_task,
-                            &chat_task,
-                            plan,
-                            Some(context),
-                            &tx_task,
-                        )
-                        .await;
+                        let outcome = if reaction_only {
+                            match tokio::time::timeout(
+                                Duration::from_secs(REACTION_TIMEOUT_SECS),
+                                run_actor_plan(
+                                    &engine_task,
+                                    model_task,
+                                    &rules_task,
+                                    &names_task,
+                                    &chat_task,
+                                    plan,
+                                    Some(context),
+                                    &tx_task,
+                                ),
+                            )
+                            .await
+                            {
+                                Ok(outcome) => outcome,
+                                Err(_) => ActorOutcome::Passed,
+                            }
+                        } else {
+                            run_actor_plan(
+                                &engine_task,
+                                model_task,
+                                &rules_task,
+                                &names_task,
+                                &chat_task,
+                                plan,
+                                Some(context),
+                                &tx_task,
+                            )
+                            .await
+                        };
                         (id, outcome)
                     });
-                }
-                while let Some((id, outcome)) = pending.next().await {
-                    prefetched.insert(id, outcome);
                 }
             }
         }
@@ -1264,6 +1320,28 @@ pub(crate) async fn generate_group_scene(
             let plan_name = plan.name.clone();
             let outcome = if let Some(outcome) = prefetched.remove(&plan.id) {
                 outcome
+            } else if prefetched_started.contains(&plan.id) {
+                // 只等轮到自己的那一份；别的演员先完成就先放进 map，
+                // 等轮到他们时直接落盘，不再按最慢的人统一排队。
+                let mut found = None;
+                while found.is_none() {
+                    match pending.next().await {
+                        Some((id, outcome)) => {
+                            if id == plan.id {
+                                found = Some(outcome);
+                            } else {
+                                prefetched.insert(id, outcome);
+                            }
+                        }
+                        None => break,
+                    }
+                }
+                found.unwrap_or_else(|| ActorOutcome::Failed("演员并发任务提前结束".into()))
+            } else if is_reaction_only {
+                // 旁听反应只跑同一拍预取里已经排上的那一批；轮到它时
+                // 预取没排上，说明它只是背景角色，直接 pass。不能再串行
+                // 补一个五秒调用，否则主回答已经结束后还会多等一段。
+                ActorOutcome::Passed
             } else {
                 run_actor_plan(
                     &engine,
@@ -1640,59 +1718,98 @@ pub(crate) async fn generate_group_scene(
             }
         }
 
-        // 演员的 usage 已经逐个记进账本，这里释放整轮预扣；后面的导演
-        // 只做后置增强，不应该被仍在占用的演员额度挡住。
+        // 导演只负责给下一拍写舞台注，不该让当前这一拍等它。演员已经
+        // 落盘，先把租约放开并结束 SSE；导演跑完后由后台任务拿到空档
+        // 再合并。玩家如果已经开了下一拍，旧导演结果会按 turn 号丢弃，
+        // 不会覆盖更新的世界状态。
         quota.settle().await;
+        drop(_generation_lease);
 
-        // 导演后置：先让人说话，再让世界动。结果留给下一轮演员。
-        // 悄悄话不跑导演：导演会把观察到的东西写进公共舞台注，不能让私密内容
-        // 通过“世界事件”漏给全群。
-        if tx.is_closed() {
-            return;
-        }
-        if !is_private_scene
-            && let Ok(mut latest) = engine
-                .store
-                .load_group_chat(&group_id_for_task, &chat_id_for_task)
-        {
-            let before = latest.variables();
-            let director_turn = director::current_turn(&latest);
-            match tokio::time::timeout(
-                Duration::from_secs(60),
-                director::run(
-                    &state_for_task,
-                    &group_for_task,
-                    &mut latest,
-                    &chat_id_for_task,
-                    &user_input_for_task,
-                    director_turn,
-                ),
-            )
-            .await
-            {
-                Ok(turn) => {
-                    director::set_pending_note(&mut latest, turn.note);
-                    if turn.changed || latest.variables() != before {
-                        if let Err(err) = engine.store.save_group_chat(
-                            &group_id_for_task,
-                            &chat_id_for_task,
-                            &latest,
-                        ) {
-                            tracing::warn!(error = %err, "自由接话：导演状态落盘失败");
-                        } else {
-                            message_count = latest.messages.len();
+        if let Some(handle) = director_task {
+            let merge_state = state_for_task.clone();
+            let merge_group = group_id_for_task.clone();
+            let merge_chat = chat_id_for_task.clone();
+            let merge_turn = turn_index_for_task;
+            tokio::spawn(async move {
+                let (director_chat, result) = match handle.await {
+                    Ok(value) => value,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "自由接话：导演任务失败");
+                        return;
+                    }
+                };
+                let turn = match result {
+                    Ok(turn) => turn,
+                    Err(_) => {
+                        tracing::warn!("自由接话：导演超时，跳过本轮后置");
+                        return;
+                    }
+                };
+                // 不和新一拍抢锁：导演结果只对产生它的那一拍有效，
+                // 等不到空档就直接放弃，避免把新状态覆盖回旧值。
+                let mut lease = None;
+                for _ in 0..150 {
+                    match merge_state.engine.store.try_lock_generation(
+                        "group",
+                        &merge_group,
+                        &merge_chat,
+                    ) {
+                        Ok(Some(value)) => {
+                            lease = Some(value);
+                            break;
+                        }
+                        Ok(None) => {
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                        }
+                        Err(err) => {
+                            tracing::warn!(error = %err, "自由接话：导演状态合并取锁失败");
+                            return;
                         }
                     }
                 }
-                Err(_) => {
-                    // 导演是后置增强，不能把整轮 SSE 挂死；超时就跳过本轮后置。
-                    tracing::warn!("自由接话：导演超时，跳过本轮后置");
+                let Some(_lease) = lease else {
+                    tracing::warn!("自由接话：导演状态合并等待超时，跳过");
+                    return;
+                };
+                let mut latest = match merge_state
+                    .engine
+                    .store
+                    .load_group_chat(&merge_group, &merge_chat)
+                {
+                    Ok(chat) => chat,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "自由接话：读取聊天以合并导演状态失败");
+                        return;
+                    }
+                };
+                let latest_turn = latest
+                    .messages
+                    .iter()
+                    .filter(|message| message.is_user)
+                    .count();
+                if latest_turn != merge_turn {
+                    tracing::debug!(
+                        expected = merge_turn,
+                        actual = latest_turn,
+                        "自由接话：导演结果已过期，丢弃"
+                    );
+                    return;
                 }
-            }
+                // 导演跑在拍前快照上；只把它的世界状态和下一拍舞台注
+                // 合并回来，演员刚写进去的台词不会被旧快照覆盖。
+                director::copy_state_from(&mut latest, &director_chat);
+                director::set_pending_note(&mut latest, turn.note);
+                if let Err(err) =
+                    merge_state
+                        .engine
+                        .store
+                        .save_group_chat(&merge_group, &merge_chat, &latest)
+                {
+                    tracing::warn!(error = %err, "自由接话：导演状态落盘失败");
+                }
+            });
         }
 
-        // 这一轮的回复和导演状态都已落盘；先放租约，后台状态更新才能写回。
-        drop(_generation_lease);
         spawn_scene_memory(
             &state_for_task,
             &group_id_for_task,

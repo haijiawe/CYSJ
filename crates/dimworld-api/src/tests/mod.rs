@@ -182,6 +182,38 @@ impl ModelPort for SceneAuditModel {
     }
 }
 
+/// 按系统提示词区分导演和演员，专门验证两条生成路径并发时不会互相覆盖。
+struct DirectorRouteModel;
+
+#[async_trait::async_trait]
+impl ModelPort for DirectorRouteModel {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        let system = request
+            .messages
+            .iter()
+            .filter(|message| message.role == "system")
+            .map(|message| message.content.clone())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let output = if system.contains("暗场导演") {
+            json!({
+                "action": "add_event",
+                "payload": {
+                    "event": "门外传来两短一长的敲门声",
+                    "observable": "门板被敲了三下，掌柜抬头看向门口"
+                },
+                "reason": "给这一拍一个可观察的变化"
+            })
+            .to_string()
+        } else {
+            r#"{"speak":true,"text":"我去开门。","turn_type":"full"}"#.to_string()
+        };
+        Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+            ChatDelta::Content(output),
+        )])))
+    }
+}
+
 struct TestApp {
     router: Router,
     store: Store,

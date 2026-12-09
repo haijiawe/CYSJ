@@ -639,9 +639,9 @@ async fn run_with_options(
         InMessage::new("user", body),
     ];
     let max_tokens = if mode == DirectorMode::Full {
-        // 本地推理模型常先吐一千多 token 的思考，2000 会正好把正文挤空。
-        // 导演只是一次小决策，给足 4096 比整轮 no_op 更划算。
-        4_096
+        // 导演只输出一个动作 JSON；演员模型已关闭 reasoning，2200 足够
+        // 放下事件/来客/场景的 payload，也不会让一次后置决策拖到八九秒。
+        2_200
     } else {
         700
     };
@@ -1421,6 +1421,17 @@ fn save_state(chat: &mut ChatFile, state: &DirectorState) {
         DIRECTOR_STATE_KEY.into(),
         serde_json::to_value(state).unwrap_or_else(|_| json!({})),
     );
+}
+
+/// 导演现在和演员并发生成，跑在一份拍前快照上；演员落盘后再把导演状态
+/// 合并回最新 chat，避免两条写路径互相覆盖。
+pub(crate) fn copy_state_from(target: &mut ChatFile, source: &ChatFile) {
+    if let Some(state) = source
+        .header
+        .pointer(&format!("/chat_metadata/{DIRECTOR_STATE_KEY}"))
+    {
+        chat_metadata(target).insert(DIRECTOR_STATE_KEY.into(), state.clone());
+    }
 }
 
 /// 当前在场角色名。导演没跑过时返回空，调用方按“全员在场”处理。

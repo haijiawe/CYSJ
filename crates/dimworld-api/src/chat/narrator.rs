@@ -10,8 +10,8 @@ use dimworld_llm::{ChatDelta, ChatRequest, ChatUsage, InMessage, ModelPort};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const NARRATOR_MAX_TOKENS: u32 = 3200;
-const NARRATOR_RETRY_MAX_TOKENS: u32 = 4096;
+const NARRATOR_MAX_TOKENS: u32 = 1_200;
+const NARRATOR_RETRY_MAX_TOKENS: u32 = 1_600;
 const NARRATOR_TEXT_LIMIT: usize = 360;
 
 const NARRATOR_RULES_FIRST_PERSON: &str = r#"你是「次元世界」的旁白 Agent，不是角色，也不参与角色对话。

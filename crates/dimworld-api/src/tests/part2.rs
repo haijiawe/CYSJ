@@ -1386,6 +1386,31 @@ fn group_app_with_limits(model: Arc<dyn ModelPort>, limits: ApiLimits) -> TestAp
     app
 }
 
+fn group_app_with_director(model: Arc<dyn ModelPort>, mode: &str) -> TestApp {
+    let app = test_app_with_director(model, mode);
+    for (id, name) in [("lyra", "Lyra"), ("rowan", "Rowan")] {
+        app.store
+            .save_character_json(&CharacterCard {
+                id: id.into(),
+                name: name.into(),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    app.store
+        .save_group(&Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            members: vec!["lyra".into(), "rowan".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    app.store
+        .save_group_chat("inn", "night", &ChatFile::default())
+        .unwrap();
+    app
+}
+
 #[tokio::test]
 async fn generate_group_persists_user_turn_and_speaker_reply() {
     let app = group_app(Arc::new(JsonModel {
@@ -1783,6 +1808,55 @@ async fn generate_group_scene_parallel_actors_share_pre_beat_context() {
     assert!(seen[1].contains("[同时发生]"), "{}", seen[1]);
     // 基础提示词里会提到 [本轮已说]，这里校验真正的同拍台词没有出现。
     assert!(!seen[1].contains("Lyra：我先说。"), "{}", seen[1]);
+}
+
+#[tokio::test]
+async fn generate_group_scene_director_runs_without_losing_actor_lines() {
+    let app = group_app_with_director(Arc::new(DirectorRouteModel), "full");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({
+            "user_input": "今晚怎么样？",
+            "max_messages": 2
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let raw = body["raw"].as_str().unwrap_or_default();
+    assert!(raw.contains("\"type\":\"scene_done\""), "{raw}");
+
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    assert!(chat.messages.first().is_some_and(|message| message.is_user));
+    assert!(
+        chat.messages
+            .iter()
+            .any(|message| message.speaker_id().is_some()),
+        "演员台词被导演状态覆盖了：{:?}",
+        chat.messages
+    );
+    // 导演合并在后台完成，不阻塞 scene_done；测试给它一个很短的空档。
+    let mut chat = chat;
+    for _ in 0..50 {
+        let director = &chat.header["chat_metadata"]["dimworld_director"];
+        if director["events"].as_array().is_some_and(|events| {
+            events
+                .iter()
+                .any(|event| event.as_str().is_some_and(|text| text.contains("敲门声")))
+        }) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        chat = app.store.load_group_chat("inn", "night").unwrap();
+    }
+    let director = &chat.header["chat_metadata"]["dimworld_director"];
+    assert!(
+        director["events"].as_array().is_some_and(|events| events
+            .iter()
+            .any(|event| { event.as_str().is_some_and(|text| text.contains("敲门声")) })),
+        "导演状态没有合并回最新 chat：{director}"
+    );
 }
 
 #[tokio::test]
