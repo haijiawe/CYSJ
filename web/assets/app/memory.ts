@@ -3,7 +3,7 @@
 import { escapeAttr, escapeHtml, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { chatPath } from "./format.js";
+import { chatPath } from "./format.ts";
 
 // 当前是手动摘要：不会自动删除或改写聊天记录，只把用户写下的
 // 事实摘要作为一条 system 消息注入下一轮上下文。

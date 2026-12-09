@@ -2,12 +2,12 @@
 import { firstChar, putJSON, putJSONWithMeta, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { effective, settingsPath } from "./format.js";
-import { collectCustomPromptsFromDom, currentPromptOrder, renderPreset } from "./presets.js";
-import { renderChatHeader } from "./render.js";
-import { renderCharacterInspector, renderWorld } from "./inspector.js";
-import { renderMemory } from "./memory.js";
-import { refreshContext, renderRailContext } from "./context.js";
+import { effective, settingsPath } from "./format.ts";
+import { collectCustomPromptsFromDom, currentPromptOrder, renderPreset } from "./presets.ts";
+import { renderChatHeader } from "./render.ts";
+import { renderCharacterInspector, renderWorld } from "./inspector.ts";
+import { renderMemory } from "./memory.ts";
+import { refreshContext, renderRailContext } from "./context.ts";
 
 export function numberOrNull(value) {
   const trimmed = String(value ?? "").trim();

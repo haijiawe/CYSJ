@@ -1,6 +1,6 @@
 // 在 Agent 设置里显示真实图像/语音后端状态。
 // 只读 /api/settings，不改配置；拿不到状态时明确说“未知”，不猜厂商或能力。
-import { getJSON } from "./shared.js";
+import { getJSON } from "./shared.ts";
 
 const windows = /Windows/i.test(navigator.userAgent || "");
 

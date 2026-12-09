@@ -2,8 +2,8 @@
 import { escapeAttr, escapeHtml, firstChar } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.js";
-import { emotionForMessage, expressionUrl } from "./expressions.js";
+import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.ts";
+import { emotionForMessage, expressionUrl } from "./expressions.ts";
 
 function assistantAvatar(character, msg) {
   const emotionUrl = character?.has_custom_avatar

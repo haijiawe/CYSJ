@@ -18,15 +18,31 @@ Set-Location $root
 
 # 入口打包；两个动态入口保持 external，路径相对 dist 仍然成立。
 Invoke-Esbuild @(
-    'assets/app.js', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    'assets/app.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
     '--charset=utf8', '--legal-comments=none',
     '--external:../backstage/main.js*', '--external:../agent.js',
     '--outfile=assets/dist/app.bundle.js'
 )
 Invoke-Esbuild @(
-    'assets/agent.js', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    'assets/agent.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
     '--charset=utf8', '--legal-comments=none',
     '--outfile=assets/dist/agent.bundle.js'
+)
+Invoke-Esbuild @(
+    'assets/browser.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    '--charset=utf8', '--legal-comments=none',
+    '--outfile=assets/dist/browser.bundle.js'
+)
+# 后台旧页仍是直载 JS，用构建后的共享模块承接 shared/sse。
+Invoke-Esbuild @(
+    'assets/shared.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    '--charset=utf8', '--legal-comments=none',
+    '--outfile=assets/dist/shared.js'
+)
+Invoke-Esbuild @(
+    'assets/sse.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    '--charset=utf8', '--legal-comments=none',
+    '--outfile=assets/dist/sse.js'
 )
 
 # 基础样式必须保持原 HTML 的加载顺序：app -> tokens -> stage -> anime。

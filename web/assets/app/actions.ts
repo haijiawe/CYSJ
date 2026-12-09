@@ -2,9 +2,9 @@
 import { clampText, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { chatPath, messageText } from "./format.js";
-import { loadChat } from "./chats.js";
-import { send } from "./generate.js";
+import { chatPath, messageText } from "./format.ts";
+import { loadChat } from "./chats.ts";
+import { send } from "./generate.ts";
 
 export async function copyText(text) {
   try {
@@ -15,7 +15,21 @@ export async function copyText(text) {
   }
 }
 
-export function openModal({ title, body, confirmText = "确认", onOpen, onConfirm, danger = false }) {
+export function openModal({
+  title,
+  body,
+  confirmText = "确认",
+  onOpen = null,
+  onConfirm = null,
+  danger = false,
+}: {
+  title: string;
+  body: string;
+  confirmText?: string;
+  onOpen?: (() => void) | null;
+  onConfirm?: (() => Promise<void>) | null;
+  danger?: boolean;
+}) {
   const modal = $("#modal");
   $("#modalTitle").textContent = title;
   $("#modalBody").innerHTML = body;
@@ -200,7 +214,7 @@ export async function handleMessageAction(event) {
     const msg = state.groupChat?.messages?.[index];
     if (msg) await copyText(messageText(msg));
   } else if (action.startsWith("group-")) {
-    const { groupMessageAction } = await import("./scenes.js");
+    const { groupMessageAction } = await import("./scenes.ts");
     await groupMessageAction(action.slice(6), index);
   } else if (action === "edit") {
     await editMessage(index);

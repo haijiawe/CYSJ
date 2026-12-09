@@ -10,14 +10,14 @@ import {
   toast,
   withToken,
 } from "./api.ts";
-import { readSSE } from "../sse.js";
+import { readSSE } from "../sse.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { chatPath, effective, formatMessage } from "./format.js";
-import { refreshUsage } from "./presets.js";
-import { persistSettings } from "./settings.js";
-import { loadChat } from "./chats.js";
-import { composerInstruction } from "./composer-controls.js";
+import { chatPath, effective, formatMessage } from "./format.ts";
+import { refreshUsage } from "./presets.ts";
+import { persistSettings } from "./settings.ts";
+import { loadChat } from "./chats.ts";
+import { composerInstruction } from "./composer-controls.ts";
 import {
   appendDelta,
   appendStreamingBubble,
@@ -26,8 +26,8 @@ import {
   lastAssistantIndex,
   renderMessages,
   renderReasoning,
-} from "./messages.js";
-import { refreshContext } from "./context.js";
+} from "./messages.ts";
+import { refreshContext } from "./context.ts";
 
 export function setStreaming(value) {
   state.streaming = value;

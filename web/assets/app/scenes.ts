@@ -16,7 +16,7 @@ import {
   toast,
   withToken,
 } from "./api.ts";
-import { readSSE } from "../sse.js";
+import { readSSE } from "../sse.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import {
@@ -26,14 +26,14 @@ import {
   formatMessage,
   messageText,
   worldInfoPath,
-} from "./format.js";
-import { renderAll, renderChatHeader } from "./render.js";
-import { loadCharacters, renderCharacters, selectCharacter } from "./characters.js";
-import { loadChat, newChat } from "./chats.js";
-import { setStreaming } from "./generate.js";
-import { composerInstruction, composerPerspective } from "./composer-controls.js";
-import { closeModal, openModal } from "./actions.js";
-import { renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom } from "./messages.js";
+} from "./format.ts";
+import { renderAll, renderChatHeader } from "./render.ts";
+import { loadCharacters, renderCharacters, selectCharacter } from "./characters.ts";
+import { loadChat, newChat } from "./chats.ts";
+import { setStreaming } from "./generate.ts";
+import { composerInstruction, composerPerspective } from "./composer-controls.ts";
+import { closeModal, openModal } from "./actions.ts";
+import { renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom } from "./messages.ts";
 
 const SCENE_KEY = "Dimworld.scene";
 const WORLD_KEY = "Dimworld.world";
@@ -616,7 +616,7 @@ function openNewSceneModal() {
 async function distillScene(
   groupArg = state.scene?.group,
   chatIdArg = state.groupChatId || "",
-  options = {},
+  options: any = {},
 ) {
   const group = groupArg;
   if (!group) {

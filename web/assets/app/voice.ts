@@ -6,9 +6,9 @@
 import { apiUrl, askToken, clearToken, readToken, setStatus, toast, withToken } from "./api.ts";
 import { $ } from "./dom.ts";
 import { state } from "./state.ts";
-import { send } from "./generate.js";
-import { sendSceneMessage } from "./scenes.js";
-import { lastAssistantMessage, speakMessage, stopSpeaking } from "./services.js";
+import { send } from "./generate.ts";
+import { sendSceneMessage } from "./scenes.ts";
+import { lastAssistantMessage, speakMessage, stopSpeaking } from "./services.ts";
 
 const SILENCE_MS = 900;
 const MIN_VOICED_MS = 320;

@@ -11,13 +11,13 @@ import {
 } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { chatPath } from "./format.js";
-import { renderPreset } from "./presets.js";
-import { renderPersona } from "./settings.js";
-import { loadCharacters } from "./characters.js";
-import { loadChat, loadRecentChats, toggleHiddenChat } from "./chats.js";
-import { renderQuickStrip } from "./render.js";
-import { closeModal, openModal } from "./actions.js";
+import { chatPath } from "./format.ts";
+import { renderPreset } from "./presets.ts";
+import { renderPersona } from "./settings.ts";
+import { loadCharacters } from "./characters.ts";
+import { loadChat, loadRecentChats, toggleHiddenChat } from "./chats.ts";
+import { renderQuickStrip } from "./render.ts";
+import { closeModal, openModal } from "./actions.ts";
 
 export function downloadFrom(path, filename) {
   downloadFile(path, filename).catch((err) => toast(`下载失败：${err.message}`, true));

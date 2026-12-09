@@ -38,7 +38,7 @@ export function readToken() {
   }
 }
 
-export function withToken(options = {}) {
+export function withToken(options: any = {}) {
   const token = readToken();
   if (!token) return options;
   return { ...options, headers: { ...(options.headers || {}), "x-dimworld-token": token } };
@@ -113,7 +113,7 @@ if (typeof document !== "undefined") {
   document.addEventListener(
     "click",
     (event) => {
-      const link = event.target.closest?.("a[href]");
+      const link = event.target?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!link || link.target === "_blank" || link.hasAttribute("data-no-fetch")) {
         return;
       }
@@ -135,7 +135,7 @@ if (typeof document !== "undefined") {
 }
 
 /// 发一次请求；401 时问令牌并重试，最多问两次（一次补全、一次改错）。
-async function request(path, options) {
+async function request(path: string, options: any = {}) {
   let res = await fetch(apiUrl(path), withToken(options));
   if (res.status !== 401) return res;
   // 首屏会并发打好几个接口，一起撞 401。只要令牌已被别的请求问到手，
@@ -149,7 +149,7 @@ async function request(path, options) {
   return fetch(apiUrl(path), withToken(options));
 }
 
-export async function getJSONWithMeta(path, options) {
+export async function getJSONWithMeta(path: string, options: any = {}) {
   const res = await request(path, options);
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
@@ -162,11 +162,11 @@ export async function getJSONWithMeta(path, options) {
   return { data: await res.json(), response: res };
 }
 
-export async function getJSON(path, options) {
+export async function getJSON(path: string, options: any = {}) {
   return (await getJSONWithMeta(path, options)).data;
 }
 
-export function postJSONWithMeta(path, body, options = {}) {
+export function postJSONWithMeta(path: string, body: any = undefined, options: any = {}) {
   return getJSONWithMeta(path, {
     ...options,
     method: "POST",
@@ -175,7 +175,7 @@ export function postJSONWithMeta(path, body, options = {}) {
   });
 }
 
-export function postJSON(path, body, options = {}) {
+export function postJSON(path: string, body: any = undefined, options: any = {}) {
   return getJSON(path, {
     ...options,
     method: "POST",
@@ -184,7 +184,7 @@ export function postJSON(path, body, options = {}) {
   });
 }
 
-export function putJSON(path, body, options = {}) {
+export function putJSON(path: string, body: any = undefined, options: any = {}) {
   return getJSON(path, {
     ...options,
     method: "PUT",
@@ -193,7 +193,7 @@ export function putJSON(path, body, options = {}) {
   });
 }
 
-export function putJSONWithMeta(path, body, options = {}) {
+export function putJSONWithMeta(path: string, body: any = undefined, options: any = {}) {
   return getJSONWithMeta(path, {
     ...options,
     method: "PUT",
@@ -202,7 +202,7 @@ export function putJSONWithMeta(path, body, options = {}) {
   });
 }
 
-export function patchJSON(path, body, options = {}) {
+export function patchJSON(path: string, body: any = undefined, options: any = {}) {
   return getJSON(path, {
     ...options,
     method: "PATCH",
@@ -211,7 +211,7 @@ export function patchJSON(path, body, options = {}) {
   });
 }
 
-export function deleteJSON(path, body) {
+export function deleteJSON(path: string, body: any = undefined) {
   return getJSON(path, {
     method: "DELETE",
     headers: { "content-type": "application/json" },

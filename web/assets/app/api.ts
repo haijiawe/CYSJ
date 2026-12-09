@@ -1,5 +1,5 @@
 // 工作台 · 后端请求与转义工具（从 shared.js 原样再导出）
-import * as shared from "../shared.js";
+import * as shared from "../shared.ts";
 
 export const {
   apiUrl,

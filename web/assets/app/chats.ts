@@ -10,12 +10,12 @@ import {
 } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { chatPath, dateLabel, settingsPath } from "./format.js";
-import { buildSettingsFromForm } from "./settings.js";
-import { renderCharacters, selectCharacter } from "./characters.js";
-import { renderAll, renderChatHeader } from "./render.js";
-import { scrollMessagesToBottom } from "./messages.js";
-import { refreshContext } from "./context.js";
+import { chatPath, dateLabel, settingsPath } from "./format.ts";
+import { buildSettingsFromForm } from "./settings.ts";
+import { renderCharacters, selectCharacter } from "./characters.ts";
+import { renderAll, renderChatHeader } from "./render.ts";
+import { scrollMessagesToBottom } from "./messages.ts";
+import { refreshContext } from "./context.ts";
 
 export function hitLabel(hit) {
   if (hit.kind === "group") return "群聊";

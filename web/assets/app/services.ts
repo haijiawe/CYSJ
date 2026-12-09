@@ -2,7 +2,7 @@
 import { assetUrl, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { chatPath, messageText } from "./format.js";
+import { chatPath, messageText } from "./format.ts";
 
 export function lastAssistantMessage() {
   const messages = state.sceneMode === "group"

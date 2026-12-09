@@ -9,8 +9,8 @@ import {
   providerDisplayName,
   withToken,
   toast,
-} from "./core.js?v=20261206team4";
-import { assetUrl, downloadFile } from "../shared.js?v=20261206team4";
+} from "./core.js?v=20261210ts1";
+import { assetUrl, downloadFile } from "../dist/shared.js?v=20261210ts1";
 
 const esc = escapeHtml;
 

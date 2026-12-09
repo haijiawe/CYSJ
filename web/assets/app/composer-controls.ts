@@ -253,7 +253,7 @@ function openMenu(kind, button) {
 
 function setMode(modeId) {
   const mode = modeOf(modeId);
-  state.composerMode = mode.id;
+  state.composerMode = mode.id as any;
   saveComposerState("mode", mode.id);
   syncLabels();
   closeMenu();

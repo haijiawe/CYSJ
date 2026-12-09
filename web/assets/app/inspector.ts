@@ -2,11 +2,11 @@
 import { clampText, escapeAttr, escapeHtml, firstChar } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { avatarUrl } from "./format.js";
-import { persistSettings } from "./settings.js";
-import { greetingList } from "./chats.js";
-import { renderChatHeader } from "./render.js";
-import { refreshContext, renderRailContext } from "./context.js";
+import { avatarUrl } from "./format.ts";
+import { persistSettings } from "./settings.ts";
+import { greetingList } from "./chats.ts";
+import { renderChatHeader } from "./render.ts";
+import { refreshContext, renderRailContext } from "./context.ts";
 
 export function fieldBlock(label, text, extra = "") {
   const empty = !String(text || "").trim();

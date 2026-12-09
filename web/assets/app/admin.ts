@@ -1,7 +1,7 @@
 // 舞台内的全屏后台：同一个 shell 里切换，不跳独立页面。
 // 后台样式和组件在第一次进入时才加载，避免舞台首屏白白下载 100KB+。
 import { toast } from "./api.ts";
-import { closeStageOverlays } from "./shell.js";
+import { closeStageOverlays } from "./shell.ts";
 import { clearGroupSession } from "./state.ts";
 
 let controller = null;
@@ -75,7 +75,7 @@ function setStageInert(inert) {
 
 function loadStyles() {
   if (stylePromise) return stylePromise;
-  stylePromise = new Promise((resolve, reject) => {
+  stylePromise = new Promise<void>((resolve, reject) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = new URL("../backstage.css", import.meta.url).href;
@@ -95,7 +95,8 @@ function loadStyles() {
 
 function loadModule() {
   if (!modulePromise) {
-    modulePromise = import("../backstage/main.js?v=20261206team4").catch((error) => {
+    const moduleUrl = new URL("../backstage/main.js?v=20261210ts1", import.meta.url).href;
+    modulePromise = import(moduleUrl).catch((error) => {
       modulePromise = null;
       throw error;
     });

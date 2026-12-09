@@ -4,8 +4,8 @@
 import { deleteJSON, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { chatPath, messageText } from "./format.js";
-import { loadChat } from "./chats.js";
+import { chatPath, messageText } from "./format.ts";
+import { loadChat } from "./chats.ts";
 
 const TITLES = {
   reel: "本场回看",

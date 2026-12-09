@@ -1,7 +1,7 @@
 // 工作台 · 全局 UI 状态
-import { getGroupSession } from "../group-session.js";
+import { getGroupSession } from "../group-session.ts";
 
-export { clearGroupSession, setGroupSession } from "../group-session.js";
+export { clearGroupSession, setGroupSession } from "../group-session.ts";
 
 export type SceneMode = "single" | "group";
 export type ComposerMode = "narrative" | "dialogue";

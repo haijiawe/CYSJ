@@ -16,18 +16,19 @@ import {
   askToken,
   toast,
   withToken,
-} from "./shared.js";
-import { readSSE } from "./sse.js";
-import { historyGoalLabel } from "./agent-history-label.js";
+} from "./shared.ts";
+import { readSSE } from "./sse.ts";
+import { historyGoalLabel } from "./agent-history-label.ts";
 import {
   imageRefsFromObservation,
   imageRefsFromText,
   resolveImageSrc,
   stripImageTokens,
-} from "./agent-media.js";
-import { initAgentVoice } from "./agent-voice.js";
+} from "./agent-media.ts";
+import { initAgentVoice } from "./agent-voice.ts";
+import "./agent-media-status.ts";
 
-const $ = (id) => document.getElementById(id);
+const $ = (id: string): any => document.getElementById(id);
 const el = {
   form: $("runForm"),
   goal: $("goal"),
@@ -1740,7 +1741,7 @@ function validationBody({ requireGoal }) {
   if (!Number.isInteger(maxToolCalls) || maxToolCalls < 0 || maxToolCalls > 24) {
     throw new Error("最大工具调用必须是 0–24 的整数");
   }
-  const body = {
+  const body: any = {
     protocol: el.protocol.value,
     max_steps: maxSteps,
     max_tool_calls: maxToolCalls,
@@ -2123,7 +2124,7 @@ function initRolePickers() {
       options[next].focus();
     });
     picker.addEventListener("focusout", (event) => {
-      if (!picker.contains(event.relatedTarget)) closeRoleMenus();
+      if (!picker.contains(event.relatedTarget as Node | null)) closeRoleMenus();
     });
   });
   document.addEventListener("click", (event) => {

@@ -1,7 +1,7 @@
-// 后台共享工具。通用的 fetch / 令牌 / 转义都在 ../shared.js，
+// 后台共享工具。通用的 fetch / 令牌 / 转义都在 ../dist/shared.js?v=20261210ts1，
 // 这里只保留后台独有的布局与 SSE 读取。
-import { assetUrl, escapeHtml } from "../shared.js?v=20261206team4";
-export { readSSE } from "../sse.js?v=20261206team4";
+import { assetUrl, escapeHtml } from "../dist/shared.js?v=20261210ts1";
+export { readSSE } from "../dist/sse.js?v=20261210ts1";
 
 export {
   apiUrl,
@@ -18,7 +18,7 @@ export {
   withToken,
   setStatus,
   toast,
-} from "../shared.js?v=20261206team4";
+} from "../dist/shared.js?v=20261210ts1";
 
 export function avatarUrl(id) {
   return assetUrl(`api/characters/${encodeURIComponent(id)}/avatar`);

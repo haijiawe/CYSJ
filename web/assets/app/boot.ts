@@ -2,7 +2,7 @@
 import { escapeAttr, escapeHtml, getJSON, setStatus, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { chatLabel, effective, messageText } from "./format.js";
+import { chatLabel, effective, messageText } from "./format.ts";
 import {
   addCustomPrompt,
   addPromptSection,
@@ -12,10 +12,10 @@ import {
   removeCustomPrompt,
   removePromptSection,
   resetPromptOrder,
-} from "./presets.js";
-import { persistSettings, saveActorSettings } from "./settings.js";
-import { loadCharacters, renderCharacters, selectCharacter } from "./characters.js";
-import { loadExpressions } from "./expressions.js";
+} from "./presets.ts";
+import { persistSettings, saveActorSettings } from "./settings.ts";
+import { loadCharacters, renderCharacters, selectCharacter } from "./characters.ts";
+import { loadExpressions } from "./expressions.ts";
 import {
   initScenes,
   insertSceneNarration,
@@ -26,7 +26,7 @@ import {
   runFreeScene,
   selectSceneSpeaker,
   sendSceneMessage,
-} from "./scenes.js";
+} from "./scenes.ts";
 import {
   deleteCurrentChat,
   loadChat,
@@ -34,25 +34,25 @@ import {
   newChat,
   openSearchHit,
   renameCurrentChat,
-} from "./chats.js";
-import { showEmptyChat } from "./messages.js";
-import { closeModal, handleMessageAction, openModal } from "./actions.js";
-import { renderCharacterInspector, toggleWorld } from "./inspector.js";
-import { renderAll } from "./render.js";
+} from "./chats.ts";
+import { showEmptyChat } from "./messages.ts";
+import { closeModal, handleMessageAction, openModal } from "./actions.ts";
+import { renderCharacterInspector, toggleWorld } from "./inspector.ts";
+import { renderAll } from "./render.ts";
 import {
   extractChatMemory,
   generateMemorySummary,
   updateMemoryMeta,
-} from "./memory.js";
-import { refreshContext, renderContext } from "./context.js";
-import { insertNarration, send, stopGeneration } from "./generate.js";
-import { loadPersonas, loadQuickReplies, openDataModal, openPersonaManager } from "./data.js";
-import { initShell } from "./shell.js";
-import { initAdmin } from "./admin.js";
-import { initCreator } from "./creator.js";
-import { initIntermission } from "./intermission.js";
-import { initVoice } from "./voice.js";
-import { initComposerControls } from "./composer-controls.js";
+} from "./memory.ts";
+import { refreshContext, renderContext } from "./context.ts";
+import { insertNarration, send, stopGeneration } from "./generate.ts";
+import { loadPersonas, loadQuickReplies, openDataModal, openPersonaManager } from "./data.ts";
+import { initShell } from "./shell.ts";
+import { initAdmin } from "./admin.ts";
+import { initCreator } from "./creator.ts";
+import { initIntermission } from "./intermission.ts";
+import { initVoice } from "./voice.ts";
+import { initComposerControls } from "./composer-controls.ts";
 import {
   generateSceneImage,
   indexVectors,
@@ -62,7 +62,7 @@ import {
   translateLast,
   vectorSearch,
   vectorStatus,
-} from "./services.js";
+} from "./services.ts";
 
 export function bind() {
   $("#charSearch").addEventListener("input", () => {

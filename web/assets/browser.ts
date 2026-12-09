@@ -3,13 +3,13 @@
 // 点击、输入和 Agent 的 browser.* 共用同一个 Chrome 会话。
 // `?embed=1` 时由 /agent 的右侧分栏承载，页面会隐藏自己的顶栏并把状态回传给父页面。
 
-import { apiUrl, assetUrl, getJSON, postJSON, toast } from "./shared.js";
+import { apiUrl, assetUrl, getJSON, postJSON, toast } from "./shared.ts";
 
 if (new URLSearchParams(window.location.search).get("embed") === "1") {
   document.documentElement.classList.add("browser-embed");
 }
 const embed = document.documentElement.classList.contains("browser-embed");
-const $ = (id) => document.getElementById(id);
+const $ = (id: string): any => document.getElementById(id);
 const el = {
   back: $("browserBack"),
   forward: $("browserForward"),

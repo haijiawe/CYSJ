@@ -8,14 +8,14 @@ import {
   chatLabel,
   contextWorldActivation,
   effective,
-} from "./format.js";
-import { renderPreset } from "./presets.js";
-import { renderPersona } from "./settings.js";
-import { renderMessages } from "./messages.js";
-import { renderCharacterInspector, renderWorld } from "./inspector.js";
-import { renderMemory } from "./memory.js";
-import { renderRailContext } from "./context.js";
-import { renderServiceBadges } from "./services.js";
+} from "./format.ts";
+import { renderPreset } from "./presets.ts";
+import { renderPersona } from "./settings.ts";
+import { renderMessages } from "./messages.ts";
+import { renderCharacterInspector, renderWorld } from "./inspector.ts";
+import { renderMemory } from "./memory.ts";
+import { renderRailContext } from "./context.ts";
+import { renderServiceBadges } from "./services.ts";
 
 export function renderAll() {
   renderChatHeader();

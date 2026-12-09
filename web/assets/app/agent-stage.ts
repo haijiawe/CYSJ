@@ -3,7 +3,7 @@
 // 页面主体仍由 /agent 提供，避免两套表单/审批逻辑漂移；这里只把
 // `.agent-shell` 取回来放进舞台层，再把样式与脚本按需启用。
 import { $ } from "./dom.ts";
-import { closeStageOverlays } from "./shell.js";
+import { closeStageOverlays } from "./shell.ts";
 
 const AGENT_URL = new URL("../../agent", import.meta.url).toString();
 const STYLES_ID = "agentStyles";
@@ -221,7 +221,7 @@ async function loadAgentApp() {
   if (agentLoaded) return;
   // 用绝对 URL 带版本号，绕开动态 import 的模块缓存；esbuild 看到变量
   // 会保留运行时 import，不再尝试把它打进主包。
-  const url = new URL(`../agent.js?v=${AGENT_JS_VERSION}`, import.meta.url).href;
+  const url = new URL(`../agent.ts?v=${AGENT_JS_VERSION}`, import.meta.url).href;
   await import(url);
   agentLoaded = true;
 }
@@ -309,7 +309,7 @@ function warmShell() {
   if ("requestIdleCallback" in window) {
     window.requestIdleCallback(run, { timeout: 2500 });
   } else {
-    window.setTimeout(run, 1500);
+    globalThis.setTimeout(run, 1500);
   }
 }
 

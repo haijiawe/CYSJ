@@ -16,7 +16,7 @@ import {
   readToken,
   toast,
   withToken,
-} from "./shared.js";
+} from "./shared.ts";
 
 const SILENCE_MS = 900;
 const MIN_VOICED_MS = 280;
@@ -463,7 +463,7 @@ async function transcribeFile(blob) {
 }
 
 function setGoalValue(text) {
-  const goal = document.getElementById("goal");
+  const goal = document.getElementById("goal") as HTMLTextAreaElement | null;
   if (!goal) return;
   goal.value = text;
   goal.dispatchEvent(new Event("input", { bubbles: true }));
@@ -532,7 +532,7 @@ async function speakText(text) {
     currentAudio = audio;
     await applyOutputDevice(audio);
     if (!active || generation !== speakGeneration) return;
-    await new Promise((resolve) => {
+    await new Promise<void>((resolve) => {
       let settled = false;
       const done = () => {
         if (settled) return;

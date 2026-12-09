@@ -2,9 +2,9 @@
 import { escapeAttr, escapeHtml, getJSON, providerDisplayName } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { effective } from "./format.js";
-import { formatLogitBias, numberOrNull, templateToInput } from "./settings.js";
-import { setDisabledState } from "./memory.js";
+import { effective } from "./format.ts";
+import { formatLogitBias, numberOrNull, templateToInput } from "./settings.ts";
+import { setDisabledState } from "./memory.ts";
 
 export const SAMPLING_OVERRIDE_KEYS = [
   "temperature",
@@ -363,8 +363,8 @@ function usageDate(value) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
 }
 
-function usageModelRows(summary) {
-  const models = Object.entries(summary.by_model || {}).sort(
+function usageModelRows(summary: any) {
+  const models = (Object.entries(summary.by_model || {}) as [string, any][]).sort(
     (a, b) => Number(b[1].total_tokens || 0) - Number(a[1].total_tokens || 0),
   );
   if (!models.length) return '<div class="usage-row"><span>暂无模型记录</span><b>—</b></div>';
@@ -374,10 +374,10 @@ function usageModelRows(summary) {
   </div>`).join("");
 }
 
-function usageKindRows(summary) {
+function usageKindRows(summary: any) {
   const labels = { chat: "单聊", group: "群聊", director: "导演", creator: "创作" };
   const order = ["chat", "group", "director", "creator"];
-  const kinds = Object.entries(summary.by_kind || {}).sort((a, b) => {
+  const kinds = (Object.entries(summary.by_kind || {}) as [string, any][]).sort((a, b) => {
     const delta = Number(b[1].total_tokens || 0) - Number(a[1].total_tokens || 0);
     if (delta !== 0) return delta;
     const ai = order.indexOf(a[0]);
@@ -391,7 +391,7 @@ function usageKindRows(summary) {
   </div>`).join("");
 }
 
-function usageContextRows(context, emptyText = "当前单聊还没有上下文统计数据。") {
+function usageContextRows(context: any, emptyText = "当前单聊还没有上下文统计数据。") {
   if (!context) return `<div class="usage-note">${emptyText}</div>`;
   const stats = context.stats || {};
   const budget = Number(context.budget_tokens || state.globalSettings?.max_context || 0);

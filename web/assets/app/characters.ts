@@ -2,11 +2,11 @@
 import { clampText, creatorLabel, escapeAttr, escapeHtml, firstChar, getJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { avatarUrl, worldInfoPath } from "./format.js";
-import { loadChat } from "./chats.js";
-import { renderAll } from "./render.js";
-import { showEmptyChat } from "./messages.js";
-import { stopGeneration } from "./generate.js";
+import { avatarUrl, worldInfoPath } from "./format.ts";
+import { loadChat } from "./chats.ts";
+import { renderAll } from "./render.ts";
+import { showEmptyChat } from "./messages.ts";
+import { stopGeneration } from "./generate.ts";
 
 export function renderCharacters() {
   const list = $("#charList");
@@ -26,7 +26,7 @@ export function renderCharacters() {
       return world === sceneWorld || (!actorWorld.has(id) && !sceneWorld);
     }),
   );
-  const castOrder = new Map((scene?.castIds || []).map((id, index) => [id, index]));
+  const castOrder = new Map<string, number>((scene?.castIds || []).map((id, index) => [id, index]));
   const source = scene
     ? state.characters
         .filter((card) => castIds.has(card.id))

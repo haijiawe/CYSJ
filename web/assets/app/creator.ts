@@ -5,11 +5,11 @@
 import { escapeAttr, escapeHtml, getJSON, postJSON, putJSON, deleteJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { messageText } from "./format.js";
-import { renderAll } from "./render.js";
-import { loadCharacters, selectCharacter } from "./characters.js";
-import { loadChat } from "./chats.js";
-import { loadSceneCatalog, openScene } from "./scenes.js";
+import { messageText } from "./format.ts";
+import { renderAll } from "./render.ts";
+import { loadCharacters, selectCharacter } from "./characters.ts";
+import { loadChat } from "./chats.ts";
+import { loadSceneCatalog, openScene } from "./scenes.ts";
 
 let kind = "ensemble";
 let last = null;
@@ -69,7 +69,7 @@ function positionCreatorFromAgent() {
   creator.style.setProperty("--creator-agent-width", `${Math.round(stageRect.right - left)}px`);
 }
 
-export function openCreator(options = {}) {
+export function openCreator(options: any = {}) {
   const app = $(".app");
   if (!app) return;
   openedFromAgent = !!options.fromAgent;
@@ -676,12 +676,12 @@ function cardHtml(id, data) {
   </article>`;
 }
 
-function appendCard(response, brief = "", note = "", options = {}) {
+function appendCard(response: any, brief = "", note = "", options: any = {}) {
   const thread = $("#creatorThread");
   if (!thread) return 0;
   thread.querySelector(".creator-empty")?.remove();
   draftSeq += 1;
-  const data = {
+  const data: any = {
     kind: response.kind || activeKind(),
     draft: response.draft,
     raw: response.raw || "",
@@ -782,7 +782,7 @@ function renderResearchResults(status = "", failed = false) {
     : `<div class="research-empty">${failed ? "这次没有拿到可用结果；换关键词，或直接粘贴一个公开网址。" : "还没有结果。"}</div>`;
 }
 
-async function fetchResearchSource(index, options = {}) {
+async function fetchResearchSource(index, options: any = {}) {
   const item = researchResults[index];
   if (!item?.url) return;
   const requestSeq = researchRequestSeq;
@@ -938,7 +938,7 @@ async function generate(brief, previous = null) {
   }
   setBusy(true);
   try {
-    const payload = {
+    const payload: any = {
       kind: activeKind(),
       brief: text,
       context: collectContext(),
@@ -1201,10 +1201,10 @@ function renderNovelUndo(project) {
   </div>`);
 }
 
-async function persistNovelProject(data, note = "导入", adoptedWorld = "") {
+async function persistNovelProject(data: any, note = "导入", adoptedWorld = "") {
   if (!data?.draft) return null;
   try {
-    const payload = {
+    const payload: any = {
       draft: data.draft,
       note,
       review_state: novelReviewStatePayload(data.ignoredReviewKeys),
@@ -1265,13 +1265,13 @@ async function adopt(id, button) {
   }
 }
 
-async function adoptNovel(data, { targetWorld = "" } = {}) {
+async function adoptNovel(data: any, { targetWorld = "" }: any = {}) {
   const draft = data?.draft;
   const issues = checkNovel(draft);
   if (issues.length) throw new Error(`先修好：${issues[0]}`);
   if (data && !data.projectId && data.persistPromise) await data.persistPromise;
   if (data && !data.projectId) await persistNovelProject(data, "导入");
-  const payload = { draft };
+  const payload: any = { draft };
   if (targetWorld) payload.target_world = targetWorld;
   if (data?.projectId) payload.project_id = data.projectId;
   const result = await postJSON("api/creator/novel/adopt", payload);

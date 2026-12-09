@@ -2,9 +2,9 @@
 import { escapeAttr, escapeHtml, postJSON } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { chatPath, contextWorldActivation } from "./format.js";
-import { renderChatHeader } from "./render.js";
-import { renderMemoryInjected } from "./memory.js";
+import { chatPath, contextWorldActivation } from "./format.ts";
+import { renderChatHeader } from "./render.ts";
+import { renderMemoryInjected } from "./memory.ts";
 
 export function renderRailContext() {
   const entries = state.worldEntries || [];
