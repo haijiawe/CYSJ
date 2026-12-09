@@ -1159,6 +1159,11 @@ pub(crate) async fn generate_group_scene(
 
             if selected.len() >= 2 {
                 parallel_enabled = true;
+                // 玩家明确要求“你们几个各说一句”时，三个人都走完整回答，
+                // 不再让后两位等主接话人开口；否则 6 秒等待 + 慢模型会把
+                // 一轮三人齐答拖到十几秒。
+                let collective_parallel =
+                    collective_for_task && !force_all_attempts && !short_reaction;
                 // 如果有第二个完整回答者，主接话人先走“快速开口”：
                 // 不把 1.5–3 秒的思考花在第一个字之前，让后面的人能在
                 // 6 秒窗口内真正听到开头；第二个完整回答者仍保留思考。
@@ -1222,17 +1227,30 @@ pub(crate) async fn generate_group_scene(
                     let plan = &attempts[index];
                     let is_reaction = plan.reaction_only;
                     let is_baton = plan.id == baton_id_for_task;
-                    // 完整回答者不拿拍前快照盲答：先等主接话人流出一段，
-                    // 再带着“已经听到的开头”生成；如果主接话人迟迟不开口，
-                    // 等满 6 秒就让他们先接/抢话，不能把整拍拖死。
-                    if !is_reaction && !is_baton {
+                    // 集体提问不排队：三个人同时开口，各自拿一个不同落点。
+                    // 普通提问仍保留“先听见主接话人开头再生成”的同拍互听。
+                    if !is_reaction && !is_baton && !collective_parallel {
                         deferred.push(index);
                         continue;
                     }
+                    let slot = selected
+                        .iter()
+                        .position(|&selected_index| selected_index == index)
+                        .unwrap_or(0);
                     let mut context = if is_reaction {
                         format!(
                             "[同时发生] 这一拍几个人同时开口；主接话人是{}。你先给一个即时反应，不要等别人，也不要复述别人。",
                             baton_name_for_task
+                        )
+                    } else if collective_parallel {
+                        let slot_note = match slot {
+                            0 => "你先说。给出你个人最坚持的优先项，不要替别人总结。",
+                            1 => "不要重复第一位最可能说的那个方向。换一个人、物、流程或证据的角度，给一个具体对象。",
+                            _ => "不要做第三个重复答案。补一个条件、风险或具体做法，或者明确赞成/反对某一位。",
+                        };
+                        format!(
+                            "[同拍齐答] 玩家要求你们几个人各自说一句。你们同时开口，彼此还没听见对方的具体内容。必须给一句正文，不能 pass，不能用动作代替回答。{}",
+                            slot_note
                         )
                     } else {
                         "[同时发生] 这一拍你先开口；主接话人是你。你只说自己这一句，不要等别人，也不要替别人收尾。".to_string()
