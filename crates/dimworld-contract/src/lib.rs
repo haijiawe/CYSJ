@@ -131,6 +131,13 @@ pub enum StreamEvent {
         speaker_name: String,
         text: String,
     },
+    /// 某位演员改口：用这段文本替换当前草稿，而不是追加。
+    /// 空字符串表示先清空，随后继续发 `actor_delta`。
+    ActorReplace {
+        speaker_id: String,
+        speaker_name: String,
+        text: String,
+    },
     /// 某位演员的上游 reasoning；前端单独显示为“思考过程”，不写入正文。
     ActorReasoning {
         speaker_id: String,

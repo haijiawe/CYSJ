@@ -1152,7 +1152,7 @@ pub(crate) async fn generate_group_scene(
                 parallel_enabled = true;
                 // 如果有第二个完整回答者，主接话人先走“快速开口”：
                 // 不把 1.5–3 秒的思考花在第一个字之前，让后面的人能在
-                // 10 秒窗口内真正听到开头；第二个完整回答者仍保留思考。
+                // 6 秒窗口内真正听到开头；第二个完整回答者仍保留思考。
                 let has_full_responder = selected
                     .iter()
                     .skip(1)
@@ -1273,6 +1273,7 @@ pub(crate) async fn generate_group_scene(
                                         &chat_task,
                                         plan,
                                         Some(context),
+                                        None,
                                         &tx_task,
                                     ),
                                 )
@@ -1290,6 +1291,7 @@ pub(crate) async fn generate_group_scene(
                                     &chat_task,
                                     plan,
                                     Some(context),
+                                    None,
                                     &tx_task,
                                 )
                                 .await
@@ -1305,9 +1307,9 @@ pub(crate) async fn generate_group_scene(
                 drop(progress_tx);
 
                 if !deferred.is_empty() {
-                    // 等主接话人第一段正文；如果它一直不开口，10 秒后
+                    // 等主接话人第一段正文；如果它一直不开口，6 秒后
                     // 让后面的人先接，形成“抢话”，而不是整拍空等。
-                    let deadline = tokio::time::Instant::now() + Duration::from_millis(10_000);
+                    let deadline = tokio::time::Instant::now() + Duration::from_millis(6_000);
                     let heard;
                     let mut baton_closed = false;
                     loop {
@@ -1367,6 +1369,7 @@ pub(crate) async fn generate_group_scene(
                         prefetched_started.insert(plan.id.clone());
                         parallel_ids.insert(plan.id.clone());
                         let context = heard_context.clone();
+                        let interrupt_rx = progress_rx.clone();
                         let engine_task = engine.clone();
                         let model_task = model.clone();
                         let rules_task = rules_for_tasks.clone();
@@ -1383,6 +1386,7 @@ pub(crate) async fn generate_group_scene(
                                     &chat_task,
                                     plan,
                                     Some(context),
+                                    Some(interrupt_rx),
                                     &tx_task,
                                 )
                                 .await;
@@ -1510,6 +1514,7 @@ pub(crate) async fn generate_group_scene(
                     &chat_id_for_task,
                     plan,
                     round_context,
+                    None,
                     &tx,
                 )
                 .await
@@ -1748,6 +1753,7 @@ pub(crate) async fn generate_group_scene(
                     &chat_id_for_task,
                     plan,
                     Some(context),
+                    None,
                     &tx,
                 )
                 .await;
@@ -2904,13 +2910,23 @@ fn actor_stream_speaking(raw: &str) -> Option<bool> {
     }
 }
 
+fn remember_partial(partial: Option<&Arc<Mutex<String>>>, text: &str) {
+    if let Some(partial) = partial {
+        if let Ok(mut slot) = partial.lock() {
+            *slot = text.to_string();
+        }
+    }
+}
+
 async fn collect_actor_reply(
     model: Arc<dyn ModelPort>,
     request: ChatRequest,
     speaker_id: &str,
     speaker_name: &str,
     emit_text: bool,
+    replace_first: bool,
     progress: Option<&tokio::sync::watch::Sender<String>>,
+    partial: Option<&Arc<Mutex<String>>>,
     tx: &SseSender,
 ) -> Result<(String, String, Option<ChatUsage>), String> {
     let mut stream = model
@@ -2920,6 +2936,7 @@ async fn collect_actor_reply(
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut streamed_text = String::new();
+    let mut replaced = false;
     let mut speak_signal: Option<bool> = None;
     let mut usage = None;
     while let Some(item) = stream.next().await {
@@ -2937,19 +2954,26 @@ async fn collect_actor_reply(
                         if full.len() > streamed_text.len() && full.starts_with(&streamed_text) {
                             let fresh = full[streamed_text.len()..].to_string();
                             streamed_text = full;
+                            remember_partial(partial, &streamed_text);
                             if let Some(progress) = progress {
                                 let _ = progress.send(streamed_text.clone());
                             }
                             if !fresh.is_empty() {
-                                send_event(
-                                    tx,
+                                let event = if replace_first && !replaced {
+                                    replaced = true;
+                                    StreamEvent::ActorReplace {
+                                        speaker_id: speaker_id.to_string(),
+                                        speaker_name: speaker_name.to_string(),
+                                        text: fresh,
+                                    }
+                                } else {
                                     StreamEvent::ActorDelta {
                                         speaker_id: speaker_id.to_string(),
                                         speaker_name: speaker_name.to_string(),
                                         text: fresh,
-                                    },
-                                )
-                                .await;
+                                    }
+                                };
+                                send_event(tx, event).await;
                             }
                         }
                     }
@@ -2981,18 +3005,24 @@ async fn collect_actor_reply(
             .then_some(decision.text)
             .filter(|text| !text.trim().is_empty());
         if let Some(full) = fallback {
+            remember_partial(partial, &full);
             if let Some(progress) = progress {
                 let _ = progress.send(full.clone());
             }
-            send_event(
-                tx,
+            let event = if replace_first {
+                StreamEvent::ActorReplace {
+                    speaker_id: speaker_id.to_string(),
+                    speaker_name: speaker_name.to_string(),
+                    text: full,
+                }
+            } else {
                 StreamEvent::ActorDelta {
                     speaker_id: speaker_id.to_string(),
                     speaker_name: speaker_name.to_string(),
                     text: full,
-                },
-            )
-            .await;
+                }
+            };
+            send_event(tx, event).await;
         }
     }
     Ok((content, reasoning, usage))
@@ -3007,6 +3037,67 @@ fn scene_max_attempts(force_all: bool, max_messages: usize, total: usize) -> usi
     }
 }
 
+type ActorReplyResult = Result<(String, String, Option<ChatUsage>), String>;
+
+fn actor_revision_context(draft: &str, heard: &str) -> String {
+    let draft: String = draft.chars().take(200).collect();
+    let heard: String = heard.chars().take(220).collect();
+    format!(
+        "[同拍改口] 你刚才已经开口：「{}」。同拍另一个人接着说到：「{}」。现在你可以改口：保留仍然成立的部分，改掉与 TA 冲突、重复或已经被 TA 说完的部分；只写你最终这一句，不要解释，不要写“改口”两个字，也不要复述 TA。",
+        draft, heard
+    )
+}
+
+async fn run_actor_attempt(
+    model: Arc<dyn ModelPort>,
+    request: ChatRequest,
+    speaker_id: &str,
+    speaker_name: &str,
+    emit_text: bool,
+    replace_first: bool,
+    progress: Option<&tokio::sync::watch::Sender<String>>,
+    partial: Arc<Mutex<String>>,
+    interrupt: Option<tokio::sync::watch::Receiver<String>>,
+    tx: &SseSender,
+) -> (ActorReplyResult, bool) {
+    let mut future = Box::pin(collect_actor_reply(
+        model,
+        request,
+        speaker_id,
+        speaker_name,
+        emit_text,
+        replace_first,
+        progress,
+        Some(&partial),
+        tx,
+    ));
+    let mut interrupt = match interrupt {
+        Some(rx) => rx,
+        None => return (future.await, false),
+    };
+    let mut seen = interrupt.borrow().chars().count();
+    loop {
+        tokio::select! {
+            result = &mut future => return (result, false),
+            changed = interrupt.changed() => {
+                if changed.is_err() {
+                    return (future.await, false);
+                }
+                let now = interrupt.borrow().clone();
+                let now_len = now.chars().count();
+                let draft = partial.lock().map(|text| text.clone()).unwrap_or_default();
+                // 对方只多说了几个字不值得推翻；等到新增至少 12 字、
+                // 自己又已经真正开口，才做一次改口重写。
+                if now_len >= seen + 12 && draft.chars().count() >= 8 {
+                    drop(future);
+                    return (Err("同拍改口：重写".into()), true);
+                }
+                seen = now_len;
+            }
+        }
+    }
+}
+
 async fn run_actor_plan(
     engine: &Engine,
     model: Arc<dyn ModelPort>,
@@ -3015,9 +3106,11 @@ async fn run_actor_plan(
     chat_id: &str,
     plan: SceneActorPlan,
     round_context: Option<String>,
+    interrupt: Option<tokio::sync::watch::Receiver<String>>,
     tx: &SseSender,
 ) -> ActorOutcome {
     let progress = plan.progress.clone();
+    let base_request = plan.request.clone();
     let mut request = plan.request;
     if let Some(context) = round_context {
         // 放在最后一条 user 前，演员会把它当“这一拍已经发生的事”读。
@@ -3038,22 +3131,64 @@ async fn run_actor_plan(
             request.messages.push(InMessage::new("user", directive));
         }
     }
-    let mut result = tokio::time::timeout(
+    let partial = Arc::new(Mutex::new(String::new()));
+    let interrupt_wait = interrupt.clone();
+    let (mut result, interrupted) = tokio::time::timeout(
         Duration::from_secs(45),
-        collect_actor_reply(
+        run_actor_attempt(
             model.clone(),
             request.clone(),
             &plan.id,
             &plan.name,
             !plan.reaction_only,
+            false,
             progress.as_ref(),
+            partial.clone(),
+            interrupt,
             tx,
         ),
     )
-    .await;
+    .await
+    .unwrap_or_else(|_| (Err("演员响应超时".into()), false));
+    // 同拍改口：对方在我说到一半时又说了新内容。停掉当前流，带着
+    // “我已经开口的草稿 + 对方更完整的后续”重写一次；前端用
+    // actor_replace 把旧半句换掉，而不是把两句话拼在一起。
+    if interrupted {
+        let heard = interrupt_wait
+            .as_ref()
+            .map(|rx| rx.borrow().clone())
+            .unwrap_or_default();
+        let draft = partial.lock().map(|text| text.clone()).unwrap_or_default();
+        tracing::info!(speaker = %plan.name, "同拍改口：根据后续正文重写");
+        let revision = actor_revision_context(&draft, &heard);
+        request = base_request;
+        let at = request.messages.len().saturating_sub(1);
+        request
+            .messages
+            .insert(at, InMessage::new("system", revision));
+        if let Ok(mut slot) = partial.lock() {
+            slot.clear();
+        }
+        result = tokio::time::timeout(
+            Duration::from_secs(45),
+            collect_actor_reply(
+                model.clone(),
+                request.clone(),
+                &plan.id,
+                &plan.name,
+                !plan.reaction_only,
+                true,
+                progress.as_ref(),
+                Some(&partial),
+                tx,
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| Err("演员响应超时".into()));
+    }
     // 推理模型偶尔只吐 reasoning、正文为空；和单聊一样给一次更大的预算重试，
     // 否则群聊会把“空正文”误判成 actor 主动 pass。
-    if matches!(&result, Ok(Ok((raw, _, _))) if raw.trim().is_empty()) {
+    if matches!(&result, Ok((raw, _, _)) if raw.trim().is_empty()) {
         request.max_tokens = Some(
             request
                 .max_tokens
@@ -3074,14 +3209,17 @@ async fn run_actor_plan(
                 &plan.id,
                 &plan.name,
                 !plan.reaction_only,
+                interrupted,
                 progress.as_ref(),
+                Some(&partial),
                 tx,
             ),
         )
-        .await;
+        .await
+        .unwrap_or_else(|_| Err("演员响应超时".into()));
     }
     match result {
-        Ok(Ok((raw, reasoning, usage))) => {
+        Ok((raw, reasoning, usage)) => {
             let decision = parse_actor_decision(&raw);
             if !decision.speak {
                 tracing::info!(
@@ -3141,8 +3279,7 @@ async fn run_actor_plan(
                 timed_world_info: plan.timed_world_info,
             })
         }
-        Ok(Err(err)) => ActorOutcome::Failed(err),
-        Err(_) => ActorOutcome::Failed("演员响应超时".into()),
+        Err(err) => ActorOutcome::Failed(err),
     }
 }
 
@@ -3675,6 +3812,7 @@ fn commit_actor_reply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::StreamExt;
 
     #[test]
     fn perspective_defaults_to_first_person_and_round_trips() {
@@ -4355,5 +4493,215 @@ mod tests {
         let fresh = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, None);
         let rotated = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, Some("lyra"));
         assert_eq!(fresh - rotated, 180);
+    }
+
+    struct PacedActorModel {
+        chunks: Vec<(ChatDelta, u64)>,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for PacedActorModel {
+        async fn stream_chat(
+            &self,
+            _request: ChatRequest,
+        ) -> Result<dimworld_llm::ChatStream, dimworld_llm::LlmError> {
+            let items: Vec<(Result<ChatDelta, dimworld_llm::LlmError>, u64)> = self
+                .chunks
+                .iter()
+                .cloned()
+                .map(|(chunk, delay)| (Ok(chunk), delay))
+                .collect();
+            let stream = futures_util::stream::iter(items).then(|(item, delay)| async move {
+                sleep(Duration::from_millis(delay)).await;
+                item
+            });
+            Ok(dimworld_llm::ChatStream::new(stream))
+        }
+    }
+
+    #[tokio::test]
+    async fn actor_attempt_stops_when_same_beat_speaker_adds_twelve_chars() {
+        let model: Arc<dyn ModelPort> = Arc::new(PacedActorModel {
+            chunks: vec![
+                (
+                    ChatDelta::Content("{\"speak\":true,\"text\":\"我先说一句".into()),
+                    5,
+                ),
+                (ChatDelta::Content("话，你等".into()), 5),
+                (ChatDelta::Content("我把这句说完。\"}".into()), 5),
+                (ChatDelta::Reasoning("还在想".into()), 500),
+            ],
+        });
+        let (baton_tx, baton_rx) = tokio::sync::watch::channel(String::new());
+        let (tx, _rx) = tokio::sync::mpsc::channel(64);
+        let partial = Arc::new(std::sync::Mutex::new(String::new()));
+        let attempt = run_actor_attempt(
+            model,
+            ChatRequest::default(),
+            "shen",
+            "沈照微",
+            true,
+            false,
+            None,
+            partial.clone(),
+            Some(baton_rx),
+            &tx,
+        );
+        let trigger = async {
+            sleep(Duration::from_millis(60)).await;
+            baton_tx
+                .send("主接话人又说了十二个字以上的新内容".into())
+                .expect("baton watch 应仍开着");
+        };
+        let ((result, interrupted), _) = tokio::join!(attempt, trigger);
+        assert!(interrupted, "同拍新增 12 字且自己已开口时应打断");
+        assert!(result.is_err());
+        let draft = partial.lock().map(|text| text.clone()).unwrap_or_default();
+        assert!(
+            draft.chars().count() >= 8,
+            "打断时应已经有可替换的草稿：{draft}"
+        );
+    }
+
+    #[test]
+    fn actor_replace_wire_event_is_explicit() {
+        let event = StreamEvent::ActorReplace {
+            speaker_id: "shen".into(),
+            speaker_name: "沈照微".into(),
+            text: "我改口。".into(),
+        };
+        let value = serde_json::to_value(&event).expect("事件应能序列化");
+        assert_eq!(value["type"], "actor_replace");
+        assert_eq!(value["speaker_name"], "沈照微");
+        assert_eq!(value["text"], "我改口。");
+    }
+
+    #[test]
+    fn actor_revision_context_keeps_draft_and_heard_line() {
+        let context = actor_revision_context("我先说一句", "后面那句已经说完了");
+        assert!(context.contains("我先说一句"));
+        assert!(context.contains("后面那句已经说完了"));
+        assert!(context.contains("不要复述"));
+    }
+
+    struct RewritingActorModel {
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelPort for RewritingActorModel {
+        async fn stream_chat(
+            &self,
+            _request: ChatRequest,
+        ) -> Result<dimworld_llm::ChatStream, dimworld_llm::LlmError> {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let chunks: Vec<(ChatDelta, u64)> = if call == 0 {
+                vec![
+                    (
+                        ChatDelta::Content("{\"speak\":true,\"text\":\"我先说一句".into()),
+                        5,
+                    ),
+                    (ChatDelta::Content("话，你等".into()), 5),
+                    (ChatDelta::Reasoning("还在想".into()), 500),
+                ]
+            } else {
+                vec![(
+                    ChatDelta::Content(
+                        "{\"speak\":true,\"text\":\"我改口了。这才是我最后说的。\",\"turn_type\":\"full\"}"
+                            .into(),
+                    ),
+                    1,
+                )]
+            };
+            let items: Vec<(Result<ChatDelta, dimworld_llm::LlmError>, u64)> = chunks
+                .into_iter()
+                .map(|(chunk, delay)| (Ok(chunk), delay))
+                .collect();
+            let stream = futures_util::stream::iter(items).then(|(item, delay)| async move {
+                sleep(Duration::from_millis(delay)).await;
+                item
+            });
+            Ok(dimworld_llm::ChatStream::new(stream))
+        }
+    }
+
+    #[tokio::test]
+    async fn actor_plan_rewrites_once_and_returns_the_new_line() {
+        let root = std::env::temp_dir().join(format!(
+            "dimworld-actor-rewrite-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).expect("临时目录应能创建");
+        let store = dimworld_store::Store::new(&root).expect("临时 store 应能打开");
+        let model: Arc<dyn ModelPort> = Arc::new(RewritingActorModel {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let engine = Engine::new(store, model.clone(), dimworld_core::EngineConfig::default());
+        let plan = SceneActorPlan {
+            id: "shen".into(),
+            name: "沈照微".into(),
+            card: CharacterCard::default(),
+            request: ChatRequest {
+                messages: vec![InMessage::new("user", "丹炉里有什么？")],
+                ..ChatRequest::default()
+            },
+            timed_world_info: TimedWorldInfo::default(),
+            variables: std::collections::BTreeMap::new(),
+            user_name: "玩家".into(),
+            prompt_tokens: 0,
+            order: 0,
+            priority: 0,
+            reaction_only: false,
+            reaction_required: false,
+            progress: None,
+        };
+        let (baton_tx, baton_rx) = tokio::sync::watch::channel(String::new());
+        let (tx, mut rx) = tokio::sync::mpsc::channel(128);
+        let run = run_actor_plan(
+            &engine,
+            model,
+            &[],
+            &[],
+            "test-chat",
+            plan,
+            Some("[同拍已开口] 主接话人刚说到：「丹炉里」。".into()),
+            Some(baton_rx),
+            &tx,
+        );
+        let trigger = async {
+            sleep(Duration::from_millis(60)).await;
+            baton_tx
+                .send("主接话人又说了十二个字以上的新内容".into())
+                .expect("baton watch 应仍开着");
+        };
+        let (outcome, _) = tokio::join!(run, trigger);
+        if let ActorOutcome::Draft(draft) = outcome {
+            assert_eq!(draft.text, "我改口了。这才是我最后说的。");
+        } else {
+            panic!("应返回改写后的草稿");
+        }
+        let mut wire = String::new();
+        while let Ok(item) = rx.try_recv() {
+            let event = item.expect("SSE 事件应可发送");
+            let response =
+                axum::response::Sse::new(futures_util::stream::iter(vec![Ok::<
+                    _,
+                    std::convert::Infallible,
+                >(event)]))
+                .into_response();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("SSE body 应可读取");
+            wire.push_str(&String::from_utf8_lossy(&bytes));
+        }
+        assert!(
+            wire.contains("\"type\":\"actor_replace\""),
+            "重写后应发出 actor_replace 事件：{wire}"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 }

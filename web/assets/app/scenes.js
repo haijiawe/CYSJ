@@ -1067,6 +1067,16 @@ export async function runFreeScene() {
           if (target) target.appendChild(document.createTextNode(event.text || ""));
           scrollMessagesToBottom();
         }
+      } else if (event.type === "actor_replace") {
+        // 同拍改口：用新文本替换这一行草稿，避免把旧半句和新半句拼在一起。
+        const key = event.speaker_id || event.speaker_name;
+        const row = drafts.get(key);
+        if (row) {
+          revealStreaming(row, true);
+          const target = row.querySelector(".bubble-content");
+          if (target) target.textContent = event.text || "";
+          scrollMessagesToBottom();
+        }
       } else if (event.type === "actor_done") {
         const key = event.speaker_id || event.speaker_name;
         const row = drafts.get(key);
