@@ -24,8 +24,10 @@ const NARRATOR_RULES_FIRST_PERSON: &str = r#"你是「次元世界」的旁白 A
 3. 不写任何角色的内心、想法、情绪判断、台词或未说出口的反应；不替角色做决定。
 4. 玩家听不清的侧对话，只写声音碎片、语气和方向，不补全内容；玩家看不见的地方不写。
 5. 不推进剧情，不新增重要设定、人物、线索或反转；只写这一刻的感官画面。
-6. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
-7. 只输出 JSON：{"text":"..."}。"#;
+6. 旁白是镜头，不是布景说明书。上一拍已经写过的环境、站位、道具、灯光不要重画；只写这一拍新出现或变化的可见事实。
+7. 若这一拍没有明显动作，就写最小的变化：目光移到哪里、手指怎么动、灯焰怎么晃、声音近了还是远了。不要每拍都用同一段全景开头，也不要复用上一拍的句式。
+8. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
+9. 只输出 JSON：{"text":"..."}。"#;
 
 const NARRATOR_RULES_THIRD_LIMITED: &str = r#"你是「次元世界」的旁白 Agent，不是角色，也不参与角色对话。
 这一场采用第三人称有限视角：镜头跟随玩家角色或当前焦点人物，但不会知道镜头外的事。
@@ -36,8 +38,10 @@ const NARRATOR_RULES_THIRD_LIMITED: &str = r#"你是「次元世界」的旁白 
 3. 不写任何角色的内心、想法、情绪判断、台词或未说出口的反应；不替角色做决定；不要用“他知道 / 她明白 / 仿佛”补心理。
 4. 镜头是物理的：不能穿墙、不能隔空看到另一处，也不能知道镜头外发生的事；镜头外的声音只写焦点人物能听到的碎片，不补全内容。
 5. 不推进剧情，不新增重要设定、人物、线索或反转；只写这一刻的画面。
-6. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
-7. 只输出 JSON：{"text":"..."}。"#;
+6. 旁白是镜头，不是布景说明书。上一拍已经写过的环境、站位、道具、灯光不要重画；只写这一拍新出现或变化的可见事实。
+7. 若这一拍没有明显动作，就写最小的变化：谁的目光移到哪里、手指怎么动、灯焰怎么晃、远处声音近了还是远了。不要每拍都用同一段全景开头，也不要复用上一拍的句式。
+8. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
+9. 只输出 JSON：{"text":"..."}。"#;
 
 const NARRATOR_RULES_THIRD_OMNISCIENT: &str = r#"你是「次元世界」的旁白 Agent，不是角色，也不参与角色对话。
 这一场采用第三人称全知视角：镜头可以切到不同对话簇，也可以写角色心理。
@@ -48,8 +52,10 @@ const NARRATOR_RULES_THIRD_OMNISCIENT: &str = r#"你是「次元世界」的旁�
 3. 旁白知道不等于角色知道；不要把旁白写到的信息自动塞给任何角色，也不要替角色做决定。
 4. 切换线程时写清地点或人物，不要让画面无提示地跳走。
 5. 不推进剧情，不新增重要设定、人物、线索或反转；只写这一刻的画面和已有心理。
-6. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
-7. 只输出 JSON：{"text":"..."}。"#;
+6. 旁白是镜头，不是布景说明书。上一拍已经写过的环境、站位、道具、灯光不要重画；只写这一拍新出现或变化的可见事实。
+7. 若这一拍没有明显动作，就写最小的变化：谁的目光移到哪里、手指怎么动、灯焰怎么晃、远处声音近了还是远了。不要每拍都用同一段全景开头，也不要复用上一拍的句式。
+8. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
+9. 只输出 JSON：{"text":"..."}。"#;
 
 fn narrator_rules(perspective: ScenePerspective) -> &'static str {
     match perspective {
@@ -144,7 +150,16 @@ pub(crate) async fn generate_scene_narrator_text(
     let focus = focus.trim().to_string();
     let present = present_names(state, group);
     let history = narrator_history(chat);
-    let request = narrator_request(group, &scene, &present, &history, &focus, perspective);
+    let last_narration = last_narration(chat);
+    let request = narrator_request(
+        group,
+        &scene,
+        &present,
+        &history,
+        &last_narration,
+        &focus,
+        perspective,
+    );
     let (mut raw, reasoning, mut usage) =
         collect_narrator(state.engine.model.clone(), request.clone()).await?;
     // 推理模型偶尔只吐 reasoning、正文为空，或 JSON 被 reasoning 挤到截断；
@@ -242,6 +257,7 @@ fn narrator_request(
     scene: &str,
     present: &[String],
     history: &str,
+    last_narration: &str,
     focus: &str,
     perspective: ScenePerspective,
 ) -> ChatRequest {
@@ -263,7 +279,7 @@ fn narrator_request(
         focus
     };
     let user = format!(
-        "[场景] {scene}\n[世界] {world}\n[视角] {}\n[在场] {}\n[场景设定] {scenario}\n\n[最近公开对话]\n{}\n\n[这一拍要写的画面]\n{focus}\n\n请按这个视角只写画面，不写角色台词、内心和回应。只输出 JSON。",
+        "[场景] {scene}\n[世界] {world}\n[视角] {}\n[在场] {}\n[场景设定] {scenario}\n\n[最近公开对话]\n{}\n\n[上一拍旁白（只承接变化，禁止复述）]\n{}\n\n[这一拍要写的画面]\n{focus}\n\n请按这个视角只写画面，不写角色台词、内心和回应。只输出 JSON。",
         perspective.label(),
         if present.is_empty() {
             "无".to_string()
@@ -274,6 +290,11 @@ fn narrator_request(
             "（无）".to_string()
         } else {
             history.to_string()
+        },
+        if last_narration.is_empty() {
+            "（无，这是开场）".to_string()
+        } else {
+            last_narration.to_string()
         }
     );
     ChatRequest {
@@ -379,6 +400,26 @@ fn narrator_history(chat: &ChatFile) -> String {
     lines.join("\n")
 }
 
+fn last_narration(chat: &ChatFile) -> String {
+    chat.messages
+        .iter()
+        .rev()
+        .find(|message| {
+            message.extra.get("narrator").and_then(Value::as_bool) == Some(true)
+                && !message.is_hidden()
+        })
+        .map(|message| {
+            message
+                .mes
+                .trim()
+                .replace(['\r', '\n'], " ")
+                .chars()
+                .take(300)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn narrator_payload(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -466,6 +507,35 @@ mod tests {
         assert!(!history.contains("只对陆无咎说"));
         assert!(!history.contains("低声只让陆无咎听见"));
         assert!(history.contains("山风到了。"));
+    }
+
+    #[test]
+    fn narrator_rules_forbid_repeating_last_beat() {
+        for perspective in [
+            ScenePerspective::FirstPerson,
+            ScenePerspective::ThirdLimited,
+            ScenePerspective::ThirdOmniscient,
+        ] {
+            let rules = narrator_rules(perspective);
+            assert!(rules.contains("布景说明书"), "{perspective:?}");
+            assert!(rules.contains("不要重画"), "{perspective:?}");
+            assert!(rules.contains("不要复用上一拍的句式"), "{perspective:?}");
+        }
+    }
+
+    #[test]
+    fn last_narration_returns_latest_visible_narration() {
+        let mut chat = ChatFile::default();
+        let mut old = ChatMessage::assistant("旁白", "旧的一拍");
+        old.extra = json!({ "narrator": true });
+        chat.messages.push(old);
+        let mut hidden = ChatMessage::assistant("旁白", "被隐藏的一拍");
+        hidden.extra = json!({ "narrator": true, "dimworld_hidden": true });
+        chat.messages.push(hidden);
+        let mut latest = ChatMessage::assistant("旁白", "最新的一拍\n第二行");
+        latest.extra = json!({ "narrator": true });
+        chat.messages.push(latest);
+        assert_eq!(last_narration(&chat), "最新的一拍 第二行");
     }
 
     #[test]
