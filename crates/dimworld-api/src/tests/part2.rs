@@ -1755,7 +1755,7 @@ fn memory_transcript_skips_messages_from_absent_members() {
 }
 
 #[tokio::test]
-async fn generate_group_scene_lets_later_actors_hear_earlier_lines() {
+async fn generate_group_scene_parallel_actors_share_pre_beat_context() {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let app = group_app(Arc::new(SceneAuditModel {
         outputs: vec![
@@ -1776,9 +1776,13 @@ async fn generate_group_scene_lets_later_actors_hear_earlier_lines() {
     assert!(raw.contains("\"type\":\"actor_pass\""), "{raw}");
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2, "{seen:?}");
+    // 同拍并发生成：两个人都拿到玩家这句话，但都听不到对方还没说出口的答案。
     assert!(seen[0].contains("今晚怎么样"), "{}", seen[0]);
-    assert!(seen[1].contains("[本轮已说]"), "{}", seen[1]);
-    assert!(seen[1].contains("Lyra：我先说。"), "{}", seen[1]);
+    assert!(seen[1].contains("今晚怎么样"), "{}", seen[1]);
+    assert!(seen[0].contains("[同时发生]"), "{}", seen[0]);
+    assert!(seen[1].contains("[同时发生]"), "{}", seen[1]);
+    // 基础提示词里会提到 [本轮已说]，这里校验真正的同拍台词没有出现。
+    assert!(!seen[1].contains("Lyra：我先说。"), "{}", seen[1]);
 }
 
 #[tokio::test]

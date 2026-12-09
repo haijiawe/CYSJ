@@ -1,15 +1,19 @@
 //! 群聊自由接话：玩家发一条，在场演员各自判断要不要开口。
 //!
 //! 和 `/generate` 的区别：那里一轮只选一个发言者；这里把玩家消息广播给一组
-//! 演员，每人独立生成一份 `speak/pass` 草稿。舞台监督先选一个主接话人，其余
-//! 演员默认让话，但仍可自己决定插不插话；最后按被点名优先、延迟/群内顺序
-//! 落盘。演员只负责自己的台词，世界状态仍然只由导演写。
+//! 演员，每人独立生成一份 `speak/pass` 草稿。每拍先选一个主接话人，再选
+//! 至多两个旁听者；被选中的演员拿同一份“拍前”上下文并发预取，谁也不知道
+//! 同拍别人还没说出口的话。预取完成后按被点名优先、延迟/群内顺序落盘，
+//! 避免多人同时写同一个 chat 文件。演员只负责自己的台词，世界状态仍只由
+//! 导演写。
 
 use super::*;
 use dimworld_contract::SceneCastMember;
 use dimworld_domain::{FloorEvent, GroupGenerationMode, TimedWorldInfo};
 use dimworld_llm::{ChatDelta, ChatRequest, ChatUsage, InMessage, ModelPort};
+use futures_util::stream::FuturesUnordered;
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use tokio::time::sleep;
 
@@ -734,8 +738,16 @@ pub(crate) async fn generate_group_scene(
         };
 
     let mut plans = Vec::with_capacity(focus_ids.len());
+    let mut planned_ids: HashSet<String> = HashSet::new();
+    let mut planned_names: HashSet<String> = HashSet::new();
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
         if !focus_ids.iter().any(|id| id == &speaker_id) {
+            continue;
+        }
+        // 旧群数据里可能有重复成员卡；同一个 id 或同一个名字只能生成一个
+        // 演员计划，否则会同时开两行同名气泡、落两条重复台词。
+        let display_name = card.name.trim().to_string();
+        if !planned_ids.insert(speaker_id.clone()) || !planned_names.insert(display_name) {
             continue;
         }
         let is_baton = speaker_id == baton_id;
@@ -955,9 +967,8 @@ pub(crate) async fn generate_group_scene(
             return;
         }
 
-        // 主接话人先落盘，后面的演员拿到“本轮已说”再决定插不插话。
-        // 不再让三个人同时从同一份旧 transcript 各写一段：那样看起来像接上了，
-        // 实际经常互相矛盾。顺序只发生在同一轮，不阻塞下一轮玩家输入。
+        // 主接话人排第一，点名者优先；并发预取已经让这一拍的人同时开口，
+        // 这里只负责按优先级把结果落盘，避免多个演员同时写同一个 chat 文件。
         let mut plans = plans;
         let baton_pos = plans
             .iter()
@@ -997,6 +1008,149 @@ pub(crate) async fn generate_group_scene(
                 0
             };
 
+        // 同一拍不再让一个演员说完再问下一个。一个主接话人加最多两个
+        // 旁听者同时生成：他们共享同一份“拍前”上下文，各自只给即时反应。
+        // 这样屏幕上会同时出现多个人的思考和正文，而不是一段接一段的独白。
+        let mut parallel_enabled = false;
+        let mut parallel_ids: HashSet<String> = HashSet::new();
+        let mut prefetched_started: HashSet<String> = HashSet::new();
+        let mut prefetched: HashMap<String, ActorOutcome> = HashMap::new();
+
+        if !force_all_attempts && !short_reaction && attempts.len() >= 2 {
+            let full_slots = if multi_mode_for_task || addressed_names.len() > 1 {
+                2
+            } else {
+                1
+            };
+            let mut selected: Vec<usize> = Vec::new();
+            for (index, plan) in attempts.iter().enumerate() {
+                if !plan.reaction_only && selected.len() < full_slots {
+                    selected.push(index);
+                }
+            }
+            if selected.is_empty() {
+                selected.push(0);
+            }
+            let primary_count = selected.len();
+            let mut reaction_slots = max_messages_for_task.saturating_sub(primary_count).min(2);
+            if reaction_slots == 0
+                && attempts.len() > selected.len()
+                && max_messages_for_task > primary_count
+            {
+                reaction_slots = 1;
+            }
+            // 导演点名的那个旁听者优先进入并发生成，避免它排在背景里被挤掉。
+            if let Some(index) = attempts.iter().position(|plan| plan.reaction_required) {
+                if !selected.contains(&index) && selected.len() < primary_count + reaction_slots {
+                    selected.push(index);
+                }
+            }
+            for (index, _) in attempts.iter().enumerate() {
+                if selected.len() >= primary_count + reaction_slots {
+                    break;
+                }
+                if selected.contains(&index) {
+                    continue;
+                }
+                selected.push(index);
+            }
+
+            if selected.len() >= 2 {
+                parallel_enabled = true;
+                // 非主接话的人在这一拍只做反应，避免同时生成几段完整回答。
+                // 至少强制一个旁听者给反应：否则三行同时出现后两个人 pass，
+                // 屏幕上又只剩一个人说话，看起来还是单人独白。
+                let mut forced_reaction = selected
+                    .iter()
+                    .skip(primary_count)
+                    .any(|&index| attempts[index].reaction_required);
+                for &index in selected.iter().skip(primary_count) {
+                    attempts[index].reaction_only = true;
+                    if !forced_reaction {
+                        attempts[index].reaction_required = true;
+                        forced_reaction = true;
+                    }
+                    let required = attempts[index].reaction_required;
+                    let note = if required {
+                        "[同时发生] 这一拍几个人同时开口。你不是被点名的人，必须给一个即时反应：一个具体动作，或一句不超过20字的话；不要回答玩家，不要总结，不能 pass。"
+                    } else {
+                        "[同时发生] 这一拍几个人同时开口。你不是被点名的人，有即时反应就给一个（动作或一句短话）；没有就 pass。不要回答玩家，不要总结。"
+                    };
+                    let at = attempts[index].request.messages.len().saturating_sub(1);
+                    attempts[index]
+                        .request
+                        .messages
+                        .insert(at, InMessage::new("system", note));
+                }
+                for &index in selected.iter().take(primary_count) {
+                    let at = attempts[index].request.messages.len().saturating_sub(1);
+                    attempts[index].request.messages.insert(
+                        at,
+                        InMessage::new(
+                            "system",
+                            "[同时发生] 这一拍几个人同时开口。你只说自己这一句，不要等别人，也不要替别人收尾。",
+                        ),
+                    );
+                }
+
+                let mut jobs = Vec::new();
+                for &index in &selected {
+                    let plan = &attempts[index];
+                    let is_reaction = plan.reaction_only;
+                    let mut context = format!(
+                        "[同时发生] 这一拍几个人同时开口；主接话人是{}。你看不到同拍其他人此刻还没说出口的话，先做你自己的反应，不要等别人，也不要复述别人。",
+                        baton_name_for_task
+                    );
+                    if is_reaction {
+                        context.push_str(
+                            "\n[你的位置] 你不是被点名的人。只给一个即时反应：短句、一个动作，或对旁人低声一句；不要回答玩家的问题。",
+                        );
+                    }
+                    send_event(
+                        &tx,
+                        StreamEvent::ActorStart {
+                            speaker_id: plan.id.clone(),
+                            speaker_name: plan.name.clone(),
+                            index,
+                        },
+                    )
+                    .await;
+                    prefetched_started.insert(plan.id.clone());
+                    parallel_ids.insert(plan.id.clone());
+                    jobs.push((index, context));
+                }
+
+                let mut pending = FuturesUnordered::new();
+                for (index, context) in jobs {
+                    let plan = attempts[index].clone();
+                    let id = plan.id.clone();
+                    let engine_task = engine.clone();
+                    let model_task = model.clone();
+                    let rules_task = rules_for_tasks.clone();
+                    let names_task = actor_names.clone();
+                    let chat_task = chat_id_for_task.clone();
+                    let tx_task = tx.clone();
+                    pending.push(async move {
+                        let outcome = run_actor_plan(
+                            &engine_task,
+                            model_task,
+                            &rules_task,
+                            &names_task,
+                            &chat_task,
+                            plan,
+                            Some(context),
+                            &tx_task,
+                        )
+                        .await;
+                        (id, outcome)
+                    });
+                }
+                while let Some((id, outcome)) = pending.next().await {
+                    prefetched.insert(id, outcome);
+                }
+            }
+        }
+
         let mut said: Vec<SaidLine> = Vec::new();
         let mut spoke_ids: Vec<String> = Vec::new();
         let mut passed: Vec<(String, String)> = Vec::new();
@@ -1009,6 +1163,20 @@ pub(crate) async fn generate_group_scene(
         for (index, plan) in attempts.into_iter().enumerate() {
             if tx.is_closed() {
                 return;
+            }
+            if parallel_enabled && !parallel_ids.contains(&plan.id) {
+                // 并发生成已经覆盖了这一拍的重点人物；背景角色不再逐个调模型，
+                // 只补一条 pass，保持前端 floor log 完整。
+                passed.push((plan.id.clone(), plan.name.clone()));
+                send_event(
+                    &tx,
+                    StreamEvent::ActorPass {
+                        speaker_id: plan.id.clone(),
+                        speaker_name: plan.name.clone(),
+                    },
+                )
+                .await;
+                continue;
             }
             if !force_all_attempts && full_spoke >= full_limit && reaction_lines >= reaction_limit {
                 // 该说的完整回答够了，该给的反应也给完了；剩下不再调用模型，
@@ -1047,28 +1215,34 @@ pub(crate) async fn generate_group_scene(
                 }
                 context
             });
-            send_event(
-                &tx,
-                StreamEvent::ActorStart {
-                    speaker_id: plan.id.clone(),
-                    speaker_name: plan.name.clone(),
-                    index,
-                },
-            )
-            .await;
+            if !prefetched_started.contains(&plan.id) {
+                send_event(
+                    &tx,
+                    StreamEvent::ActorStart {
+                        speaker_id: plan.id.clone(),
+                        speaker_name: plan.name.clone(),
+                        index,
+                    },
+                )
+                .await;
+            }
             let plan_id = plan.id.clone();
             let plan_name = plan.name.clone();
-            let outcome = run_actor_plan(
-                &engine,
-                model.clone(),
-                &rules_for_tasks,
-                &actor_names,
-                &chat_id_for_task,
-                plan,
-                round_context,
-                &tx,
-            )
-            .await;
+            let outcome = if let Some(outcome) = prefetched.remove(&plan.id) {
+                outcome
+            } else {
+                run_actor_plan(
+                    &engine,
+                    model.clone(),
+                    &rules_for_tasks,
+                    &actor_names,
+                    &chat_id_for_task,
+                    plan,
+                    round_context,
+                    &tx,
+                )
+                .await
+            };
             match outcome {
                 ActorOutcome::Draft(mut draft) => {
                     if is_reaction_only
@@ -2373,6 +2547,25 @@ async fn collect_actor_reply(
             Ok(ChatDelta::Usage(value)) => usage = Some(value),
             Ok(ChatDelta::ToolCall(_)) => {}
             Err(err) => return Err(err.to_string()),
+        }
+    }
+    // 有些上游会把正文攒到最后一次性吐出，导致这一拍只有思考在流、正文等到
+    // actor_done 才出现。至少在这一刻补一帧正文，让前端先落字，done 再定稿。
+    if streamed_text.is_empty() {
+        let fallback = actor_stream_text(&content).or_else(|| {
+            let decision = parse_actor_decision(&content);
+            decision.speak.then_some(decision.text)
+        });
+        if let Some(full) = fallback.filter(|text| !text.trim().is_empty()) {
+            send_event(
+                tx,
+                StreamEvent::ActorDelta {
+                    speaker_id: speaker_id.to_string(),
+                    speaker_name: speaker_name.to_string(),
+                    text: full,
+                },
+            )
+            .await;
         }
     }
     Ok((content, reasoning, usage))
