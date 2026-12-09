@@ -291,7 +291,20 @@ pub(crate) async fn create_group_chat(
     {
         // 群场景的开场属于旁白/导演，不是某个角色的台词。角色卡里的
         // group_only_greetings 往往写的是另一幕，直接拿来当群开场会串戏。
-        narrator_opening = Some(scenario.to_string());
+        // 导演写的新场景常带“原场景：…；场景：…；入口：…”结构化字段，
+        // 不能原样倒给玩家；这类只取场景名，给一句干净的旁白。
+        let text = if scenario.contains("原场景：") || scenario.contains("；场景：") {
+            let scene = group
+                .scene_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(group.name.as_str());
+            format!("{scene}。空气里浮着一层未散的尘，灯影在墙上晃了一下。")
+        } else {
+            scenario.to_string()
+        };
+        narrator_opening = Some(text);
     } else {
         for member_id in &group.members {
             let Ok(card) = state.engine.store.load_character(member_id) else {
