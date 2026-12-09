@@ -162,7 +162,8 @@ fn materialize_cast(
     };
     if latest_group.members.len() >= MAX_DIRECTOR_CAST {
         tracing::info!(group = %group.id, "暗场导演：场景 cast 已满，来客不落地");
-        return added;
+        // 不直接 return：同名来客仍应复用已有成员，不能因为 cast 满就
+        // 在群外新建一张同名角色卡。
     }
 
     let scene_name = latest_group
@@ -182,6 +183,31 @@ fn materialize_cast(
         }
         if runtime.name.trim().is_empty() {
             continue;
+        }
+        let runtime_name = runtime.name.trim().to_string();
+        // 同名来客复用已有群成员。否则每轮导演都会给“何守拙”“赵怀灯”
+        // 新建一个 UUID，群成员越滚越多，前端看起来就是同一角色出现两次。
+        let existing = latest_group.members.iter().find_map(|member| {
+            store
+                .load_character(member)
+                .ok()
+                .filter(|card| card.name == runtime_name)
+                .map(|_| member.clone())
+        });
+        if let Some(id) = existing {
+            runtime.character_id = id;
+            if !state
+                .present
+                .iter()
+                .any(|name| name.as_str() == runtime_name)
+            {
+                state.present.push(runtime_name);
+            }
+            continue;
+        }
+        if latest_group.members.len() >= MAX_DIRECTOR_CAST {
+            tracing::info!(group = %group.id, name = %runtime_name, "暗场导演：场景 cast 已满，来客不落地");
+            break;
         }
         let id = uuid::Uuid::new_v4().to_string();
         let card = CharacterCard {
@@ -1868,6 +1894,56 @@ mod tests {
         assert!(store.load_actor(id).is_ok());
 
         drop(state);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn director_reuses_existing_guest_by_name() {
+        let root =
+            std::env::temp_dir().join(format!("dimworld-director-reuse-{}", uuid::Uuid::new_v4()));
+        let store = dimworld_store::Store::new(&root).unwrap();
+        let group = Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            scene_name: Some("旅店·第一夜".into()),
+            members: vec!["existing".into()],
+            ..Default::default()
+        };
+        store.save_group(&group).unwrap();
+        let mut state = DirectorState {
+            scene: "旅店·第一夜".into(),
+            runtime_characters: vec![
+                RuntimeCharacter {
+                    name: "陶顺".into(),
+                    scene: "旅店·第一夜".into(),
+                    surface_role: "旧货贩子".into(),
+                    ..Default::default()
+                },
+                RuntimeCharacter {
+                    name: "陶顺".into(),
+                    scene: "旅店·第一夜".into(),
+                    surface_role: "旧货贩子".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        let added = materialize_cast(&store, &group, &mut state, 0);
+        assert_eq!(added.len(), 1);
+        let id = added[0].0.clone();
+        let latest = store.load_group("inn").unwrap();
+        assert_eq!(
+            latest
+                .members
+                .iter()
+                .filter(|member| **member == id)
+                .count(),
+            1
+        );
+        assert_eq!(latest.members.len(), 2);
+        assert_eq!(state.runtime_characters[1].character_id, id);
+
         let _ = std::fs::remove_dir_all(&root);
     }
 

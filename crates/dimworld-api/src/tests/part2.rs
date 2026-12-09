@@ -1177,6 +1177,94 @@ async fn group_greetings_selector_and_chat_settings_roundtrip() {
 }
 
 #[tokio::test]
+async fn legacy_group_scene_opening_is_repaired_to_narrator() {
+    let app = test_app();
+    app.store
+        .save_character_json(&CharacterCard {
+            id: "lyra".into(),
+            name: "Lyra".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    app.store
+        .save_group(&Group {
+            id: "inn".into(),
+            name: "雪夜旅店".into(),
+            scene_name: Some("雪夜旅店".into()),
+            members: vec!["lyra".into()],
+            scenario: Some("雪夜旅店，门外有人敲门。".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    app.store
+        .save_group_chat(
+            "inn",
+            "legacy",
+            &ChatFile {
+                messages: vec![ChatMessage::assistant("Lyra", "雪夜旅店，门外有人敲门。")],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let (status, body) = call(&app, Method::GET, "/api/groups/inn/chats/legacy", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(body["messages"][0]["name"], "旁白");
+    assert_eq!(body["messages"][0]["mes"], "雪夜旅店，门外有人敲门。");
+    assert_eq!(body["messages"][0]["extra"]["narrator"], true);
+
+    let saved = app.store.load_group_chat("inn", "legacy").unwrap();
+    assert_eq!(saved.messages.len(), 1);
+    assert_eq!(saved.messages[0].name, "旁白");
+
+    // 第二次打开不能重复补开场。
+    let (status, body) = call(&app, Method::GET, "/api/groups/inn/chats/legacy", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn legacy_group_character_greeting_gets_narrator_prefix() {
+    let app = test_app();
+    app.store
+        .save_character_json(&CharacterCard {
+            id: "lyra".into(),
+            name: "Lyra".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    app.store
+        .save_group(&Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            scene_name: Some("雪夜旅店".into()),
+            members: vec!["lyra".into()],
+            scenario: Some("雪夜旅店，门外有人敲门。".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    app.store
+        .save_group_chat(
+            "inn",
+            "greeting",
+            &ChatFile {
+                messages: vec![ChatMessage::assistant("Lyra", "Lyra 的群开场")],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let (status, body) = call(&app, Method::GET, "/api/groups/inn/chats/greeting", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let messages = body["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0]["name"], "旁白");
+    assert_eq!(messages[0]["extra"]["narrator"], true);
+    assert_eq!(messages[1]["name"], "Lyra");
+}
+
+#[tokio::test]
 async fn extract_group_facts_dedupes_and_keeps_private_out() {
     let seen = Arc::new(std::sync::Mutex::new(String::new()));
     let model = Arc::new(JsonModel {
