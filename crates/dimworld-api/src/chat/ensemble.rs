@@ -187,23 +187,28 @@ fn infer_turn_type(text: &str) -> TurnType {
 /// 这个上限是硬闸，防止模型用 `full` 或 `reaction` 偷偷写一整段回答。
 fn reaction_only_allows(turn_type: TurnType, text: &str, has_aside: bool, required: bool) -> bool {
     let len = text.trim().chars().count();
+    let action_led = text.trim_start().starts_with('（') || text.trim_start().starts_with('(');
     if required {
         // 被导演点名的旁听者要给一个“看得见”的反应。真人不会只回
-        // 两个字，但也不会借机回答整段；44 字能容纳一个动作加半句话。
+        // 两个字，但也不会借机回答整段；60 字能容纳一个动作加半句话。
         return match turn_type {
             TurnType::Pass => false,
             TurnType::Nonverbal => len <= 60,
             TurnType::Reaction => len <= 60,
-            TurnType::Full => len <= 44 || (has_aside && len <= 48),
+            TurnType::Full => {
+                (if action_led { len <= 60 } else { len <= 44 }) || (has_aside && len <= 72)
+            }
         };
     }
     match turn_type {
         TurnType::Pass => false,
-        TurnType::Nonverbal => len <= 48,
-        TurnType::Reaction => len <= 28,
-        // 40 字左右是“一个动作加半句话”；比 28 字更接近真人旁听，
-        // 也不至于变成一整段抢答。Reaction 仍保留 28 字硬上限。
-        TurnType::Full => len <= 40 || (has_aside && len <= 48),
+        TurnType::Nonverbal => len <= 60,
+        TurnType::Reaction => len <= 44,
+        // 带括号动作的旁听反应可以到 60 字；纯说话仍然卡 40 字，
+        // 防止模型借“反应”写一段没有动作的完整回答。
+        TurnType::Full => {
+            (if action_led { len <= 60 } else { len <= 40 }) || (has_aside && len <= 72)
+        }
     }
 }
 
@@ -1041,11 +1046,18 @@ pub(crate) async fn generate_group_scene(
                 selected.push(0);
             }
             let primary_count = selected.len();
-            let mut reaction_slots = if force_all_parallel {
+            let max_reactions = if force_all_parallel {
                 0
+            } else if addressed_names.is_empty() {
+                2
             } else {
-                max_messages_for_task.saturating_sub(primary_count).min(2)
+                // 点名两个人时，再拉两个旁听者就会变成“在场全员各回一条”。
+                // 一个旁听者足够让画面有层次。
+                1
             };
+            let mut reaction_slots = max_messages_for_task
+                .saturating_sub(primary_count)
+                .min(max_reactions);
             if reaction_slots == 0
                 && attempts.len() > selected.len()
                 && max_messages_for_task > primary_count
@@ -1191,7 +1203,11 @@ pub(crate) async fn generate_group_scene(
                 .await;
                 continue;
             }
-            if !force_all_attempts && full_spoke >= full_limit && reaction_lines >= reaction_limit {
+            if !force_all_attempts
+                && full_spoke >= full_limit
+                && reaction_lines >= reaction_limit
+                && !prefetched.contains_key(&plan.id)
+            {
                 // 该说的完整回答够了，该给的反应也给完了；剩下不再调用模型，
                 // 但仍发 pass，保证 floor log 完整。
                 passed.push((plan.id.clone(), plan.name.clone()));
@@ -2539,6 +2555,7 @@ async fn collect_actor_reply(
     request: ChatRequest,
     speaker_id: &str,
     speaker_name: &str,
+    emit_text: bool,
     tx: &SseSender,
 ) -> Result<(String, String, Option<ChatUsage>), String> {
     let mut stream = model
@@ -2560,7 +2577,7 @@ async fn collect_actor_reply(
                 // 没有明确看到 speak:true 之前不把 text 当正文推出去：
                 // 有些模型会先写一句再输出 speak:false，提前推出就会在
                 // actor_pass 时整行消失。
-                if speak_signal == Some(true) {
+                if emit_text && speak_signal == Some(true) {
                     if let Some(full) = actor_stream_text(&content) {
                         if full.len() > streamed_text.len() && full.starts_with(&streamed_text) {
                             let fresh = full[streamed_text.len()..].to_string();
@@ -2599,7 +2616,7 @@ async fn collect_actor_reply(
     }
     // 有些上游会把正文攒到最后一次性吐出，导致这一拍只有思考在流、正文等到
     // actor_done 才出现。至少在这一刻补一帧正文，让前端先落字，done 再定稿。
-    if streamed_text.is_empty() && speak_signal != Some(false) {
+    if emit_text && streamed_text.is_empty() && speak_signal != Some(false) {
         let decision = parse_actor_decision(&content);
         let fallback = decision
             .speak
@@ -2661,7 +2678,14 @@ async fn run_actor_plan(
     }
     let mut result = tokio::time::timeout(
         Duration::from_secs(45),
-        collect_actor_reply(model.clone(), request.clone(), &plan.id, &plan.name, tx),
+        collect_actor_reply(
+            model.clone(),
+            request.clone(),
+            &plan.id,
+            &plan.name,
+            !plan.reaction_only,
+            tx,
+        ),
     )
     .await;
     // 推理模型偶尔只吐 reasoning、正文为空；和单聊一样给一次更大的预算重试，
@@ -2681,7 +2705,14 @@ async fn run_actor_plan(
         );
         result = tokio::time::timeout(
             Duration::from_secs(45),
-            collect_actor_reply(model, request, &plan.id, &plan.name, tx),
+            collect_actor_reply(
+                model,
+                request,
+                &plan.id,
+                &plan.name,
+                !plan.reaction_only,
+                tx,
+            ),
         )
         .await;
     }
@@ -3473,7 +3504,7 @@ mod tests {
         ));
         assert!(!reaction_only_allows(
             TurnType::Reaction,
-            "这句话虽然标了短反应，但实际上已经超过二十八个字，不能再算即时反应。",
+            "这句话虽然标了短反应，但实际上已经远远超过四十四个字，不能再算即时反应，否则旁听者会借机写出一整段完整回答，把多人对话又变成轮流发言。",
             false,
             false
         ));
