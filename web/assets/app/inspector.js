@@ -64,6 +64,7 @@ export function renderCharacterInspector() {
         <div class="field-head"><span class="field-label">Actor 设置</span><span class="spacer"></span><span class="badge">${state.actor?.kind || "character"}</span></div>
         <label class="field-input-label" style="margin-top:8px">显示名<input class="field-input" id="actorDisplayName" type="text" value="${escapeAttr(state.actor?.display_name || state.character.name || "")}" placeholder="群里显示的名字"></label>
         <label class="field-input-label" style="margin-top:8px">阵营<input class="field-input" id="actorFaction" type="text" value="${escapeAttr(state.actor?.faction || "")}" placeholder="例如：北境商会"></label>
+        <label class="field-input-label" style="margin-top:8px">角色模型<input class="field-input" id="actorModel" type="text" value="${escapeAttr(state.actor?.model || "")}" placeholder="留空用全局演员模型，例如 workbuddy/glm-5.3-flash"></label>
         <label class="check-inline"><input type="checkbox" id="actorAutoExtract" ${state.actor?.memory_policy?.auto_extract ? "checked" : ""}> 生成后自动抽取记忆</label>
         <label class="check-inline"><input type="checkbox" id="actorAutoScene" ${state.actor?.memory_policy?.auto_scene ? "checked" : ""}> 生成后自动更新场景/认知</label>
         <label class="check-inline"><input type="checkbox" id="actorAutoSpeak" ${state.actor?.auto_speak === false ? "" : "checked"}> 允许群聊自动选中</label>

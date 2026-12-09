@@ -803,7 +803,18 @@ pub(crate) async fn generate_group_scene(
         chat_request.max_tokens = Some(actor_budget);
         // 主接话人保留 low reasoning，前端能同时看到思考和正文；
         // 旁听反应不展示思考，直接给动作/短句，避免思考 token 拖慢整拍。
-        chat_request.model = actor_model();
+        // 每个角色可以单独指定模型；没指定才回落全局演员模型。
+        // 这样多角色不是“同一个模型的一份长回复”，而是各自独立的模型调用。
+        let selected_model = state
+            .engine
+            .store
+            .load_actor(&speaker_id)
+            .ok()
+            .and_then(|actor| actor.model)
+            .map(|model| model.trim().to_string())
+            .filter(|model| !model.is_empty())
+            .unwrap_or_else(actor_model);
+        chat_request.model = selected_model;
         chat_request.reasoning_effort =
             Some(if reaction_only { "none" } else { "low" }.to_string());
         let card_name = card.name.clone();
@@ -3143,6 +3154,7 @@ async fn run_actor_plan(
     let progress = plan.progress.clone();
     let base_request = plan.request.clone();
     let mut request = plan.request;
+    let used_model = request.model.clone();
     if let Some(context) = round_context {
         // 放在最后一条 user 前，演员会把它当“这一拍已经发生的事”读。
         let at = request.messages.len().saturating_sub(1);
@@ -3288,8 +3300,9 @@ async fn run_actor_plan(
                 .map(|usage| usage.completion_tokens)
                 .unwrap_or_else(|| engine.count_tokens(&text) as u64);
             let cached_tokens = usage.map(|usage| usage.cached_tokens).unwrap_or(0);
-            record_generation_usage_tokens(
+            record_generation_usage_tokens_for(
                 engine,
+                &used_model,
                 "group",
                 &plan.id,
                 chat_id,

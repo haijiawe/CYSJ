@@ -1284,12 +1284,35 @@ pub(crate) async fn record_generation_usage_tokens(
     chat: &str,
     prompt_tokens: u64,
     completion_tokens: u64,
+    cached_tokens: u64,
+) {
+    record_generation_usage_tokens_for(
+        engine,
+        &engine.config.model,
+        kind,
+        character,
+        chat,
+        prompt_tokens,
+        completion_tokens,
+        cached_tokens,
+    )
+    .await;
+}
+
+pub(crate) async fn record_generation_usage_tokens_for(
+    engine: &Engine,
+    model: &str,
+    kind: &str,
+    character: &str,
+    chat: &str,
+    prompt_tokens: u64,
+    completion_tokens: u64,
     _cached_tokens: u64,
 ) {
     let record = UsageRecord {
         day_index: current_day_index(),
         kind: kind.into(),
-        model: engine.config.model.clone(),
+        model: model.into(),
         character: character.into(),
         chat: chat.into(),
         prompt_tokens,

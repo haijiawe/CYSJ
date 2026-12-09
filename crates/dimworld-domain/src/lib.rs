@@ -1484,6 +1484,9 @@ pub struct ActorProfile {
     pub display_name: String,
     pub world_id: Option<String>,
     pub faction: Option<String>,
+    /// 该角色单独的模型 id；为空时使用全局演员模型。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// 群聊自动选人时是否允许选中它；手动点名始终可以覆盖。
     pub auto_speak: bool,
     pub memory_policy: ActorMemoryPolicy,
@@ -1497,6 +1500,7 @@ impl Default for ActorProfile {
             display_name: String::new(),
             world_id: None,
             faction: None,
+            model: None,
             auto_speak: true,
             memory_policy: ActorMemoryPolicy::default(),
         }

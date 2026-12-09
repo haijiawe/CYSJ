@@ -159,6 +159,7 @@ export async function saveActorSettings() {
       kind: current.kind || "character",
       display_name: $("#actorDisplayName")?.value.trim() || state.character.name,
       faction: $("#actorFaction")?.value.trim() || null,
+      model: $("#actorModel")?.value.trim() || null,
       world_id: $("#actorWorldId")?.value.trim() || null,
       auto_speak: !!$("#actorAutoSpeak")?.checked,
       memory_policy: policy,

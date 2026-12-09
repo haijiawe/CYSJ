@@ -108,6 +108,21 @@ impl ModelPort for SequenceModel {
     }
 }
 
+struct ModelRecordingModel {
+    output: String,
+    models: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+#[async_trait::async_trait]
+impl ModelPort for ModelRecordingModel {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        self.models.lock().unwrap().push(request.model.clone());
+        Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+            ChatDelta::Content(self.output.clone()),
+        )])))
+    }
+}
+
 struct PromptRecordingModel {
     outputs: Vec<String>,
     systems: Arc<std::sync::Mutex<Vec<String>>>,

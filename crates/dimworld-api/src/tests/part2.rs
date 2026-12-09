@@ -1271,6 +1271,7 @@ async fn actors_sidecar_roundtrip_over_http() {
         "display_name": "Lyra",
         "world_id": "frost",
         "faction": "inn",
+        "model": "workbuddy/glm-5.3-flash",
         "auto_speak": false,
         "memory_policy": {
             "allow_global": true,
@@ -1288,6 +1289,7 @@ async fn actors_sidecar_roundtrip_over_http() {
     let (status, loaded) = call(&app, Method::GET, "/api/actors/lyra", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(loaded["world_id"], "frost");
+    assert_eq!(loaded["model"], "workbuddy/glm-5.3-flash");
     assert_eq!(loaded["auto_speak"], false);
     let actor: ActorProfile = serde_json::from_value(loaded).unwrap();
     assert_eq!(actor.kind, ActorKind::Npc);
@@ -1588,6 +1590,51 @@ async fn generate_group_scene_fans_out_and_persists_speaker_messages() {
     assert_eq!(usage.requests, 2);
     assert!(usage.prompt_tokens > 0);
     assert!(usage.completion_tokens > 0);
+}
+
+#[tokio::test]
+async fn generate_group_scene_uses_each_actors_own_model() {
+    let models = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = group_app(Arc::new(ModelRecordingModel {
+        output: json!({"speak":true,"text":"炉火很旺。","turn_type":"full"}).to_string(),
+        models: models.clone(),
+    }));
+    for (id, name, model) in [
+        ("lyra", "Lyra", "test/lyra-model"),
+        ("rowan", "Rowan", "test/rowan-model"),
+    ] {
+        app.store
+            .save_actor(&ActorProfile {
+                id: id.into(),
+                display_name: name.into(),
+                model: Some(model.into()),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({ "user_input": "今晚怎么样" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let mut used = models.lock().unwrap().clone();
+    used.sort();
+    used.dedup();
+    assert_eq!(
+        used,
+        vec![
+            "test/lyra-model".to_string(),
+            "test/rowan-model".to_string()
+        ],
+        "每个角色应该用自己的模型"
+    );
+    let usage = app.store.usage_summary(current_day_index()).unwrap();
+    assert!(usage.by_model.contains_key("test/lyra-model"), "{usage:?}");
+    assert!(usage.by_model.contains_key("test/rowan-model"), "{usage:?}");
 }
 
 #[tokio::test]
