@@ -134,7 +134,8 @@ export function renderGroupMessages() {
     const gap = name === "你" ? "" : " ";
     return `<span class="msg-reply">${prefix}${gap}${escapeHtml(name)}</span>`;
   };
-  container.innerHTML = messages.map((msg, index) => {
+  const lastByName = new Map();
+  const rows = messages.map((msg, index) => {
     if (msg.is_system) {
       return `<div class="memory"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div></div>`;
     }
@@ -150,17 +151,36 @@ export function renderGroupMessages() {
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
       : assistantGroupAvatar(speaker, name, msg);
+    // 群聊里的“回 X”不能只有一个名字。把被回的那条消息带一小段出来，
+    // 才看得出这是两条并行的对话，而不是所有人都在回答最后一句。
+    const replyTarget = msg.extra?.dimworld_aside_to || msg.extra?.dimworld_reply_to || "";
+    let quoteHtml = "";
+    if (replyTarget && !isUser && !isNarrator && !hidden) {
+      const target = replyTarget === "你"
+        ? lastByName.get("__user")
+        : lastByName.get(replyTarget);
+      if (target) {
+        const quoted = String(messageText(target) || "").replace(/\s+/g, " ").trim();
+        if (quoted) {
+          quoteHtml = `<div class="msg-quote">${escapeHtml(quoted.slice(0, 72))}${quoted.length > 72 ? "…" : ""}</div>`;
+        }
+      }
+    }
+    if (isUser) lastByName.set("__user", msg);
+    lastByName.set(name, msg);
     return `
         <div class="msg${isUser ? " user" : ""}${isNarrator ? " narrator" : ""}${hidden ? " hidden-msg" : ""}${turnClass}${threadClass}" data-index="${index}" data-turn-type="${escapeAttr(turnType)}" data-thread="${escapeAttr(threadId)}">
           ${avatar}
           <div class="msg-body">
             <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${msg.extra?.dimworld_aside_to ? relationLabel("低声给", msg.extra.dimworld_aside_to) : (msg.extra?.dimworld_reply_to ? relationLabel("回", msg.extra.dimworld_reply_to) : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            ${quoteHtml}
             ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
           </div>
           ${groupMessageActions(index, msg)}
         </div>`;
   }).join("");
+  container.innerHTML = rows;
   scrollMessagesToBottom();
 }
 

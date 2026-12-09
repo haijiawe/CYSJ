@@ -1566,6 +1566,77 @@ async fn generate_group_scene_fans_out_and_persists_speaker_messages() {
 }
 
 #[tokio::test]
+async fn generate_group_scene_named_actor_leaves_room_for_a_short_reaction() {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = group_app(Arc::new(SceneAuditModel {
+        outputs: vec![
+            r#"{"speak":true,"text":"炉火很旺。","turn_type":"full"}"#.into(),
+            r#"{"speak":true,"text":"柴快没了。","turn_type":"reaction","to":"Lyra"}"#.into(),
+        ],
+        seen: seen.clone(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({ "user_input": "Lyra，今晚怎么样？" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    let speakers: Vec<_> = chat.messages[1..]
+        .iter()
+        .filter_map(|message| message.speaker_id())
+        .collect();
+    assert_eq!(speakers, vec!["lyra", "rowan"]);
+    let reaction = chat.messages.last().expect("应有反应");
+    assert_eq!(
+        reaction
+            .extra
+            .get("dimworld_turn_type")
+            .and_then(|v| v.as_str()),
+        Some("reaction")
+    );
+    assert_eq!(
+        reaction
+            .extra
+            .get("dimworld_reply_to")
+            .and_then(|v| v.as_str()),
+        Some("Lyra")
+    );
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen[1].contains("本轮你只做反应"), "{}", seen[1]);
+}
+
+#[tokio::test]
+async fn generate_group_scene_rejects_a_long_answer_from_a_non_addressed_actor() {
+    let app = group_app(Arc::new(SceneAuditModel {
+        outputs: vec![
+            r#"{"speak":true,"text":"炉火很旺。","turn_type":"full"}"#.into(),
+            r#"{"speak":true,"text":"我觉得这件事要从长计议，先看看柴够不够，再决定今晚怎么安排。","turn_type":"full"}"#.into(),
+        ],
+        seen: Default::default(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({ "user_input": "Lyra，今晚怎么样？" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    assert_eq!(
+        chat.messages
+            .iter()
+            .filter_map(|message| message.speaker_id())
+            .collect::<Vec<_>>(),
+        vec!["lyra"]
+    );
+}
+
+#[tokio::test]
 async fn generate_group_scene_persists_perspective_in_chat_header() {
     let app = group_app(Arc::new(JsonModel {
         output: "炉火很旺。".into(),

@@ -61,9 +61,13 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 18. 旁白、镜头和视角是舞台层，不是你的知识来源；你只能依据自己在场看见、听见的部分说话，不能因为旁白写了就全知。
 19. 只有当你确实要压低声音、只让某一个人听见时，才把 `aside` 设为 true，并在 `to` 写那个人；这个人可以是玩家或在场角色。`aside` 的话其他在场角色听不见。普通对话不要用 `aside`，否则会像在密谋。玩家明确说“低声 / 耳语 / 只让某人听见”时，这是舞台指令，必须落实为 `aside` 和 `to`，不能只在正文里写“压低声音”。
 20. 你没有收到的低声对话就是没听见，不要根据别人的提问补出内容、猜出原话或声称只听见几个字；可以承认没听见，或只描述你看见的神态和怀疑。
+21. 不要写成小说对白：不要为了古风或文艺堆排比、对仗、比喻、金句；按角色身份说人话。真人会停顿、改口、没听清、答非所问、说半句话。
+22. 先给即时反应，再考虑信息量；不要每条都解释动机、补背景、推进剧情。允许废话、沉默和没接住。
+23. 不是被点名的人，只给一个即时反应：短句、一个动作，或对旁人低声一句；不要回答玩家的问题，不要抢答。
+24. 同一个人连续说话时，句子长短要有变化；不要每次都完整、工整、像提前写好的台词。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
-{"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"interrupt":false}
+{"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"turn_type":"full"}
 不想说就只输出：
 {"speak":false}"#;
 
@@ -173,6 +177,18 @@ fn infer_turn_type(text: &str) -> TurnType {
         return TurnType::Reaction;
     }
     TurnType::Full
+}
+
+/// 非被点名者只能做“旁边的人”会做的事：极短插话、一个动作，或对旁人低声一句。
+/// 这个上限是硬闸，防止模型用 `full` 或 `reaction` 偷偷写一整段回答。
+fn reaction_only_allows(turn_type: TurnType, text: &str, has_aside: bool) -> bool {
+    let len = text.trim().chars().count();
+    match turn_type {
+        TurnType::Pass => false,
+        TurnType::Nonverbal => len <= 40,
+        TurnType::Reaction => len <= 28,
+        TurnType::Full => len <= 12 || (has_aside && len <= 36),
+    }
 }
 
 /// 整条正文只由括号动作组成，才算非语言；括号里夹台词仍按完整发言。
@@ -367,6 +383,8 @@ struct SceneActorPlan {
     prompt_tokens: usize,
     order: usize,
     priority: i32,
+    /// 玩家点名了别人：这个角色只能给即时反应，不能回答玩家的问题。
+    reaction_only: bool,
 }
 
 /// 这一拍玩家在跟谁说话。`names` 为空且 `group` 为真，表示对着全场说。
@@ -676,16 +694,35 @@ pub(crate) async fn generate_group_scene(
     );
 
     let mut plans = Vec::with_capacity(focus_ids.len());
+    let explicit_speakers = !request.speaker_ids.is_empty();
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
         if !focus_ids.iter().any(|id| id == &speaker_id) {
             continue;
         }
         let is_baton = speaker_id == baton_id;
+        // 点名场景里，没被点到的人只允许给一个即时反应。这样既不会
+        // 全员抢答，也不会把另外两个人变成完全不存在的背景板。
+        let is_addressed =
+            addressees.names.is_empty() || addressees.names.iter().any(|name| name == &card.name);
+        let reaction_only = !explicit_speakers && !addressees.names.is_empty() && !is_addressed;
         let actor_input = apply_character_regex_scripts(&card, &user_input, RegexTarget::UserInput);
-        let actor_note = actor_baton_note(&note, is_baton, &baton_name, multi_mode, must_reply);
+        let actor_note = actor_baton_note(
+            &note,
+            is_baton,
+            &baton_name,
+            multi_mode,
+            must_reply,
+            reaction_only,
+        );
         // 每个演员只看自己听得见的历史；低声话不会进入旁听者的上下文。
         let heard_chat = chat_for_listener(&chat, &speaker_id);
-        let actor_note = actor_voice_note(&actor_note, &heard_chat, &speaker_id, is_baton);
+        let actor_note = actor_voice_note(
+            &actor_note,
+            &heard_chat,
+            &speaker_id,
+            is_baton,
+            reaction_only,
+        );
         let memory =
             recall_group_memory_bundle(&state, &scene_group, &chat_id, &speaker_id, &actor_input)
                 .await;
@@ -704,7 +741,7 @@ pub(crate) async fn generate_group_scene(
             })
             .map_err(ApiError::from_engine)?;
         let mut chat_request = state.engine.chat_request_for(&build);
-        let actor_budget = if is_baton {
+        let actor_budget = if is_baton || !reaction_only {
             ACTOR_MAX_TOKENS
         } else {
             REACTION_MAX_TOKENS
@@ -733,6 +770,7 @@ pub(crate) async fn generate_group_scene(
                 order,
                 last_speaker.as_deref(),
             ),
+            reaction_only,
         });
     }
 
@@ -892,7 +930,7 @@ pub(crate) async fn generate_group_scene(
             // 时先轮到主接话人、被点名的人反而没机会。
             attempts.sort_by_key(|plan| !addressed_names.iter().any(|name| name == &plan.name));
         }
-        let effective_max_messages = if force_all_attempts {
+        let full_limit = if force_all_attempts {
             max_messages_for_task
         } else if short_reaction {
             // “嗯 / 哈哈 / 收到”这类短反应最多一个人接，避免全员刷存在感。
@@ -907,11 +945,20 @@ pub(crate) async fn generate_group_scene(
                 n => max_messages_for_task.min(n),
             }
         };
+        // 被点名的人回答；没被点到的人最多再给两个即时反应。
+        // 反应不算完整发言，所以不会变成“全员各回一条”。
+        let reaction_limit =
+            if !force_all_attempts && !short_reaction && !addressed_names.is_empty() {
+                max_messages_for_task.saturating_sub(full_limit).min(2)
+            } else {
+                0
+            };
 
         let mut said: Vec<SaidLine> = Vec::new();
         let mut spoke_ids: Vec<String> = Vec::new();
         let mut passed: Vec<(String, String)> = Vec::new();
         let mut spoke = 0usize;
+        let mut full_spoke = 0usize;
         let mut failed = 0usize;
         let mut baton_spoke = false;
         let mut reaction_lines = 0usize;
@@ -920,25 +967,9 @@ pub(crate) async fn generate_group_scene(
             if tx.is_closed() {
                 return;
             }
-            if !force_all_attempts && (spoke >= effective_max_messages || reaction_lines >= 2) {
-                // 这一轮已经够两条（或点名数量），或已经连着两句短反应/
-                // 动作，剩下不再调用模型，但仍发 pass。
-                passed.push((plan.id.clone(), plan.name.clone()));
-                send_event(
-                    &tx,
-                    StreamEvent::ActorPass {
-                        speaker_id: plan.id.clone(),
-                        speaker_name: plan.name.clone(),
-                    },
-                )
-                .await;
-                continue;
-            }
-            let is_addressed =
-                addressed_names.is_empty() || addressed_names.iter().any(|name| name == &plan.name);
-            if !is_addressed {
-                // 玩家点名某个人时，其他人不抢答；仍然记一条 pass，
-                // 让 floor log 和 UI 都看得到这次让话。
+            if !force_all_attempts && full_spoke >= full_limit && reaction_lines >= reaction_limit {
+                // 该说的完整回答够了，该给的反应也给完了；剩下不再调用模型，
+                // 但仍发 pass，保证 floor log 完整。
                 passed.push((plan.id.clone(), plan.name.clone()));
                 send_event(
                     &tx,
@@ -951,6 +982,7 @@ pub(crate) async fn generate_group_scene(
                 continue;
             }
             let is_baton = plan.id == baton_id_for_task;
+            let is_reaction_only = plan.reaction_only && !force_all_attempts;
             let round_context = if is_baton {
                 None
             } else if said.is_empty() {
@@ -986,7 +1018,30 @@ pub(crate) async fn generate_group_scene(
             )
             .await;
             match outcome {
-                ActorOutcome::Draft(draft) => {
+                ActorOutcome::Draft(mut draft) => {
+                    if is_reaction_only
+                        && !reaction_only_allows(
+                            draft.turn_type,
+                            &draft.text,
+                            draft.aside_to.is_some(),
+                        )
+                    {
+                        // 非被点名者不能借“反应”写一段完整回答。
+                        passed.push((draft.id.clone(), draft.name.clone()));
+                        send_event(
+                            &tx,
+                            StreamEvent::ActorPass {
+                                speaker_id: draft.id,
+                                speaker_name: draft.name,
+                            },
+                        )
+                        .await;
+                        continue;
+                    }
+                    if is_reaction_only && draft.turn_type == TurnType::Full {
+                        // 很短的“不知道 / 别看我”可以留，但视觉上按反应处理。
+                        draft.turn_type = TurnType::Reaction;
+                    }
                     // 同拍里后一个演员偶尔会把前一个演员的整段话照抄一遍；
                     // 这种重复对群聊没有信息量，直接记为 pass。
                     if said
@@ -1073,14 +1128,10 @@ pub(crate) async fn generate_group_scene(
                             if is_baton {
                                 baton_spoke = true;
                             }
-                            if addressed_names.is_empty()
-                                && !multi_mode_for_task
-                                && matches!(
-                                    draft.turn_type,
-                                    TurnType::Reaction | TurnType::Nonverbal
-                                )
-                            {
+                            if matches!(draft.turn_type, TurnType::Reaction | TurnType::Nonverbal) {
                                 reaction_lines += 1;
+                            } else {
+                                full_spoke += 1;
                             }
                             spoke_ids.push(speaker_id.clone());
                             said.push(SaidLine {
@@ -1474,9 +1525,14 @@ fn actor_baton_note(
     baton_name: &str,
     multi_mode: bool,
     must_reply: bool,
+    reaction_only: bool,
 ) -> String {
     let lock = "[角色锁定] 你只扮演当前角色一个人，不是旁白。只写自己的第一人称动作和台词；不要写其他角色的动作、台词、心理或旁白，不要用“他/她”叙述别人。\n\n";
-    if is_baton {
+    if reaction_only {
+        format!(
+            "{lock}[本轮你只做反应] 主接话人是{baton_name}，玩家在跟别人说话。你不是被点名的人：只写一个即时反应，一句很短的口语（不超过20字）、一个具体动作（用括号），或对另一个在场角色低声一句；不要回答玩家的问题，不要补充背景，不要解释，不要抢话。没有反应就 pass。\n\n{note}"
+        )
+    } else if is_baton {
         let extra = if must_reply {
             "这一轮你必须先开口；有内容就写，没内容也别硬编。其他在场角色可能接话。"
         } else {
@@ -1950,14 +2006,22 @@ fn last_actor_used_action(chat: &ChatFile, speaker_id: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn actor_voice_note(note: &str, chat: &ChatFile, speaker_id: &str, is_baton: bool) -> String {
+fn actor_voice_note(
+    note: &str,
+    chat: &ChatFile,
+    speaker_id: &str,
+    is_baton: bool,
+    reaction_only: bool,
+) -> String {
     let mut prefix = if last_actor_used_action(chat, speaker_id) {
         "你上一条已经用过括号动作；这一条直接说话，不要再写动作。".to_string()
     } else {
         "这条如果要写动作，最多一句；能直接说就直说。".to_string()
     };
     prefix.push_str(" 你是当前角色本人，不是旁白，也不是导演：只写自己的第一人称动作和台词，禁止写其他角色的动作、台词、心理或用“他/她”叙述别人。");
-    if !is_baton {
+    if reaction_only {
+        prefix.push_str(" 你这一轮只是旁边的一个即时反应，最多一句短话或一个动作。");
+    } else if !is_baton {
         prefix.push_str(" 你是插话，最多两句。");
     }
     format!("{prefix}\n\n{note}")
@@ -2983,10 +3047,25 @@ mod tests {
     #[test]
     fn baton_note_only_gives_the_floor_to_one_actor() {
         let note = ensemble_author_note(None, false, false, ScenePerspective::FirstPerson);
-        assert!(actor_baton_note(&note, true, "米拉", false, true).contains("主接话人是你"));
-        assert!(actor_baton_note(&note, true, "米拉", false, false).contains("也可以 pass"));
-        assert!(actor_baton_note(&note, false, "米拉", false, true).contains("你默认 pass"));
-        assert!(actor_baton_note(&note, false, "米拉", true, true).contains("允许少量插话"));
+        assert!(actor_baton_note(&note, true, "米拉", false, true, false).contains("主接话人是你"));
+        assert!(actor_baton_note(&note, true, "米拉", false, false, false).contains("也可以 pass"));
+        assert!(actor_baton_note(&note, false, "米拉", false, true, false).contains("你默认 pass"));
+        assert!(actor_baton_note(&note, false, "米拉", true, true, false).contains("允许少量插话"));
+        let reaction = actor_baton_note(&note, false, "米拉", false, true, true);
+        assert!(reaction.contains("本轮你只做反应"));
+        assert!(reaction.contains("不要回答玩家的问题"));
+        assert!(reaction_only_allows(TurnType::Reaction, "嗯。", false));
+        assert!(reaction_only_allows(TurnType::Full, "不知道。", false));
+        assert!(!reaction_only_allows(
+            TurnType::Full,
+            "我觉得这件事可以从长计议，先别急着下结论。",
+            false
+        ));
+        assert!(!reaction_only_allows(
+            TurnType::Reaction,
+            "这句话虽然标了短反应，但实际上已经超过二十八个字，不能再算即时反应。",
+            false
+        ));
     }
 
     #[test]

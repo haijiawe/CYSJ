@@ -224,6 +224,12 @@ a{color:inherit;text-decoration:none}
 #messages.group-chat .msg.turn-reaction .bubble-content{color:#cbbda9}
 #messages.group-chat .msg.turn-nonverbal .bubble{background:transparent;border-color:transparent;box-shadow:none;padding-top:3px;padding-bottom:3px}
 #messages.group-chat .msg.turn-nonverbal .bubble-content{color:#a99b87;font-style:italic}
+/* “回 X”带一小段被回复的原文；让并行的对话枝看得见，而不是只有一个名字。 */
+#messages.group-chat .msg-quote{
+  margin:2px 0 7px;padding:5px 9px;border-left:2px solid rgba(201,169,113,.28);
+  border-radius:0 6px 6px 0;background:rgba(201,169,113,.045);
+  color:#9f917d;font-size:11px;line-height:1.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
 /* 角色之间的低声往返是一条侧对话线程；只用一条细竖线把它和公开场面分开。 */
 #messages.group-chat .msg.aside-thread{position:relative;padding-left:12px}
 #messages.group-chat .msg.aside-thread::before{content:"";position:absolute;left:2px;top:5px;bottom:5px;width:1px;background:rgba(201,169,113,.2)}
