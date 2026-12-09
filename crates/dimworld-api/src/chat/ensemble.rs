@@ -693,8 +693,33 @@ pub(crate) async fn generate_group_scene(
         focus_limit,
     );
 
-    let mut plans = Vec::with_capacity(focus_ids.len());
     let explicit_speakers = !request.speaker_ids.is_empty();
+    // 被点名的人回答；另外挑一个最该有反应的人，要求他至少给一个
+    // 短反应或动作。只要求一个人，不搞全员表态。
+    let reaction_anchor_id =
+        if !explicit_speakers && !addressees.names.is_empty() && !short_reaction {
+            cast_cards
+                .iter()
+                .filter(|(id, card)| {
+                    focus_ids.iter().any(|focus_id| focus_id == id)
+                        && !addressees.names.iter().any(|name| name == &card.name)
+                })
+                .max_by_key(|(id, card)| {
+                    actor_priority(
+                        &group,
+                        &user_input,
+                        id,
+                        &card.name,
+                        0,
+                        last_speaker.as_deref(),
+                    )
+                })
+                .map(|(id, _)| id.clone())
+        } else {
+            None
+        };
+
+    let mut plans = Vec::with_capacity(focus_ids.len());
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
         if !focus_ids.iter().any(|id| id == &speaker_id) {
             continue;
@@ -705,6 +730,8 @@ pub(crate) async fn generate_group_scene(
         let is_addressed =
             addressees.names.is_empty() || addressees.names.iter().any(|name| name == &card.name);
         let reaction_only = !explicit_speakers && !addressees.names.is_empty() && !is_addressed;
+        let reaction_required =
+            reaction_only && reaction_anchor_id.as_deref() == Some(speaker_id.as_str());
         let actor_input = apply_character_regex_scripts(&card, &user_input, RegexTarget::UserInput);
         let actor_note = actor_baton_note(
             &note,
@@ -713,6 +740,7 @@ pub(crate) async fn generate_group_scene(
             multi_mode,
             must_reply,
             reaction_only,
+            reaction_required,
         );
         // 每个演员只看自己听得见的历史；低声话不会进入旁听者的上下文。
         let heard_chat = chat_for_listener(&chat, &speaker_id);
@@ -1534,11 +1562,17 @@ fn actor_baton_note(
     multi_mode: bool,
     must_reply: bool,
     reaction_only: bool,
+    reaction_required: bool,
 ) -> String {
     let lock = "[角色锁定] 你只扮演当前角色一个人，不是旁白。只写自己的第一人称动作和台词；不要写其他角色的动作、台词、心理或旁白，不要用“他/她”叙述别人。\n\n";
     if reaction_only {
+        let requirement = if reaction_required {
+            "这一轮你至少要给一个反应：一个具体动作（用括号），或一句不超过20字的话；不要回答玩家的问题。"
+        } else {
+            "有反应就给一个；没有就 pass。"
+        };
         format!(
-            "{lock}[本轮你只做反应] 主接话人是{baton_name}，玩家在跟别人说话。你不是被点名的人：只写一个即时反应，一句很短的口语（不超过20字）、一个具体动作（用括号），或对另一个在场角色低声一句；不要回答玩家的问题，不要补充背景，不要解释，不要抢话。没有反应就 pass。\n\n{note}"
+            "{lock}[本轮你只做反应] 主接话人是{baton_name}，玩家在跟别人说话。你不是被点名的人：只写一个即时反应，一句很短的口语（不超过20字）、一个具体动作（用括号），或对另一个在场角色低声一句；不要回答玩家的问题，不要补充背景，不要解释，不要抢话。{requirement}\n\n{note}"
         )
     } else if is_baton {
         let extra = if must_reply {
@@ -3099,12 +3133,25 @@ mod tests {
     #[test]
     fn baton_note_only_gives_the_floor_to_one_actor() {
         let note = ensemble_author_note(None, false, false, ScenePerspective::FirstPerson);
-        assert!(actor_baton_note(&note, true, "米拉", false, true, false).contains("主接话人是你"));
-        assert!(actor_baton_note(&note, true, "米拉", false, false, false).contains("也可以 pass"));
-        assert!(actor_baton_note(&note, false, "米拉", false, true, false).contains("你默认 pass"));
-        assert!(actor_baton_note(&note, false, "米拉", true, true, false).contains("允许少量插话"));
-        let reaction = actor_baton_note(&note, false, "米拉", false, true, true);
+        assert!(
+            actor_baton_note(&note, true, "米拉", false, true, false, false)
+                .contains("主接话人是你")
+        );
+        assert!(
+            actor_baton_note(&note, true, "米拉", false, false, false, false)
+                .contains("也可以 pass")
+        );
+        assert!(
+            actor_baton_note(&note, false, "米拉", false, true, false, false)
+                .contains("你默认 pass")
+        );
+        assert!(
+            actor_baton_note(&note, false, "米拉", true, true, false, false)
+                .contains("允许少量插话")
+        );
+        let reaction = actor_baton_note(&note, false, "米拉", false, true, true, true);
         assert!(reaction.contains("本轮你只做反应"));
+        assert!(reaction.contains("至少要给一个反应"));
         assert!(reaction.contains("不要回答玩家的问题"));
         assert!(reaction_only_allows(TurnType::Reaction, "嗯。", false));
         assert!(reaction_only_allows(TurnType::Full, "不知道。", false));
