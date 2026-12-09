@@ -73,6 +73,8 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 22. 先给即时反应，再考虑信息量；不要每条都解释动机、补背景、推进剧情。允许废话、沉默和没接住。
 23. 不是被点名的人，只给一个即时反应：短句、一个动作，或对旁人低声一句；不要回答玩家的问题，不要抢答。
 24. 同一个人连续说话时，句子长短要有变化；不要每次都完整、工整、像提前写好的台词。
+25. 玩家说“你刚才说/提过 X”时，先对照聊天历史；找不到 X 就明确说“我没说过/你记错了”，不要为了圆场编一个自己没提过的人、事或承诺。
+26. 玩家明确要求“你们几个/每个人各说一句、逐个回答、谁赞成谁反对”时，这不是可 pass 的旁听：被点到的一组人都要开口，在正文里给一句明确回答；不要用动作、沉默或“不归我答”代替。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
 {"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"turn_type":"full"}
@@ -949,6 +951,7 @@ pub(crate) async fn generate_group_scene(
     let baton_id_for_task = baton_id.clone();
     let baton_name_for_task = baton_name.clone();
     let max_messages_for_task = max_messages;
+    let collective_for_task = wants_collective_reply(&user_input);
     let multi_mode_for_task = multi_mode;
     let focus_ids_for_task = focus_ids_for_task;
     let base_thread_id_for_task = base_thread_id.clone();
@@ -1052,6 +1055,10 @@ pub(crate) async fn generate_group_scene(
         } else if short_reaction {
             // “嗯 / 哈哈 / 收到”这类短反应最多一个人接，避免全员刷存在感。
             max_messages_for_task.min(1)
+        } else if collective_for_task {
+            // 玩家明确要求“你们几个各说一句 / 谁赞成谁反对”时，
+            // 这是定向提问，不再按默认的两人上限截断。
+            max_messages_for_task.min(3)
         } else if multi_mode_for_task {
             // 多人接话也只是“允许插话”，默认最多两个人；
             // 否则三人在场就会变成圆桌轮流表态。
@@ -1088,6 +1095,8 @@ pub(crate) async fn generate_group_scene(
             let force_all_parallel = force_all_attempts;
             let full_slots = if force_all_parallel {
                 attempts.len()
+            } else if collective_for_task {
+                attempts.len().min(3)
             } else if multi_mode_for_task || addressed_names.len() > 1 {
                 2
             } else {
@@ -3380,6 +3389,29 @@ fn split_speaker_colon<'a>(value: &'a str, names: &'a [String]) -> Option<(&'a s
     None
 }
 
+/// 玩家明确要求“你们几个各说一句 / 谁赞成谁反对”时，这一拍不是普通旁听。
+/// 导演仍负责选具体的人，但不能再按默认的“最多两个人”截断。
+fn wants_collective_reply(input: &str) -> bool {
+    [
+        "你们三个",
+        "你们几个",
+        "你们俩",
+        "你们两位",
+        "每个人",
+        "每一位",
+        "各自",
+        "各说一句",
+        "逐个",
+        "一个一个",
+        "分别说",
+        "谁赞成",
+        "谁反对",
+        "表态",
+    ]
+    .iter()
+    .any(|needle| input.contains(needle))
+}
+
 fn addressed_speakers(input: &str, actor_names: &[String]) -> Vec<String> {
     let chars: Vec<char> = input.chars().collect();
     let mut hits = Vec::new();
@@ -4037,6 +4069,17 @@ mod tests {
             "（把剑放下）不是搪塞。明天公所里，你当面问，我当面答。",
             "（把烟袋收好）天亮再走。雾里别答应叫你名字的人。"
         ));
+    }
+
+    #[test]
+    fn collective_reply_requests_open_more_than_two_slots() {
+        assert!(wants_collective_reply("你们三个，各自用一句话说，今晚最该先查什么。"));
+        assert!(wants_collective_reply("好。那今晚先查令牌，谁赞成，谁反对？"));
+        assert!(wants_collective_reply("每个人说一句。"));
+        assert!(wants_collective_reply("你们两位分别说。"));
+        assert!(!wants_collective_reply("陆无咎，你怎么看？"));
+        assert!(!wants_collective_reply("你们听见有人在哭吗？"));
+        assert!(!wants_collective_reply("都别动。先把丹炉的火压下去，再说话。"));
     }
 
     #[test]
