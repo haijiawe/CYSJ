@@ -1265,6 +1265,16 @@ impl Engine {
         if group.generation_mode.merges_cards() {
             merged_fields.apply(&mut speaker);
         }
+        // 群场景是这一场的硬设定；角色卡里的个人开场场景（例如沈照微的
+        // 「丹房炸炉」）不能盖过群场景，否则演员会把别幕当成现在。
+        if let Some(scenario) = group
+            .scenario
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            speaker.scenario = scenario.to_string();
+        }
         let mut group_note = format!(
             "\n\n[群聊场景]\n群名：{}。\n当前发言者：{}。\n在场角色：\n{}",
             group.name,
