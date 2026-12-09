@@ -1245,8 +1245,12 @@ pub(crate) async fn generate_group_scene(
                     } else if collective_parallel {
                         let slot_note = match slot {
                             0 => "你先说。给出你个人最坚持的优先项，不要替别人总结。",
-                            1 => "不要重复第一位最可能说的那个方向。换一个人、物、流程或证据的角度，给一个具体对象。",
-                            _ => "不要做第三个重复答案。补一个条件、风险或具体做法，或者明确赞成/反对某一位。",
+                            1 => {
+                                "不要重复第一位最可能说的那个方向。换一个人、物、流程或证据的角度，给一个具体对象。"
+                            }
+                            _ => {
+                                "不要做第三个重复答案。补一个条件、风险或具体做法，或者明确赞成/反对某一位。"
+                            }
                         };
                         format!(
                             "[同拍齐答] 玩家要求你们几个人各自说一句。你们同时开口，彼此还没听见对方的具体内容。必须给一句正文，不能 pass，不能用动作代替回答。{}",
@@ -4091,13 +4095,19 @@ mod tests {
 
     #[test]
     fn collective_reply_requests_open_more_than_two_slots() {
-        assert!(wants_collective_reply("你们三个，各自用一句话说，今晚最该先查什么。"));
-        assert!(wants_collective_reply("好。那今晚先查令牌，谁赞成，谁反对？"));
+        assert!(wants_collective_reply(
+            "你们三个，各自用一句话说，今晚最该先查什么。"
+        ));
+        assert!(wants_collective_reply(
+            "好。那今晚先查令牌，谁赞成，谁反对？"
+        ));
         assert!(wants_collective_reply("每个人说一句。"));
         assert!(wants_collective_reply("你们两位分别说。"));
         assert!(!wants_collective_reply("陆无咎，你怎么看？"));
         assert!(!wants_collective_reply("你们听见有人在哭吗？"));
-        assert!(!wants_collective_reply("都别动。先把丹炉的火压下去，再说话。"));
+        assert!(!wants_collective_reply(
+            "都别动。先把丹炉的火压下去，再说话。"
+        ));
     }
 
     #[test]
