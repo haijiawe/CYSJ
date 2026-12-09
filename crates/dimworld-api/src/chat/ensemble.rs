@@ -197,7 +197,9 @@ fn reaction_only_allows(turn_type: TurnType, text: &str, has_aside: bool, requir
         TurnType::Pass => false,
         TurnType::Nonverbal => len <= 40,
         TurnType::Reaction => len <= 28,
-        TurnType::Full => len <= 12 || (has_aside && len <= 36),
+        // 25 字左右正好是“一个动作加半句话”。以前卡在 12 字，会把
+        // 沈照微这种“按剑不动，别拿含混话当证”的正常旁听反应误杀。
+        TurnType::Full => len <= 28 || (has_aside && len <= 40),
     }
 }
 
@@ -3199,9 +3201,15 @@ mod tests {
             false,
             false
         ));
+        assert!(reaction_only_allows(
+            TurnType::Full,
+            "（按剑不动）灯铃都没响清，师叔就别拿含混话当证了。",
+            false,
+            false
+        ));
         assert!(!reaction_only_allows(
             TurnType::Full,
-            "我觉得这件事可以从长计议，先别急着下结论。",
+            "我觉得这件事要从长计议，先看看柴够不够，再决定今晚怎么安排，另外还得问问其他人有没有别的想法，免得临时出岔子。",
             false,
             false
         ));
