@@ -1055,9 +1055,14 @@ pub(crate) async fn generate_group_scene(
                 // 一个旁听者足够让画面有层次。
                 1
             };
-            let mut reaction_slots = max_messages_for_task
-                .saturating_sub(primary_count)
-                .min(max_reactions);
+            // 不是玩家明确要求“各自说”，一场最多三个人开口；否则四人场
+            // 很容易变成圆桌轮流表态。force_multi 才放开到 max_messages。
+            let max_total = if request.force_multi && multi_mode_for_task {
+                max_messages_for_task
+            } else {
+                max_messages_for_task.min(3)
+            };
+            let mut reaction_slots = max_total.saturating_sub(primary_count).min(max_reactions);
             if reaction_slots == 0
                 && attempts.len() > selected.len()
                 && max_messages_for_task > primary_count
