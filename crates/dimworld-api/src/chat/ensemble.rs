@@ -385,6 +385,8 @@ struct SceneActorPlan {
     priority: i32,
     /// 玩家点名了别人：这个角色只能给即时反应，不能回答玩家的问题。
     reaction_only: bool,
+    /// 这一轮至少给一个反应；只落在非被点名的第一个人身上。
+    reaction_required: bool,
 }
 
 /// 这一拍玩家在跟谁说话。`names` 为空且 `group` 为真，表示对着全场说。
@@ -799,6 +801,7 @@ pub(crate) async fn generate_group_scene(
                 last_speaker.as_deref(),
             ),
             reaction_only,
+            reaction_required,
         });
     }
 
@@ -1567,7 +1570,7 @@ fn actor_baton_note(
     let lock = "[角色锁定] 你只扮演当前角色一个人，不是旁白。只写自己的第一人称动作和台词；不要写其他角色的动作、台词、心理或旁白，不要用“他/她”叙述别人。\n\n";
     if reaction_only {
         let requirement = if reaction_required {
-            "这一轮你至少要给一个反应：一个具体动作（用括号），或一句不超过20字的话；不要回答玩家的问题。"
+            "这一轮是导演要求，不能 pass：必须输出 speak:true。只写一个具体动作（用括号），或一句不超过20字的话；不要回答玩家的问题。"
         } else {
             "有反应就给一个；没有就 pass。"
         };
@@ -2381,6 +2384,18 @@ async fn run_actor_plan(
             .messages
             .insert(at, InMessage::new("system", context));
     }
+    if plan.reaction_required {
+        // 这是导演的硬要求，不是“有反应就说”。模型经常在 reasoning 里
+        // 已经想好一个动作，最后却输出 pass；把要求放到最后一层。
+        let at = request.messages.len().saturating_sub(1);
+        request.messages.insert(
+            at,
+            InMessage::new(
+                "system",
+                "[导演要求] 这一拍必须给一个反应。不能 pass，不能输出 speak:false。只能写一个具体动作（用括号）或一句不超过20字的话；不要回答玩家的问题，不要解释，不要补充背景。",
+            ),
+        );
+    }
     let mut result = tokio::time::timeout(
         Duration::from_secs(45),
         collect_actor_reply(model.clone(), request.clone(), &plan.id, &plan.name, tx),
@@ -3151,7 +3166,7 @@ mod tests {
         );
         let reaction = actor_baton_note(&note, false, "米拉", false, true, true, true);
         assert!(reaction.contains("本轮你只做反应"));
-        assert!(reaction.contains("至少要给一个反应"));
+        assert!(reaction.contains("不能 pass"));
         assert!(reaction.contains("不要回答玩家的问题"));
         assert!(reaction_only_allows(TurnType::Reaction, "嗯。", false));
         assert!(reaction_only_allows(TurnType::Full, "不知道。", false));
