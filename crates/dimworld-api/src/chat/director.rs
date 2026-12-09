@@ -1146,6 +1146,7 @@ fn director_system_prompt() -> &'static str {
 13. 只输出 JSON，不要 markdown，不要解释 JSON 之外的内容。
 14. 当前 goal 是滚动目标。玩家提出新目标时，在 state_patch.task_goal 写一句短目标；不要把第一句寒暄永远当成目标。
 15. add_scene 会真正创建一个可进入场景；只有玩家愿意走过去、或当前空间已经用尽时才用。不要连续两轮 add_scene。
+16. 你的“全局”只能是舞台事实的全局：在场、地点、时间、公开发生的事、可见物件。不得读取、引用或推断任何角色的私有记忆、内心、秘密或未说出口的反应；add_character 的 secret 只作为幕后约束，不能直接写进场景。
 
 输出格式：
 {
@@ -1750,6 +1751,15 @@ mod tests {
         .expect("add_event 应该产生舞台注");
         assert!(note.contains("井水在荡。事件：桥下响了一声。"));
         assert!(!note.contains("。。"));
+    }
+
+    #[test]
+    fn director_prompt_keeps_private_memory_off_stage() {
+        let prompt = director_system_prompt();
+        assert!(prompt.contains("舞台事实"));
+        assert!(prompt.contains("私有记忆"));
+        assert!(prompt.contains("内心"));
+        assert!(prompt.contains("不能直接写进场景"));
     }
 
     #[test]

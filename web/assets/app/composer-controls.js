@@ -14,8 +14,13 @@ const MODES = [
 ];
 const PERSPECTIVES = [
   { id: "first_person", label: "第一人称", hint: "玩家在场，只知道自己的感官" },
-  { id: "third_limited", label: "第三人称有限", hint: "镜头跟随主角，不全知" },
-  { id: "third_omniscient", label: "第三人称全知", hint: "可切全场，只建议回放" },
+  { id: "third_limited", label: "第三人称有限", hint: "镜头跟随主角，不能穿墙、不全知" },
+  {
+    id: "third_omniscient",
+    label: "第三人称全知",
+    hint: "回放/小说化专用，实时场景不可用",
+    disabled: true,
+  },
 ];
 const LANGUAGES = [
   { id: "中文", label: "中文", hint: "默认", reply: "简体中文" },
@@ -87,13 +92,18 @@ function loadComposerState() {
       ? state.groupChat?.header?.chat_metadata?.dimworld_perspective
       : null;
   const perspective = headerPerspective || safeGet(`${scopeKey()}:perspective`);
+  // 全知只用于回放/小说化；旧 header 或本地缓存里的全知，实时场景按
+  // 第三人称有限打开，避免用户选中一个后端会拒绝的值。
+  const livePerspective = perspective === "third_omniscient" ? "third_limited" : perspective;
   const language = safeGet(`${scopeKey()}:language`);
   state.composerMode = mode === "dialogue" ? "dialogue" : "narrative";
-  state.composerPerspective = PERSPECTIVES.some((item) => item.id === perspective)
-    ? perspective
+  state.composerPerspective = PERSPECTIVES.some((item) => item.id === livePerspective && !item.disabled)
+    ? livePerspective
     : "first_person";
   state.composerLanguage = LANGUAGES.some((item) => item.id === language) ? language : "中文";
-  if (headerPerspective) saveComposerState("perspective", state.composerPerspective);
+  if (headerPerspective && headerPerspective !== state.composerPerspective) {
+    saveComposerState("perspective", state.composerPerspective);
+  }
   syncLabels();
 }
 
@@ -122,8 +132,8 @@ export function composerPerspective() {
   return perspectiveOf(state.composerPerspective).id;
 }
 
-function menuOption(attributes, label, hint, checked) {
-  return `<button type="button" class="composer-menu-item" role="menuitemradio" aria-checked="${checked ? "true" : "false"}" ${attributes}>
+function menuOption(attributes, label, hint, checked, disabled = false) {
+  return `<button type="button" class="composer-menu-item" role="menuitemradio" aria-checked="${checked ? "true" : "false"}" aria-disabled="${disabled ? "true" : "false"}" ${disabled ? "disabled" : ""} ${attributes}>
     <span><b>${escapeHtml(label)}</b>${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</span>
     <span class="check" aria-hidden="true">✓</span>
   </button>`;
@@ -145,13 +155,14 @@ function renderModeMenu() {
     ).join("")}
     <div class="composer-menu-sep"></div>
     <div class="composer-menu-head">场景视角</div>
-    <p class="composer-menu-note">角色始终是自己的第一人称；这里控制旁白和镜头能知道多少。第一人称最适合实时在场。</p>
+    <p class="composer-menu-note">角色始终是自己的第一人称，只知道自己看见、听见和记得的事；这里控制旁白镜头能知道多少。全知只用于回放/小说化，不进入实时场景。</p>
     ${PERSPECTIVES.map((perspective) =>
       menuOption(
         `data-composer-perspective="${escapeAttr(perspective.id)}"`,
         perspective.label,
         perspective.hint,
         perspective.id === currentPerspective.id,
+        Boolean(perspective.disabled),
       ),
     ).join("")}
     <div class="composer-menu-sep"></div>
@@ -260,6 +271,10 @@ function setLanguage(languageId) {
 
 function setPerspective(perspectiveId) {
   const perspective = perspectiveOf(perspectiveId);
+  if (perspective.disabled) {
+    toast("全知视角只用于回放/小说化，实时场景请用第一人称或第三人称有限");
+    return;
+  }
   state.composerPerspective = perspective.id;
   saveComposerState("perspective", perspective.id);
   syncLabels();

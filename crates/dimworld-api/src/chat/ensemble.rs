@@ -83,6 +83,10 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 
 /// 场景镜头层。角色始终是自己的第一人称；这里控制旁白能知道多少、
 /// 以及画面是贴着玩家还是可以切到别处。默认第一人称在场。
+///
+/// 实时演出只允许有限视角：第一人称在场、第三人称有限。第三人称全知
+/// 会让镜头知道角色私有记忆和镜头外的事，只保留给回放/小说化，不进入
+/// 正在发生的场景。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ScenePerspective {
@@ -117,6 +121,29 @@ impl ScenePerspective {
             Self::ThirdOmniscient => "第三人称全知",
         }
     }
+
+    /// 全知镜头只用于回放/小说化，不参与正在发生的实时场景。
+    pub(crate) fn is_replay_only(self) -> bool {
+        matches!(self, Self::ThirdOmniscient)
+    }
+}
+
+/// 实时场景的视角闸门：显式请求全知会被拒绝；旧会话 header 里的全知
+/// 自动降为第三人称有限，避免打开旧场就报错。
+fn resolve_live_perspective(
+    requested: Option<ScenePerspective>,
+    stored: ScenePerspective,
+) -> Result<ScenePerspective, &'static str> {
+    let perspective = requested.unwrap_or(stored);
+    if perspective.is_replay_only() {
+        if requested.is_some() {
+            return Err(
+                "实时场景不支持第三人称全知；请切到第一人称或第三人称有限。全知只用于回放/小说化。",
+            );
+        }
+        return Ok(ScenePerspective::ThirdLimited);
+    }
+    Ok(perspective)
 }
 
 /// 一次演员输出的正式形态。`pass` 不进消息文件；另外三种都会落盘并带在消息里。
@@ -529,9 +556,12 @@ pub(crate) async fn generate_group_scene(
         .map_err(ApiError::from_store)?;
     backfill_group_speakers(&state, &group, &mut chat);
     // 视角是会话级配置：前端显式传了就先落 header，旁白和演员共用同一套。
+    // 实时场景拒绝全知；旧 header 里的全知自动降为第三人称有限。
     let requested_perspective = request.perspective;
-    let perspective = requested_perspective.unwrap_or_else(|| perspective_from_header(&chat));
-    if requested_perspective.is_some() {
+    let stored_perspective = perspective_from_header(&chat);
+    let perspective = resolve_live_perspective(requested_perspective, stored_perspective)
+        .map_err(|message| ApiError::new(StatusCode::BAD_REQUEST, message))?;
+    if perspective != stored_perspective {
         set_perspective_in_header(&mut chat, perspective);
         state
             .engine
@@ -3902,6 +3932,34 @@ mod tests {
                 .pointer("/chat_metadata/dimworld_perspective")
                 .and_then(Value::as_str),
             Some("third_limited")
+        );
+    }
+
+    #[test]
+    fn live_perspective_rejects_omniscient_and_downgrades_legacy_header() {
+        assert_eq!(
+            resolve_live_perspective(
+                Some(ScenePerspective::ThirdOmniscient),
+                ScenePerspective::FirstPerson
+            ),
+            Err(
+                "实时场景不支持第三人称全知；请切到第一人称或第三人称有限。全知只用于回放/小说化。"
+            )
+        );
+        assert_eq!(
+            resolve_live_perspective(None, ScenePerspective::ThirdOmniscient),
+            Ok(ScenePerspective::ThirdLimited)
+        );
+        assert_eq!(
+            resolve_live_perspective(
+                Some(ScenePerspective::ThirdLimited),
+                ScenePerspective::FirstPerson
+            ),
+            Ok(ScenePerspective::ThirdLimited)
+        );
+        assert_eq!(
+            resolve_live_perspective(None, ScenePerspective::FirstPerson),
+            Ok(ScenePerspective::FirstPerson)
         );
     }
 

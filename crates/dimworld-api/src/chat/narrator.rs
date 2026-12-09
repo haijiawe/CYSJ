@@ -2,7 +2,8 @@
 //!
 //! 旁白不是角色，也不是状态导演：它只把当前场景里看得见、听得见的东西写成
 //! 一段画面，不替任何角色说台词或做决定。镜头层由场景视角决定：默认是
-//! 贴着玩家的第一人称感官，也可以切到第三人称有限或全知。
+//! 贴着玩家的第一人称感官，也可以切到第三人称有限；全知只保留给回放/
+//! 小说化，不参与实时场景。
 
 use super::ensemble::{ScenePerspective, perspective_from_header, set_perspective_in_header};
 use super::*;
@@ -32,8 +33,8 @@ const NARRATOR_RULES_THIRD_LIMITED: &str = r#"你是「次元世界」的旁白 
 硬规则：
 1. 用第三人称写“玩家角色 / 他 / 她”，不要用“我”“你”指代角色。
 2. 只写镜头范围内的环境、光线、声音、气味、人物可见的动作和动作结果。
-3. 不写任何角色的内心、想法、情绪判断、台词或未说出口的反应；不替角色做决定。
-4. 镜头外的声音只写焦点人物能听到的碎片，不补全内容；镜头外的人物和事件不写。
+3. 不写任何角色的内心、想法、情绪判断、台词或未说出口的反应；不替角色做决定；不要用“他知道 / 她明白 / 仿佛”补心理。
+4. 镜头是物理的：不能穿墙、不能隔空看到另一处，也不能知道镜头外发生的事；镜头外的声音只写焦点人物能听到的碎片，不补全内容。
 5. 不推进剧情，不新增重要设定、人物、线索或反转；只写这一刻的画面。
 6. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
 7. 只输出 JSON：{"text":"..."}。"#;
@@ -473,6 +474,8 @@ mod tests {
         assert!(narrator_rules(ScenePerspective::FirstPerson).contains("玩家"));
         assert!(narrator_rules(ScenePerspective::ThirdLimited).contains("第三人称有限"));
         assert!(narrator_rules(ScenePerspective::ThirdLimited).contains("镜头范围"));
+        assert!(narrator_rules(ScenePerspective::ThirdLimited).contains("镜头是物理的"));
+        assert!(narrator_rules(ScenePerspective::ThirdLimited).contains("不能穿墙"));
         assert!(narrator_rules(ScenePerspective::ThirdOmniscient).contains("第三人称全知"));
         assert!(narrator_rules(ScenePerspective::ThirdOmniscient).contains("角色知道"));
     }
