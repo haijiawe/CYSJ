@@ -268,7 +268,9 @@ pub(crate) async fn create_group_chat(
     }
 
     let mut source: Option<(String, String, String)> = None;
-    if let Some(greeting) = body.greeting.filter(|text| !text.trim().is_empty()) {
+    let mut narrator_opening: Option<String> = None;
+    let provided_greeting = body.greeting.filter(|text| !text.trim().is_empty());
+    if let Some(greeting) = provided_greeting {
         let member_id = body
             .speaker_id
             .clone()
@@ -281,6 +283,15 @@ pub(crate) async fn create_group_chat(
             .map(|card| card.name)
             .unwrap_or_else(|_| group.name.clone());
         source = Some((member_id, name, greeting));
+    } else if let Some(scenario) = group
+        .scenario
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        // 群场景的开场属于旁白/导演，不是某个角色的台词。角色卡里的
+        // group_only_greetings 往往写的是另一幕，直接拿来当群开场会串戏。
+        narrator_opening = Some(scenario.to_string());
     } else {
         for member_id in &group.members {
             let Ok(card) = state.engine.store.load_character(member_id) else {
@@ -316,7 +327,14 @@ pub(crate) async fn create_group_chat(
         }),
         ..Default::default()
     };
-    if let Some((member_id, name, text)) = source {
+    if let Some(text) = narrator_opening {
+        let mut message = ChatMessage::assistant("旁白", text.clone());
+        message.send_date = json!(current_time_ms());
+        message.extra = json!({ "narrator": true });
+        message.swipes = vec![text];
+        message.swipe_id = 0;
+        file.messages.push(message);
+    } else if let Some((member_id, name, text)) = source {
         let text = text
             .replace("{{char}}", &name)
             .replace("<BOT>", &name)

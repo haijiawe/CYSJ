@@ -1108,6 +1108,7 @@ async fn group_greetings_selector_and_chat_settings_roundtrip() {
             id: "inn".into(),
             name: "北境旅店".into(),
             members: vec!["lyra".into(), "rowan".into()],
+            scenario: Some("雪夜旅店，门外有人敲门。".into()),
             ..Default::default()
         })
         .unwrap();
@@ -1133,6 +1134,22 @@ async fn group_greetings_selector_and_chat_settings_roundtrip() {
     assert_eq!(chat.messages[0].name, "Rowan");
     assert_eq!(chat.messages[0].mes, "Rowan 的群开场");
     assert_eq!(chat.messages[0].extra["speaker_id"], "rowan");
+
+    // 不指定开场白时，有群场景的群会话应由旁白开场，而不是拿角色卡的
+    // group_only_greetings 顶上去——后者可能写的是另一幕。
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats",
+        Some(json!({ "chat_id": "auto" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let chat = app.store.load_group_chat("inn", "auto").unwrap();
+    assert_eq!(chat.messages.len(), 1);
+    assert_eq!(chat.messages[0].name, "旁白");
+    assert_eq!(chat.messages[0].mes, "雪夜旅店，门外有人敲门。");
+    assert_eq!(chat.messages[0].extra["narrator"], true);
 
     let (status, body) = call(
         &app,
