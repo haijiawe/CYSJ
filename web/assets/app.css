@@ -219,6 +219,14 @@ a{color:inherit;text-decoration:none}
 #messages.group-chat .msg.narrator .msg-name{color:#b7a483;font-size:11px;letter-spacing:.16em}
 #messages.group-chat .msg.narrator .bubble{padding:0 2px;background:transparent;border:0;box-shadow:none;color:#a99b87;font-style:italic;line-height:1.9}
 #messages.group-chat .msg.narrator .bubble-content{display:block}
+/* 短反应和纯动作不抢完整发言的视觉重量，但仍是真实正文。 */
+#messages.group-chat .msg.turn-reaction .bubble{padding-top:9px;padding-bottom:9px;border-color:rgba(236,227,212,.07)}
+#messages.group-chat .msg.turn-reaction .bubble-content{color:#cbbda9}
+#messages.group-chat .msg.turn-nonverbal .bubble{background:transparent;border-color:transparent;box-shadow:none;padding-top:3px;padding-bottom:3px}
+#messages.group-chat .msg.turn-nonverbal .bubble-content{color:#a99b87;font-style:italic}
+/* 角色之间的低声往返是一条侧对话线程；只用一条细竖线把它和公开场面分开。 */
+#messages.group-chat .msg.aside-thread{position:relative;padding-left:12px}
+#messages.group-chat .msg.aside-thread::before{content:"";position:absolute;left:2px;top:5px;bottom:5px;width:1px;background:rgba(201,169,113,.2)}
 .msg-time{letter-spacing:.02em}
 .msg-token{
   margin-left:auto;padding:1px 5px;border:1px solid rgba(201,169,113,.16);border-radius:999px;

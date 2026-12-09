@@ -143,11 +143,15 @@ export function renderGroupMessages() {
     const hidden = !!msg.extra?.dimworld_hidden;
     const speaker = isUser ? null : findSpeaker(msg);
     const name = isNarrator ? "旁白" : (msg.name || (isUser ? effective("user_name") || "User" : speaker?.name || "角色"));
+    const turnType = msg.extra?.dimworld_turn_type || "";
+    const threadId = msg.extra?.dimworld_thread || "";
+    const turnClass = turnType === "reaction" ? " turn-reaction" : (turnType === "nonverbal" ? " turn-nonverbal" : "");
+    const threadClass = threadId.startsWith("aside-") ? " aside-thread" : "";
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
       : assistantGroupAvatar(speaker, name, msg);
     return `
-        <div class="msg${isUser ? " user" : ""}${isNarrator ? " narrator" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
+        <div class="msg${isUser ? " user" : ""}${isNarrator ? " narrator" : ""}${hidden ? " hidden-msg" : ""}${turnClass}${threadClass}" data-index="${index}" data-turn-type="${escapeAttr(turnType)}" data-thread="${escapeAttr(threadId)}">
           ${avatar}
           <div class="msg-body">
             <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${msg.extra?.dimworld_aside_to ? relationLabel("低声给", msg.extra.dimworld_aside_to) : (msg.extra?.dimworld_reply_to ? relationLabel("回", msg.extra.dimworld_reply_to) : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>

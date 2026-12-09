@@ -351,10 +351,10 @@ mod browser_ui;
 mod creator;
 #[path = "chat/ensemble.rs"]
 mod ensemble;
-#[path = "chat/narrator.rs"]
-mod narrator;
 #[path = "settings/mcp.rs"]
 mod mcp_admin;
+#[path = "chat/narrator.rs"]
+mod narrator;
 #[path = "creation/novel/mod.rs"]
 mod novel;
 #[path = "memory/recall.rs"]

@@ -868,6 +868,17 @@ function appendSpeakerStreaming(speaker) {
   return row;
 }
 
+function setTurnVisual(row, turnType, threadId) {
+  if (!row) return;
+  const turn = (turnType || "").trim();
+  const thread = (threadId || "").trim();
+  row.dataset.turnType = turn;
+  row.dataset.thread = thread;
+  row.classList.toggle("turn-reaction", turn === "reaction");
+  row.classList.toggle("turn-nonverbal", turn === "nonverbal");
+  row.classList.toggle("aside-thread", thread.startsWith("aside-"));
+}
+
 function setReplyTarget(row, target, asideTo) {
   const label = row?.querySelector(".msg-reply");
   if (!label) return;
@@ -1058,6 +1069,7 @@ export async function runFreeScene() {
         const row = drafts.get(key);
         if (row) {
           revealStreaming(row, true);
+          setTurnVisual(row, event.turn_type, event.thread_id);
           setReplyTarget(row, event.reply_to, event.aside_to);
           const target = row.querySelector(".bubble-content");
           if (target) target.textContent = event.text || "";

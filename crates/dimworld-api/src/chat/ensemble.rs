@@ -17,6 +17,14 @@ const DEFAULT_MAX_MESSAGES: usize = 4;
 const MAX_MESSAGES: usize = 6;
 #[allow(dead_code)]
 const MAX_ACTOR_CALLS: usize = 4;
+/// 十余人场景只让焦点簇进入模型调用；其余在场者作为背景簇记 pass。
+const LARGE_CAST_THRESHOLD: usize = 8;
+const MEDIUM_CAST_THRESHOLD: usize = 5;
+const LARGE_CAST_FOCUS: usize = 3;
+const MEDIUM_CAST_FOCUS: usize = 4;
+/// 一条侧对话线程最多四句（A→B→A→B）；超过就不再自动续。
+const MAX_THREAD_TURNS: usize = 4;
+const FOCUS_KEY: &str = "dimworld_focus";
 const ACTOR_MAX_TOKENS: u32 = 900;
 const REACTION_MAX_TOKENS: u32 = 600;
 /// 群聊演员必须尽快出正文；主模型如果是 high reasoning，单句要等十几秒。
@@ -97,6 +105,93 @@ impl ScenePerspective {
     }
 }
 
+/// 一次演员输出的正式形态。`pass` 不进消息文件；另外三种都会落盘并带在消息里。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TurnType {
+    #[default]
+    Full,
+    /// “嗯”“好”“哈哈”这类短反应；一轮最多两句，避免全员附和。
+    Reaction,
+    /// 只有动作/神态，没有台词。
+    Nonverbal,
+    Pass,
+}
+
+impl TurnType {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Reaction => "reaction",
+            Self::Nonverbal => "nonverbal",
+            Self::Pass => "pass",
+        }
+    }
+
+    fn from_key(value: &str) -> Option<Self> {
+        match value.trim() {
+            "full" => Some(Self::Full),
+            "reaction" => Some(Self::Reaction),
+            "nonverbal" => Some(Self::Nonverbal),
+            "pass" => Some(Self::Pass),
+            _ => None,
+        }
+    }
+
+    /// 模型没写 `turn_type` 时按正文推断；显式字段仍优先，但不允许
+    /// 用 `reaction` 藏一整段话，或用 `nonverbal` 藏引号台词。
+    fn resolve(explicit: Option<&str>, text: &str) -> Self {
+        let text = text.trim();
+        if text.is_empty() {
+            return Self::Pass;
+        }
+        let inferred = infer_turn_type(text);
+        match explicit.and_then(Self::from_key) {
+            Some(Self::Pass) => Self::Full,
+            Some(Self::Reaction) if inferred == Self::Full => Self::Full,
+            Some(Self::Nonverbal) if inferred == Self::Full => Self::Full,
+            Some(value) => value,
+            None => inferred,
+        }
+    }
+}
+
+fn infer_turn_type(text: &str) -> TurnType {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return TurnType::Pass;
+    }
+    if is_nonverbal_text(trimmed) {
+        return TurnType::Nonverbal;
+    }
+    let visible: String = trimmed.chars().filter(|ch| !ch.is_whitespace()).collect();
+    if visible.chars().count() <= 4
+        && !visible.contains(['？', '?'])
+        && !visible.contains("说")
+        && !visible.contains("问")
+    {
+        return TurnType::Reaction;
+    }
+    TurnType::Full
+}
+
+/// 整条正文只由括号动作组成，才算非语言；括号里夹台词仍按完整发言。
+fn is_nonverbal_text(text: &str) -> bool {
+    let mut depth = 0usize;
+    let mut outside = String::new();
+    for ch in text.chars() {
+        match ch {
+            '（' | '(' => depth += 1,
+            '）' | ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => outside.push(ch),
+            _ => {}
+        }
+    }
+    outside.trim().is_empty()
+        && !text.contains(['“', '”', '"', '「', '」'])
+        && text.chars().any(|ch| matches!(ch, '（' | '('))
+}
+
 const PERSPECTIVE_KEY: &str = "dimworld_perspective";
 
 /// 视角跟着聊天文件走；旧会话没有这个字段时按第一人称处理。
@@ -121,6 +216,111 @@ pub(crate) fn set_perspective_in_header(chat: &mut ChatFile, perspective: SceneP
         .as_object_mut()
         .expect("chat_metadata 已确保为对象")
         .insert(PERSPECTIVE_KEY.into(), json!(perspective.as_str()));
+}
+
+fn focus_from_header(chat: &ChatFile) -> Vec<String> {
+    chat.header
+        .pointer("/chat_metadata/dimworld_focus")
+        .and_then(Value::as_array)
+        .map(|ids| {
+            ids.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 焦点簇跟着会话走。十余人场景下一轮仍从同一小簇里接话，
+/// 不会每轮都随机换一批人，除非玩家点名了别人。
+fn set_focus_in_header(chat: &mut ChatFile, focus: &[String]) -> bool {
+    if focus.is_empty() || focus_from_header(chat) == focus {
+        return false;
+    }
+    if !chat.header.is_object() {
+        chat.header = json!({ "chat_metadata": {} });
+    }
+    let header = chat.header.as_object_mut().expect("header 已确保为对象");
+    let metadata = header.entry("chat_metadata").or_insert_with(|| json!({}));
+    if !metadata.is_object() {
+        *metadata = json!({});
+    }
+    metadata
+        .as_object_mut()
+        .expect("chat_metadata 已确保为对象")
+        .insert(FOCUS_KEY.into(), json!(focus));
+    true
+}
+
+fn scene_focus_limit(cast_len: usize) -> usize {
+    if cast_len >= LARGE_CAST_THRESHOLD {
+        LARGE_CAST_FOCUS
+    } else if cast_len >= MEDIUM_CAST_THRESHOLD {
+        MEDIUM_CAST_FOCUS
+    } else {
+        cast_len
+    }
+}
+
+/// 焦点簇 = 被点名的人 + 主接话人 + 上一句公开说话人 + 已保存焦点 + 权重高的人。
+/// 背景簇不会进入模型调用，只记 pass；这样十余人不会变成十几个并发 Agent。
+fn select_scene_focus(
+    cast_cards: &[(String, CharacterCard)],
+    addressed_names: &[String],
+    baton_id: &str,
+    last_speaker: Option<&str>,
+    saved_focus: &[String],
+    group: &Group,
+    user_input: &str,
+    limit: usize,
+) -> Vec<String> {
+    let mut focus: Vec<String> = Vec::new();
+    let push = |id: &str, focus: &mut Vec<String>| {
+        if focus.len() < limit
+            && cast_cards.iter().any(|(cast_id, _)| cast_id == id)
+            && !focus.iter().any(|known| known == id)
+        {
+            focus.push(id.to_string());
+        }
+    };
+    for name in addressed_names {
+        if let Some((id, _)) = cast_cards.iter().find(|(_, card)| &card.name == name) {
+            push(id, &mut focus);
+        }
+    }
+    push(baton_id, &mut focus);
+    if let Some(last) = last_speaker {
+        push(last, &mut focus);
+    }
+    // 没有新点名时保持原来的焦点簇，人物关系不会每轮重置。
+    if addressed_names.is_empty() {
+        for id in saved_focus {
+            push(id, &mut focus);
+        }
+    }
+    let mut rest: Vec<&(String, CharacterCard)> = cast_cards
+        .iter()
+        .filter(|(id, _)| !focus.iter().any(|known| known == id))
+        .collect();
+    rest.sort_by_key(|(id, card)| {
+        std::cmp::Reverse(actor_priority(
+            group,
+            user_input,
+            id,
+            &card.name,
+            0,
+            last_speaker,
+        ))
+    });
+    for (id, _) in rest {
+        if focus.len() >= limit {
+            break;
+        }
+        focus.push(id.clone());
+    }
+    focus
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,6 +355,7 @@ struct SceneCast {
     present: Vec<String>,
 }
 
+#[derive(Clone)]
 struct SceneActorPlan {
     id: String,
     name: String,
@@ -194,6 +395,7 @@ struct ActorDraft {
     reply_to: Option<String>,
     /// 只给 reply_to 听的低声道白；其他在场角色不会进入上下文。
     aside_to: Option<String>,
+    turn_type: TurnType,
     timed_world_info: TimedWorldInfo,
 }
 
@@ -204,14 +406,18 @@ struct ActorDecision {
     delay_ms: u64,
     reply_to: Option<String>,
     aside: bool,
+    turn_type: Option<String>,
 }
 
 /// 同一轮里已经落盘的一句，用来给后面的演员接话。
 struct SaidLine {
+    speaker_id: String,
     name: String,
     text: String,
     reply_to: Option<String>,
     aside_to: Option<String>,
+    turn_type: TurnType,
+    thread_id: Option<String>,
     /// 只有这些角色听见了；`None` 表示全场公开。
     earshot: Option<Vec<String>>,
 }
@@ -220,6 +426,14 @@ enum ActorOutcome {
     Draft(ActorDraft),
     Passed,
     Failed(String),
+}
+
+#[derive(Debug, Clone)]
+struct PrivateThread {
+    id: String,
+    next_id: String,
+    other_id: String,
+    other_name: String,
 }
 
 pub(crate) async fn generate_group_scene(
@@ -444,9 +658,28 @@ pub(crate) async fn generate_group_scene(
         request.author_note.as_deref(),
     )
     .unwrap_or_default();
+    // 十余人不能每轮把全场都塞进模型：只选一个焦点簇。被点名的人全部保留，
+    // 再留主接话人、上一句说话人和会话里已经稳定的焦点。
+    let saved_focus = focus_from_header(&chat);
+    let focus_limit = scene_focus_limit(cast_cards.len())
+        .max(addressees.names.len() + usize::from(!addressees.names.is_empty()))
+        .max(1);
+    let focus_ids = select_scene_focus(
+        &cast_cards,
+        &addressees.names,
+        &baton_id,
+        last_speaker.as_deref(),
+        &saved_focus,
+        &group,
+        &user_input,
+        focus_limit,
+    );
 
-    let mut plans = Vec::with_capacity(cast_cards.len());
+    let mut plans = Vec::with_capacity(focus_ids.len());
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
+        if !focus_ids.iter().any(|id| id == &speaker_id) {
+            continue;
+        }
         let is_baton = speaker_id == baton_id;
         let actor_input = apply_character_regex_scripts(&card, &user_input, RegexTarget::UserInput);
         let actor_note = actor_baton_note(&note, is_baton, &baton_name, multi_mode, must_reply);
@@ -555,6 +788,7 @@ pub(crate) async fn generate_group_scene(
     if pending_note.is_some() || saved.variables() != next_variables {
         saved.set_variables(&next_variables);
     }
+    set_focus_in_header(&mut saved, &focus_ids);
     let mut user_message = ChatMessage::user(user_name, user_input.clone());
     if let Some(target) = private_to.as_deref() {
         user_message.set_visibility(true, &[target.to_string()]);
@@ -591,6 +825,15 @@ pub(crate) async fn generate_group_scene(
         .save_group_chat(&group_id, &chat_id, &saved)
         .map_err(ApiError::from_store)?;
     let mut message_count = saved.messages.len();
+    let turn_index = saved
+        .messages
+        .iter()
+        .filter(|message| message.is_user)
+        .count();
+    let base_thread_id = format!("turn-{turn_index}");
+    // 侧对话续写只用焦点簇里已经建好的演员上下文，不再为背景角色生成。
+    let thread_plan_pool = plans.clone();
+    let focus_ids_for_task = focus_ids.clone();
 
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     let engine = state.engine.clone();
@@ -610,6 +853,10 @@ pub(crate) async fn generate_group_scene(
     let baton_name_for_task = baton_name.clone();
     let max_messages_for_task = max_messages;
     let multi_mode_for_task = multi_mode;
+    let focus_ids_for_task = focus_ids_for_task;
+    let base_thread_id_for_task = base_thread_id.clone();
+    let turn_index_for_task = turn_index;
+    let thread_plan_pool_for_task = thread_plan_pool;
     let force_all_attempts = !request.speaker_ids.is_empty();
 
     tokio::spawn(async move {
@@ -667,14 +914,15 @@ pub(crate) async fn generate_group_scene(
         let mut spoke = 0usize;
         let mut failed = 0usize;
         let mut baton_spoke = false;
+        let mut reaction_lines = 0usize;
 
         for (index, plan) in attempts.into_iter().enumerate() {
             if tx.is_closed() {
                 return;
             }
-            if !force_all_attempts && spoke >= effective_max_messages {
-                // 这一轮已经够两条（或点名数量）了，剩下不再调用模型，
-                // 但仍发 pass，避免 UI 和 floor log 漏人。
+            if !force_all_attempts && (spoke >= effective_max_messages || reaction_lines >= 2) {
+                // 这一轮已经够两条（或点名数量），或已经连着两句短反应/
+                // 动作，剩下不再调用模型，但仍发 pass。
                 passed.push((plan.id.clone(), plan.name.clone()));
                 send_event(
                     &tx,
@@ -795,6 +1043,13 @@ pub(crate) async fn generate_group_scene(
                     };
                     let aside_display = aside_to.as_deref().map(display_target);
                     let reply_display = draft.reply_to.as_deref().map(display_target);
+                    let thread_id = thread_id_for_reply(
+                        turn_index_for_task,
+                        &base_thread_id_for_task,
+                        &draft.id,
+                        aside_to.as_deref(),
+                        &actor_ids_for_task,
+                    );
                     match commit_actor_reply(
                         &engine,
                         &group_id_for_task,
@@ -808,6 +1063,8 @@ pub(crate) async fn generate_group_scene(
                         reply_display.clone(),
                         aside_display.as_deref(),
                         earshot.as_deref(),
+                        draft.turn_type,
+                        Some(&thread_id),
                         &present_ids_for_task,
                     ) {
                         Ok(chat) => {
@@ -816,12 +1073,24 @@ pub(crate) async fn generate_group_scene(
                             if is_baton {
                                 baton_spoke = true;
                             }
+                            if addressed_names.is_empty()
+                                && !multi_mode_for_task
+                                && matches!(
+                                    draft.turn_type,
+                                    TurnType::Reaction | TurnType::Nonverbal
+                                )
+                            {
+                                reaction_lines += 1;
+                            }
                             spoke_ids.push(speaker_id.clone());
                             said.push(SaidLine {
+                                speaker_id: speaker_id.clone(),
                                 name: speaker_name.clone(),
                                 text: text.clone(),
                                 reply_to: reply_display.clone(),
                                 aside_to: aside_display.clone(),
+                                turn_type: draft.turn_type,
+                                thread_id: Some(thread_id.clone()),
                                 earshot: earshot.clone(),
                             });
                             send_event(
@@ -833,6 +1102,8 @@ pub(crate) async fn generate_group_scene(
                                     message_count,
                                     reply_to: reply_display,
                                     aside_to: aside_display,
+                                    turn_type: Some(draft.turn_type.as_str().to_string()),
+                                    thread_id: Some(thread_id),
                                 },
                             )
                             .await;
@@ -874,6 +1145,139 @@ pub(crate) async fn generate_group_scene(
                     )
                     .await;
                 }
+            }
+        }
+
+        // 侧对话线程：最后一句如果是角色对另一个角色低声，就允许这条
+        // 线程继续到最多四句，形成 A→B→A→B。只续同一对角色，
+        // 且强制继续低声，避免私聊内容漏进公开舞台。
+        if !force_all_attempts && !is_private_scene {
+            let mut extra_calls = 0usize;
+            while extra_calls < MAX_THREAD_TURNS.saturating_sub(1) && !tx.is_closed() {
+                let Some(thread) = active_private_thread(&said, &actor_ids_for_task) else {
+                    break;
+                };
+                let Some(plan) = thread_plan_pool_for_task
+                    .iter()
+                    .find(|plan| plan.id == thread.next_id)
+                    .cloned()
+                else {
+                    break;
+                };
+                let estimate = plan.prompt_tokens as u64
+                    + plan
+                        .request
+                        .max_tokens
+                        .unwrap_or(REACTION_MAX_TOKENS)
+                        .min(ACTOR_MAX_TOKENS) as u64;
+                let Ok(extra_quota) = reserve_token_quota_for(&state_for_task, estimate).await
+                else {
+                    break;
+                };
+                let context = side_thread_context(&thread, &said, &plan.id);
+                send_event(
+                    &tx,
+                    StreamEvent::ActorStart {
+                        speaker_id: thread.next_id.clone(),
+                        speaker_name: plan.name.clone(),
+                        index: spoke + extra_calls,
+                    },
+                )
+                .await;
+                let outcome = run_actor_plan(
+                    &engine,
+                    model.clone(),
+                    &rules_for_tasks,
+                    &actor_names,
+                    &chat_id_for_task,
+                    plan,
+                    Some(context),
+                    &tx,
+                )
+                .await;
+                extra_quota.settle().await;
+                let ActorOutcome::Draft(draft) = outcome else {
+                    break;
+                };
+                let ActorDraft {
+                    id,
+                    name,
+                    text,
+                    reasoning,
+                    turn_type,
+                    timed_world_info,
+                    ..
+                } = draft;
+                if text.trim().is_empty()
+                    || said.iter().any(|line| text_too_similar(&line.text, &text))
+                {
+                    break;
+                }
+                let earshot = vec![thread.next_id.clone(), thread.other_id.clone()];
+                let target = thread.other_name.clone();
+                match commit_actor_reply(
+                    &engine,
+                    &group_id_for_task,
+                    &chat_id_for_task,
+                    &id,
+                    &name,
+                    None,
+                    &timed_world_info,
+                    &text,
+                    reasoning,
+                    Some(target.clone()),
+                    Some(target.as_str()),
+                    Some(earshot.as_slice()),
+                    turn_type,
+                    Some(thread.id.as_str()),
+                    &present_ids_for_task,
+                ) {
+                    Ok(chat) => {
+                        message_count = chat.messages.len();
+                        spoke += 1;
+                        spoke_ids.push(id.clone());
+                        said.push(SaidLine {
+                            speaker_id: id.clone(),
+                            name: name.clone(),
+                            text: text.clone(),
+                            reply_to: Some(target.clone()),
+                            aside_to: Some(target.clone()),
+                            turn_type,
+                            thread_id: Some(thread.id.clone()),
+                            earshot: Some(earshot),
+                        });
+                        send_event(
+                            &tx,
+                            StreamEvent::ActorDone {
+                                speaker_id: id,
+                                speaker_name: name,
+                                text,
+                                message_count,
+                                reply_to: Some(target.clone()),
+                                aside_to: Some(target),
+                                turn_type: Some(turn_type.as_str().to_string()),
+                                thread_id: Some(thread.id),
+                            },
+                        )
+                        .await;
+                        extra_calls += 1;
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, "侧对话线程：续写落盘失败");
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 焦点簇以外的在场者属于背景簇：没有收到这条广播，也不产生模型调用。
+        // 只记进 floor log，供调试和后续策略使用；不向前端发一串 pass 动画。
+        for (name, id) in actor_ids_for_task.iter() {
+            if focus_ids_for_task.iter().any(|focus_id| focus_id == id) {
+                continue;
+            }
+            if !passed.iter().any(|(known_id, _)| known_id == id) {
+                passed.push((id.clone(), name.clone()));
             }
         }
 
@@ -1416,6 +1820,88 @@ fn aside_earshot(
     Some(vec![speaker_id.to_string(), target_id])
 }
 
+fn aside_thread_id(turn_index: usize, left_id: &str, right_id: &str) -> String {
+    let (left, right) = if left_id <= right_id {
+        (left_id, right_id)
+    } else {
+        (right_id, left_id)
+    };
+    format!("aside-{turn_index}-{left}-{right}")
+}
+
+fn thread_id_for_reply(
+    turn_index: usize,
+    base_thread_id: &str,
+    speaker_id: &str,
+    aside_to: Option<&str>,
+    actor_ids_by_name: &[(String, String)],
+) -> String {
+    let Some(target_id) = aside_to.and_then(|target| {
+        actor_ids_by_name
+            .iter()
+            .find(|(name, _)| name == target)
+            .map(|(_, id)| id.clone())
+    }) else {
+        return base_thread_id.to_string();
+    };
+    if target_id == speaker_id {
+        return base_thread_id.to_string();
+    }
+    aside_thread_id(turn_index, speaker_id, &target_id)
+}
+
+/// 主循环结束后，如果最后两句是两个角色互相低声，就把这条侧对话
+/// 再续一到两拍。只续同一对角色，且最多四句，避免变成无限私聊。
+fn active_private_thread(
+    said: &[SaidLine],
+    actor_ids_by_name: &[(String, String)],
+) -> Option<PrivateThread> {
+    let last = said.last()?;
+    let thread_id = last.thread_id.clone()?;
+    let target_id = actor_ids_by_name
+        .iter()
+        .find(|(name, _)| Some(name.as_str()) == last.aside_to.as_deref())
+        .map(|(_, id)| id.clone())?;
+    if target_id == last.speaker_id {
+        return None;
+    }
+    let turns = said
+        .iter()
+        .filter(|line| line.thread_id.as_deref() == Some(thread_id.as_str()))
+        .count();
+    if turns >= MAX_THREAD_TURNS {
+        return None;
+    }
+    // 如果上一句正是目标在回最后一句，下一拍轮到最初说话的人；
+    // 否则这是侧对话的第一句，先让被低声叫住的人回应。
+    let prev = said.get(said.len().saturating_sub(2));
+    let alternating = said.len() >= 2
+        && prev.is_some_and(|prev| {
+            prev.speaker_id == target_id
+                && prev.aside_to.as_deref() == Some(last.name.as_str())
+                && prev.thread_id.as_deref() == Some(thread_id.as_str())
+        });
+    let next_id = if alternating {
+        prev.map(|prev| prev.speaker_id.clone())
+            .unwrap_or(target_id.clone())
+    } else {
+        target_id
+    };
+    let other_id = last.speaker_id.clone();
+    let other_name = last.name.clone();
+    let next_known = actor_ids_by_name.iter().any(|(_, id)| id == &next_id);
+    let other_known = actor_ids_by_name.iter().any(|(_, id)| id == &other_id);
+    if !next_known || !other_known {
+        return None;
+    }
+    Some(PrivateThread {
+        id: thread_id,
+        next_id,
+        other_id,
+        other_name,
+    })
+}
+
 fn actor_priority(
     group: &Group,
     user_input: &str,
@@ -1508,6 +1994,12 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
             delay_ms: value.get("delay_ms").and_then(Value::as_u64).unwrap_or(600),
             reply_to,
             aside: value.get("aside").and_then(Value::as_bool).unwrap_or(false),
+            turn_type: value
+                .get("turn_type")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned),
         };
     }
 
@@ -1531,6 +2023,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
                 delay_ms: 600,
                 reply_to: None,
                 aside: false,
+                turn_type: None,
             };
         }
     }
@@ -1545,6 +2038,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
         delay_ms: 600,
         reply_to: None,
         aside: false,
+        turn_type: None,
     }
 }
 
@@ -1782,6 +2276,7 @@ async fn run_actor_plan(
             if text.trim().is_empty() {
                 return ActorOutcome::Passed;
             }
+            let turn_type = TurnType::resolve(decision.turn_type.as_deref(), &text);
             let reply_to = normalize_reply_to(
                 decision.reply_to.as_deref(),
                 &plan.name,
@@ -1819,6 +2314,7 @@ async fn run_actor_plan(
                 delay_ms: decision.delay_ms.min(1200),
                 reply_to,
                 aside_to,
+                turn_type,
                 timed_world_info: plan.timed_world_info,
             })
         }
@@ -1873,9 +2369,24 @@ fn scene_round_context(
                 None => line.name.clone(),
             },
         };
+        let label = match line.turn_type {
+            TurnType::Reaction => format!("{label}（短反应）"),
+            TurnType::Nonverbal => format!("{label}（动作）"),
+            _ => label,
+        };
         context.push_str(&format!("{label}：{clipped}\n"));
     }
     context.push_str("如果你要接，只回最后一条或玩家，不要复述。");
+    context
+}
+
+fn side_thread_context(thread: &PrivateThread, said: &[SaidLine], listener_id: &str) -> String {
+    let mut context = scene_round_context(said, &thread.other_name, true, listener_id);
+    context.push_str(&format!(
+        "\n[侧对话线程] 你和{}正在低声交谈，只有你们两人听得见。上一句是{}说的；你可以回一句，也可以结束。\n\
+         如果回，必须写 `aside:true`、`to:\"{}\"`；不要公开，不要替别人说话，不要写旁白。\n",
+        thread.other_name, thread.other_name, thread.other_name
+    ));
     context
 }
 
@@ -2118,6 +2629,33 @@ fn set_message_reply_to(message: &mut ChatMessage, target: Option<&str>) {
     }
 }
 
+fn set_message_turn_type(message: &mut ChatMessage, turn_type: TurnType) {
+    if !message.extra.is_object() {
+        message.extra = serde_json::json!({});
+    }
+    if let Some(object) = message.extra.as_object_mut() {
+        object.insert(
+            "dimworld_turn_type".into(),
+            serde_json::json!(turn_type.as_str()),
+        );
+    }
+}
+
+fn set_message_thread(message: &mut ChatMessage, thread_id: Option<&str>) {
+    let Some(thread_id) = thread_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return;
+    };
+    if !message.extra.is_object() {
+        message.extra = serde_json::json!({});
+    }
+    if let Some(object) = message.extra.as_object_mut() {
+        object.insert(
+            "dimworld_thread".into(),
+            serde_json::json!(thread_id.to_string()),
+        );
+    }
+}
+
 fn set_message_earshot(
     message: &mut ChatMessage,
     aside_to: Option<&str>,
@@ -2270,6 +2808,8 @@ fn commit_actor_reply(
     reply_to: Option<String>,
     aside_to: Option<&str>,
     earshot: Option<&[String]>,
+    turn_type: TurnType,
+    thread_id: Option<&str>,
     present_ids: &[String],
 ) -> Result<ChatFile, String> {
     let mut chat = engine
@@ -2296,6 +2836,8 @@ fn commit_actor_reply(
     }
     set_message_reply_to(&mut assistant, reply_to.as_deref());
     set_message_earshot(&mut assistant, aside_to, earshot);
+    set_message_turn_type(&mut assistant, turn_type);
+    set_message_thread(&mut assistant, thread_id);
     set_message_present(&mut assistant, present_ids);
     dimworld_core::story_time::stamp_next(&chat.messages, &mut assistant);
     chat.messages.push(assistant);
@@ -2607,17 +3149,23 @@ mod tests {
     fn scene_round_context_carries_prior_lines_and_baton_fallback() {
         let said = vec![
             SaidLine {
+                speaker_id: "erin".to_string(),
                 name: "艾琳".to_string(),
                 text: "我听见了。".to_string(),
                 reply_to: None,
                 aside_to: None,
+                turn_type: TurnType::Full,
+                thread_id: None,
                 earshot: None,
             },
             SaidLine {
+                speaker_id: "baron".to_string(),
                 name: "巴伦".to_string(),
                 text: "别急。".to_string(),
                 reply_to: Some("艾琳".to_string()),
                 aside_to: None,
+                turn_type: TurnType::Full,
+                thread_id: None,
                 earshot: None,
             },
         ];
@@ -2635,24 +3183,30 @@ mod tests {
     fn scene_round_context_hides_aside_from_other_listeners() {
         let said = vec![
             SaidLine {
+                speaker_id: "baron".to_string(),
                 name: "巴伦".to_string(),
                 text: "别走。".to_string(),
                 reply_to: Some("艾琳".to_string()),
                 aside_to: Some("艾琳".to_string()),
-                earshot: Some(vec!["巴伦".into(), "艾琳".into()]),
+                turn_type: TurnType::Full,
+                thread_id: Some("aside-1-baron-erin".to_string()),
+                earshot: Some(vec!["baron".into(), "erin".into()]),
             },
             SaidLine {
+                speaker_id: "erin".to_string(),
                 name: "艾琳".to_string(),
                 text: "我不走。".to_string(),
                 reply_to: Some("巴伦".to_string()),
                 aside_to: None,
+                turn_type: TurnType::Full,
+                thread_id: Some("turn-1".to_string()),
                 earshot: None,
             },
         ];
         let listener = scene_round_context(&said, "米拉", false, "米拉");
         assert!(!listener.contains("别走。"));
         assert!(listener.contains("艾琳（回巴伦）：我不走。"));
-        let target = scene_round_context(&said, "米拉", false, "艾琳");
+        let target = scene_round_context(&said, "米拉", false, "erin");
         assert!(target.contains("巴伦（低声给艾琳）：别走。"));
     }
 
@@ -2717,6 +3271,134 @@ mod tests {
         assert_eq!(message.extra["speaker_id"], "mira");
         assert_eq!(message.extra["present"][0], "mira");
         assert_eq!(message.extra["present"][1], "lyra");
+    }
+
+    #[test]
+    fn turn_type_prefers_explicit_but_blocks_hidden_long_lines() {
+        assert_eq!(
+            TurnType::resolve(Some("reaction"), "嗯。"),
+            TurnType::Reaction
+        );
+        assert_eq!(
+            TurnType::resolve(Some("reaction"), "我把剑横在门口，谁也别想进来。"),
+            TurnType::Full
+        );
+        assert_eq!(
+            TurnType::resolve(Some("nonverbal"), "（把伞收起）"),
+            TurnType::Nonverbal
+        );
+        assert_eq!(
+            TurnType::resolve(Some("pass"), "我还在这里。"),
+            TurnType::Full
+        );
+        assert_eq!(TurnType::resolve(None, "（沉默）"), TurnType::Nonverbal);
+        assert_eq!(TurnType::resolve(None, "好。"), TurnType::Reaction);
+    }
+
+    #[test]
+    fn private_thread_ids_pair_both_directions() {
+        let actors = vec![
+            ("沈照微".to_string(), "shen".to_string()),
+            ("陆无咎".to_string(), "lu".to_string()),
+        ];
+        let left = thread_id_for_reply(3, "turn-3", "shen", Some("陆无咎"), &actors);
+        let right = thread_id_for_reply(3, "turn-3", "lu", Some("沈照微"), &actors);
+        assert_eq!(left, right);
+        assert_eq!(left, "aside-3-lu-shen");
+    }
+
+    #[test]
+    fn active_private_thread_continues_alternating_aside() {
+        let thread = "aside-3-lu-shen".to_string();
+        let said = vec![
+            SaidLine {
+                speaker_id: "shen".to_string(),
+                name: "沈照微".to_string(),
+                text: "别出声。".to_string(),
+                reply_to: None,
+                aside_to: Some("陆无咎".to_string()),
+                turn_type: TurnType::Full,
+                thread_id: Some(thread.clone()),
+                earshot: Some(vec!["shen".into(), "lu".into()]),
+            },
+            SaidLine {
+                speaker_id: "lu".to_string(),
+                name: "陆无咎".to_string(),
+                text: "怎么了。".to_string(),
+                reply_to: None,
+                aside_to: Some("沈照微".to_string()),
+                turn_type: TurnType::Full,
+                thread_id: Some(thread),
+                earshot: Some(vec!["shen".into(), "lu".into()]),
+            },
+        ];
+        let actors = vec![
+            ("沈照微".to_string(), "shen".to_string()),
+            ("陆无咎".to_string(), "lu".to_string()),
+        ];
+        let active = active_private_thread(&said, &actors).expect("侧对话应续写");
+        assert_eq!(active.next_id, "shen");
+        assert_eq!(active.other_id, "lu");
+        assert_eq!(active.other_name, "陆无咎");
+    }
+
+    #[test]
+    fn active_private_thread_starts_from_single_aside() {
+        let said = vec![SaidLine {
+            speaker_id: "lyra".to_string(),
+            name: "Lyra".to_string(),
+            text: "今晚谁在门外？".to_string(),
+            reply_to: Some("Rowan".to_string()),
+            aside_to: Some("Rowan".to_string()),
+            turn_type: TurnType::Full,
+            thread_id: Some("aside-1-lyra-rowan".to_string()),
+            earshot: Some(vec!["lyra".into(), "rowan".into()]),
+        }];
+        let actors = vec![
+            ("Lyra".to_string(), "lyra".to_string()),
+            ("Rowan".to_string(), "rowan".to_string()),
+        ];
+        let active = active_private_thread(&said, &actors).expect("第一句低声后应让目标回应");
+        assert_eq!(active.next_id, "rowan");
+        assert_eq!(active.other_name, "Lyra");
+    }
+
+    #[test]
+    fn large_cast_focus_keeps_small_cluster_and_saved_focus() {
+        let cards: Vec<(String, CharacterCard)> = (0..10)
+            .map(|index| {
+                (
+                    format!("id{index}"),
+                    CharacterCard {
+                        id: format!("id{index}"),
+                        name: format!("角色{index}"),
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect();
+        let group = Group {
+            id: "inn".into(),
+            members: cards.iter().map(|(id, _)| id.clone()).collect(),
+            ..Default::default()
+        };
+        let focus = select_scene_focus(
+            &cards,
+            &["角色9".to_string()],
+            "id0",
+            None,
+            &["id1".to_string()],
+            &group,
+            "角色9 在吗",
+            3,
+        );
+        assert_eq!(focus.len(), 3);
+        assert!(focus.iter().any(|id| id == "id9"));
+        assert!(focus.iter().any(|id| id == "id0"));
+        assert!(focus.iter().any(|id| id == "id1"));
+        assert_eq!(scene_focus_limit(3), 3);
+        assert_eq!(scene_focus_limit(6), 4);
+        assert_eq!(scene_focus_limit(10), 3);
     }
 
     #[test]

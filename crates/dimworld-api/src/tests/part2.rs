@@ -1731,6 +1731,8 @@ async fn generate_group_scene_persists_aside_earshot() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let raw = body["raw"].as_str().unwrap_or_default();
     assert!(raw.contains("\"aside_to\""), "{raw}");
+    assert!(raw.contains("\"turn_type\":\"full\""), "{raw}");
+    assert!(raw.contains("\"thread_id\":\"turn-"), "{raw}");
     let chat = app.store.load_group_chat("inn", "night").unwrap();
     let reply = chat
         .messages
@@ -1739,12 +1741,51 @@ async fn generate_group_scene_persists_aside_earshot() {
         .expect("演员消息应落盘");
     assert_eq!(reply.extra["dimworld_aside_to"], "你");
     assert_eq!(reply.extra["dimworld_reply_to"], "你");
+    assert_eq!(reply.extra["dimworld_turn_type"], "full");
+    assert_eq!(reply.extra["dimworld_thread"], "turn-1");
     let earshot = reply.extra["dimworld_earshot"]
         .as_array()
         .expect("低声话应带听觉范围");
     assert!(earshot.iter().any(|id| id == "lyra"));
     assert!(earshot.iter().any(|id| id == "user"));
     assert!(!earshot.iter().any(|id| id == "rowan"));
+}
+
+#[tokio::test]
+async fn generate_group_scene_continues_private_thread_for_two_extra_turns() {
+    let app = group_app(Arc::new(SceneAuditModel {
+        outputs: vec![
+            r#"{"speak":true,"text":"今晚谁在门外？","to":"Rowan","aside":true}"#.into(),
+            r#"{"speak":true,"text":"巡夜的师兄。","to":"Lyra","aside":true}"#.into(),
+            r#"{"speak":true,"text":"别点灯。","to":"Rowan","aside":true}"#.into(),
+            r#"{"speak":true,"text":"我知道。","to":"Lyra","aside":true}"#.into(),
+        ],
+        seen: Default::default(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({ "user_input": "Lyra，你压低声音问 Rowan，今晚谁在门外。" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    let speakers: Vec<_> = chat.messages[1..]
+        .iter()
+        .filter_map(|message| message.speaker_id())
+        .collect();
+    assert_eq!(speakers, vec!["lyra", "rowan", "lyra", "rowan"]);
+    let threads: Vec<_> = chat.messages[1..]
+        .iter()
+        .map(|message| {
+            message.extra["dimworld_thread"]
+                .as_str()
+                .unwrap_or_default()
+        })
+        .collect();
+    assert!(threads.iter().all(|thread| thread.starts_with("aside-")));
+    assert!(threads.windows(2).all(|pair| pair[0] == pair[1]));
 }
 
 #[tokio::test]
