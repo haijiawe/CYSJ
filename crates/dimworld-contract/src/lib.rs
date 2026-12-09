@@ -115,6 +115,10 @@ pub enum StreamEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         narrator: Option<String>,
     },
+    /// 旁白在演员生成期间才写好；前端把它插到本轮用户消息之前。
+    SceneNarration {
+        text: String,
+    },
     /// 某位演员开始生成；前端建立这一条草稿消息，不显示呼吸点动画。
     ActorStart {
         speaker_id: String,

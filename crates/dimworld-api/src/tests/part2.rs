@@ -1591,6 +1591,45 @@ async fn generate_group_scene_fans_out_and_persists_speaker_messages() {
 }
 
 #[tokio::test]
+async fn generate_group_scene_emits_narration_without_blocking_actor_start() {
+    let app = group_app(Arc::new(NarratorRouteModel));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({
+            "user_input": "今晚怎么样",
+            "narrate_before": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let raw = body["raw"].as_str().unwrap_or_default();
+    let start_at = raw.find("\"type\":\"scene_start\"").expect("scene_start");
+    let narration_at = raw
+        .find("\"type\":\"scene_narration\"")
+        .expect("旁白应在演员生成期间补发");
+    let actor_at = raw.find("\"type\":\"actor_start\"").expect("actor_start");
+    let done_at = raw.find("\"type\":\"scene_done\"").expect("scene_done");
+    assert!(start_at < narration_at, "{raw}");
+    assert!(actor_at < done_at && narration_at < done_at, "{raw}");
+
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    assert_eq!(chat.messages.len(), 4, "{:?}", chat.messages);
+    let narrator = &chat.messages[0];
+    assert_eq!(
+        narrator
+            .extra
+            .get("narrator")
+            .and_then(|value| value.as_bool()),
+        Some(true)
+    );
+    assert!(chat.messages[1].is_user);
+    assert_eq!(chat.messages[1].active_text(), "今晚怎么样");
+    assert_eq!(narrator.active_text(), "灯影在墙上晃了一下。");
+}
+
+#[tokio::test]
 async fn generate_group_scene_named_actor_leaves_room_for_a_short_reaction() {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let app = group_app(Arc::new(SceneAuditModel {

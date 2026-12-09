@@ -214,6 +214,30 @@ impl ModelPort for DirectorRouteModel {
     }
 }
 
+/// 按系统提示词区分旁白和演员，验证两条流可以并发生成。
+struct NarratorRouteModel;
+
+#[async_trait::async_trait]
+impl ModelPort for NarratorRouteModel {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        let system = request
+            .messages
+            .iter()
+            .filter(|message| message.role == "system")
+            .map(|message| message.content.clone())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let output = if system.contains("旁白 Agent") {
+            r#"{"text":"灯影在墙上晃了一下。"}"#.to_string()
+        } else {
+            r#"{"speak":true,"text":"炉火很旺。","turn_type":"full"}"#.to_string()
+        };
+        Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+            ChatDelta::Content(output),
+        )])))
+    }
+}
+
 struct TestApp {
     router: Router,
     store: Store,

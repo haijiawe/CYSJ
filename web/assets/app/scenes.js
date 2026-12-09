@@ -1015,8 +1015,8 @@ export async function runFreeScene() {
     toast("先写一句，让在场角色自己接", true);
     return;
   }
-  // 开场/转场旁白不再单独 await 一个接口；交给 /scene 在演员前面生成。
-  // 玩家消息先落屏，发送按钮当场收起，避免“稍等一拍”这类中间态。
+  // 开场/转场旁白和演员并发生成：/scene 先发 scene_start，旁白写好
+  // 再用 scene_narration 补到用户消息上方，不再让演员等旁白。
   const narrateBefore = shouldAutoNarrate();
   state.controller = new AbortController();
   setStreaming(true);
@@ -1042,9 +1042,12 @@ export async function runFreeScene() {
     );
     await readSSE(response, (event) => {
       if (event.type === "scene_start") {
-        // 旁白先于用户消息落盘；这里插到刚回显的用户行前面，保持和服务器顺序一致。
+        // 旧版服务端仍可能把旁白放在 scene_start；新版会在演员生成期间
+        // 单独发 scene_narration，插到刚回显的用户行前面。
         if (event.narrator) appendNarratorRow(event.narrator, userRow);
         // 不再插入“正在输入…”面板；每位演员的第一段思考或正文直接落成消息行。
+      } else if (event.type === "scene_narration") {
+        if (event.text) appendNarratorRow(event.text, userRow);
       } else if (event.type === "actor_start") {
         const row = appendSpeakerStreaming({
           id: event.speaker_id,

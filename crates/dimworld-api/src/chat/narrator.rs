@@ -123,28 +123,16 @@ pub(crate) async fn generate_scene_narrator(
 
 /// 生成并落盘一条旁白。调用方必须已经持有这个群会话的生成锁；
 /// `/narrate` 自己加锁，`/scene` 在开场第一拍里复用它。
-pub(crate) async fn generate_scene_narrator_locked(
+/// 只生成旁白正文，不碰聊天文件。场景请求会让它和演员并发生成，
+/// 等两边都结束后再把旁白插到这一轮用户消息前面。
+pub(crate) async fn generate_scene_narrator_text(
     state: &Arc<ApiState>,
-    group_id: &str,
-    chat_id: &str,
+    group: &Group,
+    chat: &ChatFile,
     focus: &str,
     perspective: Option<ScenePerspective>,
-) -> Result<NarratorOutcome, ApiError> {
-    let group = state
-        .engine
-        .store
-        .load_group(group_id)
-        .map_err(ApiError::from_store)?;
-    let mut chat = state
-        .engine
-        .store
-        .load_group_chat(group_id, chat_id)
-        .map_err(ApiError::from_store)?;
-    let perspective = perspective.unwrap_or_else(|| perspective_from_header(&chat));
-    if perspective != perspective_from_header(&chat) {
-        set_perspective_in_header(&mut chat, perspective);
-    }
-
+) -> Result<(String, Option<ChatUsage>), ApiError> {
+    let perspective = perspective.unwrap_or_else(|| perspective_from_header(chat));
     let scene = group
         .scene_name
         .as_deref()
@@ -153,9 +141,9 @@ pub(crate) async fn generate_scene_narrator_locked(
         .unwrap_or(group.name.trim())
         .to_string();
     let focus = focus.trim().to_string();
-    let present = present_names(state, &group);
-    let history = narrator_history(&chat);
-    let request = narrator_request(&group, &scene, &present, &history, &focus, perspective);
+    let present = present_names(state, group);
+    let history = narrator_history(chat);
+    let request = narrator_request(group, &scene, &present, &history, &focus, perspective);
     let (mut raw, reasoning, mut usage) =
         collect_narrator(state.engine.model.clone(), request.clone()).await?;
     // 推理模型偶尔只吐 reasoning、正文为空，或 JSON 被 reasoning 挤到截断；
@@ -182,6 +170,39 @@ pub(crate) async fn generate_scene_narrator_locked(
             "旁白没有返回可用正文",
         ));
     }
+    Ok((text, usage))
+}
+
+pub(crate) async fn generate_scene_narrator_locked(
+    state: &Arc<ApiState>,
+    group_id: &str,
+    chat_id: &str,
+    focus: &str,
+    perspective: Option<ScenePerspective>,
+) -> Result<NarratorOutcome, ApiError> {
+    let group = state
+        .engine
+        .store
+        .load_group(group_id)
+        .map_err(ApiError::from_store)?;
+    let mut chat = state
+        .engine
+        .store
+        .load_group_chat(group_id, chat_id)
+        .map_err(ApiError::from_store)?;
+    let perspective = perspective.unwrap_or_else(|| perspective_from_header(&chat));
+    if perspective != perspective_from_header(&chat) {
+        set_perspective_in_header(&mut chat, perspective);
+    }
+    let scene = group
+        .scene_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(group.name.trim())
+        .to_string();
+    let (text, usage) =
+        generate_scene_narrator_text(state, &group, &chat, focus, Some(perspective)).await?;
 
     let mut message = ChatMessage::assistant("旁白", &text);
     message.extra = json!({

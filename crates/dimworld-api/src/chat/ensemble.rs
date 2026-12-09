@@ -534,37 +534,19 @@ pub(crate) async fn generate_group_scene(
             .save_group_chat(&group_id, &chat_id, &chat)
             .map_err(ApiError::from_store)?;
     }
-    // 开场/转场旁白在同一个 /scene 请求里先生成并落盘，再让演员接话。
-    // 这样前端不用先 await 一次 /narrate；玩家消息可以立刻回显，也不会
-    // 出现“旁白正在铺场景”的中间态提示。
-    let narrator_text = if request.narrate_before {
-        match super::narrator::generate_scene_narrator_locked(
-            &state,
-            &group_id,
-            &chat_id,
-            "",
-            Some(perspective),
-        )
-        .await
-        {
-            Ok(outcome) => {
-                chat = state
-                    .engine
-                    .store
-                    .load_group_chat(&group_id, &chat_id)
-                    .map_err(ApiError::from_store)?;
-                backfill_group_speakers(&state, &group, &mut chat);
-                Some(outcome.text)
-            }
-            Err(err) => {
-                // 旁白是增强层；失败不能挡住玩家这一拍。
-                tracing::warn!(error = ?err, "开场旁白生成失败，继续演员接话");
-                None
-            }
-        }
-    } else {
-        None
-    };
+    // 旁白和演员并发生成：旁白只写镜头，不该让这一拍先等它三五秒。
+    // 这里先留一份拍前快照，等 SSE 发完 scene_start 后再让旁白任务
+    // 把正文补成 scene_narration；落盘在演员结束后统一做。
+    let narrator_requested = request.narrate_before;
+    let narrator_group = group.clone();
+    let narrator_chat = chat.clone();
+    let narrator_scene_key = group
+        .scene_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(group.name.trim())
+        .to_string();
     let rules = state
         .engine
         .store
@@ -925,6 +907,7 @@ pub(crate) async fn generate_group_scene(
     dimworld_core::story_time::stamp_story_days(&mut saved.messages);
     dimworld_core::story_time::stamp_next(&saved.messages, &mut user_message);
     saved.messages.push(user_message);
+    let user_message_index = saved.messages.len() - 1;
     saved.set_timed_world_info(&timed_world_info);
     state
         .engine
@@ -937,34 +920,9 @@ pub(crate) async fn generate_group_scene(
         .iter()
         .filter(|message| message.is_user)
         .count();
-    // 导演和演员并发生成：导演只读这一拍的“拍前”快照，先把它自己的
-    // 世界状态算完；演员落盘后再把导演状态合并回最新 chat。这样导演的
-    // 几秒调用不再串在演员之后，也不会和演员同时写同一个 chat 文件。
-    let director_task = if private_to.is_none() && state.director_enabled {
-        let mut director_chat = saved.clone();
-        let director_state = state.clone();
-        let director_group = group.clone();
-        let director_chat_id = chat_id.clone();
-        let director_input = user_input.clone();
-        let director_turn = turn_index as u32;
-        Some(tokio::spawn(async move {
-            let result = tokio::time::timeout(
-                Duration::from_secs(45),
-                director::run(
-                    &director_state,
-                    &director_group,
-                    &mut director_chat,
-                    &director_chat_id,
-                    &director_input,
-                    director_turn,
-                ),
-            )
-            .await;
-            (director_chat, result)
-        }))
-    } else {
-        None
-    };
+    // 导演只读这一拍的拍前快照；等演员都结束后再启动。导演是下一拍的
+    // 舞台注，不该和主回答抢同一个模型网关。
+    let director_snapshot = saved.clone();
     let base_thread_id = format!("turn-{turn_index}");
     // 侧对话续写只用焦点簇里已经建好的演员上下文，不再为背景角色生成。
     let thread_plan_pool = plans.clone();
@@ -979,6 +937,8 @@ pub(crate) async fn generate_group_scene(
     let state_for_task = state.clone();
     let private_for_task = private_to.clone();
     let is_private_scene = private_to.is_some();
+    let director_group_for_task = group.clone();
+    let director_input_for_task = user_input.clone();
     let present_ids_for_task = present_ids.clone();
     let actor_ids_for_task = present_ids_by_name.clone();
     let stage_aside_for_task = stage_aside.clone();
@@ -992,6 +952,62 @@ pub(crate) async fn generate_group_scene(
     let thread_plan_pool_for_task = thread_plan_pool;
     let force_all_attempts = !request.speaker_ids.is_empty();
 
+    // 旁白任务只生成正文，不先写 chat。它要等 scene_start 发出去后才
+    // 允许发 scene_narration，保证前端先拿到这一拍的演员名单。
+    let (narrator_task, narrator_gate) = if narrator_requested {
+        let narrator_state = state.clone();
+        let narrator_chat_id = chat_id.clone();
+        let narrator_tx = tx.clone();
+        let (gate_tx, gate_rx) = tokio::sync::oneshot::channel::<()>();
+        let handle = tokio::spawn(async move {
+            match tokio::time::timeout(
+                Duration::from_secs(20),
+                super::narrator::generate_scene_narrator_text(
+                    &narrator_state,
+                    &narrator_group,
+                    &narrator_chat,
+                    "",
+                    Some(perspective),
+                ),
+            )
+            .await
+            {
+                Ok(Ok((text, usage))) => {
+                    if let Some(usage) = usage {
+                        crate::record_generation_usage_tokens(
+                            &narrator_state.engine,
+                            "group_narrator",
+                            "旁白",
+                            &narrator_chat_id,
+                            usage.prompt_tokens,
+                            usage.completion_tokens,
+                            usage.cached_tokens,
+                        )
+                        .await;
+                    }
+                    let _ = gate_rx.await;
+                    send_event(
+                        &narrator_tx,
+                        StreamEvent::SceneNarration { text: text.clone() },
+                    )
+                    .await;
+                    Some(text)
+                }
+                Ok(Err(err)) => {
+                    tracing::warn!(error = ?err, "开场旁白生成失败，继续演员接话");
+                    None
+                }
+                Err(_) => {
+                    tracing::warn!("开场旁白超时，继续演员接话");
+                    None
+                }
+            }
+        });
+        (Some(handle), Some(gate_tx))
+    } else {
+        (None, None)
+    };
+
     tokio::spawn(async move {
         // 租约和整轮 token 预扣都活到最后一个演员、导演和 Done 帧结束。
         let _generation_lease = generation_lease;
@@ -999,12 +1015,15 @@ pub(crate) async fn generate_group_scene(
             &tx,
             StreamEvent::SceneStart {
                 cast: cast_json,
-                narrator: narrator_text,
+                narrator: None,
             },
         )
         .await;
         if tx.is_closed() {
             return;
+        }
+        if let Some(gate) = narrator_gate {
+            let _ = gate.send(());
         }
 
         // 主接话人排第一，点名者优先；并发预取已经让这一拍的人同时开口，
@@ -1718,12 +1737,31 @@ pub(crate) async fn generate_group_scene(
             }
         }
 
-        // 导演只负责给下一拍写舞台注，不该让当前这一拍等它。演员已经
-        // 落盘，先把租约放开并结束 SSE；导演跑完后由后台任务拿到空档
-        // 再合并。玩家如果已经开了下一拍，旧导演结果会按 turn 号丢弃，
-        // 不会覆盖更新的世界状态。
-        quota.settle().await;
-        drop(_generation_lease);
+        // 演员都结束后再启动导演：导演是下一拍的舞台注，不该和主回答
+        // 抢同一个模型网关。它仍然只读拍前快照，后续由后台任务合并。
+        let director_task = if !is_private_scene && state_for_task.director_enabled {
+            let mut director_chat = director_snapshot;
+            let director_state = state_for_task.clone();
+            let director_chat_id = chat_id_for_task.clone();
+            let director_turn = turn_index_for_task as u32;
+            Some(tokio::spawn(async move {
+                let result = tokio::time::timeout(
+                    Duration::from_secs(45),
+                    director::run(
+                        &director_state,
+                        &director_group_for_task,
+                        &mut director_chat,
+                        &director_chat_id,
+                        &director_input_for_task,
+                        director_turn,
+                    ),
+                )
+                .await;
+                (director_chat, result)
+            }))
+        } else {
+            None
+        };
 
         if let Some(handle) = director_task {
             let merge_state = state_for_task.clone();
@@ -1810,6 +1848,62 @@ pub(crate) async fn generate_group_scene(
             });
         }
 
+        // 旁白和演员并行生成；演员落盘后把旁白插回这一轮用户消息
+        // 前面，保持“旁白 → 玩家 → 角色”的阅读顺序。
+        if let Some(handle) = narrator_task {
+            match handle.await {
+                Ok(Some(text)) => {
+                    if let Ok(mut latest) = engine
+                        .store
+                        .load_group_chat(&group_id_for_task, &chat_id_for_task)
+                    {
+                        let insert_at = if latest
+                            .messages
+                            .get(user_message_index)
+                            .is_some_and(|message| message.is_user)
+                        {
+                            user_message_index
+                        } else {
+                            latest
+                                .messages
+                                .iter()
+                                .rposition(|message| message.is_user)
+                                .unwrap_or(latest.messages.len())
+                        };
+                        let mut message = ChatMessage::assistant("旁白", &text);
+                        message.extra = json!({
+                            "narrator": true,
+                            "scene": narrator_scene_key,
+                            "perspective": perspective.as_str(),
+                        });
+                        dimworld_core::story_time::stamp_next(
+                            &latest.messages[..insert_at],
+                            &mut message,
+                        );
+                        latest.messages.insert(insert_at, message);
+                        if let Err(err) = engine.store.save_group_chat(
+                            &group_id_for_task,
+                            &chat_id_for_task,
+                            &latest,
+                        ) {
+                            tracing::warn!(error = %err, "自由接话：旁白落盘失败");
+                        } else {
+                            message_count = latest.messages.len();
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    tracing::warn!(error = %err, "自由接话：旁白任务失败");
+                }
+            }
+        }
+
+        // 旁白已经插回用户消息前面；现在放开租约，让场景记忆和
+        // 后台导演合并能写回。
+        quota.settle().await;
+        drop(_generation_lease);
+
         spawn_scene_memory(
             &state_for_task,
             &group_id_for_task,
@@ -1818,8 +1912,6 @@ pub(crate) async fn generate_group_scene(
             is_private_scene,
         );
 
-        // 演员的 usage 已经逐个记进账本，这里只释放整轮预扣。
-        quota.settle().await;
         send_event(
             &tx,
             StreamEvent::SceneDone {
