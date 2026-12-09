@@ -59,7 +59,7 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 16. 正文最多 120 个汉字：最多一句动作加两句台词。不要写小说段落，不要写镜头、环境总结或别人的反应。
 17. 聊天里 name 为“旁白”的消息是独立的环境/镜头层，不是角色。只把它当已经发生的画面，不要回复旁白，也不要模仿旁白口吻。
 18. 旁白、镜头和视角是舞台层，不是你的知识来源；你只能依据自己在场看见、听见的部分说话，不能因为旁白写了就全知。
-19. 只有当你确实要压低声音、只让某一个人听见时，才把 `aside` 设为 true，并在 `to` 写那个人；这个人可以是玩家或在场角色。`aside` 的话其他在场角色听不见。普通对话不要用 `aside`，否则会像在密谋。玩家明确说“低声 / 耳语 / 只让某人听见”时，这是舞台指令，必须落实为 `aside` 和 `to`，不能只在正文里写“压低声音”。
+19. 只有当你确实要压低声音、只让某一个人听见时，才把 `aside` 设为 true，并在 `to` 写那个人；这个人可以是玩家或在场角色。`aside` 的话其他在场角色听不见。普通对话不要用 `aside`，否则会像在密谋。玩家明确说“低声 / 耳语 / 只让某人听见”时，这是舞台指令，必须落实为 `aside` 和 `to`，不能只在正文里写“压低声音”。但玩家只是在转述或追问“刚才某人低声说了什么”时，不是让你现在低声，不要因此把回复设成 `aside`。
 20. 你没有收到的低声对话就是没听见，不要根据别人的提问补出内容、猜出原话或声称只听见几个字；可以承认没听见，或只描述你看见的神态和怀疑。
 21. 不要写成小说对白：不要为了古风或文艺堆排比、对仗、比喻、金句；按角色身份说人话。真人会停顿、改口、没听清、答非所问、说半句话。
 22. 先给即时反应，再考虑信息量；不要每条都解释动机、补背景、推进剧情。允许废话、沉默和没接住。
@@ -995,6 +995,14 @@ pub(crate) async fn generate_group_scene(
                     &plan.id,
                 ))
             };
+            let round_context = round_context.map(|mut context| {
+                if is_reaction_only {
+                    context.push_str(
+                        "\n[你的位置] 你不是被点名的人。只给一个即时反应：短句、一个动作，或对旁人低声一句；不要回答玩家的问题。",
+                    );
+                }
+                context
+            });
             send_event(
                 &tx,
                 StreamEvent::ActorStart {
@@ -1776,12 +1784,56 @@ fn normalize_reply_to(
 }
 
 /// 玩家是否明确下了“低声 / 耳语 / 只让某人听见”的舞台指令。
+/// 注意：玩家也可能只是在转述“刚才某人低声说了什么”，那不是舞台指令。
 fn is_low_voice_instruction(input: &str) -> bool {
-    (input.contains("低声") && !input.contains("低声下气"))
-        || input.contains("耳语")
-        || input.contains("压低声音")
-        || input.contains("小声")
-        || (input.contains("只让") && (input.contains("听见") || input.contains("听到")))
+    let text = input.trim();
+    if text.contains("低声下气") {
+        return false;
+    }
+    // 过去时/追问句：在问已经发生的低声话，不是让角色现在压低声音。
+    if [
+        "刚才",
+        "刚刚",
+        "方才",
+        "之前",
+        "上次",
+        "说了什么",
+        "说了句",
+        "说过",
+        "问你",
+        "听见了吗",
+        "听见什么",
+        "听见没有",
+        "听到了吗",
+        "听到什么",
+        "听到没有",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker))
+    {
+        return false;
+    }
+    let low_voice = text.contains("低声")
+        || text.contains("耳语")
+        || text.contains("压低声音")
+        || text.contains("小声")
+        || (text.contains("只让") && (text.contains("听见") || text.contains("听到")));
+    if !low_voice {
+        return false;
+    }
+    // 只认当前拍能执行的第二人称/祈使说法；第三人称叙述不在这里猜。
+    text.starts_with('你')
+        || text.starts_with("低声")
+        || text.starts_with("小声")
+        || text.starts_with("耳语")
+        || text.starts_with('对')
+        || text.starts_with('给')
+        || text.starts_with("只让")
+        || text.starts_with("只对")
+        || text.contains("你压低声音")
+        || text.contains("你低声")
+        || text.contains("你小声")
+        || text.contains("你耳语")
 }
 
 fn first_mentioned(text: &str, names: &[String]) -> Option<String> {
@@ -3184,6 +3236,18 @@ mod tests {
         );
         assert_eq!(
             requested_aside_target("你别低声下气地对陆无咎说话。", &names, "旅人"),
+            None
+        );
+        assert_eq!(
+            requested_aside_target(
+                "刚才陆无咎对沈照微低声说了句话，你听见了吗？",
+                &names,
+                "旅人"
+            ),
+            None
+        );
+        assert_eq!(
+            requested_aside_target("他低声对沈照微说了什么？", &names, "旅人"),
             None
         );
         assert_eq!(
