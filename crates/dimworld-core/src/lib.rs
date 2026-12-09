@@ -190,6 +190,21 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (y + i64::from(m <= 2), m as u32, d as u32)
 }
 
+/// 世界书里给小说/开局用的“主线大纲”“开场钩子”不属于当前群场景。
+/// 这些条目写的是另一幕的冲突（例如丹房炸炉），留在演员上下文里会
+/// 让演员把别幕当成正在发生的事。场景模式只排除这一类“剧情调度”条目。
+fn is_story_outline_world_info(entry: &dimworld_domain::WorldInfoEntry) -> bool {
+    let comment = entry.comment.trim();
+    if ["主线", "大纲", "开场", "钩子"]
+        .iter()
+        .any(|needle| comment.contains(needle))
+    {
+        return true;
+    }
+    let content = entry.content.trim();
+    content.contains("第一幕：") && content.contains("第二幕：")
+}
+
 fn clip_chars(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.to_string();
@@ -1404,6 +1419,16 @@ impl Engine {
         let world_id = settings.world_id.as_deref().or(world_id);
         let mut entries = self.world_info_for_card(&effective_character, character_id, world_id)?;
         entries.retain(|entry| !settings.disabled_world_info.contains(&entry.uid));
+        // 群场景已经给了本场 scenario，世界书里的“主线大纲/开场钩子”写的是
+        // 另一幕的开局（例如丹房炸炉），继续注入会把演员从当前场景拽走。
+        // 场景模式只保留世界设定、势力、规则这类背景条目。
+        let has_scene_script = group
+            .and_then(|group| group.scenario.as_deref())
+            .map(str::trim)
+            .is_some_and(|scenario| !scenario.is_empty());
+        if has_scene_script {
+            entries.retain(|entry| !is_story_outline_world_info(entry));
+        }
         entries.retain(|entry| {
             entry.applies_to_character(
                 &effective_character.id,

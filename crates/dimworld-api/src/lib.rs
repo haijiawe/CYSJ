@@ -347,6 +347,8 @@ mod agent_general;
 mod aux_stream;
 #[path = "browser/ui.rs"]
 mod browser_ui;
+#[path = "chat/continuity.rs"]
+mod continuity;
 #[path = "creation/creator.rs"]
 mod creator;
 #[path = "chat/ensemble.rs"]

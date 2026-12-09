@@ -140,6 +140,7 @@ pub(crate) async fn generate_scene_narrator_text(
     group: &Group,
     chat: &ChatFile,
     focus: &str,
+    ledger: Option<&str>,
     perspective: Option<ScenePerspective>,
 ) -> Result<(String, Option<ChatUsage>), ApiError> {
     let perspective = perspective.unwrap_or_else(|| perspective_from_header(chat));
@@ -154,12 +155,18 @@ pub(crate) async fn generate_scene_narrator_text(
     let present = present_names(state, group);
     let history = narrator_history(chat);
     let last_narration = last_narration(chat);
+    let ledger = ledger
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("（无）")
+        .to_string();
     let request = narrator_request(
         group,
         &scene,
         &present,
         &history,
         &last_narration,
+        &ledger,
         &focus,
         perspective,
     );
@@ -220,8 +227,18 @@ pub(crate) async fn generate_scene_narrator_locked(
         .filter(|value| !value.is_empty())
         .unwrap_or(group.name.trim())
         .to_string();
-    let (text, usage) =
-        generate_scene_narrator_text(state, &group, &chat, focus, Some(perspective)).await?;
+    let ledger = super::continuity::SceneLedger::load(&chat)
+        .map(|ledger| ledger.render_for_narrator())
+        .unwrap_or_default();
+    let (text, usage) = generate_scene_narrator_text(
+        state,
+        &group,
+        &chat,
+        focus,
+        Some(&ledger),
+        Some(perspective),
+    )
+    .await?;
 
     let mut message = ChatMessage::assistant("旁白", &text);
     message.extra = json!({
@@ -261,6 +278,7 @@ fn narrator_request(
     present: &[String],
     history: &str,
     last_narration: &str,
+    ledger: &str,
     focus: &str,
     perspective: ScenePerspective,
 ) -> ChatRequest {
@@ -276,13 +294,13 @@ fn narrator_request(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("未提供额外场景设定");
-    let focus = if focus.is_empty() {
-        "场景刚开场或刚转场。先铺开这一刻的环境、光线、声音和人物所在的位置，让玩家进入画面。"
+    let focus = if focus.trim().is_empty() {
+        "没有新的公共动作。只写一处与上一拍不同的环境变化；禁止复述开场或上一拍的布景。"
     } else {
         focus
     };
     let user = format!(
-        "[场景] {scene}\n[世界] {world}\n[视角] {}\n[在场] {}\n[场景设定] {scenario}\n\n[最近公开对话]\n{}\n\n[上一拍旁白（只承接变化，禁止复述）]\n{}\n\n[这一拍要写的画面]\n{focus}\n\n请按这个视角只写画面，不写角色台词、内心和回应。只输出 JSON。",
+        "[场景] {scene}\n[世界] {world}\n[视角] {}\n[在场] {}\n[场景设定] {scenario}\n\n[场景账本｜只能依此写可见变化]\n{ledger}\n\n[最近公开对话]\n{}\n\n[上一拍旁白（只承接变化，禁止复述）]\n{}\n\n[这一拍要写的画面]\n{focus}\n\n请按这个视角只写画面，不写角色台词、内心和回应。只输出 JSON。",
         perspective.label(),
         if present.is_empty() {
             "无".to_string()

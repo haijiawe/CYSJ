@@ -75,6 +75,12 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 24. 同一个人连续说话时，句子长短要有变化；不要每次都完整、工整、像提前写好的台词。
 25. 玩家说“你刚才说/提过 X”时，先对照聊天历史；找不到 X 就明确说“我没说过/你记错了”，不要为了圆场编一个自己没提过的人、事或承诺。
 26. 玩家明确要求“你们几个/每个人各说一句、逐个回答、谁赞成谁反对”时，这不是可 pass 的旁听：被点到的一组人都要开口，在正文里给一句明确回答；不要用动作、沉默或“不归我答”代替。
+27. 提示里的[剧情锚点账本]是硬事实，优先于聊天里任何模糊说法。账本里的时间、地点、在场、道具归属和未结问题不能被改；你不知道就说不知道，不能编。
+28. 玩家问“谁 / 什么 / 哪 / 什么时候 / 为什么 / 怎么”这类事实问题时，先给明确答案，再补动作或态度；不能只给一个动作、沉默、反问或换话题。答不了就明说“不知道/没看清/没听见”。
+29. 不是你的道具，不能直接拿、提、递给第三个人；要拿必须先写对方松手、同意或交给你。你只能移动角色卡和账本明确属于你的东西。
+30. 你的职责以内的事，按你的身份处理。你是执事、领队、掌门、管事，就不要像外人一样盘问自己人；也不要替别人做他职责内的决定。
+31. 账本列出“上一拍连续性问题”时，这一轮必须修正；不能装没发生，也不能用一句“我不知道”把矛盾糊过去。
+32. 账本没有的地点、物件和大事，不能当成既成事实。尤其是爆炸、死亡、灭门、大军这类不可逆事件，只有玩家明确说发生、或账本已经记录，才能写；否则只能作为猜测、传闻或提议，并马上回到本场主线。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
 {"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"turn_type":"full"}
@@ -668,6 +674,27 @@ pub(crate) async fn generate_group_scene(
         .iter()
         .map(|(name, _)| name.clone())
         .collect();
+    // 这一拍的剧情锚点账本：先审计上一拍，再把玩家这一句里明确的时间、
+    // 未结问题登记进来。账本会跟聊天 header 一起保存，演员和旁白共用。
+    let turn_index = chat
+        .messages
+        .iter()
+        .filter(|message| message.is_user)
+        .count()
+        + 1;
+    let ledger = super::continuity::SceneLedger::prepare(
+        &group,
+        &chat,
+        &cast_cards,
+        &present_names,
+        &user_input,
+        turn_index,
+        private_to.is_some(),
+    );
+    let ledger_block = ledger.render_for_actor_with(private_to.is_some());
+    let ledger_narrator_text = ledger.render_for_narrator();
+    let ledger_blocking = private_to.is_none() && ledger.has_blocking_issue(turn_index);
+    ledger.apply_to_chat(&mut chat);
     let last_actor_name = last_speaker.as_ref().and_then(|id| {
         cast_cards
             .iter()
@@ -681,7 +708,7 @@ pub(crate) async fn generate_group_scene(
     let multi_mode = addressees.group
         || addressees.names.len() > 1
         || (request.force_multi && addressees.names.is_empty());
-    let must_reply = addressees.expects_reply;
+    let must_reply = addressees.expects_reply || ledger_blocking;
     let short_reaction =
         addressees.names.is_empty() && !addressees.group && is_short_reaction(&user_input);
     let fallback_baton = cast_cards
@@ -719,6 +746,11 @@ pub(crate) async fn generate_group_scene(
         request.author_note.as_deref(),
     )
     .unwrap_or_default();
+    let note = if ledger_block.trim().is_empty() {
+        note
+    } else {
+        format!("{ledger_block}\n\n{note}")
+    };
     // 十余人不能每轮把全场都塞进模型：只选一个焦点簇。被点名的人全部保留，
     // 再留主接话人、上一句说话人和会话里已经稳定的焦点。
     let saved_focus = focus_from_header(&chat);
@@ -793,6 +825,14 @@ pub(crate) async fn generate_group_scene(
             reaction_only,
             reaction_required,
         );
+        let actor_note = {
+            let constraints = ledger.actor_constraints(&card.name);
+            if constraints.trim().is_empty() {
+                actor_note
+            } else {
+                format!("{constraints}\n\n{actor_note}")
+            }
+        };
         // 每个演员只看自己听得见的历史；低声话不会进入旁听者的上下文。
         let heard_chat = chat_for_listener(&chat, &speaker_id);
         let actor_note = actor_voice_note(
@@ -962,11 +1002,8 @@ pub(crate) async fn generate_group_scene(
         .save_group_chat(&group_id, &chat_id, &saved)
         .map_err(ApiError::from_store)?;
     let mut message_count = saved.messages.len();
-    let turn_index = saved
-        .messages
-        .iter()
-        .filter(|message| message.is_user)
-        .count();
+    // turn_index 在准备剧情账本时已经算好；这里不再按保存后的消息重算，
+    // 避免账本审计的轮次和导演/线程的轮次错位。
     // 导演只读这一拍的拍前快照；等演员都结束后再启动。导演是下一拍的
     // 舞台注，不该和主回答抢同一个模型网关。
     let director_snapshot = saved.clone();
@@ -984,6 +1021,12 @@ pub(crate) async fn generate_group_scene(
     let state_for_task = state.clone();
     let private_for_task = private_to.clone();
     let is_private_scene = private_to.is_some();
+    let narrator_focus_for_task = if is_private_scene {
+        "本轮是私密低声对话：只写旁人能看见的细微动作或环境变化，不写说话内容，不重复上一拍布景。"
+            .to_string()
+    } else {
+        user_input.clone()
+    };
     let director_group_for_task = group.clone();
     let director_input_for_task = user_input.clone();
     let present_ids_for_task = present_ids.clone();
@@ -1006,6 +1049,7 @@ pub(crate) async fn generate_group_scene(
         let narrator_state = state.clone();
         let narrator_chat_id = chat_id.clone();
         let narrator_tx = tx.clone();
+        let narrator_ledger = ledger_narrator_text.clone();
         let (gate_tx, gate_rx) = tokio::sync::oneshot::channel::<()>();
         let handle = tokio::spawn(async move {
             match tokio::time::timeout(
@@ -1014,7 +1058,8 @@ pub(crate) async fn generate_group_scene(
                     &narrator_state,
                     &narrator_group,
                     &narrator_chat,
-                    "",
+                    &narrator_focus_for_task,
+                    Some(&narrator_ledger),
                     Some(perspective),
                 ),
             )
@@ -2235,7 +2280,7 @@ fn actor_baton_note(
         )
     } else if is_baton {
         let extra = if must_reply {
-            "这一轮你必须先开口；有内容就写，没内容也别硬编。其他在场角色可能接话。"
+            "这一轮你必须先开口。账本里有未结问题或连续性问题时，先处理它，再回应玩家；不能换话题，也不能用动作带过。其他在场角色可能接话。"
         } else {
             "你可以开口；如果只是短反应或没有新内容，也可以 pass。其他在场角色可能接话。"
         };
