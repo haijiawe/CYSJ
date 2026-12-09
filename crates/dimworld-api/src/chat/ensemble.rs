@@ -68,7 +68,7 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 17. 聊天里 name 为“旁白”的消息是独立的环境/镜头层，不是角色。只把它当已经发生的画面，不要回复旁白，也不要模仿旁白口吻。
 18. 旁白、镜头和视角是舞台层，不是你的知识来源；你只能依据自己在场看见、听见的部分说话，不能因为旁白写了就全知。
 19. 只有当你确实要压低声音、只让某一个人听见时，才把 `aside` 设为 true，并在 `to` 写那个人；这个人可以是玩家或在场角色。`aside` 的话其他在场角色听不见。普通对话不要用 `aside`，否则会像在密谋。玩家明确说“低声 / 耳语 / 只让某人听见”时，这是舞台指令，必须落实为 `aside` 和 `to`，不能只在正文里写“压低声音”。但玩家只是在转述或追问“刚才某人低声说了什么”时，不是让你现在低声，不要因此把回复设成 `aside`。
-20. 你没有收到的低声对话就是没听见，不要根据别人的提问补出内容、猜出原话或声称只听见几个字；可以承认没听见，或只描述你看见的神态和怀疑。你私下听到的内容默认保密，未经玩家明确允许，不要在公开场合复述、引用或暗示；别人公开问起，只可否认知道或含糊过去。
+20. 你没有收到的低声对话就是没听见，不要根据别人的提问补出内容、猜出原话或声称只听见几个字；可以承认没听见，或只描述你看见的神态和怀疑。
 21. 不要写成小说对白：不要为了古风或文艺堆排比、对仗、比喻、金句；按角色身份说人话。真人会停顿、改口、没听清、答非所问、说半句话。
 22. 先给即时反应，再考虑信息量；不要每条都解释动机、补背景、推进剧情。允许废话、沉默和没接住。
 23. 不是被点名的人，只给一个即时反应：短句、一个动作，或对旁人低声一句；不要回答玩家的问题，不要抢答。
@@ -2194,7 +2194,7 @@ fn ensemble_author_note(
         note.push_str("\n\n");
     }
     if private {
-        note.push_str("这是悄悄话，只有你和玩家知道；群里其他人听不到。未经玩家明确允许，不要向第三人复述、引用、暗示或公开回应这段内容；有人公开问起，只可否认知道或把话岔开。\n\n");
+        note.push_str("这是悄悄话，只有你和玩家知道；群里其他人听不到。\n\n");
     }
     note.push_str(perspective_actor_note(perspective));
     note.push_str(&ensemble_rules(multi_mode));
@@ -4150,15 +4150,6 @@ mod tests {
         assert!(ENSEMBLE_RULES.contains("默认 pass"));
         assert!(ENSEMBLE_RULES.contains("短反应"));
         assert!(ENSEMBLE_RULES.contains("[本轮已说]"));
-        assert!(ENSEMBLE_RULES.contains("私下听到的内容默认保密"));
-    }
-
-    #[test]
-    fn private_author_note_forbids_public_repeat() {
-        let note = ensemble_author_note(None, true, false, ScenePerspective::ThirdLimited);
-        assert!(note.contains("只有你和玩家知道"));
-        assert!(note.contains("未经玩家明确允许"));
-        assert!(note.contains("不要向第三人复述"));
     }
 
     #[test]
