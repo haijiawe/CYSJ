@@ -1614,7 +1614,7 @@ async fn generate_group_scene_rejects_a_long_answer_from_a_non_addressed_actor()
     let app = group_app(Arc::new(SceneAuditModel {
         outputs: vec![
             r#"{"speak":true,"text":"炉火很旺。","turn_type":"full"}"#.into(),
-            r#"{"speak":true,"text":"我觉得这件事要从长计议，先看看柴够不够，再决定今晚怎么安排。","turn_type":"full"}"#.into(),
+            r#"{"speak":true,"text":"我觉得这件事要从长计议，先看看柴够不够，再决定今晚怎么安排，另外还得问问其他人有没有别的想法，免得临时出岔子。","turn_type":"full"}"#.into(),
         ],
         seen: Default::default(),
     }));

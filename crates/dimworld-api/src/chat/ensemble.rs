@@ -181,8 +181,18 @@ fn infer_turn_type(text: &str) -> TurnType {
 
 /// 非被点名者只能做“旁边的人”会做的事：极短插话、一个动作，或对旁人低声一句。
 /// 这个上限是硬闸，防止模型用 `full` 或 `reaction` 偷偷写一整段回答。
-fn reaction_only_allows(turn_type: TurnType, text: &str, has_aside: bool) -> bool {
+fn reaction_only_allows(turn_type: TurnType, text: &str, has_aside: bool, required: bool) -> bool {
     let len = text.trim().chars().count();
+    if required {
+        // 被导演点名的旁听者要给一个“看得见”的反应。真人不会只回
+        // 两个字，但也不会借机回答整段；44 字能容纳一个动作加半句话。
+        return match turn_type {
+            TurnType::Pass => false,
+            TurnType::Nonverbal => len <= 60,
+            TurnType::Reaction => len <= 60,
+            TurnType::Full => len <= 44 || (has_aside && len <= 48),
+        };
+    }
     match turn_type {
         TurnType::Pass => false,
         TurnType::Nonverbal => len <= 40,
@@ -1014,6 +1024,7 @@ pub(crate) async fn generate_group_scene(
             }
             let is_baton = plan.id == baton_id_for_task;
             let is_reaction_only = plan.reaction_only && !force_all_attempts;
+            let reaction_required = plan.reaction_required;
             let round_context = if is_baton {
                 None
             } else if said.is_empty() {
@@ -1063,8 +1074,16 @@ pub(crate) async fn generate_group_scene(
                             draft.turn_type,
                             &draft.text,
                             draft.aside_to.is_some(),
+                            reaction_required,
                         )
                     {
+                        eprintln!(
+                            "[reaction-reject] {} {:?} len={} text={}",
+                            draft.name,
+                            draft.turn_type,
+                            draft.text.chars().count(),
+                            draft.text
+                        );
                         // 非被点名者不能借“反应”写一段完整回答。
                         passed.push((draft.id.clone(), draft.name.clone()));
                         send_event(
@@ -2386,15 +2405,15 @@ async fn run_actor_plan(
     }
     if plan.reaction_required {
         // 这是导演的硬要求，不是“有反应就说”。模型经常在 reasoning 里
-        // 已经想好一个动作，最后却输出 pass；把要求放到最后一层。
-        let at = request.messages.len().saturating_sub(1);
-        request.messages.insert(
-            at,
-            InMessage::new(
-                "system",
-                "[导演要求] 这一拍必须给一个反应。不能 pass，不能输出 speak:false。只能写一个具体动作（用括号）或一句不超过20字的话；不要回答玩家的问题，不要解释，不要补充背景。",
-            ),
-        );
+        // 已经想好一个动作，最后却输出 pass；把要求贴到玩家这句话后面，
+        // 比单独插一条 system 更靠近生成位置。
+        let directive = "[导演要求] 这一拍必须给一个反应。不能 pass，不能输出 speak:false。只写一个具体动作（用括号），或一句不超过20字的话；不要回答玩家的问题，不要解释，不要补充背景。";
+        if let Some(last) = request.messages.last_mut().filter(|m| m.role == "user") {
+            last.content.push_str("\n\n");
+            last.content.push_str(directive);
+        } else {
+            request.messages.push(InMessage::new("user", directive));
+        }
     }
     let mut result = tokio::time::timeout(
         Duration::from_secs(45),
@@ -3168,17 +3187,36 @@ mod tests {
         assert!(reaction.contains("本轮你只做反应"));
         assert!(reaction.contains("不能 pass"));
         assert!(reaction.contains("不要回答玩家的问题"));
-        assert!(reaction_only_allows(TurnType::Reaction, "嗯。", false));
-        assert!(reaction_only_allows(TurnType::Full, "不知道。", false));
+        assert!(reaction_only_allows(
+            TurnType::Reaction,
+            "嗯。",
+            false,
+            false
+        ));
+        assert!(reaction_only_allows(
+            TurnType::Full,
+            "不知道。",
+            false,
+            false
+        ));
         assert!(!reaction_only_allows(
             TurnType::Full,
             "我觉得这件事可以从长计议，先别急着下结论。",
+            false,
             false
         ));
         assert!(!reaction_only_allows(
             TurnType::Reaction,
             "这句话虽然标了短反应，但实际上已经超过二十八个字，不能再算即时反应。",
+            false,
             false
+        ));
+        // 导演点名要反应时，一个 30 字的动作应该能过，而不是被 12 字上限误杀。
+        assert!(reaction_only_allows(
+            TurnType::Full,
+            "（用剑鞘拨开丹炉那边飘来的毒烟，退半步）",
+            false,
+            true
         ));
     }
 
