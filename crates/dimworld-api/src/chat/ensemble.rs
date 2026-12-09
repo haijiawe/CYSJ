@@ -1250,21 +1250,9 @@ pub(crate) async fn generate_group_scene(
                 // 一轮三人齐答拖到十几秒。
                 let collective_parallel =
                     collective_for_task && !force_all_attempts && !short_reaction;
-                // 如果有第二个完整回答者，主接话人先走“快速开口”：
-                // 不把 1.5–3 秒的思考花在第一个字之前，让后面的人能在
-                // 6 秒窗口内真正听到开头；第二个完整回答者仍保留思考。
-                let has_full_responder = selected
-                    .iter()
-                    .skip(1)
-                    .any(|&index| !attempts[index].reaction_only);
-                if has_full_responder {
-                    if let Some(index) = attempts
-                        .iter()
-                        .position(|plan| plan.id == baton_id_for_task)
-                    {
-                        attempts[index].request.reasoning_effort = Some("none".to_string());
-                    }
-                }
+                // 主接话人始终保留 low reasoning：同拍多个完整回答者时也不能
+                // 把思考关掉，否则第一句正文会先到，但界面只有别人有“思考过程”，
+                // 看起来像同一个角色被换成了另一个模型。首字延迟由并发预取抵消。
                 // 非主接话的人在这一拍只做反应，避免同时生成几段完整回答。
                 // 至少强制一个旁听者给反应：否则三行同时出现后两个人 pass，
                 // 屏幕上又只剩一个人说话，看起来还是单人独白。

@@ -1024,6 +1024,7 @@ export async function runFreeScene() {
   const userRow = appendUserRow(text);
   input.value = "";
   const drafts = new Map();
+  let actorDone = 0;
   try {
     const response = await groupRequest(
       group.id,
@@ -1087,6 +1088,7 @@ export async function runFreeScene() {
           const target = row.querySelector(".bubble-content");
           if (target) target.textContent = event.text || "";
           drafts.delete(key);
+          actorDone += 1;
           scrollMessagesToBottom();
         }
       } else if (event.type === "actor_pass") {
@@ -1100,8 +1102,21 @@ export async function runFreeScene() {
         throw new Error(event.message || "生成失败");
       }
     });
-    setStreaming(false);
     await loadGroupChat(group.id, state.groupChatId);
+    // 多人在场时，每一轮角色接完都要有一次第三人称旁白，不能只让开场有旁白。
+    // 开场轮已经由 scene 请求里的 narrate_before 生成，避免同一轮插两条。
+    // 旁白结束前保持流式锁，防止玩家抢在旁白落盘前又发一轮。
+    if (!narrateBefore && actorDone > 0) {
+      const messages = state.groupChat?.messages || [];
+      let lastUser = -1;
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        if (messages[i].is_user) { lastUser = i; break; }
+      }
+      const hasAfter = lastUser >= 0
+        && messages.slice(lastUser + 1).some((msg) => msg.extra?.narrator === true);
+      if (!hasAfter) await requestSceneNarration(text);
+    }
+    setStreaming(false);
   } catch (err) {
     if (err.name === "AbortError") {
       setStreaming(false);

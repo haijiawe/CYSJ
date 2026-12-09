@@ -137,7 +137,10 @@ export function renderGroupMessages() {
   const lastByName = new Map();
   const rows = messages.map((msg, index) => {
     if (msg.is_system) {
-      return `<div class="memory"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div></div>`;
+      // [场景] 是导演落盘的舞台元数据，不是角色台词；它既不该由角色说，
+      // 也不该在群聊里以 system 字体插在旁白前面。开场由旁白负责。
+      if (String(msg.mes || "").startsWith("[场景]")) return "";
+      return `<div class="memory"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"></path></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div></div>`;
     }
     const isUser = !!msg.is_user;
     const isNarrator = !isUser && msg.extra?.narrator === true;
