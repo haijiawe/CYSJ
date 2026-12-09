@@ -11,6 +11,7 @@ use super::*;
 use dimworld_contract::SceneCastMember;
 use dimworld_domain::{FloorEvent, GroupGenerationMode, TimedWorldInfo};
 use dimworld_llm::{ChatDelta, ChatRequest, ChatUsage, InMessage, ModelPort};
+use futures_util::FutureExt;
 use futures_util::stream::FuturesUnordered;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -411,6 +412,8 @@ struct SceneActorPlan {
     reaction_only: bool,
     /// 这一轮至少给一个反应；只落在非被点名的第一个人身上。
     reaction_required: bool,
+    /// 主接话人专用：把已经流出的正文前缀广播给同拍后续演员。
+    progress: Option<tokio::sync::watch::Sender<String>>,
 }
 
 /// 这一拍玩家在跟谁说话。`names` 为空且 `group` 为真，表示对着全场说。
@@ -822,6 +825,7 @@ pub(crate) async fn generate_group_scene(
             ),
             reaction_only,
             reaction_required,
+            progress: None,
         });
     }
 
@@ -1076,7 +1080,9 @@ pub(crate) async fn generate_group_scene(
         let mut prefetched: HashMap<String, ActorOutcome> = HashMap::new();
         // 预取任务保持到主循环结束：谁先完成谁先落盘，不能等最慢的
         // 旁听者把主接话人的正文一起压住。
-        let mut pending = FuturesUnordered::new();
+        let mut pending: FuturesUnordered<
+            futures_util::future::BoxFuture<'static, (String, ActorOutcome)>,
+        > = FuturesUnordered::new();
 
         if !short_reaction && attempts.len() >= 2 {
             let force_all_parallel = force_all_attempts;
@@ -1144,6 +1150,21 @@ pub(crate) async fn generate_group_scene(
 
             if selected.len() >= 2 {
                 parallel_enabled = true;
+                // 如果有第二个完整回答者，主接话人先走“快速开口”：
+                // 不把 1.5–3 秒的思考花在第一个字之前，让后面的人能在
+                // 10 秒窗口内真正听到开头；第二个完整回答者仍保留思考。
+                let has_full_responder = selected
+                    .iter()
+                    .skip(1)
+                    .any(|&index| !attempts[index].reaction_only);
+                if has_full_responder {
+                    if let Some(index) = attempts
+                        .iter()
+                        .position(|plan| plan.id == baton_id_for_task)
+                    {
+                        attempts[index].request.reasoning_effort = Some("none".to_string());
+                    }
+                }
                 // 非主接话的人在这一拍只做反应，避免同时生成几段完整回答。
                 // 至少强制一个旁听者给反应：否则三行同时出现后两个人 pass，
                 // 屏幕上又只剩一个人说话，看起来还是单人独白。
@@ -1170,24 +1191,43 @@ pub(crate) async fn generate_group_scene(
                         .insert(at, InMessage::new("system", note));
                 }
                 for &index in selected.iter().take(primary_count) {
+                    // 主接话人先开口；其他完整回答者要等前面的人落盘后，
+                    // 带着“本轮已说”再生成，不能拿拍前快照盲答。
+                    if attempts[index].id != baton_id_for_task {
+                        continue;
+                    }
                     let at = attempts[index].request.messages.len().saturating_sub(1);
                     attempts[index].request.messages.insert(
                         at,
                         InMessage::new(
                             "system",
-                            "[同时发生] 这一拍几个人同时开口。你只说自己这一句，不要等别人，也不要替别人收尾。",
+                            "[同时发生] 这一拍你先开口。你只说自己这一句，不要等别人，也不要替别人收尾。",
                         ),
                     );
                 }
 
+                let (progress_tx, mut progress_rx) = tokio::sync::watch::channel(String::new());
                 let mut jobs = Vec::new();
+                let mut deferred = Vec::new();
                 for &index in &selected {
                     let plan = &attempts[index];
                     let is_reaction = plan.reaction_only;
-                    let mut context = format!(
-                        "[同时发生] 这一拍几个人同时开口；主接话人是{}。你看不到同拍其他人此刻还没说出口的话，先做你自己的反应，不要等别人，也不要复述别人。",
-                        baton_name_for_task
-                    );
+                    let is_baton = plan.id == baton_id_for_task;
+                    // 完整回答者不拿拍前快照盲答：先等主接话人流出一段，
+                    // 再带着“已经听到的开头”生成；如果主接话人迟迟不开口，
+                    // 等满 6 秒就让他们先接/抢话，不能把整拍拖死。
+                    if !is_reaction && !is_baton {
+                        deferred.push(index);
+                        continue;
+                    }
+                    let mut context = if is_reaction {
+                        format!(
+                            "[同时发生] 这一拍几个人同时开口；主接话人是{}。你先给一个即时反应，不要等别人，也不要复述别人。",
+                            baton_name_for_task
+                        )
+                    } else {
+                        "[同时发生] 这一拍你先开口；主接话人是你。你只说自己这一句，不要等别人，也不要替别人收尾。".to_string()
+                    };
                     if is_reaction {
                         context.push_str(
                             "\n[你的位置] 你不是被点名的人。只给一个即时反应：短句、一个动作，或对旁人低声一句；不要回答玩家的问题。",
@@ -1208,7 +1248,10 @@ pub(crate) async fn generate_group_scene(
                 }
 
                 for (index, context) in jobs {
-                    let plan = attempts[index].clone();
+                    let mut plan = attempts[index].clone();
+                    if plan.id == baton_id_for_task {
+                        plan.progress = Some(progress_tx.clone());
+                    }
                     let id = plan.id.clone();
                     let reaction_only = plan.reaction_only;
                     let engine_task = engine.clone();
@@ -1217,10 +1260,28 @@ pub(crate) async fn generate_group_scene(
                     let names_task = actor_names.clone();
                     let chat_task = chat_id_for_task.clone();
                     let tx_task = tx.clone();
-                    pending.push(async move {
-                        let outcome = if reaction_only {
-                            match tokio::time::timeout(
-                                Duration::from_secs(REACTION_TIMEOUT_SECS),
+                    pending.push(
+                        async move {
+                            let outcome = if reaction_only {
+                                match tokio::time::timeout(
+                                    Duration::from_secs(REACTION_TIMEOUT_SECS),
+                                    run_actor_plan(
+                                        &engine_task,
+                                        model_task,
+                                        &rules_task,
+                                        &names_task,
+                                        &chat_task,
+                                        plan,
+                                        Some(context),
+                                        &tx_task,
+                                    ),
+                                )
+                                .await
+                                {
+                                    Ok(outcome) => outcome,
+                                    Err(_) => ActorOutcome::Passed,
+                                }
+                            } else {
                                 run_actor_plan(
                                     &engine_task,
                                     model_task,
@@ -1230,28 +1291,106 @@ pub(crate) async fn generate_group_scene(
                                     plan,
                                     Some(context),
                                     &tx_task,
-                                ),
-                            )
-                            .await
-                            {
-                                Ok(outcome) => outcome,
-                                Err(_) => ActorOutcome::Passed,
+                                )
+                                .await
+                            };
+                            (id, outcome)
+                        }
+                        .boxed(),
+                    );
+                }
+
+                // 主接话人如果已经结束且没留下正文，通道要能关闭；
+                // 否则等待方会误以为它还在组织语言。
+                drop(progress_tx);
+
+                if !deferred.is_empty() {
+                    // 等主接话人第一段正文；如果它一直不开口，10 秒后
+                    // 让后面的人先接，形成“抢话”，而不是整拍空等。
+                    let deadline = tokio::time::Instant::now() + Duration::from_millis(10_000);
+                    let heard;
+                    let mut baton_closed = false;
+                    loop {
+                        let current = progress_rx.borrow().clone();
+                        if current.chars().count() >= 8 {
+                            heard = current;
+                            break;
+                        }
+                        let remaining =
+                            deadline.saturating_duration_since(tokio::time::Instant::now());
+                        if remaining.is_zero() {
+                            heard = current;
+                            break;
+                        }
+                        match tokio::time::timeout(remaining, progress_rx.changed()).await {
+                            Ok(Ok(())) => continue,
+                            Ok(Err(_)) => {
+                                baton_closed = true;
+                                heard = progress_rx.borrow().clone();
+                                break;
                             }
-                        } else {
-                            run_actor_plan(
-                                &engine_task,
-                                model_task,
-                                &rules_task,
-                                &names_task,
-                                &chat_task,
-                                plan,
-                                Some(context),
-                                &tx_task,
-                            )
-                            .await
-                        };
-                        (id, outcome)
-                    });
+                            Err(_) => {
+                                heard = progress_rx.borrow().clone();
+                                break;
+                            }
+                        }
+                    }
+                    let heard_context = if !heard.trim().is_empty() {
+                        let clipped: String = heard.chars().take(160).collect();
+                        format!(
+                            "[同拍已开口] 主接话人{}刚说到：「{}」（可能还没说完）。你听见了这一段，可以接话、插话或改口；只写你此刻的一句，不要复述，也不要替 TA 说完。",
+                            baton_name_for_task, clipped
+                        )
+                    } else if baton_closed {
+                        format!(
+                            "[同拍已开口] 主接话人{}这一拍没有先开口。你可以接话；你还没听见 TA 的具体内容，不要引用或猜测 TA 说了什么，只回应玩家或你看见的动作。",
+                            baton_name_for_task
+                        )
+                    } else {
+                        format!(
+                            "[同拍已开口] 主接话人{}还在组织语言，尚未说出一句。你可以先接或抢话；你还没听见 TA 的具体内容，不要引用或猜测 TA 说了什么，只回应玩家或你看见的动作。",
+                            baton_name_for_task
+                        )
+                    };
+                    for index in deferred {
+                        let plan = attempts[index].clone();
+                        let id = plan.id.clone();
+                        send_event(
+                            &tx,
+                            StreamEvent::ActorStart {
+                                speaker_id: plan.id.clone(),
+                                speaker_name: plan.name.clone(),
+                                index,
+                            },
+                        )
+                        .await;
+                        prefetched_started.insert(plan.id.clone());
+                        parallel_ids.insert(plan.id.clone());
+                        let context = heard_context.clone();
+                        let engine_task = engine.clone();
+                        let model_task = model.clone();
+                        let rules_task = rules_for_tasks.clone();
+                        let names_task = actor_names.clone();
+                        let chat_task = chat_id_for_task.clone();
+                        let tx_task = tx.clone();
+                        pending.push(
+                            async move {
+                                let outcome = run_actor_plan(
+                                    &engine_task,
+                                    model_task,
+                                    &rules_task,
+                                    &names_task,
+                                    &chat_task,
+                                    plan,
+                                    Some(context),
+                                    &tx_task,
+                                )
+                                .await;
+                                (id, outcome)
+                            }
+                            .boxed(),
+                        );
+                    }
                 }
             }
         }
@@ -1269,9 +1408,10 @@ pub(crate) async fn generate_group_scene(
             if tx.is_closed() {
                 return;
             }
-            if parallel_enabled && !parallel_ids.contains(&plan.id) {
-                // 并发生成已经覆盖了这一拍的重点人物；背景角色不再逐个调模型，
-                // 只补一条 pass，保持前端 floor log 完整。
+            if parallel_enabled && !parallel_ids.contains(&plan.id) && plan.reaction_only {
+                // 并发生成已经覆盖了这一拍的重点人物；背景旁听者不再逐个调模型，
+                // 只补一条 pass，保持前端 floor log 完整。完整回答者不在这里
+                // 跳过：他们要在主接话人之后顺序生成，才能听见上一句。
                 passed.push((plan.id.clone(), plan.name.clone()));
                 send_event(
                     &tx,
@@ -2770,6 +2910,7 @@ async fn collect_actor_reply(
     speaker_id: &str,
     speaker_name: &str,
     emit_text: bool,
+    progress: Option<&tokio::sync::watch::Sender<String>>,
     tx: &SseSender,
 ) -> Result<(String, String, Option<ChatUsage>), String> {
     let mut stream = model
@@ -2796,6 +2937,9 @@ async fn collect_actor_reply(
                         if full.len() > streamed_text.len() && full.starts_with(&streamed_text) {
                             let fresh = full[streamed_text.len()..].to_string();
                             streamed_text = full;
+                            if let Some(progress) = progress {
+                                let _ = progress.send(streamed_text.clone());
+                            }
                             if !fresh.is_empty() {
                                 send_event(
                                     tx,
@@ -2837,6 +2981,9 @@ async fn collect_actor_reply(
             .then_some(decision.text)
             .filter(|text| !text.trim().is_empty());
         if let Some(full) = fallback {
+            if let Some(progress) = progress {
+                let _ = progress.send(full.clone());
+            }
             send_event(
                 tx,
                 StreamEvent::ActorDelta {
@@ -2870,6 +3017,7 @@ async fn run_actor_plan(
     round_context: Option<String>,
     tx: &SseSender,
 ) -> ActorOutcome {
+    let progress = plan.progress.clone();
     let mut request = plan.request;
     if let Some(context) = round_context {
         // 放在最后一条 user 前，演员会把它当“这一拍已经发生的事”读。
@@ -2898,6 +3046,7 @@ async fn run_actor_plan(
             &plan.id,
             &plan.name,
             !plan.reaction_only,
+            progress.as_ref(),
             tx,
         ),
     )
@@ -2925,6 +3074,7 @@ async fn run_actor_plan(
                 &plan.id,
                 &plan.name,
                 !plan.reaction_only,
+                progress.as_ref(),
                 tx,
             ),
         )
