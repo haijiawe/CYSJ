@@ -1377,6 +1377,19 @@ impl Engine {
         } = input;
         let preset = self.effective_preset(chat);
         let mut settings = self.effective_settings_with_preset(chat, preset.clone());
+        // 群场景常用第二人称写“你”。“你”不是无名路人，而是玩家本人。
+        // 玩家没设 persona 时，至少把这条身份关系注入，否则演员只能看到
+        // 一个叫 User 的陌生名字，会把开场冲突当成别人的事。
+        if let Some(group) = group
+            && settings.persona_description.trim().is_empty()
+            && group
+                .scenario
+                .as_deref()
+                .is_some_and(|scenario| scenario.contains('你') || scenario.contains("玩家"))
+        {
+            settings.persona_description =
+                "你是这场戏的玩家。场景设定里的“你”就是你本人，不是旁白、不是路过的陌生人；场景中写在“你”身上的事都是你的真实处境。角色对玩家的认知和态度按场景设定处理。".to_string();
+        }
         if chat.settings().prompt_order.is_none()
             && let Some(order) = preset.prompt_order_for_character(character_id)
         {

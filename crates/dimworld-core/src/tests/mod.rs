@@ -832,6 +832,108 @@ fn group_append_merges_member_fields_and_global_variables_persist() {
 }
 
 #[test]
+fn group_second_person_scenario_tells_actor_the_player_is_you() {
+    let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    store
+        .save_character_json(&CharacterCard {
+            id: "lyra".into(),
+            name: "Lyra".into(),
+            description: "北境旅店老板。".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    store
+        .save_group(&Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            members: vec!["lyra".into()],
+            scenario: Some("陆无咎发现你私藏魔修，剑鞘抵住你的后背。".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let chat = ChatFile::default();
+    store.save_group_chat("inn", "night", &chat).unwrap();
+    let engine = Engine::new(store.clone(), Arc::new(NullModel), EngineConfig::default());
+    let build = engine
+        .build_group_context(GroupContextInput {
+            group: &store.load_group("inn").unwrap(),
+            speaker_id: "lyra",
+            chat: &chat,
+            user_input: "你们是谁？",
+            author_note: None,
+            continue_mode: false,
+            extra_memory: &[],
+            memory: None,
+            present_ids: None,
+        })
+        .unwrap();
+    let system = build
+        .plan
+        .messages
+        .iter()
+        .map(|message| message.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        system.contains("场景设定里的“你”就是你本人"),
+        "第二人称场景应把“你”绑定为玩家：{system}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn group_third_person_scenario_does_not_invent_a_player_persona() {
+    let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    store
+        .save_character_json(&CharacterCard {
+            id: "lyra".into(),
+            name: "Lyra".into(),
+            description: "北境旅店老板。".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    store
+        .save_group(&Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            members: vec!["lyra".into()],
+            scenario: Some("Lyra 在柜台后擦杯子，雪压在窗沿。".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let chat = ChatFile::default();
+    store.save_group_chat("inn", "night", &chat).unwrap();
+    let engine = Engine::new(store.clone(), Arc::new(NullModel), EngineConfig::default());
+    let build = engine
+        .build_group_context(GroupContextInput {
+            group: &store.load_group("inn").unwrap(),
+            speaker_id: "lyra",
+            chat: &chat,
+            user_input: "Hello",
+            author_note: None,
+            continue_mode: false,
+            extra_memory: &[],
+            memory: None,
+            present_ids: None,
+        })
+        .unwrap();
+    let system = build
+        .plan
+        .messages
+        .iter()
+        .map(|message| message.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !system.contains("场景设定里的“你”就是你本人"),
+        "第三人称场景不应凭空生成玩家身份：{system}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn roleplay_contract_benchmark_keeps_identity_memory_and_recent_turns() {
     let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
     let store = Store::new(&root).unwrap();
