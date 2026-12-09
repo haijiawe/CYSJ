@@ -2594,11 +2594,12 @@ async fn collect_actor_reply(
     // 有些上游会把正文攒到最后一次性吐出，导致这一拍只有思考在流、正文等到
     // actor_done 才出现。至少在这一刻补一帧正文，让前端先落字，done 再定稿。
     if streamed_text.is_empty() && speak_signal != Some(false) {
-        let fallback = actor_stream_text(&content).or_else(|| {
-            let decision = parse_actor_decision(&content);
-            decision.speak.then_some(decision.text)
-        });
-        if let Some(full) = fallback.filter(|text| !text.trim().is_empty()) {
+        let decision = parse_actor_decision(&content);
+        let fallback = decision
+            .speak
+            .then_some(decision.text)
+            .filter(|text| !text.trim().is_empty());
+        if let Some(full) = fallback {
             send_event(
                 tx,
                 StreamEvent::ActorDelta {
