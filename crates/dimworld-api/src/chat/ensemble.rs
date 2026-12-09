@@ -199,11 +199,11 @@ fn reaction_only_allows(turn_type: TurnType, text: &str, has_aside: bool, requir
     }
     match turn_type {
         TurnType::Pass => false,
-        TurnType::Nonverbal => len <= 40,
+        TurnType::Nonverbal => len <= 48,
         TurnType::Reaction => len <= 28,
-        // 25 字左右正好是“一个动作加半句话”。以前卡在 12 字，会把
-        // 沈照微这种“按剑不动，别拿含混话当证”的正常旁听反应误杀。
-        TurnType::Full => len <= 28 || (has_aside && len <= 40),
+        // 40 字左右是“一个动作加半句话”；比 28 字更接近真人旁听，
+        // 也不至于变成一整段抢答。Reaction 仍保留 28 字硬上限。
+        TurnType::Full => len <= 40 || (has_aside && len <= 48),
     }
 }
 
@@ -1016,23 +1016,36 @@ pub(crate) async fn generate_group_scene(
         let mut prefetched_started: HashSet<String> = HashSet::new();
         let mut prefetched: HashMap<String, ActorOutcome> = HashMap::new();
 
-        if !force_all_attempts && !short_reaction && attempts.len() >= 2 {
-            let full_slots = if multi_mode_for_task || addressed_names.len() > 1 {
+        if !short_reaction && attempts.len() >= 2 {
+            let force_all_parallel = force_all_attempts;
+            let full_slots = if force_all_parallel {
+                attempts.len()
+            } else if multi_mode_for_task || addressed_names.len() > 1 {
                 2
             } else {
                 1
             };
             let mut selected: Vec<usize> = Vec::new();
-            for (index, plan) in attempts.iter().enumerate() {
-                if !plan.reaction_only && selected.len() < full_slots {
-                    selected.push(index);
+            if force_all_parallel {
+                // 玩家显式指定了 speaker_ids：每个被指定的人都要回答，
+                // 但他们也是同一拍同时开口，不该退回一个人说完再下一个。
+                selected.extend(0..attempts.len());
+            } else {
+                for (index, plan) in attempts.iter().enumerate() {
+                    if !plan.reaction_only && selected.len() < full_slots {
+                        selected.push(index);
+                    }
                 }
             }
             if selected.is_empty() {
                 selected.push(0);
             }
             let primary_count = selected.len();
-            let mut reaction_slots = max_messages_for_task.saturating_sub(primary_count).min(2);
+            let mut reaction_slots = if force_all_parallel {
+                0
+            } else {
+                max_messages_for_task.saturating_sub(primary_count).min(2)
+            };
             if reaction_slots == 0
                 && attempts.len() > selected.len()
                 && max_messages_for_task > primary_count
@@ -2066,6 +2079,8 @@ fn is_low_voice_instruction(input: &str) -> bool {
         || text.contains("你低声")
         || text.contains("你小声")
         || text.contains("你耳语")
+        || text.contains("告诉我")
+        || text.contains("说给我")
 }
 
 fn first_mentioned(text: &str, names: &[String]) -> Option<String> {
@@ -2109,6 +2124,8 @@ fn requested_aside_target(input: &str, names: &[String], user_name: &str) -> Opt
         "单独给",
         "私下对",
         "私下给",
+        "告诉",
+        "说给",
     ] {
         if let Some(index) = input.find(marker) {
             let rest = &input[index + marker.len()..];
@@ -2495,6 +2512,22 @@ fn actor_stream_text(raw: &str) -> Option<String> {
     Some(out)
 }
 
+/// 流式 JSON 里一旦出现 `"speak":false`，就不要再把后面的 `text` 当正文
+/// 推给前端。否则模型先说了一句又决定 pass，前端会先看到一行字，最后
+/// 收到 actor_pass 把整行删掉，像角色说到一半凭空消失。
+fn actor_stream_speaking(raw: &str) -> Option<bool> {
+    let key_at = raw.find("\"speak\"")?;
+    let rest = raw[key_at + "\"speak\"".len()..].trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    if rest.starts_with("true") {
+        Some(true)
+    } else if rest.starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 async fn collect_actor_reply(
     model: Arc<dyn ModelPort>,
     request: ChatRequest,
@@ -2509,25 +2542,34 @@ async fn collect_actor_reply(
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut streamed_text = String::new();
+    let mut speak_signal: Option<bool> = None;
     let mut usage = None;
     while let Some(item) = stream.next().await {
         match item {
             Ok(ChatDelta::Content(text)) => {
                 content.push_str(&text);
-                if let Some(full) = actor_stream_text(&content) {
-                    if full.len() > streamed_text.len() && full.starts_with(&streamed_text) {
-                        let fresh = full[streamed_text.len()..].to_string();
-                        streamed_text = full;
-                        if !fresh.is_empty() {
-                            send_event(
-                                tx,
-                                StreamEvent::ActorDelta {
-                                    speaker_id: speaker_id.to_string(),
-                                    speaker_name: speaker_name.to_string(),
-                                    text: fresh,
-                                },
-                            )
-                            .await;
+                if let Some(signal) = actor_stream_speaking(&content) {
+                    speak_signal = Some(signal);
+                }
+                // 没有明确看到 speak:true 之前不把 text 当正文推出去：
+                // 有些模型会先写一句再输出 speak:false，提前推出就会在
+                // actor_pass 时整行消失。
+                if speak_signal == Some(true) {
+                    if let Some(full) = actor_stream_text(&content) {
+                        if full.len() > streamed_text.len() && full.starts_with(&streamed_text) {
+                            let fresh = full[streamed_text.len()..].to_string();
+                            streamed_text = full;
+                            if !fresh.is_empty() {
+                                send_event(
+                                    tx,
+                                    StreamEvent::ActorDelta {
+                                        speaker_id: speaker_id.to_string(),
+                                        speaker_name: speaker_name.to_string(),
+                                        text: fresh,
+                                    },
+                                )
+                                .await;
+                            }
                         }
                     }
                 }
@@ -2551,7 +2593,7 @@ async fn collect_actor_reply(
     }
     // 有些上游会把正文攒到最后一次性吐出，导致这一拍只有思考在流、正文等到
     // actor_done 才出现。至少在这一刻补一帧正文，让前端先落字，done 再定稿。
-    if streamed_text.is_empty() {
+    if streamed_text.is_empty() && speak_signal != Some(false) {
         let fallback = actor_stream_text(&content).or_else(|| {
             let decision = parse_actor_decision(&content);
             decision.speak.then_some(decision.text)
@@ -3400,6 +3442,14 @@ mod tests {
             false,
             false
         ));
+        // 一个动作加半句话，长度 36 左右，是现场旁听能接受的即时反应，
+        // 不该因为旧 28 字上限在落盘时被删掉。
+        assert!(reaction_only_allows(
+            TurnType::Full,
+            "我摸了下腰间铜哨，又矮身退了半步——这火可别赖我头上，炉子不是我添的柴。",
+            false,
+            false
+        ));
         assert!(!reaction_only_allows(
             TurnType::Full,
             "我觉得这件事要从长计议，先看看柴够不够，再决定今晚怎么安排，另外还得问问其他人有没有别的想法，免得临时出岔子。",
@@ -3536,6 +3586,22 @@ mod tests {
             Some("旅人".to_string())
         );
         assert_eq!(
+            requested_aside_target(
+                "隼，你过来，低声只告诉我：公路下面到底埋了什么？",
+                &names,
+                "旅人"
+            ),
+            Some("旅人".to_string())
+        );
+        assert_eq!(
+            requested_aside_target(
+                "陆无咎，你过来，低声只告诉我一个人：这炉子是谁添的柴？",
+                &names,
+                "旅人"
+            ),
+            Some("旅人".to_string())
+        );
+        assert_eq!(
             requested_aside_target("你别低声下气地对陆无咎说话。", &names, "旅人"),
             None
         );
@@ -3554,6 +3620,23 @@ mod tests {
         assert_eq!(
             requested_aside_target("今晚大家怎么看？", &names, "旅人"),
             None
+        );
+    }
+
+    #[test]
+    fn actor_stream_speaking_reads_partial_json() {
+        assert_eq!(
+            actor_stream_speaking(r#"{"speak":false,"text":"我退半步。"#),
+            Some(false)
+        );
+        assert_eq!(
+            actor_stream_speaking(r#"{"speak": true, "text":"我退半步。"#),
+            Some(true)
+        );
+        assert_eq!(actor_stream_speaking(r#"{"text":"我退半步。"#), None);
+        assert_eq!(
+            actor_stream_speaking(r#"{"aside":false,"speak":false}"#),
+            Some(false)
         );
     }
 
