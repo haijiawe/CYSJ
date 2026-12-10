@@ -1452,7 +1452,7 @@ function sceneLedgerCard(data) {
   const causal = Array.isArray(data.causal) ? data.causal : [];
   const offscreen = Array.isArray(data.offscreen) ? data.offscreen : [];
   const causalRows = causal.length
-    ? causal.slice().reverse().map((beat) => `<li><b>第 ${esc(beat.turn)} 拍</b> · 因：${esc(beat.cause || "—")} → 果：${esc(beat.effect || "未落地")} <span class="bsx-tag">${beat.status === "open" ? "待续" : "已闭合"}</span></li>`).join("")
+    ? causal.slice().reverse().map((beat) => `<li><b>第 ${esc(beat.turn)} 拍</b> · 因：${esc(beat.cause || "—")} → 果：${esc(beat.effect || "未落地")} <span class="sub">${beat.status === "open" ? "待续" : "已闭合"}</span></li>`).join("")
     : `<li class="bsx-note">还没有因果记录；下一拍生成后自动积累。</li>`;
   const offRows = offscreen.length
     ? offscreen.slice().reverse().map((beat) => `<li><b>${esc(beat.name || "?")}</b> · ${esc(beat.action || "—")}${beat.intent ? ` → 打算：${esc(beat.intent)}` : ""}</li>`).join("")
@@ -1460,8 +1460,8 @@ function sceneLedgerCard(data) {
   return `<div class="bsx-card" style="margin-bottom:10px">
     <header><b>因果链与暗线</b><span class="sub">只读 · 存在聊天 header</span></header>
     <div class="bsx-grid">
-      <div><div class="bsx-detail-head"><h3 style="font-size:14px">最近因果</h3></div><ul class="bsx-list">${causalRows}</ul></div>
-      <div><div class="bsx-detail-head"><h3 style="font-size:14px">角色暗线</h3></div><ul class="bsx-list">${offRows}</ul></div>
+      <div><div class="bsx-detail-head"><h3 style="font-size:14px">最近因果</h3></div><ul style="margin:6px 0 0;padding-left:18px;line-height:1.7;font-size:12px">${causalRows}</ul></div>
+      <div><div class="bsx-detail-head"><h3 style="font-size:14px">角色暗线</h3></div><ul style="margin:6px 0 0;padding-left:18px;line-height:1.7;font-size:12px">${offRows}</ul></div>
     </div>
   </div>`;
 }
