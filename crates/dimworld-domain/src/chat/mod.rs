@@ -1,12 +1,17 @@
 use super::*;
 
-/// 聊天页快捷回复。点击后填入输入框，不直接发送。
+/// 聊天页快捷回复。`command` 非空时按命令执行；否则点击后填入输入框。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct QuickReply {
     pub id: String,
     pub label: String,
     pub message: String,
+    /// 多行命令；支持 send / insert / regenerate / continue / swipe / toast / delay。
+    /// 为空时保持旧行为：只把 `message` 填进输入框。
+    pub command: String,
+    /// 世界书条目激活时自动执行本组快捷回复；对应 WorldInfoEntry.automation_id。
+    pub automation_id: String,
 }
 
 /// 正则规则作用位置。

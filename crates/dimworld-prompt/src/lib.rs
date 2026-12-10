@@ -132,6 +132,8 @@ pub struct PromptSettings {
     pub not_char: Vec<String>,
     /// 额外深度提示；群聊 APPEND 模式汇总全体成员 depth prompt 时使用。
     pub extra_depth_prompts: Vec<DepthPrompt>,
+    /// API 层语义召回预先命中的世界书 UID；这些条目即使没有关键词也强制激活。
+    pub vectorized_world_info: Vec<u64>,
 }
 
 impl Default for PromptSettings {
@@ -160,6 +162,7 @@ impl Default for PromptSettings {
             group_not_muted: Vec::new(),
             not_char: Vec::new(),
             extra_depth_prompts: Vec::new(),
+            vectorized_world_info: Vec::new(),
         }
     }
 }
@@ -1423,7 +1426,8 @@ fn scan_world_info_once<'a>(
                     && !(delay_level > 0 && (round == 0 || delay_level > current_delay_level))
                     && !(entry.delay > 0 && current_len < entry.delay as usize)
                     && !timed.is_cooling(entry.uid, current_len)
-                    && entry_triggers(entry, scan.text_for(entry), char_name, user_name)
+                    && (settings.vectorized_world_info.contains(&entry.uid)
+                        || entry_triggers(entry, scan.text_for(entry), char_name, user_name))
             })
             .map(|(idx, _)| idx)
             .collect();
@@ -1445,7 +1449,9 @@ fn scan_world_info_once<'a>(
         let mut added_this_round = false;
         for idx in candidates {
             let entry = &entries[idx];
-            if !probability_passes(entry, seed, round) {
+            if !settings.vectorized_world_info.contains(&entry.uid)
+                && !probability_passes(entry, seed, round)
+            {
                 failed_probability.insert(idx);
                 continue;
             }
@@ -1484,7 +1490,12 @@ fn scan_world_info_once<'a>(
 /// 在 chat completion 里把示例做成 `role=system`、`name=example_user/
 /// example_assistant` 的消息，前面再放一条 `[Example Chat]`。这样模型能学到
 /// 角色的说话方式，但不会把示例里的情节当成当前聊天已经发生的事。
-fn parse_examples(raw: &str, char_name: &str, user_name: &str) -> Vec<PromptMessage> {
+fn parse_examples(raw: &str, char_name: &str, user_name: &str, marker: &str) -> Vec<PromptMessage> {
+    let marker = if marker.trim().is_empty() {
+        "[Example Chat]"
+    } else {
+        marker.trim()
+    };
     let mut out: Vec<PromptMessage> = Vec::new();
     let user_prefixes = [format!("{}:", user_name), "{{user}}:".to_string()];
     let char_prefixes = [format!("{}:", char_name), "{{char}}:".to_string()];
@@ -1520,7 +1531,7 @@ fn parse_examples(raw: &str, char_name: &str, user_name: &str) -> Vec<PromptMess
         }
 
         if !block_messages.is_empty() {
-            out.push(PromptMessage::new("system", "[Example Chat]"));
+            out.push(PromptMessage::new("system", marker));
             out.extend(block_messages);
         }
     }
@@ -1532,17 +1543,23 @@ fn parse_examples_with_separator(
     char_name: &str,
     user_name: &str,
     separator: &str,
+    marker: &str,
 ) -> Vec<PromptMessage> {
-    let base = parse_examples(raw, char_name, user_name);
+    let marker = if marker.trim().is_empty() {
+        "[Example Chat]"
+    } else {
+        marker.trim()
+    };
+    let base = parse_examples(raw, char_name, user_name, marker);
     if separator.trim().is_empty() || base.is_empty() {
         return base;
     }
-    // 每段示例以 `[Example Chat]` 开头；在它之前插入 example_separator。
+    // 每段示例以标记开头；在它之前插入 example_separator。
     let mut out = Vec::new();
     let mut first = true;
     let mut pending: Vec<PromptMessage> = Vec::new();
     for message in base {
-        if message.content == "[Example Chat]" && !pending.is_empty() {
+        if message.content == marker && !pending.is_empty() {
             if !first {
                 out.push(PromptMessage::new("system", separator.trim_end()));
             }
@@ -1660,6 +1677,16 @@ fn push_section(
 ) {
     if messages.iter().any(|m| !m.content.trim().is_empty()) {
         sections.push((section, messages));
+    }
+}
+
+/// 酒馆的 `personality_format` / `scenario_format` 语义：模板里用占位符表示
+/// 字段正文，替换后原样作为该字段；空模板表示不包装。
+fn apply_field_format(format: &str, placeholder: &str, text: &str) -> String {
+    if format.trim().is_empty() {
+        text.to_string()
+    } else {
+        format.replace(placeholder, text)
     }
 }
 
@@ -1874,7 +1901,7 @@ fn build_core_sections(
     story: &StoryPlan,
     order: &[PromptSection],
     system_prompt: String,
-    persona: String,
+    persona: &str,
 ) -> CoreSections {
     // 越狱提示词在 story 之后、角色描述之前展开。
     let jailbreak = env.text(
@@ -1899,7 +1926,8 @@ fn build_core_sections(
                 vec![PromptMessage::new("system", world.before.join("\n"))],
             );
         }
-        if !persona.trim().is_empty() {
+        // Persona 的默认位置是普通提示词项；其它位置在下面按锚点插入。
+        if !persona.trim().is_empty() && input.preset.persona_position == 0 {
             push_section(
                 &mut sections,
                 PromptSection::Persona,
@@ -1927,6 +1955,19 @@ fn build_core_sections(
                 continue;
             }
             let text = env.text(value);
+            let text = match section {
+                PromptSection::CharacterPersonality => apply_field_format(
+                    &env.text(&input.preset.personality_format),
+                    "{{personality}}",
+                    &text,
+                ),
+                PromptSection::Scenario => apply_field_format(
+                    &env.text(&input.preset.scenario_format),
+                    "{{scenario}}",
+                    &text,
+                ),
+                _ => text,
+            };
             if !text.trim().is_empty() {
                 push_section(
                     &mut sections,
@@ -1953,6 +1994,19 @@ fn build_core_sections(
             PromptSection::CharacterDescription,
             vec![PromptMessage::new(role, story_content.clone())],
         );
+    }
+    // persona_position=1：跟在角色描述（或 story string）后面，而不是作为独立
+    // Persona 区块出现在描述之前。没有角色描述可挂时，创建一个描述区块。
+    if input.preset.persona_position == 1 && !persona.trim().is_empty() {
+        let message = PromptMessage::new(role_name(input.preset.persona_role), persona.trim_end());
+        if let Some((_, block)) = sections
+            .iter_mut()
+            .find(|(section, _)| *section == PromptSection::CharacterDescription)
+        {
+            block.push(message);
+        } else {
+            sections.push((PromptSection::CharacterDescription, vec![message]));
+        }
     }
     if !story.is_context {
         if !world.an_top.is_empty() {
@@ -1987,6 +2041,7 @@ fn build_core_sections(
             &input.character.name,
             input.persona_name,
             &input.preset.example_separator,
+            &input.preset.new_example_chat_prompt,
         )
     };
     push_section(&mut sections, PromptSection::Examples, examples);
@@ -2045,6 +2100,7 @@ fn build_depth_messages(
     env: &CompileEnv<'_, '_>,
     world_depth: Vec<(usize, String, String)>,
     story: &StoryPlan,
+    persona: &str,
     sections: &mut Vec<(PromptSection, Vec<PromptMessage>)>,
     pre_messages: &mut Vec<PromptMessage>,
 ) -> Vec<(usize, PromptMessage)> {
@@ -2075,6 +2131,30 @@ fn build_depth_messages(
             1 => depth_messages.push((input.author_note_depth, note)),
             2 => pre_messages.insert(0, note),
             _ => push_section(sections, PromptSection::AuthorNote, vec![note]),
+        }
+    }
+
+    // persona_position=2/3/4：作者注上/下，或对话深度。位置 0/1 已在核心区块
+    // 处理，9 表示不注入。这里复用已经展开过宏的 persona，避免二次执行 setvar。
+    if !persona.trim().is_empty() {
+        let message = PromptMessage::new(role_name(input.preset.persona_role), persona.trim_end());
+        match input.preset.persona_position {
+            2 | 3 => {
+                if let Some((_, block)) = sections
+                    .iter_mut()
+                    .find(|(section, _)| *section == PromptSection::AuthorNote)
+                {
+                    if input.preset.persona_position == 2 {
+                        block.insert(0, message);
+                    } else {
+                        block.push(message);
+                    }
+                } else {
+                    sections.push((PromptSection::AuthorNote, vec![message]));
+                }
+            }
+            4 => depth_messages.push((input.preset.persona_depth, message)),
+            _ => {}
         }
     }
 
@@ -2328,20 +2408,26 @@ fn trim_examples_to_budget(
     messages: Vec<PromptMessage>,
     cap: usize,
     separator: &str,
+    marker: &str,
     tokens: impl Fn(&str) -> usize,
 ) -> (Vec<PromptMessage>, usize) {
     if messages.is_empty() {
         return (messages, 0);
     }
+    let marker = if marker.trim().is_empty() {
+        "[Example Chat]"
+    } else {
+        marker.trim()
+    };
     let sep = separator.trim_end();
     let mut blocks: Vec<Vec<PromptMessage>> = Vec::new();
     for message in messages {
-        let marker = message.content == "[Example Chat]";
+        let marker_message = message.content == marker;
         let separator_message = !sep.is_empty() && message.content == sep;
         let current_complete = blocks
             .last()
-            .is_some_and(|block| block.iter().any(|item| item.content == "[Example Chat]"));
-        if (marker || separator_message) && current_complete {
+            .is_some_and(|block| block.iter().any(|item| item.content == marker));
+        if (marker_message || separator_message) && current_complete {
             blocks.push(Vec::new());
         }
         if blocks.is_empty() {
@@ -2412,7 +2498,7 @@ fn compile_impl(
         build_story(input, &world_env)
     };
 
-    let core = build_core_sections(input, &base, world, &story, &order, system_prompt, persona);
+    let core = build_core_sections(input, &base, world, &story, &order, system_prompt, &persona);
     let mut sections = core.sections;
 
     // story string 是 context template 且位置在前时，它排在所有区块之前。
@@ -2428,6 +2514,7 @@ fn compile_impl(
         &base,
         world_depth,
         &story,
+        &persona,
         &mut sections,
         &mut pre_messages,
     );
@@ -2439,7 +2526,15 @@ fn compile_impl(
         .chat
         .first()
         .is_some_and(|m| !m.is_user && !m.is_system)
-        .then(|| PromptMessage::new("system", "[Start a new Chat]"));
+        .then(|| {
+            let marker = input.preset.new_chat_prompt.trim();
+            if marker.is_empty() {
+                None
+            } else {
+                Some(PromptMessage::new("system", marker))
+            }
+        })
+        .flatten();
 
     // 固定开销只统计实际启用的区块；历史未启用时不计 depth / 开场标记。
     let context_template = input.preset.context_template.trim();
@@ -2515,6 +2610,7 @@ fn compile_impl(
             std::mem::take(&mut sections[index].1),
             example_budget,
             &input.preset.example_separator,
+            &input.preset.new_example_chat_prompt,
             |text| base.tokens(text),
         );
         example_tokens = trimmed
@@ -2544,6 +2640,13 @@ fn compile_impl(
     let mut messages = assemble_messages(&order, sections, pre_messages);
     if append_user {
         messages.push(PromptMessage::new("user", user_message_content));
+    } else {
+        // continue 模式：可选地把“接着写”的提醒放在最后一条 assistant 后面。
+        // 空配置保持旧行为，让模型直接从最后一条 assistant 续写。
+        let nudge = input.preset.continue_nudge_prompt.trim();
+        if !nudge.is_empty() {
+            messages.push(PromptMessage::new("user", nudge));
+        }
     }
     if input.settings.instruct.enabled {
         apply_instruct(&mut messages, &base, &input.settings.instruct);

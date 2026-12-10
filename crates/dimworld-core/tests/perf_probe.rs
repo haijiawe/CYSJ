@@ -160,6 +160,7 @@ fn perf_probe() {
                     author_note: None,
                     continue_mode: false,
                     extra_memory: &[],
+                    vectorized_world_info: &[],
                     memory: None,
                     present_ids: None,
                 })
@@ -176,6 +177,7 @@ fn perf_probe() {
                 author_note: None,
                 continue_mode: false,
                 extra_memory: &[],
+                vectorized_world_info: &[],
                 memory: None,
                 present_ids: None,
             })

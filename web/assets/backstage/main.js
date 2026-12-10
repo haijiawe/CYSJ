@@ -1276,10 +1276,10 @@ function renderActions(panel) {
     <div class="bsx-two">
       <section class="bsx-detail">
         <div class="bsx-detail-head">
-          <div><h3>快捷回复</h3><span class="sub">${actions.quickReplies.length} 条 · 点击后填入输入框</span></div>
+          <div><h3>快捷回复</h3><span class="sub">${actions.quickReplies.length} 条 · 填字或执行命令</span></div>
           <div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="quick-save">保存</button></div>
         </div>
-        <p class="bsx-note">数组项：id / label / message。保存会整体替换。</p>
+        <p class="bsx-note">数组项：id / label / message / command / automation_id。command 为空时把 message 填进输入框；非空时按行执行：send / insert / regenerate / continue / swipe / toast / delay。automation_id 匹配世界书条目的 automationId 时，条目激活后自动执行。</p>
         <textarea class="bsx-json" id="bsx-quick-json" name="quick-json" aria-label="快捷回复 JSON" style="min-height:260px" data-role="quick-json" spellcheck="false">${esc(JSON.stringify(actions.quickReplies, null, 2))}</textarea>
       </section>
       <section class="bsx-detail">

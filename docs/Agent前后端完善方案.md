@@ -584,3 +584,11 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 字段分工：设定师 prompt 增加显式分工与字数上限（description ≤300 字写客观事实、personality ≤120 字写行为倾向且不复述描述、scenario ≤200 字写当下情境、mes_example 只给语气样本）。Rust 自修检查新增性格 >600 字、性格直接复述描述（包含或二元组重合度 ≥0.6）、场景 >500 字三类问题；前端 `checkEnsemble` / `checkNovel` 同步同样的校验。小说改编 prompt 补「personality 只写行为倾向，不复述 description」。
     - 测试与构建：`cargo test -p dimworld-prompt --lib` 40 passed（新增 2 个示例裁剪用例）；`cargo test -p dimworld-api --lib` 320 passed / 2 ignored（新增字段分工 prompt 与重复校验用例）；`npm run typecheck` 与 `npm run build` 通过。
     - 边界：示例按块丢弃而不是按 token 截断，单块过长且预算极小时可能整段示例都不进 prompt；这比留下半句示例更可控。深度提示为空时删除 `depth_prompt`，不会保留空壳。
+
+56. 2026-12-10 与酒馆对齐的四层能力：提示词控制、快捷动作、语义世界书、事件 Agent：
+    - 提示词控制：`GenerationPreset` 新增 `persona_position`（0 Prompt 内 / 1 角色描述后 / 2 作者注上 / 3 作者注下 / 4 指定深度 / 9 不注入）、`persona_depth`、`persona_role`、`personality_format`、`scenario_format`、`new_chat_prompt`、`new_example_chat_prompt`、`continue_nudge_prompt`、`group_nudge_prompt`、`impersonation_prompt`。`personality_format` / `scenario_format` 按酒馆语义“模板替换整个字段”；空模板回退原文。续写 nudge 与群聊 nudge 默认留空，升级不会推翻 CYSJ 现有续写和地板控制。
+    - 快捷动作：`QuickReply` 新增 `command` 与 `automation_id`。`command` 为空时保持旧行为“填输入框”；非空时逐行执行 `send` / `insert` / `regenerate` / `continue` / `swipe` / `toast` / `delay`。世界书条目激活后，`StreamEvent::Done` 带回 `activated_world_info`，前端按 `automation_id` 找到快捷回复并执行，同一 automationId 3 秒内只跑一次。群聊 `Done` 同样带回本轮激活 UID。
+    - 语义世界书：`PromptSettings.vectorized_world_info` 接收 API 预筛 UID；`dimworld-prompt` 扫描时对这些 UID 跳过关键词和概率门槛，直接激活。API 的 `chat/vectorized.rs` 用现有 `EmbeddingPort` 给 `vectorized=true` 的条目建缓存向量，按用户输入余弦相似度取前 8 条（阈值 0.30）；没有 embedding 后端时静默退化为纯关键词扫描。
+    - 事件 Agent：新增 `data/agent-events.json` 与 `GET/POST /api/agent/events`。每条订阅包含 id / label / enabled / event（chat.done、chat.user）/ goal 模板 / role / system。聊天完成后服务端按模板替换 `{{text}}`、`{{user_input}}`、`{{chat_id}}`、`{{actor_id}}`，复用现有 `prepare_run` + `drive_run` 跑一次 Agent 并落 run 轨迹，使用该角色的模型、思路强度和上下文预算。
+    - Agent 形态澄清：CYSJ 的 Agent 仍不是常驻进程。`agent` 是全局任务执行器，`creator` 是设定师角色，其他角色配置持久化模型/思考强度/上下文；“加 Agent”是为了把任务分派给不同角色配置，不是让它在后台一直活着。事件 Agent 是“事件驱动的常驻订阅”，不是 WASM/子进程第三方扩展宿主。
+    - 验证：`cargo test -p dimworld-prompt --lib` 45 passed（新增 vectorized 强制激活、persona 位置、字段包装、自定义 marker 用例）；`cargo check -p dimworld-api` 通过；`npm run typecheck`、`npm run build` 通过。

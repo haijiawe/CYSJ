@@ -163,6 +163,13 @@ export async function send(mode = "normal", regenerateIndex = null) {
         appendDelta(target, event.text);
       } else if (event.type === "done") {
         toast("生成完成");
+        // 世界书 automationId 由快捷回复模块监听；用事件解耦，避免
+        // generate ↔ quick 互相 import 形成环。
+        window.dispatchEvent(
+          new CustomEvent("dimworld:world-info-activated", {
+            detail: { uids: event.activated_world_info || [] },
+          }),
+        );
       } else if (event.type === "error") {
         throw new Error(event.message || "生成失败");
       }

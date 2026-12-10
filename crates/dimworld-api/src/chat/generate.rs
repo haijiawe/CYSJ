@@ -46,6 +46,8 @@ struct Generation {
     chat: ChatFile,
     finish: FinishMode,
     timed_world_info: dimworld_domain::TimedWorldInfo,
+    /// 本轮实际激活的世界书 UID；收尾时带给前端执行 automationId。
+    activated_world_info: Vec<u64>,
     prompt_tokens: usize,
     auto_extract: bool,
     auto_scene: bool,
@@ -177,6 +179,7 @@ pub(crate) async fn generate(
         state: state.clone(),
         engine: state.engine.clone(),
         timed_world_info: build.plan.timed_world_info.clone(),
+        activated_world_info: build.plan.activated_world_info.clone(),
         prompt_tokens: build.plan.stats.total_tokens,
         chat,
         finish,
@@ -260,7 +263,8 @@ async fn prepare_normal(
         ));
     }
     let memory = recall_memory_bundle(state, round.character_id, round.chat_id, &user_input).await;
-    let build = compile(state, round, chat, &user_input, false, &memory)?;
+    let vectorized = crate::vectorized::recall(state, round.character_id, &user_input, &[]).await;
+    let build = compile(state, round, chat, &user_input, false, &memory, &vectorized)?;
     // 用户消息在开流前落盘，上游挂掉也不会丢输入。
     let pending_user = Some((build.settings.user_name.clone(), user_input));
     Ok(PreparedTurn {
@@ -319,7 +323,16 @@ async fn prepare_regenerate(
     history.messages.truncate(previous_user);
     let user_input = sanitize_user_input(round, chat.messages[previous_user].active_text());
     let memory = recall_memory_bundle(state, round.character_id, round.chat_id, &user_input).await;
-    let build = compile(state, round, &history, &user_input, false, &memory)?;
+    let vectorized = crate::vectorized::recall(state, round.character_id, &user_input, &[]).await;
+    let build = compile(
+        state,
+        round,
+        &history,
+        &user_input,
+        false,
+        &memory,
+        &vectorized,
+    )?;
     Ok(PreparedTurn {
         build,
         finish: FinishMode::Swipe {
@@ -351,7 +364,8 @@ async fn prepare_continue(
         .map(|m| m.active_text())
         .unwrap_or_default();
     let memory = recall_memory_bundle(state, round.character_id, round.chat_id, query).await;
-    let build = compile(state, round, chat, "", true, &memory)?;
+    let vectorized = crate::vectorized::recall(state, round.character_id, query, &[]).await;
+    let build = compile(state, round, chat, "", true, &memory, &vectorized)?;
     Ok(PreparedTurn {
         build,
         finish: FinishMode::Continue,
@@ -374,6 +388,7 @@ fn compile(
     user_input: &str,
     continue_mode: bool,
     memory: &MemoryBundle,
+    vectorized_world_info: &[u64],
 ) -> Result<dimworld_core::PromptBuild, ApiError> {
     state
         .engine
@@ -385,6 +400,7 @@ fn compile(
             continue_mode,
             memory,
             extra_memory: &[],
+            vectorized_world_info,
         })
         .map_err(ApiError::from_engine)
 }
@@ -646,7 +662,10 @@ pub(crate) fn strip_think_blocks(text: &str) -> String {
         match lowered.find("</think") {
             Some(end) => {
                 let close = &after[end..];
-                let skip = close.find('>').map(|index| index + 1).unwrap_or(close.len());
+                let skip = close
+                    .find('>')
+                    .map(|index| index + 1)
+                    .unwrap_or(close.len());
                 rest = &after[end + skip..];
             }
             None => break,
@@ -807,6 +826,7 @@ async fn settle(
         StreamEvent::Done {
             text: text.to_string(),
             message_count: generation.chat.messages.len(),
+            activated_world_info: generation.activated_world_info.clone(),
         },
     )
     .await;
@@ -814,6 +834,24 @@ async fn settle(
     // 回复已经落盘，先释放生成租约，后台自动状态更新才能拿到锁写回；
     // 它自己落盘前还会再抢一次租约，避免和下一轮生成互相覆盖。
     generation._lease.take();
+    let event_user_input = generation
+        .chat
+        .messages
+        .iter()
+        .rev()
+        .find(|message| message.is_user)
+        .map(|message| message.active_text().to_string())
+        .unwrap_or_default();
+    crate::agent::spawn_event_agents(
+        generation.state.clone(),
+        "chat.done",
+        crate::agent::EventContext {
+            text: text.to_string(),
+            user_input: event_user_input,
+            chat_id: generation.chat_id.clone(),
+            actor_id: generation.character_id.clone(),
+        },
+    );
     spawn_post_generation(generation);
 }
 
@@ -897,6 +935,9 @@ mod tests {
     #[test]
     fn strips_stray_closing_tag_and_keeps_plain_text() {
         assert_eq!(strip_think_blocks("正文</think>继续"), "正文继续");
-        assert_eq!(strip_think_blocks("没有推理块的正常台词。"), "没有推理块的正常台词。");
+        assert_eq!(
+            strip_think_blocks("没有推理块的正常台词。"),
+            "没有推理块的正常台词。"
+        );
     }
 }

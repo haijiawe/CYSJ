@@ -117,6 +117,14 @@ const el = {
   roleSettingsStatus: $("roleSettingsStatus"),
   roleSettingsReset: $("roleSettingsReset"),
   roleSettingsSave: $("roleSettingsSave"),
+  eventsBtn: $("agentEventsBtn"),
+  eventsDialog: $("agentEventsDialog"),
+  closeEvents: $("closeAgentEvents"),
+  eventsJson: $("agentEventsJson"),
+  eventsError: $("agentEventsError"),
+  eventsStatus: $("agentEventsStatus"),
+  eventsReload: $("agentEventsReload"),
+  eventsSave: $("agentEventsSave"),
   traceMeta: $("traceMeta"),
   traceEmpty: $("traceEmpty"),
   traceList: $("traceList"),
@@ -2278,6 +2286,67 @@ async function refreshRoleSettings() {
   renderRoleSettings();
 }
 
+async function loadEventAgents() {
+  if (!el.eventsJson) return;
+  if (el.eventsError) el.eventsError.hidden = true;
+  if (el.eventsStatus) el.eventsStatus.textContent = "读取订阅…";
+  try {
+    const payload = await getJSON("/api/agent/events");
+    const events = Array.isArray(payload?.events) ? payload.events : [];
+    el.eventsJson.value = JSON.stringify(events, null, 2);
+    if (el.eventsStatus) el.eventsStatus.textContent = `${events.length} 条订阅 · 聊天完成后触发`;
+  } catch (err: any) {
+    if (el.eventsError) {
+      el.eventsError.hidden = false;
+      el.eventsError.textContent = `读取失败：${err.message || err}`;
+    }
+    if (el.eventsStatus) el.eventsStatus.textContent = "读取失败";
+  }
+}
+
+function openEventAgents() {
+  if (!el.eventsDialog) return;
+  if (el.eventsJson && !el.eventsJson.value.trim()) el.eventsJson.value = "[]";
+  el.eventsDialog.showModal();
+  void loadEventAgents();
+}
+
+async function saveEventAgents() {
+  if (!el.eventsJson) return;
+  if (el.eventsError) el.eventsError.hidden = true;
+  let events: any;
+  try {
+    events = JSON.parse(el.eventsJson.value || "[]");
+  } catch (err: any) {
+    if (el.eventsError) {
+      el.eventsError.hidden = false;
+      el.eventsError.textContent = `JSON 无效：${err.message || err}`;
+    }
+    return;
+  }
+  if (!Array.isArray(events)) {
+    if (el.eventsError) {
+      el.eventsError.hidden = false;
+      el.eventsError.textContent = "订阅清单必须是数组";
+    }
+    return;
+  }
+  if (el.eventsStatus) el.eventsStatus.textContent = "保存中…";
+  try {
+    const payload = await postJSON("/api/agent/events", events);
+    const saved = Array.isArray(payload?.events) ? payload.events : events;
+    el.eventsJson.value = JSON.stringify(saved, null, 2);
+    if (el.eventsStatus) el.eventsStatus.textContent = `已保存 ${saved.length} 条 · 下一轮聊天生效`;
+    toast("事件 Agent 订阅已保存");
+  } catch (err: any) {
+    if (el.eventsError) {
+      el.eventsError.hidden = false;
+      el.eventsError.textContent = `保存失败：${err.message || err}`;
+    }
+    if (el.eventsStatus) el.eventsStatus.textContent = "保存失败";
+  }
+}
+
 function openRoleSettings() {
   if (!el.roleSettingsDialog) return;
   state.roleSettingsTarget = state.role;
@@ -2728,6 +2797,13 @@ function bind() {
   }, true);
 
   initRolePickers();
+  el.eventsBtn?.addEventListener("click", openEventAgents);
+  el.closeEvents?.addEventListener("click", () => el.eventsDialog?.close());
+  el.eventsDialog?.addEventListener("click", (event) => {
+    if (event.target === el.eventsDialog) el.eventsDialog.close();
+  });
+  el.eventsReload?.addEventListener("click", () => void loadEventAgents());
+  el.eventsSave?.addEventListener("click", () => void saveEventAgents());
   el.roleSettingsBtn?.addEventListener("click", openRoleSettings);
   el.closeRoleSettings?.addEventListener("click", () => el.roleSettingsDialog?.close());
   el.roleSettingsDialog?.addEventListener("click", (event) => {

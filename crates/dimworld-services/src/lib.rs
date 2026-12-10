@@ -29,7 +29,7 @@ pub use image::{
 pub use local::LocalSkillMedia;
 pub use memory::{
     EmbeddingPort, EmbeddingRequest, HashEmbedding, OpenAiEmbedding, VectorEntry, VectorHit,
-    VectorIndex, VectorStore, chunk_text, search_index,
+    VectorIndex, VectorStore, chunk_text, cosine, search_index,
 };
 pub use speech::{WindowsSpeechCapabilities, WindowsSpeechMedia};
 

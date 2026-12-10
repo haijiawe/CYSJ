@@ -806,6 +806,13 @@ pub(crate) async fn generate_group_scene(
     let mut plans = Vec::with_capacity(focus_ids.len());
     let mut planned_ids: HashSet<String> = HashSet::new();
     let mut planned_names: HashSet<String> = HashSet::new();
+    // 群聊提醒由预设控制；空值沿用下面的内置地板控制文案。
+    let group_nudge = state
+        .engine
+        .effective_preset(&chat)
+        .group_nudge_prompt
+        .trim()
+        .to_string();
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
         if !focus_ids.iter().any(|id| id == &speaker_id) {
             continue;
@@ -842,6 +849,11 @@ pub(crate) async fn generate_group_scene(
                 format!("{constraints}\n\n{actor_note}")
             }
         };
+        let actor_note = if group_nudge.is_empty() {
+            actor_note
+        } else {
+            format!("{actor_note}\n\n{group_nudge}")
+        };
         // 每个演员只看自己听得见的历史；低声话不会进入旁听者的上下文。
         let heard_chat = chat_for_listener(&chat, &speaker_id);
         let actor_note = actor_voice_note(
@@ -869,6 +881,7 @@ pub(crate) async fn generate_group_scene(
                 author_note: Some(&actor_note),
                 continue_mode: false,
                 extra_memory: &[],
+                vectorized_world_info: &[],
                 memory: if reaction_only { None } else { Some(&memory) },
                 present_ids: Some(&present_ids),
             })
@@ -2789,10 +2802,7 @@ fn silence_turns_by_speaker(chat: &ChatFile, cast_ids: &[String]) -> HashMap<Str
     let mut seen: HashMap<String, i32> = HashMap::new();
     let mut count = 0i32;
     for message in chat.messages.iter().rev() {
-        if message.is_user
-            || message.is_system
-            || message.is_hidden()
-            || !message.is_visible_to("")
+        if message.is_user || message.is_system || message.is_hidden() || !message.is_visible_to("")
         {
             continue;
         }
@@ -3567,9 +3577,9 @@ fn addressed_speakers(input: &str, actor_names: &[String]) -> Vec<String> {
     // 中文群聊里玩家很少叫全名：何执事、沈师姐、赵师兄都是点名。
     // 只在姓氏唯一时启用，避免“沈师姐”同时命中两个姓沈的人。
     let role_suffixes = [
-        "执事", "师姐", "师兄", "师妹", "师弟", "师叔", "师伯", "师父", "师尊", "长老",
-        "掌门", "真人", "道长", "公子", "姑娘", "老板", "掌柜", "大夫", "将军", "统领",
-        "队长", "护法", "堂主", "舵主", "帮主", "庄主", "城主", "谷主", "岛主",
+        "执事", "师姐", "师兄", "师妹", "师弟", "师叔", "师伯", "师父", "师尊", "长老", "掌门",
+        "真人", "道长", "公子", "姑娘", "老板", "掌柜", "大夫", "将军", "统领", "队长", "护法",
+        "堂主", "舵主", "帮主", "庄主", "城主", "谷主", "岛主",
     ];
     for name in actor_names {
         if hits.iter().any(|(hit, _)| hit == name) {

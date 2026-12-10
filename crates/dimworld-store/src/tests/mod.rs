@@ -681,6 +681,8 @@ fn quick_replies_and_regex_rules_roundtrip() {
             id: "continue".into(),
             label: "继续".into(),
             message: "请继续。".into(),
+            command: String::new(),
+            automation_id: String::new(),
         }])
         .unwrap();
     let replies = store.load_quick_replies().unwrap();

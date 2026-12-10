@@ -126,6 +126,7 @@ fn main() {
                         continue_mode: false,
                         memory: &memory,
                         extra_memory: &[],
+                        vectorized_world_info: &[],
                     })
                     .expect("warmup");
             }
@@ -150,6 +151,7 @@ fn main() {
                     continue_mode: false,
                     memory: &memory,
                     extra_memory: &[],
+                    vectorized_world_info: &[],
                 })
                 .expect("build");
             engine
@@ -172,6 +174,7 @@ fn main() {
                     continue_mode: false,
                     memory: &memory,
                     extra_memory: &[],
+                    vectorized_world_info: &[],
                 })
                 .expect("build");
             let t2 = Instant::now();

@@ -644,7 +644,7 @@ pub fn search_index(index: &VectorIndex, query: &[f32], top_k: usize) -> Vec<Vec
     hits
 }
 
-fn cosine(a: &[f32], b: &[f32]) -> f32 {
+pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let mut dot = 0.0;
     let mut na = 0.0;
     let mut nb = 0.0;

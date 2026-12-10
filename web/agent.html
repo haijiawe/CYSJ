@@ -85,6 +85,7 @@
         </div>
         <div class="sidebar-foot">
           <button class="side-link" id="agentTeamBtn" type="button">多 Agent 会诊</button>
+          <button class="side-link" id="agentEventsBtn" type="button">事件 Agent</button>
           <button class="side-link" type="button" data-open-settings="run">运行设置</button>
           <button class="side-link" type="button" data-open-settings="tools">工具目录</button>
           <span class="sidebar-local"><i aria-hidden="true"></i>本地</span>
@@ -342,7 +343,36 @@
     </div>
   </dialog>
 
-  <dialog class="agent-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+  <dialog class="agent-dialog" id="agentEventsDialog" aria-labelledby="agentEventsTitle">
+    <div class="dialog-card">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow">EVENT AGENTS</p>
+          <h2 id="agentEventsTitle">事件 Agent</h2>
+          <p>聊天完成后触发一次后台 Agent；它复用对应角色的模型、思路强度和上下文，不会常驻进程。</p>
+        </div>
+        <button class="icon-btn dialog-close" id="closeAgentEvents" type="button" aria-label="关闭">×</button>
+      </header>
+      <div class="dialog-body">
+        <section class="settings-section">
+          <div class="settings-section-head">
+            <h3>订阅清单</h3>
+            <span>JSON 数组</span>
+          </div>
+          <p class="role-settings-note">字段：id / label / enabled / event（chat.done 或 chat.user）/ goal / role / system / chat_id / actor_id。goal 支持 {{text}}、{{user_input}}、{{chat_id}}、{{actor_id}}。</p>
+          <textarea class="agent-json" id="agentEventsJson" spellcheck="false" style="min-height:280px;width:100%"></textarea>
+          <p class="role-settings-error" id="agentEventsError" hidden></p>
+        </section>
+      </div>
+      <footer class="dialog-foot">
+        <span class="muted" id="agentEventsStatus">保存后下一轮聊天生效。</span>
+        <div class="dialog-actions">
+          <button class="btn" id="agentEventsReload" type="button">重新读取</button>
+          <button class="btn primary" id="agentEventsSave" type="button">保存订阅</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
     <div class="dialog-card">
       <header class="dialog-head">
         <div>
@@ -626,7 +656,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261210ts14"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261210events1"></script>
 </body>
 </html>
 

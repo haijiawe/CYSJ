@@ -39,7 +39,9 @@ use tokio_stream::wrappers::ReceiverStream;
 use crate::agent_approval::{DecideApprovalError, PendingAgentApproval};
 use crate::{AgentApprovalHub, ApiError, ApiState, QuotaReservation, reserve_token_quota_for};
 
+pub(crate) mod events;
 pub(crate) mod roles;
+pub(crate) use events::{EventContext, list_events, save_events, spawn_event_agents};
 pub(crate) use roles::{AgentRoleProfile, list_roles, resolve_agent_role_profile, save_role};
 
 #[derive(Debug, Deserialize)]

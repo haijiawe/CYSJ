@@ -461,6 +461,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             axum::routing::put(agent::save_role),
         )
         .route("/api/agent/team", post(agent::run_agent_team))
+        .route(
+            "/api/agent/events",
+            get(agent::list_events).post(agent::save_events),
+        )
         .route("/api/agent/tools", get(agent::list_tools))
         .route("/api/agent/browser", get(browser_ui::state))
         .route("/api/agent/browser/action", post(browser_ui::action))
@@ -1571,6 +1575,8 @@ mod prefs;
 mod scene;
 #[path = "settings/system.rs"]
 mod system;
+#[path = "chat/vectorized.rs"]
+mod vectorized;
 #[path = "memory/vectors.rs"]
 mod vectors;
 

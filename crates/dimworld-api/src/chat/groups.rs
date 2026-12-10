@@ -865,6 +865,7 @@ pub(crate) async fn group_context_preview(
             author_note: None,
             continue_mode: request.continue_group,
             extra_memory: &[],
+            vectorized_world_info: &[],
             memory: Some(&memory),
             present_ids: None,
         })
@@ -1038,6 +1039,7 @@ pub(crate) async fn generate_group(
             author_note: author_note.as_deref(),
             continue_mode: is_continue,
             extra_memory: &[],
+            vectorized_world_info: &[],
             memory: Some(&memory),
             present_ids: None,
         })
@@ -1103,6 +1105,7 @@ pub(crate) async fn generate_group(
     let speaker_id_for_save = speaker_id.clone();
     let private_target = private_to.clone();
     let timed_world_info = build.plan.timed_world_info.clone();
+    let activated_world_info = build.plan.activated_world_info.clone();
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     tokio::spawn(async move {
         // 租约活到这一轮回复落盘、usage 结算和 Done 帧发完。
@@ -1216,6 +1219,7 @@ pub(crate) async fn generate_group(
             StreamEvent::Done {
                 text,
                 message_count: chat.messages.len(),
+                activated_world_info: activated_world_info.clone(),
             },
         )
         .await;

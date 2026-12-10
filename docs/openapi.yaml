@@ -1219,6 +1219,31 @@ paths:
         default:
           description: 错误；具体状态码和结构见核心路由或源码
       x-dimworld-contract-level: inventory
+  /api/agent/events:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/events
+      description: 读取事件 Agent 订阅清单。
+      operationId: agent_list_events
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/events
+      description: 整体替换事件 Agent 订阅清单。
+      operationId: agent_save_events
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
   /api/agent/tools:
     get:
       tags:

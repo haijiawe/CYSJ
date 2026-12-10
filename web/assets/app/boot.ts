@@ -49,6 +49,7 @@ import {
 import { refreshContext, renderContext } from "./context.ts";
 import { insertNarration, send, stopGeneration } from "./generate.ts";
 import { loadPersonas, loadQuickReplies, openDataModal, openPersonaManager } from "./data.ts";
+import { runQuickReply } from "./quick.ts";
 import { initShell } from "./shell.ts";
 import { initAdmin } from "./admin.ts";
 import { initCreator } from "./creator.ts";
@@ -216,10 +217,7 @@ export function bind() {
     if (!chip) return;
     const item = state.quickReplies[Number(chip.dataset.quickIndex)];
     if (!item) return;
-    const input = $("#composerInput");
-    input.value = item.message;
-    input.focus();
-    input.dispatchEvent(new Event("input"));
+    runQuickReply(item).catch((err) => toast(err.message, true));
   });
   $("#refreshContext").addEventListener("click", () => refreshContext(true));
   $("#ttsLastBtn").addEventListener("click", () => speakLast().catch((err) => toast(err.message, true)));

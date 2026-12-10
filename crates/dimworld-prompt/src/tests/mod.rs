@@ -495,6 +495,52 @@ fn world_info_triggers_on_keyword_and_constant() {
 }
 
 #[test]
+fn vectorized_world_info_is_forced_active_without_keyword() {
+    let card = card();
+    let entries = vec![
+        WorldInfoEntry {
+            uid: 1,
+            key: vec!["silver".into()],
+            content: "The silver dawn order is at war.".into(),
+            ..Default::default()
+        },
+        WorldInfoEntry {
+            uid: 7,
+            key: vec!["semantic-only".into()],
+            content: "The hidden heir carries the old seal.".into(),
+            vectorized: true,
+            ..Default::default()
+        },
+    ];
+    let mut settings = settings();
+    settings.vectorized_world_info = vec![7];
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &[],
+        world_info: &entries,
+        preset: &GenerationPreset::default(),
+        user_input: "Who is the heir?",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings,
+    });
+    assert!(plan.activated_world_info.contains(&7));
+    let system = plan
+        .messages
+        .iter()
+        .filter(|m| m.role == "system")
+        .map(|m| m.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(system.contains("hidden heir"));
+}
+
+#[test]
 fn history_is_trimmed_by_budget() {
     let card = card();
     let preset = GenerationPreset::default();
@@ -1893,4 +1939,140 @@ fn keeps_all_examples_when_context_is_roomy() {
             .count(),
         2
     );
+}
+
+#[test]
+fn persona_position_after_char_keeps_traveller_after_description() {
+    let card = card();
+    let preset = GenerationPreset {
+        persona_position: 1,
+        ..Default::default()
+    };
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "A traveller in a red cloak.",
+        chat: &[ChatMessage::user("Traveler", "Hello.")],
+        world_info: &[],
+        preset: &preset,
+        user_input: "Hello.",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: settings(),
+    });
+    let contents: Vec<&str> = plan.messages.iter().map(|m| m.content.as_str()).collect();
+    let description = contents
+        .iter()
+        .position(|c| c.contains("A knight"))
+        .unwrap();
+    let persona = contents
+        .iter()
+        .position(|c| c.contains("red cloak"))
+        .unwrap();
+    let personality = contents
+        .iter()
+        .position(|c| c.contains("Calm, loyal"))
+        .unwrap();
+    assert!(description < persona && persona < personality);
+}
+
+#[test]
+fn persona_position_at_depth_enters_history_not_top() {
+    let card = card();
+    let preset = GenerationPreset {
+        persona_position: 4,
+        persona_depth: 1,
+        ..Default::default()
+    };
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "A traveller in a red cloak.",
+        chat: &[
+            ChatMessage::user("Traveler", "First."),
+            ChatMessage::assistant("Seraphina", "Second."),
+        ],
+        world_info: &[],
+        preset: &preset,
+        user_input: "Third.",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: settings(),
+    });
+    let persona = plan
+        .messages
+        .iter()
+        .position(|m| m.content.contains("red cloak"))
+        .unwrap();
+    // depth=1 落在最后一条历史之前，而不是系统提示词区。
+    assert!(persona > 2);
+    assert!(!plan.messages[0].content.contains("red cloak"));
+}
+
+#[test]
+fn personality_and_scenario_formats_wrap_fields() {
+    let card = card();
+    let preset = GenerationPreset {
+        personality_format: "[P]{{personality}}[/P]".into(),
+        scenario_format: "[S]{{scenario}}[/S]".into(),
+        ..Default::default()
+    };
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &[],
+        world_info: &[],
+        preset: &preset,
+        user_input: "Hello.",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: settings(),
+    });
+    assert!(
+        plan.messages
+            .iter()
+            .any(|m| m.content == "[P]Calm, loyal.[/P]")
+    );
+    assert!(
+        plan.messages
+            .iter()
+            .any(|m| m.content == "[S]A Dimworld at midnight.[/S]")
+    );
+}
+
+#[test]
+fn custom_chat_and_example_markers_are_used() {
+    let card = card();
+    let preset = GenerationPreset {
+        new_chat_prompt: "[[NEW]]".into(),
+        new_example_chat_prompt: "[[EX]]".into(),
+        ..Default::default()
+    };
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &[ChatMessage::assistant("Seraphina", "The gate opens.")],
+        world_info: &[],
+        preset: &preset,
+        user_input: "Hello.",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: settings(),
+    });
+    assert!(plan.messages.iter().any(|m| m.content == "[[NEW]]"));
+    assert!(plan.messages.iter().any(|m| m.content == "[[EX]]"));
 }

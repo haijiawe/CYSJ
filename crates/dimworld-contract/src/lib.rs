@@ -104,6 +104,9 @@ pub enum StreamEvent {
     Done {
         text: String,
         message_count: usize,
+        /// 本轮实际激活的世界书 UID；前端据此执行 automationId 快捷回复。
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        activated_world_info: Vec<u64>,
     },
     Error {
         message: String,

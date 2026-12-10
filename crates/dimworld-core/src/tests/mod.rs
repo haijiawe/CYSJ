@@ -812,6 +812,7 @@ fn group_append_merges_member_fields_and_global_variables_persist() {
             author_note: None,
             continue_mode: false,
             extra_memory: &[],
+            vectorized_world_info: &[],
             memory: None,
             present_ids: None,
         })
@@ -864,6 +865,7 @@ fn group_second_person_scenario_tells_actor_the_player_is_you() {
             author_note: None,
             continue_mode: false,
             extra_memory: &[],
+            vectorized_world_info: &[],
             memory: None,
             present_ids: None,
         })
@@ -918,6 +920,7 @@ fn group_actor_prompt_does_not_receive_the_shared_chat_summary() {
             author_note: None,
             continue_mode: false,
             extra_memory: &[],
+            vectorized_world_info: &[],
             memory: None,
             present_ids: None,
         })
@@ -969,6 +972,7 @@ fn group_third_person_scenario_does_not_invent_a_player_persona() {
             author_note: None,
             continue_mode: false,
             extra_memory: &[],
+            vectorized_world_info: &[],
             memory: None,
             present_ids: None,
         })
@@ -1042,6 +1046,7 @@ fn roleplay_contract_benchmark_keeps_identity_memory_and_recent_turns() {
             continue_mode: false,
             memory: &memory,
             extra_memory: &[],
+            vectorized_world_info: &[],
         })
         .unwrap();
     let prompt = build
@@ -1104,6 +1109,7 @@ fn group_presence_filter_hides_messages_from_absent_members() {
             author_note: None,
             continue_mode: false,
             extra_memory: &[],
+            vectorized_world_info: &[],
             memory: None,
             present_ids: Some(&present),
         })
@@ -1173,6 +1179,7 @@ fn group_prompt_keeps_speaker_names_and_floor_summary() {
             author_note: None,
             continue_mode: false,
             extra_memory: &[],
+            vectorized_world_info: &[],
             memory: None,
             present_ids: None,
         })

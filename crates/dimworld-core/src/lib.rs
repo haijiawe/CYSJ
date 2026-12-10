@@ -706,6 +706,8 @@ pub struct ChatContextInput<'a> {
     pub continue_mode: bool,
     pub memory: &'a MemoryBundle,
     pub extra_memory: &'a [String],
+    /// API 层语义召回命中的世界书 UID，编译时强制激活。
+    pub vectorized_world_info: &'a [u64],
 }
 
 /// 群聊上下文构建的入参。`memory` 只该包含当前发言者可见的
@@ -719,6 +721,8 @@ pub struct GroupContextInput<'a> {
     pub author_note: Option<&'a str>,
     pub continue_mode: bool,
     pub extra_memory: &'a [String],
+    /// API 层语义召回命中的世界书 UID，编译时强制激活。
+    pub vectorized_world_info: &'a [u64],
     /// 召回好的记忆；`None` 表示这一轮不带记忆。
     pub memory: Option<&'a MemoryBundle>,
     /// 这一轮真正在场的人。`None` 表示沿用旧行为（全员在场）。
@@ -1163,6 +1167,7 @@ impl Engine {
             continue_mode,
             memory: &MemoryBundle::default(),
             extra_memory,
+            vectorized_world_info: &[],
         })
     }
 
@@ -1215,6 +1220,7 @@ impl Engine {
             author_note,
             continue_mode,
             extra_memory,
+            vectorized_world_info,
             memory,
             present_ids,
         } = input;
@@ -1362,6 +1368,7 @@ impl Engine {
                 continue_mode,
                 memory,
                 extra_memory,
+                vectorized_world_info,
             },
         )
     }
@@ -1381,6 +1388,7 @@ impl Engine {
             continue_mode,
             memory,
             extra_memory,
+            vectorized_world_info,
         } = input;
         let preset = self.effective_preset(chat);
         let mut settings = self.effective_settings_with_preset(chat, preset.clone());
@@ -1504,6 +1512,7 @@ impl Engine {
             group_not_muted: Vec::new(),
             not_char: Vec::new(),
             extra_depth_prompts: Vec::new(),
+            vectorized_world_info: vectorized_world_info.to_vec(),
         };
         let mut prompt_settings = prompt_settings;
         if let Some(group) = group {

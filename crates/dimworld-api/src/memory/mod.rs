@@ -1479,6 +1479,7 @@ pub(crate) async fn context_preview(
             continue_mode: false,
             memory: &memory,
             extra_memory: &[],
+            vectorized_world_info: &[],
         })
         .map_err(ApiError::from_engine)?;
     let entries = state
