@@ -1488,6 +1488,9 @@ pub struct ActorProfile {
     /// 该角色单独的模型 id；为空时使用全局演员模型。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// 该角色单独的思路强度（none/low/medium/high）；为空时跟随会话/预设。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
     /// 群聊自动选人时是否允许选中它；手动点名始终可以覆盖。
     pub auto_speak: bool,
     pub memory_policy: ActorMemoryPolicy,
@@ -1502,6 +1505,7 @@ impl Default for ActorProfile {
             world_id: None,
             faction: None,
             model: None,
+            reasoning_effort: None,
             auto_speak: true,
             memory_policy: ActorMemoryPolicy::default(),
         }

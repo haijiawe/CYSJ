@@ -871,23 +871,24 @@ pub(crate) async fn generate_group_scene(
             ACTOR_MAX_TOKENS
         };
         chat_request.max_tokens = Some(actor_budget);
-        // 主接话人保留 low reasoning，前端能同时看到思考和正文；
-        // 旁听反应不展示思考，直接给动作/短句，避免思考 token 拖慢整拍。
-        // 每个角色可以单独指定模型；没指定才回落全局演员模型。
-        // 这样多角色不是“同一个模型的一份长回复”，而是各自独立的模型调用。
-        let selected_model = state
-            .engine
-            .store
-            .load_actor(&speaker_id)
-            .ok()
-            .and_then(|actor| actor.model)
+        // 每个角色可以单独指定模型和思路强度；没指定才回落全局演员模型/
+        // 会话预设。这里不再强制 low——思考强度交给角色自己选。
+        let actor_profile = state.engine.store.load_actor(&speaker_id).ok();
+        let selected_model = actor_profile
+            .as_ref()
+            .and_then(|actor| actor.model.clone())
             .map(|model| model.trim().to_string())
             .filter(|model| !model.is_empty())
             .unwrap_or_else(actor_model);
+        let selected_effort = actor_profile
+            .as_ref()
+            .and_then(|actor| actor.reasoning_effort.clone())
+            .map(|effort| effort.trim().to_string())
+            .filter(|effort| !effort.is_empty());
         chat_request.model = selected_model;
-        // 每个上台的角色都要留下可见的思考过程，反应短句也不能为了省延迟
-        // 把 reasoning 关掉；否则同一屏里会出现“有的有思考、有的没有”。
-        chat_request.reasoning_effort = Some("low".to_string());
+        if let Some(effort) = selected_effort {
+            chat_request.reasoning_effort = Some(effort);
+        }
         let card_name = card.name.clone();
         plans.push(SceneActorPlan {
             id: speaker_id.clone(),

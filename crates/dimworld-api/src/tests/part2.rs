@@ -1377,6 +1377,7 @@ async fn actors_sidecar_roundtrip_over_http() {
         "world_id": "frost",
         "faction": "inn",
         "model": "workbuddy/glm-5.3-flash",
+        "reasoning_effort": "high",
         "auto_speak": false,
         "memory_policy": {
             "allow_global": true,
@@ -1390,6 +1391,7 @@ async fn actors_sidecar_roundtrip_over_http() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(saved["kind"], "npc");
     assert_eq!(saved["auto_speak"], false);
+    assert_eq!(saved["reasoning_effort"], "high");
     // 演员不能持有全局/群共享记忆；即使 PUT 传 true 也必须落成 false。
     assert_eq!(saved["memory_policy"]["allow_global"], false);
     assert_eq!(saved["memory_policy"]["allow_group_shared"], false);
@@ -1398,6 +1400,7 @@ async fn actors_sidecar_roundtrip_over_http() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(loaded["world_id"], "frost");
     assert_eq!(loaded["model"], "workbuddy/glm-5.3-flash");
+    assert_eq!(loaded["reasoning_effort"], "high");
     assert_eq!(loaded["auto_speak"], false);
     let actor: ActorProfile = serde_json::from_value(loaded).unwrap();
     assert_eq!(actor.kind, ActorKind::Npc);
@@ -1740,9 +1743,11 @@ async fn generate_group_scene_surfaces_actor_failure_instead_of_silent_pass() {
 #[tokio::test]
 async fn generate_group_scene_uses_each_actors_own_model() {
     let models = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let efforts = Arc::new(std::sync::Mutex::new(Vec::new()));
     let app = group_app(Arc::new(ModelRecordingModel {
         output: json!({"speak":true,"text":"炉火很旺。","turn_type":"full"}).to_string(),
         models: models.clone(),
+        efforts: efforts.clone(),
     }));
     for (id, name, model) in [
         ("lyra", "Lyra", "test/lyra-model"),
@@ -1780,6 +1785,48 @@ async fn generate_group_scene_uses_each_actors_own_model() {
     let usage = app.store.usage_summary(current_day_index()).unwrap();
     assert!(usage.by_model.contains_key("test/lyra-model"), "{usage:?}");
     assert!(usage.by_model.contains_key("test/rowan-model"), "{usage:?}");
+    assert!(
+        efforts.lock().unwrap().iter().all(Option::is_none),
+        "没给角色设思路强度时不能强行塞 low"
+    );
+}
+
+#[tokio::test]
+async fn generate_group_scene_uses_each_actors_own_reasoning_effort() {
+    let models = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let efforts = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = group_app(Arc::new(ModelRecordingModel {
+        output: json!({"speak":true,"text":"炉火很旺。","turn_type":"full"}).to_string(),
+        models,
+        efforts: efforts.clone(),
+    }));
+    for (id, name, effort) in [("lyra", "Lyra", "high"), ("rowan", "Rowan", "medium")] {
+        app.store
+            .save_actor(&ActorProfile {
+                id: id.into(),
+                display_name: name.into(),
+                reasoning_effort: Some(effort.into()),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({ "user_input": "今晚怎么样" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let mut used = efforts.lock().unwrap().clone();
+    used.sort();
+    used.dedup();
+    assert_eq!(
+        used,
+        vec![Some("high".to_string()), Some("medium".to_string())],
+        "每个角色应该用自己的思路强度，不能再被强制 low"
+    );
 }
 
 #[tokio::test]

@@ -161,6 +161,7 @@ export async function saveActorSettings() {
       display_name: $("#actorDisplayName")?.value.trim() || state.character.name,
       faction: $("#actorFaction")?.value.trim() || null,
       model: $("#actorModel")?.value.trim() || null,
+      reasoning_effort: $("#actorReasoningEffort")?.value || null,
       world_id: $("#actorWorldId")?.value.trim() || null,
       auto_speak: !!$("#actorAutoSpeak")?.checked,
       memory_policy: policy,
