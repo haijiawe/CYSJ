@@ -82,6 +82,10 @@ try {
         'assets/agent.css', '--minify', '--charset=utf8', '--legal-comments=none',
         '--outfile=assets/dist/agent.bundle.css'
     )
+    Invoke-Esbuild @(
+        'assets/human.css', '--minify', '--charset=utf8', '--legal-comments=none',
+        '--outfile=assets/dist/human.bundle.css'
+    )
 }
 finally {
     Remove-Item -LiteralPath $baseCss -Force -ErrorAction SilentlyContinue
