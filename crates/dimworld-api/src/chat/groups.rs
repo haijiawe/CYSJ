@@ -1214,6 +1214,11 @@ pub(crate) async fn generate_group(
             output_chars = text.chars().count(),
             "群聊生成完成"
         );
+        // 事件 Agent 只需要这一轮的正文和身份；先克隆，Done 帧还要拿走 text。
+        let text_for_event = text.clone();
+        let user_input_for_event = user_input.clone();
+        let chat_id_for_event = chat_id.clone();
+        let speaker_id_for_event = speaker_id_for_save.clone();
         send_event(
             &tx,
             StreamEvent::Done {
@@ -1225,6 +1230,16 @@ pub(crate) async fn generate_group(
         .await;
         // 回复已经落盘，先释放生成租约，后台自动状态更新才能拿到锁写回。
         drop(_generation_lease);
+        crate::agent::spawn_event_agents(
+            state.clone(),
+            "chat.done",
+            crate::agent::EventContext {
+                text: text_for_event,
+                user_input: user_input_for_event,
+                chat_id: chat_id_for_event,
+                actor_id: speaker_id_for_event,
+            },
+        );
         spawn_group_post(
             auto_state,
             group_id,
