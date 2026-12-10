@@ -2,8 +2,8 @@
 //!
 //! 和 `/generate` 的区别：那里一轮只选一个发言者；这里把玩家消息广播给一组
 //! 演员，每人独立生成一份 `speak/pass` 草稿。每拍先选一个主接话人，再选
-//! 至多两个旁听者；被选中的演员拿同一份“拍前”上下文并发预取，谁也不知道
-//! 同拍别人还没说出口的话。预取完成后按被点名优先、延迟/群内顺序落盘，
+//! 至多两个接话人（一句 60 字以内的短接，不再是背景板式的动作）；被选中的
+//! 演员拿同一份“拍前”上下文并发预取，谁也不知道
 //! 避免多人同时写同一个 chat 文件。演员只负责自己的台词，世界状态仍只由
 //! 导演写。
 
@@ -31,8 +31,9 @@ const MEDIUM_CAST_FOCUS: usize = 4;
 const MAX_THREAD_TURNS: usize = 4;
 const FOCUS_KEY: &str = "dimworld_focus";
 const ACTOR_MAX_TOKENS: u32 = 900;
-/// 旁听者只写一个动作或一句短话，不需要完整回答的预算。
-const REACTION_MAX_TOKENS: u32 = 240;
+/// 接话位写一句 60 字以内的短话或一个动作，不需要完整回答的预算；
+/// 思考模型会先吃掉一部分 token，预算给足才不会把正文截断。
+const REACTION_MAX_TOKENS: u32 = 420;
 /// 旁听反应超过这个时间就放弃，不能让一个慢演员拖住整拍。
 const REACTION_TIMEOUT_SECS: u64 = 5;
 /// 群聊演员必须尽快出正文；主模型如果是 high reasoning，单句要等十几秒。
@@ -350,6 +351,7 @@ fn select_scene_focus(
     saved_focus: &[String],
     group: &Group,
     user_input: &str,
+    silence: &HashMap<String, i32>,
     limit: usize,
 ) -> Vec<String> {
     let mut focus: Vec<String> = Vec::new();
@@ -388,6 +390,7 @@ fn select_scene_focus(
             &card.name,
             0,
             last_speaker,
+            silence.get(id).copied().unwrap_or(99),
         ))
     });
     for (id, _) in rest {
@@ -711,6 +714,9 @@ pub(crate) async fn generate_group_scene(
     let must_reply = addressees.expects_reply || ledger_blocking;
     let short_reaction =
         addressees.names.is_empty() && !addressees.group && is_short_reaction(&user_input);
+    // 这一拍之前每个人已经多久没开口：久未发言的人在焦点簇和接话位里加权，
+    // 避免十轮下来只有两三个人轮流说话。
+    let silence = silence_turns_by_speaker(&chat, &cast);
     let fallback_baton = cast_cards
         .iter()
         .enumerate()
@@ -722,6 +728,7 @@ pub(crate) async fn generate_group_scene(
                 &card.name,
                 *order,
                 last_speaker.as_deref(),
+                silence.get(id).copied().unwrap_or(99),
             )
         })
         .map(|(_, (id, card))| (id.clone(), card.name.clone()))
@@ -765,6 +772,7 @@ pub(crate) async fn generate_group_scene(
         &saved_focus,
         &group,
         &user_input,
+        &silence,
         focus_limit,
     );
 
@@ -787,6 +795,7 @@ pub(crate) async fn generate_group_scene(
                         &card.name,
                         0,
                         last_speaker.as_deref(),
+                        silence.get(id).copied().unwrap_or(99),
                     )
                 })
                 .map(|(id, _)| id.clone())
@@ -908,6 +917,7 @@ pub(crate) async fn generate_group_scene(
                 &card_name,
                 order,
                 last_speaker.as_deref(),
+                silence.get(&speaker_id).copied().unwrap_or(99),
             ),
             reaction_only,
             reaction_required,
@@ -1149,23 +1159,23 @@ pub(crate) async fn generate_group_scene(
             // 这是定向提问，不再按默认的两人上限截断。
             max_messages_for_task.min(3)
         } else if multi_mode_for_task {
-            // 多人接话也只是“允许插话”，默认最多两个人；
-            // 否则三人在场就会变成圆桌轮流表态。
-            max_messages_for_task.min(2)
+            // 多人接话：一个主接话人完整回答，其余名额留给短接，
+            // 不再让两个人各写一整段变成圆桌表态。
+            1
         } else {
             match addressed_names.len() {
-                0 => max_messages_for_task.min(2),
+                // 普通陈述句也让一个人主答、至多两人短接，群里才有回应感。
+                0 => 1,
                 n => max_messages_for_task.min(n),
             }
         };
-        // 被点名的人回答；没被点到的人最多再给两个即时反应。
-        // 反应不算完整发言，所以不会变成“全员各回一条”。
-        let reaction_limit =
-            if !force_all_attempts && !short_reaction && !addressed_names.is_empty() {
-                max_messages_for_task.saturating_sub(full_limit).min(2)
-            } else {
-                0
-            };
+        // 短接位也要算进“这一拍说完没有”的截断；只按 full_limit 截断
+        // 会把已经并发生成好的第二个人记成 pass，屏幕上又只剩一个人。
+        let reaction_limit = if !force_all_attempts && !short_reaction {
+            max_messages_for_task.saturating_sub(full_limit).min(2)
+        } else {
+            0
+        };
 
         // 同一拍不再让一个演员说完再问下一个。一个主接话人加最多两个
         // 旁听者同时生成：他们共享同一份“拍前”上下文，各自只给即时反应。
@@ -1182,13 +1192,15 @@ pub(crate) async fn generate_group_scene(
 
         if !short_reaction && attempts.len() >= 2 {
             let force_all_parallel = force_all_attempts;
-            let full_slots = if force_all_parallel {
+            let full_slots: usize = if force_all_parallel {
                 attempts.len()
             } else if collective_for_task {
                 attempts.len().min(3)
-            } else if multi_mode_for_task || addressed_names.len() > 1 {
-                2
+            } else if addressed_names.len() > 1 {
+                // 被点名的每个人都该完整回答，不能只给一个短反应。
+                addressed_names.len().min(3)
             } else {
+                // 其余情况固定一个主接话人；其他人只做 60 字以内短接。
                 1
             };
             let mut selected: Vec<usize> = Vec::new();
@@ -1271,9 +1283,9 @@ pub(crate) async fn generate_group_scene(
                     }
                     let required = attempts[index].reaction_required;
                     let note = if required {
-                        "[同时发生] 这一拍几个人同时开口。你不是被点名的人，必须给一个即时反应：一个具体动作，或一句不超过20字的话；不要回答玩家，不要总结，不能 pass。"
+                        "[同时发生] 这一拍几个人同时开口。你不是被点名的人，必须给一个即时反应：一句能接住话头的短话（60字以内），可以带一个具体动作；不要回答整段问题，不要总结，不能 pass。"
                     } else {
-                        "[同时发生] 这一拍几个人同时开口。你不是被点名的人，有即时反应就给一个（动作或一句短话）；没有就 pass。不要回答玩家，不要总结。"
+                        "[同时发生] 这一拍几个人同时开口。你不是被点名的人，有即时反应就给一个（一句60字以内、能接住话头的短话，或一个动作）；没有就 pass。不要回答整段问题，不要总结。"
                     };
                     let at = attempts[index].request.messages.len().saturating_sub(1);
                     attempts[index]
@@ -1338,7 +1350,7 @@ pub(crate) async fn generate_group_scene(
                     };
                     if is_reaction {
                         context.push_str(
-                            "\n[你的位置] 你不是被点名的人。只给一个即时反应：短句、一个动作，或对旁人低声一句；不要回答玩家的问题。",
+                            "\n[你的位置] 你不是被点名的人。给一句 60 字以内、能接住话头的短话（可以带一个动作），或对旁人低声一句；不要回答整段问题。",
                         );
                     }
                     send_event(
@@ -1571,7 +1583,7 @@ pub(crate) async fn generate_group_scene(
             let round_context = round_context.map(|mut context| {
                 if is_reaction_only {
                     context.push_str(
-                        "\n[你的位置] 你不是被点名的人。只给一个即时反应：短句、一个动作，或对旁人低声一句；不要回答玩家的问题。",
+                        "\n[你的位置] 你不是被点名的人。给一句 60 字以内、能接住话头的短话（可以带一个动作），或对旁人低声一句；不要回答整段问题。",
                     );
                 }
                 context
@@ -2752,6 +2764,7 @@ fn actor_priority(
     name: &str,
     order: usize,
     last_speaker: Option<&str>,
+    silence_turns: i32,
 ) -> i32 {
     let mentioned = user_input.contains(name)
         || user_input.contains(&format!("@{name}"))
@@ -2764,7 +2777,36 @@ fn actor_priority(
     // 没点名时别让同一个人永远拿第一拍；上一轮刚说过的人降权，
     // 但点名仍然能把他拉回来。
     let recency = if last_speaker == Some(id) { -180 } else { 0 };
-    (if mentioned { 1000 } else { 0 }) + weight * 10 - order as i32 + recency
+    // 久未开口的人要能被推进焦点簇和接话位，否则十轮里只有两三个人轮流说话。
+    // 12 条公开消息封顶，避免一个很早以前的发言者永久霸占优先级。
+    let silence = silence_turns.clamp(0, 12) * 15;
+    (if mentioned { 1000 } else { 0 }) + weight * 10 - order as i32 + recency + silence
+}
+
+/// 每个在场角色距上一次公开发言隔了多少条公开消息；从未发言给 99。
+/// 用于把“久未开口的人”推回焦点，而不是每轮都由最近两三个人占满。
+fn silence_turns_by_speaker(chat: &ChatFile, cast_ids: &[String]) -> HashMap<String, i32> {
+    let mut seen: HashMap<String, i32> = HashMap::new();
+    let mut count = 0i32;
+    for message in chat.messages.iter().rev() {
+        if message.is_user
+            || message.is_system
+            || message.is_hidden()
+            || !message.is_visible_to("")
+        {
+            continue;
+        }
+        if let Some(speaker) = message.speaker_id() {
+            if cast_ids.iter().any(|id| id == speaker) && !seen.contains_key(speaker) {
+                seen.insert(speaker.to_string(), count);
+            }
+        }
+        count += 1;
+    }
+    cast_ids
+        .iter()
+        .map(|id| (id.clone(), seen.get(id).copied().unwrap_or(99)))
+        .collect()
 }
 
 fn last_public_speaker(chat: &ChatFile) -> Option<String> {
@@ -2807,7 +2849,7 @@ fn actor_voice_note(
     };
     prefix.push_str(" 你是当前角色本人，不是旁白，也不是导演：只写自己的第一人称动作和台词，禁止写其他角色的动作、台词、心理或用“他/她”叙述别人。");
     if reaction_only {
-        prefix.push_str(" 你这一轮只是旁边的一个即时反应，最多一句短话或一个动作。");
+        prefix.push_str(" 你这一轮是旁边接话的人：最多两句、60 字以内，要接住刚才的话头；可以是一个动作加半句话，不要写成整段回答。");
     } else if !is_baton {
         prefix.push_str(" 你是插话，最多两句。");
     }
@@ -4637,6 +4679,7 @@ mod tests {
             members: cards.iter().map(|(id, _)| id.clone()).collect(),
             ..Default::default()
         };
+        let silence = HashMap::new();
         let focus = select_scene_focus(
             &cards,
             &["角色9".to_string()],
@@ -4645,6 +4688,7 @@ mod tests {
             &["id1".to_string()],
             &group,
             "角色9 在吗",
+            &silence,
             3,
         );
         assert_eq!(focus.len(), 3);
@@ -4670,9 +4714,12 @@ mod tests {
                 ..Default::default()
             },
         );
-        let fresh = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, None);
-        let rotated = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, Some("lyra"));
+        let fresh = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, None, 0);
+        let rotated = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, Some("lyra"), 0);
         assert_eq!(fresh - rotated, 180);
+        // 久未开口的人要压过刚刚说过话的人，避免只有最近两三个人轮流开口。
+        let silent = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, Some("lyra"), 12);
+        assert!(silent > rotated);
     }
 
     struct PacedActorModel {
