@@ -334,6 +334,15 @@ fn tool_profiles_keep_roleplay_creator_and_engineering_separate() {
     assert!(!profile_allows(AgentToolProfile::Watch, "file.write"));
     assert!(!profile_allows(AgentToolProfile::Watch, "shell.run"));
     assert!(!profile_allows(AgentToolProfile::Watch, "memory.write"));
+    // 动态/MCP 工具不在内建清单里，Watch 不能因此无条件放行。
+    assert!(!profile_allows(
+        AgentToolProfile::Watch,
+        "mcp.demo.write_file"
+    ));
+    assert!(profile_allows(
+        AgentToolProfile::General,
+        "mcp.demo.read_file"
+    ));
     assert!(profile_allows(AgentToolProfile::All, "shell.run"));
 }
 

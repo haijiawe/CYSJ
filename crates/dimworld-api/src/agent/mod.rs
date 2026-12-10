@@ -2097,7 +2097,9 @@ fn agent_config_error(err: dimworld_agent::AgentError) -> ApiError {
 
 fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
     if !is_builtin_tool(name) {
-        return true;
+        // Watch 是第一版只读值守，不能因为 MCP/动态工具不在内建清单里就放行；
+        // 否则外部工具可能绕过文件/命令限制。其他画像仍保留动态工具。
+        return profile != AgentToolProfile::Watch;
     }
     match profile {
         AgentToolProfile::All => true,
