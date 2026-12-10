@@ -66,7 +66,7 @@ export function renderCharacterInspector() {
         <label class="field-input-label" style="margin-top:8px">阵营<input class="field-input" id="actorFaction" type="text" value="${escapeAttr(state.actor?.faction || "")}" placeholder="例如：北境商会"></label>
         <label class="field-input-label" style="margin-top:8px">角色模型<input class="field-input" id="actorModel" type="text" value="${escapeAttr(state.actor?.model || "")}" placeholder="留空用全局演员模型，例如 workbuddy/glm-5.3-flash"></label>
         <label class="field-input-label" style="margin-top:8px">思路强度<select class="field-input" id="actorReasoningEffort">
-          <option value=""${!state.actor?.reasoning_effort ? " selected" : ""}>跟随会话/预设</option>
+          <option value=""${!state.actor?.reasoning_effort ? " selected" : ""}>跟随会话/预设（默认 high）</option>
           <option value="none"${state.actor?.reasoning_effort === "none" ? " selected" : ""}>none · 不思考</option>
           <option value="low"${state.actor?.reasoning_effort === "low" ? " selected" : ""}>low</option>
           <option value="medium"${state.actor?.reasoning_effort === "medium" ? " selected" : ""}>medium</option>

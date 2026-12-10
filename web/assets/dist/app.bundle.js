@@ -139,7 +139,7 @@ var ni=Object.defineProperty;var N=(e,t)=>()=>(e&&(t=e(e=0)),t);var jr=(e,t)=>{f
         <label class="field-input-label" style="margin-top:8px">阵营<input class="field-input" id="actorFaction" type="text" value="${y(a.actor?.faction||"")}" placeholder="例如：北境商会"></label>
         <label class="field-input-label" style="margin-top:8px">角色模型<input class="field-input" id="actorModel" type="text" value="${y(a.actor?.model||"")}" placeholder="留空用全局演员模型，例如 workbuddy/glm-5.3-flash"></label>
         <label class="field-input-label" style="margin-top:8px">思路强度<select class="field-input" id="actorReasoningEffort">
-          <option value=""${a.actor?.reasoning_effort?"":" selected"}>跟随会话/预设</option>
+          <option value=""${a.actor?.reasoning_effort?"":" selected"}>跟随会话/预设（默认 high）</option>
           <option value="none"${a.actor?.reasoning_effort==="none"?" selected":""}>none · 不思考</option>
           <option value="low"${a.actor?.reasoning_effort==="low"?" selected":""}>low</option>
           <option value="medium"${a.actor?.reasoning_effort==="medium"?" selected":""}>medium</option>
