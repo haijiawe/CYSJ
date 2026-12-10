@@ -144,8 +144,9 @@ var ni=Object.defineProperty;var N=(e,t)=>()=>(e&&(t=e(e=0)),t);var jr=(e,t)=>{f
           <option value="low"${a.actor?.reasoning_effort==="low"?" selected":""}>low</option>
           <option value="medium"${a.actor?.reasoning_effort==="medium"?" selected":""}>medium</option>
           <option value="high"${a.actor?.reasoning_effort==="high"?" selected":""}>high</option>
+          <option value="max"${a.actor?.reasoning_effort==="max"?" selected":""}>max</option>
         </select></label>
-        <div class="field-text dim">留空跟随会话/预设；角色单独设置会覆盖本角色的推理强度。</div>
+        <div class="field-text dim">留空跟随会话/预设；角色单独设置会覆盖本角色的推理强度。具体支持哪些档位由模型决定，不支持时会由网关忽略或映射。</div>
         <label class="check-inline"><input type="checkbox" id="actorAutoExtract" ${a.actor?.memory_policy?.auto_extract?"checked":""}> 生成后自动抽取记忆</label>
         <label class="check-inline"><input type="checkbox" id="actorAutoScene" ${a.actor?.memory_policy?.auto_scene?"checked":""}> 生成后自动更新场景/认知</label>
         <label class="check-inline"><input type="checkbox" id="actorAutoSpeak" ${a.actor?.auto_speak===!1?"":"checked"}> 允许群聊自动选中</label>
