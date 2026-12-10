@@ -1,0 +1,75 @@
+// 工作台 · 模型目录与能力
+import { getJSON } from "./api.ts";
+import { state } from "./state.ts";
+
+export interface ModelCatalogEntry {
+  id: string;
+  display_name?: string | null;
+  owned_by?: string | null;
+  context_length?: number | null;
+  max_output_tokens?: number | null;
+  reasoning?: boolean;
+  reasoning_levels?: string[];
+}
+
+const FALLBACK_LEVELS = ["none", "low", "medium", "high", "max"];
+
+export async function loadModelCatalog(): Promise<void> {
+  try {
+    const data = await getJSON("api/models");
+    state.modelCatalog = Array.isArray(data.models) ? data.models : [];
+    state.modelCatalogDefault = data.default_reasoning_effort || "";
+    state.modelCatalogCurrent = data.current || "";
+  } catch (err) {
+    // 网关目录只是设置辅助；失败不能挡住角色和聊天。
+    state.modelCatalog = [];
+    state.modelCatalogDefault = "";
+    state.modelCatalogCurrent = "";
+    console.warn("模型目录读取失败", err);
+  }
+}
+
+export function modelEntry(id: string): ModelCatalogEntry | null {
+  const key = String(id || "").trim();
+  if (!key) return null;
+  return (state.modelCatalog || []).find((entry: ModelCatalogEntry) => entry.id === key) || null;
+}
+
+export function modelIds(): string[] {
+  return (state.modelCatalog || []).map((entry: ModelCatalogEntry) => entry.id).filter(Boolean);
+}
+
+export function reasoningLevelsFor(id: string): string[] {
+  const entry = modelEntry(id);
+  if (entry && entry.reasoning === false) return ["none"];
+  const levels = entry?.reasoning_levels || [];
+  const clean = levels.map((level) => String(level).trim()).filter(Boolean);
+  return clean.length ? clean : FALLBACK_LEVELS.slice();
+}
+
+export function defaultReasoningEffort(): string {
+  return state.modelCatalogDefault || "high";
+}
+
+export function modelHint(id: string): string {
+  const key = String(id || "").trim();
+  const entry = modelEntry(key);
+  if (!entry) {
+    return key
+      ? `目录未声明 ${key} 的能力；仍可手填，思路档位按网关实际支持生效。`
+      : "留空使用全局演员模型。";
+  }
+  const name = entry.display_name ? `${entry.display_name}（${entry.id}）` : entry.id;
+  const context = formatTokenCount(entry.context_length);
+  const output = formatTokenCount(entry.max_output_tokens);
+  const levels = entry.reasoning === false ? ["不支持"] : reasoningLevelsFor(key);
+  const detail = [`上下文 ${context}`, `最大输出 ${output}`, `思路 ${levels.join(" / ")}`];
+  return `${name} · ${detail.join(" · ")}`;
+}
+
+function formatTokenCount(value?: number | null): string {
+  if (!value || value <= 0) return "—";
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M`;
+  if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
+  return String(value);
+}

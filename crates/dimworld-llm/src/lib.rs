@@ -223,11 +223,37 @@ impl ChatStream {
 pub trait ModelPort: Send + Sync {
     async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError>;
 
+    /// 读取网关声明的模型目录与能力。默认不支持；OpenAI 兼容实现会请求
+    /// `GET {base_url}/models`，失败时由上层回退到手填模型 id。
+    async fn list_models(&self) -> Result<Vec<ModelCatalogEntry>, LlmError> {
+        Err(LlmError::Protocol("当前模型协议不支持模型目录".into()))
+    }
+
     /// 协议层是否支持原生工具调用。默认 false；具体实现只在请求体能
     /// 携带 tools 且响应能解析 tool call 时返回 true。
     fn supports_native_tools(&self) -> bool {
         false
     }
+}
+
+/// 网关 `/v1/models` 里对角色设置有用的字段。不同厂商会缺字段，统一按
+/// “缺失 = 未声明”处理，不猜默认值。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelCatalogEntry {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owned_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_length: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u64>,
+    #[serde(default)]
+    pub reasoning: bool,
+    /// 网关声明的可用思考档位；空表示该模型未声明或没有可调档位。
+    #[serde(default)]
+    pub reasoning_levels: Vec<String>,
 }
 
 /// 上游重试策略。只重试“请求还没开始出字”的失败；流到一半断了不能悄悄重来，
@@ -316,6 +342,10 @@ impl ModelPort for RetryingModel {
 
     fn supports_native_tools(&self) -> bool {
         self.inner.supports_native_tools()
+    }
+
+    async fn list_models(&self) -> Result<Vec<ModelCatalogEntry>, LlmError> {
+        self.inner.list_models().await
     }
 }
 
@@ -563,6 +593,87 @@ impl ModelPort for OpenAiCompatible {
     fn supports_native_tools(&self) -> bool {
         true
     }
+
+    async fn list_models(&self) -> Result<Vec<ModelCatalogEntry>, LlmError> {
+        let url = format!("{}/models", self.base_url);
+        let response = self
+            .client
+            .get(url)
+            .bearer_auth(&self.api_key)
+            .send()
+            .await?;
+        let status = response.status();
+        let body = response.text().await?;
+        if !status.is_success() {
+            return Err(LlmError::Upstream(status.as_u16(), body));
+        }
+        let value: Value = serde_json::from_str(&body)
+            .map_err(|err| LlmError::Protocol(format!("模型目录不是 JSON: {err}")))?;
+        parse_model_catalog(&value)
+    }
+}
+
+fn parse_model_catalog(value: &Value) -> Result<Vec<ModelCatalogEntry>, LlmError> {
+    let rows = value
+        .get("data")
+        .and_then(Value::as_array)
+        .ok_or_else(|| LlmError::Protocol("模型目录缺少 data 数组".into()))?;
+    let mut models = Vec::new();
+    for row in rows {
+        let Some(id) = row.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let levels = row
+            .get("reasoning_levels")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|item| !item.is_empty())
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|items| !items.is_empty())
+            .or_else(|| {
+                row.get("supported_reasoning_levels")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| item.get("effort").and_then(Value::as_str))
+                            .map(str::trim)
+                            .filter(|item| !item.is_empty())
+                            .map(str::to_string)
+                            .collect::<Vec<_>>()
+                    })
+                    .filter(|items| !items.is_empty())
+            })
+            .unwrap_or_default();
+        let reasoning = row
+            .get("reasoning")
+            .and_then(Value::as_bool)
+            .unwrap_or(!levels.is_empty());
+        models.push(ModelCatalogEntry {
+            id: id.to_string(),
+            display_name: row
+                .get("display_name")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            owned_by: row
+                .get("owned_by")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            context_length: row.get("context_length").and_then(Value::as_u64),
+            max_output_tokens: row.get("max_output_tokens").and_then(Value::as_u64),
+            reasoning,
+            reasoning_levels: levels,
+        });
+    }
+    models.sort_by(|left, right| left.id.cmp(&right.id));
+    models.dedup_by(|left, right| left.id == right.id);
+    Ok(models)
 }
 
 // ---------------------------------------------------------------------------
@@ -1726,5 +1837,34 @@ mod tests {
         let retrying = RetryingModel::new(down.clone(), RetryPolicy::new(3, 0));
         assert!(retrying.stream_chat(sample_request()).await.is_err());
         assert_eq!(down.calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn parses_model_catalog_with_and_without_reasoning_levels() {
+        let catalog = parse_model_catalog(&json!({
+            "data": [
+                {
+                    "id": "vendor/alpha",
+                    "display_name": "Alpha",
+                    "context_length": 1000000,
+                    "max_output_tokens": 64000,
+                    "reasoning": true,
+                    "reasoning_levels": ["low", "high", "max"]
+                },
+                {
+                    "id": "vendor/beta",
+                    "supported_reasoning_levels": [{"effort": "none"}, {"effort": "high"}]
+                },
+                {"id": "vendor/gamma"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(catalog.len(), 3);
+        assert_eq!(catalog[0].id, "vendor/alpha");
+        assert_eq!(catalog[0].reasoning_levels, ["low", "high", "max"]);
+        assert_eq!(catalog[0].context_length, Some(1_000_000));
+        assert_eq!(catalog[1].reasoning_levels, ["none", "high"]);
+        assert!(!catalog[2].reasoning);
+        assert!(catalog[2].reasoning_levels.is_empty());
     }
 }

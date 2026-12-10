@@ -257,8 +257,32 @@ pub(crate) fn require_extension(state: &ApiState, id: &str) -> Result<(), ApiErr
     }
 }
 
-pub(crate) async fn get_settings(State(state): State<Arc<ApiState>>) -> Json<SettingsResponse> {
-    let defaults = state.engine.default_chat_settings();
+#[derive(Serialize)]
+pub(crate) struct ModelCatalogResponse {
+    current: String,
+    default_reasoning_effort: Option<String>,
+    models: Vec<dimworld_llm::ModelCatalogEntry>,
+}
+
+/// 把网关的 `/v1/models` 翻成前端能直接用的型号、上下文、最大输出和
+/// 思考档位。网关不可达时返回 502，前端保留手填输入，不影响聊天。
+pub(crate) async fn list_models(
+    State(state): State<Arc<ApiState>>,
+) -> Result<Json<ModelCatalogResponse>, ApiError> {
+    let models = state
+        .engine
+        .model
+        .list_models()
+        .await
+        .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))?;
+    Ok(Json(ModelCatalogResponse {
+        current: state.engine.config.model.clone(),
+        default_reasoning_effort: state.engine.config.preset.reasoning_effort.clone(),
+        models,
+    }))
+}
+
+pub(crate) async fn get_settings(State(state): State<Arc<ApiState>>) -> Json<SettingsResponse> {    let defaults = state.engine.default_chat_settings();
     let sections: Vec<PromptSectionInfo> = PromptSection::ALL
         .iter()
         .map(|section| PromptSectionInfo {

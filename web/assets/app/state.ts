@@ -34,6 +34,10 @@ export interface AppState {
   server: any;
   globalSettings: any;
   presets: any[];
+  /** 网关 /v1/models 的型号、上下文、输出上限与思考档位。 */
+  modelCatalog: any[];
+  modelCatalogDefault: string;
+  modelCatalogCurrent: string;
   usage: any;
   expressions: any[];
   readonly groupSession: any;
@@ -87,6 +91,9 @@ export const state: AppState = {
   server: null,
   globalSettings: null,
   presets: [],
+  modelCatalog: [],
+  modelCatalogDefault: "",
+  modelCatalogCurrent: "",
   usage: null,
   /// 每个角色的表情差分集；启动时一次拉全，聊天头像按消息情绪取图。
   expressions: [],

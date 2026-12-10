@@ -3,10 +3,47 @@ import { clampText, escapeAttr, escapeHtml, firstChar } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { avatarUrl } from "./format.ts";
+import { defaultReasoningEffort, modelHint, reasoningLevelsFor } from "./models.ts";
 import { persistSettings } from "./settings.ts";
 import { greetingList } from "./chats.ts";
 import { renderChatHeader } from "./render.ts";
 import { refreshContext, renderRailContext } from "./context.ts";
+
+const EFFORT_LABELS: Record<string, string> = {
+  none: "none · 不思考",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  max: "max",
+  xhigh: "xhigh",
+};
+
+function reasoningOptionsHtml(selected: string, levels: string[]): string {
+  const value = String(selected || "").trim();
+  const supported = levels.slice();
+  if (value && !supported.includes(value)) supported.push(value);
+  const options = [
+    `<option value=""${value ? "" : " selected"}>跟随会话/预设（默认 ${escapeHtml(defaultReasoningEffort())}）</option>`,
+    ...supported.map((level) => {
+      const label = EFFORT_LABELS[level] || level;
+      const suffix = levels.includes(level) ? "" : " · 该模型未声明";
+      return `<option value="${escapeAttr(level)}"${level === value ? " selected" : ""}>${escapeHtml(label + suffix)}</option>`;
+    }),
+  ];
+  return options.join("");
+}
+
+export function refreshActorModelMeta() {
+  const input = $("#actorModel") as HTMLInputElement | null;
+  const select = $("#actorReasoningEffort") as HTMLSelectElement | null;
+  if (!input || !select) return;
+  const modelId = input.value.trim() || state.server?.model || state.modelCatalogCurrent || "";
+  const current = select.value || state.actor?.reasoning_effort || "";
+  select.innerHTML = reasoningOptionsHtml(current, reasoningLevelsFor(modelId));
+  const hint = $("#actorModelMeta");
+  if (hint) hint.textContent = modelHint(modelId);
+}
+
 
 export function fieldBlock(label, text, extra = "") {
   const empty = !String(text || "").trim();
@@ -31,6 +68,17 @@ export function renderCharacterInspector() {
   const greetings = greetingList(character);
   const greetingIndex = Math.max(0, Math.min(state.greetingIndex, Math.max(0, greetings.length - 1)));
   const greeting = greetings[greetingIndex];
+  const actorModelId = String(state.actor?.model || "").trim() || state.server?.model || state.modelCatalogCurrent || "";
+  const actorLevels = reasoningLevelsFor(actorModelId);
+  const actorEffort = String(state.actor?.reasoning_effort || "");
+  const modelOptions = (state.modelCatalog || [])
+    .map((entry) => {
+      const id = String(entry?.id || "").trim();
+      if (!id) return "";
+      const label = entry?.display_name ? ` — ${entry.display_name}` : "";
+      return `<option value="${escapeAttr(id)}">${escapeHtml(id + label)}</option>`;
+    })
+    .join("");
   root.innerHTML = `
       <div class="portrait-card${avatar ? "" : " portrait-card-fallback"}">
         ${avatar
@@ -64,16 +112,13 @@ export function renderCharacterInspector() {
         <div class="field-head"><span class="field-label">Actor 设置</span><span class="spacer"></span><span class="badge">${state.actor?.kind || "character"}</span></div>
         <label class="field-input-label" style="margin-top:8px">显示名<input class="field-input" id="actorDisplayName" type="text" value="${escapeAttr(state.actor?.display_name || state.character.name || "")}" placeholder="群里显示的名字"></label>
         <label class="field-input-label" style="margin-top:8px">阵营<input class="field-input" id="actorFaction" type="text" value="${escapeAttr(state.actor?.faction || "")}" placeholder="例如：北境商会"></label>
-        <label class="field-input-label" style="margin-top:8px">角色模型<input class="field-input" id="actorModel" type="text" value="${escapeAttr(state.actor?.model || "")}" placeholder="留空用全局演员模型，例如 workbuddy/glm-5.3-flash"></label>
+        <label class="field-input-label" style="margin-top:8px">角色模型<input class="field-input" id="actorModel" list="actorModelOptions" type="text" value="${escapeAttr(state.actor?.model || "")}" placeholder="留空用全局演员模型；可从网关型号里选"></label>
+        <datalist id="actorModelOptions">${modelOptions}</datalist>
+        <div class="field-text dim" id="actorModelMeta">${escapeHtml(modelHint(actorModelId))}</div>
         <label class="field-input-label" style="margin-top:8px">思路强度<select class="field-input" id="actorReasoningEffort">
-          <option value=""${!state.actor?.reasoning_effort ? " selected" : ""}>跟随会话/预设（默认 high）</option>
-          <option value="none"${state.actor?.reasoning_effort === "none" ? " selected" : ""}>none · 不思考</option>
-          <option value="low"${state.actor?.reasoning_effort === "low" ? " selected" : ""}>low</option>
-          <option value="medium"${state.actor?.reasoning_effort === "medium" ? " selected" : ""}>medium</option>
-          <option value="high"${state.actor?.reasoning_effort === "high" ? " selected" : ""}>high</option>
-          <option value="max"${state.actor?.reasoning_effort === "max" ? " selected" : ""}>max</option>
+          ${reasoningOptionsHtml(actorEffort, actorLevels)}
         </select></label>
-        <div class="field-text dim">留空跟随会话/预设；角色单独设置会覆盖本角色的推理强度。具体支持哪些档位由模型决定，不支持时会由网关忽略或映射。</div>
+        <div class="field-text dim">留空跟随会话/预设；角色单独设置会覆盖本角色的推理强度。选项来自网关声明的模型能力，未声明的档位仍可手填但可能被忽略。</div>
         <label class="check-inline"><input type="checkbox" id="actorAutoExtract" ${state.actor?.memory_policy?.auto_extract ? "checked" : ""}> 生成后自动抽取记忆</label>
         <label class="check-inline"><input type="checkbox" id="actorAutoScene" ${state.actor?.memory_policy?.auto_scene ? "checked" : ""}> 生成后自动更新场景/认知</label>
         <label class="check-inline"><input type="checkbox" id="actorAutoSpeak" ${state.actor?.auto_speak === false ? "" : "checked"}> 允许群聊自动选中</label>

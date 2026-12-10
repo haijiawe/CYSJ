@@ -45,8 +45,7 @@ use dimworld_domain::{
     PromptSection, QuickReply, RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
 };
 use dimworld_ext::{ExtensionError, ExtensionHost, ExtensionManifest};
-use dimworld_llm::{ChatDelta, provider_catalog, provider_info};
-use dimworld_services::{
+use dimworld_llm::{ChatDelta, provider_catalog, provider_info};use dimworld_services::{
     BrowserPort, EmbeddingPort, EmbeddingRequest, ImagePort, ImageRequest, OcrPort, ServiceError,
     StreamingAsrPort, TranscriptionPort, TtsPort, TtsRequest, VectorEntry, VectorStore,
 };
@@ -817,6 +816,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/translate", post(translate))
         .route("/api/images/generate", post(generate_image))
         .route("/api/generate", post(generate))
+        .route("/api/models", get(list_models))
         .route("/api/settings", get(get_settings))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), require_token))

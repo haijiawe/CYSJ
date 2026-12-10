@@ -37,7 +37,8 @@ import {
 } from "./chats.ts";
 import { showEmptyChat } from "./messages.ts";
 import { closeModal, handleMessageAction, openModal } from "./actions.ts";
-import { renderCharacterInspector, toggleWorld } from "./inspector.ts";
+import { renderCharacterInspector, refreshActorModelMeta, toggleWorld } from "./inspector.ts";
+import { loadModelCatalog } from "./models.ts";
 import { renderAll } from "./render.ts";
 import {
   extractChatMemory,
@@ -84,6 +85,10 @@ export function bind() {
     if (event.target.id !== "greetingSelect") return;
     state.greetingIndex = Number(event.target.value) || 0;
     renderCharacterInspector();
+  });
+  $("#characterInspector").addEventListener("input", (event) => {
+    if (event.target.id !== "actorModel") return;
+    refreshActorModelMeta();
   });
   $("#characterInspector").addEventListener("click", (event) => {
     const button = event.target.closest('[data-action="new-chat-greeting"]');
@@ -392,7 +397,7 @@ export async function boot() {
     state.usage = usage;
     state.presets = presets;
     setStatus(`${server.model} · 已连接`);
-    await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats()]);
+    await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats(), loadModelCatalog()]);
     await loadExpressions().catch((err) => console.warn("表情差分读取失败", err));
     window.addEventListener("dimworld:expressions-changed", () => {
       loadExpressions().catch((err) => console.warn("表情差分刷新失败", err));
