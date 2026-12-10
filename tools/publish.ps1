@@ -91,7 +91,7 @@ try {
 
     if (-not $SkipBuild) {
         Write-Host "构建 release: $commit"
-        & cargo build --release -p dimworld-cli --manifest-path (Join-Path $Source 'Cargo.toml')
+        & cargo build --release -p dimworld-cli --target-dir $TargetDir --manifest-path (Join-Path $Source 'Cargo.toml')
         if ($LASTEXITCODE -ne 0) { throw "cargo build 失败" }
     }
 
