@@ -1447,7 +1447,8 @@ impl ActorKind {
     }
 }
 
-/// 单个 actor 的记忆开关。默认全开，群成员私有记忆仍然只进自己。
+/// 单个 actor 的记忆开关。默认只允许角色记忆和群私有记忆；
+/// 全局记忆与群共享记忆只属于导演/舞台层，演员不能开。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct ActorMemoryPolicy {
@@ -1465,9 +1466,9 @@ pub struct ActorMemoryPolicy {
 impl Default for ActorMemoryPolicy {
     fn default() -> Self {
         Self {
-            allow_global: true,
+            allow_global: false,
             allow_character: true,
-            allow_group_shared: true,
+            allow_group_shared: false,
             allow_group_private: true,
             auto_extract: false,
             auto_scene: false,

@@ -145,9 +145,10 @@ export async function saveActorSettings() {
   };
   const policy = {
     ...currentPolicy,
-    allow_global: boolOr("#actorAllowGlobal", currentPolicy.allow_global !== false),
+    // 演员只能看角色记忆和群私有记忆；全局/群共享只属于导演。
+    allow_global: false,
     allow_character: boolOr("#actorAllowCharacter", currentPolicy.allow_character !== false),
-    allow_group_shared: boolOr("#actorAllowGroupShared", currentPolicy.allow_group_shared !== false),
+    allow_group_shared: false,
     allow_group_private: boolOr("#actorAllowGroupPrivate", currentPolicy.allow_group_private !== false),
     auto_extract: boolOr("#actorAutoExtract", !!currentPolicy.auto_extract),
     auto_scene: boolOr("#actorAutoScene", !!currentPolicy.auto_scene),

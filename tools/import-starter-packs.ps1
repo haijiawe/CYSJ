@@ -203,9 +203,9 @@ function Ensure-Actor {
         faction       = $Pack.title
         auto_speak    = $true
         memory_policy = [ordered]@{
-            allow_global        = $true
+            allow_global        = $false
             allow_character     = $true
-            allow_group_shared  = $true
+            allow_group_shared  = $false
             allow_group_private = $true
             auto_extract        = $false
         }

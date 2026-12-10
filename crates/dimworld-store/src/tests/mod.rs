@@ -785,6 +785,38 @@ fn actor_sidecar_roundtrip() {
 }
 
 #[test]
+fn actor_global_and_group_shared_memory_are_always_disabled() {
+    let root = std::env::temp_dir().join(format!("dimworld-actor-memory-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    let profile = ActorProfile {
+        id: "lyra".into(),
+        display_name: "Lyra".into(),
+        memory_policy: dimworld_domain::ActorMemoryPolicy {
+            allow_global: true,
+            allow_character: true,
+            allow_group_shared: true,
+            allow_group_private: true,
+            auto_extract: false,
+            auto_scene: false,
+        },
+        ..Default::default()
+    };
+    let saved = store.save_actor(&profile).unwrap();
+    assert!(!saved.memory_policy.allow_global);
+    assert!(!saved.memory_policy.allow_group_shared);
+    assert!(saved.memory_policy.allow_character);
+    assert!(saved.memory_policy.allow_group_private);
+    let on_disk: Value =
+        serde_json::from_str(&fs::read_to_string(store.actor_path("lyra")).unwrap()).unwrap();
+    assert_eq!(on_disk["memory_policy"]["allow_global"], false);
+    assert_eq!(on_disk["memory_policy"]["allow_group_shared"], false);
+    let loaded = store.load_actor("lyra").unwrap();
+    assert!(!loaded.memory_policy.allow_global);
+    assert!(!loaded.memory_policy.allow_group_shared);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn personas_roundtrip() {
     let root = std::env::temp_dir().join(format!("dimworld-personas-{}", Uuid::new_v4()));
     let store = Store::new(&root).unwrap();

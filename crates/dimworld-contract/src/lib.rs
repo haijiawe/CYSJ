@@ -164,10 +164,17 @@ pub enum StreamEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thread_id: Option<String>,
     },
-    /// 某位演员这一拍选择不接话，或调用失败。前端用它清掉 typing。
+    /// 某位演员这一拍主动选择不接话。前端用它清掉 typing。
     ActorPass {
         speaker_id: String,
         speaker_name: String,
+    },
+    /// 某位演员调用或落盘失败。和主动 pass 分开，前端必须让玩家看见；
+    /// 不能再把上游错误伪装成“角色不想说话”。
+    ActorError {
+        speaker_id: String,
+        speaker_name: String,
+        message: String,
     },
     /// 一轮自由接话结束。`spoke` 是实际开口人数，`failed` 是调用失败人数。
     SceneDone {

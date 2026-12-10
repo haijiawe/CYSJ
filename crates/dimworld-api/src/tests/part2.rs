@@ -1390,6 +1390,9 @@ async fn actors_sidecar_roundtrip_over_http() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(saved["kind"], "npc");
     assert_eq!(saved["auto_speak"], false);
+    // 演员不能持有全局/群共享记忆；即使 PUT 传 true 也必须落成 false。
+    assert_eq!(saved["memory_policy"]["allow_global"], false);
+    assert_eq!(saved["memory_policy"]["allow_group_shared"], false);
 
     let (status, loaded) = call(&app, Method::GET, "/api/actors/lyra", None).await;
     assert_eq!(status, StatusCode::OK);
@@ -1400,6 +1403,8 @@ async fn actors_sidecar_roundtrip_over_http() {
     assert_eq!(actor.kind, ActorKind::Npc);
     assert!(!actor.memory_policy.auto_extract);
     assert!(!actor.memory_policy.auto_scene);
+    assert!(!actor.memory_policy.allow_global);
+    assert!(!actor.memory_policy.allow_group_shared);
     assert_eq!(actor.memory_policy, ActorMemoryPolicy::default());
 
     let book = json!({
@@ -1695,6 +1700,41 @@ async fn generate_group_scene_fans_out_and_persists_speaker_messages() {
     assert_eq!(usage.requests, 2);
     assert!(usage.prompt_tokens > 0);
     assert!(usage.completion_tokens > 0);
+}
+
+#[tokio::test]
+async fn generate_group_scene_surfaces_actor_failure_instead_of_silent_pass() {
+    let app = group_app(Arc::new(FailingModel));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/scene",
+        Some(json!({ "user_input": "今晚怎么样" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let raw = body["raw"].as_str().unwrap_or_default();
+    let events: Vec<Value> = raw
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert!(
+        events.iter().any(|event| event["type"] == "actor_error"),
+        "{raw}"
+    );
+    assert!(
+        !events.iter().any(|event| event["type"] == "actor_pass"),
+        "{raw}"
+    );
+    let done = events
+        .iter()
+        .find(|event| event["type"] == "scene_done")
+        .unwrap_or_else(|| panic!("缺少 scene_done: {raw}"));
+    assert!(done["failed"].as_u64().unwrap_or(0) > 0, "{raw}");
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    assert_eq!(chat.messages.len(), 1);
+    assert!(chat.messages[0].is_user);
 }
 
 #[tokio::test]

@@ -1780,9 +1780,10 @@ pub(crate) async fn generate_group_scene(
                             tracing::warn!(error = %err, "自由接话：演员消息落盘失败");
                             send_event(
                                 &tx,
-                                StreamEvent::ActorPass {
+                                StreamEvent::ActorError {
                                     speaker_id,
                                     speaker_name,
+                                    message: err.to_string(),
                                 },
                             )
                             .await;
@@ -1805,9 +1806,10 @@ pub(crate) async fn generate_group_scene(
                     tracing::warn!(error = %err, "自由接话：演员调用失败");
                     send_event(
                         &tx,
-                        StreamEvent::ActorPass {
+                        StreamEvent::ActorError {
                             speaker_id: plan_id,
                             speaker_name: plan_name,
+                            message: err,
                         },
                     )
                     .await;

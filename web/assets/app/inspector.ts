@@ -69,10 +69,8 @@ export function renderCharacterInspector() {
         <label class="check-inline"><input type="checkbox" id="actorAutoScene" ${state.actor?.memory_policy?.auto_scene ? "checked" : ""}> 生成后自动更新场景/认知</label>
         <label class="check-inline"><input type="checkbox" id="actorAutoSpeak" ${state.actor?.auto_speak === false ? "" : "checked"}> 允许群聊自动选中</label>
         <label class="field-input-label" style="margin-top:8px">世界 ID<input class="field-input" id="actorWorldId" type="text" value="${escapeAttr(state.actor?.world_id || "")}" placeholder="frost"></label>
-        <div class="field-text dim" style="margin-top:8px">记忆可见性</div>
-        <label class="check-inline"><input type="checkbox" id="actorAllowGlobal" ${state.actor?.memory_policy?.allow_global === false ? "" : "checked"}> 全局记忆</label>
+        <div class="field-text dim" style="margin-top:8px">记忆可见性 · 全局与群共享由导演持有</div>
         <label class="check-inline"><input type="checkbox" id="actorAllowCharacter" ${state.actor?.memory_policy?.allow_character === false ? "" : "checked"}> 角色记忆</label>
-        <label class="check-inline"><input type="checkbox" id="actorAllowGroupShared" ${state.actor?.memory_policy?.allow_group_shared === false ? "" : "checked"}> 群共享记忆</label>
         <label class="check-inline"><input type="checkbox" id="actorAllowGroupPrivate" ${state.actor?.memory_policy?.allow_group_private === false ? "" : "checked"}> 群私有记忆</label>
         <div class="tool-row" style="margin-top:8px">
           <button class="ghost-btn" type="button" data-action="save-actor">保存 Actor</button>

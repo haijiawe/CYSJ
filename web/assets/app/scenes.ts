@@ -1025,6 +1025,7 @@ export async function runFreeScene() {
   input.value = "";
   const drafts = new Map();
   let actorDone = 0;
+  const actorErrors: Array<{ name: string; message: string }> = [];
   try {
     const response = await groupRequest(
       group.id,
@@ -1098,6 +1099,18 @@ export async function runFreeScene() {
           row.remove();
           drafts.delete(key);
         }
+      } else if (event.type === "actor_error") {
+        // 上游失败不是“角色不想说话”：撤掉草稿，并把原因留给本轮结束统一提示。
+        const key = event.speaker_id || event.speaker_name;
+        const row = drafts.get(key);
+        if (row) {
+          row.remove();
+          drafts.delete(key);
+        }
+        actorErrors.push({
+          name: event.speaker_name || "角色",
+          message: event.message || "模型调用失败",
+        });
       } else if (event.type === "error") {
         throw new Error(event.message || "生成失败");
       }
@@ -1115,6 +1128,15 @@ export async function runFreeScene() {
       const hasAfter = lastUser >= 0
         && messages.slice(lastUser + 1).some((msg) => msg.extra?.narrator === true);
       if (!hasAfter) await requestSceneNarration(text);
+    }
+    if (actorErrors.length) {
+      const who = [...new Set(actorErrors.map((item) => item.name))].join("、");
+      toast(
+        actorDone === 0
+          ? `本轮没有角色开口：${actorErrors[0].message}`
+          : `${who} 生成失败：${actorErrors[0].message}`,
+        true,
+      );
     }
     setStreaming(false);
   } catch (err) {

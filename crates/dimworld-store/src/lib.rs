@@ -17,7 +17,7 @@ mod png_card;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, OpenOptions, TryLockError};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -707,8 +707,22 @@ impl Store {
         for card in self.list_characters()? {
             for chat_id in self.list_chats(&card.id)? {
                 let path = self.chat_path(&card.id, &chat_id);
-                let chat = read_chat_file(&path)?;
-                if chat.settings().hidden {
+                // 最近会话列表只需要 header（标题、hidden）和文件时间；
+                // 搜索才需要读完整消息。旧实现连 recent 也逐条解析全文，
+                // 冷启动时要扫几百个会话文件。
+                let (header, hidden, matched) = if query.is_some() {
+                    let chat = read_chat_file(&path)?;
+                    let hidden = chat.settings().hidden;
+                    let matched = collect_matches(&chat.messages, query);
+                    (chat.header, hidden, matched)
+                } else {
+                    let (header, hidden) = read_chat_header(&path)?;
+                    (header, hidden, (0, 0, String::new()))
+                };
+                if hidden {
+                    continue;
+                }
+                if query.is_some() && matched.0 == 0 {
                     continue;
                 }
                 let updated_at_ms = fs::metadata(&path)
@@ -717,11 +731,7 @@ impl Store {
                     .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                     .map(|duration| duration.as_millis() as u64)
                     .unwrap_or(0);
-                let title = chat_title(&chat.header, &chat_id);
-                let matched = collect_matches(&chat.messages, query);
-                if query.is_some() && matched.0 == 0 {
-                    continue;
-                }
+                let title = chat_title(&header, &chat_id);
                 hits.push(ChatSearchHit {
                     kind: "character".into(),
                     character_id: Some(card.id.clone()),
@@ -742,8 +752,19 @@ impl Store {
         for group in self.list_groups()? {
             for chat_id in self.list_group_chats(&group.id)? {
                 let path = self.group_chat_path(&group.id, &chat_id);
-                let chat = read_chat_file(&path)?;
-                if chat.settings().hidden {
+                let (header, hidden, matched) = if query.is_some() {
+                    let chat = read_chat_file(&path)?;
+                    let hidden = chat.settings().hidden;
+                    let matched = collect_matches(&chat.messages, query);
+                    (chat.header, hidden, matched)
+                } else {
+                    let (header, hidden) = read_chat_header(&path)?;
+                    (header, hidden, (0, 0, String::new()))
+                };
+                if hidden {
+                    continue;
+                }
+                if query.is_some() && matched.0 == 0 {
                     continue;
                 }
                 let updated_at_ms = fs::metadata(&path)
@@ -752,11 +773,7 @@ impl Store {
                     .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                     .map(|duration| duration.as_millis() as u64)
                     .unwrap_or(0);
-                let title = chat_title(&chat.header, &chat_id);
-                let matched = collect_matches(&chat.messages, query);
-                if query.is_some() && matched.0 == 0 {
-                    continue;
-                }
+                let title = chat_title(&header, &chat_id);
                 hits.push(ChatSearchHit {
                     kind: "group".into(),
                     character_id: None,
@@ -1886,6 +1903,7 @@ impl Store {
         let text = fs::read_to_string(path)?;
         let mut profile: ActorProfile = serde_json::from_str(&text)?;
         profile.id = actor_id.to_string();
+        restrict_actor_memory_policy(&mut profile);
         Ok(profile)
     }
 
@@ -1906,6 +1924,7 @@ impl Store {
         };
         let mut saved = profile.clone();
         saved.id = id;
+        restrict_actor_memory_policy(&mut saved);
         atomic_write(
             &self.actor_path(&saved.id),
             &serde_json::to_vec_pretty(&saved)?,
@@ -1931,6 +1950,7 @@ impl Store {
                         .unwrap_or_default()
                         .to_string();
                 }
+                restrict_actor_memory_policy(&mut profile);
                 out.push(profile);
             }
         }
@@ -2342,8 +2362,47 @@ fn ensure_importable_chat(chat: ChatFile) -> Result<ChatFile, StoreError> {
     Ok(chat)
 }
 
+fn read_chat_header(path: &Path) -> Result<(Value, bool), StoreError> {
+    let file = fs::File::open(path)?;
+    let mut reader = BufReader::new(file);
+    let mut first = String::new();
+    if reader.read_line(&mut first)? == 0 {
+        return Ok((ChatFile::default().header, false));
+    }
+    let first = first.trim_start_matches('\u{feff}').trim();
+    if first.is_empty() {
+        return Ok((ChatFile::default().header, false));
+    }
+    let Ok(value) = serde_json::from_str::<Value>(first) else {
+        // 兼容老式的“多行完整 JSON”文件：首行不是独立 JSON 时才回退整读。
+        let chat = read_chat_file(path)?;
+        let hidden = chat.settings().hidden;
+        return Ok((chat.header, hidden));
+    };
+    // 极老的文件第一行直接是消息，没有 header。
+    if value.get("mes").is_some() {
+        return Ok((ChatFile::default().header, false));
+    }
+    let header = value.get("header").cloned().unwrap_or(value);
+    if !header.is_object() {
+        return Ok((ChatFile::default().header, false));
+    }
+    let chat = ChatFile {
+        header: header.clone(),
+        ..Default::default()
+    };
+    Ok((header, chat.settings().hidden))
+}
+
 fn read_chat_file(path: &Path) -> Result<ChatFile, StoreError> {
     parse_chat_bytes(&fs::read(path)?)
+}
+
+/// 全局记忆和群共享记忆只属于导演/舞台层。旧 actor sidecar 里可能还写着
+/// true，读写时统一收紧，避免演员绕过导演看到全场底牌。
+fn restrict_actor_memory_policy(profile: &mut ActorProfile) {
+    profile.memory_policy.allow_global = false;
+    profile.memory_policy.allow_group_shared = false;
 }
 
 fn chat_title(header: &serde_json::Value, chat_id: &str) -> String {
