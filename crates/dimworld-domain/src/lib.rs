@@ -1871,6 +1871,57 @@ impl Group {
         None
     }
 
+    /// 最近一条 NPC 台词里直接点到的成员，取正文里最靠前的一个。
+    ///
+    /// 只按显示名匹配，且至少两个字；该条的发言者本人不算被点名。
+    fn addressed_in_last_line(
+        &self,
+        chat: &ChatFile,
+        profiles: &[GroupMemberProfile],
+        eligible: &[&String],
+    ) -> Option<String> {
+        let last = chat.messages.iter().rev().find(|message| {
+            !message.is_user && !message.is_system && !message.active_text().trim().is_empty()
+        })?;
+        let text = last.active_text();
+        let speaker = last.speaker_id().map(str::to_string).or_else(|| {
+            let name = last.name.trim().to_lowercase();
+            if name.is_empty() {
+                return None;
+            }
+            profiles
+                .iter()
+                .find(|profile| {
+                    profile.id.to_lowercase() == name || profile.name.trim().to_lowercase() == name
+                })
+                .map(|profile| profile.id.clone())
+        });
+        let mut best: Option<(usize, String)> = None;
+        for member in eligible {
+            if speaker.as_deref() == Some(member.as_str()) {
+                continue;
+            }
+            let name = profiles
+                .iter()
+                .find(|profile| profile.id == **member)
+                .map(|profile| profile.name.trim().to_string())
+                .filter(|name| name.chars().count() >= 2)
+                .unwrap_or_default();
+            if name.is_empty() {
+                continue;
+            }
+            if let Some(position) = text.find(&name)
+                && best
+                    .as_ref()
+                    .map(|(best_position, _)| position < *best_position)
+                    .unwrap_or(true)
+            {
+                best = Some((position, (*member).clone()));
+            }
+        }
+        best.map(|(_, member)| member)
+    }
+
     fn eligible_members<'a>(
         &'a self,
         chat: &ChatFile,
@@ -1913,6 +1964,11 @@ impl Group {
         profiles: &[GroupMemberProfile],
     ) -> String {
         let eligible = self.eligible_members(chat, profiles);
+        // 上一句台词里被直接点到的人先接话：何守拙说“赵怀灯，牌背立刻报”，
+        // 下一句就该是赵怀灯，而不是重新随机。
+        if let Some(addressed) = self.addressed_in_last_line(chat, profiles, &eligible) {
+            return addressed;
+        }
         let tokens = semantic_tokens(user_input);
         let mut best_score = 0;
         let mut scored = Vec::with_capacity(eligible.len());

@@ -264,6 +264,61 @@ fn group_smart_prefers_semantic_match_and_display_name_mention() {
 }
 
 #[test]
+fn group_smart_lets_addressed_member_answer_next() {
+    let mut group = Group::new("inn", "北境旅店");
+    group.members = vec!["Lyra".into(), "Rowan".into(), "Mira".into()];
+    group.speaker_strategy = GroupSpeakerStrategy::Smart;
+    let profiles = vec![
+        member("Lyra", "莱拉", "城里的吟游诗人"),
+        member("Rowan", "罗文", "雪原猎手"),
+        member("Mira", "米拉", "丹房执事，管册子"),
+    ];
+    let mut chat = ChatFile::default();
+    chat.messages.push(ChatMessage {
+        name: "莱拉".into(),
+        mes: "罗文，你先去看看那两行脚印。".into(),
+        ..Default::default()
+    });
+    assert_eq!(
+        group.pick_speaker_profiled(&chat, "", &profiles).as_deref(),
+        Some("Rowan")
+    );
+
+    // 被点到的人接完话，再点下一位，而不是自己接自己。
+    chat.messages.push(ChatMessage {
+        name: "罗文".into(),
+        mes: "脚印是新的。米拉，把册子翻到昨夜那页。".into(),
+        ..Default::default()
+    });
+    assert_eq!(
+        group.pick_speaker_profiled(&chat, "", &profiles).as_deref(),
+        Some("Mira")
+    );
+}
+
+#[test]
+fn group_smart_ignores_self_name_in_own_line() {
+    let mut group = Group::new("inn", "北境旅店");
+    group.members = vec!["Lyra".into(), "Rowan".into()];
+    group.speaker_strategy = GroupSpeakerStrategy::Smart;
+    group.allow_self_responses = false;
+    let profiles = vec![
+        member("Lyra", "莱拉", "城里的吟游诗人"),
+        member("Rowan", "罗文", "雪原猎手"),
+    ];
+    let mut chat = ChatFile::default();
+    chat.messages.push(ChatMessage {
+        name: "罗文".into(),
+        mes: "罗文在此，谁也别动。".into(),
+        ..Default::default()
+    });
+    assert_ne!(
+        group.pick_speaker_profiled(&chat, "", &profiles).as_deref(),
+        Some("Rowan")
+    );
+}
+
+#[test]
 fn group_smart_respects_cooldown_but_never_blocks_everyone() {
     let mut group = Group::new("inn", "北境旅店");
     group.members = vec!["Lyra".into(), "Rowan".into()];
