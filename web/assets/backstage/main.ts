@@ -10,7 +10,8 @@ import {
   withToken,
   toast,
 } from "./core.ts";
-import { assetUrl, downloadFile } from "../shared.ts";
+import { assetUrl, downloadFile, errorMessage } from "../shared.ts";
+import type { CharacterCard, DepthPrompt, GroupRecord, WorldRecord } from "../app/types.ts";
 
 const esc = escapeHtml;
 
@@ -269,16 +270,26 @@ async function send(method: string, path: string, body?: unknown) {
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     try {
-      const data = await res.json();
+      const data = (await res.json()) as { error?: string };
       message = data.error || message;
-    } catch (_: any) {}
+    } catch {
+      /* 响应不是 JSON 时沿用状态码文案 */
+    }
     throw new Error(message);
   }
   if (res.status === 204) return null;
   return res.json();
 }
 
-function shell({ kicker, title, count, rows, detail }: any) {
+interface ShellView {
+  kicker: string;
+  title: string;
+  count: string | number;
+  rows: string;
+  detail: string;
+}
+
+function shell({ kicker, title, count, rows, detail }: ShellView) {
   return `
     <div class="bsx">
       <aside class="bsx-list">
@@ -292,7 +303,14 @@ function shell({ kicker, title, count, rows, detail }: any) {
     </div>`;
 }
 
-function field(label: any, name: any, value: any, { textarea = false, rows = 3, type = "text", placeholder = "" }: any = {}) {
+interface FieldOptions {
+  textarea?: boolean;
+  rows?: number;
+  type?: string;
+  placeholder?: string;
+}
+
+function field(label: string, name: string, value: unknown, { textarea = false, rows = 3, type = "text", placeholder = "" }: FieldOptions = {}) {
   const v = esc(value ?? "");
   const id = `bsx-${name}`;
   if (textarea) {
@@ -301,7 +319,7 @@ function field(label: any, name: any, value: any, { textarea = false, rows = 3, 
   return `<div class="bsx-field"><label for="${id}">${esc(label)}</label><input id="${id}" name="${esc(name)}" type="${esc(type)}" value="${v}" placeholder="${esc(placeholder)}" autocomplete="off" /></div>`;
 }
 
-function formatStamp(value: any) {
+function formatStamp(value: unknown) {
   const ms = Number(value);
   if (!Number.isFinite(ms) || ms <= 0) return "—";
   return new Date(ms).toLocaleString("zh-CN", { hour12: false });
@@ -310,7 +328,7 @@ function formatStamp(value: any) {
 /// 用户点按钮时选择一个 JSON 文件；取消返回 null。调用必须发生在
 /// 点击手势里，否则浏览器会拦掉 file picker。
 function pickJsonFile(): Promise<File | null> {
-  return new Promise<File | null>((resolve: any) => {
+  return new Promise<File | null>((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "application/json,.json";
@@ -329,16 +347,16 @@ function pickJsonFile(): Promise<File | null> {
   });
 }
 
-async function readJsonFile(file: File): Promise<any> {
+async function readJsonFile(file: File): Promise<unknown> {
   const text = await file.text();
   try {
-    return JSON.parse(text);
-  } catch (err: any) {
-    throw new Error(`JSON 解析失败：${err.message}`);
+    return JSON.parse(text) as unknown;
+  } catch (err) {
+    throw new Error(`JSON 解析失败：${errorMessage(err)}`);
   }
 }
 
-function safeFilename(name: any, fallback: any) {
+function safeFilename(name: unknown, fallback: unknown) {
   const base = String(name || "")
     .trim()
     .replace(/[\\/:*?"<>|]+/g, "-")
@@ -346,45 +364,53 @@ function safeFilename(name: any, fallback: any) {
   return `${base || fallback}.json`;
 }
 
-function empty(text: any) {
-  return `<div class="bsx-empty">${esc(text)}</div>`;
+function textValue(root: ParentNode, selector: string): string {
+  const control = root.querySelector(selector);
+  return control instanceof HTMLInputElement
+    || control instanceof HTMLTextAreaElement
+    || control instanceof HTMLSelectElement
+    ? control.value
+    : "";
 }
 
-function errorBox(err: any) {
-  return `<div class="bsx-error">读取失败：${esc(err.message || err)}</div>`;
+function empty(text: unknown) {  return `<div class="bsx-empty">${esc(text)}</div>`;
 }
 
-function firstChar(name: any) {
+function errorBox(err: unknown) {
+  return `<div class="bsx-error">读取失败：${esc(errorMessage(err))}</div>`;
+}
+
+function firstChar(name: unknown) {
   return Array.from(String(name || "?").trim())[0] || "?";
 }
 
-function characterAvatarUrl(id: any) {
+function characterAvatarUrl(id: string) {
   const base = assetUrl(`api/characters/${encodeURIComponent(id)}/avatar`);
   return `${base}${base.includes("?") ? "&" : "?"}v=${Date.now()}`;
 }
 
-function linesOf(value: any) {
-  return String(value || "").split(/\r?\n/).map((line: any) => line.trim()).filter(Boolean);
+function linesOf(value: unknown): string[] {
+  return String(value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 }
 
-function jsonOf(value: any, fallback: any) {
+function jsonOf(value: unknown, fallback: unknown): unknown {
   const raw = String(value || "").trim();
   if (!raw) return fallback;
   try {
-    return JSON.parse(raw);
-  } catch (err: any) {
-    throw new Error(`JSON 格式错误：${err.message}`);
+    return JSON.parse(raw) as unknown;
+  } catch (err) {
+    throw new Error(`JSON 格式错误：${errorMessage(err)}`);
   }
 }
 
 const TTS_VOICES = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"];
 
-function voiceOptions(selected: any) {
+function voiceOptions(selected: string) {
   const voices = selected && !TTS_VOICES.includes(selected)
     ? [selected, ...TTS_VOICES]
     : TTS_VOICES;
   return [`<option value="">跟随全局</option>`]
-    .concat(voices.map((voice: any) => `<option value="${voice}"${voice === selected ? " selected" : ""}>${voice}</option>`))
+    .concat(voices.map((voice) => `<option value="${voice}"${voice === selected ? " selected" : ""}>${voice}</option>`))
     .join("");
 }
 
@@ -415,9 +441,13 @@ async function imageFileToPng(file: File): Promise<Blob> {
 }
 
 // ── 角色 ────────────────────────────────────────────────────────────
-const chars: { list: any[]; card: any; selected: string } = { list: [], card: null, selected: "" };
+type CharacterDraft = {
+  [K in keyof CharacterCard as K extends "id" ? never : K]: CharacterCard[K];
+} & { id?: string };
 
-function characterForm(card: any) {
+const chars: { list: CharacterCard[]; card: CharacterDraft | null; selected: string } = { list: [], card: null, selected: "" };
+
+function characterForm(card: CharacterDraft) {
   const isNew = !card.id;
   const avatar = card.has_avatar && card.id
     ? `<img src="${esc(characterAvatarUrl(card.id))}" alt="">`
@@ -467,10 +497,10 @@ function characterForm(card: any) {
     </form>`;
 }
 
-function renderCharacters(panel: any) {
+function renderCharacters(panel: HTMLElement) {
   const list = chars.list || [];
   const rows = list.length
-    ? list.map((item: any) => `
+    ? list.map((item) => `
       <button class="bsx-row ${item.id === chars.selected ? "active" : ""}" type="button" data-char="${esc(item.id)}">
         <span class="bsx-avatar" data-role="char-row-avatar">${item.has_avatar ? `<img src="${esc(characterAvatarUrl(item.id))}" alt="">` : esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc((item.tags || []).slice(0, 3).join(" · ") || item.id)}</small></span>
@@ -488,7 +518,7 @@ function renderCharacters(panel: any) {
   });
 }
 
-function updateCharacterAvatarVisuals(panel: any, id: any, hasAvatar: any, hasCustom: any = hasAvatar) {
+function updateCharacterAvatarVisuals(panel: HTMLElement, id: any, hasAvatar: any, hasCustom: any = hasAvatar) {
   const initial = esc(firstChar(chars.card?.name || id));
   const html = hasAvatar ? `<img src="${esc(characterAvatarUrl(id))}" alt="">` : initial;
   const preview = panel.querySelector('[data-role="char-avatar-preview"]');
@@ -502,23 +532,23 @@ function updateCharacterAvatarVisuals(panel: any, id: any, hasAvatar: any, hasCu
   if (clear) clear.hidden = !hasCustom;
 }
 
-async function loadCharacters(panel: any) {
+async function loadCharacters(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取角色库…</div>`;
   chars.list = await getJSON("api/characters");
-  if (chars.card && !chars.list.some((item: any) => item.id === chars.card.id)) chars.card = null;
+  if (chars.card && !chars.list.some((item: any) => item.id === chars.card!.id)) chars.card = null;
   if (!chars.card && chars.list.length) {
     chars.selected = chars.list[0].id;
     chars.card = await getJSON(`api/characters/${encodeURIComponent(chars.selected)}`);
   }
   if (chars.card?.id) {
-    const summary = chars.list.find((item: any) => item.id === chars.card.id);
-    chars.card.has_avatar = !!summary?.has_avatar;
-    chars.card.has_custom_avatar = !!summary?.has_custom_avatar;
+    const summary = chars.list.find((item: any) => item.id === chars.card!.id);
+    chars.card!.has_avatar = !!summary?.has_avatar;
+    chars.card!.has_custom_avatar = !!summary?.has_custom_avatar;
   }
   renderCharacters(panel);
 }
 
-function bindCharacters(panel: any) {
+function bindCharacters(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: any) => {
@@ -527,8 +557,8 @@ function bindCharacters(panel: any) {
       try {
         chars.selected = row.dataset.char;
         chars.card = await getJSON(`api/characters/${encodeURIComponent(chars.selected)}`);
-        chars.card.has_avatar = !!chars.list?.find((item: any) => item.id === chars.selected)?.has_avatar;
-        chars.card.has_custom_avatar = !!chars.list?.find((item: any) => item.id === chars.selected)?.has_custom_avatar;
+        chars.card!.has_avatar = !!chars.list?.find((item: any) => item.id === chars.selected)?.has_avatar;
+        chars.card!.has_custom_avatar = !!chars.list?.find((item: any) => item.id === chars.selected)?.has_custom_avatar;
         renderCharacters(panel);
       } catch (err: any) {
         toast(err.message, true);
@@ -543,14 +573,14 @@ function bindCharacters(panel: any) {
     if (act === "char-avatar-clear" && chars.card?.id) {
       if (!confirm("恢复角色卡自带头像？当前上传的头像会被删除。")) return;
       try {
-        await send("DELETE", `api/characters/${encodeURIComponent(chars.card.id)}/avatar`);
+        await send("DELETE", `api/characters/${encodeURIComponent(chars.card!.id)}/avatar`);
         chars.list = await getJSON("api/characters");
-        const summary = chars.list.find((item: any) => item.id === chars.card.id);
-        chars.card.has_avatar = !!summary?.has_avatar;
-        chars.card.has_custom_avatar = false;
-        updateCharacterAvatarVisuals(panel, chars.card.id, chars.card.has_avatar, false);
+        const summary = chars.list.find((item: any) => item.id === chars.card!.id);
+        chars.card!.has_avatar = !!summary?.has_avatar;
+        chars.card!.has_custom_avatar = false;
+        updateCharacterAvatarVisuals(panel, chars.card!.id, chars.card!.has_avatar, false);
         toast("已恢复默认头像");
-        window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card.id } }));
+        window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card!.id } }));
       } catch (err: any) {
         toast(err.message, true);
       }
@@ -563,9 +593,9 @@ function bindCharacters(panel: any) {
       panel.querySelector('input[name="name"]')?.focus();
     }
     if (act === "char-delete" && chars.card?.id) {
-      if (!confirm(`删除角色「${chars.card.name || chars.card.id}」？聊天记录会保留。`)) return;
+      if (!confirm(`删除角色「${chars.card!.name || chars.card!.id}」？聊天记录会保留。`)) return;
       try {
-        await send("DELETE", `api/characters/${encodeURIComponent(chars.card.id)}`);
+        await send("DELETE", `api/characters/${encodeURIComponent(chars.card!.id)}`);
         chars.card = null;
         chars.selected = "";
         await loadCharacters(panel);
@@ -596,9 +626,9 @@ function bindCharacters(panel: any) {
     try {
       card.alternate_greetings = linesOf(data.get("alternate_greetings_text"));
       card.group_only_greetings = linesOf(data.get("group_only_greetings_text"));
-      card.character_book = jsonOf(data.get("character_book_json"), null);
-      card.regex_scripts = jsonOf(data.get("regex_scripts_json"), []);
-      card.depth_prompt = jsonOf(data.get("depth_prompt_json"), null);
+      card.character_book = jsonOf(data.get("character_book_json"), null) as Record<string, unknown> | null;
+      card.regex_scripts = jsonOf(data.get("regex_scripts_json"), []) as unknown[];
+      card.depth_prompt = jsonOf(data.get("depth_prompt_json"), null) as DepthPrompt | null;
       if (card.character_book !== null && (typeof card.character_book !== "object" || Array.isArray(card.character_book))) {
         throw new Error("内嵌世界书必须是 JSON 对象");
       }
@@ -620,7 +650,7 @@ function bindCharacters(panel: any) {
   });
 }
 
-async function uploadCharacterAvatar(panel: any, file: any) {
+async function uploadCharacterAvatar(panel: HTMLElement, file: any) {
   if (!chars.card?.id) {
     toast("先保存角色，再上传头像", true);
     return;
@@ -629,7 +659,7 @@ async function uploadCharacterAvatar(panel: any, file: any) {
     toast("正在处理头像…");
     const blob = await imageFileToPng(file);
     const response = await fetch(
-      apiUrl(`api/characters/${encodeURIComponent(chars.card.id)}/avatar`),
+      apiUrl(`api/characters/${encodeURIComponent(chars.card!.id)}/avatar`),
       withToken({
         method: "PUT",
         headers: { "content-type": "image/png" },
@@ -640,26 +670,32 @@ async function uploadCharacterAvatar(panel: any, file: any) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.error || `上传失败（${response.status}）`);
     }
-    chars.card.has_avatar = true;
-    chars.card.has_custom_avatar = true;
-    const summary = chars.list?.find((item: any) => item.id === chars.card.id);
+    chars.card!.has_avatar = true;
+    chars.card!.has_custom_avatar = true;
+    const summary = chars.list?.find((item: any) => item.id === chars.card!.id);
     if (summary) summary.has_avatar = true;
     if (summary) summary.has_custom_avatar = true;
-    updateCharacterAvatarVisuals(panel, chars.card.id, true, true);
+    updateCharacterAvatarVisuals(panel, chars.card!.id, true, true);
     toast("头像已更新");
-    window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card.id } }));
+    window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card!.id } }));
   } catch (err: any) {
     toast(`头像上传失败：${err.message}`, true);
   }
 }
 
 // ── 世界书 ──────────────────────────────────────────────────────────
-const worlds: { list: any[]; name: string; book: any } = { list: [], name: "", book: null };
+interface WorldBookDetail {
+  name?: string;
+  entries?: Record<string, unknown>;
+  [key: string]: unknown;
+}
 
-function renderWorlds(panel: any) {
+const worlds: { list: WorldRecord[]; name: string; book: WorldBookDetail | null } = { list: [], name: "", book: null };
+
+function renderWorlds(panel: HTMLElement) {
   const list = worlds.list || [];
   const rows = list.length
-    ? list.map((item: any) => `
+    ? list.map((item) => `
       <button class="bsx-row ${item.name === worlds.name ? "active" : ""}" type="button" data-world="${esc(item.name)}">
         <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name)}</b><small>${esc(String(item.entries ?? 0))} 条设定</small></span>
@@ -683,18 +719,18 @@ function renderWorlds(panel: any) {
   panel.innerHTML = shell({ kicker: "World", title: "世界书", count: `${list.length} 本`, rows, detail });
 }
 
-async function loadWorlds(panel: any) {
+async function loadWorlds(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取世界书…</div>`;
-  worlds.list = await getJSON("api/worlds");
-  if (worlds.name && !worlds.list.some((item: any) => item.name === worlds.name)) worlds.book = null;
+  worlds.list = await getJSON<WorldRecord[]>("api/worlds");
+  if (worlds.name && !worlds.list.some((item) => item.name === worlds.name)) worlds.book = null;
   if (!worlds.book && worlds.list.length) {
     worlds.name = worlds.list[0].name;
-    worlds.book = await getJSON(`api/worlds/${encodeURIComponent(worlds.name)}`);
+    worlds.book = await getJSON<WorldBookDetail>(`api/worlds/${encodeURIComponent(worlds.name)}`);
   }
   renderWorlds(panel);
 }
 
-function bindWorlds(panel: any) {
+function bindWorlds(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: any) => {
@@ -702,7 +738,7 @@ function bindWorlds(panel: any) {
     if (row && panel.contains(row)) {
       try {
         worlds.name = row.dataset.world;
-        worlds.book = await getJSON(`api/worlds/${encodeURIComponent(worlds.name)}`);
+        worlds.book = await getJSON<WorldBookDetail>(`api/worlds/${encodeURIComponent(worlds.name)}`);
         renderWorlds(panel);
       } catch (err: any) {
         toast(err.message, true);
@@ -714,19 +750,22 @@ function bindWorlds(panel: any) {
       try {
         const file = await pickJsonFile();
         if (!file) return;
-        const raw = await readJsonFile(file);
-        const entries = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw.entries ?? raw) : null;
+        const rawValue = await readJsonFile(file);
+        const raw = rawValue && typeof rawValue === "object" && !Array.isArray(rawValue)
+          ? rawValue as Record<string, unknown>
+          : null;
+        const entries = raw ? (raw.entries ?? raw) : null;
         if (!entries || typeof entries !== "object" || Array.isArray(entries)) {
           throw new Error("世界书 JSON 必须是 { entries: {...} } 或条目对象");
         }
         const fallbackName = file.name.replace(/\.json$/i, "");
-        const name = String(raw.name || fallbackName || "导入世界书").trim();
-        if (worlds.list?.some((item: any) => item.name === name) && !confirm(`世界书「${name}」已存在，覆盖？`)) {
+        const name = String(raw?.name || fallbackName || "导入世界书").trim();
+        if (worlds.list?.some((item) => item.name === name) && !confirm(`世界书「${name}」已存在，覆盖？`)) {
           return;
         }
         await postJSON(`api/worlds/${encodeURIComponent(name)}`, { entries });
         worlds.name = name;
-        worlds.book = { entries };
+        worlds.book = { entries: entries as Record<string, unknown> };
         await loadWorlds(panel);
         toast(`世界书「${name}」已导入 ${Object.keys(entries).length} 条`);
       } catch (err: any) {
@@ -758,7 +797,7 @@ function bindWorlds(panel: any) {
     }
     if (act === "world-save" && worlds.name) {
       try {
-        const raw = panel.querySelector('[data-role="world-json"]')?.value || "{}";
+        const raw = textValue(panel, '[data-role="world-json"]') || "{}";
         const entries = JSON.parse(raw);
         if (!entries || typeof entries !== "object" || Array.isArray(entries)) throw new Error("entries 必须是对象");
         await putJSON(`api/worlds/${encodeURIComponent(worlds.name)}`, { entries });
@@ -824,7 +863,7 @@ function memoryScopeLabel(item: any) {
   return item.label || item.scope?.type || "记忆";
 }
 
-function renderMemory(panel: any) {
+function renderMemory(panel: HTMLElement) {
   const scopes = memory.scopes || [];
   const scopeRows = scopes.length
     ? scopes.map((item: any) => `
@@ -899,7 +938,7 @@ function memoryForm(record: any, isNew: any) {
     </form>`;
 }
 
-async function loadMemory(panel: any) {
+async function loadMemory(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取记忆库…</div>`;
   const overview = await getJSON("api/memory/overview?all=true");
   memory.scopes = overview.scopes || [];
@@ -914,7 +953,7 @@ async function loadMemory(panel: any) {
   renderMemory(panel);
 }
 
-function bindMemory(panel: any) {
+function bindMemory(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: any) => {
@@ -1039,10 +1078,10 @@ function bindMemory(panel: any) {
 // ── 预设 ────────────────────────────────────────────────────────────
 const presets: { list: any[]; name: string; preset: any } = { list: [], name: "", preset: null };
 
-function renderPresets(panel: any) {
+function renderPresets(panel: HTMLElement) {
   const list = presets.list || [];
   const rows = list.length
-    ? list.map((item: any) => `
+    ? list.map((item) => `
       <button class="bsx-row ${item.name === presets.name ? "active" : ""}" type="button" data-preset="${esc(item.name)}">
         <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name)}</b><small>${esc(String(item.max_context ?? ""))} ctx · ${esc(String(item.max_tokens ?? ""))} tokens</small></span>
@@ -1066,7 +1105,7 @@ function renderPresets(panel: any) {
   panel.innerHTML = shell({ kicker: "Tone", title: "预设", count: `${list.length} 份`, rows, detail });
 }
 
-async function loadPresets(panel: any) {
+async function loadPresets(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取预设…</div>`;
   presets.list = await getJSON("api/presets");
   if (presets.name && !presets.list.some((item: any) => item.name === presets.name)) presets.preset = null;
@@ -1077,7 +1116,7 @@ async function loadPresets(panel: any) {
   renderPresets(panel);
 }
 
-function bindPresets(panel: any) {
+function bindPresets(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: any) => {
@@ -1097,7 +1136,7 @@ function bindPresets(panel: any) {
       try {
         const file = await pickJsonFile();
         if (!file) return;
-        const data = await readJsonFile(file);
+        const data = await readJsonFile(file) as { name?: string; [key: string]: unknown };
         const name = String(data?.name || file.name.replace(/\.json$/i, "") || "导入预设").trim();
         if (presets.list?.some((item: any) => item.name === name) && !confirm(`预设「${name}」已存在，覆盖？`)) {
           return;
@@ -1136,7 +1175,7 @@ function bindPresets(panel: any) {
     }
     if (act === "preset-save" && presets.name) {
       try {
-        const raw = panel.querySelector('[data-role="preset-json"]')?.value || "{}";
+        const raw = textValue(panel, '[data-role="preset-json"]') || "{}";
         const preset = JSON.parse(raw);
         if (!preset || typeof preset !== "object" || Array.isArray(preset)) throw new Error("预设必须是对象");
         presets.preset = await putJSON(`api/presets/${encodeURIComponent(presets.name)}`, preset);
@@ -1164,10 +1203,10 @@ function bindPresets(panel: any) {
 // ── 群像 ────────────────────────────────────────────────────────────
 const groups: { list: any[]; id: string; group: any } = { list: [], id: "", group: null };
 
-function renderGroups(panel: any) {
+function renderGroups(panel: HTMLElement) {
   const list = groups.list || [];
   const rows = list.length
-    ? list.map((item: any) => `
+    ? list.map((item) => `
       <button class="bsx-row ${item.id === groups.id ? "active" : ""}" type="button" data-group="${esc(item.id)}">
         <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc(String((item.members || []).length))} 位成员 · ${esc(item.world_id || "无世界")}</small></span>
@@ -1190,7 +1229,7 @@ function renderGroups(panel: any) {
   panel.innerHTML = shell({ kicker: "Cast", title: "群像", count: `${list.length} 组`, rows, detail });
 }
 
-async function loadGroups(panel: any) {
+async function loadGroups(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取群像…</div>`;
   groups.list = await getJSON("api/groups");
   if (groups.id && !groups.list.some((item: any) => item.id === groups.id)) groups.group = null;
@@ -1201,7 +1240,7 @@ async function loadGroups(panel: any) {
   renderGroups(panel);
 }
 
-function bindGroups(panel: any) {
+function bindGroups(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: any) => {
@@ -1243,7 +1282,7 @@ function bindGroups(panel: any) {
     }
     if (act === "group-save" && groups.id) {
       try {
-        const raw = panel.querySelector('[data-role="group-json"]')?.value || "{}";
+        const raw = textValue(panel, '[data-role="group-json"]') || "{}";
         const group = JSON.parse(raw);
         if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error("群像必须是对象");
         if (!Array.isArray(group.members) || !group.members.length) throw new Error("群像至少需要一个成员");
@@ -1272,7 +1311,7 @@ function bindGroups(panel: any) {
 // ── 快捷回复与正则 ──────────────────────────────────────────────────
 const actions: { quickReplies: any[]; regexRules: any[] } = { quickReplies: [], regexRules: [] };
 
-function renderActions(panel: any) {
+function renderActions(panel: HTMLElement) {
   panel.innerHTML = `
     <div class="bsx-two">
       <section class="bsx-detail">
@@ -1294,7 +1333,7 @@ function renderActions(panel: any) {
     </div>`;
 }
 
-async function loadActions(panel: any) {
+async function loadActions(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取快捷回复与正则…</div>`;
   const [quickReplies, regexRules] = await Promise.all([
     getJSON("api/quick-replies"),
@@ -1305,7 +1344,7 @@ async function loadActions(panel: any) {
   renderActions(panel);
 }
 
-function bindActions(panel: any) {
+function bindActions(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: any) => {
@@ -1313,7 +1352,7 @@ function bindActions(panel: any) {
     if (act !== "quick-save" && act !== "regex-save") return;
     const isQuick = act === "quick-save";
     try {
-      const raw = panel.querySelector(`[data-role="${isQuick ? "quick" : "regex"}-json"]`)?.value || "[]";
+      const raw = textValue(panel, `[data-role="${isQuick ? "quick" : "regex"}-json"]`) || "[]";
       const list = JSON.parse(raw);
       if (!Array.isArray(list)) throw new Error("必须是数组");
       await putJSON(isQuick ? "api/quick-replies" : "api/regex-rules", list);
@@ -1330,7 +1369,7 @@ function bindActions(panel: any) {
 // ── 扩展 ────────────────────────────────────────────────────────────
 const extensions: { data: any } = { data: null };
 
-function renderExtensions(panel: any) {
+function renderExtensions(panel: HTMLElement) {
   const items = extensions.data?.extensions || [];
   const summary = extensions.data?.summary || {};
   const cards = items.length
@@ -1352,13 +1391,13 @@ function renderExtensions(panel: any) {
     <div class="bsx-ext-grid">${cards}</div>`;
 }
 
-async function loadExtensions(panel: any) {
+async function loadExtensions(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取扩展…</div>`;
   extensions.data = await getJSON("api/extensions");
   renderExtensions(panel);
 }
 
-function bindExtensions(panel: any) {
+function bindExtensions(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: any) => {
@@ -1518,7 +1557,7 @@ function sceneDetail() {
     </form>`;
 }
 
-function renderScene(panel: any) {
+function renderScene(panel: HTMLElement) {
   panel.innerHTML = shell({
     kicker: "World · Scene",
     title: "场景状态",
@@ -1528,7 +1567,7 @@ function renderScene(panel: any) {
   });
 }
 
-async function loadScene(panel: any) {
+async function loadScene(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取会话…</div>`;
   const hits = await getJSON("api/chats/recent?limit=100");
   scene.chats = (Array.isArray(hits) ? hits : []).filter((item: any) => item.kind === "character" || item.kind === "group");
@@ -1542,7 +1581,7 @@ async function loadScene(panel: any) {
   if (scene.selected) await loadSceneState(panel, scene.selected);
 }
 
-async function loadSceneState(panel: any, selected: any) {
+async function loadSceneState(panel: HTMLElement, selected: any) {
   scene.error = "";
   scene.data = null;
   renderScene(panel);
@@ -1572,7 +1611,7 @@ function splitLines(value: any) {
     .filter(Boolean);
 }
 
-async function saveScene(panel: any) {
+async function saveScene(panel: HTMLElement) {
   const form = panel.querySelector("[data-scene-form]");
   if (!form || !scene.selected) return false;
   const dayText = sceneFormValue(form, "scene-day");
@@ -1617,7 +1656,7 @@ async function saveScene(panel: any) {
   }
 }
 
-function bindScene(panel: any) {
+function bindScene(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: any) => {
@@ -1837,7 +1876,7 @@ function expressionDetail() {
     <div class="expr-grid">${items.map((item: any) => expressionCard(item, card)).join("")}</div>`;
 }
 
-function renderExpressions(panel: any) {
+function renderExpressions(panel: HTMLElement) {
   panel.innerHTML = shell({
     kicker: "People · Expressions",
     title: "表情差分",
@@ -1847,7 +1886,7 @@ function renderExpressions(panel: any) {
   });
 }
 
-async function loadExpressionAdmin(panel: any) {
+async function loadExpressionAdmin(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取表情集…</div>`;
   expression.error = "";
   expression.notice = "";
@@ -1872,7 +1911,7 @@ async function loadExpressionAdmin(panel: any) {
   renderExpressions(panel);
 }
 
-function collectExpressionStyle(panel: any) {
+function collectExpressionStyle(panel: HTMLElement) {
   const set = expressionCurrentSet();
   const palette: Record<string, string> = {};
   panel.querySelectorAll("[data-palette]").forEach((input: any) => {
@@ -1881,7 +1920,7 @@ function collectExpressionStyle(panel: any) {
   });
   return {
     palette: { ...EXPRESSION_DEFAULT_PALETTE, ...(set?.palette || {}), ...palette },
-    hair_style: panel.querySelector("[data-hair-style]")?.value || set?.hair_style || "bob",
+    hair_style: textValue(panel, "[data-hair-style]") || set?.hair_style || "bob",
   };
 }
 
@@ -1896,7 +1935,7 @@ function broadcastExpressions() {
   window.dispatchEvent(new CustomEvent("dimworld:expressions-changed"));
 }
 
-async function saveExpressionPalette(panel: any) {
+async function saveExpressionPalette(panel: HTMLElement) {
   const set = expressionCurrentSet();
   if (!set || expression.busy) return;
   const style = collectExpressionStyle(panel);
@@ -1924,7 +1963,7 @@ async function saveExpressionPalette(panel: any) {
   }
 }
 
-async function generateExpressions(panel: any, payload: any, successText: any) {
+async function generateExpressions(panel: HTMLElement, payload: any, successText: any) {
   const set = expressionCurrentSet();
   if (!set || expression.busy) return;
   const style = collectExpressionStyle(panel);
@@ -1949,7 +1988,7 @@ async function generateExpressions(panel: any, payload: any, successText: any) {
   }
 }
 
-async function clearExpression(panel: any, emotion: any) {
+async function clearExpression(panel: HTMLElement, emotion: any) {
   const set = expressionCurrentSet();
   if (!set || expression.busy || !emotion) return;
   expression.busy = true;
@@ -1970,7 +2009,7 @@ async function clearExpression(panel: any, emotion: any) {
   }
 }
 
-async function uploadExpression(panel: any, emotion: any, file: any) {
+async function uploadExpression(panel: HTMLElement, emotion: any, file: any) {
   const set = expressionCurrentSet();
   if (!set || !file || expression.busy) return;
   if (file.size > 8 * 1024 * 1024) {
@@ -2011,7 +2050,7 @@ async function uploadExpression(panel: any, emotion: any, file: any) {
   }
 }
 
-function bindExpressions(panel: any) {
+function bindExpressions(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
   panel.addEventListener("submit", (event: any) => event.preventDefault());

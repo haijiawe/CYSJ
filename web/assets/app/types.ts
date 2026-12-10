@@ -14,20 +14,25 @@ export interface CharacterCard {
   id: string;
   name: string;
   creator?: string;
+  character_version?: string;
   tags?: string[];
   description?: string;
   personality?: string;
   scenario?: string;
   first_mes?: string;
   alternate_greetings?: string[];
+  group_only_greetings?: string[];
   mes_example?: string;
+  creator_notes?: string;
   system_prompt?: string;
   post_history_instructions?: string;
-  depth_prompt?: DepthPrompt;
+  depth_prompt?: DepthPrompt | null;
+  character_book?: Record<string, unknown> | null;
+  regex_scripts?: unknown[];
   avatar_url?: string;
   has_avatar?: boolean;
   has_custom_avatar?: boolean;
-  voice?: string;
+  voice?: string | null;
   [key: string]: unknown;
 }
 
