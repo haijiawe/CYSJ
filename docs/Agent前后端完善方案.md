@@ -598,7 +598,8 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 场景账本注入：演员提示词新增「因果链（最近几拍）」，明确 `因 → 果 [待续/已闭合]`；旁白拿压缩版；导演请求新增 `causal_ledger`。这样演员不能只接最后一句话，导演也不能在后果没落地时连续换场。
     - 角色暗线：`DirectorState` 新增 `offscreen`，导演每拍可给 0–3 个没开口的角色写「这一拍做了什么 / 下一步打算」。不改变时间、地点、在场和公开账本，不写内心独白；只注入该角色本人下一次开口的提示词，其他角色看不到。导演输出 `offscreen` 数组，名字按本场真实角色过滤，最多保留 12 条。
     - 长期目标：`ActorProfile` 新增 `goal`，角色检查器新增「长期目标」输入。导演在成员列表里能看到目标；演员自己拿到「你的长期目标」提示，可以不等点名主动做事。目标为空时导演从角色描述推断短期意图，不写回角色卡。
-    - 可观察性：`GET /api/scene` 的 `ChatStateResponse` 新增只读 `causal` 与 `offscreen`；后台「场景状态」页新增「因果链与暗线」卡片，显示最近因果、状态和每个角色的暗线。旧聊天 header 没有这些字段时按空处理，不影响分支、导出和恢复。
+    - 可观察性：`GET /api/groups/{group}/chats/{chat}/state` 的 `ChatStateResponse` 新增只读 `causal` 与 `offscreen`；后台「场景状态」页新增「因果链与暗线」卡片，显示最近因果、状态和每个角色的暗线。旧聊天 header 没有这些字段时按空处理，不影响分支、导出和恢复。
     - 成本：暗线复用导演调用，不新增每轮 LLM 请求；导演关闭或 economy 检查点未到时不会推进。演员只多一段很短的私有提示，不改变模型选择。
-    - 验证：新增 `causal_chain_records_player_cause_and_actor_effect`、`director_prompt_and_state_carry_offscreen_beats`；`cargo test -p dimworld-api` 全通过，`npm run typecheck` 通过。
-    - 边界：当前暗线只在导演实际运行时更新；普通群聊仍使用单发言者链路，因果链主要在 `/scene` 多演员场景里积累。下一步可把 `SceneLedger::prepare` 接进普通群聊和单聊，并给暗线加独立频率配置。
+    - 验证：新增 `causal_chain_records_player_cause_and_actor_effect`、`director_prompt_and_state_carry_offscreen_beats`；`cargo test -p dimworld-api` 324 passed / 2 ignored，`cargo test --workspace` 全通过；`npm run typecheck`、`npm run build` 通过；`cargo fmt --all -- --check` 与 `cargo clippy --offline --workspace --all-targets -- -D warnings` 退出 0。
+    - 生产实测：提交 `d107014` 后用干净工作树部署，真实群 `37df46b8-07a7-492a-ae4c-cfa29260b21b` / 会话 `opening` 连跑 4 轮 `/scene`。最终状态含 turn 1–4 因果（turn 1 待续，turn 2–4 已闭合）和 turn 4–5 暗线；每轮 `spoke=2 failed=0`。普通群聊与单聊也已接入 `SceneLedger` 和暗线注入，不再只有 `/scene` 才有。
+    - 边界：当前暗线只在导演实际运行时更新；economy 模式每 4 轮才推进，不会每拍更新。场景快照的 `scene.present` 仍为空，后台「在场角色」可能显示为空，这是旧的账本同步问题，未在本轮修改。
