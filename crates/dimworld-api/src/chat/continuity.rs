@@ -443,7 +443,7 @@ impl SceneLedger {
                 actors.push(speaker.clone());
             }
             // 因果的“果”要同时保留动作和台词，不能像 facts 那样只取动作。
-            effects.push(format!("{speaker}：{}", clip(text, 90)));
+            effects.push(format!("{speaker}：{}", clip(text, 160)));
             if effects.len() >= 3 {
                 break;
             }
@@ -463,7 +463,7 @@ impl SceneLedger {
             turn,
             source: "player".into(),
             cause: clip(&cause, 120),
-            effect: clip(&effects.join("；"), 220),
+            effect: clip(&effects.join("；"), 360),
             actors,
             status: status.into(),
         });
