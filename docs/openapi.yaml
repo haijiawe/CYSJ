@@ -2872,6 +2872,96 @@ paths:
         default:
           description: 错误；具体状态码和结构见核心路由或源码
       x-dimworld-contract-level: inventory
+  /api/agent/roles:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/roles
+      description: 读取通用 Agent 与非通用工作区角色的模型、思路强度和上下文配置。
+      operationId: list_agent_roles
+      responses:
+        '200':
+          description: 角色配置
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/roles/{id}:
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/agent/roles/{id}
+      description: 保存非通用工作区角色的模型、思路强度和上下文上限；通用 Agent 固定返回 400。
+      operationId: save_agent_role
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: 更新后的角色配置
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/models:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/models
+      description: 读取当前模型目录及其上下文、输出上限和思路档位。
+      operationId: list_models
+      responses:
+        '200':
+          description: 模型目录
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/narrate:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/narrate
+      description: 为指定群聊场景生成独立旁白。
+      operationId: generate_scene_narrator
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: chat
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 旁白结果
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
 components:
   securitySchemes:
     bearerAuth:
@@ -3254,3 +3344,4 @@ components:
           type: integer
         finished_at_ms:
           type: integer
+
