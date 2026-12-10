@@ -94,6 +94,9 @@ fn response(chat: &ChatFile) -> ChatStateResponse {
             .map(|ledger| ledger.causal_json())
             .unwrap_or_default(),
         offscreen: super::director::offscreen_json(chat),
+        plans: super::continuity::SceneLedger::load(chat)
+            .map(|ledger| ledger.plans_json())
+            .unwrap_or_default(),
     }
 }
 
@@ -309,6 +312,7 @@ fn update_preview(update: ChatStateUpdate) -> Result<ChatStateResponse, ApiError
         beliefs: update.beliefs,
         causal: Vec::new(),
         offscreen: Vec::new(),
+        plans: Vec::new(),
     })
 }
 

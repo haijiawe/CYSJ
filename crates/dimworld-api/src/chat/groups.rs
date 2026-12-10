@@ -1060,7 +1060,7 @@ pub(crate) async fn generate_group(
         let ledger_block = if private {
             String::new()
         } else {
-            ledger.render_for_actor()
+            ledger.render_for_actor_named(&speaker_id, &speaker.name, false)
         };
         let constraints = ledger.actor_constraints(&speaker.name);
         ledger.apply_to_chat(&mut chat);

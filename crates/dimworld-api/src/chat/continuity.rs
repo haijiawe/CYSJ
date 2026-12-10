@@ -18,7 +18,9 @@ const MAX_CONTRADICTIONS: usize = 8;
 const MAX_TERMS: usize = 10;
 const MAX_ROLES: usize = 8;
 const MAX_PROPS: usize = 8;
-const MAX_CAUSAL: usize = 10;
+const MAX_CAUSAL: usize = 16;
+const MAX_PRIVATE_FACTS: usize = 12;
+const MAX_PLANS: usize = 12;
 /// 这场夜巡最容易把主线带偏的“丹房线”。账本没有这些地点/物件时，
 /// 演员不能把它们当成既成事实；提到也只能是猜测、传闻或提议。
 const STAGE_BREAK_TERMS: &[&str] = &["丹房", "丹炉", "残丹", "炉渣"];
@@ -45,6 +47,11 @@ pub(crate) struct SceneLedger {
     /// 每一拍的因果边：谁因为什么做了什么，后果有没有闭合。
     /// 和 facts 的区别是 facts 只记“发生了什么”，causal 记“为什么发生”。
     pub causal: Vec<CausalBeat>,
+    /// 只在少数人之间成立的事实：悄悄话、私密回复。演员只看到自己
+    /// 听见/参与的那几条，导演能看到全部用于调度。
+    pub private_facts: Vec<PrivateFact>,
+    /// 角色自己的当前计划：长期目标落到这一拍的具体步骤。
+    pub plans: Vec<ActorPlan>,
     /// 已经审计到哪一轮的演员回复。
     pub last_turn: usize,
 }
@@ -92,7 +99,7 @@ pub(crate) struct TermSeen {
 #[serde(default)]
 pub(crate) struct CausalBeat {
     pub turn: usize,
-    /// player / director
+    /// player / director / actor
     pub source: String,
     /// 触发原因：玩家这一句要什么，或导演这一步在铺什么。
     pub cause: String,
@@ -101,6 +108,36 @@ pub(crate) struct CausalBeat {
     pub actors: Vec<String>,
     /// open / resolved。open 表示问题没答、后果未闭合，下一拍要接。
     pub status: String,
+    /// 角色间因果的起点和终点；玩家/导演边留空。
+    #[serde(default)]
+    pub from: String,
+    #[serde(default)]
+    pub to: String,
+    /// player / director / reaction / action；旧记录为空时按 source 解释。
+    #[serde(default)]
+    pub kind: String,
+}
+
+/// 只在部分角色之间成立的事实。`owners` 存角色 id 或名字，渲染时两者都匹配。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct PrivateFact {
+    pub text: String,
+    pub owners: Vec<String>,
+    pub turn: usize,
+}
+
+/// 角色当前计划：长期目标在某一拍的具体步骤、卡点和状态。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct ActorPlan {
+    pub name: String,
+    pub goal: String,
+    pub current_step: String,
+    pub blocker: String,
+    /// active / done / paused
+    pub status: String,
+    pub updated_turn: usize,
 }
 
 impl SceneLedger {
@@ -165,6 +202,8 @@ impl SceneLedger {
             && self.contradictions.is_empty()
             && self.term_last_seen.is_empty()
             && self.causal.is_empty()
+            && self.private_facts.is_empty()
+            && self.plans.is_empty()
     }
 
     /// 每拍开口前的准备：先审计上一拍，再把玩家这一句里明确的时间/问题
@@ -185,6 +224,7 @@ impl SceneLedger {
             ledger.observe_user_input(user_input, turn);
             ledger.observe_director(chat, turn);
         }
+        ledger.observe_offscreen_plans(chat);
         ledger.refresh_issues(turn);
         ledger
     }
@@ -311,6 +351,16 @@ impl SceneLedger {
                     && is_public_message(message)
             })
             .collect();
+        let private_replies: Vec<&ChatMessage> = messages[start + 1..end]
+            .iter()
+            .filter(|message| {
+                !message.is_user
+                    && !message.is_system
+                    && !message.is_hidden()
+                    && !is_public_message(message)
+            })
+            .collect();
+        self.record_private_messages(&private_replies, target);
 
         // 先把这一拍的问题答没答看清，再用它检查有没有人改口。
         for question in &mut self.open_questions {
@@ -469,8 +519,103 @@ impl SceneLedger {
             effect: clip(&effects.join("；"), 360),
             actors,
             status: status.into(),
+            from: "玩家".into(),
+            to: String::new(),
+            kind: "player".into(),
         });
+        self.record_actor_links(turn, replies);
         trim_vec(&mut self.causal, MAX_CAUSAL);
+    }
+
+    /// 同拍里后面的角色如果接了前面角色的话，补一条角色→角色因果边。
+    /// 没有显式 reply_to 时，用公开回复的相邻顺序近似“谁接了谁”，最多两条，
+    /// 避免把同拍所有话都连成完全图。
+    fn record_actor_links(&mut self, turn: usize, replies: &[&ChatMessage]) {
+        let spoken: Vec<(String, String)> = replies
+            .iter()
+            .filter_map(|reply| {
+                let name = speaker_name(reply);
+                let text = reply.mes.trim();
+                (!name.trim().is_empty() && !text.is_empty()).then(|| (name, text.to_string()))
+            })
+            .collect();
+        if spoken.len() < 2 {
+            return;
+        }
+        for pair in spoken.windows(2).take(2) {
+            let (from, cause) = &pair[0];
+            let (to, effect) = &pair[1];
+            if from == to {
+                continue;
+            }
+            self.causal.push(CausalBeat {
+                turn,
+                source: "actor".into(),
+                cause: clip(&format!("{from}：{cause}"), 140),
+                effect: clip(&format!("{to}：{effect}"), 180),
+                actors: vec![from.clone(), to.clone()],
+                status: "resolved".into(),
+                from: from.clone(),
+                to: to.clone(),
+                kind: "reaction".into(),
+            });
+        }
+    }
+
+    /// 悄悄话、私密回复只进入参与者的知识；不会变成公共事实。
+    fn record_private_messages(&mut self, messages: &[&ChatMessage], turn: usize) {
+        for message in messages {
+            let text = message.mes.trim();
+            if text.is_empty() {
+                continue;
+            }
+            let speaker = speaker_name(message);
+            let mut owners: Vec<String> = message
+                .extra
+                .get("dimworld_earshot")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::trim)
+                        .filter(|item| !item.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(target) = message
+                .extra
+                .get("dimworld_aside_to")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|target| !target.is_empty())
+            {
+                owners.push(target.to_string());
+            }
+            if !speaker.trim().is_empty() {
+                owners.push(speaker.clone());
+            }
+            owners.sort();
+            owners.dedup();
+            if owners.is_empty() {
+                continue;
+            }
+            let line = clip(&format!("{speaker}：{text}"), 160);
+            if self
+                .private_facts
+                .iter()
+                .any(|fact| fact.turn == turn && fact.text == line && fact.owners == owners)
+            {
+                continue;
+            }
+            self.private_facts.push(PrivateFact {
+                text: line,
+                owners,
+                turn,
+            });
+        }
+        trim_vec(&mut self.private_facts, MAX_PRIVATE_FACTS);
     }
 
     /// 导演的舞台动作也是一条因：它没有直接回答玩家，但改变了下一拍的条件。
@@ -537,8 +682,71 @@ impl SceneLedger {
                 "resolved"
             }
             .into(),
+            from: "导演".into(),
+            to: String::new(),
+            kind: "director".into(),
         });
         trim_vec(&mut self.causal, MAX_CAUSAL);
+    }
+
+    /// 把导演写下的暗线收成角色自己的当前计划。这样“没开口时在做什么”
+    /// 不再只活一轮，而是能在下一拍被本人和导演继续读到。
+    fn observe_offscreen_plans(&mut self, chat: &ChatFile) {
+        let Some(state) = chat
+            .header
+            .pointer(&format!(
+                "/chat_metadata/{}",
+                super::director::DIRECTOR_STATE_KEY
+            ))
+            .and_then(Value::as_object)
+        else {
+            return;
+        };
+        let Some(items) = state.get("offscreen").and_then(Value::as_array) else {
+            return;
+        };
+        for item in items {
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            let action = item
+                .get("action")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if name.is_empty() || action.is_empty() {
+                continue;
+            }
+            let intent = item
+                .get("intent")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            let turn = item.get("turn").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if let Some(index) = self.plans.iter().position(|plan| plan.name == name) {
+                let plan = &mut self.plans[index];
+                if turn >= plan.updated_turn {
+                    plan.current_step = clip(action, 160);
+                    if !intent.is_empty() {
+                        plan.goal = clip(intent, 160);
+                    }
+                    plan.status = "active".into();
+                    plan.updated_turn = turn;
+                }
+            } else {
+                self.plans.push(ActorPlan {
+                    name: name.to_string(),
+                    goal: clip(intent, 160),
+                    current_step: clip(action, 160),
+                    blocker: String::new(),
+                    status: "active".into(),
+                    updated_turn: turn,
+                });
+            }
+        }
+        trim_vec(&mut self.plans, MAX_PLANS);
     }
 
     fn observe_user_input(&mut self, input: &str, turn: usize) {
@@ -846,13 +1054,25 @@ impl SceneLedger {
 
     /// 演员提示词最前面的硬账本。只写这一场已经成立的事实，
     /// 不把角色私有记忆或未公开的悄悄话写进来。
+    #[allow(dead_code)]
     pub(crate) fn render_for_actor(&self) -> String {
-        self.render_for_actor_with(false)
+        self.render_for_actor_named("", "", false)
     }
 
     /// 悄悄话场景不把公共未结问题和连续性问题压给听众：
     /// 他们可以知道舞台事实，但不该在被低声问话时突然回答上一拍的公共问题。
+    #[allow(dead_code)]
     pub(crate) fn render_for_actor_with(&self, private: bool) -> String {
+        self.render_for_actor_named("", "", private)
+    }
+
+    /// 按角色过滤：公共事实之外，只给它本人知道的私密事实和与它有关的因果边。
+    pub(crate) fn render_for_actor_named(
+        &self,
+        actor_id: &str,
+        actor_name: &str,
+        private: bool,
+    ) -> String {
         if self.is_empty() {
             return String::new();
         }
@@ -913,17 +1133,63 @@ impl SceneLedger {
                 lines.push(format!("- {}", clip(fact, 90)));
             }
         }
-        if !self.causal.is_empty() {
+        if !actor_id.trim().is_empty() || !actor_name.trim().is_empty() {
+            let known_private = self
+                .private_facts
+                .iter()
+                .filter(|fact| {
+                    fact.owners
+                        .iter()
+                        .any(|owner| owner == actor_id || owner == actor_name)
+                })
+                .rev()
+                .take(4)
+                .collect::<Vec<_>>();
+            if !known_private.is_empty() {
+                lines.push("你私下知道（别人未必知道，不要当众说破）：".into());
+                for fact in known_private {
+                    lines.push(format!("- {}", clip(&fact.text, 120)));
+                }
+            }
+            if let Some(plan) = self
+                .plans
+                .iter()
+                .find(|plan| plan.name == actor_name || plan.name == actor_id)
+            {
+                let mut plan_line = format!(
+                    "你的当前计划：目标「{}」；这一步「{}」",
+                    clip(&plan.goal, 80),
+                    clip(&plan.current_step, 100)
+                );
+                if !plan.blocker.trim().is_empty() {
+                    plan_line.push_str(&format!("；卡在「{}」", clip(&plan.blocker, 60)));
+                }
+                plan_line.push_str(&format!("；状态：{}", plan.status));
+                lines.push(plan_line);
+            }
+        }
+        let visible_causal = self
+            .causal
+            .iter()
+            .filter(|beat| causal_visible_to(beat, actor_id, actor_name))
+            .collect::<Vec<_>>();
+        if !visible_causal.is_empty() {
             lines.push("因果链（最近几拍）：".into());
-            for beat in self.causal.iter().rev().take(4) {
+            for beat in visible_causal.iter().rev().take(4) {
                 let status = if beat.status == "open" {
                     "待续"
                 } else {
                     "已闭合"
                 };
+                let rel = if beat.kind == "reaction" && !beat.from.is_empty() {
+                    format!("（{} → {}）", beat.from, beat.to)
+                } else {
+                    String::new()
+                };
                 lines.push(format!(
-                    "- 第{}拍｜因：{} → 果：{}［{}］",
+                    "- 第{}拍{}｜因：{} → 果：{}［{}］",
                     beat.turn,
+                    rel,
                     clip(&beat.cause, 70),
                     if beat.effect.trim().is_empty() {
                         "还没落地"
@@ -1045,14 +1311,24 @@ impl SceneLedger {
 
     /// 给导演看的因果链：只要未闭合的因和最近后果，不要演员的私有约束。
     pub(crate) fn render_for_director(&self) -> String {
-        if self.causal.is_empty() && self.facts.is_empty() {
+        if self.causal.is_empty()
+            && self.facts.is_empty()
+            && self.private_facts.is_empty()
+            && self.plans.is_empty()
+        {
             return String::new();
         }
         let mut lines = vec!["【场记因果链｜只作调度依据】".to_string()];
         for beat in self.causal.iter().rev().take(5) {
+            let rel = if beat.kind == "reaction" && !beat.from.is_empty() {
+                format!("（{} → {}）", beat.from, beat.to)
+            } else {
+                String::new()
+            };
             lines.push(format!(
-                "- 第{}拍｜因：{} → 果：{}［{}］",
+                "- 第{}拍{}｜因：{} → 果：{}［{}］",
                 beat.turn,
+                rel,
                 clip(&beat.cause, 80),
                 if beat.effect.trim().is_empty() {
                     "还没落地"
@@ -1065,6 +1341,28 @@ impl SceneLedger {
                     "已闭合"
                 }
             ));
+        }
+        if !self.plans.is_empty() {
+            lines.push("角色当前计划：".into());
+            for plan in self.plans.iter().take(8) {
+                lines.push(format!(
+                    "- {}：目标「{}」；这一步「{}」；{}",
+                    plan.name,
+                    clip(&plan.goal, 60),
+                    clip(&plan.current_step, 80),
+                    plan.status
+                ));
+            }
+        }
+        if !self.private_facts.is_empty() {
+            lines.push("私密事实（只作调度，不要公开转述）：".into());
+            for fact in self.private_facts.iter().rev().take(4) {
+                lines.push(format!(
+                    "- [{}] {}",
+                    fact.owners.join("、"),
+                    clip(&fact.text, 100)
+                ));
+            }
         }
         let open: Vec<&CausalBeat> = self
             .causal
@@ -1081,7 +1379,7 @@ impl SceneLedger {
                 ));
             }
         }
-        clip(&lines.join("\n"), 1_200)
+        clip(&lines.join("\n"), 1_600)
     }
 
     /// 场景面板只读快照。
@@ -1096,6 +1394,25 @@ impl SceneLedger {
                     "effect": beat.effect,
                     "actors": beat.actors,
                     "status": beat.status,
+                    "from": beat.from,
+                    "to": beat.to,
+                    "kind": beat.kind,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn plans_json(&self) -> Vec<Value> {
+        self.plans
+            .iter()
+            .map(|plan| {
+                serde_json::json!({
+                    "name": plan.name,
+                    "goal": plan.goal,
+                    "current_step": plan.current_step,
+                    "blocker": plan.blocker,
+                    "status": plan.status,
+                    "updated_turn": plan.updated_turn,
                 })
             })
             .collect()
@@ -1160,6 +1477,8 @@ impl SceneLedger {
         trim_vec(&mut self.roles, MAX_ROLES);
         trim_vec(&mut self.props, MAX_PROPS);
         trim_vec(&mut self.causal, MAX_CAUSAL);
+        trim_vec(&mut self.private_facts, MAX_PRIVATE_FACTS);
+        trim_vec(&mut self.plans, MAX_PLANS);
     }
 }
 
@@ -1745,6 +2064,28 @@ fn is_stop_char(ch: char) -> bool {
     )
 }
 
+fn causal_visible_to(beat: &CausalBeat, actor_id: &str, actor_name: &str) -> bool {
+    if actor_id.trim().is_empty() && actor_name.trim().is_empty() {
+        return true;
+    }
+    match beat.source.as_str() {
+        "actor" => {
+            beat.from == actor_name
+                || beat.to == actor_name
+                || beat.from == actor_id
+                || beat.to == actor_id
+        }
+        "player" => {
+            beat.actors.is_empty()
+                || beat
+                    .actors
+                    .iter()
+                    .any(|actor| actor == actor_name || actor == actor_id)
+        }
+        _ => true,
+    }
+}
+
 fn clip(text: &str, max: usize) -> String {
     text.trim().chars().take(max).collect()
 }
@@ -2323,6 +2664,118 @@ mod tests {
         assert_eq!(beat.status, "resolved");
         assert!(ledger.render_for_actor().contains("因果链"));
         assert!(ledger.render_for_director().contains("第1拍"));
+    }
+
+    #[test]
+    fn actor_reactions_form_actor_to_actor_causal_edges() {
+        let cards = vec![
+            card("陆无咎", "太玄剑宗内门首席。"),
+            card("沈照微", "太玄剑宗大师姐。"),
+        ];
+        let chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![
+                user("你们两个怎么看？"),
+                actor("陆无咎", "剑先摆在明处，别让人看出我们心虚。"),
+                actor("沈照微", "我同意，但灯要压住，别照到廊下。"),
+            ],
+            timing_len_hint: None,
+        };
+        let ledger = SceneLedger::prepare(
+            &group(),
+            &chat,
+            &cards,
+            &["陆无咎".into(), "沈照微".into()],
+            "继续说。",
+            2,
+            false,
+        );
+        let link = ledger
+            .causal
+            .iter()
+            .find(|beat| beat.kind == "reaction")
+            .expect("应记录角色间因果");
+        assert_eq!(link.from, "陆无咎");
+        assert_eq!(link.to, "沈照微");
+        assert!(link.cause.contains("剑先摆"));
+        assert!(link.effect.contains("灯要压住"));
+        let lu = ledger.render_for_actor_named("xiuxian_lu", "陆无咎", false);
+        assert!(lu.contains("陆无咎 → 沈照微"));
+    }
+
+    #[test]
+    fn private_aside_is_only_visible_to_its_owners() {
+        let cards = vec![
+            card("陆无咎", "太玄剑宗内门首席。"),
+            card("沈照微", "太玄剑宗大师姐。"),
+            card("何守拙", "戒律堂巡夜执事。"),
+        ];
+        let mut aside = actor("陆无咎", "别声张，炉灰里有半枚残丹。");
+        aside.extra = serde_json::json!({
+            "dimworld_earshot": ["xiuxian_lu", "xiuxian_shen"],
+            "dimworld_aside_to": "沈照微",
+        });
+        let chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![user("你们在说什么？"), aside],
+            timing_len_hint: None,
+        };
+        let ledger = SceneLedger::prepare(
+            &group(),
+            &chat,
+            &cards,
+            &["陆无咎".into(), "沈照微".into(), "何守拙".into()],
+            "继续说。",
+            2,
+            false,
+        );
+        assert!(!ledger.private_facts.is_empty());
+        let lu = ledger.render_for_actor_named("xiuxian_lu", "陆无咎", false);
+        assert!(lu.contains("炉灰里有半枚残丹"));
+        let he = ledger.render_for_actor_named("he_id", "何守拙", false);
+        assert!(!he.contains("炉灰里有半枚残丹"));
+    }
+
+    #[test]
+    fn offscreen_plans_persist_and_render_for_the_actor() {
+        let cards = vec![card("赵怀灯", "灯楼录事。")];
+        let mut chat = ChatFile {
+            header: serde_json::json!({
+                "chat_metadata": {
+                    "dimworld_director": {
+                        "offscreen": [{
+                            "name": "赵怀灯",
+                            "action": "把桐木匣放到门槛内侧，封条朝上。",
+                            "intent": "若拖痕成立就当场登册。",
+                            "turn": 3
+                        }]
+                    }
+                }
+            }),
+            messages: vec![user("灯别灭了。")],
+            timing_len_hint: None,
+        };
+        let ledger = SceneLedger::prepare(
+            &group(),
+            &chat,
+            &cards,
+            &["赵怀灯".into()],
+            "继续说。",
+            3,
+            false,
+        );
+        let plan = ledger
+            .plans
+            .iter()
+            .find(|plan| plan.name == "赵怀灯")
+            .expect("应沉淀计划");
+        assert!(plan.current_step.contains("桐木匣"));
+        assert!(plan.goal.contains("登册"));
+        let text = ledger.render_for_actor_named("zhao_id", "赵怀灯", false);
+        assert!(text.contains("你的当前计划"));
+        // 写回 header 后仍然能读出来。
+        ledger.save(&mut chat);
+        assert!(SceneLedger::load(&chat).is_some_and(|saved| !saved.plans.is_empty()));
     }
 
     #[test]

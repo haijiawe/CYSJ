@@ -636,7 +636,7 @@ async fn run_with_options(
         allow_cast,
         initial_time,
     } = options;
-    let mode = mode(api);
+    let mode = mode_for_group(api, group);
     if mode == DirectorMode::Off {
         return DirectorTurn::default();
     }
@@ -697,6 +697,13 @@ async fn run_with_options(
     let causal_ledger = super::continuity::SceneLedger::load(chat)
         .map(|ledger| ledger.render_for_director())
         .unwrap_or_default();
+    let autonomy_limit = offscreen_limit_for(group);
+    let autonomy_note = match autonomy_limit {
+        Some(limit) => {
+            format!("\n\n本群自主节奏：offscreen 最多 {limit} 条；没有真正推进就留空，宁少勿多。")
+        }
+        None => String::new(),
+    };
     let state_json = json!({
         "group": group.name,
         "scene": &state.scene,
@@ -715,17 +722,27 @@ async fn run_with_options(
             "goal": &state.task_goal,
             "status": task_status_of(&state),
         },
+        "autonomy": {
+            "mode": format!("{mode:?}").to_ascii_lowercase(),
+            "offscreen_limit": autonomy_limit,
+        },
         "state": state_payload,
     });
 
     let system = if allow_cast {
-        format!("{}\n\n{}", director_system_prompt(), mode_note(mode))
+        format!(
+            "{}\n\n{}{}",
+            director_system_prompt(),
+            mode_note(mode),
+            autonomy_note
+        )
     } else {
         format!(
-            "{}\n\n{}\n\n{}",
+            "{}\n\n{}\n\n{}{}",
             director_system_prompt(),
             SINGLE_DIRECTOR_NOTE,
-            mode_note(mode)
+            mode_note(mode),
+            autonomy_note
         )
     };
     let body = serde_json::to_string_pretty(&state_json).unwrap_or_else(|_| "{}".into());
@@ -861,6 +878,12 @@ async fn run_with_options(
     state
         .offscreen
         .retain(|beat| known_names.iter().any(|name| name == &beat.name));
+    if let Some(limit) = offscreen_limit_for(group)
+        && state.offscreen.len() > limit
+    {
+        let drop_count = state.offscreen.len() - limit;
+        state.offscreen.drain(..drop_count);
+    }
     if state.task_goal != goal_before {
         state.task_goal_turn = turn;
     }
@@ -1020,13 +1043,40 @@ fn mode(api: &ApiState) -> DirectorMode {
     if !api.director_enabled {
         return DirectorMode::Off;
     }
-    match api.director_mode.trim().to_ascii_lowercase().as_str() {
+    parse_mode(&api.director_mode)
+}
+
+/// 单个群可以在 `metadata.dimworld_director_mode` 里覆盖全局导演档位，
+/// 用于“主线群开 full、测试群省钱”的场景；没配置时沿用全局。
+fn mode_for_group(api: &ApiState, group: &Group) -> DirectorMode {
+    if !api.director_enabled {
+        return DirectorMode::Off;
+    }
+    group
+        .metadata
+        .get("dimworld_director_mode")
+        .and_then(Value::as_str)
+        .map(parse_mode)
+        .unwrap_or_else(|| mode(api))
+}
+
+fn parse_mode(raw: &str) -> DirectorMode {
+    match raw.trim().to_ascii_lowercase().as_str() {
         "full" | "quality" => DirectorMode::Full,
         "off" | "none" | "0" => DirectorMode::Off,
         "economy" | "eco" | "cheap" => DirectorMode::Economy,
         // 没显式选模式时先走省钱档；要完整记忆再显式设 full。
         _ => DirectorMode::Economy,
     }
+}
+
+/// 每群暗线条数上限；默认沿用导演模块的全局上限。
+fn offscreen_limit_for(group: &Group) -> Option<usize> {
+    group
+        .metadata
+        .get("dimworld_offscreen_limit")
+        .and_then(Value::as_u64)
+        .map(|value| (value as usize).clamp(1, MAX_OFFSCREEN_BEATS))
 }
 
 fn task_status_of(state: &DirectorState) -> &str {
@@ -1988,6 +2038,21 @@ mod tests {
         assert_eq!(value["action"], "add_scene");
         assert_eq!(value["payload"]["name"], "水泥厂");
         assert!(value["reason"].as_str().unwrap().contains("水泥厂"));
+    }
+
+    #[test]
+    fn group_metadata_can_limit_offscreen_and_parse_mode() {
+        let group = Group {
+            metadata: json!({
+                "dimworld_director_mode": "full",
+                "dimworld_offscreen_limit": 2
+            }),
+            ..Default::default()
+        };
+        assert_eq!(offscreen_limit_for(&group), Some(2));
+        assert_eq!(parse_mode("economy"), DirectorMode::Economy);
+        assert_eq!(parse_mode("off"), DirectorMode::Off);
+        assert_eq!(parse_mode("full"), DirectorMode::Full);
     }
 
     #[test]

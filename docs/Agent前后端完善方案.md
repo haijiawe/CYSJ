@@ -603,3 +603,12 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 验证：新增 `causal_chain_records_player_cause_and_actor_effect`、`director_prompt_and_state_carry_offscreen_beats`；`cargo test -p dimworld-api` 324 passed / 2 ignored，`cargo test --workspace` 全通过；`npm run typecheck`、`npm run build` 通过；`cargo fmt --all -- --check` 与 `cargo clippy --offline --workspace --all-targets -- -D warnings` 退出 0。
     - 生产实测：提交 `d107014` 后用干净工作树部署，真实群 `37df46b8-07a7-492a-ae4c-cfa29260b21b` / 会话 `opening` 连续跑了多轮 `/scene`。最终状态含 turn 1–5 因果和 turn 4–6 暗线；每轮 `spoke=2 failed=0`。普通群聊已接入 `SceneLedger`；单聊注入长期目标与暗线，但尚未接完整场景账本。`scene.present` 为空时改用导演在场名单兜底，后台「在场角色」不再空着。
     - 边界：当前暗线只在导演实际运行时更新；economy 模式每 4 轮才推进，不会每拍更新。单聊还没有完整因果链；旧测试会话里早期 seed 留下的错挂记录未清洗，新逻辑已阻止继续产生。
+
+58. 2026-12-10 多人世界账本二期：角色关系、私密知识、角色计划与自主节奏：
+    - 角色→角色因果边：`CausalBeat` 新增 `from` / `to` / `kind`；同一拍公开回复按相邻顺序生成最多 2 条 `reaction` 边，演员只看到与自己有关的边，导演看全量 `A → B`。旧聊天没有新字段时按空处理。
+    - 知识边界：`SceneLedger` 新增 `private_facts`，从悄悄话、私聊回复和 `dimworld_earshot` 推断所有者；只有 `owners` 匹配的角色本人提示词会出现「你私下知道」，导演另有一份「只作调度、不要公开转述」的全量私密事实。
+    - 角色计划状态机：`SceneLedger` 新增 `plans`，每拍从导演 `offscreen` 沉淀 `goal / current_step / blocker / status / updated_turn`；角色本人看到自己的计划，导演和后台看到全量。这是第一版，完成/失败仍由导演暗线文本驱动，没有独立事件回写。
+    - 场景时间线 UI：后台「场景状态」的卡片改为「因果链 · 暗线 · 计划」，reaction 行显示 `A → B`，并新增角色当前计划列表。
+    - 自主节奏与成本：每个群可在 `metadata.dimworld_director_mode` 覆盖全局 `full / economy / off`，用 `metadata.dimworld_offscreen_limit` 限制暗线条数（1–12）；导演状态里会写入 `autonomy`，提示词同步说明本群上限。默认不配置，行为与旧版一致。
+    - 工程收口：`publish.ps1` 的 exe 复制改为 500ms 重试 20 次，避免停端口后 Windows 句柄未释放导致的 `file is being used by another process`；后台与主 bundle 的缓存版本升到 `20261210causal2`。群会话删除仍由 API 先清向量、再删文件，快照按设计保留；后台 `main.js` 的 TS 迁移和构建 hash 化留作独立改造，不做一次性硬迁。
+    - 验证：`cargo test -p dimworld-api` 328 passed / 2 ignored，`cargo test --workspace` 通过；`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`npm run typecheck`、`npm run build`、`node --check web/assets/backstage/main.js` 均通过。

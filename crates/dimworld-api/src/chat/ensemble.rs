@@ -695,7 +695,6 @@ pub(crate) async fn generate_group_scene(
         turn_index,
         private_to.is_some(),
     );
-    let ledger_block = ledger.render_for_actor_with(private_to.is_some());
     let ledger_narrator_text = ledger.render_for_narrator();
     let ledger_blocking = private_to.is_none() && ledger.has_blocking_issue(turn_index);
     ledger.apply_to_chat(&mut chat);
@@ -754,11 +753,6 @@ pub(crate) async fn generate_group_scene(
         request.author_note.as_deref(),
     )
     .unwrap_or_default();
-    let note = if ledger_block.trim().is_empty() {
-        note
-    } else {
-        format!("{ledger_block}\n\n{note}")
-    };
     // 十余人不能每轮把全场都塞进模型：只选一个焦点簇。被点名的人全部保留，
     // 再留主接话人、上一句说话人和会话里已经稳定的焦点。
     let saved_focus = focus_from_header(&chat);
@@ -842,6 +836,14 @@ pub(crate) async fn generate_group_scene(
             reaction_only,
             reaction_required,
         );
+        // 每个演员只拿与自己有关的因果边、自己知道的私密事实和当前计划。
+        let actor_ledger =
+            ledger.render_for_actor_named(&speaker_id, &card.name, private_to.is_some());
+        let actor_note = if actor_ledger.trim().is_empty() {
+            actor_note
+        } else {
+            format!("{actor_ledger}\n\n{actor_note}")
+        };
         let actor_note = {
             let constraints = ledger.actor_constraints(&card.name);
             if constraints.trim().is_empty() {

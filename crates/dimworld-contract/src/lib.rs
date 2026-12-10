@@ -387,6 +387,9 @@ pub struct ChatStateResponse {
     /// 只读：没有开口的角色在这一拍暗中做了什么；只给本人提示词使用。
     #[serde(default)]
     pub offscreen: Vec<serde_json::Value>,
+    /// 只读：角色当前计划，来自导演暗线沉淀，供后台时间线展示。
+    #[serde(default)]
+    pub plans: Vec<serde_json::Value>,
 }
 
 /// 写入整份场景状态。`scene`/`beliefs` 都是全量替换，不做增量合并。
