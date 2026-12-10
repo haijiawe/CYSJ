@@ -29,7 +29,7 @@ import {
 } from "./messages.ts";
 import { refreshContext } from "./context.ts";
 
-export function setStreaming(value) {
+export function setStreaming(value: any) {
   state.streaming = value;
   const send = $("#sendBtn");
   const stop = $("#stopBtn");
@@ -42,7 +42,7 @@ export function setStreaming(value) {
   $("#composerInput").disabled = value;
   $("#chatSelect").disabled = value || !state.character;
   $("#newChatBtn").disabled = value;
-  $$(".msg-action").forEach((button) => { button.disabled = value; });
+  $$(".msg-action").forEach((button: any) => { button.disabled = value; });
   const generate = $("#summarizeMemoryBtn");
   if (generate) generate.disabled = value || state.memoryGenerating || !state.character || !state.chatId;
   const extract = $("#extractMemoryBtn");
@@ -72,12 +72,12 @@ export async function insertNarration() {
     renderMessages();
     refreshContext(true);
     toast("旁白已插入");
-  } catch (err) {
+  } catch (err: any) {
     toast(`插入旁白失败：${err.message}`, true);
   }
 }
 
-export async function send(mode = "normal", regenerateIndex = null) {
+export async function send(mode: any = "normal", regenerateIndex: any = null) {
   if (state.streaming || state.memoryGenerating || !state.character || !state.chatId || !state.chatReady) return;
   const input = $("#composerInput");
   const text = input.value.trim();
@@ -93,8 +93,8 @@ export async function send(mode = "normal", regenerateIndex = null) {
   state.controller = new AbortController();
   setStreaming(true);
 
-  let target = null;
-  let normalRow = null;
+  let target: any = null;
+  let normalRow: any = null;
   if (mode === "normal") {
     renderMessages();
     const userRow = document.createElement("div");
@@ -153,10 +153,10 @@ export async function send(mode = "normal", regenerateIndex = null) {
     }
     if (!res.ok) {
       let message = `${res.status} ${res.statusText}`;
-      try { message = (await res.json()).error || message; } catch (_) {}
+      try { message = (await res.json()).error || message; } catch (_: any) {}
       throw new Error(message);
     }
-    await readSSE(res, (event) => {
+    await readSSE(res, (event: any) => {
       if (event.type === "reasoning") {
         renderReasoning(target, event.text || "");
       } else if (event.type === "delta") {
@@ -176,19 +176,19 @@ export async function send(mode = "normal", regenerateIndex = null) {
     });
     setStreaming(false);
     await loadChat(state.character.id, state.chatId);
-  } catch (err) {
+  } catch (err: any) {
     if (err.name === "AbortError") {
       setStreaming(false);
-      await loadChat(state.character.id, state.chatId).catch((err) => console.warn("后台操作失败", err));
+      await loadChat(state.character.id, state.chatId).catch((err: any) => console.warn("后台操作失败", err));
       return;
     }
     setStreaming(false);
     if (target && !target.textContent.trim()) target.textContent = "（生成失败）";
     toast(`生成失败：${err.message}`, true);
-    await loadChat(state.character.id, state.chatId).catch((err) => console.warn("后台操作失败", err));
+    await loadChat(state.character.id, state.chatId).catch((err: any) => console.warn("后台操作失败", err));
   } finally {
     state.controller = null;
     if (!$("#stopBtn").hidden) setStreaming(false);
-    refreshUsage().catch((err) => console.warn("后台操作失败", err));
+    refreshUsage().catch((err: any) => console.warn("后台操作失败", err));
   }
 }

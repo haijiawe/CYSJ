@@ -4,7 +4,7 @@ import { getJSON } from "./shared.ts";
 
 const windows = /Windows/i.test(navigator.userAgent || "");
 
-function imageText(services) {
+function imageText(services: any) {
   if (!services?.image) return "当前实例没有可用的图像服务；Agent 的 image.generate / image.edit 会返回 503。";
   const parts = [];
   parts.push(services.image_local ? "本地图像已配置" : "本地图像未配置（不会伪装成本地出图）");
@@ -14,7 +14,7 @@ function imageText(services) {
   return `图像后端：${parts.join("；")}。`;
 }
 
-function voiceText(services) {
+function voiceText(services: any) {
   if (!services?.tts && !services?.asr) {
     return "当前实例没有配置 TTS/ASR；语音按钮会提示不可用。";
   }
@@ -36,7 +36,7 @@ async function refresh() {
     const settings = await getJSON("api/settings");
     if (imageEl) imageEl.textContent = imageText(settings.services);
     if (voiceEl) voiceEl.textContent = voiceText(settings.services);
-  } catch (err) {
+  } catch (err: any) {
     const message = `读取媒体状态失败：${err?.message || err}`;
     if (imageEl) imageEl.textContent = message;
     if (voiceEl) voiceEl.textContent = message;

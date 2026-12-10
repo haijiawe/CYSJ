@@ -45,7 +45,7 @@ const EMOTION_RULES = [
   { emotion: "smile", weight: 1, re: /(谢谢|欢迎|很高兴|喜欢)/i },
 ];
 
-export function inferEmotion(text) {
+export function inferEmotion(text: any) {
   const value = String(text || "");
   if (!value.trim()) return "neutral";
   let best = "neutral";
@@ -62,11 +62,11 @@ export function inferEmotion(text) {
   return best;
 }
 
-export function isEmotion(value) {
+export function isEmotion(value: any) {
   return EXPRESSION_EMOTIONS.includes(value);
 }
 
-export function emotionForMessage(msg) {
+export function emotionForMessage(msg: any) {
   const explicit = msg?.extra?.dimworld_emotion;
   if (isEmotion(explicit)) return explicit;
   const index = Number(msg?.swipe_id || 0);
@@ -74,14 +74,14 @@ export function emotionForMessage(msg) {
   return inferEmotion(text);
 }
 
-export function expressionSet(characterId) {
-  return (state.expressions || []).find((item) => item.character_id === characterId) || null;
+export function expressionSet(characterId: any) {
+  return (state.expressions || []).find((item: any) => item.character_id === characterId) || null;
 }
 
-export function expressionUrl(characterId, emotion) {
+export function expressionUrl(characterId: any, emotion: any) {
   if (!characterId || !isEmotion(emotion)) return "";
   const set = expressionSet(characterId);
-  const asset = set?.items?.find((item) => item.emotion === emotion && item.url);
+  const asset = set?.items?.find((item: any) => item.emotion === emotion && item.url);
   return asset?.url ? assetUrl(asset.url) : "";
 }
 

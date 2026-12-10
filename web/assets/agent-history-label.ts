@@ -1,5 +1,5 @@
 // 历史列表的短标题只做显示，完整目标仍由 title 保留。
-export function historyGoalLabel(goal) {
+export function historyGoalLabel(goal: any) {
   const full = String(goal || "").trim();
   if (!full) return "未命名运行";
   let label = full.replace(/^(请你|请|帮我|麻烦你|麻烦)[，,、\s]*/u, "");

@@ -18,21 +18,21 @@ export function renderCharacters() {
       : state.scene.worldId === state.activeWorld
   );
   const scene = inWorld ? state.scene : null;
-  const actorWorld = new Map((state.actors || []).map((actor) => [actor.id, actor.world_id || null]));
+  const actorWorld = new Map((state.actors || []).map((actor: any) => [actor.id, actor.world_id || null]));
   const sceneWorld = scene?.worldId || null;
   const castIds = new Set(
-    (scene?.castIds || []).filter((id) => {
+    (scene?.castIds || []).filter((id: any) => {
       const world = actorWorld.get(id);
       return world === sceneWorld || (!actorWorld.has(id) && !sceneWorld);
     }),
   );
-  const castOrder = new Map<string, number>((scene?.castIds || []).map((id, index) => [id, index]));
+  const castOrder = new Map<string, number>((scene?.castIds || []).map((id: any, index: any) => [id, index]));
   const source = scene
     ? state.characters
-        .filter((card) => castIds.has(card.id))
-        .sort((a, b) => (castOrder.get(a.id) ?? 999) - (castOrder.get(b.id) ?? 999))
+        .filter((card: any) => castIds.has(card.id))
+        .sort((a: any, b: any) => (castOrder.get(a.id) ?? 999) - (castOrder.get(b.id) ?? 999))
     : [];
-  const filtered = source.filter((card) => {
+  const filtered = source.filter((card: any) => {
     if (!query) return true;
     const haystack = [card.name, card.creator, ...(card.tags || [])].join(" ").toLowerCase();
     return haystack.includes(query);
@@ -54,7 +54,7 @@ export function renderCharacters() {
   const activeId = state.sceneMode === "group"
     ? state.sceneSpeakerId
     : state.character?.id;
-  list.innerHTML = filtered.map((card) => {
+  list.innerHTML = filtered.map((card: any) => {
     const active = activeId === card.id ? " active" : "";
     const url = avatarUrl(card);
     const avatar = url
@@ -72,7 +72,7 @@ export function renderCharacters() {
   }).join("");
 }
 
-export async function loadCharacters(autoSelect = true) {
+export async function loadCharacters(autoSelect: any = true) {
   const cards = await getJSON("api/characters");
   state.characters = cards;
   renderCharacters();
@@ -88,14 +88,14 @@ export async function loadCharacters(autoSelect = true) {
 
   if (!autoSelect) return;
   const saved = localStorage.getItem("Dimworld.character");
-  const target = cards.find((card) => card.id === saved) || cards[0];
+  const target = cards.find((card: any) => card.id === saved) || cards[0];
   await selectCharacter(target.id);
 }
 
-export async function selectCharacter(id) {
+export async function selectCharacter(id: any) {
   if (state.streaming) stopGeneration();
   const card = await getJSON(`api/characters/${encodeURIComponent(id)}`);
-  const summary = state.characters.find((item) => item.id === id);
+  const summary = state.characters.find((item: any) => item.id === id);
   state.character = summary ? { ...card, has_avatar: !!summary.has_avatar, has_custom_avatar: !!summary.has_custom_avatar } : card;
   state.actor = await getJSON(`api/actors/${encodeURIComponent(id)}`).catch(() => null);
   const world = state.actor?.world_id || "__unbound";
@@ -112,7 +112,7 @@ export async function selectCharacter(id) {
       ? "default"
       : state.chats[0] || "default";
 
-  state.worldEntries = await getJSON(worldInfoPath(id)).catch((err) => {
+  state.worldEntries = await getJSON(worldInfoPath(id)).catch((err: any) => {
     toast(`世界书加载失败：${err.message}`, true);
     return [];
   });

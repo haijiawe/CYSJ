@@ -68,7 +68,7 @@ export async function openCharacterCardEditor() {
   let card = state.character;
   try {
     card = await getJSON(`api/characters/${encodeURIComponent(id)}`);
-  } catch (err) {
+  } catch (err: any) {
     toast(`读取角色卡失败：${err.message}`, true);
   }
 
@@ -144,7 +144,7 @@ export async function openCharacterCardEditor() {
           </label>
           <label class="field-input-label" style="flex:1">角色
             <select class="field-input" id="cardDepthRole">
-              ${["system", "user", "assistant"].map((role) => `<option value="${role}"${(depth.role || "system") === role ? " selected" : ""}>${role}</option>`).join("")}
+              ${["system", "user", "assistant"].map((role: any) => `<option value="${role}"${(depth.role || "system") === role ? " selected" : ""}>${role}</option>`).join("")}
             </select>
           </label>
         </div>
@@ -187,7 +187,7 @@ export async function openCharacterCardEditor() {
       };
       const saved = await putJSON(`api/characters/${encodeURIComponent(id)}`, payload);
       state.character = { ...(state.character || {}), ...saved };
-      const index = (state.characters || []).findIndex((item) => item.id === id);
+      const index = (state.characters || []).findIndex((item: any) => item.id === id);
       if (index >= 0) state.characters[index] = { ...state.characters[index], ...saved };
       renderCharacterInspector();
       renderCharacters();

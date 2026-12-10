@@ -9,7 +9,7 @@ function menuOpen() {
   return !!menu && !menu.hidden;
 }
 
-function setMenu(open) {
+function setMenu(open: any) {
   const menu = $("#backstageMenu");
   const button = $("#panelMenuBtn");
   if (!menu) return;
@@ -17,7 +17,7 @@ function setMenu(open) {
   button?.setAttribute("aria-expanded", String(open));
 }
 
-function setInert(el, inert) {
+function setInert(el: any, inert: any) {
   if (!el) return;
   el.inert = inert;
   el.setAttribute("aria-hidden", inert ? "true" : "false");
@@ -32,7 +32,7 @@ function syncStageDrawers() {
   setInert(cast, !!cast && narrow && !$(".app")?.classList.contains("cast-open"));
 }
 
-function setBackstage(open) {
+function setBackstage(open: any) {
   const panel = $("#backstagePanel");
   if (!panel) return;
   const wasOpen = panel.classList.contains("open");
@@ -47,7 +47,7 @@ function setBackstage(open) {
   if (open) panel.querySelector(".tab.active")?.focus();
 }
 
-function setCast(open) {
+function setCast(open: any) {
   const cast = $(".stage-nav");
   const wasOpen = !!$(".app")?.classList.contains("cast-open");
   if (!open && wasOpen && cast?.contains(document.activeElement)) {
@@ -77,7 +77,7 @@ export function closeStageOverlays() {
 }
 
 export function initShell() {
-  $("#panelMenuBtn")?.addEventListener("click", (event) => {
+  $("#panelMenuBtn")?.addEventListener("click", (event: any) => {
     event.stopPropagation();
     setMenu(!menuOpen());
   });
@@ -85,13 +85,13 @@ export function initShell() {
     // 后台链接直接切换；先把舞台面板菜单收起，避免加载期间菜单还挂在舞台上。
     setMenu(false);
   });
-  $("#backstageMenu")?.addEventListener("click", (event) => {
+  $("#backstageMenu")?.addEventListener("click", (event: any) => {
     event.stopPropagation();
   });
   document.addEventListener("click", () => {
     if (menuOpen()) setMenu(false);
   });
-  document.addEventListener("keydown", (event) => {
+  document.addEventListener("keydown", (event: any) => {
     if (event.key !== "Escape") return;
     if (menuOpen()) {
       setMenu(false);
@@ -107,7 +107,7 @@ export function initShell() {
     }
   });
 
-  $("#backstageMenu")?.addEventListener("click", (event) => {
+  $("#backstageMenu")?.addEventListener("click", (event: any) => {
     const tabButton = event.target.closest("[data-backstage-tab]");
     if (tabButton) {
       const tab = document.querySelector(`.tab[data-tab="${tabButton.dataset.backstageTab}"]`);
@@ -148,13 +148,13 @@ export function initShell() {
   $("#castCloseBtn")?.addEventListener("click", () => setCast(false));
   $("#castScrim")?.addEventListener("click", () => setCast(false));
   // 手机抽屉里点完场景/对话/角色就该回到舞台，不要留一层导航挡着聊天。
-  $("#sceneList")?.addEventListener("click", (event) => {
+  $("#sceneList")?.addEventListener("click", (event: any) => {
     if (event.target.closest("[data-scene-id]")) closeCastOnNarrowScreen();
   });
-  $("#sceneChatList")?.addEventListener("click", (event) => {
+  $("#sceneChatList")?.addEventListener("click", (event: any) => {
     if (event.target.closest("[data-scene-chat]")) closeCastOnNarrowScreen();
   });
-  $("#charList")?.addEventListener("click", (event) => {
+  $("#charList")?.addEventListener("click", (event: any) => {
     if (event.target.closest("[data-character-id]")) closeCastOnNarrowScreen();
   });
   $("#worldSelect")?.addEventListener("change", closeCastOnNarrowScreen);

@@ -29,7 +29,7 @@ const TTS_MAX_CHARS = 1_400;
 const INPUT_DEVICE_KEY = "cysj_voice_input_device";
 const OUTPUT_DEVICE_KEY = "cysj_voice_output_device";
 
-const STATUS_LABELS = {
+const STATUS_LABELS: Record<string, string> = {
   completed: "已完成",
   running: "运行中",
   cancelled: "已取消",
@@ -39,26 +39,37 @@ const STATUS_LABELS = {
   timeout: "超时",
 };
 
-let bridge = null;
-let button = null;
-let label = null;
-let inputDeviceSelect = null;
-let outputDeviceSelect = null;
-let deviceHint = null;
-let deviceRefreshBtn = null;
+let bridge: any = null;
+let button: any = null;
+let label: any = null;
+let inputDeviceSelect: any = null;
+let outputDeviceSelect: any = null;
+let deviceHint: any = null;
+let deviceRefreshBtn: any = null;
+interface VoiceSession {
+  ws: WebSocket;
+  open: boolean;
+  queue: any[];
+  finalText: string;
+  finishRequested: boolean;
+  done: boolean;
+  heard: boolean;
+  resolveDone: ((text: string | null) => void) | null;
+}
+
 let active = false;
 let starting = false;
 let phase = "idle";
 
-let micStream = null;
-let audioContext = null;
-let analyser = null;
-let processor = null;
-let silentGain = null;
+let micStream: any = null;
+let audioContext: any = null;
+let analyser: any = null;
+let processor: any = null;
+let silentGain: any = null;
 let meterTimer = 0;
 
-let recorder = null;
-let chunks = [];
+let recorder: any = null;
+let chunks: BlobPart[] = [];
 let recorderMime = "";
 let recordingStarted = 0;
 let lastVoiceAt = 0;
@@ -67,15 +78,15 @@ let voicedFrames = 0;
 let ignoreUntil = 0;
 let bargeFrames = 0;
 
-let streamSession = null;
-let currentAudio = null;
-let speakDone = null;
+let streamSession: VoiceSession | null = null;
+let currentAudio: any = null;
+let speakDone: any = null;
 let speakGeneration = 0;
 let voiceTurn = false;
 let approvalAnnounced = false;
 let submitGuardTimer = 0;
 
-function setPhase(next, text) {
+function setPhase(next: any, text: any) {
   phase = next;
   if (!button) return;
   if (label) label.textContent = text;
@@ -87,24 +98,24 @@ function setPhase(next, text) {
     : "语音对话：点击开启麦克风，说完自动提交；朗读回复时开口可打断";
 }
 
-function storedDeviceId(key) {
+function storedDeviceId(key: any) {
   try {
     return String(localStorage.getItem(key) || "").trim();
-  } catch (_) {
+  } catch (_: any) {
     return "";
   }
 }
 
-function saveDeviceId(key, value) {
+function saveDeviceId(key: any, value: any) {
   try {
     if (value) localStorage.setItem(key, value);
     else localStorage.removeItem(key);
-  } catch (_) {
+  } catch (_: any) {
     // 隐私模式下 localStorage 可能不可写；设备仍按当前会话使用。
   }
 }
 
-function fillDeviceSelect(select, devices, kind, current) {
+function fillDeviceSelect(select: any, devices: any, kind: any, current: any) {
   if (!select) return;
   const defaultLabel = kind === "input" ? "系统默认麦克风" : "系统默认扬声器";
   select.replaceChildren();
@@ -112,7 +123,7 @@ function fillDeviceSelect(select, devices, kind, current) {
   fallback.value = "";
   fallback.textContent = defaultLabel;
   select.append(fallback);
-  devices.forEach((device, index) => {
+  devices.forEach((device: any, index: any) => {
     // 未授权时 Chromium 会返回 deviceId 为空的占位设备；选它等于选默认设备，
     // 不能当成一个可选设备，否则列表里会出现两个“系统默认”。
     if (!String(device.deviceId || "").trim()) return;
@@ -121,7 +132,7 @@ function fillDeviceSelect(select, devices, kind, current) {
     option.textContent = device.label?.trim() || `${kind === "input" ? "麦克风" : "扬声器"} ${index + 1}`;
     select.append(option);
   });
-  const exists = [...select.options].some((option) => option.value === current);
+  const exists = [...select.options].some((option: any) => option.value === current);
   select.value = exists ? current : "";
 }
 
@@ -132,16 +143,16 @@ async function refreshVoiceDevices() {
   }
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
-    const inputs = devices.filter((device) => device.kind === "audioinput");
-    const outputs = devices.filter((device) => device.kind === "audiooutput");
-    const selectableInputs = inputs.filter((device) => String(device.deviceId || "").trim());
-    const selectableOutputs = outputs.filter((device) => String(device.deviceId || "").trim());
+    const inputs = devices.filter((device: any) => device.kind === "audioinput");
+    const outputs = devices.filter((device: any) => device.kind === "audiooutput");
+    const selectableInputs = inputs.filter((device: any) => String(device.deviceId || "").trim());
+    const selectableOutputs = outputs.filter((device: any) => String(device.deviceId || "").trim());
     const inputId = storedDeviceId(INPUT_DEVICE_KEY);
     const outputId = storedDeviceId(OUTPUT_DEVICE_KEY);
     fillDeviceSelect(inputDeviceSelect, inputs, "input", inputId);
     fillDeviceSelect(outputDeviceSelect, outputs, "output", outputId);
     if (deviceHint) {
-      const bluetooth = [...selectableInputs, ...selectableOutputs].filter((device) =>
+      const bluetooth = [...selectableInputs, ...selectableOutputs].filter((device: any) =>
         /bluetooth|蓝牙|hands.?free|headset|耳机/i.test(device.label || ""),
       ).length;
       if (selectableInputs.length) {
@@ -153,7 +164,7 @@ async function refreshVoiceDevices() {
           "浏览器没有返回可用的麦克风。蓝牙耳机请先在 Windows 设置 → 蓝牙和设备里配对，再点“刷新设备”；配对后麦克风和扬声器会出现在这里。";
       }
     }
-  } catch (err) {
+  } catch (err: any) {
     if (deviceHint) deviceHint.textContent = `读取音频设备失败：${err.message || err}`;
   }
 }
@@ -166,12 +177,12 @@ function selectedOutputId() {
   return String(outputDeviceSelect?.value || storedDeviceId(OUTPUT_DEVICE_KEY) || "").trim();
 }
 
-async function applyOutputDevice(audio) {
+async function applyOutputDevice(audio: any) {
   const outputId = selectedOutputId();
   if (!audio || !outputId || typeof audio.setSinkId !== "function") return;
   try {
     await audio.setSinkId(outputId);
-  } catch (err) {
+  } catch (err: any) {
     toast(`无法切换到所选扬声器，继续用系统默认：${err.message || err}`, true);
   }
 }
@@ -188,7 +199,7 @@ function readRms() {
   return Math.sqrt(sum / samples.length);
 }
 
-function floatToPcm16k(input, sampleRate) {
+function floatToPcm16k(input: any, sampleRate: any) {
   const rate = 16_000;
   const length = Math.max(1, Math.floor((input.length * rate) / sampleRate));
   const buffer = new ArrayBuffer(length * 2);
@@ -201,13 +212,13 @@ function floatToPcm16k(input, sampleRate) {
   return new Uint8Array(buffer);
 }
 
-function onAudioProcess(event) {
+function onAudioProcess(event: any) {
   if (!active || phase !== "recording" || !streamSession) return;
   const pcm = floatToPcm16k(event.inputBuffer.getChannelData(0), audioContext.sampleRate);
   if (streamSession.open) {
     try {
       streamSession.ws.send(pcm);
-    } catch (_) {
+    } catch (_: any) {
       // 连接断了就交给 finishStreaming 的兜底逻辑，不在这里中断录音。
     }
   } else if (streamSession.queue.length < 40) {
@@ -228,10 +239,10 @@ function beginStreaming() {
       ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
       : baseUrl;
     ws = new WebSocket(url);
-  } catch (_) {
+  } catch (_: any) {
     return;
   }
-  const session = {
+  const session: VoiceSession = {
     ws,
     open: false,
     queue: [],
@@ -249,11 +260,11 @@ function beginStreaming() {
     session.queue = [];
     if (session.finishRequested) ws.send("end");
   };
-  ws.onmessage = (event) => {
+  ws.onmessage = (event: any) => {
     let data;
     try {
       data = JSON.parse(String(event.data));
-    } catch (_) {
+    } catch (_: any) {
       return;
     }
     if (data.type === "partial" && data.text) {
@@ -284,14 +295,14 @@ function finishStreaming() {
   const session = streamSession;
   streamSession = null;
   if (!session) return Promise.resolve(null);
-  return new Promise((resolve) => {
+  return new Promise((resolve: any) => {
     let settled = false;
-    const done = (text) => {
+    const done = (text: any) => {
       if (settled) return;
       settled = true;
       try {
         session.ws.close();
-      } catch (_) {}
+      } catch (_: any) {}
       resolve(String(text || "").trim() || null);
     };
     session.resolveDone = done;
@@ -299,7 +310,7 @@ function finishStreaming() {
       session.finishRequested = true;
       try {
         session.ws.send("end");
-      } catch (_) {
+      } catch (_: any) {
         done(session.finalText);
       }
     } else {
@@ -315,12 +326,12 @@ function stopStreaming() {
   if (!session) return;
   try {
     session.ws.close();
-  } catch (_) {}
+  } catch (_: any) {}
 }
 
 function pickRecorderMime() {
   const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
-  return candidates.find((mime) => window.MediaRecorder?.isTypeSupported?.(mime)) || "";
+  return candidates.find((mime: any) => window.MediaRecorder?.isTypeSupported?.(mime)) || "";
 }
 
 function startRecording() {
@@ -331,7 +342,7 @@ function startRecording() {
     recorder = recorderMime
       ? new MediaRecorder(micStream, { mimeType: recorderMime })
       : new MediaRecorder(micStream);
-  } catch (err) {
+  } catch (err: any) {
     toast(`无法启动录音：${err.message || err}`, true);
     setPhase("listening", "继续说吧…");
     return;
@@ -341,7 +352,7 @@ function startRecording() {
   voicedMs = 0;
   voicedFrames = 0;
   bargeFrames = 0;
-  recorder.ondataavailable = (event) => {
+  recorder.ondataavailable = (event: any) => {
     if (event.data?.size) chunks.push(event.data);
   };
   recorder.onstop = () => {
@@ -361,13 +372,13 @@ function stopRecording() {
   if (recorder && recorder.state !== "inactive") {
     try {
       recorder.stop();
-    } catch (_) {
+    } catch (_: any) {
       recorder = null;
     }
   }
 }
 
-async function handleRecording(blob) {
+async function handleRecording(blob: any) {
   if (!active) return;
   try {
     const streamed = await finishStreaming();
@@ -389,7 +400,7 @@ async function handleRecording(blob) {
     } else {
       setPhase("listening", "没听清，再说一次");
     }
-  } catch (err) {
+  } catch (err: any) {
     if (active) {
       toast(err.message || "语音识别失败", true);
       setPhase("listening", "继续说吧…");
@@ -397,7 +408,7 @@ async function handleRecording(blob) {
   }
 }
 
-async function toSpeechWav(blob) {
+async function toSpeechWav(blob: any) {
   if (!audioContext) throw new Error("音频上下文已关闭");
   const decoded = await audioContext.decodeAudioData(await blob.arrayBuffer());
   const rate = 16_000;
@@ -413,7 +424,7 @@ async function toSpeechWav(blob) {
   const samples = rendered.getChannelData(0);
   const buffer = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(buffer);
-  const write = (offset, text) => {
+  const write = (offset: any, text: any) => {
     for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
   };
   write(0, "RIFF");
@@ -438,7 +449,7 @@ async function toSpeechWav(blob) {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-async function transcribeFile(blob) {
+async function transcribeFile(blob: any) {
   const language = (navigator.language || "").toLowerCase().startsWith("zh") ? "Chinese" : "Auto";
   const send = () =>
     fetch(apiUrl(`api/asr?language=${encodeURIComponent(language)}`), withToken({
@@ -456,20 +467,20 @@ async function transcribeFile(blob) {
     try {
       const payload = await response.json();
       message = payload.error || payload.message || message;
-    } catch (_) {}
+    } catch (_: any) {}
     throw new Error(message);
   }
   return response.json();
 }
 
-function setGoalValue(text) {
+function setGoalValue(text: any) {
   const goal = document.getElementById("goal") as HTMLTextAreaElement | null;
   if (!goal) return;
   goal.value = text;
   goal.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-async function submitTranscript(text) {
+async function submitTranscript(text: any) {
   const clean = String(text || "").trim();
   if (!active) return;
   if (!clean) {
@@ -502,7 +513,7 @@ async function submitTranscript(text) {
   }, 1_500);
 }
 
-function speakable(text) {
+function speakable(text: any) {
   let value = String(text || "");
   value = value.replace(/```[\s\S]*?```/g, " 代码块 ");
   value = value.replace(/`([^`]+)`/g, "$1");
@@ -515,7 +526,7 @@ function speakable(text) {
   return value;
 }
 
-async function speakText(text) {
+async function speakText(text: any) {
   if (!active) return;
   const content = speakable(text);
   if (!content) {
@@ -532,7 +543,7 @@ async function speakText(text) {
     currentAudio = audio;
     await applyOutputDevice(audio);
     if (!active || generation !== speakGeneration) return;
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve: any) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -547,12 +558,12 @@ async function speakText(text) {
         toast("语音播放失败", true);
         done();
       };
-      audio.play().catch((err) => {
+      audio.play().catch((err: any) => {
         toast(`浏览器拦截了语音播放：${err.message || err}`, true);
         done();
       });
     });
-  } catch (err) {
+  } catch (err: any) {
     if (active && generation === speakGeneration) toast(err.message || "朗读失败", true);
   } finally {
     if (active && generation === speakGeneration) {
@@ -566,7 +577,7 @@ async function speakText(text) {
   }
 }
 
-function stopSpeaking(manual = true) {
+function stopSpeaking(manual: any = true) {
   speakGeneration += 1;
   const audio = currentAudio;
   currentAudio = null;
@@ -574,7 +585,7 @@ function stopSpeaking(manual = true) {
     try {
       audio.pause();
       audio.currentTime = 0;
-    } catch (_) {}
+    } catch (_: any) {}
   }
   const done = speakDone;
   speakDone = null;
@@ -663,17 +674,17 @@ function stopAudioGraph() {
   if (processor) {
     try {
       processor.disconnect();
-    } catch (_) {}
+    } catch (_: any) {}
     processor.onaudioprocess = null;
     processor = null;
   }
   if (silentGain) {
     try {
       silentGain.disconnect();
-    } catch (_) {}
+    } catch (_: any) {}
     silentGain = null;
   }
-  micStream?.getTracks().forEach((track) => track.stop());
+  micStream?.getTracks().forEach((track: any) => track.stop());
   micStream = null;
   analyser = null;
   if (audioContext) {
@@ -703,7 +714,7 @@ async function startVoice() {
         noiseSuppression: true,
         autoGainControl: true,
       },
-    }).catch(async (err) => {
+    }).catch(async (err: any) => {
       if (!selectedInputId()) throw err;
       toast(`所选麦克风不可用，改用系统默认：${err.message || err}`, true);
       saveDeviceId(INPUT_DEVICE_KEY, "");
@@ -737,7 +748,7 @@ async function startVoice() {
     meterTimer = window.setInterval(meterTick, FRAME_MS);
     setPhase("listening", "正在听…");
     toast("语音对话已开启：说完停顿约 1 秒自动提交，朗读时开口可打断");
-  } catch (err) {
+  } catch (err: any) {
     stopAudioGraph();
     active = false;
     phase = "idle";
@@ -749,7 +760,7 @@ async function startVoice() {
   }
 }
 
-function stopVoice(message = "") {
+function stopVoice(message: any = "") {
   if (!active && !starting) return;
   active = false;
   window.clearTimeout(submitGuardTimer);
@@ -760,7 +771,7 @@ function stopVoice(message = "") {
   if (recorder && recorder.state !== "inactive") {
     try {
       recorder.stop();
-    } catch (_) {}
+    } catch (_: any) {}
   }
   recorder = null;
   chunks = [];
@@ -779,7 +790,7 @@ function onAgentApproval() {
   void speakText("这次操作需要你在页面上确认，确认后我会继续。");
 }
 
-function onAgentFinished(event) {
+function onAgentFinished(event: any) {
   if (!active || !voiceTurn) return;
   voiceTurn = false;
   window.clearTimeout(submitGuardTimer);
@@ -799,7 +810,7 @@ function onAgentFinished(event) {
   void speakText(error || `任务${STATUS_LABELS[status] || "结束"}。`);
 }
 
-function onAgentError(event) {
+function onAgentError(event: any) {
   if (!active || !voiceTurn) return;
   voiceTurn = false;
   window.clearTimeout(submitGuardTimer);
@@ -807,7 +818,7 @@ function onAgentError(event) {
   void speakText(event.detail?.message || "运行异常。");
 }
 
-export function initAgentVoice(agentBridge) {
+export function initAgentVoice(agentBridge: any) {
   bridge = agentBridge;
   button = document.getElementById("agentVoiceBtn");
   label = document.getElementById("agentVoiceLabel");

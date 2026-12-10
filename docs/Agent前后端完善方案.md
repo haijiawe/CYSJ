@@ -624,3 +624,11 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 验证：`npm run typecheck`、`npm run build` 通过；`node --check` 检查 `dist/backstage.js` / `dist/viewport.js` / `dist/browser-embed.js` / `dist/backstage-redirect.js` / `dist/app.bundle.js` 全部通过。浏览器实测：主工作台正常加载；“后台 → 场景状态 → opening2”能看到因果链、暗线和 4 条角色计划；`backstage.html#admin/scene` 正确重定向；`browser.html?embed=1` 正确加上 `browser-embed` 类。控制台只有模型目录 502 的既有告警，没有前端模块解析错误。
     - 部署：源码提交 `83e0427`，生产 `/api/health` 返回 `ok:true`，manifest 指向该提交。
     - 边界：`assets/dist/*.js` 是浏览器必须加载的构建产物，不能删除；`tools/*.mjs` 和 `tests/*.mjs` 仍是 Node 直跑脚本，不属于前端运行时源码。构建 hash 仍是手写版本号，后续可改成构建时注入。
+
+60. 2026-12-10 TypeScript 严格门禁与存量 any 盘点：
+    - 配置收紧：`web/tsconfig.json` 改为 `strict: true`、`allowJs: false`、`include` 只收 `assets/**/*.ts`；前端源码不再允许 `.js` 混入类型检查。
+    - 错误面：全开 strict 后首轮 1330 个错误，主要是无类型参数、`null` 初始化变量和动态 JSON 状态；逐项处理后 `npm run typecheck` 为 0 错误。
+    - 处理方式：基础状态、面板状态、权限预设、模型/推理标签、音频 session、SSE、图片引用等改成了明确类型；旧后台和动态 API 记录保留显式 `any`，不再让编译器隐式推断。
+    - 现状边界：显式 `any` 仍有约 1531 处，集中在 `backstage/main.ts`、`app/creator.ts`、`agent.ts`、`app/scenes.ts` 等大模块；这次完成的是“strict 门禁 + 隐式 any 清零”，不是“所有 any 清零”。下一步应按模块把动态 JSON 收成接口。
+    - 单测：`tests/*.test.mjs` 的导入从旧 `.js` 改为 `.ts`，用 `node --experimental-strip-types --test tests/*.test.mjs` 跑，3 个测试全过。
+    - 构建：`npm run typecheck` 与 `npm run build` 通过；缓存版本升到 `20261210strict1`。

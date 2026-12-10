@@ -6,11 +6,11 @@ import { chatPath, messageText } from "./format.ts";
 import { loadChat } from "./chats.ts";
 import { send } from "./generate.ts";
 
-export async function copyText(text) {
+export async function copyText(text: any) {
   try {
     await navigator.clipboard.writeText(text);
     toast("已复制");
-  } catch (_) {
+  } catch (_: any) {
     toast("复制失败，浏览器不允许访问剪贴板", true);
   }
 }
@@ -46,7 +46,7 @@ export function closeModal() {
   state.modalConfirm = null;
 }
 
-export async function editMessage(index) {
+export async function editMessage(index: any) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   openModal({
@@ -68,7 +68,7 @@ export async function editMessage(index) {
   });
 }
 
-export function editStoryDay(index) {
+export function editStoryDay(index: any) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   const current = msg.extra?.story_day;
@@ -96,7 +96,7 @@ export function editStoryDay(index) {
   });
 }
 
-export function deleteMessage(index) {
+export function deleteMessage(index: any) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   openModal({
@@ -112,7 +112,7 @@ export function deleteMessage(index) {
   });
 }
 
-export async function branchMessage(index) {
+export async function branchMessage(index: any) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   const result = await postJSON(`${chatPath()}/branch`, { message_index: index });
@@ -120,7 +120,7 @@ export async function branchMessage(index) {
   toast(`已从第 ${index + 1} 条消息创建分支：${result.chat_id}`);
 }
 
-export async function changeSwipe(index, dir) {
+export async function changeSwipe(index: any, dir: any) {
   const msg = state.chat?.messages?.[index];
   if (!msg || !msg.swipes?.length) return;
   const next = (msg.swipe_id || 0) + dir;
@@ -129,7 +129,7 @@ export async function changeSwipe(index, dir) {
   await loadChat(state.character.id, state.chatId);
 }
 
-export async function toggleHidden(index) {
+export async function toggleHidden(index: any) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   await getJSON(`${chatPath()}/messages/${index}`, {
@@ -144,12 +144,12 @@ export async function toggleHidden(index) {
   toast(msg.extra?.dimworld_hidden ? "消息已恢复" : "消息已隐藏，不再进入上下文");
 }
 
-export async function addBookmark(index) {
+export async function addBookmark(index: any) {
   await postJSON(`${chatPath()}/bookmarks`, { message_index: index, label: "" });
   toast("已加书签");
 }
 
-export function addSwipe(index) {
+export function addSwipe(index: any) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   openModal({
@@ -166,7 +166,7 @@ export function addSwipe(index) {
   });
 }
 
-export function deleteSwipe(index) {
+export function deleteSwipe(index: any) {
   const msg = state.chat?.messages?.[index];
   if (!msg || !msg.swipes?.length || msg.swipes.length <= 1) return;
   const current = Math.min(msg.swipe_id || 0, msg.swipes.length - 1);
@@ -183,15 +183,15 @@ export function deleteSwipe(index) {
   });
 }
 
-function closeMessageTools(except = null) {
-  document.querySelectorAll(".msg.actions-open, .memory.actions-open").forEach((row) => {
+function closeMessageTools(except: any = null) {
+  document.querySelectorAll(".msg.actions-open, .memory.actions-open").forEach((row: any) => {
     if (row === except) return;
     row.classList.remove("actions-open");
     row.querySelector(".msg-tools-toggle")?.setAttribute("aria-expanded", "false");
   });
 }
 
-export async function handleMessageAction(event) {
+export async function handleMessageAction(event: any) {
   const button = event.target.closest("[data-action]");
   if (!button) return;
   // 旁白渲染成 .memory 而不是 .msg，所以按 data-index 找行，不能写死 .msg。
@@ -242,7 +242,7 @@ export async function handleMessageAction(event) {
   closeMessageTools();
 }
 
-document.addEventListener("click", (event) => {
+document.addEventListener("click", (event: any) => {
   if (event.target.closest(".msg-tools")) return;
   closeMessageTools();
 });

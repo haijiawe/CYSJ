@@ -5,7 +5,7 @@ import { $, $$ } from "./dom.ts";
 import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.ts";
 import { emotionForMessage, expressionUrl } from "./expressions.ts";
 
-function assistantAvatar(character, msg) {
+function assistantAvatar(character: any, msg: any) {
   const emotionUrl = character?.has_custom_avatar
     ? ""
     : character?.id
@@ -17,11 +17,11 @@ function assistantAvatar(character, msg) {
   return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
 }
 
-function tokenCount(value) {
+function tokenCount(value: any) {
   return Number(value || 0).toLocaleString("zh-CN");
 }
 
-function usageHtml(msg) {
+function usageHtml(msg: any) {
   const usage = msg.extra?.dimworld_usage;
   if (!usage) return "";
   const prompt = Number(usage.prompt_tokens) || 0;
@@ -43,7 +43,7 @@ export function lastAssistantIndex() {
   return -1;
 }
 
-export function canRegenerateMessage(index) {
+export function canRegenerateMessage(index: any) {
   const messages = state.chat?.messages || [];
   if (!Number.isInteger(index) || !messages[index] || messages[index].is_user || messages[index].is_system) {
     return false;
@@ -56,7 +56,7 @@ export function canRegenerateMessage(index) {
   return false;
 }
 
-export function messageActions(index, msg) {
+export function messageActions(index: any, msg: any) {
   const storyDay = msg.extra?.story_day;
   const hasStoryDay = Number.isFinite(storyDay);
   const storyDayLabel = hasStoryDay ? `D${storyDay}` : "D—";
@@ -93,12 +93,12 @@ export function messageActions(index, msg) {
       </div>`;
 }
 
-export function reasoningHtml(text, open = false) {
+export function reasoningHtml(text: any, open: any = false) {
   if (!text) return "";
   return `<details class="reasoning-box"${open ? " open" : ""}><summary>思考过程</summary><div class="reasoning-content">${escapeHtml(text).replace(/\n/g, "<br>")}</div></details>`;
 }
 
-function groupMessageActions(index, msg) {
+function groupMessageActions(index: any, msg: any) {
   const hidden = !!msg.extra?.dimworld_hidden;
   return `
     <div class="msg-tools">
@@ -122,20 +122,20 @@ export function renderGroupMessages() {
     container.innerHTML = `<div class="empty-state"><strong>这个场景还没有对话</strong>${escapeHtml(state.scene?.subtitle || "点左下角「新对话」，或者直接在下方写第一句。")}</div>`;
     return;
   }
-  const cast = (state.characters || []).filter((card) => (state.scene?.castIds || []).includes(card.id));
-  const findSpeaker = (msg) => {
+  const cast = (state.characters || []).filter((card: any) => (state.scene?.castIds || []).includes(card.id));
+  const findSpeaker = (msg: any) => {
     const id = msg.extra?.speaker_id;
-    return cast.find((card) => card.id === id)
-      || cast.find((card) => card.name === msg.name)
+    return cast.find((card: any) => card.id === id)
+      || cast.find((card: any) => card.name === msg.name)
       || null;
   };
-  const relationLabel = (prefix, target) => {
+  const relationLabel = (prefix: any, target: any) => {
     const name = String(target || "");
     const gap = name === "你" ? "" : " ";
     return `<span class="msg-reply">${prefix}${gap}${escapeHtml(name)}</span>`;
   };
   const lastByName = new Map();
-  const rows = messages.map((msg, index) => {
+  const rows = messages.map((msg: any, index: any) => {
     if (msg.is_system) {
       // [场景] 是导演落盘的舞台元数据，不是角色台词；它既不该由角色说，
       // 也不该在群聊里以 system 字体插在旁白前面。开场由旁白负责。
@@ -187,7 +187,7 @@ export function renderGroupMessages() {
   scrollMessagesToBottom();
 }
 
-function assistantGroupAvatar(character, fallbackName, msg) {
+function assistantGroupAvatar(character: any, fallbackName: any, msg: any) {
   if (!character) {
     return `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(fallbackName || "角"))}</span>`;
   }
@@ -218,7 +218,7 @@ export function renderMessages() {
     return;
   }
 
-  container.innerHTML = messages.map((msg, index) => {
+  container.innerHTML = messages.map((msg: any, index: any) => {
     if (msg.is_system) {
       return `<div class="memory" data-index="${index}"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div>${messageActions(index, msg)}</div>`;
     }
@@ -241,7 +241,7 @@ export function renderMessages() {
   scrollMessagesToBottom();
 }
 
-export function showEmptyChat(title, body) {
+export function showEmptyChat(title: any, body: any) {
   const container = $("#messages");
   if (!container) return;
   container.innerHTML = `<div class="empty-state"><strong>${escapeHtml(title)}</strong>${escapeHtml(body)}${state.character ? "" : '<button class="empty-action" type="button" data-action="import-empty">导入角色卡</button>'}</div>`;
@@ -253,7 +253,7 @@ export function scrollMessagesToBottom() {
 }
 
 /** 流式生成时按需建立“思考过程”；已有则复用。 */
-export function ensureReasoning(target) {
+export function ensureReasoning(target: any) {
   const body = target?.classList?.contains("msg")
     ? target.querySelector(".msg-body")
     : target?.closest(".msg-body");
@@ -269,7 +269,7 @@ export function ensureReasoning(target) {
   return box.querySelector(".reasoning-content");
 }
 
-export function renderReasoning(target, text) {
+export function renderReasoning(target: any, text: any) {
   if (!text) return;
   const row = target?.classList?.contains("msg") ? target : target?.closest(".msg");
   if (row) revealStreaming(row, false);
@@ -301,7 +301,7 @@ export function appendStreamingBubble() {
 }
 
 /** 第一段正文到达：显示真正消息行和正文气泡。 */
-export function revealStreaming(row, withText = true) {
+export function revealStreaming(row: any, withText: any = true) {
   if (!row) return;
   row.classList.remove("pending");
   row.style.display = "";
@@ -310,15 +310,19 @@ export function revealStreaming(row, withText = true) {
   if (bubble) bubble.style.display = "";
 }
 
-export function findAssistantContent(index) {
+export function findAssistantContent(index: any) {
   if (!Number.isInteger(index)) return null;
-  const row = $(`.msg[data-index="${index}"]`, $("#messages"));
+  const messages = $("#messages");
+  if (!messages) return null;
+  const row = $(`.msg[data-index="${index}"]`, messages);
   if (!row || row.classList.contains("user") || row.classList.contains("streaming")) return null;
   return row.querySelector(".bubble-content");
 }
 
 export function findLastAssistantContent() {
-  const rows = $$(".msg:not(.user):not(.streaming)", $("#messages"));
+  const messages = $("#messages");
+  if (!messages) return null;
+  const rows = $$(".msg:not(.user):not(.streaming)", messages);
   for (let i = rows.length - 1; i >= 0; i -= 1) {
     const content = rows[i].querySelector(".bubble-content");
     if (content) return content;
@@ -326,7 +330,7 @@ export function findLastAssistantContent() {
   return null;
 }
 
-export function appendDelta(target, text) {
+export function appendDelta(target: any, text: any) {
   if (!target) return;
   const row = target.closest(".msg");
   if (row) revealStreaming(row);

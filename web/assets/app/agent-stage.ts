@@ -14,12 +14,12 @@ const DOCK_WIDTH_KEY = "dimworld.agentDockWidth";
 const DOCK_MIN_WIDTH = 420;
 const DOCK_MAX_WIDTH = 820;
 
-let stage = null;
-let agentBtn = null;
-let opening = null;
+let stage: any = null;
+let agentBtn: any = null;
+let opening: any = null;
 let shellLoaded = false;
 let agentLoaded = false;
-let stageResizeObserver = null;
+let stageResizeObserver: any = null;
 
 function dockWidthBounds() {
   const viewport = Math.max(320, window.innerWidth || 0);
@@ -29,7 +29,7 @@ function dockWidthBounds() {
   };
 }
 
-function updateResizer(width) {
+function updateResizer(width: any) {
   const handle = stage?.querySelector(".agent-stage-resizer");
   if (!handle) return;
   const { min, max } = dockWidthBounds();
@@ -40,7 +40,7 @@ function updateResizer(width) {
   handle.setAttribute("aria-valuetext", `${value} 像素`);
 }
 
-function applyDockWidth(width, { persist = false } = {}) {
+function applyDockWidth(width: any, { persist = false }: any = {}) {
   if (!stage) return 0;
   const { min, max } = dockWidthBounds();
   const next = Math.max(min, Math.min(max, Math.round(width)));
@@ -49,7 +49,7 @@ function applyDockWidth(width, { persist = false } = {}) {
   if (persist) {
     try {
       localStorage.setItem(DOCK_WIDTH_KEY, String(next));
-    } catch (_) {}
+    } catch (_: any) {}
   }
   return next;
 }
@@ -58,18 +58,18 @@ function restoreDockWidth() {
   try {
     const saved = Number(localStorage.getItem(DOCK_WIDTH_KEY));
     if (Number.isFinite(saved) && saved > 0) applyDockWidth(saved);
-  } catch (_) {}
+  } catch (_: any) {}
 }
 
 function resetDockWidth() {
   document.documentElement.style.removeProperty("--agent-dock-w");
   try {
     localStorage.removeItem(DOCK_WIDTH_KEY);
-  } catch (_) {}
+  } catch (_: any) {}
   updateResizer(stage?.getBoundingClientRect().width || 0);
 }
 
-function onDockResizeKey(event) {
+function onDockResizeKey(event: any) {
   if (!stage) return;
   const current = stage.getBoundingClientRect().width;
   const step = event.shiftKey ? 48 : 16;
@@ -85,7 +85,7 @@ function onDockResizeKey(event) {
   event.preventDefault();
 }
 
-function startDockResize(event) {
+function startDockResize(event: any) {
   if (!stage || (event.button !== undefined && event.button !== 0)) return;
   event.preventDefault();
   const handle = event.currentTarget;
@@ -94,12 +94,12 @@ function startDockResize(event) {
   const pointerId = event.pointerId;
   try {
     handle.setPointerCapture?.(pointerId);
-  } catch (_) {}
+  } catch (_: any) {}
   document.body.classList.add("agent-resizing");
   let finished = false;
   let pendingWidth = startWidth;
 
-  const move = (moveEvent) => {
+  const move = (moveEvent: any) => {
     pendingWidth = applyDockWidth(startWidth + startX - moveEvent.clientX);
   };
   const finish = () => {
@@ -126,7 +126,7 @@ function ensureResizer() {
   handle.setAttribute("aria-label", "调整 Agent 面板宽度");
   handle.title = "拖动调整宽度，双击恢复默认";
   handle.addEventListener("pointerdown", startDockResize);
-  handle.addEventListener("dblclick", (event) => {
+  handle.addEventListener("dblclick", (event: any) => {
     event.preventDefault();
     resetDockWidth();
   });
@@ -142,12 +142,12 @@ function ensureResizer() {
   requestAnimationFrame(() => updateResizer(stage?.getBoundingClientRect().width || 0));
 }
 
-function setStyles(active) {
+function setStyles(active: any) {
   const link = document.getElementById(STYLES_ID);
   if (link) link.media = active ? "all" : "not all";
 }
 
-function setAgentButton(active) {
+function setAgentButton(active: any) {
   if (!agentBtn) return;
   agentBtn.classList.toggle("on", active);
   agentBtn.setAttribute("aria-expanded", String(active));
@@ -169,7 +169,7 @@ function showLoading() {
   stage.replaceChildren(note);
 }
 
-let shellPromise = null;
+let shellPromise: any = null;
 
 function loadShell() {
   if (!stage || shellLoaded) return Promise.resolve();
@@ -227,7 +227,7 @@ async function loadAgentApp() {
   agentLoaded = true;
 }
 
-function showError(message) {
+function showError(message: any) {
   if (!stage) return;
   shellLoaded = false;
   const box = document.createElement("div");
@@ -264,7 +264,7 @@ export function openAgent() {
     updateResizer(stage.getBoundingClientRect().width);
     requestAnimationFrame(() => updateResizer(stage?.getBoundingClientRect().width || 0));
     if (!agentLoaded) {
-      loadAgentApp().catch((err) => {
+      loadAgentApp().catch((err: any) => {
         console.error("Agent 工作台脚本装载失败", err);
         showError(err.message || String(err));
       });
@@ -275,13 +275,13 @@ export function openAgent() {
   opening = loadShell()
     .then(() => {
       if (stage && !stage.hidden) {
-        return loadAgentApp().catch((err) => {
+        return loadAgentApp().catch((err: any) => {
           console.error("Agent 工作台脚本装载失败", err);
           showError(err.message || String(err));
         });
       }
     })
-    .catch((err) => {
+    .catch((err: any) => {
       console.error("Agent 工作台页面装载失败", err);
       showError(err.message || String(err));
     })
@@ -327,7 +327,7 @@ export function initAgentStage() {
     if (Number.isFinite(width)) applyDockWidth(width);
   });
 
-  agentBtn.addEventListener("click", (event) => {
+  agentBtn.addEventListener("click", (event: any) => {
     if (!stage.hidden) {
       event.preventDefault();
       closeAgent();
@@ -337,13 +337,13 @@ export function initAgentStage() {
     event.preventDefault();
     openAgent();
   });
-  $("#drawerAgentBtn")?.addEventListener("click", (event) => {
+  $("#drawerAgentBtn")?.addEventListener("click", (event: any) => {
     event.preventDefault();
     openAgent();
   });
 
   $("#panelMenuBtn")?.addEventListener("click", closeAgent, { capture: true });
-  document.addEventListener("keydown", (event) => {
+  document.addEventListener("keydown", (event: any) => {
     if (event.key !== "Escape" || stage.hidden) return;
     if (document.querySelector(".app.creator-from-agent")) {
       document.dispatchEvent(new CustomEvent("dimworld:close-creator"));

@@ -4,7 +4,7 @@ import {
   imageRefsFromText,
   resolveImageSrc,
   stripImageTokens,
-} from "../web/assets/agent-media.js";
+} from "../web/assets/agent-media.ts";
 
 const local = "media/images/6e49520b-85dc-40d3-ad95-0f96f783700c.png";
 const localAbs = "/media/images/6e49520b-85dc-40d3-ad95-0f96f783700c.png";

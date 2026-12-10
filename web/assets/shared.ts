@@ -9,7 +9,7 @@ const API_ROOT = (() => {
   return path === "/" ? "" : path.replace(/\/$/, "");
 })();
 
-export function apiUrl(path) {
+export function apiUrl(path: any) {
   return `${API_ROOT}/${path}`.replace(/\/{2,}/g, "/");
 }
 
@@ -27,13 +27,13 @@ const TOKEN_KEY = "dimworld_token";
     localStorage.setItem(TOKEN_KEY, token.trim());
     url.searchParams.delete("token");
     history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  } catch (_) {}
+  } catch (_: any) {}
 })();
 
 export function readToken() {
   try {
     return localStorage.getItem(TOKEN_KEY) || "";
-  } catch (_) {
+  } catch (_: any) {
     return "";
   }
 }
@@ -48,7 +48,7 @@ export function withToken(options: any = {}) {
 export function clearToken() {
   try {
     localStorage.removeItem(TOKEN_KEY);
-  } catch (_) {}
+  } catch (_: any) {}
 }
 
 /// 令牌没填时问一次；工作台发消息前的 401 分支直接用它。
@@ -59,12 +59,12 @@ export function askToken() {
   if (!input || !input.trim()) return false;
   try {
     localStorage.setItem(TOKEN_KEY, input.trim());
-  } catch (_) {}
+  } catch (_: any) {}
   return true;
 }
 
 /// <img src> 带不了自定义头，令牌只能走查询串。
-export function assetUrl(path) {
+export function assetUrl(path: any) {
   const url = apiUrl(path);
   const token = readToken();
   if (!token) return url;
@@ -74,7 +74,7 @@ export function assetUrl(path) {
 
 /// 下载也走带 `x-dimworld-token` 的 fetch，不把令牌拼进 URL。
 /// `pathOrUrl` 可以是 API 相对路径，也可以是同源绝对地址。
-export async function downloadFile(pathOrUrl, filename = "") {
+export async function downloadFile(pathOrUrl: any, filename: any = "") {
   const url = /^https?:\/\//i.test(pathOrUrl)
     ? pathOrUrl
     : apiUrl(pathOrUrl);
@@ -91,7 +91,7 @@ export async function downloadFile(pathOrUrl, filename = "") {
     try {
       const body = await res.json();
       message = body.error || message;
-    } catch (_) {}
+    } catch (_: any) {}
     throw new Error(message);
   }
   const blob = await res.blob();
@@ -112,7 +112,7 @@ export async function downloadFile(pathOrUrl, filename = "") {
 if (typeof document !== "undefined") {
   document.addEventListener(
     "click",
-    (event) => {
+    (event: any) => {
       const link = event.target?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!link || link.target === "_blank" || link.hasAttribute("data-no-fetch")) {
         return;
@@ -120,13 +120,13 @@ if (typeof document !== "undefined") {
       let url;
       try {
         url = new URL(link.href, location.href);
-      } catch (_) {
+      } catch (_: any) {
         return;
       }
       if (url.origin !== location.origin) return;
       if (!/\/(export|download)(\/|$)/.test(url.pathname)) return;
       event.preventDefault();
-      downloadFile(url.href, link.getAttribute("download") || "").catch((err) =>
+      downloadFile(url.href, link.getAttribute("download") || "").catch((err: any) =>
         toast(`下载失败：${err.message}`, true),
       );
     },
@@ -156,7 +156,7 @@ export async function getJSONWithMeta(path: string, options: any = {}) {
     try {
       const body = await res.json();
       message = body.error || message;
-    } catch (_) {}
+    } catch (_: any) {}
     throw new Error(message);
   }
   return { data: await res.json(), response: res };
@@ -219,7 +219,7 @@ export function deleteJSON(path: string, body: any = undefined) {
   });
 }
 
-export function escapeHtml(value) {
+export function escapeHtml(value: any) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -229,13 +229,13 @@ export function escapeHtml(value) {
 }
 
 /// 属性值里还要挡反引号，否则拼进模板字符串能被提前闭合。
-export function escapeAttr(value) {
+export function escapeAttr(value: any) {
   return escapeHtml(value).replace(/`/g, "&#96;");
 }
 
 // CSP 的 script-src 不允许内联 onerror；在捕获阶段统一收头像加载失败，
 // 隐藏破图并显示相邻的字母头像兜底。
-document.addEventListener("error", (event) => {
+document.addEventListener("error", (event: any) => {
   const image = event.target;
   if (!(image instanceof HTMLImageElement)) return;
   if (!image.classList.contains("avatar") && !image.classList.contains("msg-avatar")) return;
@@ -244,17 +244,17 @@ document.addEventListener("error", (event) => {
   if (fallback?.classList?.contains("avatar-fallback")) fallback.hidden = false;
 }, true);
 
-export function firstChar(name) {
+export function firstChar(name: any) {
   return [...String(name || "?")][0] || "?";
 }
 
 /// 旧样例角色卡和开局包的 creator 仍是 Troupe；只统一显示，不改用户数据。
-export function creatorLabel(value) {
+export function creatorLabel(value: any) {
   const text = String(value || "").trim();
   return text.toLowerCase() === "troupe" ? "次元世界" : text;
 }
 
-const PROVIDER_LABELS = {
+const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   deepseek: "DeepSeek",
   moonshot: "Moonshot",
@@ -272,7 +272,7 @@ const PROVIDER_LABELS = {
 };
 
 /// 显示“模型商”而不是协议名：本地/自建网关不应被误标成 OpenAI。
-export function providerDisplayName(provider, apiBase = "") {
+export function providerDisplayName(provider: any, apiBase: any = "") {
   const id = String(provider || "").trim().toLowerCase();
   const base = String(apiBase || "").trim();
   if (id === "custom") return PROVIDER_LABELS.custom;
@@ -282,7 +282,7 @@ export function providerDisplayName(provider, apiBase = "") {
   return PROVIDER_LABELS[id] || provider || PROVIDER_LABELS.custom;
 }
 
-export function clampText(value, max = 120) {
+export function clampText(value: any, max: any = 120) {
   const text = String(value || "")
     .replace(/\s+/g, " ")
     .trim();
@@ -290,7 +290,7 @@ export function clampText(value, max = 120) {
   return `${text.slice(0, max)}…`;
 }
 
-export function setStatus(text, isError = false) {
+export function setStatus(text: any, isError: any = false) {
   const message = String(text ?? "");
   // 顶栏空间有限：模型名已在场景条里，状态胶囊只保留“已连接”，完整信息放进 title。
   const labelText = message.includes("· 已连接") ? "已连接" : message;
@@ -308,7 +308,7 @@ export function setStatus(text, isError = false) {
 }
 
 let toastTimer = 0;
-export function toast(message, isError = false) {
+export function toast(message: any, isError: any = false) {
   const el = document.getElementById("toast");
   if (!el) return;
   el.textContent = message;

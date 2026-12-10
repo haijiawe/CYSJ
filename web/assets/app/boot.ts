@@ -71,84 +71,84 @@ export function bind() {
   $("#charSearch").addEventListener("input", () => {
     renderCharacters();
   });
-  $("#chatSearchResults")?.addEventListener("click", (event) => {
+  $("#chatSearchResults")?.addEventListener("click", (event: any) => {
     const button = event.target.closest("[data-search-index]");
     if (!button) return;
     const hit = state.chatSearchHits[Number(button.dataset.searchIndex)];
-    openSearchHit(hit).catch((err) => toast(err.message, true));
+    openSearchHit(hit).catch((err: any) => toast(err.message, true));
   });
-  $("#recentChatList")?.addEventListener("click", (event) => {
+  $("#recentChatList")?.addEventListener("click", (event: any) => {
     const button = event.target.closest("[data-recent-index]");
     if (!button) return;
     const hit = state.recentChats[Number(button.dataset.recentIndex)];
-    openSearchHit(hit).catch((err) => toast(err.message, true));
+    openSearchHit(hit).catch((err: any) => toast(err.message, true));
   });
-  $("#characterInspector").addEventListener("change", (event) => {
+  $("#characterInspector").addEventListener("change", (event: any) => {
     if (event.target.id !== "greetingSelect") return;
     state.greetingIndex = Number(event.target.value) || 0;
     renderCharacterInspector();
   });
-  $("#characterInspector").addEventListener("input", (event) => {
+  $("#characterInspector").addEventListener("input", (event: any) => {
     if (event.target.id !== "actorModel") return;
     refreshActorModelMeta();
   });
-  $("#characterInspector").addEventListener("click", (event) => {
+  $("#characterInspector").addEventListener("click", (event: any) => {
     const button = event.target.closest('[data-action="new-chat-greeting"]');
-    if (button) newChat(state.greetingIndex).catch((err) => toast(err.message, true));
+    if (button) newChat(state.greetingIndex).catch((err: any) => toast(err.message, true));
     const actorButton = event.target.closest('[data-action="save-actor"]');
-    if (actorButton) saveActorSettings().catch((err) => toast(err.message, true));
+    if (actorButton) saveActorSettings().catch((err: any) => toast(err.message, true));
     const cardButton = event.target.closest('[data-action="edit-character-card"]');
-    if (cardButton) openCharacterCardEditor().catch((err) => toast(err.message, true));
+    if (cardButton) openCharacterCardEditor().catch((err: any) => toast(err.message, true));
   });
-  $("#charList").addEventListener("click", (event) => {
+  $("#charList").addEventListener("click", (event: any) => {
     const card = event.target.closest(".char");
     if (!card) return;
     if (state.sceneMode === "group") {
       selectSceneSpeaker(card.dataset.characterId);
       return;
     }
-    selectCharacter(card.dataset.characterId).catch((err) => toast(err.message, true));
+    selectCharacter(card.dataset.characterId).catch((err: any) => toast(err.message, true));
   });
-  $("#messages").addEventListener("click", (event) => {
-    handleMessageAction(event).catch((err) => toast(err.message, true));
+  $("#messages").addEventListener("click", (event: any) => {
+    handleMessageAction(event).catch((err: any) => toast(err.message, true));
   });
   $("#sendBtn").addEventListener("click", () => {
     if (state.sceneMode === "group" && (state.scene?.castIds?.length || 0) > 1) {
-      runFreeScene().catch((err) => toast(err.message, true));
+      runFreeScene().catch((err: any) => toast(err.message, true));
       return;
     }
     if (state.sceneMode === "group") {
-      sendSceneMessage("normal").catch((err) => toast(err.message, true));
+      sendSceneMessage("normal").catch((err: any) => toast(err.message, true));
       return;
     }
     send("normal");
   });
   $("#narrateBtn").addEventListener("click", () => {
     if (state.sceneMode === "group") {
-      insertSceneNarration().catch((err) => toast(err.message, true));
+      insertSceneNarration().catch((err: any) => toast(err.message, true));
       return;
     }
     insertNarration();
   });
   $("#continueBtn").addEventListener("click", () => {
     if (state.sceneMode === "group" && (state.scene?.castIds?.length || 0) > 1) {
-      runFreeScene().catch((err) => toast(err.message, true));
+      runFreeScene().catch((err: any) => toast(err.message, true));
       return;
     }
     if (state.sceneMode === "group") {
-      sendSceneMessage("continue").catch((err) => toast(err.message, true));
+      sendSceneMessage("continue").catch((err: any) => toast(err.message, true));
       return;
     }
     send("continue");
   });
   $("#stopBtn").addEventListener("click", stopGeneration);
-  $("#composerInput").addEventListener("keydown", (event) => {
+  $("#composerInput").addEventListener("keydown", (event: any) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (state.sceneMode === "group" && (state.scene?.castIds?.length || 0) > 1) {
-        runFreeScene().catch((err) => toast(err.message, true));
+        runFreeScene().catch((err: any) => toast(err.message, true));
       } else if (state.sceneMode === "group") {
-        sendSceneMessage("normal").catch((err) => toast(err.message, true));
+        sendSceneMessage("normal").catch((err: any) => toast(err.message, true));
       } else {
         send("normal");
       }
@@ -157,7 +157,7 @@ export function bind() {
   $("#composerInput").addEventListener("input", () => refreshContext());
   $("#saveSettingsBtn").addEventListener("click", () => persistSettings(true));
   $("#setPresetSelect")?.addEventListener("change", () => persistSettings(false));
-  $("#promptOrderList").addEventListener("click", (event) => {
+  $("#promptOrderList").addEventListener("click", (event: any) => {
     const button = event.target.closest("[data-order-action]");
     const row = button?.closest("[data-section]");
     if (!button || !row) return;
@@ -171,7 +171,7 @@ export function bind() {
   $("#promptAddBtn").addEventListener("click", addPromptSection);
   $("#promptResetBtn").addEventListener("click", resetPromptOrder);
   $("#customPromptAddBtn").addEventListener("click", addCustomPrompt);
-  $("#customPromptList").addEventListener("click", (event) => {
+  $("#customPromptList").addEventListener("click", (event: any) => {
     const row = event.target.closest(".custom-prompt-item");
     if (!row) return;
     const id = row.dataset.customId;
@@ -190,51 +190,51 @@ export function bind() {
     updateMemoryMeta();
   });
   $("#summarizeMemoryBtn").addEventListener("click", () => {
-    generateMemorySummary().catch((err) => toast(err.message, true));
+    generateMemorySummary().catch((err: any) => toast(err.message, true));
   });
   $("#extractMemoryBtn").addEventListener("click", () => {
-    extractChatMemory().catch((err) => toast(err.message, true));
+    extractChatMemory().catch((err: any) => toast(err.message, true));
   });
   $("#refreshBtn").addEventListener("click", () => {
     if (state.sceneMode === "group" && state.scene?.group && state.groupChatId) {
-      loadGroupChat(state.scene.group.id, state.groupChatId).catch((err) => toast(err.message, true));
+      loadGroupChat(state.scene.group.id, state.groupChatId).catch((err: any) => toast(err.message, true));
       return;
     }
-    if (state.character) loadChat(state.character.id, state.chatId).catch((err) => toast(err.message, true));
+    if (state.character) loadChat(state.character.id, state.chatId).catch((err: any) => toast(err.message, true));
   });
-  $("#chatSelect").addEventListener("change", (event) => {
+  $("#chatSelect").addEventListener("change", (event: any) => {
     if (state.sceneMode === "group" && state.scene?.group) {
-      loadGroupChat(state.scene.group.id, event.target.value).catch((err) => toast(err.message, true));
+      loadGroupChat(state.scene.group.id, event.target.value).catch((err: any) => toast(err.message, true));
       return;
     }
-    loadChat(state.character.id, event.target.value).catch((err) => toast(err.message, true));
+    loadChat(state.character.id, event.target.value).catch((err: any) => toast(err.message, true));
   });
   $("#newChatBtn").addEventListener("click", () => {
-    newSceneChat().catch((err) => toast(err.message, true));
+    newSceneChat().catch((err: any) => toast(err.message, true));
   });
-  $("#quickStrip").addEventListener("click", (event) => {
+  $("#quickStrip").addEventListener("click", (event: any) => {
     const chip = event.target.closest("[data-quick-index]");
     if (!chip) return;
     const item = state.quickReplies[Number(chip.dataset.quickIndex)];
     if (!item) return;
-    runQuickReply(item).catch((err) => toast(err.message, true));
+    runQuickReply(item).catch((err: any) => toast(err.message, true));
   });
   $("#refreshContext").addEventListener("click", () => refreshContext(true));
-  $("#ttsLastBtn").addEventListener("click", () => speakLast().catch((err) => toast(err.message, true)));
-  $("#translateLastBtn").addEventListener("click", () => translateLast().catch((err) => toast(err.message, true)));
+  $("#ttsLastBtn").addEventListener("click", () => speakLast().catch((err: any) => toast(err.message, true)));
+  $("#translateLastBtn").addEventListener("click", () => translateLast().catch((err: any) => toast(err.message, true)));
   $("#imageFromLastBtn").addEventListener("click", () => {
     const msg = lastAssistantMessage();
     if (msg) $("#imagePrompt").value = messageText(msg).slice(0, 1200);
   });
-  $("#imageGenerateBtn").addEventListener("click", () => generateSceneImage().catch((err) => toast(err.message, true)));
-  $("#vectorIndexBtn").addEventListener("click", () => indexVectors().catch((err) => toast(err.message, true)));
-  $("#vectorStatusBtn").addEventListener("click", () => vectorStatus().catch((err) => toast(err.message, true)));
-  $("#vectorSearchBtn").addEventListener("click", () => vectorSearch().catch((err) => toast(err.message, true)));
+  $("#imageGenerateBtn").addEventListener("click", () => generateSceneImage().catch((err: any) => toast(err.message, true)));
+  $("#vectorIndexBtn").addEventListener("click", () => indexVectors().catch((err: any) => toast(err.message, true)));
+  $("#vectorStatusBtn").addEventListener("click", () => vectorStatus().catch((err: any) => toast(err.message, true)));
+  $("#vectorSearchBtn").addEventListener("click", () => vectorSearch().catch((err: any) => toast(err.message, true)));
 
-  $$("[data-tab-jump]").forEach((button) => {
+  $$("[data-tab-jump]").forEach((button: any) => {
     button.addEventListener("click", () => setTab(button.dataset.tabJump));
   });
-  $$(".tab").forEach((tab) => tab.addEventListener("click", () => setTab(tab.dataset.tab)));
+  $$(".tab").forEach((tab: any) => tab.addEventListener("click", () => setTab(tab.dataset.tab)));
   $("#topSettingsBtn").addEventListener("click", () => setTab("preset"));
   $("#rightCloseBtn")?.addEventListener("click", () => $(".right")?.classList.remove("open"));
   $("#personaEditBtn").addEventListener("click", () => {
@@ -316,9 +316,9 @@ export function bind() {
   $("#topMoreBtn").addEventListener("click", openDataModal);
   $("#managePersonaBtn").addEventListener("click", openPersonaManager);
 
-  $("#worldList").addEventListener("click", (event) => {
+  $("#worldList").addEventListener("click", (event: any) => {
     const toggle = event.target.closest("[data-world-toggle]");
-    if (toggle) toggleWorld(Number(toggle.dataset.worldToggle)).catch((err) => toast(err.message, true));
+    if (toggle) toggleWorld(Number(toggle.dataset.worldToggle)).catch((err: any) => toast(err.message, true));
   });
 
   $("#gridBtn")?.addEventListener("click", () => {
@@ -327,7 +327,7 @@ export function bind() {
   });
 
   $("#importBtn").addEventListener("click", () => $("#cardFile").click());
-  $("#cardFile").addEventListener("change", async (event) => {
+  $("#cardFile").addEventListener("change", async (event: any) => {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
@@ -342,7 +342,7 @@ export function bind() {
       await loadSceneCatalog();
       renderSceneNav();
       await selectCharacter(result.id);
-    } catch (err) {
+    } catch (err: any) {
       toast(`导入失败：${err.message}`, true);
       setStatus("导入失败", true);
     } finally {
@@ -352,7 +352,7 @@ export function bind() {
 
   $("#modalClose").addEventListener("click", closeModal);
   $("#modalCancel").addEventListener("click", closeModal);
-  $("#modal").addEventListener("click", (event) => {
+  $("#modal").addEventListener("click", (event: any) => {
     if (event.target === $("#modal")) closeModal();
   });
   $("#modalConfirm").addEventListener("click", async () => {
@@ -362,7 +362,7 @@ export function bind() {
     try {
       await state.modalConfirm();
       closeModal();
-    } catch (err) {
+    } catch (err: any) {
       toast(err.message, true);
     } finally {
       button.disabled = false;
@@ -370,10 +370,10 @@ export function bind() {
   });
 }
 
-export function setTab(name) {
+export function setTab(name: any) {
   state.activeTab = name;
-  $$(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
-  $$(".panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === name));
+  $$(".tab").forEach((tab: any) => tab.classList.toggle("active", tab.dataset.tab === name));
+  $$(".panel").forEach((panel: any) => panel.classList.toggle("active", panel.dataset.panel === name));
   $(".right")?.classList.add("open");
 }
 
@@ -399,16 +399,16 @@ export async function boot() {
     state.presets = presets;
     setStatus(`${server.model} · 已连接`);
     await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats(), loadModelCatalog()]);
-    await loadExpressions().catch((err) => console.warn("表情差分读取失败", err));
+    await loadExpressions().catch((err: any) => console.warn("表情差分读取失败", err));
     window.addEventListener("dimworld:expressions-changed", () => {
-      loadExpressions().catch((err) => console.warn("表情差分刷新失败", err));
+      loadExpressions().catch((err: any) => console.warn("表情差分刷新失败", err));
     });
-    window.addEventListener("dimworld:character-avatar-changed", async (event) => {
+    window.addEventListener("dimworld:character-avatar-changed", async (event: any) => {
       const id = event.detail?.id;
       if (!id) return;
-      await loadCharacters(false).catch((err) => console.warn("头像刷新失败", err));
-      const hasAvatar = !!state.characters.find((card) => card.id === id)?.has_avatar;
-      const hasCustomAvatar = !!state.characters.find((card) => card.id === id)?.has_custom_avatar;
+      await loadCharacters(false).catch((err: any) => console.warn("头像刷新失败", err));
+      const hasAvatar = !!state.characters.find((card: any) => card.id === id)?.has_avatar;
+      const hasCustomAvatar = !!state.characters.find((card: any) => card.id === id)?.has_custom_avatar;
       const url = hasAvatar ? `api/characters/${encodeURIComponent(id)}/avatar?v=${Date.now()}` : "";
       for (const card of state.characters) {
         if (card.id === id) card.avatar_url = url;
@@ -425,8 +425,8 @@ export async function boot() {
     await initScenes();
     renderServiceBadges();
     const requestedTab = new URLSearchParams(location.search).get("tab");
-    if (["character", "world", "memory", "preset", "tools"].includes(requestedTab)) setTab(requestedTab);
-  } catch (err) {
+    if (requestedTab && ["character", "world", "memory", "preset", "tools"].includes(requestedTab)) setTab(requestedTab);
+  } catch (err: any) {
     setStatus("连接失败", true);
     showEmptyChat("后端没有响应", "确认 dimworld-cli 正在运行，并且页面和 API 同源。");
     toast(`加载失败：${err.message}`, true);

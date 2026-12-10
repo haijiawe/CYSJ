@@ -20,12 +20,12 @@ export {
   toast,
 } from "../shared.ts";
 
-export function avatarUrl(id) {
+export function avatarUrl(id: any) {
   return assetUrl(`api/characters/${encodeURIComponent(id)}/avatar`);
 }
 
 /// 通用“左列表 + 右编辑”布局；组件只渲染列表与详情。
-export function splitShell(title, subtitle, listHtml, detailHtml) {
+export function splitShell(title: any, subtitle: any, listHtml: any, detailHtml: any) {
   return `
     <div class="manage-split">
       <aside class="manage-list">

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { historyGoalLabel } from "../web/assets/agent-history-label.js";
+import { historyGoalLabel } from "../web/assets/agent-history-label.ts";
 
 const cases = [
   ["请写一篇约600字的散文，主题是初冬的清晨，不要调用任何工具。", "写一篇约600字的散文"],

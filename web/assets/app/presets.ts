@@ -23,7 +23,7 @@ export const SAMPLING_OVERRIDE_KEYS = [
 
 export function hasSamplingOverrides() {
   return SAMPLING_OVERRIDE_KEYS.some(
-    (key) => state.chatSettings?.[key] !== null && state.chatSettings?.[key] !== undefined,
+    (key: any) => state.chatSettings?.[key] !== null && state.chatSettings?.[key] !== undefined,
   );
 }
 
@@ -46,7 +46,7 @@ export const FALLBACK_PROMPT_ORDER = [
   "post_history",
 ];
 
-export const FALLBACK_PROMPT_LABELS = {
+export const FALLBACK_PROMPT_LABELS: Record<string, string> = {
   system: "主指令",
   world_before: "世界书 before",
   persona: "Persona",
@@ -69,14 +69,14 @@ export function promptSections() {
   const configured = state.globalSettings?.prompt_sections;
   if (Array.isArray(configured) && configured.length) {
     return configured
-      .filter((item) => item && item.id)
-      .map((item) => ({ id: item.id, label: item.label || item.id }));
+      .filter((item: any) => item && item.id)
+      .map((item: any) => ({ id: item.id, label: item.label || item.id }));
   }
-  return FALLBACK_PROMPT_ORDER.map((id) => ({ id, label: FALLBACK_PROMPT_LABELS[id] }));
+  return FALLBACK_PROMPT_ORDER.map((id: any) => ({ id, label: FALLBACK_PROMPT_LABELS[id] }));
 }
 
-export function promptSectionLabel(id) {
-  return promptSections().find((item) => item.id === id)?.label || id;
+export function promptSectionLabel(id: any) {
+  return promptSections().find((item: any) => item.id === id)?.label || id;
 }
 
 export function defaultPromptOrder() {
@@ -107,7 +107,7 @@ export function defaultInstruct() {
   };
 }
 
-export function setInputValue(id, value) {
+export function setInputValue(id: any, value: any) {
   const el = $(`#${id}`);
   if (!el) return;
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -122,13 +122,13 @@ export function renderPromptOrder() {
   if (!list) return;
   const order = currentPromptOrder();
   const sections = promptSections();
-  const available = sections.filter((item) => !order.includes(item.id));
+  const available = sections.filter((item: any) => !order.includes(item.id));
   const enabled = !!state.character && !!state.chatId;
 
   list.innerHTML = order.length
     ? order
         .map(
-          (id, index) => `
+          (id: any, index: any) => `
         <div class="prompt-order-row" data-section="${escapeHtml(id)}">
           <span class="prompt-order-pos">${index + 1}</span>
           <span class="prompt-order-name">${escapeHtml(promptSectionLabel(id))}</span>
@@ -142,7 +142,7 @@ export function renderPromptOrder() {
         )
         .join("")
     : `<div class="field-text dim">未启用任何区块；请至少加入一个。</div>`;
-  if (!enabled) $$("button", list).forEach((button) => { button.disabled = true; });
+  if (!enabled) $$("button", list).forEach((button: any) => { button.disabled = true; });
 
   const select = $("#promptAddSelect");
   const addBtn = $("#promptAddBtn");
@@ -150,7 +150,7 @@ export function renderPromptOrder() {
     select.innerHTML = available.length
       ? available
           .map(
-            (item) =>
+            (item: any) =>
               `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`
           )
           .join("")
@@ -172,7 +172,7 @@ export function renderPromptOrder() {
   }
 }
 
-export function movePromptSection(id, delta) {
+export function movePromptSection(id: any, delta: any) {
   const order = currentPromptOrder();
   const from = order.indexOf(id);
   const to = from + delta;
@@ -182,10 +182,10 @@ export function movePromptSection(id, delta) {
   renderPromptOrder();
 }
 
-export function removePromptSection(id) {
+export function removePromptSection(id: any) {
   const order = currentPromptOrder();
   if (order.length <= 1) return;
-  state.promptOrderDraft = order.filter((item) => item !== id);
+  state.promptOrderDraft = order.filter((item: any) => item !== id);
   renderPromptOrder();
 }
 
@@ -206,18 +206,18 @@ export function resetPromptOrder() {
 }
 
 export function currentCustomPrompts() {
-  if (Array.isArray(state.customPromptDraft)) return state.customPromptDraft.map((item) => ({ ...item }));
+  if (Array.isArray(state.customPromptDraft)) return state.customPromptDraft.map((item: any) => ({ ...item }));
   return Array.isArray(state.chatSettings?.custom_prompts)
-    ? state.chatSettings.custom_prompts.map((item) => ({ ...item }))
+    ? state.chatSettings.custom_prompts.map((item: any) => ({ ...item }))
     : [];
 }
 
-export function customPromptRow(prompt, index, total) {
+export function customPromptRow(prompt: any, index: any, total: any) {
   const sections = promptSections()
-    .map((item) => `<option value="${escapeAttr(item.id)}"${item.id === prompt.section ? " selected" : ""}>${escapeHtml(item.label)}</option>`)
+    .map((item: any) => `<option value="${escapeAttr(item.id)}"${item.id === prompt.section ? " selected" : ""}>${escapeHtml(item.label)}</option>`)
     .join("");
   const roles = [["system", "system"], ["user", "user"], ["assistant", "assistant"]]
-    .map(([id, label]) => `<option value="${id}"${prompt.role === id ? " selected" : ""}>${label}</option>`)
+    .map(([id, label]: any) => `<option value="${id}"${prompt.role === id ? " selected" : ""}>${label}</option>`)
     .join("");
   const depth = prompt.depth === null || prompt.depth === undefined ? "" : String(prompt.depth);
   return `<div class="custom-prompt-item" data-custom-id="${escapeAttr(prompt.id || `custom-${index}`)}">
@@ -246,10 +246,10 @@ export function renderCustomPrompts() {
   if (!list) return;
   const prompts = currentCustomPrompts();
   list.innerHTML = prompts.length
-    ? prompts.map((prompt, index) => customPromptRow(prompt, index, prompts.length)).join("")
+    ? prompts.map((prompt: any, index: any) => customPromptRow(prompt, index, prompts.length)).join("")
     : `<div class="field-text dim">没有自定义条目。添加后会出现在 Prompt Manager 对应区块，或按深度注入历史。</div>`;
   const enabled = !!state.character && !!state.chatId;
-  if (!enabled) $$("input, select, textarea, button", list).forEach((el) => { el.disabled = true; });
+  if (!enabled) $$("input, select, textarea, button", list).forEach((el: any) => { el.disabled = true; });
   const addBtn = $("#customPromptAddBtn");
   if (addBtn) addBtn.disabled = !enabled;
   const badge = $("#customPromptBadge");
@@ -263,7 +263,7 @@ export function renderCustomPrompts() {
 export function collectCustomPromptsFromDom() {
   const list = $("#customPromptList");
   if (!list) return currentCustomPrompts();
-  return $$(".custom-prompt-item", list).map((row, index) => ({
+  return $$(".custom-prompt-item", list).map((row: any, index: any) => ({
     id: row.dataset.customId || `custom-${index}`,
     name: row.querySelector('[data-custom-field="name"]')?.value?.trim() || `自定义 ${index + 1}`,
     content: row.querySelector('[data-custom-field="content"]')?.value || "",
@@ -293,14 +293,14 @@ export function addCustomPrompt() {
   renderCustomPrompts();
 }
 
-export function removeCustomPrompt(id) {
-  state.customPromptDraft = collectCustomPromptsFromDom().filter((item) => item.id !== id);
+export function removeCustomPrompt(id: any) {
+  state.customPromptDraft = collectCustomPromptsFromDom().filter((item: any) => item.id !== id);
   renderCustomPrompts();
 }
 
-export function moveCustomPrompt(id, delta) {
+export function moveCustomPrompt(id: any, delta: any) {
   const prompts = collectCustomPromptsFromDom();
-  const from = prompts.findIndex((item) => item.id === id);
+  const from = prompts.findIndex((item: any) => item.id === id);
   const to = from + delta;
   if (from < 0 || to < 0 || to >= prompts.length) return;
   [prompts[from], prompts[to]] = [prompts[to], prompts[from]];
@@ -342,11 +342,11 @@ export function renderUsageChip() {
   if (!$("#usagePopover")?.hidden) renderUsageBody();
 }
 
-function usageNumber(value) {
+function usageNumber(value: any) {
   return Number(value || 0).toLocaleString("zh-CN");
 }
 
-function usageCacheLabel(cachedValue, promptValue) {
+function usageCacheLabel(cachedValue: any, promptValue: any) {
   const cached = Number(cachedValue || 0);
   const prompt = Number(promptValue || 0);
   if (cached <= 0) return "0";
@@ -356,7 +356,7 @@ function usageCacheLabel(cachedValue, promptValue) {
   return `${usageNumber(cached)} · ${rate}`;
 }
 
-function usageDate(value) {
+function usageDate(value: any) {
   const day = Number(value);
   if (!Number.isFinite(day) || day <= 0) return "—";
   const date = new Date(day * 86_400_000);
@@ -365,19 +365,19 @@ function usageDate(value) {
 
 function usageModelRows(summary: any) {
   const models = (Object.entries(summary.by_model || {}) as [string, any][]).sort(
-    (a, b) => Number(b[1].total_tokens || 0) - Number(a[1].total_tokens || 0),
+    (a: any, b: any) => Number(b[1].total_tokens || 0) - Number(a[1].total_tokens || 0),
   );
   if (!models.length) return '<div class="usage-row"><span>暂无模型记录</span><b>—</b></div>';
-  return models.map(([name, item]) => `<div class="usage-model-row">
+  return models.map(([name, item]: any) => `<div class="usage-model-row">
     <span title="${escapeAttr(name)}">${escapeHtml(name)}</span><b>${usageNumber(item.total_tokens)}</b>
     <small>${usageNumber(item.requests)} 次 · 输入 ${usageNumber(item.prompt_tokens)} · 输出 ${usageNumber(item.completion_tokens)} · 缓存 ${usageCacheLabel(item.cached_tokens, item.prompt_tokens)}</small>
   </div>`).join("");
 }
 
 function usageKindRows(summary: any) {
-  const labels = { chat: "单聊", group: "群聊", director: "导演", creator: "创作" };
+  const labels: Record<string, string> = { chat: "单聊", group: "群聊", director: "导演", creator: "创作" };
   const order = ["chat", "group", "director", "creator"];
-  const kinds = (Object.entries(summary.by_kind || {}) as [string, any][]).sort((a, b) => {
+  const kinds = (Object.entries(summary.by_kind || {}) as [string, any][]).sort((a: any, b: any) => {
     const delta = Number(b[1].total_tokens || 0) - Number(a[1].total_tokens || 0);
     if (delta !== 0) return delta;
     const ai = order.indexOf(a[0]);
@@ -385,13 +385,13 @@ function usageKindRows(summary: any) {
     return (ai < 0 ? order.length : ai) - (bi < 0 ? order.length : bi);
   });
   if (!kinds.length) return '<div class="usage-row"><span>暂无类型记录</span><b>—</b></div>';
-  return kinds.map(([kind, item]) => `<div class="usage-model-row">
+  return kinds.map(([kind, item]: any) => `<div class="usage-model-row">
     <span>${escapeHtml(labels[kind] || kind)}</span><b>${usageNumber(item.total_tokens)}</b>
     <small>${usageNumber(item.requests)} 次 · 输入 ${usageNumber(item.prompt_tokens)} · 输出 ${usageNumber(item.completion_tokens)} · 缓存 ${usageCacheLabel(item.cached_tokens, item.prompt_tokens)}</small>
   </div>`).join("");
 }
 
-function usageContextRows(context: any, emptyText = "当前单聊还没有上下文统计数据。") {
+function usageContextRows(context: any, emptyText: any = "当前单聊还没有上下文统计数据。") {
   if (!context) return `<div class="usage-note">${emptyText}</div>`;
   const stats = context.stats || {};
   const budget = Number(context.budget_tokens || state.globalSettings?.max_context || 0);
@@ -401,7 +401,7 @@ function usageContextRows(context: any, emptyText = "当前单聊还没有上下
     <div class="usage-row"><span>世界书 / 历史</span><b>${usageNumber(stats.world_info_tokens)} / ${usageNumber(stats.history_tokens)}</b></div>`;
 }
 
-function usageSessionRows(messages, emptyText = "当前单聊还没有带 token 记录的消息；从本版本开始统计，旧消息不补算。") {
+function usageSessionRows(messages: any, emptyText: any = "当前单聊还没有带 token 记录的消息；从本版本开始统计，旧消息不补算。") {
   let prompt = 0;
   let completion = 0;
   let cached = 0;
@@ -482,7 +482,7 @@ export function renderUsageBody() {
   body.scrollTop = scrollTop;
 }
 
-export function setUsagePopover(open) {
+export function setUsagePopover(open: any) {
   const popover = $("#usagePopover");
   if (!popover) return;
   popover.hidden = !open;
@@ -502,31 +502,31 @@ export function bindUsagePopover() {
   if (usageBound) return;
   usageBound = true;
   const chip = $("#usageChip");
-  chip?.addEventListener("click", (event) => {
+  chip?.addEventListener("click", (event: any) => {
     event.stopPropagation();
     setUsagePopover($("#usagePopover")?.hidden ?? true);
   });
-  chip?.addEventListener("keydown", (event) => {
+  chip?.addEventListener("keydown", (event: any) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     event.stopPropagation();
     setUsagePopover($("#usagePopover")?.hidden ?? true);
   });
   $("#usageClose")?.addEventListener("click", () => setUsagePopover(false));
-  document.addEventListener("click", (event) => {
+  document.addEventListener("click", (event: any) => {
     const popover = $("#usagePopover");
     if (!popover || popover.hidden) return;
     if (event.target.closest("#usagePopover") || event.target.closest("#usageChip")) return;
     setUsagePopover(false);
   });
-  document.addEventListener("keydown", (event) => {
+  document.addEventListener("keydown", (event: any) => {
     if (event.key === "Escape") setUsagePopover(false);
   });
   document.addEventListener("dimworld:group-session", () => {
     if (!$("#usagePopover")?.hidden) renderUsageBody();
   });
   document.addEventListener("dimworld:usage-refresh", () => {
-    refreshUsage().catch((err) => console.warn("刷新用量失败", err));
+    refreshUsage().catch((err: any) => console.warn("刷新用量失败", err));
   });
 }
 
@@ -539,7 +539,7 @@ export function renderPreset() {
   if (presetSelect) {
     const current = chat.preset_name || "";
     presetSelect.innerHTML = '<option value="">服务默认预设</option>' + (state.presets || [])
-      .map((preset) => `<option value="${escapeHtml(preset.name)}">${escapeHtml(preset.name)}</option>`)
+      .map((preset: any) => `<option value="${escapeHtml(preset.name)}">${escapeHtml(preset.name)}</option>`)
       .join("");
     presetSelect.value = current;
   }
@@ -588,7 +588,7 @@ export function renderPreset() {
   const personaSelect = $("#setPersonaSelect");
   if (personaSelect) {
     const current = chat.persona_id || "";
-    personaSelect.innerHTML = '<option value="">使用会话手填</option>' + (state.personas || []).map((persona) =>
+    personaSelect.innerHTML = '<option value="">使用会话手填</option>' + (state.personas || []).map((persona: any) =>
       `<option value="${escapeAttr(persona.id)}"${persona.id === current ? " selected" : ""}>${escapeHtml(persona.name)}</option>`,
     ).join("");
     personaSelect.value = current;

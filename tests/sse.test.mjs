@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readSSE } from "../web/assets/sse.js";
+import { readSSE } from "../web/assets/sse.ts";
 
 function responseFrom(chunks) {
   let index = 0;

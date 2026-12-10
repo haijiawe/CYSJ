@@ -2,12 +2,12 @@
 //
 // 需要处理三类边界：CRLF、一次 read 只拿到半个事件、流结束时最后一个
 // 事件没有空行分隔；另外 TextDecoder 必须 flush，否则尾部多字节字符会丢。
-export async function readSSE(response, onEvent) {
+export async function readSSE(response: any, onEvent: any) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
 
-  const dispatch = (block) => {
+  const dispatch = (block: any) => {
     const data = [];
     for (const raw of block.split(/\r?\n/)) {
       const line = raw.replace(/\r$/, "");
@@ -17,7 +17,7 @@ export async function readSSE(response, onEvent) {
     if (!payload) return;
     try {
       onEvent(JSON.parse(payload));
-    } catch (err) {
+    } catch (err: any) {
       if (err instanceof SyntaxError) {
         console.warn("忽略无法解析的 SSE 事件", err);
       } else {

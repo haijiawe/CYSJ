@@ -19,8 +19,8 @@ import { loadChat, loadRecentChats, toggleHiddenChat } from "./chats.ts";
 import { renderQuickStrip } from "./render.ts";
 import { closeModal, openModal } from "./actions.ts";
 
-export function downloadFrom(path, filename) {
-  downloadFile(path, filename).catch((err) => toast(`下载失败：${err.message}`, true));
+export function downloadFrom(path: any, filename: any) {
+  downloadFile(path, filename).catch((err: any) => toast(`下载失败：${err.message}`, true));
 }
 
 export async function createBackupNow() {
@@ -30,16 +30,16 @@ export async function createBackupNow() {
     const result = await postJSON("api/backups", { label: label.trim() || "manual" });
     const backup = result.backup || {};
     toast(`备份完成：${backup.files ?? 0} 个文件`);
-  } catch (err) { toast(`备份失败：${err.message}`, true); }
+  } catch (err: any) { toast(`备份失败：${err.message}`, true); }
 }
 
 export function openBackupList() {
-  getJSON("api/backups").then((data) => {
+  getJSON("api/backups").then((data: any) => {
     const backups = data.backups || [];
     openModal({
       title: "备份列表",
       body: backups.length
-        ? `<div class="backup-list">${backups.map((backup) => `<div class="backup-row">
+        ? `<div class="backup-list">${backups.map((backup: any) => `<div class="backup-row">
               <div><b>${escapeHtml(backup.label || backup.id)}</b><small>${escapeHtml(backup.id)} · ${backup.files} 文件 · ${Math.round(Number(backup.bytes || 0) / 1024)} KB</small></div>
               <div class="backup-actions">
                 <button class="ghost-btn" data-restore-backup="${escapeAttr(backup.id)}">恢复</button>
@@ -49,7 +49,7 @@ export function openBackupList() {
         : '<div class="empty-state small"><span>还没有备份。备份会复制整个 data 目录（不含旧备份）。</span></div>',
       confirmText: "关闭",
       onOpen: () => {
-        $$("[data-restore-backup]").forEach((button) => {
+        $$("[data-restore-backup]").forEach((button: any) => {
           button.addEventListener("click", async () => {
             const id = button.dataset.restoreBackup;
             if (!confirm(`恢复备份「${id}」会覆盖当前所有数据，继续？`)) return;
@@ -61,14 +61,14 @@ export function openBackupList() {
               toast("备份已恢复，正在重新加载");
               await loadCharacters();
               await loadRecentChats();
-            } catch (err) {
+            } catch (err: any) {
               toast(`恢复失败：${err.message}`, true);
             } finally {
               button.disabled = false;
             }
           });
         });
-        $$("[data-delete-backup]").forEach((button) => {
+        $$("[data-delete-backup]").forEach((button: any) => {
           button.addEventListener("click", async () => {
             const id = button.dataset.deleteBackup;
             if (!confirm(`删除备份「${id}」？`)) return;
@@ -76,13 +76,13 @@ export function openBackupList() {
               await deleteJSON(`api/backups/${encodeURIComponent(id)}`);
               button.closest(".backup-row")?.remove();
               toast("备份已删除");
-            } catch (err) { toast(err.message, true); }
+            } catch (err: any) { toast(err.message, true); }
           });
         });
       },
       onConfirm: async () => closeModal(),
     });
-  }).catch((err) => toast(err.message, true));
+  }).catch((err: any) => toast(err.message, true));
 }
 
 export function importChatFile() {
@@ -102,7 +102,7 @@ export function importChatFile() {
         headers: { "content-type": "application/octet-stream" },
         body,
       });
-    } catch (err) {
+    } catch (err: any) {
       if (!confirm(`导入失败：${err.message}\n如果目标已存在，是否覆盖它？`)) return;
       await getJSON(`api/chats/${encodeURIComponent(state.character.id)}/${encodeURIComponent(id)}/import?overwrite=true`, {
         method: "POST",
@@ -132,14 +132,14 @@ export function importCharacterJson() {
       });
       toast("角色 JSON 已导入");
       await loadCharacters();
-    } catch (err) { toast(`导入失败：${err.message}`, true); }
+    } catch (err: any) { toast(`导入失败：${err.message}`, true); }
   };
   input.click();
 }
 
 export function openPersonaManager() {
-  const rows = (state.personas || []).map((persona) => ({ ...persona }));
-  const rowHtml = (persona) => `<div class="persona-row" data-persona-row>
+  const rows = (state.personas || []).map((persona: any) => ({ ...persona }));
+  const rowHtml = (persona: any) => `<div class="persona-row" data-persona-row>
       <label>ID<input data-persona-field="id" value="${escapeAttr(persona.id)}" placeholder="lyra-player"></label>
       <label>名称<input data-persona-field="name" value="${escapeAttr(persona.name)}" placeholder="旅人"></label>
       <label class="wide">描述<textarea data-persona-field="description" rows="3" placeholder="身份、立场、说话方式……">${escapeHtml(persona.description)}</textarea></label>
@@ -148,17 +148,21 @@ export function openPersonaManager() {
   const bodyFor = () => `<div class="persona-editor">${rows.map(rowHtml).join("")}</div>
       <div class="chat-action-row"><button type="button" class="ghost-btn" id="addPersonaRow">新增 Persona</button></div>
       <div class="modal-note">Persona 是跨会话复用的身份；选中后会覆盖会话里手填的显示名和描述。最多 20 个。</div>`;
-  const collectRows = () => $$("[data-persona-row]", $("#modalBody")).map((row) => ({
-    id: $("[data-persona-field=id]", row).value.trim(),
-    name: $("[data-persona-field=name]", row).value.trim(),
-    description: $("[data-persona-field=description]", row).value.trim(),
-  })).filter((persona) => persona.id || persona.name || persona.description);
+  const collectRows = () => {
+    const modal = $("#modalBody");
+    if (!modal) return [];
+    return $$("[data-persona-row]", modal).map((row: any) => ({
+      id: $("[data-persona-field=id]", row).value.trim(),
+      name: $("[data-persona-field=name]", row).value.trim(),
+      description: $("[data-persona-field=description]", row).value.trim(),
+    })).filter((persona: any) => persona.id || persona.name || persona.description);
+  };
   openModal({
     title: "Persona 管理",
     body: bodyFor(),
     confirmText: "保存",
     onOpen: () => {
-      $("#modalBody").addEventListener("click", (event) => {
+      $("#modalBody").addEventListener("click", (event: any) => {
         const remove = event.target.closest("[data-remove-persona]");
         if (remove) {
           remove.closest("[data-persona-row]")?.remove();
@@ -233,7 +237,7 @@ export function openDataModal() {
 export async function loadQuickReplies() {
   try {
     state.quickReplies = await getJSON("api/quick-replies");
-  } catch (_) {
+  } catch (_: any) {
     state.quickReplies = [];
   }
   renderQuickStrip();
@@ -242,7 +246,7 @@ export async function loadQuickReplies() {
 export async function loadPersonas() {
   try {
     state.personas = await getJSON("api/personas");
-  } catch (_) {
+  } catch (_: any) {
     state.personas = [];
   }
   renderPersona();

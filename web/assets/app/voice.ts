@@ -17,29 +17,40 @@ const SPEECH_THRESHOLD = 0.034;
 const BARGE_IN_THRESHOLD = 0.085;
 const FRAME_MS = 50;
 
+interface VoiceSession {
+  ws: WebSocket;
+  open: boolean;
+  queue: any[];
+  finalText: string;
+  finishRequested: boolean;
+  done: boolean;
+  heard: boolean;
+  resolveDone: ((text: string | null) => void) | null;
+}
+
 let active = false;
 let busy = false;
-let stream = null;
-let audioContext = null;
-let analyser = null;
+let stream: any = null;
+let audioContext: any = null;
+let analyser: any = null;
 let meterTimer = 0;
-let recorder = null;
-let chunks = [];
-let processor = null;
-let silentGain = null;
-let streaming = null;
+let recorder: any = null;
+let chunks: BlobPart[] = [];
+let processor: any = null;
+let silentGain: any = null;
+let streaming: VoiceSession | null = null;
 let recordingStarted = 0;
 let lastVoiceAt = 0;
 let voicedMs = 0;
 let ignoreUntil = 0;
 let bargeFrames = 0;
-let currentAudio = null;
+let currentAudio: any = null;
 
 function button() {
   return $("#voiceBtn");
 }
 
-function setButtonState(label, listening = false) {
+function setButtonState(label: any, listening: any = false) {
   const el = button();
   if (!el) return;
   el.textContent = label;
@@ -58,14 +69,14 @@ function stopRecorder() {
   if (recorder && recorder.state !== "inactive") {
     try {
       recorder.stop();
-    } catch (_) {
+    } catch (_: any) {
       recorder = null;
       chunks = [];
     }
   }
 }
 
-function floatToPcm16k(input, sampleRate) {
+function floatToPcm16k(input: any, sampleRate: any) {
   const rate = 16_000;
   const length = Math.max(1, Math.floor((input.length * rate) / sampleRate));
   const buffer = new ArrayBuffer(length * 2);
@@ -91,10 +102,10 @@ function beginStreaming() {
       ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
       : baseUrl;
     ws = new WebSocket(url);
-  } catch (_) {
+  } catch (_: any) {
     return;
   }
-  const session = {
+  const session: VoiceSession = {
     ws,
     open: false,
     queue: [],
@@ -112,11 +123,11 @@ function beginStreaming() {
     session.queue = [];
     if (session.finishRequested) ws.send("end");
   };
-  ws.onmessage = (event) => {
+  ws.onmessage = (event: any) => {
     let data;
     try {
       data = JSON.parse(String(event.data));
-    } catch (_) {
+    } catch (_: any) {
       return;
     }
     if (data.type === "partial" && !busy) {
@@ -150,14 +161,14 @@ function finishStreaming() {
   const session = streaming;
   streaming = null;
   if (!session) return Promise.resolve(null);
-  return new Promise((resolve) => {
+  return new Promise((resolve: any) => {
     let settled = false;
-    const finish = (text) => {
+    const finish = (text: any) => {
       if (settled) return;
       settled = true;
       try {
         session.ws.close();
-      } catch (_) {}
+      } catch (_: any) {}
       resolve(String(text || "").trim() || null);
     };
     session.resolveDone = finish;
@@ -165,7 +176,7 @@ function finishStreaming() {
       session.finishRequested = true;
       try {
         session.ws.send("end");
-      } catch (_) {
+      } catch (_: any) {
         finish(session.finalText);
       }
     } else {
@@ -181,17 +192,17 @@ function stopStreaming() {
   if (session) {
     try {
       session.ws.close();
-    } catch (_) {}
+    } catch (_: any) {}
   }
 }
 
 function startRecorder() {
   if (!stream || recorder || busy || !active) return;
   const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
-  const mimeType = preferred.find((type) => window.MediaRecorder?.isTypeSupported?.(type)) || "";
+  const mimeType = preferred.find((type: any) => window.MediaRecorder?.isTypeSupported?.(type)) || "";
   try {
     recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-  } catch (err) {
+  } catch (err: any) {
     toast(`无法启动录音：${err.message}`, true);
     return;
   }
@@ -200,7 +211,7 @@ function startRecorder() {
   lastVoiceAt = recordingStarted;
   voicedMs = 0;
   beginStreaming();
-  recorder.ondataavailable = (event) => {
+  recorder.ondataavailable = (event: any) => {
     if (event.data?.size) chunks.push(event.data);
   };
   recorder.onstop = () => {
@@ -224,7 +235,7 @@ function startRecorder() {
         if (measured < MIN_VOICED_MS || blob.size < 1200) return;
         const wav = await toSpeechWav(blob);
         await transcribeAndReply(wav);
-      } catch (err) {
+      } catch (err: any) {
         toast(err.message || "录音转 WAV 失败", true);
       }
     })();
@@ -243,7 +254,7 @@ function finishRecording() {
  * 浏览器录到的是 webm/opus，Windows SAPI 只吃 WAV。这里在本地解码并
  * 重采样成 16 kHz 单声道 PCM，避免服务端为了转码再依赖 ffmpeg。
  */
-async function toSpeechWav(blob) {
+async function toSpeechWav(blob: any) {
   const context = audioContext;
   if (!context) throw new Error("音频上下文已关闭");
   const decoded = await context.decodeAudioData(await blob.arrayBuffer());
@@ -260,7 +271,7 @@ async function toSpeechWav(blob) {
   const samples = rendered.getChannelData(0);
   const buffer = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(buffer);
-  const write = (offset, text) => {
+  const write = (offset: any, text: any) => {
     for (let i = 0; i < text.length; i += 1) {
       view.setUint8(offset + i, text.charCodeAt(i));
     }
@@ -287,16 +298,16 @@ async function toSpeechWav(blob) {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-async function readError(response) {
+async function readError(response: any) {
   try {
     const data = await response.json();
     return data?.error || data?.message || `HTTP ${response.status}`;
-  } catch (_) {
+  } catch (_: any) {
     return `HTTP ${response.status}`;
   }
 }
 
-async function uploadAudio(blob) {
+async function uploadAudio(blob: any) {
   const language = (navigator.language || "").toLowerCase().startsWith("zh") ? "Chinese" : "Auto";
   const request = () => fetch(
     apiUrl(`api/asr?language=${encodeURIComponent(language)}`),
@@ -315,7 +326,7 @@ async function uploadAudio(blob) {
   return response.json();
 }
 
-async function replyWithText(text) {
+async function replyWithText(text: any) {
   const input = $("#composerInput");
   if (!input) throw new Error("输入框不存在");
   input.value = text;
@@ -340,14 +351,14 @@ async function replyWithText(text) {
   }
 }
 
-async function runTranscript(text) {
+async function runTranscript(text: any) {
   if (!active || busy) return;
   busy = true;
   setButtonState("识别中…", true);
   setStatus("正在识别语音…");
   try {
     await replyWithText(String(text || "").trim());
-  } catch (err) {
+  } catch (err: any) {
     toast(err.message || "语音处理失败", true);
   } finally {
     busy = false;
@@ -356,7 +367,7 @@ async function runTranscript(text) {
   }
 }
 
-async function transcribeAndReply(blob) {
+async function transcribeAndReply(blob: any) {
   if (!active || busy) return;
   busy = true;
   setButtonState("识别中…", true);
@@ -366,7 +377,7 @@ async function transcribeAndReply(blob) {
     const text = String(result.text || "").trim();
     if (!text) throw new Error("没有识别到内容");
     await replyWithText(text);
-  } catch (err) {
+  } catch (err: any) {
     toast(err.message || "语音处理失败", true);
   } finally {
     busy = false;
@@ -432,13 +443,13 @@ async function startVoice() {
   analyser.smoothingTimeConstant = 0.2;
   source.connect(analyser);
   processor = audioContext.createScriptProcessor(4096, 1, 1);
-  processor.onaudioprocess = (event) => {
+  processor.onaudioprocess = (event: any) => {
     if (!streaming) return;
     const pcm = floatToPcm16k(event.inputBuffer.getChannelData(0), audioContext.sampleRate);
     if (streaming.open) {
       try {
         streaming.ws.send(pcm);
-      } catch (_) {}
+      } catch (_: any) {}
     } else if (streaming.queue.length < 40) {
       streaming.queue.push(pcm);
     }
@@ -467,17 +478,17 @@ function stopVoice() {
   if (processor) {
     try {
       processor.disconnect();
-    } catch (_) {}
+    } catch (_: any) {}
     processor.onaudioprocess = null;
     processor = null;
   }
   if (silentGain) {
     try {
       silentGain.disconnect();
-    } catch (_) {}
+    } catch (_: any) {}
     silentGain = null;
   }
-  stream?.getTracks().forEach((track) => track.stop());
+  stream?.getTracks().forEach((track: any) => track.stop());
   stream = null;
   analyser = null;
   if (audioContext) {
@@ -499,7 +510,7 @@ export function initVoice() {
     }
     try {
       await startVoice();
-    } catch (err) {
+    } catch (err: any) {
       stopVoice();
       toast(err.message || "无法开启语音", true);
     }

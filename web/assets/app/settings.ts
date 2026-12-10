@@ -9,21 +9,21 @@ import { renderCharacterInspector, renderWorld } from "./inspector.ts";
 import { renderMemory } from "./memory.ts";
 import { refreshContext, renderRailContext } from "./context.ts";
 
-export function numberOrNull(value) {
+export function numberOrNull(value: any) {
   const trimmed = String(value ?? "").trim();
   if (!trimmed) return null;
   const number = Number(trimmed);
   return Number.isFinite(number) ? number : null;
 }
 
-export function parseLogitBias(value) {
+export function parseLogitBias(value: any) {
   const trimmed = String(value ?? "").trim();
   if (!trimmed) return null;
   const parsed = JSON.parse(trimmed);
   if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") {
     throw new Error("logit_bias 必须是 JSON 对象");
   }
-  const result = {};
+  const result: Record<string, number> = {};
   for (const [token, raw] of Object.entries(parsed)) {
     const number = Number(raw);
     if (!Number.isFinite(number) || number < -100 || number > 100) {
@@ -34,15 +34,15 @@ export function parseLogitBias(value) {
   return result;
 }
 
-export function formatLogitBias(value) {
+export function formatLogitBias(value: any) {
   return value && Object.keys(value).length ? JSON.stringify(value) : "";
 }
 
-export function templateToInput(value) {
+export function templateToInput(value: any) {
   return String(value ?? "").replace(/\n/g, "\\n").replace(/\t/g, "\\t");
 }
 
-export function templateFromInput(value) {
+export function templateFromInput(value: any) {
   return String(value ?? "").replace(/\\n/g, "\n").replace(/\\t/g, "\t");
 }
 
@@ -102,12 +102,12 @@ export function buildSettingsFromForm() {
   };
 }
 
-export async function persistSettings(showToast = true) {
+export async function persistSettings(showToast: any = true) {
   if (!state.chatReady || !state.character || !state.chatId) return false;
   let settings;
   try {
     settings = buildSettingsFromForm();
-  } catch (err) {
+  } catch (err: any) {
     toast(`设置未保存：${err.message}`, true);
     return false;
   }
@@ -129,7 +129,7 @@ export async function persistSettings(showToast = true) {
     renderChatHeader();
     refreshContext(true);
     return true;
-  } catch (err) {
+  } catch (err: any) {
     toast(`保存失败：${err.message}`, true);
     return false;
   }
@@ -139,7 +139,7 @@ export async function saveActorSettings() {
   if (!state.character?.id) return;
   const current = state.actor || {};
   const currentPolicy = current.memory_policy || {};
-  const boolOr = (selector, fallback) => {
+  const boolOr = (selector: any, fallback: any) => {
     const node = $(selector);
     return node ? !!node.checked : fallback;
   };
@@ -170,7 +170,7 @@ export async function saveActorSettings() {
     toast("Actor 设置已保存");
     renderCharacterInspector();
     refreshContext(true);
-  } catch (err) {
+  } catch (err: any) {
     toast(`保存 Actor 失败：${err.message}`, true);
   }
 }

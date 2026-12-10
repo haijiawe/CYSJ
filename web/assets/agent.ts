@@ -61,7 +61,7 @@ interface AgentModelInfo {
   tool_call?: boolean;
 }
 
-const REASONING_LABELS = {
+const REASONING_LABELS: Record<string, string> = {
   none: "不推理",
   low: "低",
   medium: "中",
@@ -211,45 +211,45 @@ const state = {
   roleSettingsSaving: false,
   streaming: false,
   streamText: "",
-  runId: null,
-  run: null,
-  selectedRunId: null,
+  runId: null as string | null,
+  run: null as any,
+  selectedRunId: null as string | null,
   pendingApprovals: new Map(),
   approvalBusy: new Set(),
   approvalErrors: new Map(),
   disabledTools: new Set(),
   codingMode: false,
-  tools: [],
-  mcp: null,
+  tools: [] as any[],
+  mcp: null as any,
   mcpBusy: false,
   mcpError: "",
-  mcpReloadFailures: [],
+  mcpReloadFailures: [] as any[],
   mcpEditingName: "",
   mcpInspectServer: "",
   mcpInspectTab: "resources",
-  mcpBackups: [],
+  mcpBackups: [] as any[],
   epoch: 0,
   cancelRequested: false,
   isResume: false,
-  history: [],
+  history: [] as any[],
   historyOffset: 0,
   historyTotal: 0,
   historyLoading: false,
   context: window.__dimworldAgentContext || null,
-  conversation: [],
+  conversation: [] as any[],
   browserDockLoaded: false,
   browserToolActive: false,
 };
 
-let composerObserver = null;
+let composerObserver: any = null;
 
-function emitAgentVoiceEvent(name, detail = {}) {
+function emitAgentVoiceEvent(name: any, detail: any = {}) {
   try {
     window.dispatchEvent(new CustomEvent(name, { detail }));
-  } catch (_) {}
+  } catch (_: any) {}
 }
 
-const STATUS_LABELS = {
+const STATUS_LABELS: Record<string, string> = {
   running: "运行中",
   completed: "已完成",
   cancelled: "已取消",
@@ -264,7 +264,7 @@ const CODING_MODE_INFO = {
   detail: "文件、索引、Git、诊断、测试与自动修复；写操作和命令逐次审批",
 };
 
-const PROFILE_LABELS = {
+const PROFILE_LABELS: Record<string, string> = {
   all: "全部工具",
   roleplay: "角色扮演",
   creator: "设定创作",
@@ -274,7 +274,16 @@ const PROFILE_LABELS = {
 
 const PROTOCOL_KEY = "dimworld.agent.protocol.";
 
-const PERMISSION_PRESETS = {
+interface PermissionPreset {
+  write: boolean;
+  network: boolean;
+  process: boolean;
+  filesystem: boolean;
+  label: string;
+  detail: string;
+}
+
+const PERMISSION_PRESETS: Record<string, PermissionPreset> = {
   read: {
     write: false,
     network: false,
@@ -301,17 +310,17 @@ const PERMISSION_PRESETS = {
   },
 };
 
-function rememberProtocol(runId, protocol) {
+function rememberProtocol(runId: any, protocol: any) {
   if (!runId || !protocol) return;
   try {
     localStorage.setItem(`${PROTOCOL_KEY}${runId}`, protocol);
-  } catch (_) {}
+  } catch (_: any) {}
 }
 
-function recallProtocol(runId) {
+function recallProtocol(runId: any) {
   try {
     return localStorage.getItem(`${PROTOCOL_KEY}${runId}`) || "";
-  } catch (_) {
+  } catch (_: any) {
     return "";
   }
 }
@@ -323,11 +332,11 @@ function loadConversation() {
     const raw = JSON.parse(sessionStorage.getItem(CONVERSATION_KEY) || "[]");
     if (!Array.isArray(raw)) return [];
     return raw
-      .filter((item) => item && (item.role === "user" || item.role === "assistant"))
-      .map((item) => ({ role: item.role, content: String(item.content || "").trim() }))
-      .filter((item) => item.content)
+      .filter((item: any) => item && (item.role === "user" || item.role === "assistant"))
+      .map((item: any) => ({ role: item.role, content: String(item.content || "").trim() }))
+      .filter((item: any) => item.content)
       .slice(-12);
-  } catch (_) {
+  } catch (_: any) {
     return [];
   }
 }
@@ -339,7 +348,7 @@ function saveConversation() {
     } else {
       sessionStorage.removeItem(CONVERSATION_KEY);
     }
-  } catch (_) {}
+  } catch (_: any) {}
 }
 
 function resetConversation() {
@@ -347,7 +356,7 @@ function resetConversation() {
   saveConversation();
 }
 
-function rememberRun(run) {
+function rememberRun(run: any) {
   if (!run || !run.goal) return;
   const answer = String(run.answer || "").trim();
   if (!answer) return;
@@ -359,7 +368,7 @@ function rememberRun(run) {
   saveConversation();
 }
 
-function seedConversationFromRun(run) {
+function seedConversationFromRun(run: any) {
   if (!run || !run.goal) {
     resetConversation();
     return;
@@ -374,7 +383,7 @@ function seedConversationFromRun(run) {
   saveConversation();
 }
 
-function applyRunLimits(run) {
+function applyRunLimits(run: any) {
   const limits = run?.limits;
   if (!limits) return;
   if (Number.isInteger(limits.max_steps)) el.maxSteps.value = String(limits.max_steps);
@@ -396,11 +405,11 @@ function applyRunLimits(run) {
   updatePermissionSummary();
 }
 
-function statusLabel(status) {
+function statusLabel(status: any) {
   return STATUS_LABELS[status] || status || "未知";
 }
 
-function statusClass(status) {
+function statusClass(status: any) {
   return ["running", "completed", "failed", "timeout"].includes(status)
     ? status
     : status === "cancelled"
@@ -408,16 +417,16 @@ function statusClass(status) {
       : "";
 }
 
-function pretty(value) {
+function pretty(value: any) {
   if (value === undefined) return "";
   try {
     return JSON.stringify(value, null, 2);
-  } catch (_) {
+  } catch (_: any) {
     return String(value);
   }
 }
 
-function formatTime(ms) {
+function formatTime(ms: any) {
   if (!ms) return "—";
   const date = new Date(ms);
   if (Number.isNaN(date.getTime())) return "—";
@@ -454,7 +463,7 @@ function permissionSnapshot() {
 
 function currentPermissionMode() {
   const snapshot = permissionSnapshot();
-  return Object.entries(PERMISSION_PRESETS).find(([, preset]) => (
+  return Object.entries(PERMISSION_PRESETS).find(([, preset]: any) => (
     preset.write === snapshot.write
     && preset.network === snapshot.network
     && preset.process === snapshot.process
@@ -462,21 +471,21 @@ function currentPermissionMode() {
   ))?.[0] || "custom";
 }
 
-function permissionModeInfo(mode) {
+function permissionModeInfo(mode: any) {
   return PERMISSION_PRESETS[mode] || {
     label: "自定义",
     detail: "细项已在运行设置中调整；写操作始终逐次审批",
   };
 }
 
-function toolAllowedByPermissions(tool, permissions = permissionSnapshot()) {
+function toolAllowedByPermissions(tool: any, permissions: any = permissionSnapshot()) {
   if (tool.permission === "write" && !permissions.write) return false;
-  return (tool.capabilities || []).every((capability) => (
+  return (tool.capabilities || []).every((capability: any) => (
     !(capability in permissions) || permissions[capability]
   ));
 }
 
-function setPermissionMode(mode) {
+function setPermissionMode(mode: any) {
   const preset = PERMISSION_PRESETS[mode];
   if (!preset) return;
   state.codingMode = false;
@@ -501,7 +510,7 @@ function applyCodingMode() {
   el.goal?.focus();
 }
 
-function closePermissionMenu(restoreFocus = false) {
+function closePermissionMenu(restoreFocus: any = false) {
   if (!el.permissionMenu) return;
   const wasOpen = !el.permissionMenu.hidden;
   el.permissionMenu.hidden = true;
@@ -527,7 +536,7 @@ function updatePermissionSummary() {
     ? CODING_MODE_INFO
     : permissionModeInfo(mode);
   const total = state.tools.length;
-  const selected = state.tools.filter((tool) => (
+  const selected = state.tools.filter((tool: any) => (
     toolAllowedByPermissions(tool) && !state.disabledTools.has(tool.name)
   )).length;
   const profileLabel = PROFILE_LABELS[el.profile?.value] || PROFILE_LABELS.all;
@@ -536,7 +545,7 @@ function updatePermissionSummary() {
   el.permissionSummary.dataset.mode = mode;
   el.permissionSummary.title = `${info.label}：${info.detail}`;
   el.permissionSummary.setAttribute("aria-label", `权限：${info.label}；${info.detail}`);
-  el.permissionModes.forEach((button) => {
+  el.permissionModes.forEach((button: any) => {
     const on = button.dataset.permissionMode === mode;
     button.classList.toggle("is-on", on);
     button.setAttribute("aria-checked", String(on));
@@ -544,7 +553,7 @@ function updatePermissionSummary() {
   renderSuggestionAvailability();
 }
 
-function openSettings(section) {
+function openSettings(section: any) {
   if (!el.settingsDialog) return;
   if (!el.settingsDialog.open) el.settingsDialog.showModal();
   if (!section) return;
@@ -569,14 +578,14 @@ function closeSettings() {
   if (el.settingsDialog?.open) el.settingsDialog.close();
 }
 
-function toggleSidebar(open) {
+function toggleSidebar(open: any) {
   if (!el.agentBody) return;
   el.agentBody.classList.toggle("sidebar-open", open);
   if (el.sidebarScrim) el.sidebarScrim.hidden = !open;
   if (el.historyToggle) el.historyToggle.setAttribute("aria-expanded", String(open));
 }
 
-function setThreadForRun(goal) {
+function setThreadForRun(goal: any) {
   if (el.threadEmpty) el.threadEmpty.hidden = true;
   if (el.goalMessage) el.goalMessage.hidden = false;
   if (el.goalMessageText) el.goalMessageText.textContent = goal || "";
@@ -624,17 +633,17 @@ async function copyAnswer() {
   try {
     await navigator.clipboard.writeText(text);
     toast("回答已复制。");
-  } catch (_) {
+  } catch (_: any) {
     toast("复制失败，请手动选择文本。", true);
   }
 }
 
-function shortId(id) {
+function shortId(id: any) {
   const text = String(id || "");
   return text.length > 14 ? `${text.slice(0, 8)}…${text.slice(-4)}` : text || "—";
 }
 
-function setBrowserAgentLabel(text, mode = "idle") {
+function setBrowserAgentLabel(text: any, mode: any = "idle") {
   if (!el.browserAgent) return;
   const label = el.browserAgent.querySelector("span");
   if (label) label.textContent = text;
@@ -642,11 +651,11 @@ function setBrowserAgentLabel(text, mode = "idle") {
   el.browserAgent.classList.toggle("is-active", mode === "active");
 }
 
-function setBrowserDock(open, { focus = false } = {}) {
+function setBrowserDock(open: any, { focus = false }: any = {}) {
   if (!el.browserDock) return;
   el.browserDock.hidden = !open;
   el.agentBody?.classList.toggle("browser-open", open);
-  document.querySelectorAll("[data-browser-toggle]").forEach((button) => {
+  document.querySelectorAll("[data-browser-toggle]").forEach((button: any) => {
     button.setAttribute("aria-expanded", String(open));
     button.classList.toggle("on", open);
   });
@@ -672,7 +681,7 @@ function setBrowserDock(open, { focus = false } = {}) {
   }
 }
 
-function updateBrowserPageLabel(data) {
+function updateBrowserPageLabel(data: any) {
   if (!el.browserPage) return;
   const url = String(data?.url || "");
   if (!url || url === "about:blank") {
@@ -682,12 +691,12 @@ function updateBrowserPageLabel(data) {
   let host = "";
   try {
     host = new URL(url).host;
-  } catch (_) {}
+  } catch (_: any) {}
   const title = String(data?.title || "").trim();
   el.browserPage.textContent = title ? `${title}${host ? ` · ${host}` : ""}` : host || url;
 }
 
-function setPageStatus(text, mode = "ok") {
+function setPageStatus(text: any, mode: any = "ok") {
   const label = el.agentStatus.querySelector("span");
   if (label) label.textContent = text;
   el.agentStatus.classList.toggle("busy", mode === "busy");
@@ -702,7 +711,7 @@ function setPageStatus(text, mode = "ok") {
   }
 }
 
-function setStreamingUi(streaming) {
+function setStreamingUi(streaming: any) {
   el.startBtn.disabled = streaming;
   el.cancelBtn.hidden = !streaming || !state.runId;
   el.cancelBtn.disabled = state.cancelRequested;
@@ -730,7 +739,7 @@ function scheduleStreamScroll() {
   });
 }
 
-function pushStreamText(text) {
+function pushStreamText(text: any) {
   const piece = String(text || "");
   if (!piece) return;
   if (!state.streamText) {
@@ -747,7 +756,7 @@ function pushStreamText(text) {
   scheduleStreamScroll();
 }
 
-function resetTrace(goal) {
+function resetTrace(goal: any) {
   state.run = {
     id: null,
     goal,
@@ -777,7 +786,7 @@ function resetTrace(goal) {
   renderApprovals();
 }
 
-function traceMetaHtml(run) {
+function traceMetaHtml(run: any) {
   const usage = run.usage || {};
   const total = Number(usage.prompt_tokens || 0) + Number(usage.completion_tokens || 0);
   return [
@@ -790,7 +799,7 @@ function traceMetaHtml(run) {
   ].join("");
 }
 
-function imageFigure(ref, label = "生成图片") {
+function imageFigure(ref: any, label: any = "生成图片") {
   const src = resolveImageSrc(ref, assetUrl);
   const figure = document.createElement("figure");
   figure.className = "agent-image";
@@ -811,10 +820,10 @@ function imageFigure(ref, label = "生成图片") {
   return figure;
 }
 
-function imageGallery(refs) {
+function imageGallery(refs: any) {
   const gallery = document.createElement("div");
   gallery.className = "agent-image-gallery";
-  refs.slice(0, 6).forEach((ref, index) => {
+  refs.slice(0, 6).forEach((ref: any, index: any) => {
     gallery.append(imageFigure(ref, index === 0 ? "生成图片" : `生成图片 ${index + 1}`));
   });
   if (refs.length > 6) {
@@ -828,17 +837,17 @@ function imageGallery(refs) {
 
 /// 答案区保留纯文本换行，同时把图片引用转成可点击的缩略图。
 /// 只接受受控的本地 media/ 路径和 http(s) 图片，不把任意 HTML 塞进 innerHTML。
-function appendTextWithLineBreaks(container, text) {
+function appendTextWithLineBreaks(container: any, text: any) {
   String(text || "")
     .split("\n")
-    .forEach((line, index) => {
+    .forEach((line: any, index: any) => {
       if (index) container.append(document.createElement("br"));
       if (line) container.append(document.createTextNode(line));
     });
 }
 
 /// 把回答里的 http(s) URL 变成可点击链接；只创建文本节点和 a 元素，不注入 HTML。
-function appendTextWithLinks(container, text) {
+function appendTextWithLinks(container: any, text: any) {
   const raw = String(text || "");
   const urlPattern = /https?:\/\/[^\s<>"']+/g;
   let cursor = 0;
@@ -862,7 +871,7 @@ function appendTextWithLinks(container, text) {
   appendTextWithLineBreaks(container, raw.slice(cursor));
 }
 
-function renderAnswerBody(text) {
+function renderAnswerBody(text: any) {
   const raw = String(text || "");
   const refs = imageRefsFromText(raw);
   const clean = stripImageTokens(raw);
@@ -876,19 +885,19 @@ function renderAnswerBody(text) {
   if (refs.length) el.answerBody.append(imageGallery(refs));
 }
 
-function stepImagesHtml(step) {
+function stepImagesHtml(step: any) {
   const refs = imageRefsFromObservation(step?.observation);
   if (!refs.length) return "";
   return `<div class="step-images">${refs
     .slice(0, 4)
-    .map((ref) => {
+    .map((ref: any) => {
       const src = escapeHtml(resolveImageSrc(ref, assetUrl));
       return `<a href="${src}" target="_blank" rel="noopener noreferrer"><img src="${src}" alt="工具生成图片" loading="eager" decoding="async"></a>`;
     })
     .join("")}</div>`;
 }
 
-function renderRun(run) {
+function renderRun(run: any) {
   state.run = run;
   state.streamText = "";
   state.runId = run.id || state.runId;
@@ -913,21 +922,21 @@ function renderRun(run) {
   renderApprovals();
   if (
     (run.steps || []).some(
-      (step) => step?.action?.type === "tool" && String(step.action.name || "").startsWith("browser."),
+      (step: any) => step?.action?.type === "tool" && String(step.action.name || "").startsWith("browser."),
     )
   ) {
     setBrowserDock(true);
   }
 }
 
-function actionChip(action) {
+function actionChip(action: any) {
   const type = action?.type || "unknown";
   const label =
     type === "tool" ? "Tool" : type === "finish" ? "Finish" : type === "denied" ? "Denied" : "Invalid";
   return `<span class="action-chip ${escapeHtml(type)}">${label}</span>`;
 }
 
-function actionBody(action) {
+function actionBody(action: any) {
   if (!action) return "";
   if (action.type === "tool") {
     return `
@@ -954,7 +963,7 @@ function actionBody(action) {
     <div class="step-block"><span class="step-error">${escapeHtml(action.message || "无法解析模型动作")}</span></div>`;
 }
 
-function stepHtml(step) {
+function stepHtml(step: any) {
   const observation =
     step.observation === undefined || step.observation === null
       ? ""
@@ -980,7 +989,7 @@ function stepHtml(step) {
     </li>`;
 }
 
-function appendStep(step) {
+function appendStep(step: any) {
   el.traceEmpty.hidden = true;
   const template = document.createElement("template");
   template.innerHTML = stepHtml(step).trim();
@@ -1003,7 +1012,7 @@ function appendStep(step) {
 
 function renderApprovals() {
   const approvals = [...state.pendingApprovals.values()].sort(
-    (a, b) => Number(a.requested_at_ms || 0) - Number(b.requested_at_ms || 0),
+    (a: any, b: any) => Number(a.requested_at_ms || 0) - Number(b.requested_at_ms || 0),
   );
   const count = approvals.length;
   if (el.approvalDockCount) el.approvalDockCount.textContent = String(count);
@@ -1013,7 +1022,7 @@ function renderApprovals() {
     return;
   }
   el.approvalList.innerHTML = approvals
-    .map((approval) => {
+    .map((approval: any) => {
       const busy = state.approvalBusy.has(approval.approval_id);
       const error = state.approvalErrors.get(approval.approval_id);
       return `
@@ -1034,7 +1043,7 @@ function renderApprovals() {
     .join("");
 }
 
-async function decideApproval(approvalId, approve) {
+async function decideApproval(approvalId: any, approve: any) {
   if (state.approvalBusy.has(approvalId)) return;
   const approval = state.pendingApprovals.get(approvalId);
   if (!approval) return;
@@ -1048,7 +1057,7 @@ async function decideApproval(approvalId, approve) {
     );
     state.pendingApprovals.delete(approvalId);
     toast(approve ? "已批准，运行继续。" : "已拒绝，运行会记录一次拒绝观察。");
-  } catch (err) {
+  } catch (err: any) {
     state.approvalErrors.set(approvalId, err.message || String(err));
     toast(`审批失败：${err.message || err}`, true);
   } finally {
@@ -1072,14 +1081,14 @@ async function loadTools() {
     renderToolPicker();
     renderToolCatalog();
     renderSuggestionAvailability();
-  } catch (err) {
+  } catch (err: any) {
     el.toolPicker.innerHTML = `<p class="muted">工具目录读取失败：${escapeHtml(err.message || err)}</p>`;
     el.toolList.innerHTML = `<p class="muted">暂时无法读取工具目录。</p>`;
     toast(`工具目录读取失败：${err.message || err}`, true);
   }
 }
 
-function formatMcpTime(ms) {
+function formatMcpTime(ms: any) {
   if (!ms) return "";
   const time = new Date(Number(ms));
   return Number.isNaN(time.getTime()) ? "" : time.toLocaleTimeString("zh-CN", { hour12: false });
@@ -1151,7 +1160,7 @@ async function loadMcpStatus() {
   try {
     state.mcp = await getJSON("/api/agent/mcp");
     state.mcpError = "";
-  } catch (err) {
+  } catch (err: any) {
     state.mcp = null;
     state.mcpError = err.message || String(err);
   }
@@ -1159,7 +1168,7 @@ async function loadMcpStatus() {
   if (state.mcp?.configured) void loadMcpBackups();
 }
 
-function mcpServerMeta(server) {
+function mcpServerMeta(server: any) {
   return [
     server.transport || "stdio",
     server.enabled === false ? "停用" : "启用",
@@ -1186,7 +1195,7 @@ function renderMcpServers() {
     return;
   }
   el.mcpServerList.innerHTML = servers
-    .map((server) => {
+    .map((server: any) => {
       const name = String(server.name || "").trim();
       const enabled = server.enabled !== false;
       const stateClass = !enabled ? "" : server.connected ? "ok" : server.last_error ? "warn" : "";
@@ -1231,7 +1240,7 @@ function renderMcpBackups() {
     return;
   }
   el.mcpBackupList.innerHTML = backups
-    .map((backup) => {
+    .map((backup: any) => {
       const name = String(backup.name || "");
       const time = formatMcpTime(backup.modified_ms);
       const size = Number(backup.bytes) ? `${Math.max(1, Math.round(Number(backup.bytes) / 1024))} KB` : "";
@@ -1254,7 +1263,7 @@ async function loadMcpBackups() {
   try {
     const data = await getJSON("/api/agent/mcp/backups");
     state.mcpBackups = Array.isArray(data.backups) ? data.backups : [];
-  } catch (_) {
+  } catch (_: any) {
     state.mcpBackups = [];
   }
   renderMcpBackups();
@@ -1268,7 +1277,7 @@ function resetMcpEditor() {
   if (el.cancelMcpEdit) el.cancelMcpEdit.hidden = true;
 }
 
-function editMcpServer(name) {
+function editMcpServer(name: any) {
   if (!name) return;
   void (async () => {
     try {
@@ -1280,7 +1289,7 @@ function editMcpServer(name) {
       if (el.cancelMcpEdit) el.cancelMcpEdit.hidden = false;
       if (el.mcpAdd) el.mcpAdd.open = true;
       el.mcpServerJson?.focus();
-    } catch (err) {
+    } catch (err: any) {
       toast(`读取 MCP server 失败：${err.message || err}`, true);
     }
   })();
@@ -1295,7 +1304,7 @@ async function addMcpServer() {
   let body;
   try {
     body = JSON.parse(text);
-  } catch (err) {
+  } catch (err: any) {
     toast(`JSON 无效：${err.message || err}`, true);
     return;
   }
@@ -1317,7 +1326,7 @@ async function addMcpServer() {
     toast(editing ? `MCP server ${data.server || body.name} 已更新。` : `MCP server ${data.server || body.name} 已保存。`);
     resetMcpEditor();
     await Promise.all([loadTools(), loadMcpStatus()]);
-  } catch (err) {
+  } catch (err: any) {
     toast(`${editing ? "更新" : "保存"} MCP server 失败：${err.message || err}`, true);
   } finally {
     if (button) {
@@ -1327,7 +1336,7 @@ async function addMcpServer() {
   }
 }
 
-async function removeMcpServer(name) {
+async function removeMcpServer(name: any) {
   if (!name) return;
   if (!window.confirm(`删除 MCP server「${name}」？`)) return;
   try {
@@ -1335,23 +1344,23 @@ async function removeMcpServer(name) {
     if (state.mcpEditingName === name) resetMcpEditor();
     toast(`MCP server ${name} 已删除。`);
     await Promise.all([loadTools(), loadMcpStatus()]);
-  } catch (err) {
+  } catch (err: any) {
     toast(`删除 MCP server 失败：${err.message || err}`, true);
   }
 }
 
-async function toggleMcpServer(name, enabled) {
+async function toggleMcpServer(name: any, enabled: any) {
   if (!name) return;
   try {
     await patchJSON(`/api/agent/mcp/servers/${encodeURIComponent(name)}`, { enabled });
     toast(`MCP server ${name} 已${enabled ? "启用" : "停用"}。`);
     await Promise.all([loadTools(), loadMcpStatus()]);
-  } catch (err) {
+  } catch (err: any) {
     toast(`切换 MCP server 失败：${err.message || err}`, true);
   }
 }
 
-async function testMcpServer(name) {
+async function testMcpServer(name: any) {
   if (!name) return;
   toast(`正在测试 ${name}…`);
   try {
@@ -1362,12 +1371,12 @@ async function testMcpServer(name) {
       const failures = Array.isArray(data.failures) ? data.failures : [];
       toast(`${name} 连接失败：${failures[0] || "未知错误"}`, true);
     }
-  } catch (err) {
+  } catch (err: any) {
     toast(`测试 MCP server 失败：${err.message || err}`, true);
   }
 }
 
-async function startMcpOAuth(name) {
+async function startMcpOAuth(name: any) {
   if (!name) return;
   const popup = window.open("about:blank", "dimworld-mcp-oauth");
   try {
@@ -1376,7 +1385,7 @@ async function startMcpOAuth(name) {
     if (popup) popup.location.href = data.authorization_url;
     else window.location.href = data.authorization_url;
     toast(`已打开 ${name} 的授权页面，完成后回到这里刷新。`);
-  } catch (err) {
+  } catch (err: any) {
     if (popup) popup.close();
     toast(`发起 MCP 授权失败：${err.message || err}`, true);
   }
@@ -1398,7 +1407,7 @@ async function setMcpConfigPath() {
     toast(`MCP 配置已切换到 ${data.path || path}。`);
     state.mcpEditingName = "";
     await Promise.all([loadTools(), loadMcpStatus()]);
-  } catch (err) {
+  } catch (err: any) {
     toast(`切换 MCP 配置失败：${err.message || err}`, true);
   } finally {
     if (el.setMcpConfigPath) {
@@ -1418,7 +1427,7 @@ async function clearMcpConfigPath() {
     if (el.mcpConfigPath) el.mcpConfigPath.value = "";
     resetMcpEditor();
     await Promise.all([loadTools(), loadMcpStatus()]);
-  } catch (err) {
+  } catch (err: any) {
     toast(`清除 MCP 配置失败：${err.message || err}`, true);
   }
 }
@@ -1428,17 +1437,17 @@ async function exportMcpConfig() {
   try {
     await downloadFile("/api/agent/mcp/export", "mcp-config.json");
     toast("MCP 配置已导出。");
-  } catch (err) {
+  } catch (err: any) {
     toast(`导出 MCP 配置失败：${err.message || err}`, true);
   }
 }
 
-async function importMcpConfig(file) {
+async function importMcpConfig(file: any) {
   if (!file) return;
   let root;
   try {
     root = JSON.parse(await file.text());
-  } catch (err) {
+  } catch (err: any) {
     toast(`导入文件不是有效 JSON：${err.message || err}`, true);
     return;
   }
@@ -1458,24 +1467,24 @@ async function importMcpConfig(file) {
     toast(`MCP 配置已导入：${data.tools || 0} 个工具。`);
     resetMcpEditor();
     await Promise.all([loadTools(), loadMcpStatus()]);
-  } catch (err) {
+  } catch (err: any) {
     toast(`导入 MCP 配置失败：${err.message || err}`, true);
   }
 }
 
-async function restoreMcpBackup(name) {
+async function restoreMcpBackup(name: any) {
   if (!name) return;
   if (!window.confirm(`恢复备份「${name}」？当前配置会先自动备份。`)) return;
   try {
     await postJSON(`/api/agent/mcp/backups/${encodeURIComponent(name)}/restore`, {});
     toast("MCP 配置已从备份恢复。");
     await Promise.all([loadTools(), loadMcpStatus()]);
-  } catch (err) {
+  } catch (err: any) {
     toast(`恢复 MCP 备份失败：${err.message || err}`, true);
   }
 }
 
-function openMcpInspect(name, tab = "resources") {
+function openMcpInspect(name: any, tab: any = "resources") {
   state.mcpInspectServer = name;
   state.mcpInspectTab = tab === "prompts" ? "prompts" : "resources";
   if (!el.mcpInspectDialog) return;
@@ -1504,11 +1513,11 @@ async function loadMcpInspect() {
       return;
     }
     el.mcpInspectBody.innerHTML = items
-      .map((item) => {
+      .map((item: any) => {
         const title = item.name || item.uri || "未命名";
         const description = item.description || item.mimeType || "";
         const argumentNote = tab === "prompts" && Array.isArray(item.arguments)
-          ? item.arguments.map((arg) => arg.name).filter(Boolean).join(", ")
+          ? item.arguments.map((arg: any) => arg.name).filter(Boolean).join(", ")
           : "";
         const action = tab === "prompts"
           ? `<button class="text-btn" type="button" data-mcp-get-prompt="${escapeHtml(item.name || "")}">取提示词</button>`
@@ -1523,12 +1532,12 @@ async function loadMcpInspect() {
           </div>`;
       })
       .join("");
-  } catch (err) {
+  } catch (err: any) {
     el.mcpInspectBody.innerHTML = `<p class="mcp-error">${escapeHtml(err.message || String(err))}</p>`;
   }
 }
 
-async function readMcpResource(uri) {
+async function readMcpResource(uri: any) {
   if (!uri || !state.mcpInspectServer) return;
   if (el.mcpInspectBody) el.mcpInspectBody.innerHTML = '<p class="muted">正在读取资源…</p>';
   try {
@@ -1542,20 +1551,20 @@ async function readMcpResource(uri) {
         <h4 class="mcp-inspect-title">${escapeHtml(uri)}</h4>
         <pre class="mcp-inspect-pre">${escapeHtml(JSON.stringify(data.result, null, 2))}</pre>`;
     }
-  } catch (err) {
+  } catch (err: any) {
     toast(`读取资源失败：${err.message || err}`, true);
     if (el.mcpInspectBody) el.mcpInspectBody.innerHTML = `<p class="mcp-error">${escapeHtml(err.message || String(err))}</p>`;
   }
 }
 
-async function getMcpPrompt(name) {
+async function getMcpPrompt(name: any) {
   if (!name || !state.mcpInspectServer) return;
   const raw = window.prompt(`提示词「${name}」的参数 JSON：`, "{}");
   if (raw === null) return;
   let args;
   try {
     args = JSON.parse(raw || "{}");
-  } catch (err) {
+  } catch (err: any) {
     toast(`参数 JSON 无效：${err.message || err}`, true);
     return;
   }
@@ -1570,7 +1579,7 @@ async function getMcpPrompt(name) {
         <h4 class="mcp-inspect-title">${escapeHtml(name)}</h4>
         <pre class="mcp-inspect-pre">${escapeHtml(JSON.stringify(data.result, null, 2))}</pre>`;
     }
-  } catch (err) {
+  } catch (err: any) {
     toast(`取提示词失败：${err.message || err}`, true);
   }
 }
@@ -1593,7 +1602,7 @@ async function reloadMcpConfig() {
         : ["重载未生效"];
       toast("MCP 重载失败，已保留旧工具。", true);
     }
-  } catch (err) {
+  } catch (err: any) {
     toast(`MCP 重载失败：${err.message || err}`, true);
   } finally {
     state.mcpBusy = false;
@@ -1605,10 +1614,10 @@ async function reloadMcpConfig() {
 function renderSuggestionAvailability() {
   const names = new Set(
     state.tools
-      .filter((tool) => toolAllowedByPermissions(tool))
-      .map((tool) => tool.name),
+      .filter((tool: any) => toolAllowedByPermissions(tool))
+      .map((tool: any) => tool.name),
   );
-  document.querySelectorAll("[data-requires-tool]").forEach((button) => {
+  document.querySelectorAll("[data-requires-tool]").forEach((button: any) => {
     button.hidden = !names.has(button.dataset.requiresTool);
   });
 }
@@ -1619,7 +1628,7 @@ function renderToolCount() {
     updatePermissionSummary();
     return;
   }
-  const selected = state.tools.filter((tool) => (
+  const selected = state.tools.filter((tool: any) => (
     toolAllowedByPermissions(tool) && !state.disabledTools.has(tool.name)
   )).length;
   el.toolCount.textContent = `${selected}/${state.tools.length}`;
@@ -1635,7 +1644,7 @@ function renderToolPicker() {
   }
   renderToolCount();
   el.toolPicker.innerHTML = state.tools
-    .map((tool) => {
+    .map((tool: any) => {
       const allowed = toolAllowedByPermissions(tool);
       const checked = allowed && !state.disabledTools.has(tool.name);
       const badges = [
@@ -1664,11 +1673,11 @@ function renderToolCatalog() {
     return;
   }
   el.toolList.innerHTML = state.tools
-    .map((tool) => {
+    .map((tool: any) => {
       const badges = [
         `<span class="tool-badge ${tool.permission === "write" ? "write" : ""}">${tool.permission === "write" ? "写工具" : "读工具"}</span>`,
         ...(tool.capabilities || []).map(
-          (capability) => `<span class="tool-badge">${escapeHtml(capability)}</span>`,
+          (capability: any) => `<span class="tool-badge">${escapeHtml(capability)}</span>`,
         ),
         tool.source === "host" ? '<span class="tool-badge host">宿主注入</span>' : "",
       ]
@@ -1684,7 +1693,7 @@ function renderToolCatalog() {
     .join("");
 }
 
-function historyItemHtml(run) {
+function historyItemHtml(run: any) {
   const active = run.id === state.selectedRunId;
   const goal = run.goal || "未命名运行";
   return `
@@ -1716,7 +1725,7 @@ function renderHistory() {
   el.historyList.innerHTML = state.history.map(historyItemHtml).join("") + more;
 }
 
-async function loadHistory({ append = false } = {}) {
+async function loadHistory({ append = false }: any = {}) {
   if (state.historyLoading) return;
   state.historyLoading = true;
   if (append) renderHistory();
@@ -1729,14 +1738,14 @@ async function loadHistory({ append = false } = {}) {
     state.historyTotal = Number(data.total) || state.history.length;
     state.historyLoading = false;
     renderHistory();
-  } catch (err) {
+  } catch (err: any) {
     state.historyLoading = false;
     el.historyList.innerHTML = `<p class="muted">运行历史读取失败：${escapeHtml(err.message || err)}</p>`;
     if (append) toast(`加载更多失败：${err.message || err}`, true);
   }
 }
 
-async function deleteHistoryRun(id) {
+async function deleteHistoryRun(id: any) {
   if (!id || state.streaming) {
     toast("当前运行还在继续；先取消或等它结束，再删除历史。", true);
     return;
@@ -1751,7 +1760,7 @@ async function deleteHistoryRun(id) {
     await loadHistory();
     setPageStatus(`已删除 ${shortId(id)}`, "ok");
     toast("运行轨迹已删除");
-  } catch (err) {
+  } catch (err: any) {
     toast(`删除运行失败：${err.message || err}`, true);
   }
 }
@@ -1761,7 +1770,7 @@ async function loadMoreHistory() {
   await loadHistory({ append: true });
 }
 
-async function loadRun(id) {
+async function loadRun(id: any) {
   if (state.streaming) {
     toast("当前运行还在继续；先取消或等它结束，再切换历史。", true);
     return;
@@ -1781,24 +1790,24 @@ async function loadRun(id) {
     setPageStatus(`已载入 ${shortId(run.id)}`, "ok");
     toggleSidebar(false);
     await loadApprovals(id);
-  } catch (err) {
+  } catch (err: any) {
     toast(`载入运行失败：${err.message || err}`, true);
   }
 }
 
-async function loadApprovals(runId) {
+async function loadApprovals(runId: any) {
   try {
     const data = await getJSON(`/api/agent/runs/${encodeURIComponent(runId)}/approvals`);
     for (const approval of data.approvals || []) {
       state.pendingApprovals.set(approval.approval_id, approval);
     }
     renderApprovals();
-  } catch (_) {
+  } catch (_: any) {
     // 历史详情不因审批列表不可读而失败；页面仍可看轨迹。
   }
 }
 
-function validationBody({ requireGoal }) {
+function validationBody({ requireGoal }: any) {
   const goal = el.goal.value.trim();
   if (requireGoal && !goal) {
     throw new Error("目标不能为空");
@@ -1828,8 +1837,8 @@ function validationBody({ requireGoal }) {
   const system = el.system.value.trim();
   if (system) body.system = system;
   const denied = state.tools
-    .filter((tool) => state.disabledTools.has(tool.name))
-    .map((tool) => tool.name);
+    .filter((tool: any) => state.disabledTools.has(tool.name))
+    .map((tool: any) => tool.name);
   if (denied.length) body.denied_tools = denied;
   const context =
     (typeof window.__dimworldGetAgentContext === "function"
@@ -1855,7 +1864,7 @@ function resumeBody() {
   return validationBody({ requireGoal: false });
 }
 
-async function requestStream(path, body) {
+async function requestStream(path: any, body: any) {
   const options = {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -1876,14 +1885,14 @@ async function requestStream(path, body) {
     try {
       const payload = await res.json();
       message = payload.error || message;
-    } catch (_) {}
+    } catch (_: any) {}
     throw new Error(message);
   }
   if (!res.body) throw new Error("服务端没有返回事件流");
   return res;
 }
 
-function handleEvent(event) {
+function handleEvent(event: any) {
   if (!event || typeof event !== "object") return;
   // 只接受当前运行的迟到事件；epoch 负责跨运行隔离，run_id 负责同一流内的归属。
   if (event.type !== "started" && event.run_id && state.runId && event.run_id !== state.runId) {
@@ -1955,7 +1964,7 @@ function handleEvent(event) {
       state.pendingApprovals.set(event.approval_id, event);
       renderApprovals();
       const card = [...el.approvalList.querySelectorAll("[data-approval-card]")].find(
-        (node) => node.dataset.approvalCard === event.approval_id,
+        (node: any) => node.dataset.approvalCard === event.approval_id,
       );
       card?.scrollIntoView({ block: "nearest" });
       setPageStatus("等待审批", "busy");
@@ -2001,12 +2010,12 @@ function handleEvent(event) {
   }
 }
 
-async function startRun(kind) {
+async function startRun(kind: any) {
   if (state.streaming) return;
   let body;
   try {
     body = kind === "resume" ? resumeBody() : formBody();
-  } catch (err) {
+  } catch (err: any) {
     toast(err.message, true);
     return;
   }
@@ -2036,10 +2045,10 @@ async function startRun(kind) {
   try {
     const path =
       kind === "resume"
-        ? `/api/agent/runs/${encodeURIComponent(runId)}/resume/stream`
+        ? `/api/agent/runs/${encodeURIComponent(String(runId))}/resume/stream`
         : "/api/agent/run/stream";
     const res = await requestStream(path, body);
-    await readSSE(res, (event) => {
+    await readSSE(res, (event: any) => {
       if (epoch !== state.epoch) return;
       handleEvent(event);
     });
@@ -2051,7 +2060,7 @@ async function startRun(kind) {
       if (state.runId) await loadRun(state.runId);
       emitAgentVoiceEvent("cysj:agent-error", { message: "事件流结束，但没有收到最终结果。" });
     }
-  } catch (err) {
+  } catch (err: any) {
     if (epoch !== state.epoch) return;
     state.streaming = false;
     setStreamingUi(false);
@@ -2081,7 +2090,7 @@ async function cancelRun() {
     await postJSON(`/api/agent/runs/${encodeURIComponent(id)}/cancel`, {});
     toast("取消请求已提交。");
     if (!state.streaming) await loadRun(id);
-  } catch (err) {
+  } catch (err: any) {
     state.cancelRequested = false;
     setStreamingUi(state.streaming);
     setPageStatus("取消失败", "error");
@@ -2094,10 +2103,10 @@ async function refreshSelectedRun() {
   try {
     const run = await getJSON(`/api/agent/runs/${encodeURIComponent(state.runId)}`);
     renderRun(run);
-  } catch (_) {}
+  } catch (_: any) {}
 }
 
-const ROLE_META = {
+const ROLE_META: Record<string, { name: string; avatar: string }> = {
   agent: { name: "通用 Agent", avatar: "通" },
   creator: { name: "设定师", avatar: "设" },
 };
@@ -2106,22 +2115,22 @@ function globalModelName() {
   return state.roleSettings?.global.model || "全局模型";
 }
 
-function roleProfile(role = state.role): AgentRoleView | null {
-  return state.roleSettings?.roles?.find((item) => item.id === role) || null;
+function roleProfile(role: any = state.role): AgentRoleView | null {
+  return state.roleSettings?.roles?.find((item: any) => item.id === role) || null;
 }
 
-function modelInfo(modelId) {
-  return state.models.find((item) => item.id === modelId) || null;
+function modelInfo(modelId: any) {
+  return state.models.find((item: any) => item.id === modelId) || null;
 }
 
-function shortModel(modelId) {
+function shortModel(modelId: any) {
   const value = String(modelId || "").trim();
   if (!value) return "全局模型";
   const slash = value.lastIndexOf("/");
   return slash >= 0 ? value.slice(slash + 1) : value;
 }
 
-function formatContext(value) {
+function formatContext(value: any) {
   const number = Number(value || 0);
   if (!Number.isFinite(number) || number <= 0) return "未声明";
   if (number >= 1_000_000) return `${(number / 1_000_000).toFixed(number % 1_000_000 ? 1 : 0)}M`;
@@ -2130,8 +2139,8 @@ function formatContext(value) {
 }
 
 function updateRoleMenuMeta() {
-  el.rolePickers.forEach((picker) => {
-    picker.querySelectorAll("[data-agent-role]").forEach((option) => {
+  el.rolePickers.forEach((picker: any) => {
+    picker.querySelectorAll("[data-agent-role]").forEach((option: any) => {
       const id = option.dataset.agentRole;
       const small = option.querySelector("small");
       if (!small) return;
@@ -2148,10 +2157,10 @@ function updateRoleMenuMeta() {
   });
 }
 
-function reasoningOptionsFor(modelId, current) {
+function reasoningOptionsFor(modelId: any, current: any) {
   const model = modelInfo(modelId);
   const levels = Array.isArray(model?.reasoning_levels)
-    ? model.reasoning_levels.map((item) => String(item).trim()).filter(Boolean)
+    ? model.reasoning_levels.map((item: any) => String(item).trim()).filter(Boolean)
     : [];
   const values = [...levels];
   if (current && !values.includes(current)) values.unshift(current);
@@ -2172,11 +2181,11 @@ function renderRoleSettings() {
         { id: "creator", name: "设定师", global: false },
       ];
   let role = state.roleSettingsTarget || fallbackRole;
-  if (!availableRoles.some((item) => item.id === role)) role = fallbackRole;
+  if (!availableRoles.some((item: any) => item.id === role)) role = fallbackRole;
   state.roleSettingsTarget = role;
   if (el.roleSettingsTarget) {
     el.roleSettingsTarget.innerHTML = availableRoles
-      .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name || item.id)}</option>`)
+      .map((item: any) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name || item.id)}</option>`)
       .join("");
     el.roleSettingsTarget.value = role;
   }
@@ -2221,7 +2230,7 @@ function renderRoleSettings() {
   }
   if (el.roleSettingsModelList) {
     el.roleSettingsModelList.innerHTML = state.models
-      .map((item) => {
+      .map((item: any) => {
         const label = [item.id, item.display_name].filter(Boolean).join(" · ");
         return `<option value="${escapeHtml(item.id)}" label="${escapeHtml(label)}"></option>`;
       })
@@ -2278,7 +2287,7 @@ async function refreshRoleSettings() {
     ]);
     state.roleSettings = roles;
     state.models = Array.isArray(models?.models) ? models.models : [];
-  } catch (err) {
+  } catch (err: any) {
     state.roleSettings = null;
     toast(`读取角色设置失败：${err.message || err}`, true);
   }
@@ -2367,7 +2376,7 @@ async function saveRoleSettings(profile: AgentRoleProfile) {
     state.roleSettingsSaving = false;
     updateRoleMenuMeta();
     renderRoleSettings();
-  } catch (err) {
+  } catch (err: any) {
     state.roleSettingsSaving = false;
     if (el.roleSettingsError) {
       el.roleSettingsError.hidden = false;
@@ -2424,7 +2433,7 @@ function refreshRoleModelFields() {
 }
 
 
-function roleParts(picker) {
+function roleParts(picker: any) {
   return {
     trigger: picker.querySelector("[data-role-trigger]"),
     menu: picker.querySelector("[data-role-menu]"),
@@ -2433,8 +2442,8 @@ function roleParts(picker) {
   };
 }
 
-function closeRoleMenus(except = null) {
-  el.rolePickers.forEach((picker) => {
+function closeRoleMenus(except: any = null) {
+  el.rolePickers.forEach((picker: any) => {
     if (picker === except) return;
     const { trigger, menu } = roleParts(picker);
     if (menu) menu.hidden = true;
@@ -2442,7 +2451,7 @@ function closeRoleMenus(except = null) {
   });
 }
 
-function setRole(role) {
+function setRole(role: any) {
   const meta = ROLE_META[role] || ROLE_META.agent;
   const creator = role === "creator";
   state.role = creator ? "creator" : "agent";
@@ -2451,14 +2460,14 @@ function setRole(role) {
   }
   if (el.newChatLabel) el.newChatLabel.textContent = creator ? "新 Agent 任务" : "新任务";
   el.newChatBtn?.setAttribute("title", creator ? "新建通用 Agent 任务" : "新建任务");
-  el.rolePickers.forEach((picker) => {
+  el.rolePickers.forEach((picker: any) => {
     const { trigger, avatar, name } = roleParts(picker);
     if (!trigger) return;
     trigger.classList.toggle("is-creator", creator);
     trigger.setAttribute("aria-label", `切换工作区，当前：${meta.name}`);
     if (avatar) avatar.textContent = meta.avatar;
     if (name) name.textContent = meta.name;
-    picker.querySelectorAll("[data-agent-role]").forEach((option) => {
+    picker.querySelectorAll("[data-agent-role]").forEach((option: any) => {
       const on = option.dataset.agentRole === role;
       option.classList.toggle("is-on", on);
       option.setAttribute("aria-checked", String(on));
@@ -2477,7 +2486,7 @@ function initRolePickers() {
   // 主舞台的 Agent 右栏没有常驻 #creatorPanel，但角色切换和角色设置仍然要可用；
   // 只有独立 /agent 页面（没有 agentStage，也没有 creatorPanel）才隐藏。
   const standaloneAgentPage = !document.getElementById("agentStage") && !document.getElementById("creatorPanel");
-  el.rolePickers.forEach((picker) => {
+  el.rolePickers.forEach((picker: any) => {
     if (standaloneAgentPage) {
       picker.hidden = true;
       if (el.roleSettingsBtn) el.roleSettingsBtn.hidden = true;
@@ -2485,7 +2494,7 @@ function initRolePickers() {
     }
     const { trigger, menu } = roleParts(picker);
     if (!trigger || !menu) return;
-    trigger.addEventListener("click", (event) => {
+    trigger.addEventListener("click", (event: any) => {
       event.stopPropagation();
       const willOpen = menu.hidden;
       if (willOpen) closeRoleMenus(picker);
@@ -2498,7 +2507,7 @@ function initRolePickers() {
         });
       }
     });
-    menu.addEventListener("click", (event) => {
+    menu.addEventListener("click", (event: any) => {
       const option = event.target.closest("[data-agent-role]");
       if (!option) return;
       event.stopPropagation();
@@ -2511,7 +2520,7 @@ function initRolePickers() {
       document.dispatchEvent(new CustomEvent("dimworld:open-agent"));
       setRole("agent");
     });
-    menu.addEventListener("keydown", (event) => {
+    menu.addEventListener("keydown", (event: any) => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
       const options = [...menu.querySelectorAll("[data-agent-role]")];
       if (!options.length) return;
@@ -2525,16 +2534,16 @@ function initRolePickers() {
       event.preventDefault();
       options[next].focus();
     });
-    picker.addEventListener("focusout", (event) => {
+    picker.addEventListener("focusout", (event: any) => {
       if (!picker.contains(event.relatedTarget as Node | null)) closeRoleMenus();
     });
   });
-  document.addEventListener("click", (event) => {
+  document.addEventListener("click", (event: any) => {
     if (!event.target.closest("[data-role-picker]")) closeRoleMenus();
   });
-  document.addEventListener("keydown", (event) => {
+  document.addEventListener("keydown", (event: any) => {
     if (event.key !== "Escape") return;
-    const openPicker = el.rolePickers.find((picker) => !roleParts(picker).menu?.hidden);
+    const openPicker = el.rolePickers.find((picker: any) => !roleParts(picker).menu?.hidden);
     if (!openPicker) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -2552,22 +2561,22 @@ function initRolePickers() {
 
 function teamRoles() {
   return [...(el.teamRoles?.querySelectorAll(".team-role") || [])]
-    .map((role) => ({
+    .map((role: any) => ({
       name: role.querySelector("[data-team-name]")?.value?.trim() || "",
       system: role.querySelector("[data-team-system]")?.value?.trim() || "",
     }))
-    .filter((role) => role.name && role.system);
+    .filter((role: any) => role.name && role.system);
 }
 
-function renderTeamResult(data) {
+function renderTeamResult(data: any) {
   if (!el.teamResult) return;
   const members = Array.isArray(data.members) ? data.members : [];
   el.teamResult.hidden = false;
   el.teamResult.innerHTML = `
-    <div class="team-result-head"><b>主编结论</b><span class="muted">${members.filter((member) => member.status === "completed").length}/${members.length} 名成员完成 · ${Number(data.usage) || 0} token</span></div>
+    <div class="team-result-head"><b>主编结论</b><span class="muted">${members.filter((member: any) => member.status === "completed").length}/${members.length} 名成员完成 · ${Number(data.usage) || 0} token</span></div>
     <div class="team-answer">${escapeHtml(data.answer || "没有返回结论")}</div>
     ${data.synthesis_error ? `<p class="muted">主编综合失败：${escapeHtml(data.synthesis_error)}</p>` : ""}
-    <div class="team-member-grid">${members.map((member) => `
+    <div class="team-member-grid">${members.map((member: any) => `
       <article class="team-member">
         <header><b>${escapeHtml(member.name || "成员")}</b><span>${escapeHtml(member.status || "")} · ${Number(member.steps) || 0} 步 · ${Number(member.tool_calls) || 0} 工具</span></header>
         <p>${escapeHtml(member.answer || member.error || "没有返回内容")}</p>
@@ -2607,7 +2616,7 @@ async function runAgentTeam() {
     renderTeamResult(data);
     if (el.teamStatus) el.teamStatus.textContent = `完成 ${Number(data.completed) || 0}/${roles.length} 名成员`;
     toast("多 Agent 会诊完成");
-  } catch (err) {
+  } catch (err: any) {
     if (el.teamStatus) el.teamStatus.textContent = "会诊失败";
     toast(`会诊失败：${err.message}`, true);
   } finally {
@@ -2635,7 +2644,7 @@ function bind() {
   el.browserClose?.addEventListener("click", () => setBrowserDock(false));
   el.browserScrim?.addEventListener("click", () => setBrowserDock(false));
   el.threadBrowserBtn?.addEventListener("click", () => setBrowserDock(true));
-  window.addEventListener("message", (event) => {
+  window.addEventListener("message", (event: any) => {
     if (event.origin !== window.location.origin) return;
     if (event.source !== el.browserFrame?.contentWindow) return;
     const data = event.data;
@@ -2649,10 +2658,10 @@ function bind() {
   el.teamDialogClose?.addEventListener("click", () => el.teamDialog?.close());
   el.teamDialogCancel?.addEventListener("click", () => el.teamDialog?.close());
   el.teamRunBtn?.addEventListener("click", () => void runAgentTeam());
-  el.teamDialog?.addEventListener("click", (event) => {
+  el.teamDialog?.addEventListener("click", (event: any) => {
     if (event.target === el.teamDialog) el.teamDialog.close();
   });
-  el.form.addEventListener("submit", (event) => {
+  el.form.addEventListener("submit", (event: any) => {
     event.preventDefault();
     void startRun("new");
   });
@@ -2680,7 +2689,7 @@ function bind() {
   el.refreshMcpBackups?.addEventListener("click", () => void loadMcpBackups());
   el.addMcpServer?.addEventListener("click", () => void addMcpServer());
   el.cancelMcpEdit?.addEventListener("click", resetMcpEditor);
-  el.mcpServerList?.addEventListener("click", (event) => {
+  el.mcpServerList?.addEventListener("click", (event: any) => {
     const button = event.target.closest("button");
     if (!button || button.disabled) return;
     if (button.dataset.mcpDelete !== undefined) {
@@ -2707,7 +2716,7 @@ function bind() {
       openMcpInspect(button.dataset.mcpInspect || "", button.dataset.mcpTab || "resources");
     }
   });
-  el.mcpBackupList?.addEventListener("click", (event) => {
+  el.mcpBackupList?.addEventListener("click", (event: any) => {
     const button = event.target.closest("button[data-mcp-restore]");
     if (!button || button.disabled) return;
     void restoreMcpBackup(button.dataset.mcpRestore || "");
@@ -2721,7 +2730,7 @@ function bind() {
     state.mcpInspectTab = "prompts";
     openMcpInspect(state.mcpInspectServer, "prompts");
   });
-  el.mcpInspectBody?.addEventListener("click", (event) => {
+  el.mcpInspectBody?.addEventListener("click", (event: any) => {
     const back = event.target.closest("button[data-mcp-inspect-back]");
     if (back) {
       void loadMcpInspect();
@@ -2739,16 +2748,16 @@ function bind() {
   });
 
   el.goal.addEventListener("input", autosizeGoal);
-  el.goal.addEventListener("keydown", (event) => {
+  el.goal.addEventListener("keydown", (event: any) => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     el.form.requestSubmit();
   });
 
-  document.querySelectorAll("[data-new-chat]").forEach((button) => {
+  document.querySelectorAll("[data-new-chat]").forEach((button: any) => {
     button.addEventListener("click", startNewChat);
   });
-  document.querySelectorAll("[data-open-settings]").forEach((button) => {
+  document.querySelectorAll("[data-open-settings]").forEach((button: any) => {
     button.addEventListener("click", () => openSettings(button.dataset.openSettings));
   });
 
@@ -2756,7 +2765,7 @@ function bind() {
     if (el.permissionMenu?.hidden) openPermissionMenu();
     else closePermissionMenu();
   });
-  el.permissionMenu?.addEventListener("click", (event) => {
+  el.permissionMenu?.addEventListener("click", (event: any) => {
     const option = event.target.closest("[data-permission-mode]");
     if (option) {
       event.stopPropagation();
@@ -2766,7 +2775,7 @@ function bind() {
     }
     if (event.target.closest("[data-open-settings]")) closePermissionMenu();
   });
-  el.permissionMenu?.addEventListener("keydown", (event) => {
+  el.permissionMenu?.addEventListener("keydown", (event: any) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     const options = [...el.permissionMenu.querySelectorAll("[data-permission-mode]")];
     if (!options.length) return;
@@ -2780,16 +2789,16 @@ function bind() {
     event.preventDefault();
     options[next].focus();
   });
-  el.permissionPresets.forEach((button) => {
+  el.permissionPresets.forEach((button: any) => {
     button.addEventListener("click", () => setPermissionMode(button.dataset.permissionMode));
   });
-  document.addEventListener("click", (event) => {
+  document.addEventListener("click", (event: any) => {
     if (!event.target.closest(".permission-wrap")) closePermissionMenu();
   });
-  document.addEventListener("dimworld:agent-context", (event) => {
+  document.addEventListener("dimworld:agent-context", (event: any) => {
     state.context = event.detail || null;
   });
-  document.addEventListener("keydown", (event) => {
+  document.addEventListener("keydown", (event: any) => {
     if (event.key !== "Escape" || !el.permissionMenu || el.permissionMenu.hidden) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -2799,20 +2808,20 @@ function bind() {
   initRolePickers();
   el.eventsBtn?.addEventListener("click", openEventAgents);
   el.closeEvents?.addEventListener("click", () => el.eventsDialog?.close());
-  el.eventsDialog?.addEventListener("click", (event) => {
+  el.eventsDialog?.addEventListener("click", (event: any) => {
     if (event.target === el.eventsDialog) el.eventsDialog.close();
   });
   el.eventsReload?.addEventListener("click", () => void loadEventAgents());
   el.eventsSave?.addEventListener("click", () => void saveEventAgents());
   el.roleSettingsBtn?.addEventListener("click", openRoleSettings);
   el.closeRoleSettings?.addEventListener("click", () => el.roleSettingsDialog?.close());
-  el.roleSettingsDialog?.addEventListener("click", (event) => {
+  el.roleSettingsDialog?.addEventListener("click", (event: any) => {
     if (event.target === el.roleSettingsDialog) el.roleSettingsDialog.close();
   });
   el.roleSettingsSave?.addEventListener("click", () => {
     try {
       void saveRoleSettings(collectRoleProfile());
-    } catch (err) {
+    } catch (err: any) {
       if (el.roleSettingsError) {
         el.roleSettingsError.hidden = false;
         el.roleSettingsError.textContent = String(err.message || err);
@@ -2830,7 +2839,7 @@ function bind() {
   });
   el.closeSettings?.addEventListener("click", closeSettings);
   el.closeSettingsBottom?.addEventListener("click", closeSettings);
-  el.settingsDialog?.addEventListener("click", (event) => {
+  el.settingsDialog?.addEventListener("click", (event: any) => {
     if (event.target === el.settingsDialog) closeSettings();
   });
 
@@ -2841,7 +2850,7 @@ function bind() {
   el.sidebarClose?.addEventListener("click", () => toggleSidebar(false));
   el.copyAnswerBtn?.addEventListener("click", () => void copyAnswer());
 
-  document.querySelectorAll("[data-suggestion]").forEach((button) => {
+  document.querySelectorAll("[data-suggestion]").forEach((button: any) => {
     button.addEventListener("click", () => {
       el.goal.value = button.dataset.suggestion || "";
       autosizeGoal();
@@ -2863,7 +2872,7 @@ function bind() {
     void loadTools();
   });
 
-  el.toolPicker.addEventListener("change", (event) => {
+  el.toolPicker.addEventListener("change", (event: any) => {
     const input = event.target.closest("input[data-tool-name]");
     if (!input) return;
     if (input.checked) state.disabledTools.delete(input.dataset.toolName);
@@ -2871,7 +2880,7 @@ function bind() {
     renderToolCount();
   });
 
-  el.historyList.addEventListener("click", (event) => {
+  el.historyList.addEventListener("click", (event: any) => {
     const remove = event.target.closest("button[data-history-delete]");
     if (remove && !remove.disabled) {
       void deleteHistoryRun(remove.dataset.historyDelete);
@@ -2890,7 +2899,7 @@ function bind() {
     void loadRun(button.dataset.runId);
   });
 
-  el.approvalList.addEventListener("click", (event) => {
+  el.approvalList.addEventListener("click", (event: any) => {
     const button = event.target.closest("button[data-approval-id]");
     if (!button || button.disabled) return;
     void decideApproval(button.dataset.approvalId, button.dataset.decision === "approve");
@@ -2917,7 +2926,7 @@ async function init() {
 
 const agentVoiceBridge = {
   isStreaming: () => state.streaming,
-  submitGoal(goal) {
+  submitGoal(goal: any) {
     const text = String(goal || "").trim();
     if (!text || state.streaming) return false;
     el.goal.value = text;

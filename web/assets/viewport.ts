@@ -19,5 +19,5 @@
     );
     document.documentElement.classList.add("force-desktop");
     window.addEventListener("orientationchange", () => location.reload(), { once: true });
-  } catch (_) {}
+  } catch (_: any) {}
 })();

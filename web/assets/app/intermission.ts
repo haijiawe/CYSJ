@@ -7,7 +7,7 @@ import { $ } from "./dom.ts";
 import { chatPath, messageText } from "./format.ts";
 import { loadChat } from "./chats.ts";
 
-const TITLES = {
+const TITLES: Record<string, string> = {
   reel: "本场回看",
   bookmarks: "书签",
   timeline: "时间线",
@@ -15,9 +15,9 @@ const TITLES = {
   summary: "本场小结",
 };
 let currentTab = "reel";
-let lastFocus = null;
-let bookmarksCache = null;
-let timelineCache = null;
+let lastFocus: any = null;
+let bookmarksCache: any = null;
+let timelineCache: any = null;
 let bookmarksLoading = false;
 let timelineLoading = false;
 
@@ -25,11 +25,11 @@ function messages() {
   return state.chat?.messages || [];
 }
 
-function pad(value) {
+function pad(value: any) {
   return String(value).padStart(2, "0");
 }
 
-function timecode(msg, index) {
+function timecode(msg: any, index: any) {
   const date = new Date(msg.send_date);
   if (!Number.isNaN(date.getTime()) && date.getFullYear() > 1970) {
     return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
@@ -37,19 +37,19 @@ function timecode(msg, index) {
   return `00:00:${pad(index)}`;
 }
 
-function speaker(msg) {
+function speaker(msg: any) {
   if (msg.is_system) return "旁白";
   if (msg.is_user) return "你";
   return msg.name || state.character?.name || "角色";
 }
 
-function roleLabel(msg) {
+function roleLabel(msg: any) {
   if (msg.is_system) return "narration";
   if (msg.is_user) return "you";
   return "cast";
 }
 
-function shotHtml(msg, index, extra = "") {
+function shotHtml(msg: any, index: any, extra: any = "") {
   const text = messageText(msg);
   const hidden = msg.extra?.dimworld_hidden;
   return `<div class="shot" data-shot-index="${index}">
@@ -72,7 +72,7 @@ function renderReel() {
     return `<div class="inter-empty"><b>还没有可回看的镜头</b>先在本场说一句话，或者点“继续”让角色开口。</div>`;
   }
   return `<div class="inter-list">${list
-    .map((msg, index) =>
+    .map((msg: any, index: any) =>
       shotHtml(
         msg,
         index,
@@ -101,7 +101,7 @@ function renderBookmarks() {
     return `<div class="inter-empty"><b>还没有书签</b>在“回看”里给任意镜头加书签，之后可以在这里跳回。</div>`;
   }
   return `<div class="inter-list">${bookmarksCache
-    .map((item) => {
+    .map((item: any) => {
       const index = Number(item.message_index) || 0;
       const label = item.label ? ` · ${item.label}` : "";
       return `<div class="shot inter-bookmark">
@@ -139,7 +139,7 @@ function renderTimeline() {
     <div class="inter-timeline-head">共 ${Number(timelineCache.total) || 0} 条消息${current != null ? ` · 当前第 ${escapeHtml(String(current))} 天` : ""}</div>
     ${days
       .map(
-        (day) => `<div class="shot inter-timeline" data-timeline-from="${Number(day.from) || 0}">
+        (day: any) => `<div class="shot inter-timeline" data-timeline-from="${Number(day.from) || 0}">
           <div class="shot-time">DAY ${escapeHtml(String(day.day))}</div>
           <div class="shot-card">
             <div class="shot-speaker"><span class="shot-name">第 ${escapeHtml(String(day.day))} 天</span><span class="shot-role">${Number(day.count) || 0} 条</span></div>
@@ -152,7 +152,7 @@ function renderTimeline() {
   </div>`;
 }
 
-function formatBookmarkTime(value) {
+function formatBookmarkTime(value: any) {
   const raw = Number(value);
   if (!Number.isFinite(raw) || raw <= 0) return "已保存";
   const ms = raw < 1_000_000_000_000 ? raw * 1000 : raw;
@@ -165,7 +165,7 @@ function renderBranch() {
     return `<div class="inter-empty"><b>还没有可分叉的节点</b>分叉会从你选中的那条消息切出去，原会话不动。</div>`;
   }
   return `<div class="inter-list">${list
-    .map((msg, index) =>
+    .map((msg: any, index: any) =>
       shotHtml(
         msg,
         index,
@@ -176,14 +176,14 @@ function renderBranch() {
 }
 
 function renderSummary() {
-  const list = messages().filter((m) => !m.extra?.dimworld_hidden);
+  const list = messages().filter((m: any) => !m.extra?.dimworld_hidden);
   if (!list.length) {
     return `<div class="inter-empty"><b>本场还是空的</b>说过的话才会进小结，这里不调用模型。</div>`;
   }
-  const people = [...new Set(list.filter((m) => !m.is_system).map(speaker))];
+  const people = [...new Set(list.filter((m: any) => !m.is_system).map(speaker))];
   const place = state.character?.scenario || "未设置场景";
-  const days = [...new Set(list.map((m) => m.extra?.story_day).filter((d) => Number.isFinite(d)))];
-  const lastAssistant = [...list].reverse().find((m) => !m.is_user && !m.is_system && !m.extra?.dimworld_hidden);
+  const days = [...new Set(list.map((m: any) => m.extra?.story_day).filter((d: any) => Number.isFinite(d)))];
+  const lastAssistant = [...list].reverse().find((m: any) => !m.is_user && !m.is_system && !m.extra?.dimworld_hidden);
   const unresolved = lastAssistant ? messageText(lastAssistant).trim().slice(0, 160) : "还没有角色开口。";
   return `<div class="summary-grid">
     <div class="summary-card">
@@ -197,7 +197,7 @@ function renderSummary() {
     </div>
     <div class="summary-card">
       <h3>人物</h3>
-      <div class="summary-chips">${people.map((name) => `<span class="summary-chip">${escapeHtml(name)}</span>`).join("") || '<span class="summary-chip">—</span>'}</div>
+      <div class="summary-chips">${people.map((name: any) => `<span class="summary-chip">${escapeHtml(name)}</span>`).join("") || '<span class="summary-chip">—</span>'}</div>
     </div>
     <div class="summary-card">
       <h3>地点</h3>
@@ -224,7 +224,7 @@ function render() {
           : currentTab === "timeline"
             ? renderTimeline()
             : renderReel();
-  document.querySelectorAll("#interTabs [data-inter]").forEach((button) => {
+  document.querySelectorAll("#interTabs [data-inter]").forEach((button: any) => {
     button.classList.toggle("on", button.dataset.inter === currentTab);
     button.setAttribute("aria-selected", String(button.dataset.inter === currentTab));
   });
@@ -241,7 +241,7 @@ async function loadBookmarks() {
   try {
     const data = await getJSON(`${chatPath()}/bookmarks`);
     bookmarksCache = Array.isArray(data.bookmarks) ? data.bookmarks : [];
-  } catch (err) {
+  } catch (err: any) {
     bookmarksCache = [];
     toast(`读取书签失败：${err.message}`, true);
   } finally {
@@ -260,7 +260,7 @@ async function loadTimeline() {
   if (currentTab === "timeline") render();
   try {
     timelineCache = await getJSON(`${chatPath()}/timeline`);
-  } catch (err) {
+  } catch (err: any) {
     timelineCache = { days: [], total: 0, current_day: null };
     toast(`读取时间线失败：${err.message}`, true);
   } finally {
@@ -269,18 +269,18 @@ async function loadTimeline() {
   }
 }
 
-async function addBookmark(index) {
+async function addBookmark(index: any) {
   if (!state.character || !state.chatId) return;
   try {
     await postJSON(`${chatPath()}/bookmarks`, { message_index: index });
     bookmarksCache = null;
     toast("已加书签，可在幕间“书签”里跳回");
-  } catch (err) {
+  } catch (err: any) {
     toast(`加书签失败：${err.message}`, true);
   }
 }
 
-async function removeBookmark(id) {
+async function removeBookmark(id: any) {
   if (!state.character || !state.chatId || !id) return;
   if (!confirm("删除这条书签？")) return;
   try {
@@ -288,7 +288,7 @@ async function removeBookmark(id) {
     bookmarksCache = null;
     await loadBookmarks();
     toast("书签已删除");
-  } catch (err) {
+  } catch (err: any) {
     toast(`删除书签失败：${err.message}`, true);
   }
 }
@@ -304,7 +304,7 @@ export function isIntermissionOpen() {
   return !!el && !el.hidden;
 }
 
-export function openIntermission(tab = "reel", focusTarget = null) {
+export function openIntermission(tab: any = "reel", focusTarget: any = null) {
   const el = $("#intermission");
   if (!el) return;
   lastFocus = focusTarget || document.activeElement;
@@ -325,7 +325,7 @@ export function closeIntermission() {
   if (lastFocus instanceof HTMLElement) lastFocus.focus();
 }
 
-async function branchAt(index) {
+async function branchAt(index: any) {
   if (!state.character || !state.chatId) return;
   try {
     const result = await postJSON(
@@ -335,12 +335,12 @@ async function branchAt(index) {
     toast(`已从这条分叉：${result.chat_id}`);
     closeIntermission();
     await loadChat(state.character.id, result.chat_id);
-  } catch (err) {
+  } catch (err: any) {
     toast(`分叉失败：${err.message}`, true);
   }
 }
 
-function jumpToShot(index) {
+function jumpToShot(index: any) {
   closeIntermission();
   const row = document.querySelector(`.msg[data-index="${index}"]`);
   if (!row) return;
@@ -354,18 +354,18 @@ export function initIntermission() {
     invalidateIntermissionCaches();
     if (isIntermissionOpen()) render();
   });
-  $("#interTabs")?.addEventListener("click", (event) => {
+  $("#interTabs")?.addEventListener("click", (event: any) => {
     const button = event.target.closest("[data-inter]");
     if (!button) return;
     currentTab = button.dataset.inter;
     render();
   });
   $("#interCloseBtn")?.addEventListener("click", closeIntermission);
-  $("#interBody")?.addEventListener("click", (event) => {
+  $("#interBody")?.addEventListener("click", (event: any) => {
     const bookmark = event.target.closest("[data-bookmark-index]");
     if (bookmark) {
       event.stopPropagation();
-      addBookmark(Number(bookmark.dataset.bookmarkIndex)).catch((err) => toast(`加书签失败：${err.message}`, true));
+      addBookmark(Number(bookmark.dataset.bookmarkIndex)).catch((err: any) => toast(`加书签失败：${err.message}`, true));
       return;
     }
     const remove = event.target.closest("[data-bookmark-delete]");
@@ -387,7 +387,7 @@ export function initIntermission() {
     const branch = event.target.closest("[data-branch-index]");
     if (branch) {
       event.stopPropagation();
-      branchAt(Number(branch.dataset.branchIndex)).catch((err) => console.warn("切换分支失败", err));
+      branchAt(Number(branch.dataset.branchIndex)).catch((err: any) => console.warn("切换分支失败", err));
       return;
     }
     const shot = event.target.closest("[data-shot-index]");

@@ -17,7 +17,7 @@ import { renderAll, renderChatHeader } from "./render.ts";
 import { scrollMessagesToBottom } from "./messages.ts";
 import { refreshContext } from "./context.ts";
 
-export function hitLabel(hit) {
+export function hitLabel(hit: any) {
   if (hit.kind === "group") return "群聊";
   return hit.owner_name || "角色";
 }
@@ -29,7 +29,7 @@ export function renderRecentChats() {
   const count = $("#recentCount");
   if (count) count.textContent = hits.length ? `${hits.length} 条` : "—";
   box.innerHTML = hits.length
-    ? hits.slice(0, 5).map((hit, index) => `<button type="button" class="recent-chat" data-recent-index="${index}">
+    ? hits.slice(0, 5).map((hit: any, index: any) => `<button type="button" class="recent-chat" data-recent-index="${index}">
           <span class="recent-owner">${escapeHtml(hitLabel(hit))}</span>
           <span class="recent-title">${escapeHtml(hit.title || hit.chat_id)}</span>
           <span class="recent-time">${escapeHtml(dateLabel(hit.updated_at_ms))}</span>
@@ -37,7 +37,7 @@ export function renderRecentChats() {
     : '<div class="recent-empty">还没有可显示的会话。</div>';
 }
 
-export function renderChatSearch(query) {
+export function renderChatSearch(query: any) {
   const box = $("#chatSearchResults");
   if (!box) return;
   const q = String(query || "").trim();
@@ -48,14 +48,14 @@ export function renderChatSearch(query) {
   }
   const hits = state.chatSearchHits || [];
   box.innerHTML = `<div class="search-result-title">聊天记录 <span>${hits.length} 条</span></div>` + (hits.length
-    ? hits.map((hit, index) => `<button type="button" class="search-result" data-search-index="${index}">
+    ? hits.map((hit: any, index: any) => `<button type="button" class="search-result" data-search-index="${index}">
           <span class="search-result-top"><b>${escapeHtml(hitLabel(hit))}</b><small>${escapeHtml(hit.title || hit.chat_id)}</small></span>
           <span class="search-result-snippet">${escapeHtml(hit.snippet || "（空）")}</span>
         </button>`).join("")
     : '<div class="search-empty">没有匹配的聊天。按消息正文搜索，不是角色名。</div>');
 }
 
-export async function performChatSearch(query) {
+export async function performChatSearch(query: any) {
   const q = String(query || "").trim();
   if (!q) {
     state.chatSearchHits = [];
@@ -64,7 +64,7 @@ export async function performChatSearch(query) {
   }
   try {
     state.chatSearchHits = await getJSON(`api/chats/search?q=${encodeURIComponent(q)}&limit=20`);
-  } catch (err) {
+  } catch (err: any) {
     state.chatSearchHits = [];
     toast(`搜索失败：${err.message}`, true);
   }
@@ -74,13 +74,13 @@ export async function performChatSearch(query) {
 export async function loadRecentChats() {
   try {
     state.recentChats = await getJSON("api/chats/recent?limit=8");
-  } catch (_) {
+  } catch (_: any) {
     state.recentChats = [];
   }
   renderRecentChats();
 }
 
-export async function openSearchHit(hit) {
+export async function openSearchHit(hit: any) {
   if (!hit) return;
   if (hit.kind === "group") {
     toast("群聊会话请在管理页的群聊标签中打开。");
@@ -104,10 +104,12 @@ export function currentAgentContext() {
   };
 }
 
-export async function loadChat(characterId, chatId) {  if (!state.character || !characterId) return;
+export async function loadChat(characterId: any, chatId: any) {  if (!state.character || !characterId) return;
   state.chatReady = false;
   state.chatId = chatId || "default";
-  localStorage.setItem(`Dimworld.chat.${state.character.id}`, state.chatId);
+  const nextChatId = state.chatId;
+  if (!nextChatId) return;
+  localStorage.setItem(`Dimworld.chat.${state.character.id}`, nextChatId);
 
   const { data: chat, response } = await getJSONWithMeta(chatPath(characterId, state.chatId));
   state.chatRevision = response.headers.get("etag");
@@ -137,7 +139,7 @@ export async function loadChat(characterId, chatId) {  if (!state.character || !
   document.dispatchEvent(new CustomEvent("dimworld:chat-loaded"));
   document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
   refreshContext(true);
-  loadRecentChats().catch((err) => console.warn("刷新最近会话失败", err));
+  loadRecentChats().catch((err: any) => console.warn("刷新最近会话失败", err));
 }
 
 export async function renameCurrentChat() {
@@ -151,7 +153,7 @@ export async function renameCurrentChat() {
     );
     await loadChat(state.character.id, result.chat_id);
     toast("会话已重命名");
-  } catch (err) { toast(`重命名失败：${err.message}`, true); }
+  } catch (err: any) { toast(`重命名失败：${err.message}`, true); }
 }
 
 export async function deleteCurrentChat() {
@@ -162,10 +164,10 @@ export async function deleteCurrentChat() {
       `api/chats/${encodeURIComponent(state.character.id)}/${encodeURIComponent(state.chatId)}`,
       { method: "DELETE" },
     );
-    const remaining = (state.chats || []).filter((id) => id !== state.chatId);
+    const remaining = (state.chats || []).filter((id: any) => id !== state.chatId);
     await loadChat(state.character.id, remaining[0] || "default");
     toast("会话已删除");
-  } catch (err) { toast(`删除失败：${err.message}`, true); }
+  } catch (err: any) { toast(`删除失败：${err.message}`, true); }
 }
 
 export async function toggleHiddenChat() {
@@ -184,10 +186,10 @@ export async function toggleHiddenChat() {
     toast(next ? "会话已从最近列表隐藏" : "会话已取消隐藏");
     await loadRecentChats();
     renderChatHeader();
-  } catch (err) { toast(err.message, true); }
+  } catch (err: any) { toast(err.message, true); }
 }
 
-export async function saveChat(chat) {
+export async function saveChat(chat: any) {
   const headers = state.chatRevision
     ? { "if-match": state.chatRevision }
     : { "if-none-match": "*" };
@@ -196,7 +198,7 @@ export async function saveChat(chat) {
   return data;
 }
 
-export async function newChat(greetingIndex = state.greetingIndex) {
+export async function newChat(greetingIndex: any = state.greetingIndex) {
   if (!state.character || state.streaming) return;
   const list = greetingList(state.character);
   const index = Number.isInteger(greetingIndex)
@@ -214,7 +216,7 @@ export async function newChat(greetingIndex = state.greetingIndex) {
     String(stamp.getSeconds()).padStart(2, "0"),
   ].join("");
   const id = `chat-${date}-${time}`;
-  const chat = {
+  const chat: { header: any; messages: any[] } = {
     header: {
       chat_metadata: { greeting_index: index },
       user_name: "unused",
@@ -248,24 +250,24 @@ export async function newChat(greetingIndex = state.greetingIndex) {
   document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
 }
 
-export function greetingList(character) {
+export function greetingList(character: any) {
   if (!character) return [];
   const list = [];
   if (character.first_mes) list.push({ label: "默认开场", text: character.first_mes });
-  (character.alternate_greetings || []).forEach((text, index) => {
+  (character.alternate_greetings || []).forEach((text: any, index: any) => {
     if (text) list.push({ label: `备选 ${index + 1}`, text });
   });
   return list;
 }
 
-export function greetingText(character, index) {
+export function greetingText(character: any, index: any) {
   const list = greetingList(character);
   if (!list.length) return "";
   const safe = Number.isInteger(index) ? Math.max(0, Math.min(index, list.length - 1)) : 0;
   return list[safe].text;
 }
 
-export async function ensureGreeting(chat) {
+export async function ensureGreeting(chat: any) {
   if (!state.character || !chat || chat.messages?.length) return chat;
   const header = chat.header && typeof chat.header === "object"
     ? chat.header

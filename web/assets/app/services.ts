@@ -15,13 +15,13 @@ export function lastAssistantMessage() {
   return null;
 }
 
-function voiceForMessage(msg) {
+function voiceForMessage(msg: any) {
   const selected = $("#ttsVoice")?.value || "";
   if (selected) return selected;
   if (state.sceneMode === "group") {
     const speakerId = msg?.extra?.speaker_id;
-    const byId = (state.characters || []).find((card) => card.id === speakerId);
-    const byName = (state.characters || []).find((card) => card.name === msg?.name);
+    const byId = (state.characters || []).find((card: any) => card.id === speakerId);
+    const byName = (state.characters || []).find((card: any) => card.name === msg?.name);
     return byId?.voice || byName?.voice || null;
   }
   return state.character?.voice || null;
@@ -47,7 +47,7 @@ export function renderServiceBadges() {
 }
 
 /** 朗读一条消息；返回播放中的 HTMLAudioElement，调用方可以暂停以实现打断。 */
-export async function speakMessage(msg) {
+export async function speakMessage(msg: any) {
   if (!msg) throw new Error("没有可朗读的回复");
   const text = messageText(msg);
   if (!text.trim()) throw new Error("这条消息没有可朗读的文本");
@@ -60,7 +60,7 @@ export async function speakMessage(msg) {
   audio.hidden = false;
   audio.dataset.voiceMessage = "1";
   let blocked = false;
-  await audio.play().catch((err) => {
+  await audio.play().catch((err: any) => {
     blocked = true;
     console.warn("音频播放被浏览器拦截", err);
   });
@@ -129,6 +129,6 @@ export async function vectorSearch() {
   const result = await postJSON(`${chatPath()}/vectors/search`, { query, top_k: 5 });
   const hits = result.hits || [];
   $("#vectorHits").innerHTML = hits.length
-    ? hits.map((hit) => `<div class="vector-hit"><b>${(hit.score * 100).toFixed(1)}%</b><span>${escapeHtml(hit.text)}</span></div>`).join("")
+    ? hits.map((hit: any) => `<div class="vector-hit"><b>${(hit.score * 100).toFixed(1)}%</b><span>${escapeHtml(hit.text)}</span></div>`).join("")
     : '<div class="field-text dim">没有命中；先重建索引。</div>';
 }

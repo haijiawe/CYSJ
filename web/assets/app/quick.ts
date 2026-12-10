@@ -72,7 +72,7 @@ async function runLine(line: string) {
   }
   if (name === "delay" || name === "wait") {
     const ms = Math.max(0, Math.min(30_000, Number(rest) || 0));
-    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+    if (ms) await new Promise((resolve: any) => setTimeout(resolve, ms));
     return;
   }
   throw new Error(`不认识的快捷命令：${name}`);
@@ -100,11 +100,11 @@ export async function runQuickReply(item: any) {
 const lastAutomationAt = new Map<string, number>();
 export async function runWorldInfoAutomation(uids: number[] | undefined) {
   if (!uids?.length) return;
-  const activated = new Set(uids.map((uid) => Number(uid)));
+  const activated = new Set(uids.map((uid: any) => Number(uid)));
   const automationIds = new Set(
     (state.worldEntries || [])
-      .filter((entry) => activated.has(Number(entry.uid)))
-      .map((entry) => String(entry.automationId || entry.automation_id || "").trim())
+      .filter((entry: any) => activated.has(Number(entry.uid)))
+      .map((entry: any) => String(entry.automationId || entry.automation_id || "").trim())
       .filter(Boolean),
   );
   if (!automationIds.size) return;
@@ -120,8 +120,8 @@ export async function runWorldInfoAutomation(uids: number[] | undefined) {
   }
 }
 
-window.addEventListener("dimworld:world-info-activated", (event) => {
+window.addEventListener("dimworld:world-info-activated", (event: any) => {
   const uids = (event as CustomEvent).detail?.uids as number[] | undefined;
-  runWorldInfoAutomation(uids).catch((err) => toast(`世界书自动化失败：${err.message}`, true));
+  runWorldInfoAutomation(uids).catch((err: any) => toast(`世界书自动化失败：${err.message}`, true));
 });
 

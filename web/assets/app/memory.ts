@@ -43,7 +43,7 @@ export function updateMemoryMeta() {
 
 export function setDisabledState() {
   const enabled = !!state.character && !!state.chatId;
-  $$("#presetForm input, #presetForm textarea, #presetForm select, #presetForm button, #saveSettingsBtn, #setMemorySummary, #clearMemoryBtn, #setAutoSummary, #setAutoVector").forEach((el) => {
+  $$("#presetForm input, #presetForm textarea, #presetForm select, #presetForm button, #saveSettingsBtn, #setMemorySummary, #clearMemoryBtn, #setAutoSummary, #setAutoVector").forEach((el: any) => {
     el.disabled = !enabled;
   });
   const generate = $("#summarizeMemoryBtn");
@@ -75,7 +75,7 @@ export async function generateMemorySummary() {
         ? "摘要已生成，但超过 4000 字符；请缩短后再保存"
         : "摘要已生成，检查内容后点“保存设置”生效"
     );
-  } catch (err) {
+  } catch (err: any) {
     toast(`生成摘要失败：${err.message}`, true);
   } finally {
     state.memoryGenerating = false;
@@ -103,7 +103,7 @@ export async function extractChatMemory() {
       hint.textContent = `从最近 ${Number(result.transcript_messages) || 0} 条消息抽取，写入 ${count} 条长期记忆；可在后台“记忆”里治理`;
     }
     toast(count ? `已抽取 ${count} 条长期记忆` : "本轮没有发现可写入的新事实");
-  } catch (err) {
+  } catch (err: any) {
     toast(`抽取记忆失败：${err.message}`, true);
   } finally {
     state.memoryExtracting = false;
@@ -121,7 +121,7 @@ export function renderMemoryInjected() {
     box.innerHTML = '<div class="field-text dim">刷新上下文后显示本轮实际带进 prompt 的记忆。</div>';
     return;
   }
-  box.innerHTML = state.memoryInjected.map((hit) => {
+  box.innerHTML = state.memoryInjected.map((hit: any) => {
     const owner = String(hit.owner || "");
     const label = owner.startsWith("group_member:")
       ? "成员私有"

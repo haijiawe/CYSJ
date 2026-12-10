@@ -6,13 +6,13 @@ const LOCAL_IMAGE_RE =
 const MARKDOWN_IMAGE_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 const REMOTE_IMAGE_RE = /https?:\/\/[^\s)"'<>]+\.(?:png|jpe?g|webp)(?:\?[^\s)"'<>]*)?/gi;
 
-function pushUnique(target, value) {
+function pushUnique(target: any[], value: any) {
   const ref = String(value || "").trim();
   if (!ref) return;
   if (!target.includes(ref)) target.push(ref);
 }
 
-function isImageRef(value) {
+function isImageRef(value: any) {
   const ref = String(value || "").trim();
   if (!ref) return false;
   if (/^https?:\/\//i.test(ref)) return /\.(?:png|jpe?g|webp)(?:\?|$)/i.test(ref);
@@ -22,9 +22,9 @@ function isImageRef(value) {
 }
 
 /** 从一段回答/JSON 文本里提取图片引用，保持出现顺序并去重。 */
-export function imageRefsFromText(text) {
+export function imageRefsFromText(text: any): string[] {
   const raw = String(text || "");
-  const refs = [];
+  const refs: string[] = [];
   for (const match of raw.matchAll(MARKDOWN_IMAGE_RE)) pushUnique(refs, match[1]);
   for (const match of raw.matchAll(LOCAL_IMAGE_RE)) pushUnique(refs, match[1]);
   for (const match of raw.matchAll(REMOTE_IMAGE_RE)) pushUnique(refs, match[0]);
@@ -32,21 +32,21 @@ export function imageRefsFromText(text) {
 }
 
 /** 工具观察结果可能是对象、JSON 字符串或纯文本；统一递归找图片 URL。 */
-export function imageRefsFromObservation(observation) {
+export function imageRefsFromObservation(observation: any): string[] {
   if (observation === null || observation === undefined) return [];
   if (typeof observation === "string") {
     if (isImageRef(observation)) return [observation.trim()];
     try {
       return imageRefsFromObservation(JSON.parse(observation));
-    } catch (_) {
+    } catch (_: any) {
       return imageRefsFromText(observation);
     }
   }
   if (Array.isArray(observation)) {
-    return observation.flatMap((item) => imageRefsFromObservation(item));
+    return observation.flatMap((item: any) => imageRefsFromObservation(item));
   }
   if (typeof observation === "object") {
-    const refs = [];
+    const refs: string[] = [];
     for (const [key, value] of Object.entries(observation)) {
       if (typeof value === "string" && isImageRef(value)) {
         pushUnique(refs, value);
@@ -62,7 +62,7 @@ export function imageRefsFromObservation(observation) {
 }
 
 /** 去掉图片标记，只留下文字；避免答案区同时出现裸 URL 和缩略图。 */
-export function stripImageTokens(text) {
+export function stripImageTokens(text: any) {
   return String(text || "")
     .replace(MARKDOWN_IMAGE_RE, "")
     .replace(LOCAL_IMAGE_RE, " ")
@@ -73,7 +73,7 @@ export function stripImageTokens(text) {
 }
 
 /** 本地媒体走同源 assetUrl（会带访问令牌）；远程 URL 原样使用。 */
-export function resolveImageSrc(ref, assetUrl) {
+export function resolveImageSrc(ref: any, assetUrl: any) {
   const value = String(ref || "").trim();
   if (!value) return "";
   if (/^https?:\/\//i.test(value)) return value;

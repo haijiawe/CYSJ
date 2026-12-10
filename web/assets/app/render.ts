@@ -67,7 +67,7 @@ export function renderChatHeader() {
     character.creator ? `by ${creatorLabel(character.creator)}` : "",
     state.chatId ? chatLabel(state.chatId) : "",
   ].filter(Boolean);
-  $("#chatSub").innerHTML = bits.map((b) => `<span>${escapeHtml(b)}</span>`).join('<i class="sep"></i>');
+  $("#chatSub").innerHTML = bits.map((b: any) => `<span>${escapeHtml(b)}</span>`).join('<i class="sep"></i>');
 
   const avatar = $("#chatAvatar");
   const avatarFallback = $("#chatAvatarFallback");
@@ -104,7 +104,7 @@ export function renderChatHeader() {
   $("#sceneModel").textContent = `${state.globalSettings?.model || "—"} · T ${effective("temperature") ?? "—"}`;
 }
 
-function groupChatLabel(id) {
+function groupChatLabel(id: any) {
   if (!id) return "未选择对话";
   const raw = chatLabel(id);
   if (raw && raw !== id) return raw;
@@ -112,9 +112,9 @@ function groupChatLabel(id) {
   return index <= 0 ? "开场" : `对话 ${index + 1}`;
 }
 
-function renderGroupChatHeader(group) {
+function renderGroupChatHeader(group: any) {
   const scene = state.scene;
-  const cast = (state.characters || []).filter((card) => (scene?.castIds || []).includes(card.id));
+  const cast = (state.characters || []).filter((card: any) => (scene?.castIds || []).includes(card.id));
   const title = scene?.title || group.scene_name || group.name || "多人场景";
   const place = group.scene_name || group.name || "未命名场景";
   $("#chatTitle").textContent = title;
@@ -123,13 +123,13 @@ function renderGroupChatHeader(group) {
   $("#crumbCharacter").textContent = group.world_id || "未绑定世界";
   $("#crumbChat").textContent = state.groupChatId ? groupChatLabel(state.groupChatId) : "未选择对话";
   const strategy = cast.length > 1
-    ? ({ manual: "手动点名", round_robin: "轮转", mention: "点名/轮转", random: "随机", smart: "语义" }[group.speaker_strategy] || "手动点名")
+    ? (({ manual: "手动点名", round_robin: "轮转", mention: "点名/轮转", random: "随机", smart: "语义" } as Record<string, string>)[group.speaker_strategy] || "手动点名")
     : "单人场景";
   $("#chatSub").innerHTML = [
     `${cast.length} 位在场`,
     strategy,
     group.scenario ? clampText(group.scenario, 36) : "",
-  ].filter(Boolean).map((b) => `<span>${escapeHtml(b)}</span>`).join('<i class="sep"></i>');
+  ].filter(Boolean).map((b: any) => `<span>${escapeHtml(b)}</span>`).join('<i class="sep"></i>');
 
   const avatar = $("#chatAvatar");
   const avatarFallback = $("#chatAvatarFallback");
@@ -162,7 +162,7 @@ export function updateChatSelect() {
     const group = state.scene?.group;
     const ids = [...new Set([...(state.sceneChats || []), state.groupChatId].filter(Boolean))];
     select.disabled = !group || !ids.length;
-    select.innerHTML = ids.map((id) => `<option value="${escapeAttr(id)}"${id === state.groupChatId ? " selected" : ""}>${escapeHtml(groupChatLabel(id))}</option>`).join("");
+    select.innerHTML = ids.map((id: any) => `<option value="${escapeAttr(id)}"${id === state.groupChatId ? " selected" : ""}>${escapeHtml(groupChatLabel(id))}</option>`).join("");
     return;
   }
   if (!state.character) {
@@ -172,7 +172,7 @@ export function updateChatSelect() {
   }
   select.disabled = false;
   const ids = [...new Set([...(state.chats || []), state.chatId].filter(Boolean))];
-  select.innerHTML = ids.map((id) => `<option value="${escapeAttr(id)}"${id === state.chatId ? " selected" : ""}>${escapeHtml(chatLabel(id))}</option>`).join("");
+  select.innerHTML = ids.map((id: any) => `<option value="${escapeAttr(id)}"${id === state.chatId ? " selected" : ""}>${escapeHtml(chatLabel(id))}</option>`).join("");
 }
 
 export function renderQuickStrip() {
@@ -180,7 +180,7 @@ export function renderQuickStrip() {
   if (!strip) return;
   const items = state.quickReplies || [];
   strip.hidden = !items.length;
-  strip.innerHTML = items.map((item, index) =>
+  strip.innerHTML = items.map((item: any, index: any) =>
     `<button type="button" class="quick-chip" data-quick-index="${index}" title="${escapeAttr(item.message)}">${escapeHtml(item.label)}</button>`,
   ).join("");
 }

@@ -36,7 +36,7 @@ const el = {
 const state = {
   busy: false,
   polling: false,
-  selected: null,
+  selected: null as string | null,
   addressDirty: false,
   viewport: { width: 0, height: 0 },
   currentUrl: "",
@@ -44,7 +44,7 @@ const state = {
   lastError: "",
 };
 
-function setStatus(text, kind = "ok") {
+function setStatus(text: any, kind: any = "ok") {
   const label = el.status?.querySelector("span");
   if (label) label.textContent = text;
   el.status?.classList.toggle("is-error", kind === "error");
@@ -53,7 +53,7 @@ function setStatus(text, kind = "ok") {
 
 /// 嵌入 /agent 时把当前页面状态回传给父页面，父页面只做标题/状态展示，
 /// 不复制任何浏览器操作，避免出现第二套会话。
-function notifyParent(extra = {}) {
+function notifyParent(extra: any = {}) {
   if (!embed || window.parent === window) return;
   try {
     window.parent.postMessage(
@@ -67,10 +67,10 @@ function notifyParent(extra = {}) {
       },
       window.location.origin,
     );
-  } catch (_) {}
+  } catch (_: any) {}
 }
 
-function setBusy(value) {
+function setBusy(value: any) {
   el.typeSend.disabled = value;
   el.back.disabled = value;
   el.forward.disabled = value;
@@ -79,7 +79,7 @@ function setBusy(value) {
   el.scrollDown.disabled = value;
 }
 
-function normalizeAddress(raw) {
+function normalizeAddress(raw: any) {
   let value = String(raw || "").trim();
   if (!value) return "";
   if (/^https?:\/\//i.test(value)) return value;
@@ -88,11 +88,11 @@ function normalizeAddress(raw) {
   return `https://${value}`;
 }
 
-function displayUrl(url) {
+function displayUrl(url: any) {
   return !url || url === "about:blank" ? "" : url;
 }
 
-function setEmpty(title, detail) {
+function setEmpty(title: any, detail: any) {
   el.empty.hidden = false;
   el.shot.hidden = true;
   el.shotHint.hidden = true;
@@ -103,7 +103,7 @@ function setEmpty(title, detail) {
   if (paragraph && detail) paragraph.textContent = detail;
 }
 
-function renderElements(elements, blank = false) {
+function renderElements(elements: any, blank: any = false) {
   const list = Array.isArray(elements) ? elements.slice(0, 60) : [];
   el.elementCount.textContent = String(list.length);
   el.elements.replaceChildren();
@@ -164,12 +164,12 @@ function renderElements(elements, blank = false) {
   }
 }
 
-function textareaLabel(item) {
+function textareaLabel(item: any) {
   const text = String(item?.text || item?.name || "").replace(/\s+/g, " ").trim();
   return text ? `“${text.slice(0, 24)}”` : String(item?.tag || "输入框");
 }
 
-function applyState(data) {
+function applyState(data: any) {
   const screenshot = data?.screenshot || null;
   const url = String(data?.url || "");
   const isBlank = !url || url === "about:blank";
@@ -222,13 +222,13 @@ function applyState(data) {
   notifyParent();
 }
 
-async function refresh({ silent = false } = {}) {
+async function refresh({ silent = false }: any = {}) {
   if (state.busy || state.polling) return;
   state.polling = true;
   try {
     const data = await getJSON("api/agent/browser");
     applyState(data);
-  } catch (error) {
+  } catch (error: any) {
     const message = error?.message || "浏览器连接失败";
     if (!silent || message !== state.lastError) {
       setStatus(message, "error");
@@ -246,7 +246,7 @@ async function refresh({ silent = false } = {}) {
   }
 }
 
-async function act(payload, busyText = "正在操作…") {
+async function act(payload: any, busyText: any = "正在操作…") {
   if (state.busy) return;
   state.busy = true;
   setBusy(true);
@@ -266,7 +266,7 @@ async function act(payload, busyText = "正在操作…") {
       renderElements([], true);
       notifyParent();
     }
-  } catch (error) {
+  } catch (error: any) {
     toast(error?.message || "浏览器操作失败", true);
     setStatus(error?.message || "浏览器操作失败", "error");
     notifyParent({ error: error?.message || "浏览器操作失败" });
@@ -281,7 +281,7 @@ function bind() {
   el.address.addEventListener("input", () => {
     state.addressDirty = true;
   });
-  el.addressForm.addEventListener("submit", (event) => {
+  el.addressForm.addEventListener("submit", (event: any) => {
     event.preventDefault();
     const url = normalizeAddress(el.address.value);
     if (!url) return;
@@ -301,7 +301,7 @@ function bind() {
     window.open(state.currentUrl, "_blank", "noopener,noreferrer");
   });
 
-  el.shot.addEventListener("click", (event) => {
+  el.shot.addEventListener("click", (event: any) => {
     if (!state.viewport.width || !state.viewport.height) return;
     const rect = el.shot.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -314,7 +314,7 @@ function bind() {
   let wheelTimer = 0;
   el.shotWrap.addEventListener(
     "wheel",
-    (event) => {
+    (event: any) => {
       if (!state.currentUrl || state.currentUrl === "about:blank") return;
       event.preventDefault();
       wheelDelta += event.deltaY;
@@ -323,7 +323,7 @@ function bind() {
         const dy = Math.max(-1200, Math.min(1200, wheelDelta));
         wheelDelta = 0;
         if (!dy) return;
-        let point = null;
+        let point: any = null;
         if (state.viewport.width && state.viewport.height) {
           const rect = el.shot.getBoundingClientRect();
           if (rect.width && rect.height) {
@@ -362,7 +362,7 @@ function bind() {
     );
   });
 
-  el.typeText.addEventListener("keydown", (event) => {
+  el.typeText.addEventListener("keydown", (event: any) => {
     if (event.key === "Enter") {
       event.preventDefault();
       el.typeSend.click();
@@ -374,7 +374,7 @@ function bind() {
     void act({ action: "close" }, "正在关闭…");
   });
 
-  document.querySelectorAll("[data-browser-open]").forEach((button) => {
+  document.querySelectorAll("[data-browser-open]").forEach((button: any) => {
     button.addEventListener("click", () => {
       const url = button.dataset.browserOpen;
       if (url) void act({ action: "open", url }, "正在打开…");
@@ -385,7 +385,7 @@ function bind() {
     if (!document.hidden) void refresh({ silent: true });
   });
 
-  window.addEventListener("message", (event) => {
+  window.addEventListener("message", (event: any) => {
     if (event.origin !== window.location.origin || event.source !== window.parent) return;
     if (event.data?.type === "dimworld-browser-refresh") void refresh({ silent: true });
   });

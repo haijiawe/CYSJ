@@ -84,8 +84,8 @@ export async function loadDuplicateHint() {
   const { groups, cards } = duplicateCounts(duplicateScans);
   text.textContent = `${groups} 组同名成员 · ${cards} 张重复卡`;
   bar.title = duplicateScans
-    .map((scan) =>
-      `${scan.group_name}：${scan.duplicate_groups.map((item) => item.name).join("、")}`,
+    .map((scan: any) =>
+      `${scan.group_name}：${scan.duplicate_groups.map((item: any) => item.name).join("、")}`,
     )
     .join("\n");
   bar.hidden = false;
@@ -94,7 +94,7 @@ export async function loadDuplicateHint() {
 async function mergeDuplicates() {
   if (!duplicateScans.length) return;
   const detail = duplicateScans
-    .map((scan) => `${scan.group_name}：${scan.duplicate_groups.map((item) => item.name).join("、")}`)
+    .map((scan: any) => `${scan.group_name}：${scan.duplicate_groups.map((item: any) => item.name).join("、")}`)
     .join("\n");
   if (
     !window.confirm(
@@ -121,12 +121,12 @@ async function mergeDuplicates() {
     await loadCharacters(false);
     const sceneId = state.scene?.id;
     if (sceneId) {
-      const refreshed = state.scenes.find((item) => item.id === sceneId);
+      const refreshed = state.scenes.find((item: any) => item.id === sceneId);
       if (refreshed) state.scene = refreshed;
     }
     renderSceneNav();
     await loadDuplicateHint();
-  } catch (err) {
+  } catch (err: any) {
     toast(`合并失败：${(err as Error).message || err}`, true);
   } finally {
     if (button) button.disabled = false;
@@ -135,21 +135,21 @@ async function mergeDuplicates() {
 
 function visibleScenes() {
   const world = state.activeWorld || UNBOUND;
-  if (world === UNBOUND) return (state.scenes || []).filter((scene) => !scene.worldId);
-  return (state.scenes || []).filter((scene) => scene.worldId === world);
+  if (world === UNBOUND) return (state.scenes || []).filter((scene: any) => !scene.worldId);
+  return (state.scenes || []).filter((scene: any) => scene.worldId === world);
 }
 
-function sceneMatchesWorld(scene, world = state.activeWorld) {
+function sceneMatchesWorld(scene: any, world: any = state.activeWorld) {
   if (!world) return false;
   return (scene?.worldId || UNBOUND) === world;
 }
 
 function rebuildScenes() {
-  const actorWorld = new Map((state.actors || []).map((actor) => [actor.id, actor.world_id || null]));
+  const actorWorld = new Map((state.actors || []).map((actor: any) => [actor.id, actor.world_id || null]));
   const characterScenes = (state.characters || [])
     // 暗场来客是当前场景的 cast，不是一张新的单人场景；仍保留在角色库里。
-    .filter((card) => !(card.tags || []).includes("暗场来客"))
-    .map((card) => {
+    .filter((card: any) => !(card.tags || []).includes("暗场来客"))
+    .map((card: any) => {
       return {
         id: `character:${card.id}`,
         type: "character",
@@ -161,10 +161,10 @@ function rebuildScenes() {
         mode: "single",
       };
     });
-  const groupScenes = (state.groups || []).map((group) => {
+  const groupScenes = (state.groups || []).map((group: any) => {
     const worldId = group.world_id || null;
     // 场景只能出现本世界的成员，避免把别的世界角色带进当前舞台。
-    const castIds = [...(group.members || [])].filter((id) => actorWorld.get(id) === worldId);
+    const castIds = [...(group.members || [])].filter((id: any) => actorWorld.get(id) === worldId);
     return {
       id: `group:${group.id}`,
       type: "group",
@@ -177,7 +177,7 @@ function rebuildScenes() {
       completed: Boolean(group.metadata?.novel?.completed_at_ms),
     };
   });
-  state.scenes = [...characterScenes, ...groupScenes].sort((a, b) => {
+  state.scenes = [...characterScenes, ...groupScenes].sort((a: any, b: any) => {
     const world = String(a.worldId || "").localeCompare(String(b.worldId || ""), "zh-CN");
     return world || a.title.localeCompare(b.title, "zh-CN");
   });
@@ -191,17 +191,17 @@ function worldValues() {
   for (const scene of state.scenes || []) {
     if (scene.worldId && !map.has(scene.worldId)) map.set(scene.worldId, 0);
   }
-  return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], "zh-CN"));
+  return [...map.entries()].sort((a: any, b: any) => a[0].localeCompare(b[0], "zh-CN"));
 }
 
-function resolveWorld(preferred) {
+function resolveWorld(preferred: any) {
   const values = worldValues();
-  const names = new Set(values.map(([name]) => name));
+  const names = new Set(values.map(([name]: any) => name));
   if (preferred === UNBOUND) return UNBOUND;
   if (preferred && names.has(preferred)) return preferred;
-  const savedScene = (state.scenes || []).find((scene) => scene.id === localStorage.getItem(SCENE_KEY));
+  const savedScene = (state.scenes || []).find((scene: any) => scene.id === localStorage.getItem(SCENE_KEY));
   if (savedScene) return savedScene.worldId || UNBOUND;
-  const withScenes = values.find(([name]) => (state.scenes || []).some((scene) => scene.worldId === name));
+  const withScenes = values.find(([name]: any) => (state.scenes || []).some((scene: any) => scene.worldId === name));
   if (withScenes) return withScenes[0];
   if (values.length) return values[0][0];
   return UNBOUND;
@@ -211,29 +211,29 @@ function renderWorldSelect() {
   const select = $("#worldSelect");
   if (!select) return;
   const values = worldValues();
-  const legal = new Set([UNBOUND, ...values.map(([name]) => name)]);
+  const legal = new Set([UNBOUND, ...values.map(([name]: any) => name)]);
   if (!legal.has(state.activeWorld)) {
     state.activeWorld = resolveWorld(state.activeWorld);
     localStorage.setItem(WORLD_KEY, state.activeWorld);
   }
   const options = [
-    ...values.map(([name, count]) => [name, count ? `${name} · ${count} 条` : name]),
+    ...values.map(([name, count]: any) => [name, count ? `${name} · ${count} 条` : name]),
     [UNBOUND, "未绑定世界"],
   ];
-  select.innerHTML = options.map(([value, label]) =>
+  select.innerHTML = options.map(([value, label]: any) =>
     `<option value="${escapeAttr(value)}"${value === state.activeWorld ? " selected" : ""}>${escapeHtml(label)}</option>`,
   ).join("");
   const meta = $("#worldMeta");
   if (meta) {
     const count = visibleScenes().length;
-    const roleCount = (state.actors || []).filter((actor) => {
+    const roleCount = (state.actors || []).filter((actor: any) => {
       if (state.activeWorld === UNBOUND) return !actor.world_id;
       return actor.world_id === state.activeWorld;
     }).length;
     if (state.activeWorld === UNBOUND) {
       meta.textContent = `未绑定 · ${count} 个场景 · ${roleCount} 位角色`;
     } else {
-      const entries = values.find(([name]) => name === state.activeWorld)?.[1] || 0;
+      const entries = values.find(([name]: any) => name === state.activeWorld)?.[1] || 0;
       meta.textContent = `${entries} 条设定 · ${count} 个场景 · ${roleCount} 位角色`;
     }
   }
@@ -255,7 +255,7 @@ function renderSceneList() {
     }</span></div>`;
     return;
   }
-  list.innerHTML = scenes.map((scene) => {
+  list.innerHTML = scenes.map((scene: any) => {
     const active = state.scene?.id === scene.id ? " active" : "";
     const kind = scene.mode === "group" ? "多人" : "单人";
     return `<button class="scene-item${active}" data-scene-id="${escapeAttr(scene.id)}" type="button">
@@ -284,7 +284,7 @@ function renderSceneCast() {
   renderCharacters();
 }
 
-function sceneChatLabel(id, index = 0) {
+function sceneChatLabel(id: any, index: any = 0) {
   const raw = chatLabel(id);
   if (raw && raw !== id) return raw;
   return index === 0 ? "开场" : `对话 ${index + 1}`;
@@ -306,7 +306,7 @@ function renderSceneChats() {
     list.innerHTML = '<div class="empty-state small"><span>还没有对话。</span></div>';
     return;
   }
-  list.innerHTML = chats.map((id, index) => {
+  list.innerHTML = chats.map((id: any, index: any) => {
     const isActive = id === active ? " active" : "";
     return `<button class="scene-chat${isActive}" data-scene-chat="${escapeAttr(id)}" type="button">
       <span class="scene-chat-pin" aria-hidden="true"></span>
@@ -354,11 +354,11 @@ function renderSpeakerSelect() {
     select.innerHTML = "";
     return;
   }
-  const names = new Map((state.characters || []).map((card) => [card.id, card.name]));
+  const names = new Map((state.characters || []).map((card: any) => [card.id, card.name]));
   const auto = group.speaker_strategy === "manual"
     ? ""
     : '<option value="">自动选人</option>';
-  select.innerHTML = auto + members.map((id) =>
+  select.innerHTML = auto + members.map((id: any) =>
     `<option value="${escapeAttr(id)}">${escapeHtml(names.get(id) || id)}</option>`,
   ).join("");
   select.value = state.sceneSpeakerId;
@@ -409,7 +409,7 @@ export async function initScenes() {
   if (!navigationBound) bindSceneNav();
   loadDuplicateHint().catch(() => {});
   const saved = localStorage.getItem(SCENE_KEY);
-  let scene = saved ? state.scenes.find((item) => item.id === saved) : null;
+  let scene = saved ? state.scenes.find((item: any) => item.id === saved) : null;
   if (scene && !sceneMatchesWorld(scene, state.activeWorld)) scene = null;
   if (!scene) scene = visibleScenes()[0] || null;
   if (scene) {
@@ -428,7 +428,7 @@ export async function refreshSceneCast() {
   if (!sceneId) return;
   await loadCharacters(false);
   await loadSceneCatalog();
-  const scene = state.scenes.find((item) => item.id === sceneId);
+  const scene = state.scenes.find((item: any) => item.id === sceneId);
   if (!scene) {
     renderSceneNav();
     return;
@@ -447,8 +447,8 @@ export async function refreshSceneCast() {
   renderChatHeader();
 }
 
-export async function openScene(sceneId, { render = true } = {}) {
-  const scene = (state.scenes || []).find((item) => item.id === sceneId);
+export async function openScene(sceneId: any, { render = true }: any = {}) {
+  const scene = (state.scenes || []).find((item: any) => item.id === sceneId);
   if (!scene) return;
   state.scene = scene;
   localStorage.setItem(SCENE_KEY, scene.id);
@@ -470,7 +470,7 @@ export async function openScene(sceneId, { render = true } = {}) {
   await openGroupScene(scene, { render });
 }
 
-async function openGroupScene(scene, { render = true } = {}) {
+async function openGroupScene(scene: any, { render = true }: any = {}) {
   const group = scene.group;
   state.scene = scene;
   state.sceneMode = "group";
@@ -488,7 +488,7 @@ async function openGroupScene(scene, { render = true } = {}) {
   const worldId = group.world_id || scene.worldId || "";
   if (firstId) {
     state.character = await getJSON(`api/characters/${encodeURIComponent(firstId)}`).catch(() => null);
-    state.actor = (state.actors || []).find((actor) => actor.id === firstId) || null;
+    state.actor = (state.actors || []).find((actor: any) => actor.id === firstId) || null;
     state.worldEntries = worldId
       ? await getJSON(worldInfoPath(firstId)).catch(() => [])
       : [];
@@ -499,7 +499,7 @@ async function openGroupScene(scene, { render = true } = {}) {
   }
   try {
     state.sceneChats = await getJSON(`api/groups/${encodeURIComponent(group.id)}/chats`);
-  } catch (err) {
+  } catch (err: any) {
     state.sceneChats = [];
     toast(`群会话加载失败：${err.message}`, true);
   }
@@ -515,7 +515,7 @@ async function openGroupScene(scene, { render = true } = {}) {
   document.dispatchEvent(new CustomEvent("dimworld:scene-changed", { detail: { sceneId: scene.id } }));
 }
 
-export async function loadGroupChat(groupId, chatId, { render = true } = {}) {
+export async function loadGroupChat(groupId: any, chatId: any, { render = true }: any = {}) {
   const scene = state.scene;
   if (!scene?.group || scene.group.id !== groupId) return;
   const loadSeq = ++groupChatLoadSeq;
@@ -539,7 +539,7 @@ export async function loadGroupChat(groupId, chatId, { render = true } = {}) {
     scrollMessagesToBottom();
     document.dispatchEvent(new CustomEvent("dimworld:chat-loaded"));
     document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
-  } catch (err) {
+  } catch (err: any) {
     if (loadSeq !== groupChatLoadSeq) return;
     toast(`对话加载失败：${err.message}`, true);
     state.groupChat = null;
@@ -561,7 +561,7 @@ export async function newSceneChat() {
       await loadGroupChat(group.id, chatId);
       renderSceneNav();
       toast("已新建对话");
-    } catch (err) {
+    } catch (err: any) {
       toast(`新建对话失败：${err.message}`, true);
     }
     return;
@@ -571,7 +571,7 @@ export async function newSceneChat() {
   renderSceneNav();
 }
 
-export function selectSceneSpeaker(id) {
+export function selectSceneSpeaker(id: any) {
   if (state.sceneMode !== "group" || !state.scene) return;
   if (!(state.scene.castIds || []).includes(id)) return;
   state.sceneSpeakerId = id;
@@ -594,9 +594,9 @@ function timestampChatId() {
   return `chat-${date}-${time}`;
 }
 
-function sceneWorldOptions(selected) {
+function sceneWorldOptions(selected: any) {
   const values = worldValues();
-  const options = values.map(([name, count]) =>
+  const options = values.map(([name, count]: any) =>
     `<option value="${escapeAttr(name)}"${name === selected ? " selected" : ""}>${escapeHtml(count ? `${name} · ${count} 条` : name)}</option>`,
   ).join("");
   return `<option value=""${selected ? "" : " selected"}>未绑定世界</option>${options}`;
@@ -613,16 +613,16 @@ function openNewSceneModal() {
   const defaultWorld = state.activeWorld && state.activeWorld !== UNBOUND
     ? state.activeWorld
     : state.scene?.worldId || "";
-  const actorWorld = new Map((state.actors || []).map((actor) => [actor.id, actor.world_id || null]));
+  const actorWorld = new Map((state.actors || []).map((actor: any) => [actor.id, actor.world_id || null]));
   const renderCastPicker = () => {
     const picker = $("#newSceneCast");
     if (!picker) return;
     const world = $("#newSceneWorld")?.value || "";
-    const previous = new Set($$("#newSceneCast input:checked").map((box) => box.value));
+    const previous = new Set($$("#newSceneCast input:checked").map((box: any) => box.value));
     // 未绑定世界的场景也只显示未绑定角色，不把别的世界角色带进来。
-    const cards = state.characters.filter((card) => (actorWorld.get(card.id) || null) === (world || null));
+    const cards = state.characters.filter((card: any) => (actorWorld.get(card.id) || null) === (world || null));
     picker.innerHTML = cards.length
-      ? cards.map((card) => `<label class="scene-cast-option">
+      ? cards.map((card: any) => `<label class="scene-cast-option">
           <input type="checkbox" data-new-scene-cast value="${escapeAttr(card.id)}"${previous.has(card.id) ? " checked" : ""}>
           <span>${escapeHtml(card.name)}</span>
         </label>`).join("")
@@ -680,7 +680,7 @@ function openNewSceneModal() {
       const name = $("#newSceneName").value.trim();
       const world = $("#newSceneWorld").value || null;
       const scenario = $("#newSceneScenario").value.trim() || null;
-      const members = $$("#newSceneCast input:checked").map((box) => box.value);
+      const members = $$("#newSceneCast input:checked").map((box: any) => box.value);
       if (!name) throw new Error("先写一个场景名");
       if (mode === "single" && members.length !== 1) throw new Error("单人场景只能选 1 位角色");
       if (mode === "group" && members.length < 2) throw new Error("多人场景至少选 2 位角色");
@@ -695,7 +695,7 @@ function openNewSceneModal() {
       });
       await postJSON(`api/groups/${encodeURIComponent(saved.id)}/chats`, { chat_id: timestampChatId() });
       await loadSceneCatalog();
-      const scene = state.scenes.find((item) => item.type === "group" && item.group.id === saved.id);
+      const scene = state.scenes.find((item: any) => item.type === "group" && item.group.id === saved.id);
       if (scene) {
         state.activeWorld = scene.worldId || UNBOUND;
         localStorage.setItem(WORLD_KEY, state.activeWorld);
@@ -707,8 +707,8 @@ function openNewSceneModal() {
 }
 
 async function distillScene(
-  groupArg = state.scene?.group,
-  chatIdArg = state.groupChatId || "",
+  groupArg: any = state.scene?.group,
+  chatIdArg: any = state.groupChatId || "",
   options: any = {},
 ) {
   const group = groupArg;
@@ -735,7 +735,7 @@ async function distillScene(
       : "";
     const body = `<div class="novel-facts">
       <p class="creator-note">${options.auto ? "这一场已经结束，先自动提取了候选；" : ""}只写对话里能指回原句的事实；取消勾选就不写入。${result.dropped ? ` 另有 ${result.dropped} 条缺证据已丢弃。` : ""}</p>
-      ${entries.map((entry, index) => `<label class="novel-fact-row">
+      ${entries.map((entry: any, index: any) => `<label class="novel-fact-row">
         <input type="checkbox" data-fact-pick="${index}" checked>
         <span>
           <b>${escapeHtml(entry.comment || "未命名事实")}</b>
@@ -758,11 +758,11 @@ async function distillScene(
       },
       onConfirm: async () => {
         const picked = [...document.querySelectorAll("#modalBody [data-fact-pick]:checked")]
-          .map((box) => Number(box.dataset.factPick))
-          .filter((index) => Number.isInteger(index) && entries[index]);
+          .map((box: any) => Number(box.dataset.factPick))
+          .filter((index: any) => Number.isInteger(index) && entries[index]);
         if (!picked.length) throw new Error("至少勾选一条要写入的事实");
         const applied = await postJSON(`api/groups/${encodeURIComponent(group.id)}/novel/distill/apply`, {
-          entries: picked.map((index) => entries[index]),
+          entries: picked.map((index: any) => entries[index]),
         });
         group.metadata = group.metadata || {};
         group.metadata.novel = group.metadata.novel || {};
@@ -771,7 +771,7 @@ async function distillScene(
         options.onDone?.();
       },
     });
-  } catch (err) {
+  } catch (err: any) {
     toast(err.message, true);
     options.onError?.();
   } finally {
@@ -789,7 +789,7 @@ async function goNextScene() {
   if (button) button.disabled = true;
   try {
     const result = await postJSON(`api/groups/${encodeURIComponent(group.id)}/next-scene`, {});
-    const saved = (state.groups || []).find((item) => item.id === group.id);
+    const saved = (state.groups || []).find((item: any) => item.id === group.id);
     if (saved) {
       saved.metadata = saved.metadata || {};
       saved.metadata.novel = saved.metadata.novel || {};
@@ -820,7 +820,7 @@ async function goNextScene() {
       return;
     }
     await finish();
-  } catch (err) {
+  } catch (err: any) {
     toast(err.message, true);
   } finally {
     if (button) button.disabled = false;
@@ -829,45 +829,45 @@ async function goNextScene() {
 
 function bindSceneNav() {
   navigationBound = true;
-  $("#worldSelect")?.addEventListener("change", async (event) => {
+  $("#worldSelect")?.addEventListener("change", async (event: any) => {
     state.activeWorld = event.target.value;
     localStorage.setItem(WORLD_KEY, state.activeWorld);
     const scenes = visibleScenes();
-    if (state.scene && !scenes.some((scene) => scene.id === state.scene.id)) {
+    if (state.scene && !scenes.some((scene: any) => scene.id === state.scene.id)) {
       if (scenes.length) await openScene(scenes[0].id);
       else clearSceneStage();
     }
     renderSceneNav();
   });
-  $("#sceneList")?.addEventListener("click", (event) => {
+  $("#sceneList")?.addEventListener("click", (event: any) => {
     const button = event.target.closest("[data-scene-id]");
     if (!button) return;
-    openScene(button.dataset.sceneId).catch((err) => toast(err.message, true));
+    openScene(button.dataset.sceneId).catch((err: any) => toast(err.message, true));
   });
   $("#newSceneBtn")?.addEventListener("click", openNewSceneModal);
   $("#sceneDupesBtn")?.addEventListener("click", () => {
-    mergeDuplicates().catch((err) => toast(err.message, true));
+    mergeDuplicates().catch((err: any) => toast(err.message, true));
   });
   $("#nextSceneBtn")?.addEventListener("click", () => {
-    goNextScene().catch((err) => toast(err.message, true));
+    goNextScene().catch((err: any) => toast(err.message, true));
   });
   $("#distillSceneBtn")?.addEventListener("click", () => {
-    distillScene().catch((err) => toast(err.message, true));
+    distillScene().catch((err: any) => toast(err.message, true));
   });
   $("#newSceneChatBtn")?.addEventListener("click", () => {
-    newSceneChat().catch((err) => toast(err.message, true));
+    newSceneChat().catch((err: any) => toast(err.message, true));
   });
-  $("#sceneChatList")?.addEventListener("click", (event) => {
+  $("#sceneChatList")?.addEventListener("click", (event: any) => {
     const button = event.target.closest("[data-scene-chat]");
     if (!button || !state.scene) return;
     const chatId = button.dataset.sceneChat;
     if (state.sceneMode === "group") {
-      loadGroupChat(state.scene.group.id, chatId).catch((err) => toast(err.message, true));
+      loadGroupChat(state.scene.group.id, chatId).catch((err: any) => toast(err.message, true));
     } else {
-      loadChat(state.character.id, chatId).catch((err) => toast(err.message, true));
+      loadChat(state.character.id, chatId).catch((err: any) => toast(err.message, true));
     }
   });
-  $("#sceneSpeaker")?.addEventListener("change", (event) => {
+  $("#sceneSpeaker")?.addEventListener("change", (event: any) => {
     state.sceneSpeakerId = event.target.value || "";
     renderSceneCast();
   });
@@ -884,10 +884,10 @@ function bindSceneNav() {
   document.addEventListener("dimworld:scene-changed", () => {
     renderSceneNav();
   });
-  document.addEventListener("dimworld:switch-scene", (event) => {
+  document.addEventListener("dimworld:switch-scene", (event: any) => {
     const sceneId = event.detail?.id;
     if (!sceneId) return;
-    openScene(sceneId).catch((err) => toast(err.message, true));
+    openScene(sceneId).catch((err: any) => toast(err.message, true));
   });
 }
 
@@ -912,7 +912,7 @@ function clearSceneStage() {
   renderAll();
 }
 
-function appendUserRow(text) {
+function appendUserRow(text: any) {
   const userName = effective("user_name") || "旅人";
   const row = document.createElement("div");
   row.className = "msg user";
@@ -926,7 +926,7 @@ function appendUserRow(text) {
   return row;
 }
 
-function appendNarratorRow(text, anchor) {
+function appendNarratorRow(text: any, anchor: any) {
   const row = document.createElement("div");
   row.className = "msg narrator";
   row.innerHTML = `<div class="msg-body">
@@ -942,14 +942,14 @@ function appendNarratorRow(text, anchor) {
   return row;
 }
 
-function speakerAvatar(speaker, fallback) {
+function speakerAvatar(speaker: any, fallback: any) {
   const url = speaker ? avatarUrl(speaker) : "";
   const initial = escapeHtml(firstChar(speaker?.name || fallback || "角"));
   if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;
   return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
 }
 
-function appendSpeakerStreaming(speaker) {
+function appendSpeakerStreaming(speaker: any) {
   const row = document.createElement("div");
   row.className = "msg streaming";
   row.style.display = "none";
@@ -964,7 +964,7 @@ function appendSpeakerStreaming(speaker) {
   return row;
 }
 
-function setTurnVisual(row, turnType, threadId) {
+function setTurnVisual(row: any, turnType: any, threadId: any) {
   if (!row) return;
   const turn = (turnType || "").trim();
   const thread = (threadId || "").trim();
@@ -975,7 +975,7 @@ function setTurnVisual(row, turnType, threadId) {
   row.classList.toggle("aside-thread", thread.startsWith("aside-"));
 }
 
-function setReplyTarget(row, target, asideTo) {
+function setReplyTarget(row: any, target: any, asideTo: any) {
   const label = row?.querySelector(".msg-reply");
   if (!label) return;
   const name = (target || "").trim();
@@ -990,11 +990,11 @@ function setReplyTarget(row, target, asideTo) {
 }
 
 function currentSpeaker() {
-  const cast = (state.characters || []).filter((card) => (state.scene?.castIds || []).includes(card.id));
-  return cast.find((card) => card.id === state.sceneSpeakerId) || cast[0] || null;
+  const cast = (state.characters || []).filter((card: any) => (state.scene?.castIds || []).includes(card.id));
+  return cast.find((card: any) => card.id === state.sceneSpeakerId) || cast[0] || null;
 }
 
-async function groupRequest(groupId, chatId, path, body, signal) {
+async function groupRequest(groupId: any, chatId: any, path: any, body: any, signal: any) {
   const response = await fetch(
     apiUrl(`api/groups/${encodeURIComponent(groupId)}/chats/${encodeURIComponent(chatId)}/${path}`),
     withToken({
@@ -1011,13 +1011,13 @@ async function groupRequest(groupId, chatId, path, body, signal) {
   }
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
-    try { message = (await response.json()).error || message; } catch (_) {}
+    try { message = (await response.json()).error || message; } catch (_: any) {}
     throw new Error(message);
   }
   return response;
 }
 
-export async function sendSceneMessage(mode = "normal", speakerId = "") {
+export async function sendSceneMessage(mode: any = "normal", speakerId: any = "") {
   const scene = state.scene;
   const group = scene?.group;
   if (!scene || !group) return;
@@ -1031,9 +1031,9 @@ export async function sendSceneMessage(mode = "normal", speakerId = "") {
     toast("先写一句，或者点「继续」让角色接话", true);
     return;
   }
-  const cast = (state.characters || []).filter((card) => (scene.castIds || []).includes(card.id));
+  const cast = (state.characters || []).filter((card: any) => (scene.castIds || []).includes(card.id));
   const speaker = speakerId
-    ? cast.find((card) => card.id === speakerId) || null
+    ? cast.find((card: any) => card.id === speakerId) || null
     : currentSpeaker();
   if (!speaker) {
     toast("这个场景还没有角色", true);
@@ -1044,8 +1044,8 @@ export async function sendSceneMessage(mode = "normal", speakerId = "") {
   setStreaming(true);
   const speakerSelect = $("#sceneSpeaker");
   if (speakerSelect) speakerSelect.disabled = true;
-  let row = null;
-  let target = null;
+  let row: any = null;
+  let target: any = null;
   if (mode === "normal") {
     renderGroupMessagesForSend();
     appendUserRow(text);
@@ -1069,7 +1069,7 @@ export async function sendSceneMessage(mode = "normal", speakerId = "") {
       },
       state.controller.signal,
     );
-    await readSSE(response, (event) => {
+    await readSSE(response, (event: any) => {
       if (event.type === "reasoning") {
         renderReasoning(row, event.text || "");
       } else if (event.type === "delta") {
@@ -1082,7 +1082,7 @@ export async function sendSceneMessage(mode = "normal", speakerId = "") {
     });
     setStreaming(false);
     await loadGroupChat(group.id, state.groupChatId);
-  } catch (err) {
+  } catch (err: any) {
     if (err.name === "AbortError") {
       setStreaming(false);
       await loadGroupChat(group.id, state.groupChatId).catch(() => {});
@@ -1138,7 +1138,7 @@ export async function runFreeScene() {
       },
       state.controller.signal,
     );
-    await readSSE(response, (event) => {
+    await readSSE(response, (event: any) => {
       if (event.type === "scene_start") {
         // 旧版服务端仍可能把旁白放在 scene_start；新版会在演员生成期间
         // 单独发 scene_narration，插到刚回显的用户行前面。
@@ -1222,11 +1222,11 @@ export async function runFreeScene() {
         if (messages[i].is_user) { lastUser = i; break; }
       }
       const hasAfter = lastUser >= 0
-        && messages.slice(lastUser + 1).some((msg) => msg.extra?.narrator === true);
+        && messages.slice(lastUser + 1).some((msg: any) => msg.extra?.narrator === true);
       if (!hasAfter) await requestSceneNarration(text);
     }
     if (actorErrors.length) {
-      const who = [...new Set(actorErrors.map((item) => item.name))].join("、");
+      const who = [...new Set(actorErrors.map((item: any) => item.name))].join("、");
       toast(
         actorDone === 0
           ? `本轮没有角色开口：${actorErrors[0].message}`
@@ -1235,7 +1235,7 @@ export async function runFreeScene() {
       );
     }
     setStreaming(false);
-  } catch (err) {
+  } catch (err: any) {
     if (err.name === "AbortError") {
       setStreaming(false);
       await loadGroupChat(group.id, state.groupChatId).catch(() => {});
@@ -1278,7 +1278,7 @@ export async function insertSceneNarration() {
     input.value = "";
     await loadGroupChat(group.id, state.groupChatId);
     toast("旁白已插入");
-  } catch (err) {
+  } catch (err: any) {
     toast(`插入旁白失败：${err.message}`, true);
   }
 }
@@ -1292,14 +1292,14 @@ function currentNarratorSceneKey() {
 
 function hasSceneNarrator() {
   const key = currentNarratorSceneKey();
-  return (state.groupChat?.messages || []).some((msg) => {
+  return (state.groupChat?.messages || []).some((msg: any) => {
     if (msg.extra?.narrator !== true) return false;
     const tagged = msg.extra?.scene || "";
     return !tagged || tagged === key;
   });
 }
 
-async function requestSceneNarration(focus) {
+async function requestSceneNarration(focus: any) {
   const group = state.scene?.group;
   if (!group || !state.groupChatId) return false;
   try {
@@ -1309,7 +1309,7 @@ async function requestSceneNarration(focus) {
     });
     await loadGroupChat(group.id, state.groupChatId);
     return true;
-  } catch (err) {
+  } catch (err: any) {
     console.warn("旁白生成失败", err);
     return false;
   }
@@ -1340,7 +1340,7 @@ function shouldAutoNarrate() {
   const turnsInScene = Number(
     state.groupChat?.header?.chat_metadata?.dimworld_director?.turns_in_scene || 0,
   );
-  const userTurns = (state.groupChat?.messages || []).filter((msg) => msg.is_user).length;
+  const userTurns = (state.groupChat?.messages || []).filter((msg: any) => msg.is_user).length;
   return turnsInScene === 0 && userTurns <= 1;
 }
 
@@ -1355,13 +1355,13 @@ function cloneGroupChat() {
   return JSON.parse(JSON.stringify(state.groupChat));
 }
 
-async function saveGroupChatState(chat) {
+async function saveGroupChatState(chat: any) {
   await putJSON(groupChatPath(), chat);
   state.groupChat = chat;
   renderGroupMessages();
 }
 
-export async function groupMessageAction(action, index) {
+export async function groupMessageAction(action: any, index: any) {
   const current = state.groupChat?.messages?.[index];
   if (!current) return;
   if (action === "edit") {

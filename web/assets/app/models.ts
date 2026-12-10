@@ -33,7 +33,7 @@ export async function loadModelCatalog(): Promise<void> {
     state.modelCatalog = Array.isArray(data.models) ? data.models : [];
     state.modelCatalogDefault = data.default_reasoning_effort || "";
     state.modelCatalogCurrent = data.current || "";
-  } catch (err) {
+  } catch (err: any) {
     // 网关目录只是设置辅助；失败不能挡住角色和聊天。
     state.modelCatalog = [];
     state.modelCatalogDefault = "";
@@ -56,7 +56,7 @@ export function reasoningLevelsFor(id: string): string[] {
   const entry = modelEntry(id);
   if (entry && entry.reasoning === false) return ["none"];
   const levels = entry?.reasoning_levels || [];
-  const clean = levels.map((level) => String(level).trim()).filter(Boolean);
+  const clean = levels.map((level: any) => String(level).trim()).filter(Boolean);
   return clean.length ? clean : FALLBACK_LEVELS.slice();
 }
 

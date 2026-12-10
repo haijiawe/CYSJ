@@ -28,7 +28,7 @@ function reasoningOptionsHtml(selected: string, levels: string[]): string {
     : "跟随会话/预设（不指定）";
   const options = [
     `<option value=""${value ? "" : " selected"}>${followLabel}</option>`,
-    ...supported.map((level) => {
+    ...supported.map((level: any) => {
       const label = EFFORT_LABELS[level] || level;
       const suffix = levels.includes(level) ? "" : " · 该模型未声明";
       return `<option value="${escapeAttr(level)}"${level === value ? " selected" : ""}>${escapeHtml(label + suffix)}</option>`;
@@ -51,7 +51,7 @@ export function refreshActorModelMeta() {
 }
 
 
-export function fieldBlock(label, text, extra = "") {
+export function fieldBlock(label: any, text: any, extra: any = "") {
   const empty = !String(text || "").trim();
   return `
       <div class="field">
@@ -78,7 +78,7 @@ export function renderCharacterInspector() {
   const actorLevels = reasoningLevelsFor(actorModelId);
   const actorEffort = String(state.actor?.reasoning_effort || "");
   const modelOptions = (state.modelCatalog || [])
-    .map((entry) => {
+    .map((entry: any) => {
       const id = String(entry?.id || "").trim();
       if (!id) return "";
       const label = entry?.display_name ? ` — ${entry.display_name}` : "";
@@ -94,7 +94,7 @@ export function renderCharacterInspector() {
           <div class="portrait-name">${escapeHtml(character.name)}</div>
           <div class="portrait-tags">
             <span class="pill brass">${escapeHtml(tags[0] || "角色卡")}</span>
-            ${tags.slice(1).map((tag) => `<span class="pill">${escapeHtml(tag)}</span>`).join("")}
+            ${tags.slice(1).map((tag: any) => `<span class="pill">${escapeHtml(tag)}</span>`).join("")}
           </div>
         </div>
       </div>
@@ -107,7 +107,7 @@ export function renderCharacterInspector() {
         <div class="field-head"><span class="field-label">开场白</span><span class="spacer"></span><span class="badge">${greetings.length} 条</span></div>
         <div class="greeting-picker">
           <select id="greetingSelect" class="chat-select greeting-select" aria-label="选择开场白">
-            ${greetings.map((item, index) => `<option value="${index}"${index === greetingIndex ? " selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+            ${greetings.map((item: any, index: any) => `<option value="${index}"${index === greetingIndex ? " selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
           </select>
           <button class="ghost-btn" type="button" data-action="new-chat-greeting">用此开场新建</button>
         </div>
@@ -162,14 +162,14 @@ export function renderWorld() {
   }
   const entries = state.worldEntries || [];
   const disabled = new Set(state.chatSettings?.disabled_world_info || []);
-  const active = entries.filter((entry) => !entry.disable && !disabled.has(entry.uid));
+  const active = entries.filter((entry: any) => !entry.disable && !disabled.has(entry.uid));
   if (count) count.textContent = `${active.length} / ${entries.length}`;
   if (!entries.length) {
     list.innerHTML = `<div class="empty-state small"><span>没有可用的世界书条目。角色卡内嵌书或 data/worlds 里放 JSON。</span></div>`;
     renderWorldParams();
     return;
   }
-  list.innerHTML = entries.map((entry) => {
+  list.innerHTML = entries.map((entry: any) => {
     const on = !entry.disable && !disabled.has(entry.uid);
     const keys = (entry.key || []).join(" / ");
     const title = entry.comment || (entry.key || [])[0] || `条目 ${entry.uid}`;
@@ -199,9 +199,9 @@ export function renderWorldParams() {
       <div class="model-row"><span>本会话关闭</span><span>${disabled} 条</span></div>`;
 }
 
-export async function toggleWorld(uid) {
+export async function toggleWorld(uid: any) {
   if (!state.chatId) return;
-  const entry = state.worldEntries.find((item) => item.uid === uid);
+  const entry = state.worldEntries.find((item: any) => item.uid === uid);
   if (!entry || entry.disable) return;
   const disabled = new Set(state.chatSettings?.disabled_world_info || []);
   if (disabled.has(uid)) disabled.delete(uid); else disabled.add(uid);
