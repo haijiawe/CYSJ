@@ -3,7 +3,7 @@ import { clampText, escapeAttr, escapeHtml, firstChar } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { avatarUrl } from "./format.ts";
-import { defaultReasoningEffort, modelHint, reasoningLevelsFor } from "./models.ts";
+import { defaultReasoningEffort, modelDetail, modelHint, reasoningLevelsFor } from "./models.ts";
 import { persistSettings } from "./settings.ts";
 import { greetingList } from "./chats.ts";
 import { renderChatHeader } from "./render.ts";
@@ -42,6 +42,8 @@ export function refreshActorModelMeta() {
   select.innerHTML = reasoningOptionsHtml(current, reasoningLevelsFor(modelId));
   const hint = $("#actorModelMeta");
   if (hint) hint.textContent = modelHint(modelId);
+  const detail = $("#actorModelDetail");
+  if (detail) detail.textContent = modelDetail(modelId);
 }
 
 
@@ -115,6 +117,7 @@ export function renderCharacterInspector() {
         <label class="field-input-label" style="margin-top:8px">角色模型<input class="field-input" id="actorModel" list="actorModelOptions" type="text" value="${escapeAttr(state.actor?.model || "")}" placeholder="留空用全局演员模型；可从网关型号里选"></label>
         <datalist id="actorModelOptions">${modelOptions}</datalist>
         <div class="field-text dim" id="actorModelMeta">${escapeHtml(modelHint(actorModelId))}</div>
+        <div class="field-text dim" id="actorModelDetail">${escapeHtml(modelDetail(actorModelId))}</div>
         <label class="field-input-label" style="margin-top:8px">思路强度<select class="field-input" id="actorReasoningEffort">
           ${reasoningOptionsHtml(actorEffort, actorLevels)}
         </select></label>

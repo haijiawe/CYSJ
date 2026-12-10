@@ -7,13 +7,22 @@ export interface ModelCatalogEntry {
   display_name?: string | null;
   owned_by?: string | null;
   context_length?: number | null;
+  context_window?: number | null;
+  max_input_tokens?: number | null;
   max_output_tokens?: number | null;
+  created?: number | null;
+  created_at?: string | null;
+  object?: string | null;
+  type?: string | null;
+  magpie_label?: string | null;
   reasoning?: boolean;
   reasoning_levels?: string[];
   tool_call?: boolean;
   supported_parameters?: string[];
   input_modalities?: string[];
   output_modalities?: string[];
+  native_endpoints?: string[];
+  pricing?: Record<string, string>;
 }
 
 const FALLBACK_LEVELS = ["none", "low", "medium", "high", "max"];
@@ -65,16 +74,37 @@ export function modelHint(id: string): string {
   }
   const name = entry.display_name ? `${entry.display_name}（${entry.id}）` : entry.id;
   const context = formatTokenCount(entry.context_length);
+  const input = formatTokenCount(entry.max_input_tokens);
   const output = formatTokenCount(entry.max_output_tokens);
   const levels = entry.reasoning === false ? ["不支持"] : reasoningLevelsFor(key);
   const capabilities = capabilityLabels(entry);
   const detail = [
     `上下文 ${context}`,
+    `最大输入 ${input}`,
     `最大输出 ${output}`,
     `思路 ${levels.join(" / ")}`,
     `能力 ${capabilities.join(" / ") || "未声明"}`,
   ];
   return `${name} · ${detail.join(" · ")}`;
+}
+
+export function modelDetail(id: string): string {
+  const key = String(id || "").trim();
+  const entry = modelEntry(key);
+  if (!entry) return "";
+  const details: string[] = [];
+  if (entry.context_window && entry.context_window !== entry.context_length) {
+    details.push(`窗口 ${formatTokenCount(entry.context_window)}`);
+  }
+  if (entry.native_endpoints?.length) {
+    details.push(`端点 ${entry.native_endpoints.join(" / ")}`);
+  }
+  const prices = pricingLabels(entry.pricing);
+  if (prices.length) details.push(`价格 ${prices.join(" · ")}`);
+  if (entry.created_at) details.push(`发布 ${String(entry.created_at).slice(0, 10)}`);
+  if (entry.magpie_label) details.push(`网关标签 ${entry.magpie_label}`);
+  if (entry.type || entry.object) details.push(`档案 ${[entry.type, entry.object].filter(Boolean).join(" / ")}`);
+  return details.join(" · ");
 }
 
 function capabilityLabels(entry: ModelCatalogEntry): string[] {
@@ -91,6 +121,27 @@ function capabilityLabels(entry: ModelCatalogEntry): string[] {
   if (output.includes("image")) labels.push("图片输出");
   if (output.includes("audio")) labels.push("音频输出");
   return labels;
+}
+
+function pricingLabels(pricing?: Record<string, string>): string[] {
+  if (!pricing) return [];
+  const labels: string[] = [];
+  const input = pricePerMillion(pricing.prompt);
+  const output = pricePerMillion(pricing.completion);
+  const cache = pricePerMillion(pricing.input_cache_read);
+  if (input) labels.push(`${input} 输入`);
+  if (output) labels.push(`${output} 输出`);
+  if (cache) labels.push(`${cache} 缓存读`);
+  return labels;
+}
+
+function pricePerMillion(value?: string): string {
+  if (value === undefined || value === null || value === "") return "";
+  const number = Number(value);
+  if (!Number.isFinite(number)) return String(value);
+  if (number === 0) return "免费";
+  const perMillion = number * 1_000_000;
+  return `$${perMillion >= 1 ? perMillion.toFixed(2) : perMillion.toFixed(3)}/M`;
 }
 
 function formatTokenCount(value?: number | null): string {

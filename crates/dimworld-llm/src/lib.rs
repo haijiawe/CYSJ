@@ -11,6 +11,7 @@
 //! 厂商差异放进 [`ProviderInfo`] 目录（base URL、协议、默认模型），选择厂商时
 //! 只换目录项，不换调用方。
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -248,7 +249,21 @@ pub struct ModelCatalogEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_length: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<String>,
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub model_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub magpie_label: Option<String>,
     #[serde(default)]
     pub reasoning: bool,
     /// 网关声明的可用思考档位；空表示该模型未声明或没有可调档位。
@@ -264,6 +279,11 @@ pub struct ModelCatalogEntry {
     pub input_modalities: Vec<String>,
     #[serde(default)]
     pub output_modalities: Vec<String>,
+    #[serde(default)]
+    pub native_endpoints: Vec<String>,
+    /// 网关按 token 报的原始价格字符串；CYSJ 只在界面上折算展示，不做计费。
+    #[serde(default)]
+    pub pricing: BTreeMap<String, String>,
 }
 
 /// 上游重试策略。只重试“请求还没开始出字”的失败；流到一半断了不能悄悄重来，
@@ -676,7 +696,23 @@ fn parse_model_catalog(value: &Value) -> Result<Vec<ModelCatalogEntry>, LlmError
                 .and_then(Value::as_str)
                 .map(str::to_string),
             context_length: row.get("context_length").and_then(Value::as_u64),
+            context_window: row.get("context_window").and_then(Value::as_u64),
+            max_input_tokens: row.get("max_input_tokens").and_then(Value::as_u64),
             max_output_tokens: row.get("max_output_tokens").and_then(Value::as_u64),
+            created: row.get("created").and_then(Value::as_i64),
+            created_at: row
+                .get("created_at")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            object: row
+                .get("object")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            model_type: row.get("type").and_then(Value::as_str).map(str::to_string),
+            magpie_label: row
+                .get("magpie_label")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             reasoning,
             reasoning_levels: levels,
             tool_call: row
@@ -686,6 +722,8 @@ fn parse_model_catalog(value: &Value) -> Result<Vec<ModelCatalogEntry>, LlmError
             supported_parameters: json_string_array(row.get("supported_parameters")),
             input_modalities: modality_array(row, "input"),
             output_modalities: modality_array(row, "output"),
+            native_endpoints: json_string_array(row.get("native_endpoints")),
+            pricing: pricing_map(row),
         });
     }
     models.sort_by(|left, right| left.id.cmp(&right.id));
@@ -710,6 +748,25 @@ fn json_string_array(value: Option<&Value>) -> Vec<String> {
 
 fn modality_array(row: &Value, key: &str) -> Vec<String> {
     json_string_array(row.pointer(&format!("/modalities/{key}")))
+}
+
+fn pricing_map(row: &Value) -> BTreeMap<String, String> {
+    row.get("pricing")
+        .and_then(Value::as_object)
+        .map(|pricing| {
+            pricing
+                .iter()
+                .filter_map(|(key, value)| {
+                    let text = match value {
+                        Value::String(text) => text.clone(),
+                        Value::Number(number) => number.to_string(),
+                        _ => return None,
+                    };
+                    Some((key.clone(), text))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -1883,7 +1940,20 @@ mod tests {
                     "id": "vendor/alpha",
                     "display_name": "Alpha",
                     "context_length": 1000000,
+                    "context_window": 1000000,
+                    "max_input_tokens": 900000,
                     "max_output_tokens": 64000,
+                    "created": 0,
+                    "created_at": "2025-01-01T00:00:00Z",
+                    "object": "model",
+                    "type": "model",
+                    "magpie_label": "Alpha · routing group",
+                    "native_endpoints": ["/v1/chat/completions"],
+                    "pricing": {
+                        "prompt": "0.00000015",
+                        "completion": "0.0000006",
+                        "input_cache_read": 0
+                    },
                     "reasoning": true,
                     "reasoning_levels": ["low", "high", "max"],
                     "tool_call": true,
@@ -1902,6 +1972,31 @@ mod tests {
         assert_eq!(catalog[0].id, "vendor/alpha");
         assert_eq!(catalog[0].reasoning_levels, ["low", "high", "max"]);
         assert_eq!(catalog[0].context_length, Some(1_000_000));
+        assert_eq!(catalog[0].context_window, Some(1_000_000));
+        assert_eq!(catalog[0].max_input_tokens, Some(900_000));
+        assert_eq!(catalog[0].created, Some(0));
+        assert_eq!(
+            catalog[0].created_at.as_deref(),
+            Some("2025-01-01T00:00:00Z")
+        );
+        assert_eq!(catalog[0].object.as_deref(), Some("model"));
+        assert_eq!(catalog[0].model_type.as_deref(), Some("model"));
+        assert_eq!(
+            catalog[0].magpie_label.as_deref(),
+            Some("Alpha · routing group")
+        );
+        assert_eq!(catalog[0].native_endpoints, ["/v1/chat/completions"]);
+        assert_eq!(
+            catalog[0].pricing.get("prompt").map(String::as_str),
+            Some("0.00000015")
+        );
+        assert_eq!(
+            catalog[0]
+                .pricing
+                .get("input_cache_read")
+                .map(String::as_str),
+            Some("0")
+        );
         assert!(catalog[0].tool_call);
         assert_eq!(
             catalog[0].supported_parameters,
