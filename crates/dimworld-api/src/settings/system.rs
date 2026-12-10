@@ -282,7 +282,8 @@ pub(crate) async fn list_models(
     }))
 }
 
-pub(crate) async fn get_settings(State(state): State<Arc<ApiState>>) -> Json<SettingsResponse> {    let defaults = state.engine.default_chat_settings();
+pub(crate) async fn get_settings(State(state): State<Arc<ApiState>>) -> Json<SettingsResponse> {
+    let defaults = state.engine.default_chat_settings();
     let sections: Vec<PromptSectionInfo> = PromptSection::ALL
         .iter()
         .map(|section| PromptSectionInfo {

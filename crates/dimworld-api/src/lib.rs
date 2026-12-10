@@ -45,7 +45,8 @@ use dimworld_domain::{
     PromptSection, QuickReply, RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
 };
 use dimworld_ext::{ExtensionError, ExtensionHost, ExtensionManifest};
-use dimworld_llm::{ChatDelta, provider_catalog, provider_info};use dimworld_services::{
+use dimworld_llm::{ChatDelta, provider_catalog, provider_info};
+use dimworld_services::{
     BrowserPort, EmbeddingPort, EmbeddingRequest, ImagePort, ImageRequest, OcrPort, ServiceError,
     StreamingAsrPort, TranscriptionPort, TtsPort, TtsRequest, VectorEntry, VectorStore,
 };
