@@ -612,3 +612,5 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 自主节奏与成本：每个群可在 `metadata.dimworld_director_mode` 覆盖全局 `full / economy / off`，用 `metadata.dimworld_offscreen_limit` 限制暗线条数（1–12）；导演状态里会写入 `autonomy`，提示词同步说明本群上限。默认不配置，行为与旧版一致。
     - 工程收口：`publish.ps1` 的 exe 复制改为 500ms 重试 20 次，避免停端口后 Windows 句柄未释放导致的 `file is being used by another process`；后台与主 bundle 的缓存版本升到 `20261210causal2`。群会话删除仍由 API 先清向量、再删文件，快照按设计保留；后台 `main.js` 的 TS 迁移和构建 hash 化留作独立改造，不做一次性硬迁。
     - 验证：`cargo test -p dimworld-api` 328 passed / 2 ignored，`cargo test --workspace` 通过；`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`npm run typecheck`、`npm run build`、`node --check web/assets/backstage/main.js` 均通过。
+    - 部署与实测：源码提交 `2360832`，生产 exe sha256 `D699142A…`，`/api/health` 返回 `ok:true`。在旧测试群新建 `opening2`，设置 `dimworld_director_mode=full`、`dimworld_offscreen_limit=2` 后连跑两拍：第一拍 6.5 秒 `spoke=2 failed=0`，第二拍 11.9 秒 `spoke=3 failed=0`；`/state` 返回 `causal=2`（一条玩家因果 + 一条 `沈照微 → 周铁栓` reaction）、`offscreen=2`、`plans=2`（周铁栓、赵怀灯的计划均带目标、当前步骤和第 1 拍）。私密事实由单元测试覆盖，尚未在生产会话里构造悄悄话。
+
