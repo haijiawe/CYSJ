@@ -392,6 +392,47 @@ async fn layered_planner_uses_native_when_available() {
     assert_eq!(model.requests().len(), 1);
 }
 
+#[tokio::test]
+async fn planner_sends_explicit_reasoning_effort() {
+    let model = ScriptedModel::new(vec![Ok(vec![ChatDelta::Content("完成".into())])], true);
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model")
+        .with_reasoning_effort(Some("high".into()));
+    planner.decide(&planner_request()).await.unwrap();
+
+    let requests = model.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].reasoning_effort.as_deref(), Some("high"));
+}
+
+#[tokio::test]
+async fn planner_context_budget_drops_old_history() {
+    let model = ScriptedModel::new(vec![Ok(vec![ChatDelta::Content("完成".into())])], true);
+    let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model")
+        .with_context_budget(Some(2_048));
+    let mut request = planner_request();
+    request.history = vec![
+        crate::AgentHistoryMessage {
+            role: "user".into(),
+            content: "旧消息".repeat(2_000),
+        },
+        crate::AgentHistoryMessage {
+            role: "assistant".into(),
+            content: "新消息".into(),
+        },
+    ];
+    planner.decide(&request).await.unwrap();
+
+    let requests = model.requests();
+    let prompt = requests[0]
+        .messages
+        .iter()
+        .map(|message| message.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!prompt.contains("旧消息"), "旧历史应被上下文预算裁掉");
+    assert!(prompt.contains("新消息"), "最新历史应保留");
+}
+
 struct QueuePlanner {
     decisions: Mutex<VecDeque<AgentDecision>>,
 }

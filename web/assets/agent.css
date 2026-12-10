@@ -602,6 +602,37 @@ body.agent-stage-open { overflow: hidden !important; }
   line-height: 1;
 }
 .sidebar-workspace .agent-role-wrap { width: 100%; }
+.workspace-role-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.workspace-role-row .agent-role-wrap { flex: 1 1 auto; width: auto; }
+.workspace-settings-btn {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(116, 240, 255, .18);
+  border-radius: 9px;
+  color: #7f8caf;
+  background: rgba(116, 240, 255, .035);
+  font-size: 14px;
+  line-height: 1;
+}
+.workspace-settings-btn:hover,
+.workspace-settings-btn[aria-expanded="true"] {
+  color: var(--anime-cyan);
+  border-color: rgba(116, 240, 255, .55);
+  background: rgba(116, 240, 255, .1);
+}
+.workspace-settings-btn:focus-visible {
+  outline: 2px solid rgba(116, 240, 255, .65);
+  outline-offset: 2px;
+}
 .sidebar-workspace .agent-role-btn {
   width: 100%;
   height: 38px;
@@ -2660,6 +2691,82 @@ details.observation { margin-top: 5px; }
 }
 .dialog-foot span { color: #6f7c9e; font-size: 9px; }
 
+/* 角色级模型设置：只有非通用角色可编辑，通用 Agent 明确显示为全局继承。 */
+.role-settings-dialog { width: min(520px, calc(100vw - 28px)); }
+.role-settings-dialog .dialog-body { gap: 0; }
+.role-settings-section { padding: 14px; }
+.role-settings-note {
+  margin: 0 0 12px;
+  color: #8d99bd;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.role-settings-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 11px;
+  color: #7f8caf;
+  font-size: 9.5px;
+}
+.role-settings-target select {
+  height: 29px;
+  min-width: 150px;
+  padding: 0 8px;
+  border: 1px solid rgba(116, 240, 255, .2);
+  border-radius: 5px;
+  color: #dff8ff;
+  background: rgba(4, 10, 20, .72);
+  font: inherit;
+  font-size: 10.5px;
+}
+.role-settings-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 10px;
+}
+.role-settings-fields .field:first-child { grid-column: 1 / -1; }
+.role-settings-fields .field + .field { margin-top: 0; }
+.role-settings-fields.is-readonly { opacity: .58; }
+.role-settings-fields.is-readonly input,
+.role-settings-fields.is-readonly select { cursor: not-allowed; }
+.role-settings-detail {
+  margin: 10px 0 0;
+  padding: 8px 9px;
+  border: 1px dashed rgba(116, 240, 255, .16);
+  border-radius: 6px;
+  color: #7f8caf;
+  font-size: 9.5px;
+  line-height: 1.55;
+}
+.role-settings-detail b { color: #b9c8e6; font-weight: 700; }
+.role-settings-error {
+  margin: 9px 0 0;
+  color: #ff8fb8;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.role-settings-dialog .dialog-foot { align-items: flex-end; }
+.role-settings-dialog .dialog-actions { display: flex; gap: 7px; }
+.role-settings-dialog .btn {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid rgba(116, 240, 255, .24);
+  border-radius: 6px;
+  color: #b9c8e6;
+  background: rgba(116, 240, 255, .05);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.role-settings-dialog .btn:hover { border-color: rgba(116, 240, 255, .52); color: #e6f9ff; }
+.role-settings-dialog .btn.primary {
+  color: #031018;
+  border-color: var(--anime-cyan);
+  background: var(--anime-cyan);
+}
+.role-settings-dialog .btn:disabled { opacity: .5; cursor: wait; }
+
 /* ── 空态与提示 ───────────────────────────────────── */
 
 .eyebrow {
@@ -2880,4 +2987,10 @@ details.observation { margin-top: 5px; }
 .team-member p { margin: 0; white-space: pre-wrap; font-size: 11px; line-height: 1.55; color: var(--muted); max-height: 180px; overflow: auto; }
 @media (max-width: 720px) {
   .team-roles, .team-member-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .role-settings-fields { grid-template-columns: minmax(0, 1fr); }
+  .role-settings-fields .field:first-child { grid-column: auto; }
+  .role-settings-dialog .dialog-foot { align-items: stretch; flex-direction: column; }
+  .role-settings-dialog .dialog-actions { justify-content: flex-end; }
 }

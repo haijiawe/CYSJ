@@ -7,7 +7,7 @@
   <title>次元世界 · Agent</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261208live5">
-  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261207agent-layout">
+  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261210ts14">
 </head>
 <body class="theme-anime agent-page">
   <div class="agent-shell">
@@ -43,26 +43,30 @@
       <aside class="agent-sidebar" id="agentSidebar" aria-label="工作区与任务历史">
         <div class="sidebar-workspace">
           <span class="sidebar-workspace-label">工作区</span>
-          <div class="agent-role-wrap" data-role-picker>
-            <button class="agent-role-btn" id="agentRoleBtn" type="button" data-role-trigger
-              aria-haspopup="menu" aria-controls="agentRoleMenu" aria-expanded="false"
-              title="切换工作区" aria-label="切换工作区，当前：通用 Agent">
-              <span class="agent-role-avatar" data-role-avatar aria-hidden="true">通</span>
-              <span class="agent-role-name" data-role-name>通用 Agent</span>
-              <span class="agent-role-caret" aria-hidden="true">⌄</span>
-            </button>
-            <div class="agent-role-menu" id="agentRoleMenu" data-role-menu role="menu" aria-label="工作区" hidden>
-              <button class="agent-role-option is-on" type="button" role="menuitemradio" aria-checked="true" data-agent-role="agent">
-                <span class="agent-role-option-icon" aria-hidden="true">通</span>
-                <span class="agent-role-option-copy"><b>通用 Agent</b><small>目标 · 工具 · 审批</small></span>
-                <span class="agent-role-check" aria-hidden="true">✓</span>
+          <div class="workspace-role-row">
+            <div class="agent-role-wrap" data-role-picker>
+              <button class="agent-role-btn" id="agentRoleBtn" type="button" data-role-trigger
+                aria-haspopup="menu" aria-controls="agentRoleMenu" aria-expanded="false"
+                title="切换工作区" aria-label="切换工作区，当前：通用 Agent">
+                <span class="agent-role-avatar" data-role-avatar aria-hidden="true">通</span>
+                <span class="agent-role-name" data-role-name>通用 Agent</span>
+                <span class="agent-role-caret" aria-hidden="true">⌄</span>
               </button>
-              <button class="agent-role-option" type="button" role="menuitemradio" aria-checked="false" data-agent-role="creator">
-                <span class="agent-role-option-icon is-creator" aria-hidden="true">设</span>
-                <span class="agent-role-option-copy"><b>设定师</b><small>世界观 · 角色 · 场景</small></span>
-                <span class="agent-role-check" aria-hidden="true">✓</span>
-              </button>
+              <div class="agent-role-menu" id="agentRoleMenu" data-role-menu role="menu" aria-label="工作区" hidden>
+                <button class="agent-role-option is-on" type="button" role="menuitemradio" aria-checked="true" data-agent-role="agent">
+                  <span class="agent-role-option-icon" aria-hidden="true">通</span>
+                  <span class="agent-role-option-copy"><b>通用 Agent</b><small>全局模型 · 目标 · 工具 · 审批</small></span>
+                  <span class="agent-role-check" aria-hidden="true">✓</span>
+                </button>
+                <button class="agent-role-option" type="button" role="menuitemradio" aria-checked="false" data-agent-role="creator">
+                  <span class="agent-role-option-icon is-creator" aria-hidden="true">设</span>
+                  <span class="agent-role-option-copy"><b>设定师</b><small>独立模型 · 世界观 · 角色 · 场景</small></span>
+                  <span class="agent-role-check" aria-hidden="true">✓</span>
+                </button>
+              </div>
             </div>
+            <button class="workspace-settings-btn" id="agentRoleSettingsBtn" type="button"
+              title="角色模型设置" aria-label="角色模型设置">⚙</button>
           </div>
         </div>
         <div class="sidebar-top">
@@ -287,6 +291,56 @@
       </aside>
       <button class="agent-browser-scrim" id="agentBrowserScrim" type="button" hidden aria-label="收起内置浏览器"></button>
     </div>
+
+  <dialog class="agent-dialog role-settings-dialog" id="roleSettingsDialog" aria-labelledby="roleSettingsTitle">
+    <div class="dialog-card">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow">WORKSPACE PROFILE</p>
+          <h2 id="roleSettingsTitle">角色模型</h2>
+          <p>每个工作区独立选择模型、思路强度和上下文预算；通用 Agent 固定跟随全局。</p>
+        </div>
+        <button class="icon-btn dialog-close" id="closeRoleSettings" type="button" aria-label="关闭">×</button>
+      </header>
+      <div class="dialog-body">
+        <section class="settings-section role-settings-section">
+          <div class="settings-section-head">
+            <h3 id="roleSettingsName">通用 Agent</h3>
+            <span id="roleSettingsSource">全局</span>
+          </div>
+          <p class="role-settings-note" id="roleSettingsNote"></p>
+          <label class="role-settings-target">
+            <span>配置角色</span>
+            <select id="roleSettingsTarget"></select>
+          </label>
+          <div class="role-settings-fields" id="roleSettingsFields">
+            <label class="field">
+              <span>模型 <small>输入或从目录选择</small></span>
+              <input id="roleSettingsModel" type="text" list="roleSettingsModelList" autocomplete="off" spellcheck="false" placeholder="留空跟随全局模型">
+              <datalist id="roleSettingsModelList"></datalist>
+            </label>
+            <label class="field">
+              <span>思路强度</span>
+              <select id="roleSettingsReasoning"></select>
+            </label>
+            <label class="field">
+              <span>上下文上限 <small>token，留空不额外限制</small></span>
+              <input id="roleSettingsContext" type="number" min="1024" max="2000000" step="1024" inputmode="numeric" placeholder="例如 200000">
+            </label>
+          </div>
+          <p class="role-settings-detail" id="roleSettingsDetail"></p>
+          <p class="role-settings-error" id="roleSettingsError" hidden></p>
+        </section>
+      </div>
+      <footer class="dialog-foot">
+        <span class="muted" id="roleSettingsStatus">只影响 Agent 运行和设定师草稿，不改角色卡。</span>
+        <div class="dialog-actions">
+          <button class="btn" id="roleSettingsReset" type="button">恢复跟随全局</button>
+          <button class="btn primary" id="roleSettingsSave" type="button">保存</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
 
   <dialog class="agent-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
     <div class="dialog-card">
@@ -572,9 +626,11 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261210ts2"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261210ts14"></script>
 </body>
 </html>
+
+
 
 
 

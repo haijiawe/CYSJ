@@ -173,6 +173,7 @@ pub(crate) async fn draft(
                 0.2,
                 CHUNK_TIMEOUT,
                 "小说拆解",
+                None,
             )
             .await
             {
@@ -256,6 +257,7 @@ pub(crate) async fn draft(
                 temperature,
                 FINAL_TIMEOUT,
                 "小说改编",
+                None,
             )
             .await
             {

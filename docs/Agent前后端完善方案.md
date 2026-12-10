@@ -527,3 +527,13 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 前端门禁：`check-esm` 入口从 7 个增到 8 个，模块数 41；`agent.html` / `index.html` / `agent-stage.js` 版本戳升到 `20261207closure1`。
     - 验收：隔离实例（mock 模型、Windows 宿主媒体）`browser-smoke` 通过；`agentUi.voice` 为 `available=true, opened=true, closed=true, label=正在听…`；157/197 路由 check 通过；`cargo deny` 的 licenses/bans/sources/advisories 全通过。
     - 边界：e2e 的“语音”使用 Chrome 假麦克风，不等于真实蓝牙耳机；ASR 质量仍受 Windows SAPI 限制。OpenAPI 的 128 个新增 path 是 inventory，不是逐项请求体/响应 schema。P3-04 大文件拆分仍未做。
+
+49. 2026-12-10 Agent 工作区角色独立配置：
+    - 角色模型：新增 `AgentRoleProfile { model, reasoning_effort, max_context }` 和 `data/agent-roles.json` 持久化；通用 Agent 固定 `global=true`，`PUT /api/agent/roles/agent` 返回 400。设定师等非通用角色可以单独保存模型、思路强度和上下文上限，空值表示继续跟随全局。
+    - 运行接入：`RunAgentRequest` / `ResumeAgentRequest` 增加 `role`，`prepare_run` 和恢复路径按角色配置覆盖规划器模型、`reasoning_effort` 和上下文预算；`LayeredPlanner` / 原生 planner / JSON planner 都把思考强度显式写进 `ChatRequest`。上下文预算按约 2 字符/token 折算，历史最多占预算 1/4，工具 observation 上限取预算一半。
+    - 设定师：`CreatorDraftRequest.role` 接入 `creator/draft`，前端请求固定发送 `role="creator"`；设定师草稿使用独立模型和思考强度。小说导入目前仍走全局模型，避免把未验收的配置扩散到长流程。
+    - 前端：侧栏角色选择器旁增加齿轮按钮和「角色模型」弹窗，可切换配置对象、输入模型、选择模型支持的思考档位、设置上下文上限，并支持恢复跟随全局。通用 Agent 表单只读；角色菜单动态显示「全局 · 模型」或「独立/跟随全局 · 模型」。
+    - 舞台修复：主舞台 Agent 右栏改为动态加载 `assets/dist/agent.bundle.js`，不再 import 生产目录不存在的 `agent.ts`；主舞台没有常驻 `#creatorPanel` 时也显示角色选择器和设置按钮，独立 `/agent` 页仍隐藏。
+    - 验证：`npm run typecheck` 0 错误，`npm run build` 成功；`cargo test -p dimworld-api` 306 passed / 2 ignored，`cargo test -p dimworld-agent` 52 passed；`GET /api/agent/roles`、`PUT /api/agent/roles/creator`、通用 Agent 400 拦截均通过。真实浏览器确认主舞台 `?agent=1` 能装载右栏、角色菜单显示通用 Agent 与设定师、角色模型弹窗可切换设定师并显示可编辑字段。
+    - 部署：前端版本 `20261210ts14`，源码提交 `3c5ca20`，部署提交 `63ab813`，生产 8014 以 PID `35180` 运行，角色配置文件已生成，`DEPLOY-MANIFEST.json` 已更新。
+    - 边界：角色上下文上限只约束 Agent 轨迹拼接，不约束设定师草稿或小说导入；当前前端只暴露通用 Agent 与设定师两个工作区角色，后端已支持合法 id 扩展。

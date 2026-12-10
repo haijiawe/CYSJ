@@ -7,8 +7,9 @@ import { closeStageOverlays } from "./shell.ts";
 
 const AGENT_URL = new URL("../../agent", import.meta.url).toString();
 const STYLES_ID = "agentStyles";
-// 右栏直接加载源模块；带版本号，避免浏览器把上一次会话的模块缓存带进来。
-const AGENT_JS_VERSION = "20261207closure1";
+// 右栏加载已构建的 Agent bundle；带版本号，避免浏览器把上一次会话的模块缓存带进来。
+// 不能直接 import agent.ts：生产目录只发布 dist，不发布源码，动态 import 会 404。
+const AGENT_JS_VERSION = "20261210ts14";
 const DOCK_WIDTH_KEY = "dimworld.agentDockWidth";
 const DOCK_MIN_WIDTH = 420;
 const DOCK_MAX_WIDTH = 820;
@@ -221,7 +222,7 @@ async function loadAgentApp() {
   if (agentLoaded) return;
   // 用绝对 URL 带版本号，绕开动态 import 的模块缓存；esbuild 看到变量
   // 会保留运行时 import，不再尝试把它打进主包。
-  const url = new URL(`../agent.ts?v=${AGENT_JS_VERSION}`, import.meta.url).href;
+  const url = new URL(`../dist/agent.bundle.js?v=${AGENT_JS_VERSION}`, import.meta.url).href;
   await import(url);
   agentLoaded = true;
 }
@@ -366,6 +367,7 @@ export function initAgentStage() {
   }
   warmShell();
 }
+
 
 
 

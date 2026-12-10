@@ -39,6 +39,9 @@ use tokio_stream::wrappers::ReceiverStream;
 use crate::agent_approval::{DecideApprovalError, PendingAgentApproval};
 use crate::{AgentApprovalHub, ApiError, ApiState, QuotaReservation, reserve_token_quota_for};
 
+pub(crate) mod roles;
+pub(crate) use roles::{AgentRoleProfile, list_roles, resolve_agent_role_profile, save_role};
+
 #[derive(Debug, Deserialize)]
 pub struct RunAgentRequest {
     pub goal: String,
@@ -70,6 +73,9 @@ pub struct RunAgentRequest {
     pub actor_id: Option<String>,
     #[serde(default)]
     pub chat_id: Option<String>,
+    /// 工作区角色 id。`agent` 或空值使用全局模型；`creator` 读取角色级设置。
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 pub async fn run(
@@ -563,11 +569,15 @@ async fn prepare_run(
     let cancellation = AgentCancellation::new();
 
     let registry = filter_registry_by_profile(build_registry(state)?, tool_profile)?;
-    let planner = LayeredPlanner::new(
-        Arc::clone(&state.engine.model),
-        state.engine.config.model.clone(),
-    )
-    .with_limits(900, 0.2);
+    let role_profile = resolve_agent_role_profile(state, body.role.as_deref())?;
+    let model_name = role_profile
+        .model
+        .clone()
+        .unwrap_or_else(|| state.engine.config.model.clone());
+    let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
+        .with_limits(900, 0.2)
+        .with_reasoning_effort(role_profile.reasoning_effort.clone())
+        .with_context_budget(role_profile.max_context);
     let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
         .with_cancellation(cancellation.clone());
     // 流式运行把写工具审批交给浏览器；非流式运行没有承接方，不挂 gate。
@@ -631,6 +641,9 @@ pub struct ResumeAgentRequest {
     pub actor_id: Option<String>,
     #[serde(default)]
     pub chat_id: Option<String>,
+    /// 工作区角色 id；恢复时沿用同一套模型、思路强度和上下文预算。
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 struct PreparedResume {
@@ -774,11 +787,15 @@ async fn prepare_resume(
             return Err(err);
         }
     };
-    let planner = LayeredPlanner::new(
-        Arc::clone(&state.engine.model),
-        state.engine.config.model.clone(),
-    )
-    .with_limits(900, 0.2);
+    let role_profile = resolve_agent_role_profile(state, body.role.as_deref())?;
+    let model_name = role_profile
+        .model
+        .clone()
+        .unwrap_or_else(|| state.engine.config.model.clone());
+    let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
+        .with_limits(900, 0.2)
+        .with_reasoning_effort(role_profile.reasoning_effort)
+        .with_context_budget(role_profile.max_context);
     let cancellation = AgentCancellation::new();
     let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
         .with_cancellation(cancellation.clone());

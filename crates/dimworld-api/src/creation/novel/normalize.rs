@@ -572,6 +572,7 @@ pub(super) async fn run_json_stage(
             temperature,
             timeout,
             label,
+            None,
         )
         .await
         {

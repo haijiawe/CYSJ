@@ -29,6 +29,47 @@ import { initAgentVoice } from "./agent-voice.ts";
 import "./agent-media-status.ts";
 
 const $ = (id: string): any => document.getElementById(id);
+
+interface AgentRoleProfile {
+  model?: string | null;
+  reasoning_effort?: string | null;
+  max_context?: number | null;
+}
+
+interface AgentRoleView extends AgentRoleProfile {
+  id: string;
+  name: string;
+  global: boolean;
+  effective_model: string;
+  source: string;
+}
+
+interface AgentRolesResponse {
+  global: { model: string; max_context?: number | null };
+  roles: AgentRoleView[];
+}
+
+interface AgentModelInfo {
+  id: string;
+  display_name?: string;
+  context_length?: number | null;
+  context_window?: number | null;
+  max_input_tokens?: number | null;
+  max_output_tokens?: number | null;
+  reasoning?: boolean;
+  reasoning_levels?: string[];
+  tool_call?: boolean;
+}
+
+const REASONING_LABELS = {
+  none: "不推理",
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "很高",
+  max: "最大",
+};
+
 const el = {
   form: $("runForm"),
   goal: $("goal"),
@@ -59,6 +100,23 @@ const el = {
   traceTitle: $("traceTitle"),
   traceSub: $("traceSub"),
   rolePickers: [...document.querySelectorAll("[data-role-picker]")],
+  roleSettingsBtn: $("agentRoleSettingsBtn"),
+  roleSettingsDialog: $("roleSettingsDialog"),
+  closeRoleSettings: $("closeRoleSettings"),
+  roleSettingsName: $("roleSettingsName"),
+  roleSettingsSource: $("roleSettingsSource"),
+  roleSettingsNote: $("roleSettingsNote"),
+  roleSettingsTarget: $("roleSettingsTarget"),
+  roleSettingsFields: $("roleSettingsFields"),
+  roleSettingsModel: $("roleSettingsModel"),
+  roleSettingsModelList: $("roleSettingsModelList"),
+  roleSettingsReasoning: $("roleSettingsReasoning"),
+  roleSettingsContext: $("roleSettingsContext"),
+  roleSettingsDetail: $("roleSettingsDetail"),
+  roleSettingsError: $("roleSettingsError"),
+  roleSettingsStatus: $("roleSettingsStatus"),
+  roleSettingsReset: $("roleSettingsReset"),
+  roleSettingsSave: $("roleSettingsSave"),
   traceMeta: $("traceMeta"),
   traceEmpty: $("traceEmpty"),
   traceList: $("traceList"),
@@ -139,6 +197,10 @@ const el = {
 
 const state = {
   role: "agent",
+  roleSettings: null as AgentRolesResponse | null,
+  roleSettingsTarget: "",
+  models: [] as AgentModelInfo[],
+  roleSettingsSaving: false,
   streaming: false,
   streamText: "",
   runId: null,
@@ -1752,6 +1814,7 @@ function validationBody({ requireGoal }) {
     auto_repair: Boolean(el.autoRepair?.checked),
     max_repair_attempts: 3,
     profile: el.profile?.value || "all",
+    role: state.role === "creator" ? "creator" : "agent",
   };
   if (requireGoal) body.goal = goal;
   const system = el.system.value.trim();
@@ -2031,6 +2094,267 @@ const ROLE_META = {
   creator: { name: "设定师", avatar: "设" },
 };
 
+function globalModelName() {
+  return state.roleSettings?.global.model || "全局模型";
+}
+
+function roleProfile(role = state.role): AgentRoleView | null {
+  return state.roleSettings?.roles?.find((item) => item.id === role) || null;
+}
+
+function modelInfo(modelId) {
+  return state.models.find((item) => item.id === modelId) || null;
+}
+
+function shortModel(modelId) {
+  const value = String(modelId || "").trim();
+  if (!value) return "全局模型";
+  const slash = value.lastIndexOf("/");
+  return slash >= 0 ? value.slice(slash + 1) : value;
+}
+
+function formatContext(value) {
+  const number = Number(value || 0);
+  if (!Number.isFinite(number) || number <= 0) return "未声明";
+  if (number >= 1_000_000) return `${(number / 1_000_000).toFixed(number % 1_000_000 ? 1 : 0)}M`;
+  if (number >= 1_000) return `${Math.round(number / 1_000)}K`;
+  return String(number);
+}
+
+function updateRoleMenuMeta() {
+  el.rolePickers.forEach((picker) => {
+    picker.querySelectorAll("[data-agent-role]").forEach((option) => {
+      const id = option.dataset.agentRole;
+      const small = option.querySelector("small");
+      if (!small) return;
+      if (id === "agent") {
+        small.textContent = `全局 · ${shortModel(globalModelName())}`;
+        option.setAttribute("title", "通用 Agent 固定使用全局模型，不能单独配置");
+      } else {
+        const profile = roleProfile(id);
+        const model = profile?.model || globalModelName();
+        small.textContent = `${profile?.model ? "独立" : "跟随全局"} · ${shortModel(model)}`;
+        option.setAttribute("title", profile?.model ? "此角色使用独立模型" : "尚未单独指定模型，当前跟随全局");
+      }
+    });
+  });
+}
+
+function reasoningOptionsFor(modelId, current) {
+  const model = modelInfo(modelId);
+  const levels = Array.isArray(model?.reasoning_levels)
+    ? model.reasoning_levels.map((item) => String(item).trim()).filter(Boolean)
+    : [];
+  const values = [...levels];
+  if (current && !values.includes(current)) values.unshift(current);
+  const options = [`<option value="">${model?.reasoning === false ? "模型不支持思考强度" : "跟随模型默认（不指定）"}</option>`];
+  for (const value of values) {
+    options.push(`<option value="${escapeHtml(value)}">${escapeHtml(REASONING_LABELS[value] || value)} · ${escapeHtml(value)}</option>`);
+  }
+  return { options: options.join(""), levels, disabled: model?.reasoning === false };
+}
+
+function renderRoleSettings() {
+  if (!el.roleSettingsDialog) return;
+  const fallbackRole = state.role === "creator" ? "creator" : "agent";
+  const availableRoles = state.roleSettings?.roles?.length
+    ? state.roleSettings.roles
+    : [
+        { id: "agent", name: "通用 Agent", global: true },
+        { id: "creator", name: "设定师", global: false },
+      ];
+  let role = state.roleSettingsTarget || fallbackRole;
+  if (!availableRoles.some((item) => item.id === role)) role = fallbackRole;
+  state.roleSettingsTarget = role;
+  if (el.roleSettingsTarget) {
+    el.roleSettingsTarget.innerHTML = availableRoles
+      .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name || item.id)}</option>`)
+      .join("");
+    el.roleSettingsTarget.value = role;
+  }
+  const view = roleProfile(role);
+  const profile = view || {
+    id: role,
+    name: role === "creator" ? "设定师" : "通用 Agent",
+    global: role === "agent",
+    model: null,
+    reasoning_effort: null,
+    max_context: null,
+    effective_model: globalModelName(),
+    source: role === "agent" ? "global" : "fallback",
+  };
+  const isGlobal = Boolean(profile.global);
+  const model = String(profile.model || "");
+  const effective = String(profile.effective_model || globalModelName());
+  const info = modelInfo(effective);
+
+  if (el.roleSettingsName) el.roleSettingsName.textContent = profile.name;
+  if (el.roleSettingsSource) {
+    el.roleSettingsSource.textContent = isGlobal
+      ? "全局继承"
+      : profile.source === "role"
+        ? "独立配置"
+        : "跟随全局";
+  }
+  if (el.roleSettingsNote) {
+    el.roleSettingsNote.textContent = isGlobal
+      ? "通用 Agent 是所有新任务的默认入口，固定使用进程级全局模型；要换全局模型，请改启动参数。"
+      : "设定师可以单独选模型、思路强度和上下文预算；保存后只影响设定师，不会改通用 Agent 或角色卡。";
+  }
+  if (el.roleSettingsFields) {
+    el.roleSettingsFields.classList.toggle("is-readonly", isGlobal);
+  }
+  if (el.roleSettingsModel) {
+    el.roleSettingsModel.disabled = isGlobal;
+    el.roleSettingsModel.value = model;
+    el.roleSettingsModel.placeholder = isGlobal
+      ? globalModelName()
+      : `留空跟随全局：${globalModelName()}`;
+  }
+  if (el.roleSettingsModelList) {
+    el.roleSettingsModelList.innerHTML = state.models
+      .map((item) => {
+        const label = [item.id, item.display_name].filter(Boolean).join(" · ");
+        return `<option value="${escapeHtml(item.id)}" label="${escapeHtml(label)}"></option>`;
+      })
+      .join("");
+  }
+  if (el.roleSettingsReasoning) {
+    const { options, disabled } = reasoningOptionsFor(model || effective, profile.reasoning_effort || "");
+    el.roleSettingsReasoning.innerHTML = options;
+    el.roleSettingsReasoning.value = profile.reasoning_effort || "";
+    el.roleSettingsReasoning.disabled = isGlobal || disabled;
+  }
+  if (el.roleSettingsContext) {
+    el.roleSettingsContext.disabled = isGlobal;
+    el.roleSettingsContext.value = profile.max_context ? String(profile.max_context) : "";
+    const nativeContext = info?.context_length || info?.context_window || info?.max_input_tokens || 0;
+    el.roleSettingsContext.placeholder = nativeContext
+      ? `模型窗口 ${formatContext(nativeContext)}；留空不额外限制`
+      : "例如 200000；留空不额外限制";
+  }
+  if (el.roleSettingsDetail) {
+    const bits = [
+      `<b>${escapeHtml(effective)}</b>`,
+      `上下文 ${formatContext(info?.context_length || info?.context_window || info?.max_input_tokens || 0)}`,
+      `最大输出 ${formatContext(info?.max_output_tokens || 0)}`,
+      info?.tool_call ? "支持工具调用" : "未声明工具调用",
+    ];
+    if (!model && !isGlobal) bits.push("当前未单独指定模型");
+    bits.push("上下文上限只约束 Agent 轨迹拼接");
+    el.roleSettingsDetail.innerHTML = bits.join(" · ");
+  }
+  if (el.roleSettingsError) {
+    el.roleSettingsError.hidden = true;
+    el.roleSettingsError.textContent = "";
+  }
+  if (el.roleSettingsSave) {
+    el.roleSettingsSave.disabled = isGlobal;
+    el.roleSettingsSave.textContent = state.roleSettingsSaving ? "保存中…" : "保存";
+  }
+  if (el.roleSettingsReset) {
+    el.roleSettingsReset.disabled = isGlobal || state.roleSettingsSaving;
+  }
+  if (el.roleSettingsStatus) {
+    el.roleSettingsStatus.textContent = isGlobal
+      ? "通用 Agent 使用全局配置，不可在这里改。"
+      : "只影响 Agent 运行和设定师草稿，不改角色卡。";
+  }
+}
+
+async function refreshRoleSettings() {
+  try {
+    const [roles, models] = await Promise.all([
+      getJSON("/api/agent/roles"),
+      getJSON("/api/models").catch(() => ({ models: [] })),
+    ]);
+    state.roleSettings = roles;
+    state.models = Array.isArray(models?.models) ? models.models : [];
+  } catch (err) {
+    state.roleSettings = null;
+    toast(`读取角色设置失败：${err.message || err}`, true);
+  }
+  updateRoleMenuMeta();
+  renderRoleSettings();
+}
+
+function openRoleSettings() {
+  if (!el.roleSettingsDialog) return;
+  state.roleSettingsTarget = state.role;
+  renderRoleSettings();
+  el.roleSettingsDialog.showModal();
+  void refreshRoleSettings();
+}
+
+async function saveRoleSettings(profile: AgentRoleProfile) {
+  if (state.roleSettingsSaving) return;
+  const target = state.roleSettingsTarget || state.role;
+  if (target === "agent") return;
+  state.roleSettingsSaving = true;
+  renderRoleSettings();
+  try {
+    state.roleSettings = await putJSON(`/api/agent/roles/${encodeURIComponent(target)}`, profile);
+    toast(`${roleProfile(target)?.name || "角色"}模型已保存`);
+    state.roleSettingsSaving = false;
+    updateRoleMenuMeta();
+    renderRoleSettings();
+  } catch (err) {
+    state.roleSettingsSaving = false;
+    if (el.roleSettingsError) {
+      el.roleSettingsError.hidden = false;
+      el.roleSettingsError.textContent = String(err.message || err);
+    }
+    if (el.roleSettingsSave) el.roleSettingsSave.textContent = "保存";
+    toast(`保存失败：${err.message || err}`, true);
+  }
+}
+
+function collectRoleProfile(): AgentRoleProfile {
+  const model = String(el.roleSettingsModel?.value || "").trim();
+  const effort = String(el.roleSettingsReasoning?.value || "").trim();
+  const contextRaw = String(el.roleSettingsContext?.value || "").trim();
+  const maxContext = contextRaw ? Number(contextRaw) : null;
+  if (maxContext !== null && (!Number.isFinite(maxContext) || maxContext < 1_024 || maxContext > 2_000_000)) {
+    throw new Error("上下文上限要在 1024–2000000 token 之间，或留空");
+  }
+  return {
+    model: model || null,
+    reasoning_effort: effort || null,
+    max_context: maxContext ? Math.round(maxContext) : null,
+  };
+}
+
+function refreshRoleModelFields() {
+  const model = String(el.roleSettingsModel?.value || "").trim();
+  const effective = model || globalModelName();
+  const current = String(el.roleSettingsReasoning?.value || "");
+  const { options, disabled } = reasoningOptionsFor(effective, current);
+  if (el.roleSettingsReasoning) {
+    el.roleSettingsReasoning.innerHTML = options;
+    el.roleSettingsReasoning.value = current;
+    el.roleSettingsReasoning.disabled = Boolean(el.roleSettingsFields?.classList.contains("is-readonly") || disabled);
+  }
+  const info = modelInfo(effective);
+  if (el.roleSettingsDetail) {
+    const bits = [
+      `<b>${escapeHtml(effective)}</b>`,
+      `上下文 ${formatContext(info?.context_length || info?.context_window || info?.max_input_tokens || 0)}`,
+      `最大输出 ${formatContext(info?.max_output_tokens || 0)}`,
+      info?.tool_call ? "支持工具调用" : "未声明工具调用",
+    ];
+    if (!model) bits.push("留空 = 跟随全局模型");
+    bits.push("上下文上限只约束 Agent 轨迹拼接");
+    el.roleSettingsDetail.innerHTML = bits.join(" · ");
+  }
+  const nativeContext = info?.context_length || info?.context_window || info?.max_input_tokens || 0;
+  if (el.roleSettingsContext) {
+    el.roleSettingsContext.placeholder = nativeContext
+      ? `模型窗口 ${formatContext(nativeContext)}；留空不额外限制`
+      : "例如 200000；留空不额外限制";
+  }
+}
+
+
 function roleParts(picker) {
   return {
     trigger: picker.querySelector("[data-role-trigger]"),
@@ -2071,14 +2395,23 @@ function setRole(role) {
       option.setAttribute("aria-checked", String(on));
     });
   });
+  if (el.roleSettingsBtn) {
+    el.roleSettingsBtn.title = `${meta.name} 的模型与思考设置`;
+    el.roleSettingsBtn.setAttribute("aria-label", `${meta.name} 的模型与思考设置`);
+  }
+  updateRoleMenuMeta();
+  if (el.roleSettingsDialog?.open) renderRoleSettings();
 }
 
 function initRolePickers() {
   if (!el.rolePickers.length) return;
-  const hasCreator = !!document.getElementById("creatorPanel");
+  // 主舞台的 Agent 右栏没有常驻 #creatorPanel，但角色切换和角色设置仍然要可用；
+  // 只有独立 /agent 页面（没有 agentStage，也没有 creatorPanel）才隐藏。
+  const standaloneAgentPage = !document.getElementById("agentStage") && !document.getElementById("creatorPanel");
   el.rolePickers.forEach((picker) => {
-    if (!hasCreator) {
+    if (standaloneAgentPage) {
       picker.hidden = true;
+      if (el.roleSettingsBtn) el.roleSettingsBtn.hidden = true;
       return;
     }
     const { trigger, menu } = roleParts(picker);
@@ -2395,6 +2728,30 @@ function bind() {
   }, true);
 
   initRolePickers();
+  el.roleSettingsBtn?.addEventListener("click", openRoleSettings);
+  el.closeRoleSettings?.addEventListener("click", () => el.roleSettingsDialog?.close());
+  el.roleSettingsDialog?.addEventListener("click", (event) => {
+    if (event.target === el.roleSettingsDialog) el.roleSettingsDialog.close();
+  });
+  el.roleSettingsSave?.addEventListener("click", () => {
+    try {
+      void saveRoleSettings(collectRoleProfile());
+    } catch (err) {
+      if (el.roleSettingsError) {
+        el.roleSettingsError.hidden = false;
+        el.roleSettingsError.textContent = String(err.message || err);
+      }
+    }
+  });
+  el.roleSettingsReset?.addEventListener("click", () => {
+    void saveRoleSettings({ model: null, reasoning_effort: null, max_context: null });
+  });
+  el.roleSettingsModel?.addEventListener("change", refreshRoleModelFields);
+  el.roleSettingsModel?.addEventListener("input", refreshRoleModelFields);
+  el.roleSettingsTarget?.addEventListener("change", () => {
+    state.roleSettingsTarget = String(el.roleSettingsTarget.value || state.role);
+    renderRoleSettings();
+  });
   el.closeSettings?.addEventListener("click", closeSettings);
   el.closeSettingsBottom?.addEventListener("click", closeSettings);
   el.settingsDialog?.addEventListener("click", (event) => {
@@ -2479,7 +2836,7 @@ async function init() {
     composerObserver = new ResizeObserver(() => autosizeGoal());
     composerObserver.observe(el.composer);
   }
-  await Promise.all([loadTools(), loadMcpStatus(), loadHistory()]);
+  await Promise.all([loadTools(), loadMcpStatus(), loadHistory(), refreshRoleSettings()]);
 }
 
 const agentVoiceBridge = {

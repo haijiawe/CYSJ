@@ -47,6 +47,8 @@ pub struct JsonModelPlanner {
     model_name: String,
     max_tokens: u32,
     temperature: f32,
+    reasoning_effort: Option<String>,
+    context_budget_chars: Option<usize>,
 }
 
 impl JsonModelPlanner {
@@ -56,6 +58,8 @@ impl JsonModelPlanner {
             model_name: model_name.into(),
             max_tokens: 900,
             temperature: 0.2,
+            reasoning_effort: None,
+            context_budget_chars: None,
         }
     }
 
@@ -64,18 +68,29 @@ impl JsonModelPlanner {
         self.temperature = temperature.clamp(0.0, 2.0);
         self
     }
+
+    pub fn with_reasoning_effort(mut self, effort: Option<String>) -> Self {
+        self.reasoning_effort = effort;
+        self
+    }
+
+    pub fn with_context_budget(mut self, max_context_tokens: Option<usize>) -> Self {
+        self.context_budget_chars = max_context_tokens.map(context_chars_from_tokens);
+        self
+    }
 }
 
 #[async_trait]
 impl AgentPlanner for JsonModelPlanner {
     async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
-        let messages = build_messages(request);
+        let messages = build_messages_with_budget(request, self.context_budget_chars);
         let prompt_estimate = estimate_prompt_tokens(&messages);
         let chat = ChatRequest {
             model: self.model_name.clone(),
             messages,
             max_tokens: Some(self.max_tokens),
             temperature: self.temperature,
+            reasoning_effort: self.reasoning_effort.clone(),
             ..ChatRequest::default()
         };
         let mut stream = self.model.stream_chat(chat).await?;
@@ -114,6 +129,8 @@ pub struct NativeToolPlanner {
     model_name: String,
     max_tokens: u32,
     temperature: f32,
+    reasoning_effort: Option<String>,
+    context_budget_chars: Option<usize>,
 }
 
 impl NativeToolPlanner {
@@ -123,12 +140,24 @@ impl NativeToolPlanner {
             model_name: model_name.into(),
             max_tokens: 900,
             temperature: 0.2,
+            reasoning_effort: None,
+            context_budget_chars: None,
         }
     }
 
     pub fn with_limits(mut self, max_tokens: u32, temperature: f32) -> Self {
         self.max_tokens = max_tokens.clamp(128, 4096);
         self.temperature = temperature.clamp(0.0, 2.0);
+        self
+    }
+
+    pub fn with_reasoning_effort(mut self, effort: Option<String>) -> Self {
+        self.reasoning_effort = effort;
+        self
+    }
+
+    pub fn with_context_budget(mut self, max_context_tokens: Option<usize>) -> Self {
+        self.context_budget_chars = max_context_tokens.map(context_chars_from_tokens);
         self
     }
 }
@@ -139,13 +168,14 @@ impl NativeToolPlanner {
         request: &PlannerRequest,
         sink: Option<TokenSink<'_>>,
     ) -> Result<PlannerOutput, AgentError> {
-        let messages = build_native_messages(request);
+        let messages = build_native_messages_with_budget(request, self.context_budget_chars);
         let prompt_estimate = estimate_prompt_tokens(&messages);
         let chat = ChatRequest {
             model: self.model_name.clone(),
             messages,
             max_tokens: Some(self.max_tokens),
             temperature: self.temperature,
+            reasoning_effort: self.reasoning_effort.clone(),
             tools: request
                 .tools
                 .iter()
@@ -332,6 +362,18 @@ impl LayeredPlanner {
         self.json = self.json.with_limits(max_tokens, temperature);
         self
     }
+
+    pub fn with_reasoning_effort(mut self, effort: Option<String>) -> Self {
+        self.native = self.native.with_reasoning_effort(effort.clone());
+        self.json = self.json.with_reasoning_effort(effort);
+        self
+    }
+
+    pub fn with_context_budget(mut self, max_context_tokens: Option<usize>) -> Self {
+        self.native = self.native.with_context_budget(max_context_tokens);
+        self.json = self.json.with_context_budget(max_context_tokens);
+        self
+    }
 }
 
 #[async_trait]
@@ -435,7 +477,23 @@ fn prompt_observation(value: &serde_json::Value, limit: Option<usize>, step: usi
     }
 }
 
+#[cfg(test)]
 fn prompt_observation_budget(request: &PlannerRequest) -> Option<usize> {
+    prompt_observation_budget_with_context(request, None)
+}
+
+fn prompt_observation_budget_with_context(
+    request: &PlannerRequest,
+    context_chars: Option<usize>,
+) -> Option<usize> {
+    let budget_chars = context_chars
+        .map(|chars| {
+            (chars / 2).clamp(
+                PROMPT_OBSERVATION_MIN_CHARS,
+                PROMPT_OBSERVATION_BUDGET_CHARS,
+            )
+        })
+        .unwrap_or(PROMPT_OBSERVATION_BUDGET_CHARS);
     let total_chars: usize = request
         .steps
         .iter()
@@ -446,11 +504,16 @@ fn prompt_observation_budget(request: &PlannerRequest) -> Option<usize> {
                 .or_else(|| step.error.as_ref().map(|err| err.chars().count()))
         })
         .sum();
-    if total_chars <= PROMPT_OBSERVATION_BUDGET_CHARS {
+    if total_chars <= budget_chars {
         return None;
     }
     let count = request.steps.len().max(1);
-    Some((PROMPT_OBSERVATION_BUDGET_CHARS / count).max(PROMPT_OBSERVATION_MIN_CHARS))
+    Some((budget_chars / count).max(PROMPT_OBSERVATION_MIN_CHARS))
+}
+
+fn context_chars_from_tokens(tokens: usize) -> usize {
+    // 与本地 token 估算保持一致：中英混排按约 2 字符/token 计。
+    tokens.saturating_mul(2).max(4_096)
 }
 
 fn clip_for_prompt(text: &str, max_chars: usize) -> String {
@@ -472,7 +535,15 @@ fn has_image_tools(request: &PlannerRequest) -> bool {
         .any(|tool| tool.name == "image.generate" || tool.name == "image.edit")
 }
 
+#[cfg(test)]
 fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
+    build_native_messages_with_budget(request, None)
+}
+
+fn build_native_messages_with_budget(
+    request: &PlannerRequest,
+    context_chars: Option<usize>,
+) -> Vec<InMessage> {
     let mut system = String::from(
         "你是 Agent 运行层的决策器。可用工具已经通过原生工具接口提供。\n\
          规则：\n\
@@ -499,12 +570,16 @@ fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
         system.push_str(extra);
     }
     let mut messages = vec![InMessage::new("system", system)];
-    push_history(&mut messages, &request.history);
+    push_history_with_budget(
+        &mut messages,
+        &request.history,
+        context_chars.map(|chars| chars / 4),
+    );
     messages.push(InMessage::new(
         "user",
         format!("目标：\n{}", request.goal.trim()),
     ));
-    let observation_limit = prompt_observation_budget(request);
+    let observation_limit = prompt_observation_budget_with_context(request, context_chars);
     // 把上一轮 assistant tool_call 和工具返回按原生协议回喂，模型才能看到
     // “我调用过什么、工具真实返回了什么”，而不是只看到一段文字摘要。
     for step in &request.steps {
@@ -551,7 +626,15 @@ fn build_native_messages(request: &PlannerRequest) -> Vec<InMessage> {
     messages
 }
 
+#[cfg(test)]
 fn build_messages(request: &PlannerRequest) -> Vec<InMessage> {
+    build_messages_with_budget(request, None)
+}
+
+fn build_messages_with_budget(
+    request: &PlannerRequest,
+    context_chars: Option<usize>,
+) -> Vec<InMessage> {
     let tools = serde_json::to_string_pretty(&request.tools).unwrap_or_else(|_| "[]".into());
     let mut system = String::from(
         "你是 Agent 运行层的决策器。你每一步只能输出一个 JSON 对象，不要 Markdown，不要解释 JSON 之外的文字。\n\
@@ -576,28 +659,49 @@ fn build_messages(request: &PlannerRequest) -> Vec<InMessage> {
     let user = format!(
         "目标：\n{}\n\n已完成步骤：\n{}\n\n现在是第 {} 步。只输出下一步 JSON。",
         request.goal.trim(),
-        render_steps(&request.steps, prompt_observation_budget(request)),
+        render_steps(
+            &request.steps,
+            prompt_observation_budget_with_context(request, context_chars),
+        ),
         request.step + 1
     );
     let mut messages = vec![InMessage::new("system", system)];
-    push_history(&mut messages, &request.history);
+    push_history_with_budget(
+        &mut messages,
+        &request.history,
+        context_chars.map(|chars| chars / 4),
+    );
     messages.push(InMessage::new("user", user));
     messages
 }
 
-fn push_history(messages: &mut Vec<InMessage>, history: &[AgentHistoryMessage]) {
-    for message in history {
-        let role = message.role.trim();
-        if role != "user" && role != "assistant" {
-            continue;
+fn push_history_with_budget(
+    messages: &mut Vec<InMessage>,
+    history: &[AgentHistoryMessage],
+    budget_chars: Option<usize>,
+) {
+    let usable: Vec<&AgentHistoryMessage> = history
+        .iter()
+        .filter(|message| {
+            let role = message.role.trim();
+            (role == "user" || role == "assistant") && !message.content.trim().is_empty()
+        })
+        .collect();
+    let mut start = 0usize;
+    if let Some(budget) = budget_chars {
+        let mut total: usize = usable
+            .iter()
+            .map(|message| message.content.trim().chars().count())
+            .sum();
+        while start + 1 < usable.len() && total > budget {
+            total = total.saturating_sub(usable[start].content.trim().chars().count());
+            start += 1;
         }
-        let content = message.content.trim();
-        if content.is_empty() {
-            continue;
-        }
+    }
+    for message in &usable[start..] {
         messages.push(InMessage::new(
-            role,
-            truncate_chars(content, 6_000).to_string(),
+            message.role.trim(),
+            truncate_chars(message.content.trim(), 6_000).to_string(),
         ));
     }
 }

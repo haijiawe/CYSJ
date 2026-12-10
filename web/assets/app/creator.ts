@@ -941,6 +941,7 @@ async function generate(brief, previous = null) {
     const payload: any = {
       kind: activeKind(),
       brief: text,
+      role: "creator",
       context: collectContext(),
       constraints: { language: "zh", max_words: activeKind() === "ensemble" ? 1200 : activeKind() === "novel" ? 4000 : 220 },
     };

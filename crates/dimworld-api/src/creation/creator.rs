@@ -26,6 +26,8 @@ pub(crate) struct CreatorDraftRequest {
     pub(crate) constraints: CreatorConstraints,
     /// 「改一改」带上的上一版；没提到的字段保持不变。
     pub(crate) previous: Option<Value>,
+    /// 工作区角色 id。`creator` 时使用设置里保存的模型和思路强度。
+    pub(crate) role: Option<String>,
 }
 
 impl Default for CreatorDraftRequest {
@@ -38,6 +40,7 @@ impl Default for CreatorDraftRequest {
             context: CreatorContext::default(),
             constraints: CreatorConstraints::default(),
             previous: None,
+            role: None,
         }
     }
 }
@@ -92,6 +95,8 @@ pub(crate) async fn draft(
     if brief.is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "先写一句你想要什么"));
     }
+    let role_profile =
+        crate::agent::resolve_agent_role_profile(state.as_ref(), body.role.as_deref())?;
     let kind = match body.kind.trim() {
         "" | "character" => "character",
         "world" => "world",
@@ -130,7 +135,15 @@ pub(crate) async fn draft(
             Err(_) if attempt > 0 => break,
             Err(err) => return Err(err),
         };
-        match run_model(state.as_ref(), messages.clone(), max_tokens, temperature).await {
+        match run_model(
+            state.as_ref(),
+            messages.clone(),
+            max_tokens,
+            temperature,
+            &role_profile,
+        )
+        .await
+        {
             Ok((output, usage)) => {
                 record_creator_usage(&state, &messages, &output, usage).await;
                 quota.settle().await;
@@ -231,6 +244,7 @@ async fn run_model(
     messages: Vec<InMessage>,
     max_tokens: u32,
     temperature: f32,
+    profile: &crate::agent::AgentRoleProfile,
 ) -> Result<(String, Option<ChatUsage>), ApiError> {
     run_model_with(
         state,
@@ -239,6 +253,7 @@ async fn run_model(
         temperature,
         CREATOR_TIMEOUT,
         "设定师",
+        Some(profile),
     )
     .await
 }
@@ -251,14 +266,18 @@ pub(crate) async fn run_model_with(
     temperature: f32,
     timeout: Duration,
     label: &str,
+    profile: Option<&crate::agent::AgentRoleProfile>,
 ) -> Result<(String, Option<ChatUsage>), ApiError> {
     let request = ChatRequest {
-        model: state.engine.config.model.clone(),
+        model: profile
+            .and_then(|profile| profile.model.clone())
+            .unwrap_or_else(|| state.engine.config.model.clone()),
         messages,
         temperature,
         // 成团要同时装下世界书、三张角色卡和第一幕；4k 在真实中模上会把
         // 最后的 opening 截断，JSON 因此永远闭不上。8k 留出足够余量。
         max_tokens: Some(max_tokens),
+        reasoning_effort: profile.and_then(|profile| profile.reasoning_effort.clone()),
         ..Default::default()
     };
     match super::aux_stream::collect_stream(state.engine.model.clone(), request, timeout).await {

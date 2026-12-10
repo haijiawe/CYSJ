@@ -455,6 +455,11 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/usage", get(get_usage))
         .route("/api/agent/run", post(agent::run))
         .route("/api/agent/run/stream", post(agent::run_stream))
+        .route("/api/agent/roles", get(agent::list_roles))
+        .route(
+            "/api/agent/roles/{id}",
+            axum::routing::put(agent::save_role),
+        )
         .route("/api/agent/team", post(agent::run_agent_team))
         .route("/api/agent/tools", get(agent::list_tools))
         .route("/api/agent/browser", get(browser_ui::state))
