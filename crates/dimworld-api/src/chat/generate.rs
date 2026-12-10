@@ -620,11 +620,47 @@ pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) 
     Some(reply)
 }
 
-/// 上游正文落地前的统一清洗：全局正则 → 角色卡脚本 → 去掉开头的角色名前缀。
+/// 上游正文落地前的统一清洗：去掉混进正文的推理块 → 全局正则 → 角色卡脚本 → 去掉开头的角色名前缀。
 pub(crate) fn finalize_text(rules: &[RegexRule], card: &CharacterCard, text: &str) -> String {
-    let text = apply_regex_rules(rules, text, RegexTarget::Assistant);
+    let text = strip_think_blocks(text);
+    let text = apply_regex_rules(rules, &text, RegexTarget::Assistant);
     let text = apply_character_regex_scripts(card, &text, RegexTarget::Assistant);
     strip_leading_assistant_tag(&text)
+}
+
+/// 去掉模型偶发写进正文的 `<think...>...</think>` 推理块。
+///
+/// 有的上游会把推理直接塞进 content。未闭合时按“从标签到结尾都是推理”处理，
+/// 剥离后为空会交给调用方走既有的重试逻辑。
+pub(crate) fn strip_think_blocks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    loop {
+        let Some(start) = rest.to_ascii_lowercase().find("<think") else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..start]);
+        let after = &rest[start..];
+        let lowered = after.to_ascii_lowercase();
+        match lowered.find("</think") {
+            Some(end) => {
+                let close = &after[end..];
+                let skip = close.find('>').map(|index| index + 1).unwrap_or(close.len());
+                rest = &after[end + skip..];
+            }
+            None => break,
+        }
+    }
+    let mut cleaned = out;
+    while let Some(position) = cleaned.to_ascii_lowercase().find("</think") {
+        let skip = cleaned[position..]
+            .find('>')
+            .map(|index| index + 1)
+            .unwrap_or(cleaned.len() - position);
+        cleaned.replace_range(position..position + skip, "");
+    }
+    cleaned
 }
 
 /// 按收尾方式落盘，返回整份聊天——只有 continue / swipe 会走整文件保存；
@@ -840,4 +876,27 @@ pub(crate) async fn send_event(tx: &SseSender, event: StreamEvent) {
 
 pub(crate) fn sse_event(event: &StreamEvent) -> Event {
     Event::default().data(serde_json::to_string(event).unwrap_or_else(|_| "{}".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_think_blocks;
+
+    #[test]
+    fn strips_closed_think_block_before_body() {
+        let text = "<think:6124c78e>我先想一想</think>（把灯压低）看这里。";
+        assert_eq!(strip_think_blocks(text), "（把灯压低）看这里。");
+    }
+
+    #[test]
+    fn strips_unclosed_think_block_entirely() {
+        let text = "<think:abc>我需要生成的是下一轮";
+        assert_eq!(strip_think_blocks(text), "");
+    }
+
+    #[test]
+    fn strips_stray_closing_tag_and_keeps_plain_text() {
+        assert_eq!(strip_think_blocks("正文</think>继续"), "正文继续");
+        assert_eq!(strip_think_blocks("没有推理块的正常台词。"), "没有推理块的正常台词。");
+    }
 }
