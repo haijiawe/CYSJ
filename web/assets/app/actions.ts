@@ -21,29 +21,40 @@ export function openModal({
   confirmText = "确认",
   onOpen = null,
   onConfirm = null,
+  onClose = null,
   danger = false,
+  wide = false,
 }: {
   title: string;
   body: string;
   confirmText?: string;
   onOpen?: (() => void) | null;
   onConfirm?: (() => void | Promise<void>) | null;
+  onClose?: (() => boolean) | null;
   danger?: boolean;
+  wide?: boolean;
 }) {
-  const modal = $("#modal");
+  const modal = $("#modal .modal");
   $("#modalTitle").textContent = title;
   $("#modalBody").innerHTML = body;
   $("#modalConfirm").textContent = confirmText;
   $("#modalConfirm").classList.toggle("danger", danger);
+  $("#modalConfirm").disabled = false;
+  modal.classList.toggle("modal-wide", wide);
   $("#modal").hidden = false;
   state.modalConfirm = onConfirm;
+  state.modalOnClose = onClose;
   onOpen?.();
-  setTimeout(() => $("#modalBody textarea")?.focus(), 80);
+  setTimeout(() => $("#modalBody textarea, #modalBody input, #modalBody select")?.focus(), 80);
 }
 
-export function closeModal() {
+export function closeModal(force = false) {
+  if (!force && state.modalOnClose && state.modalOnClose() === false) return;
   $("#modal").hidden = true;
+  $("#modal .modal").classList.remove("modal-wide");
+  $("#modalConfirm").disabled = false;
   state.modalConfirm = null;
+  state.modalOnClose = null;
 }
 
 export async function editMessage(index: number) {

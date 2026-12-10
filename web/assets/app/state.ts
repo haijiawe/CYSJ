@@ -31,6 +31,7 @@ export type SceneMode = "single" | "group";
 export type ComposerMode = "narrative" | "dialogue";
 
 export type ModalConfirmState = () => void | Promise<void>;
+export type ModalCloseGuard = () => boolean;
 
 /**
  * 工作台的前端状态。字段类型以工作台实际读取的 JSON 为准；
@@ -90,6 +91,7 @@ export interface AppState {
   searchTimer: number;
   contextTimer: number;
   modalConfirm: ModalConfirmState | null;
+  modalOnClose: ModalCloseGuard | null;
 }
 
 export const state: AppState = {
@@ -152,4 +154,5 @@ export const state: AppState = {
   searchTimer: 0,
   contextTimer: 0,
   modalConfirm: null,
+  modalOnClose: null,
 };

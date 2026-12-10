@@ -37,7 +37,7 @@ import {
 } from "./chats.ts";
 import { showEmptyChat } from "./messages.ts";
 import { closeModal, handleMessageAction, openModal } from "./actions.ts";
-import { renderCharacterInspector, refreshActorModelMeta, toggleWorld } from "./inspector.ts";
+import { renderCharacterInspector, refreshActorModelMeta, toggleWorld, openWorldbookForCurrentSession } from "./inspector.ts";
 import { openCharacterCardEditor } from "./card-editor.ts";
 import { loadModelCatalog } from "./models.ts";
 import { renderAll } from "./render.ts";
@@ -320,6 +320,7 @@ export function bind() {
     const toggle = (event.target as HTMLElement).closest("[data-world-toggle]");
     if (toggle) toggleWorld(Number(toggle.dataset.worldToggle)).catch((err: unknown) => toast(errorMessage(err), true));
   });
+  $("#worldEditorBtn")?.addEventListener("click", () => openWorldbookForCurrentSession());
 
   $("#gridBtn")?.addEventListener("click", () => {
     document.body.classList.toggle("show-grid");
@@ -351,8 +352,8 @@ export function bind() {
     }
   });
 
-  $("#modalClose").addEventListener("click", closeModal);
-  $("#modalCancel").addEventListener("click", closeModal);
+  $("#modalClose").addEventListener("click", () => closeModal());
+  $("#modalCancel").addEventListener("click", () => closeModal());
   $("#modal").addEventListener("click", (event: MouseEvent) => {
     if (event.target === $("#modal")) closeModal();
   });

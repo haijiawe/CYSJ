@@ -7,9 +7,9 @@
   <script src="assets/dist/viewport.js?v=20261210strict1"></script>
   <title>次元世界 · 角色扮演工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261210ui2">
-  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261210ui2" media="not all">
-  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261210human11">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261211wb3">
+  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261211wb3" media="not all">
+  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261211human15">
   </head>
 <body class="theme-anime human">
   <div class="app">
@@ -265,7 +265,7 @@
 
         <section class="panel" data-panel="world">
           <div class="field">
-            <div class="field-head"><span class="field-label">世界书条目</span><span class="spacer"></span><span class="badge" id="worldPanelCount">—</span></div>
+            <div class="field-head"><span class="field-label">世界书条目</span><span class="spacer"></span><button class="ghost-btn world-edit-btn" id="worldEditorBtn" type="button">编辑条目</button><span class="badge" id="worldPanelCount">—</span></div>
             <label class="field-input-label">会话世界 ID（留空跟随角色卡 / Actor）
               <input class="field-input" id="setChatWorldId" type="text" maxlength="128" placeholder="例如：frost">
             </label>
@@ -618,9 +618,11 @@
 
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
-  <script type="module" src="assets/dist/app.bundle.js?v=20261210ui2"></script>
+  <script type="module" src="assets/dist/app.bundle.js?v=20261211wb3"></script>
 </body>
 </html>
+
+
 
 
 

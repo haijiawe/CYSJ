@@ -1,13 +1,15 @@
 // 工作台 · 右侧角色与世界书面板
-import { clampText, escapeAttr, escapeHtml, firstChar } from "./api.ts";
+import { clampText, errorMessage, escapeAttr, escapeHtml, firstChar, getJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { avatarUrl } from "./format.ts";
+import { avatarUrl, worldInfoPath } from "./format.ts";
 import { defaultReasoningEffort, modelDetail, modelHint, reasoningLevelsFor } from "./models.ts";
 import { persistSettings } from "./settings.ts";
 import { greetingList } from "./chats.ts";
 import { renderChatHeader } from "./render.ts";
 import { refreshContext, renderRailContext } from "./context.ts";
+import { openWorldbookEditor } from "./worldbook.ts";
+import type { WorldEntry, WorldRecord } from "./types.ts";
 
 const EFFORT_LABELS: Record<string, string> = {
   none: "none · 不思考",
@@ -197,6 +199,32 @@ export function renderWorldParams() {
       <div class="model-row"><span>世界书预算</span><span>${Math.round((defaults.world_info_budget_ratio ?? 0) * 100)}%</span></div>
       <div class="model-row"><span>注入顺序</span><span>before → after → depth</span></div>
       <div class="model-row"><span>本会话关闭</span><span>${disabled} 条</span></div>`;
+}
+
+function boundWorldBook(): string {
+  const chatWorld = state.chat?.world_id;
+  const settingWorld = state.chatSettings?.world_id;
+  return String(chatWorld || settingWorld || state.actor?.world_id || "").trim();
+}
+
+async function reloadWorldAssets(): Promise<void> {
+  state.worlds = await getJSON<WorldRecord[]>("api/worlds").catch(() => state.worlds);
+  if (state.character?.id) {
+    state.worldEntries = await getJSON<WorldEntry[]>(worldInfoPath(state.character.id)).catch((err: unknown) => {
+      toast(`世界书刷新失败：${errorMessage(err)}`, true);
+      return state.worldEntries;
+    });
+  }
+  renderWorld();
+  renderRailContext();
+  renderChatHeader();
+  refreshContext(true);
+}
+
+export function openWorldbookForCurrentSession(): void {
+  const bound = boundWorldBook();
+  const initial = bound || state.worlds[0]?.name || "";
+  openWorldbookEditor(initial, bound, reloadWorldAssets);
 }
 
 export async function toggleWorld(uid: number) {
