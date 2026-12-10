@@ -1421,32 +1421,35 @@ pub(crate) async fn recall_group_memory_bundle(
             );
         }
     }
-    // 群聊向量索引的命中作为群共享临时记忆，与会话摘要一起进入 memory 块。
-    let vector_hits = recall_group_chat_memory(state, &group.id, chat_id, query).await;
-    let now = current_time_ms();
-    for (index, text) in vector_hits.into_iter().enumerate() {
-        bundle.chat.push(MemoryHit {
-            record: MemoryRecord {
-                id: format!("group-vector-{index}"),
-                scope: group_scope.clone(),
-                kind: MemoryKind::Fact,
-                text,
-                importance: 50,
-                confidence: 0.8,
-                visibility: MemoryVisibility::Shared,
-                source: MemorySource {
-                    chat_kind: "group".into(),
-                    character_id: None,
-                    chat_id: chat_id.to_string(),
+    // 群聊向量索引属于群共享记忆，只有导演/舞台层能看；演员策略关闭时
+    // 不能把命中塞进演员的 memory 块。
+    if policy.allow_group_shared {
+        let vector_hits = recall_group_chat_memory(state, &group.id, chat_id, query).await;
+        let now = current_time_ms();
+        for (index, text) in vector_hits.into_iter().enumerate() {
+            bundle.chat.push(MemoryHit {
+                record: MemoryRecord {
+                    id: format!("group-vector-{index}"),
+                    scope: group_scope.clone(),
+                    kind: MemoryKind::Fact,
+                    text,
+                    importance: 50,
+                    confidence: 0.8,
+                    visibility: MemoryVisibility::Shared,
+                    source: MemorySource {
+                        chat_kind: "group".into(),
+                        character_id: None,
+                        chat_id: chat_id.to_string(),
+                        ..Default::default()
+                    },
+                    created_at_ms: now,
+                    updated_at_ms: now,
                     ..Default::default()
                 },
-                created_at_ms: now,
-                updated_at_ms: now,
-                ..Default::default()
-            },
-            score: 0.55,
-            reason: "向量".into(),
-        });
+                score: 0.55,
+                reason: "向量".into(),
+            });
+        }
     }
 
     let budget = (state.engine.config.max_context * 18 / 100).clamp(700, 2200);

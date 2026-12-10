@@ -1330,6 +1330,13 @@ impl Engine {
                 && message_in_presence(message, speaker_id)
         });
         visible_chat.timing_len_hint = Some(visible_chat.messages.len() + 1);
+        // 群摘要和群向量一样属于导演/舞台层；演员只带自己的角色记忆和
+        // 群私有记忆。这里清掉副本里的摘要，避免它绕过记忆策略进入提示词。
+        let mut prompt_settings = visible_chat.settings();
+        if prompt_settings.memory_summary.is_some() {
+            prompt_settings.memory_summary = None;
+            visible_chat.set_settings(&prompt_settings);
+        }
         let world_id = group.world_id.clone().or_else(|| {
             speaker_actor
                 .as_ref()
