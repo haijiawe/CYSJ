@@ -615,3 +615,12 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 部署与实测：源码提交 `2360832`，生产 exe sha256 `D699142A…`，`/api/health` 返回 `ok:true`。在旧测试群新建 `opening2`，设置 `dimworld_director_mode=full`、`dimworld_offscreen_limit=2` 后连跑两拍：第一拍 6.5 秒 `spoke=2 failed=0`，第二拍 11.9 秒 `spoke=3 failed=0`；`/state` 返回 `causal=2`（一条玩家因果 + 一条 `沈照微 → 周铁栓` reaction）、`offscreen=2`、`plans=2`（周铁栓、赵怀灯的计划均带目标、当前步骤和第 1 拍）。私密事实由单元测试覆盖，尚未在生产会话里构造悄悄话。
 
     - 上游波动：第三拍首次请求 `spoke=0 failed=2`，重试后何守拙、孙照白正常落台词，陆无咎遇到网关 `502 ECONNRESET`，该轮记为 `failed=1`；其余角色和账本不受影响。这说明失败来自模型网关连接重置，不是新账本逻辑崩溃，但“失败角色”仍会在 `scene_done` 里如实计数。
+
+59. 2026-12-10 前端源码全面 TypeScript 化：
+    - 源码迁移：`assets/backstage/main.js`、`assets/backstage/core.js`、`assets/viewport.js`、`assets/browser-embed.js`、`assets/backstage-redirect.js` 全部改为 `.ts`；`assets/` 下（不含 `dist/`）已经没有 `.js` 源文件。
+    - 构建方式：`build-bundles.ps1` 新增 `assets/backstage/main.ts` 入口，打成自包含的 `assets/dist/backstage.js`；`core.ts` 直接从 `../shared.ts` / `../sse.ts` 复用，不再依赖运行时 `core.js`。三个早期小脚本也分别构建为 `dist/viewport.js`、`dist/browser-embed.js`、`dist/backstage-redirect.js`，HTML 改为引用构建产物。
+    - 类型收口：后台入口补了 `RequestInit`、`Promise<HTMLImageElement>`、`File | null`、`mountBackstage` 选项等边界类型；`npm run typecheck` 不再报错，且没有用 `@ts-nocheck` 绕过。
+    - 缓存入口：后台动态 import 改为 `../dist/backstage.js?v=20261210ts1`，主包版本同步升到 `20261210ts1`。
+    - 验证：`npm run typecheck`、`npm run build` 通过；`node --check` 检查 `dist/backstage.js` / `dist/viewport.js` / `dist/browser-embed.js` / `dist/backstage-redirect.js` / `dist/app.bundle.js` 全部通过。浏览器实测：主工作台正常加载；“后台 → 场景状态 → opening2”能看到因果链、暗线和 4 条角色计划；`backstage.html#admin/scene` 正确重定向；`browser.html?embed=1` 正确加上 `browser-embed` 类。控制台只有模型目录 502 的既有告警，没有前端模块解析错误。
+    - 部署：源码提交 `83e0427`，生产 `/api/health` 返回 `ok:true`，manifest 指向该提交。
+    - 边界：`assets/dist/*.js` 是浏览器必须加载的构建产物，不能删除；`tools/*.mjs` 和 `tests/*.mjs` 仍是 Node 直跑脚本，不属于前端运行时源码。构建 hash 仍是手写版本号，后续可改成构建时注入。
