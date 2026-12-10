@@ -1488,7 +1488,7 @@ pub struct ActorProfile {
     /// 该角色单独的模型 id；为空时使用全局演员模型。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// 该角色单独的思路强度（none/low/medium/high）；为空时跟随会话/预设。
+    /// 该角色单独的思路强度（none/low/medium/high/max）；为空时跟随会话/预设，默认 high。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
     /// 群聊自动选人时是否允许选中它；手动点名始终可以覆盖。
@@ -2391,7 +2391,10 @@ impl Default for GenerationPreset {
             dynatemp_range: 0.0,
             dynatemp_exponent: 1.0,
             logit_bias: BTreeMap::new(),
-            reasoning_effort: None,
+            // 网关在缺省时不一定会替我们开推理；DeepSeek 实测省略该字段
+            // reasoning_tokens=0。默认 high 是当前模型都支持的一档，
+            // 角色仍可在 ActorProfile 里单独覆盖或选择 none。
+            reasoning_effort: Some("high".to_string()),
             custom_prompts: Vec::new(),
             story_string: String::new(),
             chat_start: String::new(),

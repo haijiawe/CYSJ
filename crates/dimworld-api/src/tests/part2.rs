@@ -1786,8 +1786,12 @@ async fn generate_group_scene_uses_each_actors_own_model() {
     assert!(usage.by_model.contains_key("test/lyra-model"), "{usage:?}");
     assert!(usage.by_model.contains_key("test/rowan-model"), "{usage:?}");
     assert!(
-        efforts.lock().unwrap().iter().all(Option::is_none),
-        "没给角色设思路强度时不能强行塞 low"
+        efforts
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|effort| effort.as_deref() == Some("high")),
+        "没给角色设思路强度时应继承默认 high，而不是被强行压成 low"
     );
 }
 
