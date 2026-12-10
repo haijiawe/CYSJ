@@ -254,6 +254,16 @@ pub struct ModelCatalogEntry {
     /// 网关声明的可用思考档位；空表示该模型未声明或没有可调档位。
     #[serde(default)]
     pub reasoning_levels: Vec<String>,
+    /// 是否支持原生工具调用；与 `supported_parameters` 里的 `tools`
+    /// 分开保留，前者是模型能力，后者是网关接受的请求参数。
+    #[serde(default)]
+    pub tool_call: bool,
+    #[serde(default)]
+    pub supported_parameters: Vec<String>,
+    #[serde(default)]
+    pub input_modalities: Vec<String>,
+    #[serde(default)]
+    pub output_modalities: Vec<String>,
 }
 
 /// 上游重试策略。只重试“请求还没开始出字”的失败；流到一半断了不能悄悄重来，
@@ -669,11 +679,37 @@ fn parse_model_catalog(value: &Value) -> Result<Vec<ModelCatalogEntry>, LlmError
             max_output_tokens: row.get("max_output_tokens").and_then(Value::as_u64),
             reasoning,
             reasoning_levels: levels,
+            tool_call: row
+                .get("tool_call")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            supported_parameters: json_string_array(row.get("supported_parameters")),
+            input_modalities: modality_array(row, "input"),
+            output_modalities: modality_array(row, "output"),
         });
     }
     models.sort_by(|left, right| left.id.cmp(&right.id));
     models.dedup_by(|left, right| left.id == right.id);
     Ok(models)
+}
+
+fn json_string_array(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn modality_array(row: &Value, key: &str) -> Vec<String> {
+    json_string_array(row.pointer(&format!("/modalities/{key}")))
 }
 
 // ---------------------------------------------------------------------------
@@ -1849,7 +1885,10 @@ mod tests {
                     "context_length": 1000000,
                     "max_output_tokens": 64000,
                     "reasoning": true,
-                    "reasoning_levels": ["low", "high", "max"]
+                    "reasoning_levels": ["low", "high", "max"],
+                    "tool_call": true,
+                    "supported_parameters": ["tools", "tool_choice", "reasoning"],
+                    "modalities": {"input": ["text", "image"], "output": ["text"]}
                 },
                 {
                     "id": "vendor/beta",
@@ -1863,6 +1902,13 @@ mod tests {
         assert_eq!(catalog[0].id, "vendor/alpha");
         assert_eq!(catalog[0].reasoning_levels, ["low", "high", "max"]);
         assert_eq!(catalog[0].context_length, Some(1_000_000));
+        assert!(catalog[0].tool_call);
+        assert_eq!(
+            catalog[0].supported_parameters,
+            ["tools", "tool_choice", "reasoning"]
+        );
+        assert_eq!(catalog[0].input_modalities, ["text", "image"]);
+        assert_eq!(catalog[0].output_modalities, ["text"]);
         assert_eq!(catalog[1].reasoning_levels, ["none", "high"]);
         assert!(!catalog[2].reasoning);
         assert!(catalog[2].reasoning_levels.is_empty());

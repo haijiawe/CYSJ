@@ -10,6 +10,10 @@ export interface ModelCatalogEntry {
   max_output_tokens?: number | null;
   reasoning?: boolean;
   reasoning_levels?: string[];
+  tool_call?: boolean;
+  supported_parameters?: string[];
+  input_modalities?: string[];
+  output_modalities?: string[];
 }
 
 const FALLBACK_LEVELS = ["none", "low", "medium", "high", "max"];
@@ -63,8 +67,30 @@ export function modelHint(id: string): string {
   const context = formatTokenCount(entry.context_length);
   const output = formatTokenCount(entry.max_output_tokens);
   const levels = entry.reasoning === false ? ["不支持"] : reasoningLevelsFor(key);
-  const detail = [`上下文 ${context}`, `最大输出 ${output}`, `思路 ${levels.join(" / ")}`];
+  const capabilities = capabilityLabels(entry);
+  const detail = [
+    `上下文 ${context}`,
+    `最大输出 ${output}`,
+    `思路 ${levels.join(" / ")}`,
+    `能力 ${capabilities.join(" / ") || "未声明"}`,
+  ];
   return `${name} · ${detail.join(" · ")}`;
+}
+
+function capabilityLabels(entry: ModelCatalogEntry): string[] {
+  const labels: string[] = [];
+  const parameters = entry.supported_parameters || [];
+  if (entry.tool_call || parameters.includes("tools") || parameters.includes("tool_choice")) {
+    labels.push("工具调用");
+  }
+  const input = entry.input_modalities || [];
+  if (input.includes("image")) labels.push("图片输入");
+  if (input.includes("audio")) labels.push("音频输入");
+  if (input.includes("video")) labels.push("视频输入");
+  const output = entry.output_modalities || [];
+  if (output.includes("image")) labels.push("图片输出");
+  if (output.includes("audio")) labels.push("音频输出");
+  return labels;
 }
 
 function formatTokenCount(value?: number | null): string {
