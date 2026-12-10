@@ -601,5 +601,5 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 可观察性：`GET /api/groups/{group}/chats/{chat}/state` 的 `ChatStateResponse` 新增只读 `causal` 与 `offscreen`；后台「场景状态」页新增「因果链与暗线」卡片，显示最近因果、状态和每个角色的暗线。旧聊天 header 没有这些字段时按空处理，不影响分支、导出和恢复。
     - 成本：暗线复用导演调用，不新增每轮 LLM 请求；导演关闭或 economy 检查点未到时不会推进。演员只多一段很短的私有提示，不改变模型选择。
     - 验证：新增 `causal_chain_records_player_cause_and_actor_effect`、`director_prompt_and_state_carry_offscreen_beats`；`cargo test -p dimworld-api` 324 passed / 2 ignored，`cargo test --workspace` 全通过；`npm run typecheck`、`npm run build` 通过；`cargo fmt --all -- --check` 与 `cargo clippy --offline --workspace --all-targets -- -D warnings` 退出 0。
-    - 生产实测：提交 `d107014` 后用干净工作树部署，真实群 `37df46b8-07a7-492a-ae4c-cfa29260b21b` / 会话 `opening` 连跑 4 轮 `/scene`。最终状态含 turn 1–4 因果（turn 2–4 已闭合）和 turn 4–5 暗线；每轮 `spoke=2 failed=0`。普通群聊已接入 `SceneLedger`；单聊注入长期目标与暗线，但尚未接完整场景账本。
-    - 边界：当前暗线只在导演实际运行时更新；economy 模式每 4 轮才推进，不会每拍更新。场景快照的 `scene.present` 仍为空，后台「在场角色」可能显示为空，这是旧的账本同步问题，未在本轮修改。
+    - 生产实测：提交 `d107014` 后用干净工作树部署，真实群 `37df46b8-07a7-492a-ae4c-cfa29260b21b` / 会话 `opening` 连续跑了多轮 `/scene`。最终状态含 turn 1–5 因果和 turn 4–6 暗线；每轮 `spoke=2 failed=0`。普通群聊已接入 `SceneLedger`；单聊注入长期目标与暗线，但尚未接完整场景账本。`scene.present` 为空时改用导演在场名单兜底，后台「在场角色」不再空着。
+    - 边界：当前暗线只在导演实际运行时更新；economy 模式每 4 轮才推进，不会每拍更新。单聊还没有完整因果链；旧测试会话里早期 seed 留下的错挂记录未清洗，新逻辑已阻止继续产生。
