@@ -234,7 +234,7 @@ pub(crate) fn append_author_note(base: Option<&str>, extra: Option<&str>) -> Opt
 /// 按模式准备这一轮的上下文。三个分支只差「历史怎么截、user_input 是什么、
 /// 收尾怎么落盘」，所以分成三个小函数，主 match 保持一行一个。
 async fn prepare_turn(
-    state: &ApiState,
+    state: &std::sync::Arc<ApiState>,
     round: &Round<'_>,
     chat: &ChatFile,
     request: &GenerateRequest,
@@ -247,7 +247,7 @@ async fn prepare_turn(
 }
 
 async fn prepare_normal(
-    state: &ApiState,
+    state: &std::sync::Arc<ApiState>,
     round: &Round<'_>,
     chat: &ChatFile,
     request: &GenerateRequest,
@@ -263,6 +263,17 @@ async fn prepare_normal(
         ));
     }
     let memory = recall_memory_bundle(state, round.character_id, round.chat_id, &user_input).await;
+    // 用户发出消息就先触发 chat.user 订阅；chat.done 在回复落盘后再触发。
+    crate::agent::spawn_event_agents(
+        state.clone(),
+        "chat.user",
+        crate::agent::EventContext {
+            text: String::new(),
+            user_input: user_input.clone(),
+            chat_id: round.chat_id.to_string(),
+            actor_id: round.character_id.to_string(),
+        },
+    );
     let vectorized = crate::vectorized::recall(state, round.character_id, &user_input, &[]).await;
     let build = compile(state, round, chat, &user_input, false, &memory, &vectorized)?;
     // 用户消息在开流前落盘，上游挂掉也不会丢输入。
@@ -275,7 +286,7 @@ async fn prepare_normal(
 }
 
 async fn prepare_regenerate(
-    state: &ApiState,
+    state: &std::sync::Arc<ApiState>,
     round: &Round<'_>,
     chat: &ChatFile,
     request: &GenerateRequest,
@@ -344,7 +355,7 @@ async fn prepare_regenerate(
 }
 
 async fn prepare_continue(
-    state: &ApiState,
+    state: &std::sync::Arc<ApiState>,
     round: &Round<'_>,
     chat: &ChatFile,
 ) -> Result<PreparedTurn, ApiError> {
