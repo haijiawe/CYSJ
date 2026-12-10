@@ -543,3 +543,9 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 没有已有配置时保持空值，继续走原有 `DIMWORLD_ACTOR_MODEL` / 全局演员模型回落；不会强行写入当前全局主模型，也不会改已有角色。
     - 新来客仍是独立角色卡和独立演员，之后可在角色检查器里单独改模型和思路强度，不影响本场其他角色。
     - 测试：新增 `director_guest_inherits_current_session_actor_model`；`cargo test -p dimworld-api` 307 passed / 2 ignored。
+
+51. 2026-12-10 导演来客落库修复与真实新角色/新场景验证：
+    - 容量口径：`MAX_DIRECTOR_CAST` 以前按群成员总数判断，三位常驻演员也占名额，长聊后场景会被“卡满”。现在按“不同名字的暗场来客”计数，常驻演员不占来客名额，同名重复成员也不会把场景锁死。
+    - 补落库：`materialize_cast` 不再只处理 `start_index` 之后的新临时客。更早的临时客只要还在本场、仍在 `present` 里，下一轮导演巡场时会补落地；已经离场的旧客不会被塞回当前群。
+    - 验证：新增 `director_guest_cap_counts_unique_guests_not_members`、`director_materializes_pending_guest_from_earlier_turn`；`cargo test -p dimworld-api director` 29 passed。真实会话 `dirscene-20261210-a` 里导演落地 `孙照白`（戒律堂文书副手，`24695b4f-51b0-480b-a149-4f2cf66f44a7`），点名后本人开口报门第和趟数；随后 `add_scene` 生成新群 `37df46b8-07a7-492a-ae4c-cfa29260b21b`「修仙时代·灯楼后·旧丹房」，9 名成员随行，开场场景卡落盘，新场景第一轮 3 人发言 0 失败。
+    - 边界：同名重复成员是旧测试遗留数据，本轮只保证计数和复用不再制造新重复，没有删除用户数据；需要在 UI 里提供合并/清理入口。

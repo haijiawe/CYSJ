@@ -163,10 +163,28 @@ const MAX_DIRECTOR_SCENES: usize = 8;
 /// 导演最多自动写入的世界书条目数，避免世界书被聊天内容撑爆。
 const MAX_DIRECTOR_WORLD_ENTRIES: usize = 6;
 
-/// 把导演刚写进 runtime state 的临时来客落成真正的角色卡、演员档案和群成员。
+/// 场景来客容量按“不同名字的导演来客”计算，而不是按群成员总数：
+/// 常驻演员不占来客名额，历史同名成员也不该把场景卡死。
+fn director_guest_names(store: &dimworld_store::Store, group: &Group) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for member in &group.members {
+        let Ok(card) = store.load_character(member) else {
+            continue;
+        };
+        if !card.tags.iter().any(|tag| tag == DIRECTOR_GUEST_TAG) {
+            continue;
+        }
+        if !names.iter().any(|name| name == &card.name) {
+            names.push(card.name.clone());
+        }
+    }
+    names
+}
+
+/// 把导演写进 runtime state 的临时来客落成真正的角色卡、演员档案和群成员。
 ///
-/// 这里只处理 `start_index` 之后新增的那一条，避免旧状态里的临时客在升级后
-/// 被批量灌进场景。
+/// `start_index` 之后新增的来客一定处理；更早的临时客只有还在本场、还在场时
+/// 才补落地——这样一次落库失败（例如上次场景 cast 满）不会让角色永远消失。
 fn materialize_cast(
     store: &dimworld_store::Store,
     group: &Group,
@@ -176,9 +194,8 @@ fn materialize_cast(
     let mut added = Vec::new();
     if state
         .runtime_characters
-        .get(start_index..)
-        .unwrap_or_default()
-        .is_empty()
+        .iter()
+        .all(|runtime| !runtime.character_id.trim().is_empty() || runtime.name.trim().is_empty())
     {
         return added;
     }
@@ -189,9 +206,10 @@ fn materialize_cast(
             return added;
         }
     };
-    if latest_group.members.len() >= MAX_DIRECTOR_CAST {
-        tracing::info!(group = %group.id, "暗场导演：场景 cast 已满，来客不落地");
-        // 不直接 return：同名来客仍应复用已有成员，不能因为 cast 满就
+    let mut guest_names = director_guest_names(store, &latest_group);
+    if guest_names.len() >= MAX_DIRECTOR_CAST {
+        tracing::info!(group = %group.id, guests = guest_names.len(), "暗场导演：场景来客已满，新来客不落地");
+        // 不直接 return：同名来客仍应复用已有成员，不能因为来客满就
         // 在群外新建一张同名角色卡。
     }
 
@@ -205,11 +223,8 @@ fn materialize_cast(
     // 新来客不是“另一套模型”：默认沿用本场已有演员的模型/思路强度，
     // 用户之后仍可在角色检查器里单独切换。
     let (inherited_model, inherited_effort) = inherited_guest_profile(store, &latest_group);
-    for runtime in state
-        .runtime_characters
-        .get_mut(start_index..)
-        .unwrap_or_default()
-    {
+    for index in 0..state.runtime_characters.len() {
+        let runtime = state.runtime_characters[index].clone();
         if !runtime.character_id.trim().is_empty() {
             continue;
         }
@@ -217,6 +232,12 @@ fn materialize_cast(
             continue;
         }
         let runtime_name = runtime.name.trim().to_string();
+        if index < start_index
+            && (runtime.scene.trim() != state.scene.trim()
+                || !state.present.iter().any(|name| name == &runtime_name))
+        {
+            continue;
+        }
         // 同名来客复用已有群成员。否则每轮导演都会给“何守拙”“赵怀灯”
         // 新建一个 UUID，群成员越滚越多，前端看起来就是同一角色出现两次。
         let existing = latest_group.members.iter().find_map(|member| {
@@ -227,7 +248,7 @@ fn materialize_cast(
                 .map(|_| member.clone())
         });
         if let Some(id) = existing {
-            runtime.character_id = id;
+            state.runtime_characters[index].character_id = id;
             if !state
                 .present
                 .iter()
@@ -237,8 +258,8 @@ fn materialize_cast(
             }
             continue;
         }
-        if latest_group.members.len() >= MAX_DIRECTOR_CAST {
-            tracing::info!(group = %group.id, name = %runtime_name, "暗场导演：场景 cast 已满，来客不落地");
+        if guest_names.len() >= MAX_DIRECTOR_CAST {
+            tracing::info!(group = %group.id, name = %runtime_name, guests = guest_names.len(), "暗场导演：场景来客已满，来客不落地");
             break;
         }
         let id = uuid::Uuid::new_v4().to_string();
@@ -298,15 +319,18 @@ fn materialize_cast(
             let _ = store.delete_character(&id);
             continue;
         }
-        runtime.character_id = id.clone();
+        state.runtime_characters[index].character_id = id.clone();
         if !state
             .present
             .iter()
-            .any(|name| name.as_str() == runtime.name.trim())
+            .any(|name| name.as_str() == runtime_name)
         {
-            state.present.push(runtime.name.trim().to_string());
+            state.present.push(runtime_name.clone());
         }
-        added.push((id, runtime.name.trim().to_string()));
+        if !guest_names.iter().any(|name| name == &runtime_name) {
+            guest_names.push(runtime_name.clone());
+        }
+        added.push((id, runtime_name));
     }
     added
 }
@@ -2025,6 +2049,112 @@ mod tests {
         );
         assert_eq!(latest.members.len(), 2);
         assert_eq!(state.runtime_characters[1].character_id, id);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn director_guest_cap_counts_unique_guests_not_members() {
+        let root =
+            std::env::temp_dir().join(format!("dimworld-director-cap-{}", uuid::Uuid::new_v4()));
+        let store = dimworld_store::Store::new(&root).unwrap();
+        let mut members = vec![
+            "lead-a".to_string(),
+            "lead-b".to_string(),
+            "lead-c".to_string(),
+        ];
+        for id in ["lead-a", "lead-b", "lead-c"] {
+            store
+                .save_character_json(&CharacterCard {
+                    id: id.into(),
+                    name: format!("常驻{id}"),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        // 三位不同的来客，但每人都在群里有两条同名成员：总成员 9 个，
+        // 按旧逻辑（数 members）会判定“cast 已满”，新来客永远进不来。
+        for (index, name) in ["甲", "乙", "丙"].iter().enumerate() {
+            for copy in 0..2 {
+                let id = format!("guest-{index}-{copy}");
+                store
+                    .save_character_json(&CharacterCard {
+                        id: id.clone(),
+                        name: name.to_string(),
+                        tags: vec![DIRECTOR_GUEST_TAG.to_string()],
+                        ..Default::default()
+                    })
+                    .unwrap();
+                members.push(id);
+            }
+        }
+        let group = Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            scene_name: Some("旅店·第一夜".into()),
+            members,
+            ..Default::default()
+        };
+        store.save_group(&group).unwrap();
+        let mut state = DirectorState {
+            scene: "旅店·第一夜".into(),
+            present: vec!["丁".into()],
+            runtime_characters: vec![RuntimeCharacter {
+                name: "丁".into(),
+                scene: "旅店·第一夜".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let added = materialize_cast(&store, &group, &mut state, 0);
+        assert_eq!(added.len(), 1, "总成员已超上限，但来客只有 3 位，仍应落地");
+        assert!(store.load_character(&added[0].0).is_ok());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn director_materializes_pending_guest_from_earlier_turn() {
+        let root = std::env::temp_dir().join(format!(
+            "dimworld-director-pending-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let store = dimworld_store::Store::new(&root).unwrap();
+        let group = Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            scene_name: Some("旅店·第一夜".into()),
+            members: vec!["existing".into()],
+            ..Default::default()
+        };
+        store.save_group(&group).unwrap();
+        let mut state = DirectorState {
+            scene: "旅店·第一夜".into(),
+            present: vec!["陶顺".into()],
+            runtime_characters: vec![
+                RuntimeCharacter {
+                    name: "旧客".into(),
+                    scene: "别处".into(),
+                    ..Default::default()
+                },
+                RuntimeCharacter {
+                    name: "陶顺".into(),
+                    scene: "旅店·第一夜".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        // start_index 等于长度：本轮没有新加人，但上一轮漏落的“陶顺”还在场，
+        // 应该补落地；已经不在此场的“旧客”不该被塞进这个群。
+        let added = materialize_cast(&store, &group, &mut state, 2);
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].1, "陶顺");
+        assert!(state.runtime_characters[0].character_id.is_empty());
+        assert!(!state.runtime_characters[1].character_id.is_empty());
+        assert_eq!(store.load_group("inn").unwrap().members.len(), 2);
 
         let _ = std::fs::remove_dir_all(&root);
     }
