@@ -76,6 +76,14 @@ try {
     $dirty = [bool](& git -C $Source status --porcelain)
     if ($dirty -and -not $AllowDirty) { throw "源码有未提交改动；先提交，或用 -AllowDirty 明确允许" }
 
+    # 旧二进制必须在构建前备份：TargetDir 与 RuntimeDir 相同时，构建会直接覆盖生产 exe。
+    $oldExe = Join-Path $RuntimeDir 'dimworld-cli.exe'
+    $oldExeBackup = Join-Path $RuntimeDir "dimworld-cli.$stamp.exe"
+    if (Test-Path $oldExe) {
+        Copy-Item -LiteralPath $oldExe -Destination $oldExeBackup -Force
+        Write-Host "已备份旧生产二进制: $oldExeBackup"
+    }
+
     if (-not $SkipBuild) {
         Write-Host "构建 release: $commit"
         & cargo build --release -p dimworld-cli --manifest-path (Join-Path $Source 'Cargo.toml')
@@ -86,10 +94,6 @@ try {
     if (-not (Test-Path $builtExe)) { throw "找不到构建产物: $builtExe" }
     $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $builtExe).Hash
     $bytes = (Get-Item -LiteralPath $builtExe).Length
-
-    $oldExe = Join-Path $RuntimeDir 'dimworld-cli.exe'
-    $oldExeBackup = Join-Path $RuntimeDir "dimworld-cli.$stamp.exe"
-    if (Test-Path $oldExe) { Copy-Item -LiteralPath $oldExe -Destination $oldExeBackup -Force }
 
     $webSource = Join-Path $Source 'web'
     $webDeploy = Join-Path $Deploy 'web'
@@ -165,7 +169,13 @@ try {
 
     if (-not $NoRestart) {
         Stop-PortOwner $Port
-        Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
+        $builtFull = [IO.Path]::GetFullPath($builtExe)
+        $oldFull = [IO.Path]::GetFullPath($oldExe)
+        if ($builtFull -ne $oldFull) {
+            Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
+        } else {
+            Write-Host "构建产物与生产路径相同（$oldExe），跳过复制"
+        }
         Start-Production
         if (-not (Wait-Health $Port 60)) {
             Write-Warning "新版本健康检查失败，回滚"
@@ -178,7 +188,9 @@ try {
             throw "部署失败，已回滚到 $oldExeBackup"
         }
     } elseif ((Get-FreePortOwner $Port) -eq 0) {
-        Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
+        if ([IO.Path]::GetFullPath($builtExe) -ne [IO.Path]::GetFullPath($oldExe)) {
+            Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
+        }
     } else {
         Write-Warning "NoRestart 且端口 $Port 仍在运行；保留旧 exe，不替换运行中的文件"
     }
