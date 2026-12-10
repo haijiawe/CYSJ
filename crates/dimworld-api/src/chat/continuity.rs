@@ -452,8 +452,11 @@ impl SceneLedger {
             .open_questions
             .iter()
             .find(|question| question.asked_turn == turn);
+        // 只有玩家这一句本身在问事，才把“因”挂成待续。否则旧会话 seed
+        // 带进来的历史问题会粘到一句陈述上，后面还会被别的回答误闭合。
+        let cause_asks = extract_question(&cause).is_some();
         let status = if effects.is_empty()
-            || open_question.is_some_and(|question| question.status != "answered")
+            || (cause_asks && open_question.is_some_and(|question| question.status != "answered"))
         {
             "open"
         } else {
