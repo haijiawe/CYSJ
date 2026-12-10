@@ -614,3 +614,4 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 验证：`cargo test -p dimworld-api` 328 passed / 2 ignored，`cargo test --workspace` 通过；`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`npm run typecheck`、`npm run build`、`node --check web/assets/backstage/main.js` 均通过。
     - 部署与实测：源码提交 `2360832`，生产 exe sha256 `D699142A…`，`/api/health` 返回 `ok:true`。在旧测试群新建 `opening2`，设置 `dimworld_director_mode=full`、`dimworld_offscreen_limit=2` 后连跑两拍：第一拍 6.5 秒 `spoke=2 failed=0`，第二拍 11.9 秒 `spoke=3 failed=0`；`/state` 返回 `causal=2`（一条玩家因果 + 一条 `沈照微 → 周铁栓` reaction）、`offscreen=2`、`plans=2`（周铁栓、赵怀灯的计划均带目标、当前步骤和第 1 拍）。私密事实由单元测试覆盖，尚未在生产会话里构造悄悄话。
 
+    - 上游波动：第三拍首次请求 `spoke=0 failed=2`，重试后何守拙、孙照白正常落台词，陆无咎遇到网关 `502 ECONNRESET`，该轮记为 `failed=1`；其余角色和账本不受影响。这说明失败来自模型网关连接重置，不是新账本逻辑崩溃，但“失败角色”仍会在 `scene_done` 里如实计数。
