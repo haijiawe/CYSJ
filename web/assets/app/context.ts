@@ -63,10 +63,11 @@ export function renderContext() {
     meterFill.style.background = percent >= 90 ? "linear-gradient(90deg,#8fa98f,#c26445)" : "linear-gradient(90deg,#8fa98f,#d3a566)";
   }
   if (hint) {
-    hint.textContent = stats.dropped_history
-      ? `已裁剪 ${stats.dropped_history} 条最旧历史`
-      : "按当前聊天历史估算";
-    hint.classList.toggle("warn", !!stats.dropped_history || percent >= 90);
+    const notes = [];
+    if (stats.dropped_history) notes.push(`已裁剪 ${stats.dropped_history} 条最旧历史`);
+    if (stats.examples_trimmed) notes.push(`示例超预算，已丢 ${stats.examples_trimmed} 段`);
+    hint.textContent = notes.length ? notes.join("；") : "按当前聊天历史估算";
+    hint.classList.toggle("warn", notes.length > 0 || percent >= 90);
   }
 
   const segments = [

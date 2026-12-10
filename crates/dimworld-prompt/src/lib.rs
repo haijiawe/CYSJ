@@ -277,6 +277,9 @@ pub struct PromptStats {
     pub world_info_tokens: usize,
     pub memory_tokens: usize,
     pub example_tokens: usize,
+    /// 因预算不足被整段丢弃的示例对话块数（按 `<START>` 分块）。
+    #[serde(default)]
+    pub examples_trimmed: usize,
     pub history_tokens: usize,
     pub history_messages: usize,
     pub dropped_history: usize,
@@ -1856,7 +1859,6 @@ fn build_story(input: &PromptInput<'_>, env: &CompileEnv<'_, '_>) -> StoryPlan {
 
 struct CoreSections {
     sections: Vec<(PromptSection, Vec<PromptMessage>)>,
-    example_tokens: usize,
     memory_tokens: usize,
 }
 
@@ -1987,14 +1989,6 @@ fn build_core_sections(
             &input.preset.example_separator,
         )
     };
-    let example_tokens = if order.contains(&PromptSection::Examples) {
-        examples
-            .iter()
-            .map(|m| env.tokens(&m.content))
-            .sum::<usize>()
-    } else {
-        0
-    };
     push_section(&mut sections, PromptSection::Examples, examples);
 
     if !world.em_after.is_empty() {
@@ -2040,7 +2034,6 @@ fn build_core_sections(
 
     CoreSections {
         sections,
-        example_tokens,
         memory_tokens,
     }
 }
@@ -2328,6 +2321,52 @@ fn apply_instruct(
     }
 }
 
+/// 示例对话按预算整块裁剪：从第一段开始保留能装下的 `<START>` 块，后面的整块
+/// 丢弃。返回 (保留的消息, 丢弃的块数)。`[Example Chat]` 是块标记；`example_separator`
+/// 归到下一块，避免裁掉块后留下孤立的间隔符。
+fn trim_examples_to_budget(
+    messages: Vec<PromptMessage>,
+    cap: usize,
+    separator: &str,
+    tokens: impl Fn(&str) -> usize,
+) -> (Vec<PromptMessage>, usize) {
+    if messages.is_empty() {
+        return (messages, 0);
+    }
+    let sep = separator.trim_end();
+    let mut blocks: Vec<Vec<PromptMessage>> = Vec::new();
+    for message in messages {
+        let marker = message.content == "[Example Chat]";
+        let separator_message = !sep.is_empty() && message.content == sep;
+        let current_complete = blocks
+            .last()
+            .is_some_and(|block| block.iter().any(|item| item.content == "[Example Chat]"));
+        if (marker || separator_message) && current_complete {
+            blocks.push(Vec::new());
+        }
+        if blocks.is_empty() {
+            blocks.push(Vec::new());
+        }
+        if let Some(block) = blocks.last_mut() {
+            block.push(message);
+        }
+    }
+    let total_blocks = blocks.len();
+    let mut kept_messages = Vec::new();
+    let mut kept_blocks = 0usize;
+    let mut spent = 0usize;
+    for block in blocks {
+        let cost: usize = block.iter().map(|message| tokens(&message.content)).sum();
+        if spent.saturating_add(cost) > cap {
+            break;
+        }
+        spent += cost;
+        kept_blocks += 1;
+        kept_messages.extend(block);
+    }
+    (kept_messages, total_blocks.saturating_sub(kept_blocks))
+}
+
 fn compile_impl(
     input: &PromptInput<'_>,
     append_user: bool,
@@ -2423,7 +2462,28 @@ fn compile_impl(
         .flat_map(|(_, messages)| messages)
         .map(|message| base.tokens(&message.content))
         .sum::<usize>();
-    let fixed = included_fixed
+
+    let budget = input
+        .settings
+        .max_context
+        .saturating_sub(input.settings.reserved_tokens);
+
+    // 示例对话是唯一允许按预算裁剪的固定段：先算不含示例的固定开销，再给聊天
+    // 历史留至少 20% 预算。长示例不再稳定挤掉最近对话；装不下的 `<START>` 块
+    // 整块丢弃，块内不截半句。
+    let example_index = sections
+        .iter()
+        .position(|(section, _)| *section == PromptSection::Examples && order.contains(section));
+    let example_cost: usize = example_index
+        .map(|index| {
+            sections[index]
+                .1
+                .iter()
+                .map(|message| base.tokens(&message.content))
+                .sum::<usize>()
+        })
+        .unwrap_or(0);
+    let fixed_without_examples = included_fixed.saturating_sub(example_cost)
         + pre_messages
             .iter()
             .map(|message| base.tokens(&message.content))
@@ -2446,10 +2506,26 @@ fn compile_impl(
             0
         };
 
-    let budget = input
-        .settings
-        .max_context
-        .saturating_sub(input.settings.reserved_tokens);
+    let history_floor = if include_history { budget / 5 } else { 0 };
+    let example_budget = budget.saturating_sub(fixed_without_examples + history_floor);
+    let mut examples_trimmed = 0usize;
+    let mut example_tokens = example_cost;
+    if let Some(index) = example_index {
+        let (trimmed, dropped) = trim_examples_to_budget(
+            std::mem::take(&mut sections[index].1),
+            example_budget,
+            &input.preset.example_separator,
+            |text| base.tokens(text),
+        );
+        example_tokens = trimmed
+            .iter()
+            .map(|message| base.tokens(&message.content))
+            .sum::<usize>();
+        examples_trimmed = dropped;
+        sections[index].1 = trimmed;
+    }
+    let fixed = fixed_without_examples + example_tokens;
+
     let history_budget = budget.saturating_sub(fixed);
 
     let (history_tokens, dropped) = fill_history(
@@ -2489,7 +2565,8 @@ fn compile_impl(
             system_tokens,
             world_info_tokens: scan.tokens,
             memory_tokens: core.memory_tokens,
-            example_tokens: core.example_tokens,
+            example_tokens,
+            examples_trimmed,
             history_tokens,
             history_messages: messages
                 .iter()

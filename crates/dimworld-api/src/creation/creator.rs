@@ -369,6 +369,17 @@ fn system_prompt(kind: &str, limits: &CreatorConstraints) -> String {
         }
         _ => "当前工作面：角色。写身份、当下欲望、秘密和说话方式；不要写形容词堆，也不要写小说。",
     };
+    let field_division = if kind == "ensemble" {
+        "字段分工（四段不要都写性格）：\n\
+         - description 只写客观事实：外貌、身份、来历、能力、关系，≤300 字；不写“性格开朗”这类判断。\n\
+         - personality 只写短行为倾向：矛盾、习惯、底线、说话方式，≤120 字；不复述 description，不写经历。\n\
+         - scenario 只写当下情境：时间、地点、谁在场、正在发生什么，≤200 字。\n\
+         - mes_example 只给语气样本：2–3 段，每段 1–3 轮，用 <START> 分隔。"
+    } else if kind == "character" {
+        "字段分工：description 只写客观事实（外貌、身份、来历、能力、关系），≤300 字；personality 只写短行为倾向（矛盾、习惯、底线、说话方式），≤120 字，不复述 description；scenario 只写当下情境（时间、地点、谁在场），≤200 字；mes_example 只给语气样本，2–3 段，用 <START> 分隔。"
+    } else {
+        ""
+    };
     if kind == "ensemble" {
         format!(
             "{scope}\n\
@@ -376,9 +387,10 @@ fn system_prompt(kind: &str, limits: &CreatorConstraints) -> String {
              输出必须是单个 JSON 对象，不要 markdown 代码块，不要注释。\n\
              语言：{language}。总量约 {max_words} 个汉字，宁短勿空；每个字段都要有具体名词、动作或后果。\n\
              字段形状：{shape}\n\
+             {field_division}\n\
              规则：\n\
              1. 角色恰好 3 个，身份、欲望、恐惧和秘密各不相同；不要写三个同质化的好人。\n\
-             2. description 写身份+当下处境，不要只写外貌；personality 写矛盾+说话习惯；scenario 写他如何进入第一幕；每个角色都要有能立刻开口的 first_mes，具体动作接一句会暴露欲望或秘密的话。\n\
+             2. 每个角色 description 写身份+当下处境，不要只写外貌；personality 写矛盾+说话习惯，不写经历；scenario 写他如何进入第一幕；first_mes 是具体动作接一句会暴露欲望或秘密的话，≤160 字。\n\
              3. 世界书 3–6 条，每条是一条能被角色触碰、违反或付出代价的规则/地点；keys 用 2–5 个角色会自然说出的具体词；content 约 40–90 字，要有可感知的细节。\n\
              4. opening.speaker 必须是 characters 里的名字；scene 写清时间、地点、谁在场；text 按“单人可开演”来写，约 120–220 字，结尾留一个能遇到其他角色的钩子；beats 写 3 个具体可演的选择，不要概括剧情。\n\
              5. 输出前自检：世界规则是否具体到能被角色触碰、违反或付出代价？三个角色是否各有欲望、秘密和不同说话方式？第一幕是否写清时间地点、谁在场、谁先开口，并留了钩子？三项缺一不可。\n\
@@ -391,10 +403,73 @@ fn system_prompt(kind: &str, limits: &CreatorConstraints) -> String {
              输出必须是单个 JSON 对象，不要 markdown 代码块，不要注释。\n\
              语言：{language}。每个字段克制，总量不超过 {max_words} 字。\n\
              字段形状：{shape}\n\
+             {field_division}\n\
              角色要能立刻开口说话；世界书条目要能被关键词触发；场景节拍要能直接演。\n\
              不替用户做决定，不写用户没要求的设定。"
         )
     }
+}
+
+fn char_count(value: &Value, field: &str) -> usize {
+    value
+        .get(field)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .chars()
+        .count()
+}
+
+/// 中文字符二元组重合度：用较小集合做分母，衡量 `personality` 是否在大段复述
+/// `description`。忽略空白和 ASCII 标点，避免格式差异干扰。
+fn bigram_overlap(left: &str, right: &str) -> f32 {
+    fn grams(text: &str) -> HashSet<(char, char)> {
+        let chars: Vec<char> = text
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation())
+            .collect();
+        chars.windows(2).map(|pair| (pair[0], pair[1])).collect()
+    }
+    let left = grams(left);
+    let right = grams(right);
+    if left.is_empty() || right.is_empty() {
+        return 0.0;
+    }
+    let shared = left.intersection(&right).count();
+    shared as f32 / left.len().min(right.len()) as f32
+}
+
+/// 角色卡字段分工检查：性格写成第二份描述、场景写成长背景时提前拦下来，
+/// 让自修轮在落盘前改掉，而不是等用户进编辑器手删。
+fn character_field_issues(character: &Value, label: &str) -> Vec<String> {
+    let mut issues = Vec::new();
+    let description = character
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let personality = character
+        .get("personality")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let personality_len = personality.chars().count();
+    if personality_len > 600 {
+        issues.push(format!(
+            "{label}的性格 {personality_len} 字，超过 600 字；把经历挪到描述或场景"
+        ));
+    }
+    if description.chars().count() >= 40 && personality.contains(description) {
+        issues.push(format!("{label}的性格直接复述了描述，改成短行为倾向"));
+    } else if description.chars().count() >= 120
+        && personality_len >= 60
+        && bigram_overlap(description, personality) >= 0.6
+    {
+        issues.push(format!("{label}的性格与描述大面积重复，改成短行为倾向"));
+    }
+    if char_count(character, "scenario") > 500 {
+        issues.push(format!("{label}的场景超过 500 字，只写当下情境"));
+    }
+    issues
 }
 
 fn ensemble_issues(draft: &Value) -> Vec<String> {
@@ -489,6 +564,7 @@ fn ensemble_issues(draft: &Value) -> Vec<String> {
                         issues.push(format!("{label}缺{label_text}"));
                     }
                 }
+                issues.extend(character_field_issues(character, &label));
             }
             let unique: HashSet<&str> = names.iter().map(String::as_str).collect();
             if unique.len() != names.len() {
@@ -687,6 +763,42 @@ mod tests {
         assert!(messages[1].content.contains("第一幕缺时间地点"));
         assert!(messages[1].content.contains("上一版原文"));
         assert!(messages[1].content.contains("单个完整 JSON"));
+    }
+
+    #[test]
+    fn ensemble_prompt_splits_character_fields() {
+        let prompt = system_prompt("ensemble", &CreatorConstraints::default());
+        assert!(prompt.contains("字段分工"));
+        assert!(prompt.contains("personality 只写短行为倾向"));
+        assert!(prompt.contains("不复述 description"));
+        let single = system_prompt("character", &CreatorConstraints::default());
+        assert!(single.contains("字段分工"));
+        assert!(single.contains("personality 只写短行为倾向"));
+    }
+
+    #[test]
+    fn ensemble_issues_rejects_personality_that_repeats_description() {
+        let description = "柳三更在北境开了十七年客栈，左眉有一道旧疤，右手总按着账本，见到熟客会先让半步，遇到生人先看鞋。";
+        let draft = serde_json::json!({
+            "world": {"book_name": "雪线", "entries": [
+                {"keys": ["铜钟"], "content": "当众说谎，铜钟会自己响半声，说谎的人要补写一条真话。"},
+                {"keys": ["三号房"], "content": "三号房每年换一次房牌，住进去的人第二天会少一个。"},
+                {"keys": ["铁炉"], "content": "铁炉只烧桦木，烧带字的木头会把上面的字念给全堂听。"}
+            ]},
+            "characters": [
+                {"name": "柳三更", "tagline": "掌柜", "description": description, "personality": description, "scenario": "柜台后擦账本", "first_mes": "住店先写字。"},
+                {"name": "贺兰缺", "tagline": "猎户", "description": "抱着木匣", "personality": "话少", "scenario": "进门坐在炉边", "first_mes": "住到雪停。"},
+                {"name": "阿箬", "tagline": "找哥哥的姑娘", "description": "兜帽滴水", "personality": "先笑后问", "scenario": "推门看房牌", "first_mes": "三号房住过谁？"}
+            ],
+            "opening": {"speaker": "柳三更", "scene": "冬至夜，雪线客栈大堂。", "text": "门被风撞开。", "beats": ["写下真名"]}
+        });
+        let issues = ensemble_issues(&draft);
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.contains("性格直接复述了描述")
+                    || issue.contains("性格与描述大面积重复"))
+        );
     }
 
     #[test]

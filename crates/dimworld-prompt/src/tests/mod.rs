@@ -1811,3 +1811,86 @@ fn world_info_matches_only_sources_enabled_on_the_entry() {
     assert!(!plan.activated_world_info.contains(&63));
     assert!(plan.activated_world_info.contains(&64));
 }
+
+#[test]
+fn trims_example_blocks_before_history_when_context_is_tight() {
+    let filler = "雪落在窗台上，".repeat(20);
+    let mes_example = (1..=5)
+        .map(|index| {
+            format!("<START>\n{{{{user}}}}: 第{index}段问题，{filler}\n{{{{char}}}}: 第{index}段回答，{filler}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let card = CharacterCard {
+        mes_example,
+        ..card()
+    };
+    let long_user = "走进客栈，".repeat(10);
+    let long_assistant = "抬头看他，".repeat(10);
+    let chat = vec![
+        ChatMessage::user("Traveler", long_user),
+        ChatMessage::assistant("Seraphina", long_assistant),
+        ChatMessage::user("Traveler", "来一间房。"),
+    ];
+    let mut tight = settings();
+    tight.max_context = 1_500;
+    tight.reserved_tokens = 0;
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &chat,
+        world_info: &[],
+        preset: &GenerationPreset::default(),
+        user_input: "还有房吗？",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: tight,
+    });
+    assert!(
+        plan.stats.examples_trimmed > 0,
+        "tight budget should drop trailing example blocks"
+    );
+    assert!(
+        plan.messages.iter().any(|m| m.content == "来一间房。"),
+        "trimming examples must leave room for recent history"
+    );
+    assert!(plan.stats.example_tokens > 0);
+}
+
+#[test]
+fn keeps_all_examples_when_context_is_roomy() {
+    let card = CharacterCard {
+        mes_example: "<START>\n{{user}}: 一\n{{char}}: 二\n<START>\n{{user}}: 三\n{{char}}: 四"
+            .into(),
+        ..card()
+    };
+    let mut roomy = settings();
+    roomy.max_context = 8_192;
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &[ChatMessage::user("Traveler", "Hello.")],
+        world_info: &[],
+        preset: &GenerationPreset::default(),
+        user_input: "Hello.",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: roomy,
+    });
+    assert_eq!(plan.stats.examples_trimmed, 0);
+    assert_eq!(
+        plan.messages
+            .iter()
+            .filter(|m| m.name.as_deref() == Some("example_assistant"))
+            .count(),
+        2
+    );
+}

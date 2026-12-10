@@ -98,6 +98,10 @@ export function renderCharacterInspector() {
           </div>
         </div>
       </div>
+      <div class="tool-row" style="margin:2px 0 8px">
+        <button class="ghost-btn" type="button" data-action="edit-character-card">编辑角色卡</button>
+        <span class="field-text dim">描述 / 性格 / 场景 / 示例 / 深度提示</span>
+      </div>
       ${greetings.length ? `
       <div class="field">
         <div class="field-head"><span class="field-label">开场白</span><span class="spacer"></span><span class="badge">${greetings.length} 条</span></div>

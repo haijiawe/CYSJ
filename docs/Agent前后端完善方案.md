@@ -577,3 +577,10 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 实测（生产 8014，`dirscene-20261210-a`，5 人在场）：普通陈述「门外风大了」→ 周铁栓 72 字主答 + 赵怀灯 30 字 + 沈照微 34 字，4 秒；点名「何执事，册子还差哪一页」→ 何守拙 101 字主答 + 赵怀灯 16 字动作，8 秒；集体「你们三个各自说一句」→ 沈照微 59 / 陆无咎 39 / 何守拙 68 字，5 秒；连续四拍 `failed=0`，`spoke=2/3/3/3`。
     - 测试与部署：`cargo test -p dimworld-api` 318 passed / 2 ignored，domain 28 passed；源码提交 `665c0ff`、`efe9e6f`，生产 sha256 `BF9ECA57…`，`DEPLOY-MANIFEST.json` 已更新。
     - 边界：同拍最多 3 人开口是产品取舍，避免六人场变成圆桌表态；runtime 来客（如孙照白）仍只在场、不进入本轮 `cast`，不会自动发言。
+
+55. 2026-12-10 角色卡正文编辑、示例预算裁剪与性格字段分工：
+    - 角色卡编辑器：角色检查器新增「编辑角色卡」入口，弹窗可改名称、描述、性格、场景、开场白、示例对话、角色系统提示、历史后置指令和深度提示（prompt/depth/role）。保存走已有 `PUT /api/characters/{id}`，保留头像像素、内嵌世界书和未识别字段；改完立即刷新检查器、角色列表和上下文预估。性格硬上限 1200 字、深度限 0–20，字段提示直接写明「描述写事实、性格写短行为倾向」。
+    - 示例预算：`dimworld-prompt` 编译时把 `mes_example` 视为唯一可裁剪的固定段。先算不含示例的固定开销，再给聊天历史留至少 20% 预算；装不下的 `<START>` 块从后往前整块丢弃，块内不截半句。`PromptStats` 新增 `examples_trimmed`，上下文面板提示「示例超预算，已丢 N 段」。
+    - 字段分工：设定师 prompt 增加显式分工与字数上限（description ≤300 字写客观事实、personality ≤120 字写行为倾向且不复述描述、scenario ≤200 字写当下情境、mes_example 只给语气样本）。Rust 自修检查新增性格 >600 字、性格直接复述描述（包含或二元组重合度 ≥0.6）、场景 >500 字三类问题；前端 `checkEnsemble` / `checkNovel` 同步同样的校验。小说改编 prompt 补「personality 只写行为倾向，不复述 description」。
+    - 测试与构建：`cargo test -p dimworld-prompt --lib` 40 passed（新增 2 个示例裁剪用例）；`cargo test -p dimworld-api --lib` 320 passed / 2 ignored（新增字段分工 prompt 与重复校验用例）；`npm run typecheck` 与 `npm run build` 通过。
+    - 边界：示例按块丢弃而不是按 token 截断，单块过长且预算极小时可能整段示例都不进 prompt；这比留下半句示例更可控。深度提示为空时删除 `depth_prompt`，不会保留空壳。

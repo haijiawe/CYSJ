@@ -572,6 +572,7 @@ function checkNovel(draft) {
     ]) {
       if (!String(item[field] || "").trim()) issues.push(`${item.name || "某个角色"}缺${label}`);
     }
+    issues.push(...characterFieldIssues(item));
   });
   if (scenes.length < 1) issues.push("没有可玩场景");
   const starters = scenes.filter((scene) => scene?.starter === true);
@@ -588,6 +589,23 @@ function checkNovel(draft) {
     const speaker = String(scene?.speaker || "").trim();
     if (speaker && !cast.includes(speaker)) issues.push(`${label}的 speaker 不在 cast 里`);
   });
+  return issues;
+}
+
+function characterFieldIssues(item) {
+  const issues = [];
+  const name = String(item?.name || "某个角色");
+  const description = String(item?.description || "").trim();
+  const personality = String(item?.personality || "").trim();
+  if (personality.length > 600) {
+    issues.push(`${name}的性格 ${personality.length} 字，超过 600 字；把经历挪到描述或场景`);
+  }
+  if (description.length >= 40 && personality.includes(description)) {
+    issues.push(`${name}的性格直接复述了描述，改成短行为倾向`);
+  }
+  if (String(item?.scenario || "").trim().length > 500) {
+    issues.push(`${name}的场景超过 500 字，只写当下情境`);
+  }
   return issues;
 }
 
@@ -612,6 +630,7 @@ function checkEnsemble(draft) {
     if (!String(item.personality || "").trim()) issues.push(`${item.name || "某个角色"}缺性格`);
     if (!String(item.scenario || "").trim()) issues.push(`${item.name || "某个角色"}缺入场场景`);
     if (!String(item.first_mes || "").trim()) issues.push(`${item.name || "某个角色"}缺开场白`);
+    issues.push(...characterFieldIssues(item));
   });
   if (!String(opening.scene || "").trim()) issues.push("第一幕缺时间地点");
   if (!String(opening.text || "").trim()) issues.push("第一幕没有可开演的正文");

@@ -38,6 +38,7 @@ import {
 import { showEmptyChat } from "./messages.ts";
 import { closeModal, handleMessageAction, openModal } from "./actions.ts";
 import { renderCharacterInspector, refreshActorModelMeta, toggleWorld } from "./inspector.ts";
+import { openCharacterCardEditor } from "./card-editor.ts";
 import { loadModelCatalog } from "./models.ts";
 import { renderAll } from "./render.ts";
 import {
@@ -95,6 +96,8 @@ export function bind() {
     if (button) newChat(state.greetingIndex).catch((err) => toast(err.message, true));
     const actorButton = event.target.closest('[data-action="save-actor"]');
     if (actorButton) saveActorSettings().catch((err) => toast(err.message, true));
+    const cardButton = event.target.closest('[data-action="edit-character-card"]');
+    if (cardButton) openCharacterCardEditor().catch((err) => toast(err.message, true));
   });
   $("#charList").addEventListener("click", (event) => {
     const card = event.target.closest(".char");

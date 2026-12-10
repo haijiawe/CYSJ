@@ -957,7 +957,7 @@ pub(super) fn final_messages(
          硬性要求：\n\
          1. 世界书 8–16 条，信息不足时不少于 5 条；一条只讲一个概念，至少覆盖时代/地点、规则、势力或社会、冲突或钩子。content 100–220 字，必须自包含；keys 用具体名词；constant 最多 3 条。\n\
          2. 大纲 3–6 幕，summary 80 字内，每幕 2–5 个节拍，每个节拍 20 字内，必须保留原著主线和结局方向。\n\
-         3. 角色按本章实际出场，不设固定上限；优先主角、反派、关键盟友。每人必须有 description/personality/scenario/first_mes；补 role/voice/relationships/knows/unknown/playable。description 80 字内，personality 40 字内，scenario 30 字内，first_mes 60 字内，mes_example 60 字内。first_mes 是改编后的开场，不要照抄大段原文。characters 只收能独立说话的具体人物，不要把“众猴”“百官”“士兵”这类群体写成一个角色。\n\
+         3. 角色按本章实际出场，不设固定上限；优先主角、反派、关键盟友。每人必须有 description/personality/scenario/first_mes；补 role/voice/relationships/knows/unknown/playable。description 80 字内，personality 40 字内（只写行为倾向，不复述 description），scenario 30 字内，first_mes 60 字内，mes_example 60 字内。first_mes 是改编后的开场，不要照抄大段原文。characters 只收能独立说话的具体人物，不要把“众猴”“百官”“士兵”这类群体写成一个角色。\n\
          4. 场景按本章实际场面拆，不设固定上限；至少一个 starter=true。每个 cast 只能填角色表里的名字；group 场景至少 2 人，single 场景 1 人；opening 80–150 字，结尾留一个玩家能接的钩子。\n\
          5. 不写小说章节，不写创作方法，不输出图片提示词。所有字段短而具体，别写小作文。\n\
          6. 角色和场景只能使用原文或分段笔记中已经出现的事实。opening 可以补气氛和衔接动作，但不得新增原文没有的具体物件、束缚、伤势、人数、天气结果、胜负方式；不得把后文才出现的外貌、能力、身份、关系提前写入。\n\
