@@ -48,7 +48,7 @@ import type {
 } from "./agent-types.ts";
 
 /// 工作台把输入框、对话框、表单和 iframe 收在同一个 el 表里；
-/// 这个交叉接口只声明这些控件实际被调用的成员，避免退回 any。
+/// 这个交叉接口只声明这些控件实际被调用的成员，避免退回宽泛类型。
 type AgentElement = HTMLElement & {
   value: string;
   checked: boolean;
