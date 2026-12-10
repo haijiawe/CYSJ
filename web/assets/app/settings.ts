@@ -160,6 +160,7 @@ export async function saveActorSettings() {
       kind: current.kind || "character",
       display_name: $("#actorDisplayName")?.value.trim() || state.character.name,
       faction: $("#actorFaction")?.value.trim() || null,
+      goal: $("#actorGoal")?.value.trim() || "",
       model: $("#actorModel")?.value.trim() || null,
       reasoning_effort: $("#actorReasoningEffort")?.value || null,
       world_id: $("#actorWorldId")?.value.trim() || null,

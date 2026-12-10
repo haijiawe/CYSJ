@@ -1448,6 +1448,24 @@ function beliefCard(belief = {}) {
     </article>`;
 }
 
+function sceneLedgerCard(data) {
+  const causal = Array.isArray(data.causal) ? data.causal : [];
+  const offscreen = Array.isArray(data.offscreen) ? data.offscreen : [];
+  const causalRows = causal.length
+    ? causal.slice().reverse().map((beat) => `<li><b>第 ${esc(beat.turn)} 拍</b> · 因：${esc(beat.cause || "—")} → 果：${esc(beat.effect || "未落地")} <span class="bsx-tag">${beat.status === "open" ? "待续" : "已闭合"}</span></li>`).join("")
+    : `<li class="bsx-note">还没有因果记录；下一拍生成后自动积累。</li>`;
+  const offRows = offscreen.length
+    ? offscreen.slice().reverse().map((beat) => `<li><b>${esc(beat.name || "?")}</b> · ${esc(beat.action || "—")}${beat.intent ? ` → 打算：${esc(beat.intent)}` : ""}</li>`).join("")
+    : `<li class="bsx-note">导演还没有写角色暗线；打开导演后，没开口的角色也会推进自己的事。</li>`;
+  return `<div class="bsx-card" style="margin-bottom:10px">
+    <header><b>因果链与暗线</b><span class="sub">只读 · 存在聊天 header</span></header>
+    <div class="bsx-grid">
+      <div><div class="bsx-detail-head"><h3 style="font-size:14px">最近因果</h3></div><ul class="bsx-list">${causalRows}</ul></div>
+      <div><div class="bsx-detail-head"><h3 style="font-size:14px">角色暗线</h3></div><ul class="bsx-list">${offRows}</ul></div>
+    </div>
+  </div>`;
+}
+
 function sceneDetail() {
   if (!scene.selected) return empty("从左侧选择一个会话");
   if (scene.error) return `<div class="bsx-error">${esc(scene.error)}</div>`;
@@ -1465,6 +1483,7 @@ function sceneDetail() {
       </div>
     </div>
     <div class="bsx-note">场景状态和角色认知存在聊天 header 里，会跟着分支、导出和恢复一起走。角色认知只注入对应角色自己的提示词。</div>
+    ${sceneLedgerCard(scene.data)}
     <div class="bsx-card" style="margin-bottom:10px">
       <header><b>场景图</b><button class="bsx-btn" type="button" data-act="scene-image">${value.image_url ? "重新生成" : "按本场状态生成"}</button></header>
       ${value.image_url

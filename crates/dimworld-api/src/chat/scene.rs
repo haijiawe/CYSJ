@@ -84,6 +84,10 @@ fn response(chat: &ChatFile) -> ChatStateResponse {
     ChatStateResponse {
         scene: chat.scene_state().unwrap_or_default(),
         beliefs: chat.actor_beliefs(),
+        causal: super::continuity::SceneLedger::load(chat)
+            .map(|ledger| ledger.causal_json())
+            .unwrap_or_default(),
+        offscreen: super::director::offscreen_json(chat),
     }
 }
 
@@ -297,6 +301,8 @@ fn update_preview(update: ChatStateUpdate) -> Result<ChatStateResponse, ApiError
     Ok(ChatStateResponse {
         scene: update.scene,
         beliefs: update.beliefs,
+        causal: Vec::new(),
+        offscreen: Vec::new(),
     })
 }
 

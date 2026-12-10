@@ -1494,6 +1494,10 @@ pub struct ActorProfile {
     pub reasoning_effort: Option<String>,
     /// 群聊自动选人时是否允许选中它；手动点名始终可以覆盖。
     pub auto_speak: bool,
+    /// 这个角色自己的长期目标。导演会用它安排暗线推进；为空时由导演
+    /// 从角色描述里推断一个短期意图，不写回角色卡。
+    #[serde(default)]
+    pub goal: String,
     pub memory_policy: ActorMemoryPolicy,
 }
 
@@ -1508,6 +1512,7 @@ impl Default for ActorProfile {
             model: None,
             reasoning_effort: None,
             auto_speak: true,
+            goal: String::new(),
             memory_policy: ActorMemoryPolicy::default(),
         }
     }

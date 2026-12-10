@@ -592,3 +592,13 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 事件 Agent：新增 `data/agent-events.json` 与 `GET/POST /api/agent/events`。每条订阅包含 id / label / enabled / event（chat.done、chat.user）/ goal 模板 / role / system。聊天完成后服务端按模板替换 `{{text}}`、`{{user_input}}`、`{{chat_id}}`、`{{actor_id}}`，复用现有 `prepare_run` + `drive_run` 跑一次 Agent 并落 run 轨迹，使用该角色的模型、思路强度和上下文预算。
     - Agent 形态澄清：CYSJ 的 Agent 仍不是常驻进程。`agent` 是全局任务执行器，`creator` 是设定师角色，其他角色配置持久化模型/思考强度/上下文；“加 Agent”是为了把任务分派给不同角色配置，不是让它在后台一直活着。事件 Agent 是“事件驱动的常驻订阅”，不是 WASM/子进程第三方扩展宿主。
     - 验证：`cargo test -p dimworld-prompt --lib` 45 passed（新增 vectorized 强制激活、persona 位置、字段包装、自定义 marker 用例）；`cargo check -p dimworld-api` 通过；`npm run typecheck`、`npm run build` 通过。
+
+57. 2026-12-10 导演因果链、角色暗线与长期目标：
+    - 因果链：`SceneLedger` 新增 `causal`，每拍记录「谁因为什么做了什么」：玩家输入作为因，公开演员回复作为果；有未结问题时标 `open`，问题被回答后自动补成 `resolved`，并在场景面板只读展示。导演也在同一份账本里读最近因果与未闭合的因，不再只看事实列表。
+    - 场景账本注入：演员提示词新增「因果链（最近几拍）」，明确 `因 → 果 [待续/已闭合]`；旁白拿压缩版；导演请求新增 `causal_ledger`。这样演员不能只接最后一句话，导演也不能在后果没落地时连续换场。
+    - 角色暗线：`DirectorState` 新增 `offscreen`，导演每拍可给 0–3 个没开口的角色写「这一拍做了什么 / 下一步打算」。不改变时间、地点、在场和公开账本，不写内心独白；只注入该角色本人下一次开口的提示词，其他角色看不到。导演输出 `offscreen` 数组，名字按本场真实角色过滤，最多保留 12 条。
+    - 长期目标：`ActorProfile` 新增 `goal`，角色检查器新增「长期目标」输入。导演在成员列表里能看到目标；演员自己拿到「你的长期目标」提示，可以不等点名主动做事。目标为空时导演从角色描述推断短期意图，不写回角色卡。
+    - 可观察性：`GET /api/scene` 的 `ChatStateResponse` 新增只读 `causal` 与 `offscreen`；后台「场景状态」页新增「因果链与暗线」卡片，显示最近因果、状态和每个角色的暗线。旧聊天 header 没有这些字段时按空处理，不影响分支、导出和恢复。
+    - 成本：暗线复用导演调用，不新增每轮 LLM 请求；导演关闭或 economy 检查点未到时不会推进。演员只多一段很短的私有提示，不改变模型选择。
+    - 验证：新增 `causal_chain_records_player_cause_and_actor_effect`、`director_prompt_and_state_carry_offscreen_beats`；`cargo test -p dimworld-api` 全通过，`npm run typecheck` 通过。
+    - 边界：当前暗线只在导演实际运行时更新；普通群聊仍使用单发言者链路，因果链主要在 `/scene` 多演员场景里积累。下一步可把 `SceneLedger::prepare` 接进普通群聊和单聊，并给暗线加独立频率配置。

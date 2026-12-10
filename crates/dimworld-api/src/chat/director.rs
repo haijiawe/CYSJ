@@ -16,7 +16,7 @@ use dimworld_llm::{ChatRequest, InMessage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const DIRECTOR_STATE_KEY: &str = "dimworld_director";
+pub(crate) const DIRECTOR_STATE_KEY: &str = "dimworld_director";
 /// 上一轮 burst 结束后导演留下的舞台注，下一轮开场时交给演员。
 const PENDING_NOTE_KEY: &str = "dimworld_ensemble_note";
 
@@ -103,6 +103,16 @@ struct DirectorState {
     memory_summary: String,
     #[serde(default)]
     memory_beats: Vec<String>,
+    /// 本轮导演实际处理的用户轮次，用于把暗线推进和因果链对齐。
+    #[serde(default)]
+    turn: u32,
+    /// 最近一次产生舞台动作的轮次，避免账本重复收录同一次调度。
+    #[serde(default)]
+    last_action_turn: u32,
+    /// 没有开口的角色在这一拍暗中做了什么、下一步打算做什么。
+    /// 只在该角色下次拿到发言权时注入，其他角色不可见。
+    #[serde(default)]
+    offscreen: Vec<OffscreenBeat>,
 }
 
 fn default_task_status() -> String {
@@ -134,6 +144,17 @@ struct RuntimeCharacter {
     exit_condition: String,
 }
 
+/// 一条角色暗线：它没有在台面上说话，但世界并没有停。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct OffscreenBeat {
+    pub name: String,
+    /// 这一拍他做了什么/做了什么准备，只写可观察动作或选择。
+    pub action: String,
+    /// 下一步打算；下次开口时作为自己的前情，不是公开事实。
+    pub intent: String,
+    pub turn: u32,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DirectorTurn {
     pub note: Option<String>,
@@ -162,6 +183,8 @@ const MAX_DIRECTOR_CAST: usize = 8;
 const MAX_DIRECTOR_SCENES: usize = 8;
 /// 导演最多自动写入的世界书条目数，避免世界书被聊天内容撑爆。
 const MAX_DIRECTOR_WORLD_ENTRIES: usize = 6;
+/// 最多保留多少条角色暗线；按角色名去重，旧轮次自动淘汰。
+const MAX_OFFSCREEN_BEATS: usize = 12;
 
 /// 场景来客容量按“不同名字的导演来客”计算，而不是按群成员总数：
 /// 常驻演员不占来客名额，历史同名成员也不该把场景卡死。
@@ -619,6 +642,7 @@ async fn run_with_options(
     }
 
     let mut state = load_state(chat);
+    state.turn = turn;
     initialize(api, group, &mut state, initial_time);
     // 目标不能永远停在第一句“你们好呀”。玩家给出新的具体目标时滚动更新；
     // 真正的细化仍可由导演在 state_patch.task_goal 里改。
@@ -670,6 +694,9 @@ async fn run_with_options(
         .filter(|character| character.scene == state.scene)
         .collect();
     let state_payload = state_payload(mode, &state, &runtime_here);
+    let causal_ledger = super::continuity::SceneLedger::load(chat)
+        .map(|ledger| ledger.render_for_director())
+        .unwrap_or_default();
     let state_json = json!({
         "group": group.name,
         "scene": &state.scene,
@@ -679,6 +706,7 @@ async fn run_with_options(
         "scenario": clip(group.scenario.as_deref().unwrap_or(""), scenario_limit),
         "recent": recent,
         "user_input": user_input,
+        "causal_ledger": causal_ledger,
         "memory": {
             "summary": &state.memory_summary,
             "beats": &state.memory_beats,
@@ -819,6 +847,20 @@ async fn run_with_options(
     let runtime_start = state.runtime_characters.len();
     let goal_before = state.task_goal.clone();
     let mut note = apply_action(&mut state, &value);
+    // 导演可能编出不在 cast 里的名字；暗线只能落在本场真实角色身上。
+    let mut known_names: Vec<String> = state
+        .runtime_characters
+        .iter()
+        .map(|character| character.name.clone())
+        .collect();
+    for id in &group.members {
+        if let Ok(card) = api.engine.store.load_character(id) {
+            known_names.push(card.name);
+        }
+    }
+    state
+        .offscreen
+        .retain(|beat| known_names.iter().any(|name| name == &beat.name));
     if state.task_goal != goal_before {
         state.task_goal_turn = turn;
     }
@@ -1094,6 +1136,7 @@ fn state_payload(
             "events": &state.events,
             "scenes": &state.scenes,
             "runtime_characters": runtime_here,
+            "offscreen": &state.offscreen,
             "last_actions": &state.last_actions,
             "turns_in_scene": state.turns_in_scene,
             "turns_since_addition": state.turns_since_addition,
@@ -1108,6 +1151,13 @@ fn state_payload(
                     .map(|clock| json!({"name": clock.name, "value": clock.value}))
                     .collect::<Vec<_>>(),
                 "last_actions": &state.last_actions[start..],
+                "offscreen": state
+                    .offscreen
+                    .iter()
+                    .rev()
+                    .take(2)
+                    .cloned()
+                    .collect::<Vec<_>>(),
                 "runtime_characters": runtime_here
                     .iter()
                     .take(2)
@@ -1231,6 +1281,8 @@ fn director_system_prompt() -> &'static str {
 14. 当前 goal 是滚动目标。玩家提出新目标时，在 state_patch.task_goal 写一句短目标；不要把第一句寒暄永远当成目标。
 15. add_scene 会真正创建一个可进入场景；只有玩家愿意走过去、或当前空间已经用尽时才用。不要连续两轮 add_scene。
 16. 你的“全局”只能是舞台事实的全局：在场、地点、时间、公开发生的事、可见物件。不得读取、引用或推断任何角色的私有记忆、内心、秘密或未说出口的反应；add_character 的 secret 只作为幕后约束，不能直接写进场景。
+17. 世界不能只围着玩家转。每轮在 offscreen 里给 0–3 个“这一拍没开口、也没被点名”的角色写暗线：他做了什么、下一步打算什么。只写可观察动作、选择或准备，不写内心独白；不改变时间、地点、在场和公开账本；不替玩家做决定。没有合适人选就输出空数组。
+18. offscreen 的 name 必须与 members 里的名字完全一致；同一角色每轮最多一条，不要重复上一轮已经写过的动作。这些内容只有该角色自己下次开口时知道，其他角色和玩家都不知道。
 
 输出格式：
 {
@@ -1238,6 +1290,9 @@ fn director_system_prompt() -> &'static str {
   "reason": "一句话，为什么现在动/不动",
   "visibility": "player_senses|character_line|environment",
   "payload": {},
+  "offscreen": [
+    {"name": "没开口的角色名", "action": "他这一拍做了什么", "intent": "下一步打算"}
+  ],
   "state_patch": {
     "time": "可选，新的时间描述",
     "scene": "可选，新的当前场景名；add_scene 不要用它搬当前聊天",
@@ -1262,11 +1317,28 @@ fn member_lines(api: &ApiState, group: &Group, max_chars: usize) -> Vec<String> 
     let mut lines = Vec::new();
     for id in &group.members {
         if let Ok(card) = api.engine.store.load_character(id) {
-            lines.push(format!(
-                "{}：{}",
-                card.name,
-                clip(&card.description, max_chars)
-            ));
+            let goal = api
+                .engine
+                .store
+                .load_actor(id)
+                .ok()
+                .map(|actor| actor.goal.trim().to_string())
+                .filter(|goal| !goal.is_empty())
+                .unwrap_or_default();
+            if goal.is_empty() {
+                lines.push(format!(
+                    "{}：{}",
+                    card.name,
+                    clip(&card.description, max_chars)
+                ));
+            } else {
+                lines.push(format!(
+                    "{}：{}｜长期目标：{}",
+                    card.name,
+                    clip(&card.description, max_chars),
+                    clip(&goal, 80)
+                ));
+            }
         }
     }
     lines
@@ -1534,6 +1606,95 @@ pub(crate) fn take_pending_note(chat: &mut ChatFile) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+/// 角色最后一次公开说话的轮次；悄悄话和隐藏消息不算。
+fn last_public_speaker_turn(chat: &ChatFile, actor_name: &str) -> Option<u32> {
+    let mut turn = 0u32;
+    let mut last = None;
+    for message in &chat.messages {
+        if message.is_user {
+            turn = turn.saturating_add(1);
+            continue;
+        }
+        if message.is_system || message.is_hidden() {
+            continue;
+        }
+        if message.name.trim() == actor_name {
+            last = Some(turn);
+        }
+    }
+    last
+}
+
+/// 该角色最近一条暗线。只在角色自己下次开口时注入；没有就返回空。
+pub(crate) fn offscreen_for(chat: &ChatFile, actor_name: &str) -> Option<String> {
+    let name = actor_name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let state = load_state(chat);
+    let beat = state
+        .offscreen
+        .iter()
+        .rev()
+        .find(|beat| beat.name == name)?;
+    // 角色已经在这条暗线之后公开说过话，说明前情已经用过了，
+    // 不能再把它当成“下一步打算”塞回本轮。
+    if last_public_speaker_turn(chat, name).is_some_and(|turn| turn > beat.turn) {
+        return None;
+    }
+    if beat.action.trim().is_empty() && beat.intent.trim().is_empty() {
+        return None;
+    }
+    let mut lines = vec![format!(
+        "【你的暗线前情｜只有你知道】第{}拍，当台上没人直接找你时，你{}。",
+        beat.turn,
+        clip(beat.action.trim(), 160)
+    )];
+    if !beat.intent.trim().is_empty() {
+        lines.push(format!("下一步你打算{}。", clip(beat.intent.trim(), 120)));
+    }
+    lines.push(
+        "这是你自己的前情，不是公开事实：不要当众解释“我刚才在后台做了什么”；只在自然被问起、或你主动出手时体现。按你的目标继续行动，不必等玩家点名。如果这条暗线已经发生或已经过时，就当作前情，不要重复动作，以当前场景为准。"
+            .into(),
+    );
+    Some(lines.join("\n"))
+}
+
+/// 把暗线前情并进作者注。`None` 表示这条聊天还没有暗线。
+pub(crate) fn merge_offscreen_note(
+    note: Option<String>,
+    chat: &ChatFile,
+    actor_name: &str,
+) -> Option<String> {
+    let offscreen = offscreen_for(chat, actor_name);
+    match (
+        note.map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty()),
+        offscreen,
+    ) {
+        (Some(note), Some(offscreen)) => Some(format!("{note}\n\n{offscreen}")),
+        (Some(note), None) => Some(note),
+        (None, Some(offscreen)) => Some(offscreen),
+        (None, None) => None,
+    }
+}
+
+/// 给场景面板的只读快照；不暴露导演内部状态。
+pub(crate) fn offscreen_json(chat: &ChatFile) -> Vec<Value> {
+    load_state(chat)
+        .offscreen
+        .iter()
+        .map(|beat| {
+            json!({
+                "name": beat.name,
+                "action": beat.action,
+                "intent": beat.intent,
+                "turn": beat.turn,
+            })
+        })
+        .collect()
+}
+
 /// 把本轮导演结果留给下一轮演员。`None` 表示清掉旧注。
 pub(crate) fn set_pending_note(chat: &mut ChatFile, note: Option<String>) {
     match note
@@ -1758,6 +1919,27 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
             .retain(|name| !removed.contains(&name.as_str()));
     }
 
+    // 暗线和主 action 并行：即使这一拍是 no_op，世界也可以有人在做自己的事。
+    if let Some(items) = value.get("offscreen").and_then(Value::as_array) {
+        for item in items.iter().take(3) {
+            let name = text_field(item, "name", "");
+            let action_text = text_field(item, "action", "");
+            let intent = text_field(item, "intent", "");
+            if name.is_empty() || (action_text.is_empty() && intent.is_empty()) {
+                continue;
+            }
+            state.offscreen.retain(|beat| beat.name != name);
+            state.offscreen.push(OffscreenBeat {
+                name,
+                action: clip(&action_text, 160),
+                intent: clip(&intent, 120),
+                turn: state.turn,
+            });
+        }
+        keep_last(&mut state.offscreen, MAX_OFFSCREEN_BEATS);
+    }
+    state.last_action_turn = state.turn;
+
     trim_state(state);
     note
 }
@@ -1769,6 +1951,7 @@ fn trim_state(state: &mut DirectorState) {
     keep_last(&mut state.clues, 8);
     keep_last(&mut state.clocks, 6);
     keep_last(&mut state.runtime_characters, 8);
+    keep_last(&mut state.offscreen, MAX_OFFSCREEN_BEATS);
 }
 
 fn keep_last<T>(items: &mut Vec<T>, max: usize) {
@@ -1844,6 +2027,35 @@ mod tests {
         assert!(prompt.contains("私有记忆"));
         assert!(prompt.contains("内心"));
         assert!(prompt.contains("不能直接写进场景"));
+    }
+
+    #[test]
+    fn director_prompt_and_state_carry_offscreen_beats() {
+        let prompt = director_system_prompt();
+        assert!(prompt.contains("offscreen"));
+        assert!(prompt.contains("没开口"));
+        let mut state = DirectorState {
+            turn: 7,
+            ..Default::default()
+        };
+        apply_action(
+            &mut state,
+            &json!({
+                "action": "no_op",
+                "offscreen": [
+                    {"name": "米拉", "action": "把后门的门闩拨开一半", "intent": "等巡夜人走远再出去"},
+                    {"name": "不存在的人", "action": "无", "intent": "无"}
+                ]
+            }),
+        );
+        assert_eq!(state.offscreen.len(), 2);
+        assert_eq!(state.offscreen[0].turn, 7);
+        let mut chat = ChatFile::default();
+        save_state(&mut chat, &state);
+        let rendered = offscreen_for(&chat, "米拉").expect("暗线应能按角色读取");
+        assert!(rendered.contains("门闩"));
+        assert!(rendered.contains("巡夜人"));
+        assert!(offscreen_for(&chat, "巴伦").is_none());
     }
 
     #[test]

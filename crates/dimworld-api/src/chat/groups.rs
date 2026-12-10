@@ -1003,7 +1003,7 @@ pub(crate) async fn generate_group(
         }
     }
     let director_note = director_turn.note;
-    let author_note = super::generate::merge_director_note(
+    let mut author_note = super::generate::merge_director_note(
         request.author_note.as_deref(),
         director_note.as_deref(),
     );
@@ -1025,6 +1025,57 @@ pub(crate) async fn generate_group(
     let speaker_id = resolved.speaker_id;
     let speaker = resolved.speaker;
     let private_to = resolved.private_to;
+    if let Some(goal) = super::generate::actor_goal_note(&state, &speaker_id) {
+        author_note = super::generate::append_author_note(author_note.as_deref(), Some(&goal));
+    }
+    author_note = super::director::merge_offscreen_note(author_note, &chat, &speaker.name);
+    // 普通群聊也维护同一份场景账本：它不替代多演员 `/scene`，但至少让
+    // 单发言者链路也有因果链、未结问题和道具/身份约束。
+    if !is_continue {
+        let mut ledger_cards = Vec::new();
+        for member in &group.members {
+            if let Ok(card) = state.engine.store.load_character(member) {
+                ledger_cards.push((member.clone(), card));
+            }
+        }
+        let mut present = super::director::present_names(&chat);
+        if present.is_empty() {
+            present = ledger_cards
+                .iter()
+                .map(|(_, card)| card.name.clone())
+                .collect();
+        }
+        let turn = super::director::current_turn(&chat).saturating_add(1);
+        let private = request.private_to.is_some();
+        let ledger = super::continuity::SceneLedger::prepare(
+            &group,
+            &chat,
+            &ledger_cards,
+            &present,
+            &user_input,
+            turn as usize,
+            private,
+        );
+        let ledger_block = if private {
+            String::new()
+        } else {
+            ledger.render_for_actor()
+        };
+        let constraints = ledger.actor_constraints(&speaker.name);
+        ledger.apply_to_chat(&mut chat);
+        if !ledger_block.trim().is_empty() {
+            author_note = Some(match author_note {
+                Some(note) if !note.trim().is_empty() => format!("{ledger_block}\n\n{note}"),
+                _ => ledger_block,
+            });
+        }
+        if !constraints.trim().is_empty() {
+            author_note = Some(match author_note {
+                Some(note) if !note.trim().is_empty() => format!("{constraints}\n\n{note}"),
+                _ => constraints,
+            });
+        }
+    }
     let card_regex = speaker.clone();
     let user_input = apply_character_regex_scripts(&speaker, &user_input, RegexTarget::UserInput);
     let memory =

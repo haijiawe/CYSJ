@@ -381,6 +381,12 @@ pub struct ChatStateResponse {
     pub scene: SceneState,
     #[serde(default)]
     pub beliefs: Vec<ActorBelief>,
+    /// 只读：这一场的因果链快照，供后台“场景状态”页展示与排查。
+    #[serde(default)]
+    pub causal: Vec<serde_json::Value>,
+    /// 只读：没有开口的角色在这一拍暗中做了什么；只给本人提示词使用。
+    #[serde(default)]
+    pub offscreen: Vec<serde_json::Value>,
 }
 
 /// 写入整份场景状态。`scene`/`beliefs` 都是全量替换，不做增量合并。

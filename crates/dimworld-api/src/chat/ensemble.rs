@@ -854,6 +854,17 @@ pub(crate) async fn generate_group_scene(
         } else {
             format!("{actor_note}\n\n{group_nudge}")
         };
+        // 角色自己的长期目标与暗线前情只给本人，不进入其他演员上下文。
+        let actor_note = if let Some(goal) = super::generate::actor_goal_note(&state, &speaker_id) {
+            format!("{actor_note}\n\n{goal}")
+        } else {
+            actor_note
+        };
+        let actor_note = if let Some(offscreen) = director::offscreen_for(&chat, &card.name) {
+            format!("{actor_note}\n\n{offscreen}")
+        } else {
+            actor_note
+        };
         // 每个演员只看自己听得见的历史；低声话不会进入旁听者的上下文。
         let heard_chat = chat_for_listener(&chat, &speaker_id);
         let actor_note = actor_voice_note(

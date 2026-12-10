@@ -137,8 +137,12 @@ pub(crate) async fn generate(
     } else {
         (None, false)
     };
-    let combined_author_note =
+    let mut combined_author_note =
         merge_director_note(request.author_note.as_deref(), director_note.as_deref());
+    if let Some(goal) = actor_goal_note(&state, &character_id) {
+        combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&goal));
+    }
+    combined_author_note = director::merge_offscreen_note(combined_author_note, &chat, &card.name);
 
     let round = Round {
         character_id: &character_id,
@@ -202,6 +206,25 @@ pub(crate) async fn generate(
 
 /// 把导演的舞台注放在作者注前面。导演只描述可感知的舞台变化，不能替角色说话；
 /// 明确这一句，避免模型把“门外有脚步”当成自己的台词。
+/// 角色自己的长期目标。只给这个角色看，不进入其他角色上下文。
+pub(crate) fn actor_goal_note(state: &ApiState, actor_id: &str) -> Option<String> {
+    let goal = state
+        .engine
+        .store
+        .load_actor(actor_id)
+        .ok()?
+        .goal
+        .trim()
+        .to_string();
+    if goal.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "【你的长期目标】{goal}\n这不是玩家这一句的指令；只要场景允许，你可以按自己的目标主动做事，不必等玩家点名。"
+        ))
+    }
+}
+
 pub(crate) fn merge_director_note(
     author_note: Option<&str>,
     director_note: Option<&str>,

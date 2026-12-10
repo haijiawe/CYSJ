@@ -3229,6 +3229,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ActorBelief'
+        causal:
+          type: array
+          description: 只读因果链快照；每项含 turn / source / cause / effect / actors / status。
+          items:
+            type: object
+            additionalProperties: true
+        offscreen:
+          type: array
+          description: 只读角色暗线快照；每项含 name / action / intent / turn。
+          items:
+            type: object
+            additionalProperties: true
     ExpressionPalette:
       type: object
       required:

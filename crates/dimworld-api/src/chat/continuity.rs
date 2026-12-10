@@ -18,6 +18,7 @@ const MAX_CONTRADICTIONS: usize = 8;
 const MAX_TERMS: usize = 10;
 const MAX_ROLES: usize = 8;
 const MAX_PROPS: usize = 8;
+const MAX_CAUSAL: usize = 10;
 /// 这场夜巡最容易把主线带偏的“丹房线”。账本没有这些地点/物件时，
 /// 演员不能把它们当成既成事实；提到也只能是猜测、传闻或提议。
 const STAGE_BREAK_TERMS: &[&str] = &["丹房", "丹炉", "残丹", "炉渣"];
@@ -41,6 +42,9 @@ pub(crate) struct SceneLedger {
     pub contradictions: Vec<Contradiction>,
     /// 原始冲突里的关键词，用来发现主线被丢掉。
     pub term_last_seen: Vec<TermSeen>,
+    /// 每一拍的因果边：谁因为什么做了什么，后果有没有闭合。
+    /// 和 facts 的区别是 facts 只记“发生了什么”，causal 记“为什么发生”。
+    pub causal: Vec<CausalBeat>,
     /// 已经审计到哪一轮的演员回复。
     pub last_turn: usize,
 }
@@ -82,6 +86,21 @@ pub(crate) struct Contradiction {
 pub(crate) struct TermSeen {
     pub term: String,
     pub last_turn: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct CausalBeat {
+    pub turn: usize,
+    /// player / director
+    pub source: String,
+    /// 触发原因：玩家这一句要什么，或导演这一步在铺什么。
+    pub cause: String,
+    /// 已经发生的可观察后果；空表示因果还没落地。
+    pub effect: String,
+    pub actors: Vec<String>,
+    /// open / resolved。open 表示问题没答、后果未闭合，下一拍要接。
+    pub status: String,
 }
 
 impl SceneLedger {
@@ -145,6 +164,7 @@ impl SceneLedger {
             && self.issues.is_empty()
             && self.contradictions.is_empty()
             && self.term_last_seen.is_empty()
+            && self.causal.is_empty()
     }
 
     /// 每拍开口前的准备：先审计上一拍，再把玩家这一句里明确的时间/问题
@@ -163,6 +183,7 @@ impl SceneLedger {
         ledger.audit_previous_round(&chat.messages, turn);
         if !private {
             ledger.observe_user_input(user_input, turn);
+            ledger.observe_director(chat, turn);
         }
         ledger.refresh_issues(turn);
         ledger
@@ -298,7 +319,17 @@ impl SceneLedger {
             }
             if let Some(answer) = answer_in_replies(question, &replies, &self.present) {
                 question.status = "answered".into();
-                question.answer = answer;
+                question.answer = answer.clone();
+                for beat in self.causal.iter_mut().filter(|beat| {
+                    beat.source == "player"
+                        && beat.turn == question.asked_turn
+                        && beat.status == "open"
+                }) {
+                    beat.status = "resolved".into();
+                    if !beat.effect.contains(&answer) {
+                        beat.effect = clip(&format!("{}；已回应：{answer}", beat.effect), 220);
+                    }
+                }
             }
         }
         let mut contradictions = Vec::new();
@@ -373,8 +404,138 @@ impl SceneLedger {
         self.detect_time_drift(&replies, target);
         self.detect_stage_drift(&replies, target);
         self.detect_role_confusion(&replies, target);
+        self.record_player_cause(messages, target, &replies);
         self.trim();
         self.last_turn = target;
+    }
+
+    /// 把一拍的“玩家要什么 → 台上发生了什么”写成因果边。
+    /// 只记录公开回复，不把悄悄话和旁白当成角色行动。
+    fn record_player_cause(
+        &mut self,
+        messages: &[ChatMessage],
+        turn: usize,
+        replies: &[&ChatMessage],
+    ) {
+        if self
+            .causal
+            .iter()
+            .any(|beat| beat.turn == turn && beat.source == "player")
+        {
+            return;
+        }
+        let Some(start) = user_message_index(messages, turn) else {
+            return;
+        };
+        let cause = clip(messages[start].mes.trim(), 110);
+        if cause.is_empty() {
+            return;
+        }
+        let mut actors = Vec::new();
+        let mut effects = Vec::new();
+        for reply in replies {
+            let text = reply.mes.trim();
+            if text.is_empty() {
+                continue;
+            }
+            let speaker = speaker_name(reply);
+            if !speaker.is_empty() && !actors.contains(&speaker) {
+                actors.push(speaker.clone());
+            }
+            // 因果的“果”要同时保留动作和台词，不能像 facts 那样只取动作。
+            effects.push(format!("{speaker}：{}", clip(text, 90)));
+            if effects.len() >= 3 {
+                break;
+            }
+        }
+        let open_question = self
+            .open_questions
+            .iter()
+            .find(|question| question.asked_turn == turn);
+        let status = if effects.is_empty() {
+            "open"
+        } else if open_question.is_some_and(|question| question.status != "answered") {
+            "open"
+        } else {
+            "resolved"
+        };
+        self.causal.push(CausalBeat {
+            turn,
+            source: "player".into(),
+            cause: clip(&cause, 120),
+            effect: clip(&effects.join("；"), 220),
+            actors,
+            status: status.into(),
+        });
+        trim_vec(&mut self.causal, MAX_CAUSAL);
+    }
+
+    /// 导演的舞台动作也是一条因：它没有直接回答玩家，但改变了下一拍的条件。
+    fn observe_director(&mut self, chat: &ChatFile, turn: usize) {
+        let Some(state) = chat
+            .header
+            .pointer(&format!(
+                "/chat_metadata/{}",
+                super::director::DIRECTOR_STATE_KEY
+            ))
+            .and_then(Value::as_object)
+        else {
+            return;
+        };
+        let action_turn = state
+            .get("last_action_turn")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize;
+        if action_turn != turn {
+            return;
+        }
+        let action = state
+            .get("last_actions")
+            .and_then(Value::as_array)
+            .and_then(|actions| actions.last())
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if action.is_empty() || action == "no_op" {
+            return;
+        }
+        if self
+            .causal
+            .iter()
+            .any(|beat| beat.turn == turn && beat.source == "director")
+        {
+            return;
+        }
+        let effect = state
+            .get("events")
+            .and_then(Value::as_array)
+            .and_then(|events| events.last())
+            .and_then(Value::as_str)
+            .or_else(|| {
+                state
+                    .get("scenes")
+                    .and_then(Value::as_array)
+                    .and_then(|scenes| scenes.last())
+                    .and_then(|scene| scene.get("name"))
+                    .and_then(Value::as_str)
+            })
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        self.causal.push(CausalBeat {
+            turn,
+            source: "director".into(),
+            cause: clip(&format!("导演调度：{action}"), 80),
+            effect: clip(&effect, 160),
+            actors: Vec::new(),
+            status: if effect.is_empty() {
+                "open"
+            } else {
+                "resolved"
+            }
+            .into(),
+        });
+        trim_vec(&mut self.causal, MAX_CAUSAL);
     }
 
     fn observe_user_input(&mut self, input: &str, turn: usize) {
@@ -749,6 +910,27 @@ impl SceneLedger {
                 lines.push(format!("- {}", clip(fact, 90)));
             }
         }
+        if !self.causal.is_empty() {
+            lines.push("因果链（最近几拍）：".into());
+            for beat in self.causal.iter().rev().take(4) {
+                let status = if beat.status == "open" {
+                    "待续"
+                } else {
+                    "已闭合"
+                };
+                lines.push(format!(
+                    "- 第{}拍｜因：{} → 果：{}［{}］",
+                    beat.turn,
+                    clip(&beat.cause, 70),
+                    if beat.effect.trim().is_empty() {
+                        "还没落地"
+                    } else {
+                        beat.effect.as_str()
+                    },
+                    status
+                ));
+            }
+        }
         if !private {
             let open = self
                 .open_questions
@@ -817,6 +999,26 @@ impl SceneLedger {
                     .join("；")
             ));
         }
+        if !self.causal.is_empty() {
+            parts.push(format!(
+                "因果：{}",
+                self.causal
+                    .iter()
+                    .rev()
+                    .take(3)
+                    .map(|beat| format!(
+                        "{}→{}",
+                        clip(&beat.cause, 40),
+                        if beat.effect.trim().is_empty() {
+                            "待落地"
+                        } else {
+                            beat.effect.as_str()
+                        }
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("；")
+            ));
+        }
         let known = self.known_stage_text();
         let missing = STAGE_BREAK_TERMS
             .iter()
@@ -836,6 +1038,64 @@ impl SceneLedger {
                 parts.join("\n")
             )
         }
+    }
+
+    /// 给导演看的因果链：只要未闭合的因和最近后果，不要演员的私有约束。
+    pub(crate) fn render_for_director(&self) -> String {
+        if self.causal.is_empty() && self.facts.is_empty() {
+            return String::new();
+        }
+        let mut lines = vec!["【场记因果链｜只作调度依据】".to_string()];
+        for beat in self.causal.iter().rev().take(5) {
+            lines.push(format!(
+                "- 第{}拍｜因：{} → 果：{}［{}］",
+                beat.turn,
+                clip(&beat.cause, 80),
+                if beat.effect.trim().is_empty() {
+                    "还没落地"
+                } else {
+                    beat.effect.as_str()
+                },
+                if beat.status == "open" {
+                    "待续"
+                } else {
+                    "已闭合"
+                }
+            ));
+        }
+        let open: Vec<&CausalBeat> = self
+            .causal
+            .iter()
+            .filter(|beat| beat.status == "open")
+            .collect();
+        if !open.is_empty() {
+            lines.push("未闭合的因：".into());
+            for beat in open.iter().rev().take(3) {
+                lines.push(format!(
+                    "- 第{}拍「{}」还没有后果；这一拍要么推进它，要么明确搁置。",
+                    beat.turn,
+                    clip(&beat.cause, 60)
+                ));
+            }
+        }
+        clip(&lines.join("\n"), 1_200)
+    }
+
+    /// 场景面板只读快照。
+    pub(crate) fn causal_json(&self) -> Vec<Value> {
+        self.causal
+            .iter()
+            .map(|beat| {
+                serde_json::json!({
+                    "turn": beat.turn,
+                    "source": beat.source,
+                    "cause": beat.cause,
+                    "effect": beat.effect,
+                    "actors": beat.actors,
+                    "status": beat.status,
+                })
+            })
+            .collect()
     }
 
     /// 给单个演员的额外约束：他的身份，以及哪些道具不是他的。
@@ -896,6 +1156,7 @@ impl SceneLedger {
         trim_vec(&mut self.term_last_seen, MAX_TERMS);
         trim_vec(&mut self.roles, MAX_ROLES);
         trim_vec(&mut self.props, MAX_PROPS);
+        trim_vec(&mut self.causal, MAX_CAUSAL);
     }
 }
 
@@ -2028,6 +2289,37 @@ mod tests {
         assert_eq!(loaded.premise, "私藏魔修");
         assert_eq!(loaded.time, "天亮");
         assert_eq!(loaded.present, vec!["陆无咎"]);
+    }
+
+    #[test]
+    fn causal_chain_records_player_cause_and_actor_effect() {
+        let cards = vec![card("陆无咎", "太玄剑宗内门首席。")];
+        let chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![
+                user("你刚才为什么去丹房？"),
+                actor("陆无咎", "我去丹房是为了查炉灰里那半枚残丹。"),
+            ],
+            timing_len_hint: None,
+        };
+        let ledger = SceneLedger::prepare(
+            &group(),
+            &chat,
+            &cards,
+            &["陆无咎".into()],
+            "继续说。",
+            2,
+            false,
+        );
+        assert_eq!(ledger.causal.len(), 1);
+        let beat = &ledger.causal[0];
+        assert_eq!(beat.turn, 1);
+        assert_eq!(beat.source, "player");
+        assert!(beat.cause.contains("丹房"));
+        assert!(beat.effect.contains("陆无咎"));
+        assert_eq!(beat.status, "resolved");
+        assert!(ledger.render_for_actor().contains("因果链"));
+        assert!(ledger.render_for_director().contains("第1拍"));
     }
 
     #[test]

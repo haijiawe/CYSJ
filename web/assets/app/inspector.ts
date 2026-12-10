@@ -122,6 +122,8 @@ export function renderCharacterInspector() {
         <div class="field-head"><span class="field-label">Actor 设置</span><span class="spacer"></span><span class="badge">${state.actor?.kind || "character"}</span></div>
         <label class="field-input-label" style="margin-top:8px">显示名<input class="field-input" id="actorDisplayName" type="text" value="${escapeAttr(state.actor?.display_name || state.character.name || "")}" placeholder="群里显示的名字"></label>
         <label class="field-input-label" style="margin-top:8px">阵营<input class="field-input" id="actorFaction" type="text" value="${escapeAttr(state.actor?.faction || "")}" placeholder="例如：北境商会"></label>
+        <label class="field-input-label" style="margin-top:8px">长期目标<textarea class="field-input" id="actorGoal" rows="2" placeholder="例如：查清师父的死因，但不暴露身份">${escapeAttr(state.actor?.goal || "")}</textarea></label>
+        <div class="field-text dim">导演会按这个目标给没开口的角色写暗线；留空时由导演从角色描述里推断短期意图。</div>
         <label class="field-input-label" style="margin-top:8px">角色模型<input class="field-input" id="actorModel" list="actorModelOptions" type="text" value="${escapeAttr(state.actor?.model || "")}" placeholder="留空用全局演员模型；可从网关型号里选"></label>
         <datalist id="actorModelOptions">${modelOptions}</datalist>
         <div class="field-text dim" id="actorModelMeta">${escapeHtml(modelHint(actorModelId))}</div>
