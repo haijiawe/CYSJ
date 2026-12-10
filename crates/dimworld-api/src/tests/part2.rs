@@ -1790,8 +1790,8 @@ async fn generate_group_scene_uses_each_actors_own_model() {
             .lock()
             .unwrap()
             .iter()
-            .all(|effort| effort.as_deref() == Some("high")),
-        "没给角色设思路强度时应继承默认 high，而不是被强行压成 low"
+            .all(|effort| effort.is_none()),
+        "没给角色设思路强度时不应再补默认 high，应保持未发送"
     );
 }
 

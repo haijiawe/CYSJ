@@ -61,7 +61,7 @@ export function reasoningLevelsFor(id: string): string[] {
 }
 
 export function defaultReasoningEffort(): string {
-  return state.modelCatalogDefault || "high";
+  return state.modelCatalogDefault || "";
 }
 
 export function modelHint(id: string): string {
