@@ -16,11 +16,11 @@ function Invoke-Esbuild {
 
 Set-Location $root
 
-# 入口打包；两个动态入口保持 external，路径相对 dist 仍然成立。
+# 入口打包；app 里的后台入口是运行时动态 import，所以保留为 external。
 Invoke-Esbuild @(
     'assets/app.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
     '--charset=utf8', '--legal-comments=none',
-    '--external:../backstage/main.js*', '--external:../agent.js',
+    '--external:../dist/backstage.js*', '--external:../agent.js',
     '--outfile=assets/dist/app.bundle.js'
 )
 Invoke-Esbuild @(
@@ -32,6 +32,29 @@ Invoke-Esbuild @(
     'assets/browser.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
     '--charset=utf8', '--legal-comments=none',
     '--outfile=assets/dist/browser.bundle.js'
+)
+# 后台入口：main.ts + core.ts + shared.ts + sse.ts 打成一个 ESM，
+# 页面仍用动态 import 加载，地址与旧 main.js 分开，避免缓存串版本。
+Invoke-Esbuild @(
+    'assets/backstage/main.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    '--charset=utf8', '--legal-comments=none',
+    '--outfile=assets/dist/backstage.js'
+)
+# 三个必须在页面解析早期执行的极小脚本，也走 TS 源码 + 构建。
+Invoke-Esbuild @(
+    'assets/viewport.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    '--charset=utf8', '--legal-comments=none',
+    '--outfile=assets/dist/viewport.js'
+)
+Invoke-Esbuild @(
+    'assets/browser-embed.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    '--charset=utf8', '--legal-comments=none',
+    '--outfile=assets/dist/browser-embed.js'
+)
+Invoke-Esbuild @(
+    'assets/backstage-redirect.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    '--charset=utf8', '--legal-comments=none',
+    '--outfile=assets/dist/backstage-redirect.js'
 )
 # 后台旧页仍是直载 JS，用构建后的共享模块承接 shared/sse。
 Invoke-Esbuild @(

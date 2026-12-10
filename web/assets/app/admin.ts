@@ -95,7 +95,7 @@ function loadStyles() {
 
 function loadModule() {
   if (!modulePromise) {
-    const moduleUrl = new URL("../backstage/main.js?v=20261210causal2", import.meta.url).href;
+    const moduleUrl = new URL("../dist/backstage.js?v=20261210ts1", import.meta.url).href;
     modulePromise = import(moduleUrl).catch((error) => {
       modulePromise = null;
       throw error;

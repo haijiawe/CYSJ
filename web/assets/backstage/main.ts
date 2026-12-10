@@ -9,8 +9,8 @@ import {
   providerDisplayName,
   withToken,
   toast,
-} from "./core.js?v=20261210ts1";
-import { assetUrl, downloadFile } from "../dist/shared.js?v=20261210ts1";
+} from "./core.ts";
+import { assetUrl, downloadFile } from "../shared.ts";
 
 const esc = escapeHtml;
 
@@ -258,10 +258,11 @@ function ensureStyles() {
   document.head.append(style);
 }
 
-async function send(method, path, body) {
-  const options = { method, headers: {} };
+async function send(method: string, path: string, body?: unknown) {
+  const headers: Record<string, string> = {};
+  const options: RequestInit = { method, headers };
   if (body !== undefined) {
-    options.headers["content-type"] = "application/json";
+    headers["content-type"] = "application/json";
     options.body = JSON.stringify(body);
   }
   const res = await fetch(apiUrl(path), withToken(options));
@@ -308,8 +309,8 @@ function formatStamp(value) {
 
 /// 用户点按钮时选择一个 JSON 文件；取消返回 null。调用必须发生在
 /// 点击手势里，否则浏览器会拦掉 file picker。
-function pickJsonFile() {
-  return new Promise((resolve) => {
+function pickJsonFile(): Promise<File | null> {
+  return new Promise<File | null>((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "application/json,.json";
@@ -328,7 +329,7 @@ function pickJsonFile() {
   });
 }
 
-async function readJsonFile(file) {
+async function readJsonFile(file: File): Promise<any> {
   const text = await file.text();
   try {
     return JSON.parse(text);
@@ -391,7 +392,7 @@ async function imageFileToPng(file) {
   if (!file || !/^image\//.test(file.type)) throw new Error("请选择图片文件");
   const url = URL.createObjectURL(file);
   try {
-    const image = await new Promise((resolve, reject) => {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error("图片读取失败"));
@@ -1433,7 +1434,7 @@ function beliefField(card, key, label, value, { type = "text", textarea = false 
   return `<div class="bsx-field"><label for="${id}">${esc(label)}</label>${input}</div>`;
 }
 
-function beliefCard(belief = {}) {
+function beliefCard(belief: any = {}) {
   return `
     <article class="bsx-card" data-belief>
       <header><b>角色认知</b><button class="bsx-btn danger" type="button" data-act="belief-del">移除</button></header>
@@ -2101,7 +2102,10 @@ const binders = {
   extensions: bindExtensions,
 };
 
-export function mountBackstage(root, { tab = "characters", onTabChange } = {}) {
+export function mountBackstage(
+  root: HTMLElement,
+  { tab = "characters", onTabChange }: { tab?: string; onTabChange?: (tab: string) => void } = {},
+) {
   if (!root) throw new Error("mountBackstage: root is required");
   ensureStyles();
   const panels = panelsOf(root);

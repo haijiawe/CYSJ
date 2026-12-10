@@ -21,8 +21,8 @@ TypeScript 源码 + esbuild 的静态前端。页面加载构建后的原生 ES 
 | `assets/agent.ts` | Agent 工作台入口 |
 | `assets/browser.ts` | 内置浏览器页入口，构建为 `dist/browser.bundle.js` |
 | `assets/shared.ts`、`sse.ts`、`group-session.ts` | 跨页面共享工具、SSE、群会话快照 |
-| `assets/backstage/` | 旧后台逻辑（仍是直载 JS，通过 `dist/shared.js` / `dist/sse.js` 复用 TS 工具） |
-| `assets/viewport.js`、`browser-embed.js`、`backstage-redirect.js` | 必须在页面解析早期直载的极小脚本，保留 JS |
+| `assets/backstage/` | 后台逻辑（TypeScript 源码），构建为 `dist/backstage.js`，内部复用 `shared.ts` / `sse.ts` |
+| `assets/viewport.ts`、`browser-embed.ts`、`backstage-redirect.ts` | 页面解析早期执行的极小脚本，构建为 `dist/*.js` |
 | `assets/*.css` | 样式按层拆分：`app`、`tokens`、`stage`、`anime`、`agent`、`layout`、`backstage`、`browser` |
 | `assets/types/` | 迁移期全局类型垫片 |
 | `assets/dist/` | `build-bundles.ps1` 生成的 bundle，禁止手改 |

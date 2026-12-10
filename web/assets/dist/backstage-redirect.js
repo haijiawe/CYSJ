@@ -1,0 +1,1 @@
+(()=>{let c=(location.hash||"").replace(/^#/,"").split("/"),a=c[0],n=(a==="admin"||a==="backstage"?c[1]:a)||"characters";location.replace(new URL("./#admin/"+encodeURIComponent(n),location.href).href)})();
