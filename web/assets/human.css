@@ -4093,3 +4093,553 @@ body.theme-anime.human #wbState.dirty {
 
 
 
+
+/* ── 项目值守：角色 Agent 之外的一张任务台 ───────────────── */
+body.theme-anime.human.agent-page .watch-entry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+body.theme-anime.human.agent-page .watch-entry-badge {
+  margin-left: auto;
+  padding: 1px 5px;
+  border: 1px solid rgba(177, 132, 74, .34);
+  border-radius: 999px;
+  color: var(--gold);
+  background: var(--gold-soft);
+  font-size: 8.5px;
+  letter-spacing: .08em;
+  line-height: 1.45;
+}
+
+body.theme-anime.human.agent-page .watch-dialog {
+  width: min(1100px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100vh - 72px);
+  overflow: visible;
+}
+body.theme-anime.human.agent-page .watch-dialog .dialog-card {
+  width: 100%;
+  height: min(760px, calc(100vh - 72px));
+  max-height: calc(100vh - 72px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+body.theme-anime.human.agent-page .watch-dialog .dialog-head {
+  flex: 0 0 auto;
+}
+body.theme-anime.human.agent-page .watch-dialog .dialog-body.watch-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 13px;
+  min-height: 0;
+  overflow: hidden;
+}
+body.theme-anime.human.agent-page .watch-create {
+  flex: 0 0 auto;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+body.theme-anime.human.agent-page .watch-create-head,
+body.theme-anime.human.agent-page .watch-list-head,
+body.theme-anime.human.agent-page .watch-section-head,
+body.theme-anime.human.agent-page .watch-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+body.theme-anime.human.agent-page .watch-create-head > span:first-child {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 14px;
+  letter-spacing: .04em;
+}
+body.theme-anime.human.agent-page .watch-readonly-tag {
+  padding: 2px 7px;
+  border: 1px solid rgba(95, 124, 102, .28);
+  border-radius: 999px;
+  color: var(--moss);
+  background: rgba(95, 124, 102, .08);
+  font-size: 9.5px;
+}
+body.theme-anime.human.agent-page .watch-create textarea {
+  width: 100%;
+  min-height: 68px;
+  margin-top: 9px;
+  padding: 9px 10px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 12.5px/1.7 var(--ui);
+}
+body.theme-anime.human.agent-page .watch-create textarea:focus {
+  border-color: rgba(147, 68, 81, .5);
+  box-shadow: 0 0 0 3px rgba(147, 68, 81, .07);
+  outline: 0;
+}
+body.theme-anime.human.agent-page .watch-create-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+body.theme-anime.human.agent-page .watch-workspace {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 9.5px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.theme-anime.human.agent-page .watch-create-foot .btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 6px 13px;
+  border: 1px solid var(--wine);
+  border-radius: 999px;
+  background: var(--wine);
+  color: #fff8ed;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+body.theme-anime.human.agent-page .watch-create-foot .btn:hover {
+  border-color: var(--wine-deep);
+  background: var(--wine-deep);
+}
+body.theme-anime.human.agent-page .watch-error {
+  margin: 8px 0 0;
+  color: #8c4a39;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+body.theme-anime.human.agent-page .watch-grid {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 13px;
+  min-height: 0;
+}
+body.theme-anime.human.agent-page .watch-list-wrap,
+body.theme-anime.human.agent-page .watch-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 250, 240, .62);
+}
+body.theme-anime.human.agent-page .watch-list-head {
+  flex: 0 0 auto;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: .06em;
+}
+body.theme-anime.human.agent-page .watch-list-head > span:last-child {
+  color: var(--faint);
+  letter-spacing: 0;
+}
+body.theme-anime.human.agent-page .watch-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 5px;
+}
+body.theme-anime.human.agent-page .watch-item {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 9px 8px;
+  border: 1px solid transparent;
+  border-bottom: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-soft);
+  text-align: left;
+  cursor: pointer;
+}
+body.theme-anime.human.agent-page .watch-item:last-child { border-bottom-color: transparent; }
+body.theme-anime.human.agent-page .watch-item:hover { background: var(--paper-deep); }
+body.theme-anime.human.agent-page .watch-item.is-on {
+  border-color: rgba(147, 68, 81, .2);
+  background: var(--wine-soft);
+}
+body.theme-anime.human.agent-page .watch-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 7px;
+}
+body.theme-anime.human.agent-page .watch-item-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.theme-anime.human.agent-page .watch-item-goal {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+body.theme-anime.human.agent-page .watch-item-meta {
+  color: var(--faint);
+  font-size: 9px;
+  line-height: 1.5;
+}
+body.theme-anime.human.agent-page .watch-status {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--paper-raised);
+  font-size: 8.5px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+body.theme-anime.human.agent-page .watch-status.is-queued { color: var(--gold); border-color: rgba(177, 132, 74, .32); background: var(--gold-soft); }
+body.theme-anime.human.agent-page .watch-status.is-running { color: var(--wine); border-color: rgba(147, 68, 81, .3); background: var(--wine-soft); }
+body.theme-anime.human.agent-page .watch-status.is-completed { color: var(--moss); border-color: rgba(95, 124, 102, .3); background: rgba(95, 124, 102, .08); }
+body.theme-anime.human.agent-page .watch-status.is-failed { color: #8c4a39; border-color: rgba(140, 74, 57, .3); background: rgba(140, 74, 57, .07); }
+body.theme-anime.human.agent-page .watch-status.is-cancelled { color: var(--faint); }
+
+body.theme-anime.human.agent-page .watch-detail {
+  overflow: auto;
+  padding: 16px 18px 18px;
+}
+body.theme-anime.human.agent-page .watch-detail-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px;
+  color: var(--muted);
+  text-align: center;
+}
+body.theme-anime.human.agent-page .watch-detail-empty p { margin: 0; }
+body.theme-anime.human.agent-page .watch-detail-head {
+  align-items: flex-start;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+body.theme-anime.human.agent-page .watch-detail-title h3 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  line-height: 1.4;
+}
+body.theme-anime.human.agent-page .watch-detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+}
+body.theme-anime.human.agent-page .watch-badge {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 8.5px;
+  line-height: 1.45;
+}
+body.theme-anime.human.agent-page .watch-badge.is-mono {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: .02em;
+}
+body.theme-anime.human.agent-page .watch-cancel {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  font-size: 10px;
+}
+body.theme-anime.human.agent-page .watch-kicker {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--gold);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .14em;
+}
+body.theme-anime.human.agent-page .watch-goal {
+  padding: 13px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+body.theme-anime.human.agent-page .watch-goal p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+body.theme-anime.human.agent-page .watch-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--line);
+  overflow: hidden;
+}
+body.theme-anime.human.agent-page .watch-meta-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  background: var(--paper-raised);
+}
+body.theme-anime.human.agent-page .watch-meta-label {
+  color: var(--faint);
+  font-size: 8.5px;
+  letter-spacing: .06em;
+}
+body.theme-anime.human.agent-page .watch-meta-value {
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+body.theme-anime.human.agent-page .watch-task-error {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(140, 74, 57, .26);
+  border-radius: 7px;
+  background: rgba(140, 74, 57, .06);
+  color: #8c4a39;
+  font-size: 11px;
+  line-height: 1.6;
+}
+body.theme-anime.human.agent-page .watch-running-note {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(147, 68, 81, .2);
+  border-radius: 7px;
+  background: var(--wine-soft);
+  color: var(--wine);
+  font-size: 11px;
+  line-height: 1.6;
+}
+body.theme-anime.human.agent-page .watch-section-head {
+  margin: 4px 0 8px;
+}
+body.theme-anime.human.agent-page .watch-section-head h3 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+body.theme-anime.human.agent-page .watch-trace-count {
+  color: var(--faint);
+  font-size: 9px;
+}
+body.theme-anime.human.agent-page .watch-answer {
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--line);
+}
+body.theme-anime.human.agent-page .watch-answer-body {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.82;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body.theme-anime.human.agent-page .watch-answer-body p { margin: 0 0 8px; }
+body.theme-anime.human.agent-page .watch-answer-body p:last-child { margin-bottom: 0; }
+body.theme-anime.human.agent-page .watch-rich-h {
+  margin: 15px 0 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--wine);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.5;
+}
+body.theme-anime.human.agent-page .watch-answer-body .watch-rich-h:first-child { margin-top: 2px; }
+body.theme-anime.human.agent-page .watch-rich-list {
+  margin: 4px 0 9px;
+  padding-left: 18px;
+}
+body.theme-anime.human.agent-page .watch-rich-list li { margin: 2px 0; }
+body.theme-anime.human.agent-page .watch-rich-list-ordered { list-style: decimal; }
+body.theme-anime.human.agent-page .watch-rich-quote {
+  margin: 8px 0;
+  padding: 5px 9px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+  background: rgba(233, 221, 201, .24);
+}
+body.theme-anime.human.agent-page .watch-answer-body code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(147, 68, 81, .07);
+  color: var(--wine);
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: .92em;
+}
+body.theme-anime.human.agent-page .watch-table-wrap {
+  margin: 8px 0 10px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+body.theme-anime.human.agent-page .watch-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  line-height: 1.6;
+}
+body.theme-anime.human.agent-page .watch-table th,
+body.theme-anime.human.agent-page .watch-table td {
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+body.theme-anime.human.agent-page .watch-table th {
+  color: var(--ink);
+  background: rgba(233, 221, 201, .38);
+  font-weight: 600;
+  white-space: nowrap;
+}
+body.theme-anime.human.agent-page .watch-table tbody tr:last-child td { border-bottom: 0; }
+body.theme-anime.human.agent-page .watch-copy {
+  padding: 3px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  color: var(--muted);
+  font-size: 9.5px;
+  cursor: pointer;
+}
+body.theme-anime.human.agent-page .watch-copy:hover { color: var(--wine); border-color: rgba(147, 68, 81, .32); }
+body.theme-anime.human.agent-page .watch-trace {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+body.theme-anime.human.agent-page .watch-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+body.theme-anime.human.agent-page .watch-step {
+  padding: 8px 10px;
+  border-left: 2px solid rgba(147, 68, 81, .22);
+  border-radius: 0 6px 6px 0;
+  background: rgba(233, 221, 201, .28);
+}
+body.theme-anime.human.agent-page .watch-step-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+body.theme-anime.human.agent-page .watch-step-no {
+  color: var(--faint);
+  font: 9px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+body.theme-anime.human.agent-page .watch-step-name {
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+body.theme-anime.human.agent-page .watch-step-time {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 8.5px;
+}
+body.theme-anime.human.agent-page .watch-step-thought,
+body.theme-anime.human.agent-page .watch-step-error {
+  margin: 4px 0 0;
+  font-size: 10px;
+  line-height: 1.55;
+}
+body.theme-anime.human.agent-page .watch-step-thought { color: var(--muted); }
+body.theme-anime.human.agent-page .watch-step-error { color: #8c4a39; }
+body.theme-anime.human.agent-page .watch-footnote {
+  margin: 12px 0 0;
+  color: var(--faint);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+body.theme-anime.human.agent-page .watch-empty {
+  margin: 0;
+  padding: 20px 12px;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  body.theme-anime.human.agent-page .watch-dialog {
+    width: calc(100vw - 10px);
+    max-height: calc(100dvh - 10px);
+  }
+  body.theme-anime.human.agent-page .watch-dialog .dialog-card {
+    width: 100%;
+    height: calc(100dvh - 10px);
+    max-height: none;
+  }
+  body.theme-anime.human.agent-page .watch-dialog .dialog-body.watch-body {
+    padding: 11px;
+  }
+  body.theme-anime.human.agent-page .watch-dialog .dialog-foot span {
+    display: block;
+    font-size: 9px;
+  }
+  body.theme-anime.human.agent-page .watch-create {
+    padding: 10px 11px;
+  }
+  body.theme-anime.human.agent-page .watch-create textarea {
+    height: 64px;
+    min-height: 64px;
+  }
+  body.theme-anime.human.agent-page .watch-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(140px, 32%) minmax(0, 1fr);
+  }
+  body.theme-anime.human.agent-page .watch-list {
+    padding: 4px;
+  }
+  body.theme-anime.human.agent-page .watch-detail {
+    padding: 12px 13px 14px;
+  }
+  body.theme-anime.human.agent-page .watch-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.theme-anime.human.agent-page .watch-detail-title h3 {
+    font-size: 17px;
+  }
+}

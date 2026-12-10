@@ -238,6 +238,32 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 
 考证保存是用户显式点击「存为笔记」触发的前端动作，只允许写到 `agent-workspace/research/`，不经过 Agent 工具审批；Agent 自己调用 `file.write` 仍然必须逐次审批。两者不能混成同一条免审批写路径。
 
+### 3.6 项目值守（只读任务队列）
+
+项目值守不是角色 Agent，也不是事件订阅 Agent。角色 Agent 负责演戏，事件 Agent 只在 `chat.done` / `chat.user` 时做一次短生命周期记录，项目值守则接独立项目任务：查代码、读文档、定位入口、给结论。它不绑 `actor_id` / `chat_id` / `role`，不读角色卡、世界书、剧情记忆，也不进入角色选择器。
+
+任务模型 `WatchTask`：
+
+- `id`、`goal`、`status`、`created_at_ms`、`started_at_ms`、`finished_at_ms`
+- `run_id`、`answer`、`error`
+- `steps`、`tool_calls`、`prompt_tokens`、`completion_tokens`、`attempts`
+- `status`：`queued` / `running` / `completed` / `failed` / `cancelled`
+
+`WatchService` 落盘到数据目录 `watch-tasks.json`，先写临时文件再 rename；最多保留 50 个未完成任务，`goal` 最多 8000 字；单 worker 串行领取。服务重启时把遗留 `running` 重新排队。用户取消是终态，worker 后续返回不会覆盖。
+
+API：
+
+- `GET /api/agent/watch/tasks`：`{tasks, active, queued, workspace, max_tasks, read_only}`
+- `POST /api/agent/watch/tasks`：`{goal}`
+- `GET /api/agent/watch/tasks/{id}`：`{task, run, workspace, read_only}`
+- `POST /api/agent/watch/tasks/{id}/cancel`
+
+运行层使用 `AgentToolProfile::Watch`，`allow_write=false`、`allow_filesystem=true`、`allow_process=true`、`allow_network=true`、`auto_repair=false`、`role=None`、`actor_id=None`、`chat_id=None`。只读预算为最多 12 步、16 次工具调用；`max_output_tokens=4096`，因为 900 token 在 Hy4 Flash 这类推理模型上会被 reasoning 吃光，工具结果回填后容易返回空内容。
+
+允许工具：`file.list`、`file.read`、`file.glob`、`file.grep`、`code.search`、`code.index`、`git.status`、`git.diff`、`git.log`、`web.search`、`web.fetch`、`observation.read`。禁止 `file.write`、`file.edit`、`file.patch`、`file.rollback`、`file.delete`、`file.move`、`shell.run`、`test.run`、`code.diagnostics`、`memory.write`、`worldbook.patch` 等写/执行工具。
+
+`LayeredPlanner` 在原生工具协议返回空决策、坏参数等任何错误时，关闭 native 并回退 JSON 决策协议，避免一次坏返回把整个只读 run 判死。只读任务没有审批项，UI 明确写“写权限当前关闭”，不伪造审批按钮。
+
 ## 4. 前端工作台
 
 页面采用现有静态 HTML + 原生 ES module，不引入框架。
@@ -283,6 +309,17 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 - 历史项显示目标、状态、开始时间、步数；点击加载 `GET /api/agent/runs/{id}`。
 - `running` 轨迹提供“恢复”和“取消”；恢复走 `/resume/stream`，协议等参数沿用表单。
 - 结束后刷新列表；取消后刷新详情，状态以服务端返回为准。
+
+### 4.5 项目值守面板
+
+侧栏底部在“多 Agent 会诊”和“事件 Agent”之间新增“项目值守 只读”入口，打开独立 `#watchDialog`。它不是角色工作台的一部分，弹窗内不出现角色、世界书或剧情控件。
+
+- 新任务：多行目标、工作区路径、只读标签、“交给值守”按钮；`Ctrl/Cmd+Enter` 提交，空目标不发请求。
+- 任务队列：状态徽标、目标摘要、创建时间、步数、工具数、尝试次数；3 秒轮询，选中任务后在详情栏显示。
+- 详情：目标、状态、run id、时间、步数、工具、token、错误、调查结论、运行轨迹。
+- 结论按安全 Markdown 子集渲染：标题、粗体、行内代码、有序/无序列表、表格；所有文本先作为文本节点创建，不把模型输出直接塞进 `innerHTML`。
+- 运行中显示“取消任务”，取消走确认框；完成后可复制结论；底部明确写“这是项目值守，不是角色 Agent；它不读角色记忆，也不会修改文件。写权限当前关闭，所以没有审批项。”
+- 桌面双栏：队列 300px + 详情自适应，弹窗最大 1100px 宽、`calc(100vh - 72px)` 高；760px 以下单栏，队列 `minmax(140px, 32%)`、详情剩余高度，底部状态保留。
 
 ## 5. 安全与失败边界
 
@@ -632,3 +669,16 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 现状边界：显式 `any` 仍有约 1531 处，集中在 `backstage/main.ts`、`app/creator.ts`、`agent.ts`、`app/scenes.ts` 等大模块；这次完成的是“strict 门禁 + 隐式 any 清零”，不是“所有 any 清零”。下一步应按模块把动态 JSON 收成接口。
     - 单测：`tests/*.test.mjs` 的导入从旧 `.js` 改为 `.ts`，用 `node --experimental-strip-types --test tests/*.test.mjs` 跑，3 个测试全过。
     - 构建：`npm run typecheck` 与 `npm run build` 通过；缓存版本升到 `20261210strict1`。
+
+61. 2026-12-11 项目值守第一版（通用 + 编程任务的只读闭环）：
+    - 职责边界：新增 `crates/dimworld-api/src/agent/watch.rs`，把“常驻 Agent”从聊天旁路的事件检查器推进成独立项目任务队列；不绑 `actor_id` / `chat_id` / `role`，不读角色卡、世界书、剧情记忆，不进角色选择器。角色 Agent 演戏、事件 Agent 当场记、项目值守干活，三者共用 run 循环和工具层，不共用身份与上下文。
+    - 任务与接口：`WatchTask` / `WatchTaskSummary`，状态 `queued/running/completed/failed/cancelled`；`watch-tasks.json` 临时文件 + rename 落盘，最多 50 个未完成任务，goal 最多 8000 字，单 worker 串行；服务重启把遗留 `running` 重新排队，用户取消是终态。四个 API：列表、详情、创建、取消；返回 `workspace` 与 `read_only`。
+    - 只读画像：`AgentToolProfile::Watch` 只允许 `file.list/read/glob/grep`、`code.search/index`、`git.status/diff/log`、`web.search/fetch`、`observation.read`；禁止 `file.write/edit/patch/rollback/delete/move`、`shell.run`、`test.run`、`code.diagnostics`、`memory.write`、`worldbook.patch`。运行预算 12 步 / 16 次工具；`max_output_tokens=4096`，并在 `prepare_run` 里把配额估算按该值计算。
+    - 规划器修复：`LayeredPlanner` 遇到原生工具协议的空决策、坏参数等任何错误时关闭 native、撤回预览并回退 JSON 决策协议；新增 `layered_planner_falls_back_to_json_after_empty_native_decision`。这解决 Hy4 Flash 工具结果回填后偶发空内容导致整个 run 判死的问题。
+    - 后端验证：`cargo test --offline -p dimworld-api watch` 4 passed；`cargo test --offline -p dimworld-api profile` 3 passed；`cargo test --offline -p dimworld-agent layered_planner` 4 passed。`watch.rs` 覆盖任务创建/列表/详情/取消、取消后 worker 不覆盖、重启重新排队、goal/任务数量边界、只读工具画像。
+    - 真实运行（8015 调试服务，数据目录 `.tmp-watch-data`）：成功任务 `01063f1a-48d5-48f5-9261-b7038a3dc180`（run `c412e946-0542-4e5d-a955-789681ef1116`），目标为只读 `web/assets/agent-watch.ts` 并列出项目值守 API 路径与行号；6 步、5 次工具、prompt 58369、completion 1062、状态 `completed`，回答列出列表/详情/创建/取消 4 条路径（行 357/393/436/458），并诚实标注 393 行是推断、文件被截断。此前 4 个失败任务保留为调试数据，不作为生产数据。
+    - 前端：新增 `web/assets/agent-watch.ts`；`agent.ts` 引入并在 `init()` 调用 `initAgentWatch()`；`agent.html` 增加侧栏入口与完整 `#watchDialog`；`human.css` 增加暖纸样式。前端支持列表/详情/创建/取消/刷新/复制结论、3 秒轮询、`Ctrl/Cmd+Enter`、ESC/遮罩关闭、状态徽标、运行轨迹、只读脚注。
+    - 前端修复：`<dialog>` 原有 `.agent-dialog` 宽度 760px 会把 1100px 卡片裁掉，改为 `.watch-dialog` 自身宽 `min(1100px, calc(100vw - 32px))`、卡片 `width:100%`、高 `min(760px, calc(100vh - 72px))`；移动端单栏队列 140px 起、详情占剩余高度，并保留底部“只读 · 不修改项目”。结论从原始 `pre-wrap` 文本改为安全 Markdown 子集渲染，表格不再暴露 `##`、`**` 和竖线原文。
+    - 真实 UI 验收：用 Chrome CDP 直接执行 DOM 点击，确认入口 `#agentWatchBtn` 可打开弹窗；创建任务 `cda96139-1d70-44fb-ab49-36108ec5230b` 经页面按钮进入 `调查中`，worker 完成后详情显示“存在。工作区根目录下存在 `README.md` 文件。”；另创建任务后点“取消任务”，状态变 `已取消`、详情显示“用户取消了任务”；桌面 1100×732、390×760 单栏均无横向溢出。`npm run typecheck` 0 错误，`build-bundles.ps1` 通过，最终资源版本 `20261211watch3` / `20261211human20`。
+    - 全量门禁：`cargo fmt --all -- --check`、`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo test --offline --workspace` 全部退出 0；34 个测试套件合计 587 passed、0 failed、5 ignored（5 个为手动联网/真实环境测试）。`node --experimental-strip-types --test tests/*.test.mjs` 3 passed。
+    - 当前边界：写权限仍未开启，没有审批项；不绑定角色卡、世界书、剧情记忆；`examples/embed` 只构造 `ApiState.watch`，未启动 worker；生产 8014 尚未部署该版本。

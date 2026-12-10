@@ -11,7 +11,7 @@ const AGENT_URL = new URL("../../agent", import.meta.url).toString();
 const STYLES_ID = "agentStyles";
 // 右栏加载已构建的 Agent bundle；带版本号，避免浏览器把上一次会话的模块缓存带进来。
 // 不能直接 import agent.ts：生产目录只发布 dist，不发布源码，动态 import 会 404。
-const AGENT_JS_VERSION = "20261210ts14";
+const AGENT_JS_VERSION = "20261211watch3";
 const DOCK_WIDTH_KEY = "dimworld.agentDockWidth";
 const DOCK_MIN_WIDTH = 420;
 const DOCK_MAX_WIDTH = 820;
@@ -369,6 +369,7 @@ export function initAgentStage() {
   }
   warmShell();
 }
+
 
 
 

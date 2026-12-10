@@ -160,6 +160,8 @@ pub struct ApiState {
     pub agent_cancellations: Arc<Mutex<HashMap<String, AgentCancellation>>>,
     /// 写工具审批信箱；仅流式运行会挂 gate。
     pub agent_approvals: Arc<AgentApprovalHub>,
+    /// 项目值守任务队列。独立于角色 Agent，只读调查任务落在这里。
+    pub watch: Arc<WatchService>,
     /// 是否启用暗场导演。CLI `--director` 或 `dimworld_DIRECTOR=1`。
     pub director_enabled: bool,
     /// 导演预算模式：`full` / `economy` / `off`；空串按 economy。
@@ -364,6 +366,7 @@ mod recall;
 #[path = "creation/research.rs"]
 mod research;
 
+pub use agent::{WatchService, spawn_watch_worker};
 pub use agent_approval::AgentApprovalHub;
 pub use mcp_admin::{clear_mcp_client_cache, load_persisted_mcp_config, save_persisted_mcp_config};
 use recall::rank_memory_records;
@@ -464,6 +467,15 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/agent/events",
             get(agent::list_events).post(agent::save_events),
+        )
+        .route(
+            "/api/agent/watch/tasks",
+            get(agent::watch::list_tasks).post(agent::watch::create_task),
+        )
+        .route("/api/agent/watch/tasks/{id}", get(agent::watch::get_task))
+        .route(
+            "/api/agent/watch/tasks/{id}/cancel",
+            post(agent::watch::cancel_task),
         )
         .route("/api/agent/tools", get(agent::list_tools))
         .route("/api/agent/browser", get(browser_ui::state))

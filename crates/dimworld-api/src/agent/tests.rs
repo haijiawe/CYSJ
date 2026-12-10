@@ -325,6 +325,15 @@ fn tool_profiles_keep_roleplay_creator_and_engineering_separate() {
     assert!(profile_allows(AgentToolProfile::General, "translate"));
     assert!(profile_allows(AgentToolProfile::General, "ocr.extract"));
     assert!(!profile_allows(AgentToolProfile::General, "shell.run"));
+
+    assert!(profile_allows(AgentToolProfile::Watch, "file.read"));
+    assert!(profile_allows(AgentToolProfile::Watch, "file.grep"));
+    assert!(profile_allows(AgentToolProfile::Watch, "code.index"));
+    assert!(profile_allows(AgentToolProfile::Watch, "git.log"));
+    assert!(profile_allows(AgentToolProfile::Watch, "web.search"));
+    assert!(!profile_allows(AgentToolProfile::Watch, "file.write"));
+    assert!(!profile_allows(AgentToolProfile::Watch, "shell.run"));
+    assert!(!profile_allows(AgentToolProfile::Watch, "memory.write"));
     assert!(profile_allows(AgentToolProfile::All, "shell.run"));
 }
 

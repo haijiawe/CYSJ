@@ -3169,3 +3169,54 @@ async fn mcp_server_admin_requires_startup_config() {
     let (status, body) = call(&app, Method::DELETE, "/api/agent/mcp/servers/x", None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
+
+#[tokio::test]
+async fn project_watch_tasks_create_list_detail_and_cancel() {
+    let app = test_app();
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/agent/watch/tasks",
+        Some(json!({"goal": "只读检查项目入口文件，返回证据"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["read_only"], true);
+    let task_id = body["task"]["id"].as_str().expect("任务 id").to_string();
+    assert_eq!(body["task"]["status"], "queued");
+
+    let (status, body) = call(&app, Method::GET, "/api/agent/watch/tasks", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["read_only"], true);
+    assert_eq!(body["queued"].as_u64(), Some(1));
+    assert_eq!(body["tasks"].as_array().map(Vec::len), Some(1));
+
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/api/agent/watch/tasks/{task_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["task"]["id"], task_id);
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/api/agent/watch/tasks/{task_id}/cancel"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["task"]["status"], "cancelled");
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/agent/watch/tasks",
+        Some(json!({"goal": "  "})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}

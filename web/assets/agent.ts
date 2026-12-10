@@ -27,6 +27,7 @@ import {
   stripImageTokens,
 } from "./agent-media.ts";
 import { initAgentVoice } from "./agent-voice.ts";
+import { initAgentWatch } from "./agent-watch.ts";
 import "./agent-media-status.ts";
 import type {
   AgentAction,
@@ -305,6 +306,7 @@ const PROFILE_LABELS: Record<string, string> = {
   creator: "设定创作",
   engineering: "工程",
   general: "通用助理",
+  watch: "项目值守",
 };
 
 const PROTOCOL_KEY = "dimworld.agent.protocol.";
@@ -2961,6 +2963,7 @@ function bind() {
 
 async function init() {
   bind();
+  initAgentWatch();
   if (new URLSearchParams(window.location.search).get("pane") === "browser") {
     setBrowserDock(true);
   }

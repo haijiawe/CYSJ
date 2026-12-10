@@ -202,6 +202,7 @@ async fn run_event_agent(
         allow_write: Some(false),
         max_steps: Some(6),
         max_tool_calls: Some(8),
+        max_output_tokens: None,
         allow_network: Some(false),
         allow_process: Some(false),
         allow_filesystem: Some(false),

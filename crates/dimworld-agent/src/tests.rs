@@ -348,6 +348,31 @@ async fn layered_planner_falls_back_to_json_after_native_rejection() {
 }
 
 #[tokio::test]
+async fn layered_planner_falls_back_to_json_after_empty_native_decision() {
+    let model = ScriptedModel::new(
+        vec![
+            Ok(vec![]),
+            Ok(vec![ChatDelta::Content(
+                "{\"action\":\"finish\",\"answer\":\"空决策后回退\"}".into(),
+            )]),
+        ],
+        true,
+    );
+    let planner =
+        crate::LayeredPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
+    let output = planner.decide(&planner_request()).await.unwrap();
+
+    match output.decision {
+        AgentDecision::Finish { answer, .. } => assert_eq!(answer, "空决策后回退"),
+        _ => panic!("expected finish"),
+    }
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(!requests[0].tools.is_empty());
+    assert!(requests[1].tools.is_empty());
+}
+
+#[tokio::test]
 async fn layered_planner_clears_preview_before_json_fallback() {
     let model = ScriptedModel::new(
         vec![

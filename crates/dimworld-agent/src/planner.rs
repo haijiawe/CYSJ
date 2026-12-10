@@ -395,11 +395,11 @@ impl AgentPlanner for LayeredPlanner {
                 .await
             {
                 Ok(output) => return Ok(output),
-                Err(err @ AgentError::InvalidDecision(_)) => return Err(err),
                 Err(err) => {
+                    // 原生协议返回空决策或坏参数时，不要直接判死：本运行后续
+                    // 步骤切到 JSON 决策协议再试一次。弱模型在工具结果回填后
+                    // 偶尔会只返回空内容，JSON 提示词能把它拉回结构化输出。
                     self.native_enabled.store(false, Ordering::Relaxed);
-                    // 原生流可能已经吐出一部分自然语言；回退 JSON 前先撤回预览，
-                    // 避免旧答复在 JSON 规划期间继续挂在界面上。
                     if let Some(events) = events {
                         emit_token_reset(Some(TokenSink {
                             run_id,

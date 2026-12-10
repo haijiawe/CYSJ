@@ -465,6 +465,8 @@ pub enum AgentToolProfile {
     Creator,
     Engineering,
     General,
+    /// 项目值守：只读的文件、代码索引、Git 与联网工具。
+    Watch,
 }
 
 impl AgentToolProfile {
@@ -475,6 +477,7 @@ impl AgentToolProfile {
             Self::Creator => "creator",
             Self::Engineering => "engineering",
             Self::General => "general",
+            Self::Watch => "watch",
         }
     }
 }

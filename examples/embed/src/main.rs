@@ -55,6 +55,7 @@ async fn main() -> anyhow::Result<()> {
         mcp_oauth_pending: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
+        watch: Arc::new(dimworld_api::WatchService::new("./data")),
         director_enabled: false,
         director_mode: String::new(),
     });

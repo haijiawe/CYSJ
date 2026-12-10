@@ -4,3 +4,4 @@
 *.pid
 *.tmp
 smoke-report-*.json
+.tmp-watch-data/

@@ -41,8 +41,10 @@ use crate::{AgentApprovalHub, ApiError, ApiState, QuotaReservation, reserve_toke
 
 pub(crate) mod events;
 pub(crate) mod roles;
+pub(crate) mod watch;
 pub(crate) use events::{EventContext, list_events, save_events, spawn_event_agents};
 pub(crate) use roles::{AgentRoleProfile, list_roles, resolve_agent_role_profile, save_role};
+pub use watch::{WatchService, spawn_watch_worker};
 
 #[derive(Debug, Deserialize)]
 pub struct RunAgentRequest {
@@ -55,6 +57,10 @@ pub struct RunAgentRequest {
     pub max_steps: Option<usize>,
     #[serde(default)]
     pub max_tool_calls: Option<usize>,
+    /// 单步模型输出预算。推理型模型会把一部分预算用在 reasoning 上；
+    /// 默认 900 对普通 JSON 决策够用，项目值守等长上下文任务可显式放宽。
+    #[serde(default)]
+    pub max_output_tokens: Option<u32>,
     #[serde(default)]
     pub allow_network: Option<bool>,
     #[serde(default)]
@@ -545,6 +551,7 @@ async fn prepare_run(
 
     let max_steps = body.max_steps.unwrap_or(6).clamp(1, 24);
     let max_tool_calls = body.max_tool_calls.unwrap_or(6).clamp(0, 24);
+    let max_output_tokens = body.max_output_tokens.unwrap_or(900).clamp(256, 4_096);
     let auto_repair = body.auto_repair.unwrap_or(false);
     let max_repair_attempts = body.max_repair_attempts.unwrap_or(3).clamp(1, 8);
     let tool_profile = body.profile.unwrap_or_default();
@@ -565,7 +572,7 @@ async fn prepare_run(
         max_repair_attempts,
         tool_profile,
     };
-    let estimated = 900u64.saturating_mul(max_steps as u64);
+    let estimated = (max_output_tokens as u64).saturating_mul(max_steps as u64);
     let quota = reserve_token_quota_for(state, estimated).await?;
     let run_id = uuid::Uuid::new_v4().to_string();
     let cancellation = AgentCancellation::new();
@@ -577,7 +584,7 @@ async fn prepare_run(
         .clone()
         .unwrap_or_else(|| state.engine.config.model.clone());
     let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
-        .with_limits(900, 0.2)
+        .with_limits(max_output_tokens, 0.2)
         .with_reasoning_effort(role_profile.reasoning_effort.clone())
         .with_context_budget(role_profile.max_context);
     let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
@@ -2194,6 +2201,21 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "browser.scroll"
                 | "browser.screenshot"
                 | "browser.close"
+        ),
+        AgentToolProfile::Watch => matches!(
+            name,
+            "file.list"
+                | "file.read"
+                | "file.glob"
+                | "file.grep"
+                | "code.search"
+                | "code.index"
+                | "git.status"
+                | "git.diff"
+                | "git.log"
+                | "web.search"
+                | "web.fetch"
+                | "observation.read"
         ),
     }
 }

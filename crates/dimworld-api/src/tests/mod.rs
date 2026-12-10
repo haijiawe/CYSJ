@@ -362,6 +362,7 @@ fn test_app_with_transcription(transcription: Arc<dyn TranscriptionPort>) -> Tes
         mcp_oauth_pending: Arc::new(Mutex::new(HashMap::new())),
         agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
         agent_approvals: Arc::new(AgentApprovalHub::new()),
+        watch: Arc::new(crate::WatchService::new(&root)),
         director_enabled: false,
         director_mode: String::new(),
     });
@@ -460,6 +461,7 @@ fn test_app_full_services_director(
         mcp_oauth_pending: Arc::new(Mutex::new(HashMap::new())),
         agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
         agent_approvals: Arc::new(AgentApprovalHub::new()),
+        watch: Arc::new(crate::WatchService::new(&root)),
         director_enabled,
         director_mode,
     });
