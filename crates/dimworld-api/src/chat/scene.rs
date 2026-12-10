@@ -81,8 +81,14 @@ fn save_chat(
 }
 
 fn response(chat: &ChatFile) -> ChatStateResponse {
+    let mut scene = chat.scene_state().unwrap_or_default();
+    // 场景快照的 present 长期由状态更新模型决定，导演已经算出了真实在场名单时
+    // 用它兜底，避免后台“在场角色”一直空着。
+    if scene.present.is_empty() {
+        scene.present = super::director::present_names(chat);
+    }
     ChatStateResponse {
-        scene: chat.scene_state().unwrap_or_default(),
+        scene,
         beliefs: chat.actor_beliefs(),
         causal: super::continuity::SceneLedger::load(chat)
             .map(|ledger| ledger.causal_json())
