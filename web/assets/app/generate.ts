@@ -47,7 +47,7 @@ export function setStreaming(value: boolean) {
   $("#composerInput").disabled = value;
   $("#chatSelect").disabled = value || !state.character;
   $("#newChatBtn").disabled = value;
-  $$(".msg-action").forEach((button) => { (button as HTMLButtonElement).disabled = value; });
+  $$<HTMLButtonElement>(".msg-action").forEach((button) => { button.disabled = value; });
   const generate = $("#summarizeMemoryBtn");
   if (generate) generate.disabled = value || state.memoryGenerating || !state.character || !state.chatId;
   const extract = $("#extractMemoryBtn");

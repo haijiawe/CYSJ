@@ -317,8 +317,8 @@ function warmShell() {
 }
 
 export function initAgentStage() {
-  stage = $("#agentStage");
-  agentBtn = $("#agentBtn");
+  stage = $<HTMLElement>("#agentStage");
+  agentBtn = $<HTMLButtonElement>("#agentBtn");
   if (!stage || !agentBtn) return;
 
   restoreDockWidth();

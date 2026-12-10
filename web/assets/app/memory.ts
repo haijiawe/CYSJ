@@ -14,7 +14,7 @@ export function renderMemory() {
   const hint = $("#memoryGenerateHint");
   if (hint) hint.textContent = "合并已保存摘要，保留最近 6 条原文";
   const autoSummary = $("#setAutoSummary");
-  if (autoSummary) autoSummary.value = state.chatSettings?.auto_summarize_after ?? 0;
+  if (autoSummary) autoSummary.value = String(state.chatSettings?.auto_summarize_after ?? "");
   const autoVector = $("#setAutoVector");
   if (autoVector) autoVector.checked = state.chatSettings?.auto_vector_index !== false;
   updateMemoryMeta();
@@ -44,7 +44,7 @@ export function updateMemoryMeta() {
 export function setDisabledState() {
   const enabled = !!state.character && !!state.chatId;
   $$("#presetForm input, #presetForm textarea, #presetForm select, #presetForm button, #saveSettingsBtn, #setMemorySummary, #clearMemoryBtn, #setAutoSummary, #setAutoVector").forEach((el) => {
-    (el as HTMLButtonElement).disabled = !enabled;
+    (el as unknown as HTMLButtonElement).disabled = !enabled;
   });
   const generate = $("#summarizeMemoryBtn");
   if (generate) generate.disabled = !enabled || state.streaming || state.memoryGenerating;

@@ -58,7 +58,7 @@ export async function speakMessage(msg: ChatMessage | null) {
     text,
     voice: voiceForMessage(msg),
   });
-  const audio = $("#ttsAudio");
+  const audio = $<HTMLAudioElement>("#ttsAudio");
   audio.src = assetUrl(result.url);
   audio.hidden = false;
   audio.dataset.voiceMessage = "1";
@@ -72,7 +72,7 @@ export async function speakMessage(msg: ChatMessage | null) {
 }
 
 export function stopSpeaking() {
-  const audio = $("#ttsAudio");
+  const audio = $<HTMLAudioElement>("#ttsAudio");
   if (!audio) return;
   audio.pause();
   audio.currentTime = 0;

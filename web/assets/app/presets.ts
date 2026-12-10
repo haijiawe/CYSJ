@@ -143,7 +143,7 @@ export function renderPromptOrder() {
         )
         .join("")
     : `<div class="field-text dim">未启用任何区块；请至少加入一个。</div>`;
-  if (!enabled) $$("button", list).forEach((button) => { (button as HTMLButtonElement).disabled = true; });
+  if (!enabled) $$<HTMLButtonElement>("button", list).forEach((button) => { button.disabled = true; });
 
   const select = $("#promptAddSelect") as HTMLSelectElement | null;
   const addBtn = $("#promptAddBtn") as HTMLButtonElement | null;
@@ -250,7 +250,7 @@ export function renderCustomPrompts() {
     ? prompts.map((prompt, index) => customPromptRow(prompt, index, prompts.length)).join("")
     : `<div class="field-text dim">没有自定义条目。添加后会出现在 Prompt Manager 对应区块，或按深度注入历史。</div>`;
   const enabled = !!state.character && !!state.chatId;
-  if (!enabled) $$("input, select, textarea, button", list).forEach((el) => { (el as HTMLInputElement).disabled = true; });
+  if (!enabled) $$<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input, select, textarea, button", list).forEach((el) => { el.disabled = true; });
   const addBtn = $("#customPromptAddBtn");
   if (addBtn) addBtn.disabled = !enabled;
   const badge = $("#customPromptBadge");
@@ -571,7 +571,7 @@ export function renderPreset() {
   setInputValue("setDynatemp", effective("dynatemp_range"));
   setInputValue("setDynatempExp", effective("dynatemp_exponent"));
   const effort = $("#setReasoningEffort");
-  if (effort) effort.value = chat.reasoning_effort || "";
+  if (effort) effort.value = String(chat.reasoning_effort || "");
   const bias = $("#setLogitBias");
   if (bias) bias.value = formatLogitBias(chat.logit_bias);
   setInputValue("setMaxTokens", effective("max_tokens"));
@@ -592,7 +592,7 @@ export function renderPreset() {
   setInputValue("setPersona", chat.persona_description || "");
   const personaSelect = $("#setPersonaSelect");
   if (personaSelect) {
-    const current = chat.persona_id || "";
+    const current = String(chat.persona_id || "");
     personaSelect.innerHTML = '<option value="">使用会话手填</option>' + (state.personas || []).map((persona) =>
       `<option value="${escapeAttr(persona.id)}"${persona.id === current ? " selected" : ""}>${escapeHtml(persona.name)}</option>`,
     ).join("");

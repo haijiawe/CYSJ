@@ -63,7 +63,7 @@ export function openBackupList() {
             if (!confirm("恢复前会自动创建 restore-safety 备份，但仍会覆盖当前角色/聊天/记忆。确定恢复？")) return;
             try {
               button.disabled = true;
-              await postJSON(`api/backups/${encodeURIComponent(id)}/restore`, { confirm: true });
+              await postJSON(`api/backups/${encodeURIComponent(id || "")}/restore`, { confirm: true });
               closeModal();
               toast("备份已恢复，正在重新加载");
               await loadCharacters();
@@ -80,7 +80,7 @@ export function openBackupList() {
             const id = button.dataset.deleteBackup;
             if (!confirm(`删除备份「${id}」？`)) return;
             try {
-              await deleteJSON(`api/backups/${encodeURIComponent(id)}`);
+              await deleteJSON(`api/backups/${encodeURIComponent(id || "")}`);
               button.closest(".backup-row")?.remove();
               toast("备份已删除");
             } catch (err: unknown) { toast(errorMessage(err), true); }

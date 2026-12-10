@@ -11,9 +11,201 @@ import {
   toast,
 } from "./core.ts";
 import { assetUrl, downloadFile, errorMessage } from "../shared.ts";
-import type { CharacterCard, DepthPrompt, GroupRecord, WorldRecord } from "../app/types.ts";
+import type {
+  CharacterCard,
+  DepthPrompt,
+  ExpressionItem,
+  GroupRecord,
+  PresetRecord,
+  QuickReply,
+  WorldRecord,
+} from "../app/types.ts";
 
 const esc = escapeHtml;
+
+/// 记忆库面板的数据形状。
+interface MemoryScope {
+  type: string;
+  character_id?: string;
+  chat_id?: string;
+  group_id?: string;
+  world_id?: string;
+  [key: string]: unknown;
+}
+
+interface MemoryScopeSummary {
+  label?: string;
+  owner?: string;
+  count?: number;
+  scope: MemoryScope;
+  [key: string]: unknown;
+}
+
+interface MemoryAuditEntry {
+  action?: string;
+  actor?: string;
+  at_ms?: number;
+  note?: string;
+  [key: string]: unknown;
+}
+
+interface MemoryRecord {
+  id: string;
+  scope?: MemoryScope;
+  kind?: string;
+  status?: string;
+  subject?: string | null;
+  text?: string;
+  importance?: number;
+  confidence?: number;
+  visibility?: string;
+  visible_to?: string[];
+  tags?: string[];
+  supersedes?: string[];
+  in_world_time?: string | null;
+  valid_from_ms?: number | null;
+  valid_to_ms?: number | null;
+  source?: Record<string, unknown>;
+  created_at_ms?: number;
+  updated_at_ms?: number;
+  audit?: MemoryAuditEntry[];
+  [key: string]: unknown;
+}
+
+/// 扩展清单。
+interface ExtensionItem {
+  id: string;
+  label?: string;
+  enabled?: boolean;
+  builtin?: boolean;
+  description?: string;
+  endpoints?: string[];
+  [key: string]: unknown;
+}
+
+interface ExtensionsData {
+  extensions?: ExtensionItem[];
+  summary?: { enabled?: number; total?: number };
+  [key: string]: unknown;
+}
+
+/// 快捷回复与正则规则。
+interface RegexRule {
+  id: string;
+  name?: string;
+  pattern?: string;
+  replacement?: string;
+  enabled?: boolean;
+  target?: string;
+  [key: string]: unknown;
+}
+
+/// 场景状态面板。
+interface SceneChatRow {
+  kind?: string;
+  group_id?: string;
+  character_id?: string;
+  owner?: string;
+  chat_id?: string;
+  chat?: string;
+  title?: string;
+  owner_name?: string;
+  [key: string]: unknown;
+}
+
+interface SceneSelection {
+  kind: string;
+  owner: string;
+  chat: string;
+  title: string;
+  [key: string]: unknown;
+}
+
+interface SceneValue {
+  day?: number | string | null;
+  time_of_day?: string;
+  location?: string;
+  present?: string[];
+  recent_events?: string[];
+  notes?: string;
+  image_url?: string | null;
+  [key: string]: unknown;
+}
+
+interface SceneBelief {
+  actor_id?: string;
+  target_id?: string;
+  attitude?: string;
+  trust?: number;
+  knows?: string[];
+  notes?: string;
+  [key: string]: unknown;
+}
+
+interface SceneCausalBeat {
+  turn?: number;
+  kind?: string;
+  source?: string;
+  from?: string;
+  to?: string;
+  cause?: string;
+  effect?: string;
+  status?: string;
+  [key: string]: unknown;
+}
+
+interface SceneOffscreenBeat {
+  name?: string;
+  action?: string;
+  intent?: string;
+  [key: string]: unknown;
+}
+
+interface ScenePlan {
+  name?: string;
+  goal?: string;
+  current_step?: string;
+  blocker?: string;
+  status?: string;
+  updated_turn?: number;
+  [key: string]: unknown;
+}
+
+interface SceneState {
+  scene?: SceneValue;
+  beliefs?: SceneBelief[];
+  causal?: SceneCausalBeat[];
+  offscreen?: SceneOffscreenBeat[];
+  plans?: ScenePlan[];
+  [key: string]: unknown;
+}
+
+/// 表情差分面板。后端 ExpressionSet 比通用类型多配色与发型。
+interface ExpressionSetRecord {
+  character_id?: string;
+  palette?: Record<string, string>;
+  hair_style?: string;
+  items?: ExpressionItem[];
+  [key: string]: unknown;
+}
+
+interface ExpressionCard {
+  id: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface ExpressionStyle {
+  palette: Record<string, string>;
+  hair_style: string;
+}
+
+interface ExpressionGeneratePayload {
+  engine: "svg" | "image";
+  overwrite: boolean;
+  emotions?: Array<string | undefined>;
+}
+
 
 const CSS = `
 #adminView .manage-top{
@@ -518,7 +710,7 @@ function renderCharacters(panel: HTMLElement) {
   });
 }
 
-function updateCharacterAvatarVisuals(panel: HTMLElement, id: any, hasAvatar: any, hasCustom: any = hasAvatar) {
+function updateCharacterAvatarVisuals(panel: HTMLElement, id: string, hasAvatar: boolean, hasCustom = hasAvatar) {
   const initial = esc(firstChar(chars.card?.name || id));
   const html = hasAvatar ? `<img src="${esc(characterAvatarUrl(id))}" alt="">` : initial;
   const preview = panel.querySelector('[data-role="char-avatar-preview"]');
@@ -534,14 +726,14 @@ function updateCharacterAvatarVisuals(panel: HTMLElement, id: any, hasAvatar: an
 
 async function loadCharacters(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取角色库…</div>`;
-  chars.list = await getJSON("api/characters");
-  if (chars.card && !chars.list.some((item: any) => item.id === chars.card!.id)) chars.card = null;
+  chars.list = await getJSON<CharacterCard[]>("api/characters");
+  if (chars.card && !chars.list.some((item) => item.id === chars.card!.id)) chars.card = null;
   if (!chars.card && chars.list.length) {
     chars.selected = chars.list[0].id;
-    chars.card = await getJSON(`api/characters/${encodeURIComponent(chars.selected)}`);
+    chars.card = await getJSON<CharacterDraft>(`api/characters/${encodeURIComponent(chars.selected)}`);
   }
   if (chars.card?.id) {
-    const summary = chars.list.find((item: any) => item.id === chars.card!.id);
+    const summary = chars.list.find((item) => item.id === chars.card!.id);
     chars.card!.has_avatar = !!summary?.has_avatar;
     chars.card!.has_custom_avatar = !!summary?.has_custom_avatar;
   }
@@ -551,38 +743,39 @@ async function loadCharacters(panel: HTMLElement) {
 function bindCharacters(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: any) => {
-    const row = event.target.closest("[data-char]");
+  panel.addEventListener("click", async (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    const row = target.closest<HTMLElement>("[data-char]");
     if (row && panel.contains(row)) {
       try {
-        chars.selected = row.dataset.char;
-        chars.card = await getJSON(`api/characters/${encodeURIComponent(chars.selected)}`);
-        chars.card!.has_avatar = !!chars.list?.find((item: any) => item.id === chars.selected)?.has_avatar;
-        chars.card!.has_custom_avatar = !!chars.list?.find((item: any) => item.id === chars.selected)?.has_custom_avatar;
+        chars.selected = row.dataset.char || "";
+        chars.card = await getJSON<CharacterDraft>(`api/characters/${encodeURIComponent(chars.selected)}`);
+        chars.card!.has_avatar = !!chars.list?.find((item) => item.id === chars.selected)?.has_avatar;
+        chars.card!.has_custom_avatar = !!chars.list?.find((item) => item.id === chars.selected)?.has_custom_avatar;
         renderCharacters(panel);
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
       return;
     }
-    const act = event.target.closest("[data-act]")?.dataset.act;
+    const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "char-avatar-pick") {
-      panel.querySelector('[data-role="char-avatar-input"]')?.click();
+      panel.querySelector<HTMLElement>('[data-role="char-avatar-input"]')?.click();
       return;
     }
     if (act === "char-avatar-clear" && chars.card?.id) {
       if (!confirm("恢复角色卡自带头像？当前上传的头像会被删除。")) return;
       try {
         await send("DELETE", `api/characters/${encodeURIComponent(chars.card!.id)}/avatar`);
-        chars.list = await getJSON("api/characters");
-        const summary = chars.list.find((item: any) => item.id === chars.card!.id);
+        chars.list = await getJSON<CharacterCard[]>("api/characters");
+        const summary = chars.list.find((item) => item.id === chars.card!.id);
         chars.card!.has_avatar = !!summary?.has_avatar;
         chars.card!.has_custom_avatar = false;
         updateCharacterAvatarVisuals(panel, chars.card!.id, chars.card!.has_avatar, false);
         toast("已恢复默认头像");
         window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card!.id } }));
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
       return;
     }
@@ -590,7 +783,7 @@ function bindCharacters(panel: HTMLElement) {
       chars.selected = "";
       chars.card = { name: "新角色", tags: [], has_avatar: false, has_custom_avatar: false };
       renderCharacters(panel);
-      panel.querySelector('input[name="name"]')?.focus();
+      panel.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
     }
     if (act === "char-delete" && chars.card?.id) {
       if (!confirm(`删除角色「${chars.card!.name || chars.card!.id}」？聊天记录会保留。`)) return;
@@ -600,28 +793,28 @@ function bindCharacters(panel: HTMLElement) {
         chars.selected = "";
         await loadCharacters(panel);
         toast("角色已删除");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
   });
-  panel.addEventListener("change", async (event: any) => {
-    const input = event.target.closest('[data-role="char-avatar-input"]');
+  panel.addEventListener("change", async (event: Event) => {
+    const input = (event.target as HTMLElement).closest<HTMLInputElement>('[data-role="char-avatar-input"]');
     if (!input) return;
     const file = input.files?.[0];
     input.value = "";
     if (file) await uploadCharacterAvatar(panel, file);
   });
-  panel.addEventListener("submit", async (event: any) => {
-    if (event.target.dataset.form !== "character") return;
+  panel.addEventListener("submit", async (event: SubmitEvent) => {
+    const form = event.target as HTMLFormElement;
+    if (form.dataset.form !== "character") return;
     event.preventDefault();
-    const form = event.target;
     const data = new FormData(form);
-    const card = { ...chars.card };
+    const card: Record<string, unknown> = { ...chars.card };
     for (const key of ["name", "creator", "character_version", "description", "personality", "scenario", "first_mes", "mes_example", "creator_notes", "system_prompt", "post_history_instructions"]) {
       card[key] = String(data.get(key) ?? "");
     }
-    card.tags = String(data.get("tags") || "").split(",").map((v: any) => v.trim()).filter(Boolean);
+    card.tags = String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean);
     card.voice = String(data.get("voice") || "").trim() || null;
     try {
       card.alternate_greetings = linesOf(data.get("alternate_greetings_text"));
@@ -637,20 +830,21 @@ function bindCharacters(panel: HTMLElement) {
         throw new Error("深度提示必须是 JSON 对象");
       }
       delete card.has_avatar;
-      const saved = card.id
-        ? await putJSON(`api/characters/${encodeURIComponent(card.id)}`, card)
-        : await postJSON("api/characters", card);
+      const id = typeof card.id === "string" ? card.id : "";
+      const saved = id
+        ? await putJSON<CharacterDraft>(`api/characters/${encodeURIComponent(id)}`, card)
+        : await postJSON<CharacterDraft>("api/characters", card);
       chars.card = saved;
-      chars.selected = saved.id;
+      chars.selected = saved.id || "";
       await loadCharacters(panel);
       toast("角色已保存");
-    } catch (err: any) {
-      toast(err.message, true);
+    } catch (err) {
+      toast(errorMessage(err), true);
     }
   });
 }
 
-async function uploadCharacterAvatar(panel: HTMLElement, file: any) {
+async function uploadCharacterAvatar(panel: HTMLElement, file: File) {
   if (!chars.card?.id) {
     toast("先保存角色，再上传头像", true);
     return;
@@ -667,19 +861,19 @@ async function uploadCharacterAvatar(panel: HTMLElement, file: any) {
       }),
     );
     if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
       throw new Error(body.error || `上传失败（${response.status}）`);
     }
     chars.card!.has_avatar = true;
     chars.card!.has_custom_avatar = true;
-    const summary = chars.list?.find((item: any) => item.id === chars.card!.id);
+    const summary = chars.list?.find((item) => item.id === chars.card!.id);
     if (summary) summary.has_avatar = true;
     if (summary) summary.has_custom_avatar = true;
     updateCharacterAvatarVisuals(panel, chars.card!.id, true, true);
     toast("头像已更新");
     window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card!.id } }));
-  } catch (err: any) {
-    toast(`头像上传失败：${err.message}`, true);
+  } catch (err) {
+    toast(`头像上传失败：${errorMessage(err)}`, true);
   }
 }
 
@@ -733,19 +927,20 @@ async function loadWorlds(panel: HTMLElement) {
 function bindWorlds(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: any) => {
-    const row = event.target.closest("[data-world]");
+  panel.addEventListener("click", async (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    const row = target.closest<HTMLElement>("[data-world]");
     if (row && panel.contains(row)) {
       try {
-        worlds.name = row.dataset.world;
+        worlds.name = row.dataset.world || "";
         worlds.book = await getJSON<WorldBookDetail>(`api/worlds/${encodeURIComponent(worlds.name)}`);
         renderWorlds(panel);
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
       return;
     }
-    const act = event.target.closest("[data-act]")?.dataset.act;
+    const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "world-import") {
       try {
         const file = await pickJsonFile();
@@ -768,8 +963,8 @@ function bindWorlds(panel: HTMLElement) {
         worlds.book = { entries: entries as Record<string, unknown> };
         await loadWorlds(panel);
         toast(`世界书「${name}」已导入 ${Object.keys(entries).length} 条`);
-      } catch (err: any) {
-        toast(`导入世界书失败：${err.message}`, true);
+      } catch (err) {
+        toast(`导入世界书失败：${errorMessage(err)}`, true);
       }
     }
     if (act === "world-export" && worlds.name) {
@@ -778,34 +973,34 @@ function bindWorlds(panel: HTMLElement) {
           `api/worlds/${encodeURIComponent(worlds.name)}/export`,
           safeFilename(worlds.name, "world"),
         );
-      } catch (err: any) {
-        toast(`导出世界书失败：${err.message}`, true);
+      } catch (err) {
+        toast(`导出世界书失败：${errorMessage(err)}`, true);
       }
     }
     if (act === "world-new") {
       const name = prompt("世界书名称");
       if (!name || !name.trim()) return;
       try {
-        const saved = await postJSON(`api/worlds/${encodeURIComponent(name.trim())}`, { entries: {} });
+        const saved = await postJSON<{ name?: string }>(`api/worlds/${encodeURIComponent(name.trim())}`, { entries: {} });
         worlds.name = saved.name || name.trim();
         worlds.book = { entries: {} };
         await loadWorlds(panel);
         toast("世界书已创建");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
     if (act === "world-save" && worlds.name) {
       try {
         const raw = textValue(panel, '[data-role="world-json"]') || "{}";
-        const entries = JSON.parse(raw);
+        const entries: unknown = JSON.parse(raw);
         if (!entries || typeof entries !== "object" || Array.isArray(entries)) throw new Error("entries 必须是对象");
         await putJSON(`api/worlds/${encodeURIComponent(worlds.name)}`, { entries });
-        worlds.book = { entries };
+        worlds.book = { entries: entries as Record<string, unknown> };
         await loadWorlds(panel);
         toast("世界书已保存");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
     if (act === "world-delete" && worlds.name) {
@@ -816,57 +1011,66 @@ function bindWorlds(panel: HTMLElement) {
         worlds.book = null;
         await loadWorlds(panel);
         toast("世界书已删除");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
   });
 }
 
 // ── 记忆 ────────────────────────────────────────────────────────────
-const memory: { scopes: any[]; scope: any; records: any[]; record: any; isNew: boolean; status: string } = { scopes: [], scope: null, records: [], record: null, isNew: false, status: "" };
+const memory: {
+  scopes: MemoryScopeSummary[];
+  scope: MemoryScope | null;
+  records: MemoryRecord[];
+  record: MemoryRecord | null;
+  isNew: boolean;
+  status: string;
+} = { scopes: [], scope: null, records: [], record: null, isNew: false, status: "" };
 
-function memoryQuery(scope: any) {
+function memoryQuery(scope: MemoryScope) {
   const params = new URLSearchParams();
   params.set("scope_type", scope.type);
   for (const key of ["character_id", "chat_id", "group_id", "world_id"]) {
-    if (scope[key]) params.set(key, scope[key]);
+    const value = scope[key];
+    if (typeof value === "string" && value) params.set(key, value);
   }
   if (memory.status) params.set("status", memory.status);
   return params.toString();
 }
 
-function memoryStatusLabel(status: any) {
-  return ({ active: "有效", superseded: "已被取代", archived: "已归档" } as Record<string, string>)[status] || status || "有效";
+function memoryStatusLabel(status: string | undefined) {
+  return ({ active: "有效", superseded: "已被取代", archived: "已归档" } as Record<string, string>)[status || ""] || status || "有效";
 }
 
-function memoryStatusTag(status: any) {
+function memoryStatusTag(status: string | undefined) {
   return `<span class="bsx-tag">${esc(memoryStatusLabel(status))}</span>`;
 }
 
-function memoryStampInput(ms: any) {
+function memoryStampInput(ms: unknown) {
   if (!ms) return "";
   const date = new Date(Number(ms));
   if (Number.isNaN(date.getTime())) return "";
-  const pad = (value: any) => String(value).padStart(2, "0");
+  const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function memoryStampValue(value: any) {
+function memoryStampValue(value: unknown) {
   const text = String(value || "").trim();
   if (!text) return null;
   const stamp = Date.parse(text);
   return Number.isFinite(stamp) ? stamp : null;
 }
 
-function memoryScopeLabel(item: any) {
-  return item.label || item.scope?.type || "记忆";
+function memoryScopeLabel(item: MemoryScopeSummary | { scope: MemoryScope }) {
+  const label = "label" in item ? item.label : undefined;
+  return label || item.scope?.type || "记忆";
 }
 
 function renderMemory(panel: HTMLElement) {
   const scopes = memory.scopes || [];
   const scopeRows = scopes.length
-    ? scopes.map((item: any) => `
+    ? scopes.map((item) => `
       <button class="bsx-row ${memory.scope && JSON.stringify(item.scope) === JSON.stringify(memory.scope) ? "active" : ""}" type="button" data-mem-scope="${esc(JSON.stringify(item.scope))}">
         <span class="bsx-avatar">${esc(firstChar(memoryScopeLabel(item)))}</span>
         <span class="bsx-row-text"><b>${esc(memoryScopeLabel(item))}</b><small>${esc(item.owner || "")} · ${esc(String(item.count ?? 0))} 条</small></span>
@@ -874,22 +1078,22 @@ function renderMemory(panel: HTMLElement) {
     : empty("暂无记忆作用域");
   const records = memory.records || [];
   const recordCards = records.length
-    ? records.map((item: any) => `
+    ? records.map((item) => `
       <button class="bsx-card" type="button" data-mem-record="${esc(item.id)}" style="text-align:left;width:100%;cursor:pointer">
         <header><b>${esc(item.kind || "fact")}</b><span>${esc(String(item.importance ?? 0))} 重要度 · ${esc(memoryStatusLabel(item.status))}</span></header>
         <p>${esc(item.text || "")}</p>
-        <div class="meta">${(item.tags || []).map((tag: any) => `<span class="bsx-tag">${esc(tag)}</span>`).join("")}${item.audit?.length ? `<span class="bsx-tag">审计 ${item.audit.length}</span>` : ""}</div>
+        <div class="meta">${(item.tags || []).map((tag) => `<span class="bsx-tag">${esc(tag)}</span>`).join("")}${item.audit?.length ? `<span class="bsx-tag">审计 ${item.audit.length}</span>` : ""}</div>
       </button>`).join("")
     : empty("这个作用域还没有记忆");
   const form = memory.record
     ? memoryForm(memory.record, memory.isNew)
     : `<p class="bsx-note">选择一条记忆进行编辑，或新增一条。</p>`;
-  const statusOptions = [["", "全部状态"], ["active", "有效"], ["superseded", "已被取代"], ["archived", "已归档"]];
+  const statusOptions: Array<[string, string]> = [["", "全部状态"], ["active", "有效"], ["superseded", "已被取代"], ["archived", "已归档"]];
   const detail = `
     <div class="bsx-detail-head">
-      <div><h3>${esc(memory.scope ? memoryScopeLabel(scopes.find((s: any) => JSON.stringify(s.scope) === JSON.stringify(memory.scope)) || { scope: memory.scope }) : "记忆")}</h3><span class="sub">按作用域隔离 · 有有效期 · 归档不物理删除</span></div>
+      <div><h3>${esc(memory.scope ? memoryScopeLabel(scopes.find((s) => JSON.stringify(s.scope) === JSON.stringify(memory.scope)) || { scope: memory.scope }) : "记忆")}</h3><span class="sub">按作用域隔离 · 有有效期 · 归档不物理删除</span></div>
       <div class="bsx-actions">
-        <select class="bsx-select" data-mem-status aria-label="按状态筛选">${statusOptions.map(([value, label]: any) => `<option value="${value}" ${memory.status === value ? "selected" : ""}>${label}</option>`).join("")}</select>
+        <select class="bsx-select" data-mem-status aria-label="按状态筛选">${statusOptions.map(([value, label]) => `<option value="${value}" ${memory.status === value ? "selected" : ""}>${label}</option>`).join("")}</select>
         <button class="bsx-btn primary" type="button" data-act="mem-new">新增记忆</button>
       </div>
     </div>
@@ -898,9 +1102,9 @@ function renderMemory(panel: HTMLElement) {
   panel.innerHTML = shell({ kicker: "Memory", title: "记忆", count: `${records.length} 条`, rows: scopeRows, detail });
 }
 
-function memoryForm(record: any, isNew: any) {
+function memoryForm(record: MemoryRecord, isNew: boolean) {
   const kinds = ["fact", "event", "relationship", "promise", "preference", "secret", "world_state", "summary"];
-  const statuses = [["active", "有效"], ["superseded", "已被取代"], ["archived", "已归档"]];
+  const statuses: Array<[string, string]> = [["active", "有效"], ["superseded", "已被取代"], ["archived", "已归档"]];
   const audit = (record.audit || []).slice(-6).reverse();
   return `
     <form class="bsx-form" data-form="memory" autocomplete="off" style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)">
@@ -913,8 +1117,8 @@ function memoryForm(record: any, isNew: any) {
         </div>
       </div>
       <div class="bsx-grid">
-        <div class="bsx-field"><label for="bsx-memory-kind">类型</label><select id="bsx-memory-kind" name="kind">${kinds.map((kind: any) => `<option value="${kind}" ${record.kind === kind ? "selected" : ""}>${kind}</option>`).join("")}</select></div>
-        <div class="bsx-field"><label for="bsx-memory-status">状态</label><select id="bsx-memory-status" name="status">${statuses.map(([value, label]: any) => `<option value="${value}" ${(record.status || "active") === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+        <div class="bsx-field"><label for="bsx-memory-kind">类型</label><select id="bsx-memory-kind" name="kind">${kinds.map((kind) => `<option value="${kind}" ${record.kind === kind ? "selected" : ""}>${kind}</option>`).join("")}</select></div>
+        <div class="bsx-field"><label for="bsx-memory-status">状态</label><select id="bsx-memory-status" name="status">${statuses.map(([value, label]) => `<option value="${value}" ${(record.status || "active") === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
         ${field("主体", "subject", record.subject || "")}
         ${field("重要度 0-100", "importance", record.importance ?? 50, { type: "number" })}
         ${field("可信度 0-1", "confidence", record.confidence ?? 0.8, { type: "number" })}
@@ -926,7 +1130,7 @@ function memoryForm(record: any, isNew: any) {
           ["private", "private · 指定角色"],
           ["faction", "faction · 指定阵营/角色"],
           ["character_only", "character_only · 仅所属角色"],
-        ].map(([value, label]: any) => `<option value="${value}" ${(record.visibility || "shared") === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+        ].map(([value, label]) => `<option value="${value}" ${(record.visibility || "shared") === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
         ${field("可见角色/阵营（逗号分隔）", "visible_to", (record.visible_to || []).join(", "), { placeholder: "lyra, night-watch" })}
       </div>
       ${field("正文", "text", record.text || "", { textarea: true, rows: 5 })}
@@ -934,13 +1138,13 @@ function memoryForm(record: any, isNew: any) {
       ${field("覆盖的旧记忆 id（逗号分隔）", "supersedes", (record.supersedes || []).join(", "))}
       ${field("来源 source（JSON，可修正）", "source", JSON.stringify(record.source || {}, null, 2), { textarea: true, rows: 4 })}
       <p class="bsx-note">现实时钟 created_at ${esc(formatStamp(record.created_at_ms))} · updated_at ${esc(formatStamp(record.updated_at_ms))}。有效期留空表示永久有效；归档记录保留审计但不再召回。</p>
-      ${audit.length ? `<div class="bsx-note"><b>最近审计</b>${audit.map((entry: any) => `<div>${esc(entry.action)} · ${esc(entry.actor || "system")} · ${esc(formatStamp(entry.at_ms))}${entry.note ? ` · ${esc(entry.note)}` : ""}</div>`).join("")}</div>` : ""}
+      ${audit.length ? `<div class="bsx-note"><b>最近审计</b>${audit.map((entry) => `<div>${esc(entry.action)} · ${esc(entry.actor || "system")} · ${esc(formatStamp(entry.at_ms))}${entry.note ? ` · ${esc(entry.note)}` : ""}</div>`).join("")}</div>` : ""}
     </form>`;
 }
 
 async function loadMemory(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取记忆库…</div>`;
-  const overview = await getJSON("api/memory/overview?all=true");
+  const overview = await getJSON<{ scopes?: MemoryScopeSummary[] }>("api/memory/overview?all=true");
   memory.scopes = overview.scopes || [];
   if (!memory.scope && memory.scopes.length) memory.scope = memory.scopes[0].scope;
   if (!memory.scope) {
@@ -948,7 +1152,7 @@ async function loadMemory(panel: HTMLElement) {
     renderMemory(panel);
     return;
   }
-  const data = await getJSON(`api/memory?${memoryQuery(memory.scope)}`);
+  const data = await getJSON<{ records?: MemoryRecord[] }>(`api/memory?${memoryQuery(memory.scope)}`);
   memory.records = data.records || [];
   renderMemory(panel);
 }
@@ -956,36 +1160,37 @@ async function loadMemory(panel: HTMLElement) {
 function bindMemory(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: any) => {
-    const scopeButton = event.target.closest("[data-mem-scope]");
+  panel.addEventListener("click", async (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    const scopeButton = target.closest<HTMLElement>("[data-mem-scope]");
     if (scopeButton && panel.contains(scopeButton)) {
       try {
-        memory.scope = JSON.parse(scopeButton.dataset.memScope);
+        memory.scope = JSON.parse(scopeButton.dataset.memScope || "{}") as MemoryScope;
         memory.record = null;
         memory.isNew = false;
         await loadMemory(panel);
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
       return;
     }
-    const recordButton = event.target.closest("[data-mem-record]");
+    const recordButton = target.closest<HTMLElement>("[data-mem-record]");
     if (recordButton && panel.contains(recordButton)) {
-      memory.record = memory.records.find((item: any) => item.id === recordButton.dataset.memRecord) || null;
+      memory.record = memory.records.find((item) => item.id === recordButton.dataset.memRecord) || null;
       memory.isNew = false;
       renderMemory(panel);
       return;
     }
-    const act = event.target.closest("[data-act]")?.dataset.act;
+    const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "mem-new") {
-      memory.record = { id: "", scope: memory.scope, kind: "fact", text: "", importance: 50, confidence: 0.8, visibility: "shared", visible_to: [], tags: [] };
+      memory.record = { id: "", scope: memory.scope || undefined, kind: "fact", text: "", importance: 50, confidence: 0.8, visibility: "shared", visible_to: [], tags: [] };
       memory.isNew = true;
       renderMemory(panel);
     }
     if (act === "mem-archive" && memory.record?.id) {
       const archived = memory.record.status !== "archived";
       try {
-        const saved = await postJSON("api/memory/archive", {
+        const saved = await postJSON<MemoryRecord & { record?: MemoryRecord }>("api/memory/archive", {
           scope: memory.scope,
           id: memory.record.id,
           archived,
@@ -994,8 +1199,8 @@ function bindMemory(panel: HTMLElement) {
         memory.record = saved.record || saved;
         await loadMemory(panel);
         toast(archived ? "记忆已归档，不再参与召回" : "记忆已恢复");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
     if (act === "mem-purge" && memory.record?.id) {
@@ -1009,30 +1214,33 @@ function bindMemory(panel: HTMLElement) {
         memory.record = null;
         await loadMemory(panel);
         toast("记忆已隐私删除");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
   });
-  panel.addEventListener("change", async (event: any) => {
-    if (!event.target.matches("[data-mem-status]")) return;
-    memory.status = String(event.target.value || "");
+  panel.addEventListener("change", async (event: Event) => {
+    const target = event.target as HTMLInputElement;
+    if (!target.matches("[data-mem-status]")) return;
+    memory.status = String(target.value || "");
     memory.record = null;
     await loadMemory(panel);
   });
-  panel.addEventListener("submit", async (event: any) => {
-    if (event.target.dataset.form !== "memory") return;
+  panel.addEventListener("submit", async (event: SubmitEvent) => {
+    const form = event.target as HTMLFormElement;
+    if (form.dataset.form !== "memory") return;
     event.preventDefault();
-    const data = new FormData(event.target);
-    let source;
+    const data = new FormData(form);
+    let source: Record<string, unknown>;
     try {
-      source = JSON.parse(String(data.get("source") || "{}"));
-    } catch (err: any) {
-      toast(`来源 source 不是合法 JSON：${err.message}`, true);
-      return;
-    }
-    if (!source || typeof source !== "object" || Array.isArray(source)) {
-      toast("来源 source 必须是 JSON 对象", true);
+      const parsed: unknown = JSON.parse(String(data.get("source") || "{}"));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        toast("来源 source 必须是 JSON 对象", true);
+        return;
+      }
+      source = parsed as Record<string, unknown>;
+    } catch (err) {
+      toast(`来源 source 不是合法 JSON：${errorMessage(err)}`, true);
       return;
     }
     const confidence = Number(data.get("confidence") ?? 0.8);
@@ -1043,9 +1251,10 @@ function bindMemory(panel: HTMLElement) {
       toast("生效结束必须晚于生效开始", true);
       return;
     }
-    const record = {
+    const record: MemoryRecord = {
       ...memory.record,
-      scope: memory.scope,
+      id: memory.record?.id || "",
+      scope: memory.scope || undefined,
       kind: String(data.get("kind") || "fact"),
       status: String(data.get("status") || "active"),
       subject: String(data.get("subject") || "").trim() || null,
@@ -1053,9 +1262,9 @@ function bindMemory(panel: HTMLElement) {
       importance: Math.max(0, Math.min(100, Number.isFinite(importance) ? importance : 50)),
       confidence: Math.max(0, Math.min(1, Number.isFinite(confidence) ? confidence : 0.8)),
       visibility: String(data.get("visibility") || "shared"),
-      visible_to: String(data.get("visible_to") || "").split(",").map((v: any) => v.trim()).filter(Boolean),
-      tags: String(data.get("tags") || "").split(",").map((v: any) => v.trim()).filter(Boolean),
-      supersedes: String(data.get("supersedes") || "").split(",").map((v: any) => v.trim()).filter(Boolean),
+      visible_to: String(data.get("visible_to") || "").split(",").map((v) => v.trim()).filter(Boolean),
+      tags: String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean),
+      supersedes: String(data.get("supersedes") || "").split(",").map((v) => v.trim()).filter(Boolean),
       in_world_time: String(data.get("in_world_time") || "").trim() || null,
       valid_from_ms: validFrom,
       valid_to_ms: validTo,
@@ -1063,20 +1272,22 @@ function bindMemory(panel: HTMLElement) {
     };
     try {
       const saved = record.id
-        ? await putJSON(`api/memory/${encodeURIComponent(record.id)}`, record)
-        : await postJSON("api/memory", record);
+        ? await putJSON<MemoryRecord & { record?: MemoryRecord }>(`api/memory/${encodeURIComponent(record.id)}`, record)
+        : await postJSON<MemoryRecord & { record?: MemoryRecord }>("api/memory", record);
       memory.record = saved.record || saved;
       memory.isNew = false;
       await loadMemory(panel);
       toast("记忆已保存");
-    } catch (err: any) {
-      toast(err.message, true);
+    } catch (err) {
+      toast(errorMessage(err), true);
     }
   });
 }
 
 // ── 预设 ────────────────────────────────────────────────────────────
-const presets: { list: any[]; name: string; preset: any } = { list: [], name: "", preset: null };
+type PresetDetail = PresetRecord & { max_context?: number; max_tokens?: number };
+
+const presets: { list: PresetDetail[]; name: string; preset: PresetDetail | null } = { list: [], name: "", preset: null };
 
 function renderPresets(panel: HTMLElement) {
   const list = presets.list || [];
@@ -1107,11 +1318,11 @@ function renderPresets(panel: HTMLElement) {
 
 async function loadPresets(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取预设…</div>`;
-  presets.list = await getJSON("api/presets");
-  if (presets.name && !presets.list.some((item: any) => item.name === presets.name)) presets.preset = null;
+  presets.list = await getJSON<PresetDetail[]>("api/presets");
+  if (presets.name && !presets.list.some((item) => item.name === presets.name)) presets.preset = null;
   if (!presets.preset && presets.list.length) {
     presets.name = presets.list[0].name;
-    presets.preset = await getJSON(`api/presets/${encodeURIComponent(presets.name)}`);
+    presets.preset = await getJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`);
   }
   renderPresets(panel);
 }
@@ -1119,35 +1330,36 @@ async function loadPresets(panel: HTMLElement) {
 function bindPresets(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: any) => {
-    const row = event.target.closest("[data-preset]");
+  panel.addEventListener("click", async (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    const row = target.closest<HTMLElement>("[data-preset]");
     if (row && panel.contains(row)) {
       try {
-        presets.name = row.dataset.preset;
-        presets.preset = await getJSON(`api/presets/${encodeURIComponent(presets.name)}`);
+        presets.name = row.dataset.preset || "";
+        presets.preset = await getJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`);
         renderPresets(panel);
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
       return;
     }
-    const act = event.target.closest("[data-act]")?.dataset.act;
+    const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "preset-import") {
       try {
         const file = await pickJsonFile();
         if (!file) return;
         const data = await readJsonFile(file) as { name?: string; [key: string]: unknown };
         const name = String(data?.name || file.name.replace(/\.json$/i, "") || "导入预设").trim();
-        if (presets.list?.some((item: any) => item.name === name) && !confirm(`预设「${name}」已存在，覆盖？`)) {
+        if (presets.list?.some((item) => item.name === name) && !confirm(`预设「${name}」已存在，覆盖？`)) {
           return;
         }
-        const saved = await postJSON("api/presets/import", { name, data });
+        const saved = await postJSON<{ name?: string }>("api/presets/import", { name, data });
         presets.name = saved.name || name;
-        presets.preset = await getJSON(`api/presets/${encodeURIComponent(presets.name)}`);
+        presets.preset = await getJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`);
         await loadPresets(panel);
         toast(`预设「${presets.name}」已导入`);
-      } catch (err: any) {
-        toast(`导入预设失败：${err.message}`, true);
+      } catch (err) {
+        toast(`导入预设失败：${errorMessage(err)}`, true);
       }
     }
     if (act === "preset-export" && presets.name) {
@@ -1156,33 +1368,33 @@ function bindPresets(panel: HTMLElement) {
           `api/presets/${encodeURIComponent(presets.name)}/export`,
           safeFilename(presets.name, "preset"),
         );
-      } catch (err: any) {
-        toast(`导出预设失败：${err.message}`, true);
+      } catch (err) {
+        toast(`导出预设失败：${errorMessage(err)}`, true);
       }
     }
     if (act === "preset-new") {
       const name = prompt("预设名称");
       if (!name || !name.trim()) return;
       try {
-        const saved = await postJSON("api/presets", { name: name.trim(), preset: {} });
+        const saved = await postJSON<{ name?: string }>("api/presets", { name: name.trim(), preset: {} });
         presets.name = saved.name || name.trim();
-        presets.preset = await getJSON(`api/presets/${encodeURIComponent(presets.name)}`);
+        presets.preset = await getJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`);
         await loadPresets(panel);
         toast("预设已创建");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
     if (act === "preset-save" && presets.name) {
       try {
         const raw = textValue(panel, '[data-role="preset-json"]') || "{}";
-        const preset = JSON.parse(raw);
+        const preset: unknown = JSON.parse(raw);
         if (!preset || typeof preset !== "object" || Array.isArray(preset)) throw new Error("预设必须是对象");
-        presets.preset = await putJSON(`api/presets/${encodeURIComponent(presets.name)}`, preset);
+        presets.preset = await putJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`, preset);
         await loadPresets(panel);
         toast("预设已保存");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
     if (act === "preset-delete" && presets.name) {
@@ -1193,15 +1405,15 @@ function bindPresets(panel: HTMLElement) {
         presets.preset = null;
         await loadPresets(panel);
         toast("预设已删除");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
   });
 }
 
 // ── 群像 ────────────────────────────────────────────────────────────
-const groups: { list: any[]; id: string; group: any } = { list: [], id: "", group: null };
+const groups: { list: GroupRecord[]; id: string; group: GroupRecord | null } = { list: [], id: "", group: null };
 
 function renderGroups(panel: HTMLElement) {
   const list = groups.list || [];
@@ -1231,11 +1443,11 @@ function renderGroups(panel: HTMLElement) {
 
 async function loadGroups(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取群像…</div>`;
-  groups.list = await getJSON("api/groups");
-  if (groups.id && !groups.list.some((item: any) => item.id === groups.id)) groups.group = null;
+  groups.list = await getJSON<GroupRecord[]>("api/groups");
+  if (groups.id && !groups.list.some((item) => item.id === groups.id)) groups.group = null;
   if (!groups.group && groups.list.length) {
     groups.id = groups.list[0].id;
-    groups.group = await getJSON(`api/groups/${encodeURIComponent(groups.id)}`);
+    groups.group = await getJSON<GroupRecord>(`api/groups/${encodeURIComponent(groups.id)}`);
   }
   renderGroups(panel);
 }
@@ -1243,31 +1455,32 @@ async function loadGroups(panel: HTMLElement) {
 function bindGroups(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: any) => {
-    const row = event.target.closest("[data-group]");
+  panel.addEventListener("click", async (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    const row = target.closest<HTMLElement>("[data-group]");
     if (row && panel.contains(row)) {
       try {
-        groups.id = row.dataset.group;
-        groups.group = await getJSON(`api/groups/${encodeURIComponent(groups.id)}`);
+        groups.id = row.dataset.group || "";
+        groups.group = await getJSON<GroupRecord>(`api/groups/${encodeURIComponent(groups.id)}`);
         renderGroups(panel);
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
       return;
     }
-    const act = event.target.closest("[data-act]")?.dataset.act;
+    const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "group-import") {
       try {
         const file = await pickJsonFile();
         if (!file) return;
         const raw = await readJsonFile(file);
-        const saved = await postJSON("api/groups/import", raw);
+        const saved = await postJSON<GroupRecord>("api/groups/import", raw);
         groups.id = saved.id || "";
         groups.group = saved;
         await loadGroups(panel);
         toast(`群像「${saved.name || saved.id}」已导入`);
-      } catch (err: any) {
-        toast(`导入群像失败：${err.message}`, true);
+      } catch (err) {
+        toast(`导入群像失败：${errorMessage(err)}`, true);
       }
     }
     if (act === "group-export" && groups.id) {
@@ -1276,21 +1489,21 @@ function bindGroups(panel: HTMLElement) {
           `api/groups/${encodeURIComponent(groups.id)}/export`,
           safeFilename(groups.group?.name || groups.id, "group"),
         );
-      } catch (err: any) {
-        toast(`导出群像失败：${err.message}`, true);
+      } catch (err) {
+        toast(`导出群像失败：${errorMessage(err)}`, true);
       }
     }
     if (act === "group-save" && groups.id) {
       try {
         const raw = textValue(panel, '[data-role="group-json"]') || "{}";
-        const group = JSON.parse(raw);
+        const group: unknown = JSON.parse(raw);
         if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error("群像必须是对象");
-        if (!Array.isArray(group.members) || !group.members.length) throw new Error("群像至少需要一个成员");
-        groups.group = await putJSON(`api/groups/${encodeURIComponent(groups.id)}`, group);
+        if (!Array.isArray((group as GroupRecord).members) || !(group as GroupRecord).members?.length) throw new Error("群像至少需要一个成员");
+        groups.group = await putJSON<GroupRecord>(`api/groups/${encodeURIComponent(groups.id)}`, group);
         await loadGroups(panel);
         toast("群像已保存");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
     if (act === "group-delete" && groups.id) {
@@ -1301,15 +1514,15 @@ function bindGroups(panel: HTMLElement) {
         groups.group = null;
         await loadGroups(panel);
         toast("群像已删除");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
     }
   });
 }
 
 // ── 快捷回复与正则 ──────────────────────────────────────────────────
-const actions: { quickReplies: any[]; regexRules: any[] } = { quickReplies: [], regexRules: [] };
+const actions: { quickReplies: QuickReply[]; regexRules: RegexRule[] } = { quickReplies: [], regexRules: [] };
 
 function renderActions(panel: HTMLElement) {
   panel.innerHTML = `
@@ -1336,8 +1549,8 @@ function renderActions(panel: HTMLElement) {
 async function loadActions(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取快捷回复与正则…</div>`;
   const [quickReplies, regexRules] = await Promise.all([
-    getJSON("api/quick-replies"),
-    getJSON("api/regex-rules"),
+    getJSON<QuickReply[]>("api/quick-replies"),
+    getJSON<RegexRule[]>("api/regex-rules"),
   ]);
   actions.quickReplies = quickReplies || [];
   actions.regexRules = regexRules || [];
@@ -1347,40 +1560,40 @@ async function loadActions(panel: HTMLElement) {
 function bindActions(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: any) => {
-    const act = event.target.closest("[data-act]")?.dataset.act;
+  panel.addEventListener("click", async (event: MouseEvent) => {
+    const act = (event.target as HTMLElement).closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act !== "quick-save" && act !== "regex-save") return;
     const isQuick = act === "quick-save";
     try {
       const raw = textValue(panel, `[data-role="${isQuick ? "quick" : "regex"}-json"]`) || "[]";
-      const list = JSON.parse(raw);
+      const list: unknown = JSON.parse(raw);
       if (!Array.isArray(list)) throw new Error("必须是数组");
       await putJSON(isQuick ? "api/quick-replies" : "api/regex-rules", list);
-      if (isQuick) actions.quickReplies = list;
-      else actions.regexRules = list;
+      if (isQuick) actions.quickReplies = list as QuickReply[];
+      else actions.regexRules = list as RegexRule[];
       renderActions(panel);
       toast("已保存");
-    } catch (err: any) {
-      toast(err.message, true);
+    } catch (err) {
+      toast(errorMessage(err), true);
     }
   });
 }
 
 // ── 扩展 ────────────────────────────────────────────────────────────
-const extensions: { data: any } = { data: null };
+const extensions: { data: ExtensionsData | null } = { data: null };
 
 function renderExtensions(panel: HTMLElement) {
   const items = extensions.data?.extensions || [];
   const summary = extensions.data?.summary || {};
   const cards = items.length
-    ? items.map((item: any) => `
+    ? items.map((item) => `
       <article class="bsx-ext ${item.enabled ? "" : "off"}">
         <header>
           <div><b>${esc(item.label || item.id)}</b><br><code>${esc(item.id)}</code> <span class="bsx-tag">${item.builtin ? "内置" : "外部"}</span></div>
           <button class="bsx-btn ${item.enabled ? "" : "primary"}" type="button" data-ext="${esc(item.id)}" data-enabled="${item.enabled ? "1" : "0"}">${item.enabled ? "停用" : "启用"}</button>
         </header>
         <p>${esc(item.description || "")}</p>
-        <div class="meta">${(item.endpoints || []).map((endpoint: any) => `<span class="bsx-tag">${esc(endpoint)}</span>`).join("")}</div>
+        <div class="meta">${(item.endpoints || []).map((endpoint) => `<span class="bsx-tag">${esc(endpoint)}</span>`).join("")}</div>
       </article>`).join("")
     : empty("没有已注册扩展");
   panel.innerHTML = `
@@ -1393,56 +1606,62 @@ function renderExtensions(panel: HTMLElement) {
 
 async function loadExtensions(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取扩展…</div>`;
-  extensions.data = await getJSON("api/extensions");
+  extensions.data = await getJSON<ExtensionsData>("api/extensions");
   renderExtensions(panel);
 }
 
 function bindExtensions(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: any) => {
-    const act = event.target.closest("[data-act]")?.dataset.act;
+  panel.addEventListener("click", async (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "ext-reload") {
       try {
         await postJSON("api/extensions/reload", {});
         await loadExtensions(panel);
         toast("扩展清单已重新扫描");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       }
       return;
     }
-    const button = event.target.closest("[data-ext]");
+    const button = target.closest<HTMLButtonElement>("[data-ext]");
     if (!button || !panel.contains(button)) return;
     const enabled = button.dataset.enabled === "1";
     try {
-      await postJSON(`api/extensions/${encodeURIComponent(button.dataset.ext)}`, { enabled: !enabled });
+      await postJSON(`api/extensions/${encodeURIComponent(button.dataset.ext || "")}`, { enabled: !enabled });
       await loadExtensions(panel);
       toast(enabled ? "扩展已停用" : "扩展已启用");
-    } catch (err: any) {
-      toast(err.message, true);
+    } catch (err) {
+      toast(errorMessage(err), true);
     }
   });
 }
 
 // ── 场景状态 ────────────────────────────────────────────────────────
-const scene: { chats: any[]; selected: any; data: any; error: string } = { chats: [], selected: null, data: null, error: "" };
+const scene: {
+  chats: SceneChatRow[];
+  selected: SceneSelection | null;
+  data: SceneState | null;
+  error: string;
+} = { chats: [], selected: null, data: null, error: "" };
 
-function sceneKey(item: any) {
+function sceneKey(item: SceneChatRow) {
   return `${item.kind}:${item.group_id || item.character_id || item.owner || ""}:${item.chat_id || item.chat}`;
 }
 
-function sceneSelection(item: any) {
+function sceneSelection(item: SceneChatRow | undefined | null): SceneSelection | null {
   if (!item) return null;
   return {
-    kind: item.kind,
+    kind: item.kind || "",
     owner: item.group_id || item.character_id || item.owner || "",
-    chat: item.chat_id || item.chat,
-    title: item.title || item.chat_id || item.chat,
+    chat: item.chat_id || item.chat || "",
+    title: item.title || item.chat_id || item.chat || "",
   };
 }
 
-function scenePath(selected: any, suffix: any = "") {
+function scenePath(selected: SceneSelection | null, suffix = "") {
   if (!selected) return "";
   if (selected.kind === "group") {
     return `api/groups/${encodeURIComponent(selected.owner)}/chats/${encodeURIComponent(selected.chat)}/state${suffix}`;
@@ -1452,7 +1671,7 @@ function scenePath(selected: any, suffix: any = "") {
 
 function sceneRows() {
   if (!scene.chats.length) return empty("还没有可编辑的会话，先在舞台里聊一句");
-  return scene.chats.map((item: any) => {
+  return scene.chats.map((item) => {
     const owner = item.group_id || item.character_id || "";
     const active = scene.selected && sceneKey(item) === sceneKey(scene.selected);
     return `
@@ -1465,7 +1684,12 @@ function sceneRows() {
   }).join("");
 }
 
-function beliefField(card: any, key: any, label: any, value: any, { type = "text", textarea = false }: any = {}) {
+interface BeliefFieldOptions {
+  type?: string;
+  textarea?: boolean;
+}
+
+function beliefField(card: SceneBelief, key: string, label: string, value: unknown, { type = "text", textarea = false }: BeliefFieldOptions = {}) {
   const id = `belief-${key}-${Math.random().toString(36).slice(2, 8)}`;
   const input = textarea
     ? `<textarea id="${id}" data-belief-key="${esc(key)}" rows="2">${esc(value || "")}</textarea>`
@@ -1473,7 +1697,7 @@ function beliefField(card: any, key: any, label: any, value: any, { type = "text
   return `<div class="bsx-field"><label for="${id}">${esc(label)}</label>${input}</div>`;
 }
 
-function beliefCard(belief: any = {}) {
+function beliefCard(belief: SceneBelief = {}) {
   return `
     <article class="bsx-card" data-belief>
       <header><b>角色认知</b><button class="bsx-btn danger" type="button" data-act="belief-del">移除</button></header>
@@ -1488,23 +1712,23 @@ function beliefCard(belief: any = {}) {
     </article>`;
 }
 
-function sceneLedgerCard(data: any) {
+function sceneLedgerCard(data: SceneState) {
   const causal = Array.isArray(data.causal) ? data.causal : [];
   const offscreen = Array.isArray(data.offscreen) ? data.offscreen : [];
   const plans = Array.isArray(data.plans) ? data.plans : [];
-  const kindLabel = (beat: any) => {
+  const kindLabel = (beat: SceneCausalBeat) => {
     if (beat.kind === "reaction") return `${beat.from || "?"} → ${beat.to || "?"}`;
     if (beat.source === "director" || beat.kind === "director") return "导演调度";
     return "玩家 → 在场";
   };
   const causalRows = causal.length
-    ? causal.slice().reverse().map((beat: any) => `<li><b>第 ${esc(beat.turn)} 拍</b> <span class="sub">${esc(kindLabel(beat))}</span> · 因：${esc(beat.cause || "—")} → 果：${esc(beat.effect || "未落地")} <span class="sub">${beat.status === "open" ? "待续" : "已闭合"}</span></li>`).join("")
+    ? causal.slice().reverse().map((beat) => `<li><b>第 ${esc(beat.turn)} 拍</b> <span class="sub">${esc(kindLabel(beat))}</span> · 因：${esc(beat.cause || "—")} → 果：${esc(beat.effect || "未落地")} <span class="sub">${beat.status === "open" ? "待续" : "已闭合"}</span></li>`).join("")
     : `<li class="bsx-note">还没有因果记录；下一拍生成后自动积累。</li>`;
   const offRows = offscreen.length
-    ? offscreen.slice().reverse().map((beat: any) => `<li><b>${esc(beat.name || "?")}</b> · ${esc(beat.action || "—")}${beat.intent ? ` → 打算：${esc(beat.intent)}` : ""}</li>`).join("")
+    ? offscreen.slice().reverse().map((beat) => `<li><b>${esc(beat.name || "?")}</b> · ${esc(beat.action || "—")}${beat.intent ? ` → 打算：${esc(beat.intent)}` : ""}</li>`).join("")
     : `<li class="bsx-note">导演还没有写角色暗线；打开导演后，没开口的角色也会推进自己的事。</li>`;
   const planRows = plans.length
-    ? plans.map((plan: any) => `<li><b>${esc(plan.name || "?")}</b> · 目标：${esc(plan.goal || "—")} · 这一步：${esc(plan.current_step || "—")}${plan.blocker ? ` · 卡点：${esc(plan.blocker)}` : ""} <span class="sub">${esc(plan.status || "active")} · 第 ${esc(plan.updated_turn)} 拍</span></li>`).join("")
+    ? plans.map((plan) => `<li><b>${esc(plan.name || "?")}</b> · 目标：${esc(plan.goal || "—")} · 这一步：${esc(plan.current_step || "—")}${plan.blocker ? ` · 卡点：${esc(plan.blocker)}` : ""} <span class="sub">${esc(plan.status || "active")} · 第 ${esc(plan.updated_turn)} 拍</span></li>`).join("")
     : `<li class="bsx-note">还没有角色计划；导演写出暗线后会自动沉淀。</li>`;
   return `<div class="bsx-card" style="margin-bottom:10px">
     <header><b>因果链 · 暗线 · 计划</b><span class="sub">只读 · 存在聊天 header</span></header>
@@ -1569,10 +1793,10 @@ function renderScene(panel: HTMLElement) {
 
 async function loadScene(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取会话…</div>`;
-  const hits = await getJSON("api/chats/recent?limit=100");
-  scene.chats = (Array.isArray(hits) ? hits : []).filter((item: any) => item.kind === "character" || item.kind === "group");
+  const hits = await getJSON<SceneChatRow[]>("api/chats/recent?limit=100");
+  scene.chats = (Array.isArray(hits) ? hits : []).filter((item) => item.kind === "character" || item.kind === "group");
   if (scene.selected) {
-    scene.selected = sceneSelection(scene.chats.find((item: any) => sceneKey(item) === sceneKey(scene.selected)));
+    scene.selected = sceneSelection(scene.chats.find((item) => sceneKey(item) === sceneKey(scene.selected!)));
   }
   if (!scene.selected && scene.chats.length) scene.selected = sceneSelection(scene.chats[0]);
   scene.data = null;
@@ -1581,38 +1805,43 @@ async function loadScene(panel: HTMLElement) {
   if (scene.selected) await loadSceneState(panel, scene.selected);
 }
 
-async function loadSceneState(panel: HTMLElement, selected: any) {
+async function loadSceneState(panel: HTMLElement, selected: SceneSelection) {
   scene.error = "";
   scene.data = null;
   renderScene(panel);
   try {
-    scene.data = await getJSON(scenePath(selected));
-  } catch (err: any) {
-    scene.error = err.message || String(err);
+    scene.data = await getJSON<SceneState>(scenePath(selected));
+  } catch (err) {
+    scene.error = errorMessage(err);
   }
   renderScene(panel);
 }
 
-function sceneFormValue(form: any, name: any) {
-  return form.querySelector(`[name="${name}"]`)?.value?.trim() || "";
+function sceneFormValue(form: HTMLElement, name: string) {
+  const control = form.querySelector(`[name="${name}"]`);
+  return control instanceof HTMLInputElement
+    || control instanceof HTMLTextAreaElement
+    || control instanceof HTMLSelectElement
+    ? control.value.trim()
+    : "";
 }
 
-function splitList(value: any) {
+function splitList(value: unknown) {
   return String(value || "")
     .split(/[,，、\n]+/)
-    .map((item: any) => item.trim())
+    .map((item) => item.trim())
     .filter(Boolean);
 }
 
-function splitLines(value: any) {
+function splitLines(value: unknown) {
   return String(value || "")
     .split(/\n+/)
-    .map((item: any) => item.trim())
+    .map((item) => item.trim())
     .filter(Boolean);
 }
 
 async function saveScene(panel: HTMLElement) {
-  const form = panel.querySelector("[data-scene-form]");
+  const form = panel.querySelector<HTMLFormElement>("[data-scene-form]");
   if (!form || !scene.selected) return false;
   const dayText = sceneFormValue(form, "scene-day");
   const day = dayText === "" ? null : Number(dayText);
@@ -1620,8 +1849,13 @@ async function saveScene(panel: HTMLElement) {
     toast("故事日必须是数字", true);
     return false;
   }
-  const beliefs = [...form.querySelectorAll("[data-belief]")].map((card: any) => {
-    const get = (key: any) => card.querySelector(`[data-belief-key="${key}"]`)?.value ?? "";
+  const beliefs = [...form.querySelectorAll<HTMLElement>("[data-belief]")].map((card) => {
+    const get = (key: string) => {
+      const control = card.querySelector(`[data-belief-key="${key}"]`);
+      return control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement
+        ? control.value
+        : "";
+    };
     const trust = Number(get("trust"));
     return {
       actor_id: String(get("actor_id")).trim(),
@@ -1631,7 +1865,7 @@ async function saveScene(panel: HTMLElement) {
       knows: splitList(get("knows")),
       notes: String(get("notes")).trim(),
     };
-  }).filter((belief: any) => belief.actor_id && belief.target_id);
+  }).filter((belief) => belief.actor_id && belief.target_id);
   const body = {
     scene: {
       day,
@@ -1645,13 +1879,13 @@ async function saveScene(panel: HTMLElement) {
     beliefs,
   };
   try {
-    scene.data = await send("PUT", scenePath(scene.selected), body);
+    scene.data = await send("PUT", scenePath(scene.selected), body) as SceneState;
     scene.error = "";
     renderScene(panel);
     toast("本场状态已保存");
     return true;
-  } catch (err: any) {
-    toast(err.message, true);
+  } catch (err) {
+    toast(errorMessage(err), true);
     return false;
   }
 }
@@ -1659,44 +1893,45 @@ async function saveScene(panel: HTMLElement) {
 function bindScene(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: any) => {
-    const row = event.target.closest("[data-scene-kind]");
+  panel.addEventListener("click", async (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    const row = target.closest<HTMLElement>("[data-scene-kind]");
     if (row) {
-      const kind = row.dataset.sceneKind;
-      const owner = row.dataset.sceneOwner;
-      const chat = row.dataset.sceneChat;
+      const kind = row.dataset.sceneKind || "";
+      const owner = row.dataset.sceneOwner || "";
+      const chat = row.dataset.sceneChat || "";
       const title = row.dataset.sceneTitle || chat;
       scene.selected = { kind, owner, chat, title };
       await loadSceneState(panel, scene.selected);
       return;
     }
-    const act = event.target.closest("[data-act]")?.dataset.act;
+    const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "scene-refresh") {
       if (scene.selected) await loadSceneState(panel, scene.selected);
       return;
     }
     if (act === "belief-add") {
-      const list = panel.querySelector("[data-beliefs]");
+      const list = panel.querySelector<HTMLElement>("[data-beliefs]");
       if (!list) return;
       if (list.querySelector(".bsx-empty")) list.innerHTML = "";
       list.insertAdjacentHTML("beforeend", beliefCard());
       return;
     }
     if (act === "belief-del") {
-      event.target.closest("[data-belief]")?.remove();
+      target.closest("[data-belief]")?.remove();
       return;
     }
     if (act === "scene-extract") {
       if (!scene.selected) return;
-      const button = event.target.closest("[data-act]");
+      const button = target.closest<HTMLButtonElement>("[data-act]");
       if (button) button.disabled = true;
       try {
-        scene.data = await send("POST", scenePath(scene.selected, "/extract"), { limit: 20 });
+        scene.data = await send("POST", scenePath(scene.selected, "/extract"), { limit: 20 }) as SceneState;
         scene.error = "";
         renderScene(panel);
         toast("已推断，确认后点保存");
-      } catch (err: any) {
-        toast(err.message, true);
+      } catch (err) {
+        toast(errorMessage(err), true);
       } finally {
         if (button?.isConnected) button.disabled = false;
       }
@@ -1704,16 +1939,16 @@ function bindScene(panel: HTMLElement) {
     }
     if (act === "scene-image") {
       if (!scene.selected) return;
-      const button = event.target.closest("[data-act]");
+      const button = target.closest<HTMLButtonElement>("[data-act]");
       if (button) button.disabled = true;
       try {
         if (!(await saveScene(panel))) return;
         toast("正在按本场状态生成场景图…");
-        const result = await send("POST", scenePath(scene.selected, "/image"), {});
+        const result = await send("POST", scenePath(scene.selected, "/image"), {}) as { url?: string };
         toast(result.url ? "场景图已生成并写回本场状态" : "场景图已生成");
         await loadSceneState(panel, scene.selected);
-      } catch (err: any) {
-        toast(`生成场景图失败：${err.message}`, true);
+      } catch (err) {
+        toast(`生成场景图失败：${errorMessage(err)}`, true);
       } finally {
         if (button?.isConnected) button.disabled = false;
       }
@@ -1747,9 +1982,16 @@ const EXPRESSION_DEFAULT_PALETTE: Record<string, string> = {
   accent: "#ff7aa2",
 };
 
+interface ExpressionDisplayItem extends Omit<ExpressionItem, "url"> {
+  emotion: string;
+  label?: string;
+  source?: string;
+  url?: string | null;
+}
+
 const expression: {
-  sets: any[];
-  cards: any[];
+  sets: ExpressionSetRecord[];
+  cards: ExpressionCard[];
   selectedId: string;
   imageReady: boolean;
   imageModel: string;
@@ -1767,30 +2009,30 @@ const expression: {
   notice: "",
 };
 
-function expressionPath(id: any, suffix: any = "") {
+function expressionPath(id: string, suffix = "") {
   return `api/characters/${encodeURIComponent(id)}/expressions${suffix}`;
 }
 
 function expressionCurrentSet() {
-  return expression.sets.find((item: any) => item.character_id === expression.selectedId) || null;
+  return expression.sets.find((item) => item.character_id === expression.selectedId) || null;
 }
 
 function expressionCurrentCard() {
-  return expression.cards.find((item: any) => item.id === expression.selectedId) || null;
+  return expression.cards.find((item) => item.id === expression.selectedId) || null;
 }
 
-function expressionGeneratedCount(set: any) {
-  return (set?.items || []).filter((item: any) => item.url).length;
+function expressionGeneratedCount(set: ExpressionSetRecord | null | undefined) {
+  return (set?.items || []).filter((item) => item.url).length;
 }
 
-function safeColor(value: any, fallback: any) {
+function safeColor(value: unknown, fallback: string) {
   return /^#[0-9a-fA-F]{6}$/.test(String(value || "")) ? String(value) : fallback;
 }
 
 function expressionRows() {
   if (!expression.cards.length) return `<div class="bsx-empty">还没有角色，先去角色库建一个。</div>`;
-  return expression.cards.map((card: any) => {
-    const set = expression.sets.find((item: any) => item.character_id === card.id);
+  return expression.cards.map((card) => {
+    const set = expression.sets.find((item) => item.character_id === card.id);
     const count = expressionGeneratedCount(set);
     return `
       <button class="bsx-row ${card.id === expression.selectedId ? "active" : ""}" type="button" data-expression-id="${esc(card.id)}">
@@ -1800,9 +2042,9 @@ function expressionRows() {
   }).join("");
 }
 
-function expressionPalette(set: any) {
-  const palette = { ...EXPRESSION_DEFAULT_PALETTE, ...(set?.palette || {}) };
-  const color = (key: any, label: any) => `
+function expressionPalette(set: ExpressionSetRecord | null) {
+  const palette: Record<string, string> = { ...EXPRESSION_DEFAULT_PALETTE, ...(set?.palette || {}) };
+  const color = (key: string, label: string) => `
     <label class="expr-color">
       <span>${label}</span>
       <input type="color" data-palette="${key}" value="${safeColor(palette[key], EXPRESSION_DEFAULT_PALETTE[key])}">
@@ -1818,16 +2060,16 @@ function expressionPalette(set: any) {
       <label class="expr-color">
         <span>发型</span>
         <select data-hair-style>
-          ${["bob", "long", "twin"].map((style: any) => `<option value="${style}" ${set?.hair_style === style ? "selected" : ""}>${style === "bob" ? "短发" : style === "long" ? "长发" : "双马尾"}</option>`).join("")}
+          ${["bob", "long", "twin"].map((style) => `<option value="${style}" ${set?.hair_style === style ? "selected" : ""}>${style === "bob" ? "短发" : style === "long" ? "长发" : "双马尾"}</option>`).join("")}
         </select>
         <code>SVG 同款</code>
       </label>
     </div>`;
 }
 
-function expressionCard(item: any, card: any) {
+function expressionCard(item: ExpressionDisplayItem, card: ExpressionCard) {
   const emotion = item.emotion;
-  const label = item.label || EXPRESSION_ITEMS.find(([key]: any) => key === emotion)?.[1] || emotion;
+  const label = item.label || EXPRESSION_ITEMS.find(([key]) => key === emotion)?.[1] || emotion;
   const url = item.url ? assetUrl(item.url) : "";
   return `
     <article class="expr-card ${expression.busy ? "busy" : ""}" data-emotion="${emotion}">
@@ -1850,8 +2092,11 @@ function expressionDetail() {
   const card = expressionCurrentCard();
   const set = expressionCurrentSet();
   if (!card) return `<div class="bsx-empty">左侧选一个角色，开始做表情差分。</div>`;
-  const byEmotion = new Map((set?.items || []).map((item: any) => [item.emotion, item]));
-  const items = EXPRESSION_ITEMS.map(([emotion, label]: any) => byEmotion.get(emotion) || { emotion, label, url: null });
+  const byEmotion = new Map((set?.items || []).map((item) => [item.emotion || "", item]));
+  const items: ExpressionDisplayItem[] = EXPRESSION_ITEMS.map(([emotion, label]) => {
+    const existing = byEmotion.get(emotion);
+    return existing ? { ...existing, emotion, label: String(existing.label || label) } : { emotion, label, url: null };
+  });
   const generated = expressionGeneratedCount(set);
   return `
     <div class="bsx-detail-head">
@@ -1873,7 +2118,7 @@ function expressionDetail() {
       配了 OpenAI 兼容生图端点后，可逐张“模型”重绘；重绘结果会替换该情绪，失败不会清掉旧图。
     </div>
     <form data-expr-palette autocomplete="off">${expressionPalette(set)}</form>
-    <div class="expr-grid">${items.map((item: any) => expressionCard(item, card)).join("")}</div>`;
+    <div class="expr-grid">${items.map((item) => expressionCard(item, card)).join("")}</div>`;
 }
 
 function renderExpressions(panel: HTMLElement) {
@@ -1892,19 +2137,19 @@ async function loadExpressionAdmin(panel: HTMLElement) {
   expression.notice = "";
   try {
     const [sets, cards, settings] = await Promise.all([
-      getJSON("api/expressions"),
-      getJSON("api/characters"),
-      getJSON("api/settings").catch(() => null),
+      getJSON<ExpressionSetRecord[]>("api/expressions"),
+      getJSON<CharacterCard[]>("api/characters"),
+      getJSON<{ services?: { image?: boolean; image_model?: string } }>("api/settings").catch(() => null),
     ]);
     expression.sets = Array.isArray(sets) ? sets : [];
     expression.cards = Array.isArray(cards) ? cards : [];
     expression.imageReady = Boolean(settings?.services?.image);
     expression.imageModel = settings?.services?.image_model || "";
-    if (!expression.cards.some((card: any) => card.id === expression.selectedId)) {
+    if (!expression.cards.some((card) => card.id === expression.selectedId)) {
       expression.selectedId = expression.cards[0]?.id || "";
     }
-  } catch (err: any) {
-    expression.error = err.message || String(err);
+  } catch (err) {
+    expression.error = errorMessage(err);
     panel.innerHTML = errorBox(err);
     return;
   }
@@ -1914,7 +2159,7 @@ async function loadExpressionAdmin(panel: HTMLElement) {
 function collectExpressionStyle(panel: HTMLElement) {
   const set = expressionCurrentSet();
   const palette: Record<string, string> = {};
-  panel.querySelectorAll("[data-palette]").forEach((input: any) => {
+  panel.querySelectorAll<HTMLInputElement>("[data-palette]").forEach((input) => {
     const key = input.dataset.palette;
     if (key) palette[key] = input.value;
   });
@@ -1924,9 +2169,9 @@ function collectExpressionStyle(panel: HTMLElement) {
   };
 }
 
-function cacheExpressionSet(set: any) {
+function cacheExpressionSet(set: ExpressionSetRecord | null) {
   if (!set?.character_id) return;
-  const index = expression.sets.findIndex((item: any) => item.character_id === set.character_id);
+  const index = expression.sets.findIndex((item) => item.character_id === set.character_id);
   if (index >= 0) expression.sets[index] = set;
   else expression.sets.push(set);
 }
@@ -1938,24 +2183,26 @@ function broadcastExpressions() {
 async function saveExpressionPalette(panel: HTMLElement) {
   const set = expressionCurrentSet();
   if (!set || expression.busy) return;
+  const characterId = set.character_id;
+  if (!characterId) return;
   const style = collectExpressionStyle(panel);
   expression.busy = true;
   renderExpressions(panel);
   try {
     // 只改配色时先取当前表情集，避免用页面上的旧 URL 覆盖刚生成的新图。
-    const fresh = await getJSON(expressionPath(set.character_id));
-    const saved = await send("PUT", expressionPath(set.character_id), {
+    const fresh = await getJSON<ExpressionSetRecord>(expressionPath(characterId));
+    const saved = await send("PUT", expressionPath(characterId), {
       palette: style.palette,
       hair_style: style.hair_style,
       items: fresh.items || [],
-    });
+    }) as ExpressionSetRecord;
     cacheExpressionSet(saved);
     expression.notice = "配色已保存";
     expression.error = "";
     broadcastExpressions();
     toast("配色已保存");
-  } catch (err: any) {
-    expression.error = err.message || String(err);
+  } catch (err) {
+    expression.error = errorMessage(err);
     toast(expression.error, true);
   } finally {
     expression.busy = false;
@@ -1963,24 +2210,26 @@ async function saveExpressionPalette(panel: HTMLElement) {
   }
 }
 
-async function generateExpressions(panel: HTMLElement, payload: any, successText: any) {
+async function generateExpressions(panel: HTMLElement, payload: ExpressionGeneratePayload, successText: string) {
   const set = expressionCurrentSet();
   if (!set || expression.busy) return;
+  const characterId = set.character_id;
+  if (!characterId) return;
   const style = collectExpressionStyle(panel);
   expression.busy = true;
   expression.error = "";
   renderExpressions(panel);
   try {
-    const result = await send("POST", expressionPath(set.character_id, "/generate"), {
+    const result = await send("POST", expressionPath(characterId, "/generate"), {
       ...payload,
       ...style,
-    });
+    }) as ExpressionSetRecord;
     cacheExpressionSet(result);
     expression.notice = successText;
     broadcastExpressions();
     toast(successText);
-  } catch (err: any) {
-    expression.error = err.message || String(err);
+  } catch (err) {
+    expression.error = errorMessage(err);
     toast(expression.error, true);
   } finally {
     expression.busy = false;
@@ -1988,20 +2237,22 @@ async function generateExpressions(panel: HTMLElement, payload: any, successText
   }
 }
 
-async function clearExpression(panel: HTMLElement, emotion: any) {
+async function clearExpression(panel: HTMLElement, emotion: string | undefined) {
   const set = expressionCurrentSet();
   if (!set || expression.busy || !emotion) return;
+  const characterId = set.character_id;
+  if (!characterId) return;
   expression.busy = true;
   expression.error = "";
   renderExpressions(panel);
   try {
-    const saved = await send("DELETE", expressionPath(set.character_id, `/${encodeURIComponent(emotion)}`));
+    const saved = await send("DELETE", expressionPath(characterId, `/${encodeURIComponent(emotion)}`)) as ExpressionSetRecord;
     cacheExpressionSet(saved);
     expression.notice = "已清空";
     broadcastExpressions();
     toast("已清空该表情");
-  } catch (err: any) {
-    expression.error = err.message || String(err);
+  } catch (err) {
+    expression.error = errorMessage(err);
     toast(expression.error, true);
   } finally {
     expression.busy = false;
@@ -2009,9 +2260,11 @@ async function clearExpression(panel: HTMLElement, emotion: any) {
   }
 }
 
-async function uploadExpression(panel: HTMLElement, emotion: any, file: any) {
+async function uploadExpression(panel: HTMLElement, emotion: string | undefined, file: File) {
   const set = expressionCurrentSet();
-  if (!set || !file || expression.busy) return;
+  if (!set || !emotion || expression.busy) return;
+  const characterId = set.character_id;
+  if (!characterId) return;
   if (file.size > 8 * 1024 * 1024) {
     toast("图片不能超过 8 MB", true);
     return;
@@ -2024,7 +2277,7 @@ async function uploadExpression(panel: HTMLElement, emotion: any, file: any) {
   expression.error = "";
   renderExpressions(panel);
   try {
-    const res = await fetch(apiUrl(expressionPath(set.character_id, `/${encodeURIComponent(emotion)}/upload`)), withToken({
+    const res = await fetch(apiUrl(expressionPath(characterId, `/${encodeURIComponent(emotion)}/upload`)), withToken({
       method: "POST",
       headers: { "content-type": file.type },
       body: file,
@@ -2032,17 +2285,17 @@ async function uploadExpression(panel: HTMLElement, emotion: any, file: any) {
     if (!res.ok) {
       let message = `${res.status} ${res.statusText}`;
       try {
-        const data = await res.json();
+        const data = (await res.json()) as { error?: string };
         message = data.error || message;
-      } catch (_: any) {}
+      } catch {}
       throw new Error(message);
     }
-    cacheExpressionSet(await res.json());
+    cacheExpressionSet(await res.json() as ExpressionSetRecord);
     expression.notice = "上传完成";
     broadcastExpressions();
     toast("上传完成");
-  } catch (err: any) {
-    expression.error = err.message || String(err);
+  } catch (err) {
+    expression.error = errorMessage(err);
     toast(expression.error, true);
   } finally {
     expression.busy = false;
@@ -2053,21 +2306,22 @@ async function uploadExpression(panel: HTMLElement, emotion: any, file: any) {
 function bindExpressions(panel: HTMLElement) {
   if (panel.dataset.bound) return;
   panel.dataset.bound = "1";
-  panel.addEventListener("submit", (event: any) => event.preventDefault());
-  panel.addEventListener("click", async (event: any) => {
-    const row = event.target.closest("[data-expression-id]");
+  panel.addEventListener("submit", (event: SubmitEvent) => event.preventDefault());
+  panel.addEventListener("click", async (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    const row = target.closest<HTMLElement>("[data-expression-id]");
     if (row) {
       if (expression.busy) {
         toast("正在生成，稍等再切角色", true);
         return;
       }
-      expression.selectedId = row.dataset.expressionId;
+      expression.selectedId = row.dataset.expressionId || "";
       expression.error = "";
       expression.notice = "";
       renderExpressions(panel);
       return;
     }
-    const button = event.target.closest("[data-act]");
+    const button = target.closest<HTMLElement>("[data-act]");
     const act = button?.dataset.act;
     if (!act) return;
     if (act === "expr-save") {
@@ -2086,7 +2340,7 @@ function bindExpressions(panel: HTMLElement) {
       await generateExpressions(panel, { engine: "image", overwrite: false }, "模型已补齐缺失表情");
       return;
     }
-    const card = event.target.closest("[data-emotion]");
+    const card = target.closest<HTMLElement>("[data-emotion]");
     const emotion = card?.dataset.emotion;
     if (act === "expr-one-svg") {
       await generateExpressions(panel, { engine: "svg", overwrite: true, emotions: [emotion] }, "该表情已用 SVG 重绘");
@@ -2097,17 +2351,17 @@ function bindExpressions(panel: HTMLElement) {
       return;
     }
     if (act === "expr-upload") {
-      card?.querySelector("[data-expr-file]")?.click();
+      card?.querySelector<HTMLElement>("[data-expr-file]")?.click();
       return;
     }
     if (act === "expr-clear") {
       await clearExpression(panel, emotion);
     }
   });
-  panel.addEventListener("change", async (event: any) => {
-    const input = event.target.closest("[data-expr-file]");
+  panel.addEventListener("change", async (event: Event) => {
+    const input = (event.target as HTMLElement).closest<HTMLInputElement>("[data-expr-file]");
     if (!input) return;
-    const card = input.closest("[data-emotion]");
+    const card = input.closest<HTMLElement>("[data-emotion]");
     const file = input.files?.[0];
     input.value = "";
     if (file && card) await uploadExpression(panel, card.dataset.emotion, file);
@@ -2169,7 +2423,7 @@ export function mountBackstage(
     state.tab = active;
     const panel = panels[active];
     if (!panel) return active;
-    root.querySelectorAll("[data-tab]").forEach((button: any) => {
+    root.querySelectorAll<HTMLElement>("[data-tab]").forEach((button) => {
       button.classList.toggle("active", button.dataset.tab === active);
     });
     Object.entries(panels).forEach(([name, item]) => {
@@ -2181,30 +2435,30 @@ export function mountBackstage(
     const crumb = root.querySelector("#crumb");
     if (crumb) crumb.textContent = label;
     onTabChange?.(active);
-    Promise.resolve(loaders[active](panel)).catch((err: any) => {
+    Promise.resolve(loaders[active](panel)).catch((err) => {
       panel.innerHTML = errorBox(err);
-      toast(err.message, true);
+      toast(errorMessage(err), true);
     });
     return active;
   }
 
-  root.querySelectorAll("[data-tab]").forEach((button: any) => {
-    button.addEventListener("click", () => setTab(button.dataset.tab));
+  root.querySelectorAll<HTMLElement>("[data-tab]").forEach((button) => {
+    button.addEventListener("click", () => setTab(button.dataset.tab || ""));
   });
 
-  getJSON("api/server").then((info: any) => {
+  getJSON<{ model?: string; data_dir?: string }>("api/server").then((info) => {
     const model = root.querySelector("#serverModel");
     const data = root.querySelector("#serverData");
     if (model) model.textContent = info.model || "—";
     if (data) data.textContent = info.data_dir || "—";
-  }).catch((err: any) => console.warn("后台 server 信息读取失败", err));
+  }).catch((err) => console.warn("后台 server 信息读取失败", err));
 
-  getJSON("api/settings").then((settings: any) => {
+  getJSON<{ provider?: string; api_base?: string; services?: { embedding_model?: string } }>("api/settings").then((settings) => {
     const provider = root.querySelector("#providerName");
     const tokenizer = root.querySelector("#tokenizerName");
     if (provider) provider.textContent = providerDisplayName(settings.provider, settings.api_base);
     if (tokenizer) tokenizer.textContent = settings.services?.embedding_model || "hash";
-  }).catch((err: any) => console.warn("后台 settings 信息读取失败", err));
+  }).catch((err) => console.warn("后台 settings 信息读取失败", err));
 
   setTab(state.tab);
   return {

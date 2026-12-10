@@ -342,7 +342,7 @@ async function replyWithText(text: string) {
   if (!active || messageCount() <= before) return;
   const reply = lastAssistantMessage();
   if (!reply) return;
-  currentAudio = await speakMessage(reply);
+  currentAudio = await speakMessage(reply) as HTMLAudioElement | null;
   if (currentAudio) {
     currentAudio.addEventListener("ended", () => {
       currentAudio = null;

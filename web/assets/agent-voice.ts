@@ -859,7 +859,7 @@ export function initAgentVoice(agentBridge: AgentVoiceBridge) {
   void refreshVoiceDevices();
   window.addEventListener("cysj:agent-started", onAgentStarted);
   window.addEventListener("cysj:agent-approval", onAgentApproval);
-  window.addEventListener("cysj:agent-finished", (event) => onAgentFinished(event as CustomEvent<AgentRunVoiceEvent>));
-  window.addEventListener("cysj:agent-error", (event) => onAgentError(event as CustomEvent<AgentRunVoiceEvent>));
+  window.addEventListener("cysj:agent-finished", (event) => onAgentFinished(event as unknown as CustomEvent<AgentRunVoiceEvent>));
+  window.addEventListener("cysj:agent-error", (event) => onAgentError(event as unknown as CustomEvent<AgentRunVoiceEvent>));
   setPhase("idle", "语音");
 }

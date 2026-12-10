@@ -299,7 +299,7 @@ let researchRequestSeq = 0;
 let agentDraftPath = ".";
 let agentDraftRequestSeq = 0;
 let agentPreviewRequestSeq = 0;
-let threadBeforeProjects: HTMLElement | null = null;
+let threadBeforeProjects: string | null = null;
 let threadBeforeProjectsScroll = 0;
 let novelProjectsRequestSeq = 0;
 const drafts = new Map<number, CreatorCardData>();
@@ -1076,7 +1076,7 @@ async function fetchResearchSource(index: number, options: { silent?: boolean } 
   const item = researchResults[index];
   if (!item?.url) return;
   const requestSeq = researchRequestSeq;
-  const button = $("#researchThread")?.querySelector(`[data-research-fetch="${index}"]`);
+  const button = $("#researchThread")?.querySelector<HTMLButtonElement>(`[data-research-fetch="${index}"]`);
   if (button) {
     button.disabled = true;
     button.textContent = "读取…";

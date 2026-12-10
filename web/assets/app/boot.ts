@@ -232,7 +232,7 @@ export function bind() {
   $("#vectorSearchBtn").addEventListener("click", () => vectorSearch().catch((err: unknown) => toast(errorMessage(err), true)));
 
   $$("[data-tab-jump]").forEach((button) => {
-    button.addEventListener("click", () => setTab(button.dataset.tabJump));
+    button.addEventListener("click", () => setTab(button.dataset.tabJump || ""));
   });
   $$(".tab").forEach((tab) => tab.addEventListener("click", () => setTab((tab as HTMLElement).dataset.tab || "")));
   $("#topSettingsBtn").addEventListener("click", () => setTab("preset"));

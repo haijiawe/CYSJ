@@ -13,14 +13,14 @@ interface EventTarget {
 }
 
 interface Event {
-  detail?: any;
+  detail?: { fromAgent?: boolean; kind?: string; [key: string]: unknown } | null;
   relatedTarget?: EventTarget | null;
 }
 
 interface Window {
-  __dimworldAgentContext?: any;
-  __dimworldGetAgentContext?: () => any;
-  __cysjAgentVoiceBridge?: any;
+  __dimworldAgentContext?: Record<string, unknown> | null;
+  __dimworldGetAgentContext?: () => Record<string, unknown> | null;
+  __cysjAgentVoiceBridge?: Record<string, unknown>;
   webkitAudioContext?: typeof AudioContext;
   webkitOfflineAudioContext?: typeof OfflineAudioContext;
 }
