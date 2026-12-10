@@ -185,6 +185,8 @@ fn group_round_robin_skips_last_speaker_only_when_self_responses_disabled() {
     let mut group = Group::new("inn", "北境旅店");
     group.members = vec!["Lyra".into(), "Rowan".into()];
     group.speaker_strategy = GroupSpeakerStrategy::RoundRobin;
+    // 默认关闭连续发言；这里先显式打开，验证轮转会允许最后说话者再接。
+    group.allow_self_responses = true;
     let profiles = vec![
         member("Lyra", "莱拉", "旅店老板娘"),
         member("Rowan", "罗文", "雪原猎手"),
@@ -261,6 +263,19 @@ fn group_smart_prefers_semantic_match_and_display_name_mention() {
             .as_deref(),
         Some("Rowan")
     );
+}
+
+#[test]
+fn group_default_disallows_self_responses() {
+    let group = Group::new("inn", "北境旅店");
+    assert!(!group.allow_self_responses);
+    let parsed: Group = serde_json::from_value(serde_json::json!({
+        "id": "inn",
+        "name": "北境旅店",
+        "members": ["Lyra", "Rowan"]
+    }))
+    .unwrap();
+    assert!(!parsed.allow_self_responses);
 }
 
 #[test]

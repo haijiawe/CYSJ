@@ -1642,7 +1642,7 @@ pub struct Group {
 }
 
 fn default_allow_self_responses() -> bool {
-    true
+    false
 }
 
 impl Default for Group {
