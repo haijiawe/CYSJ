@@ -697,6 +697,11 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/chats/{character}/{chat}/import", post(import_chat))
         .route("/api/chats/{character}/{chat}/rename", post(rename_chat))
         .route("/api/groups", get(list_groups).post(create_group))
+        .route("/api/groups/duplicates", get(list_duplicate_members))
+        .route(
+            "/api/groups/{id}/merge-duplicates",
+            post(merge_duplicate_members),
+        )
         .route("/api/groups/import", post(import_group))
         .route(
             "/api/groups/{id}",
@@ -1546,6 +1551,8 @@ async fn asset_version(web_dir: &std::path::Path, asset: &str) -> Option<String>
     Some(secs.to_string())
 }
 mod characters;
+#[path = "chat/dedupe.rs"]
+mod dedupe;
 #[path = "chat/director.rs"]
 mod director;
 #[path = "characters/expressions.rs"]
@@ -1568,6 +1575,7 @@ mod system;
 mod vectors;
 
 use characters::*;
+use dedupe::*;
 use generate::*;
 use groups::*;
 use media::*;

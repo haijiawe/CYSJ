@@ -7,8 +7,8 @@
   <script src="assets/viewport.js?v=1796269076"></script>
   <title>次元世界 · 角色扮演工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261210ts14">
-  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261210ts14" media="not all">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261210dedupe1">
+  <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261210dedupe1" media="not all">
   </head>
 <body class="theme-anime">
   <div class="app">
@@ -79,6 +79,10 @@
       </div>
       <div class="stage-nav-scroll">
         <div class="rail-label"><span>场景</span><span id="sceneCountLabel">—</span></div>
+        <div class="scene-dupes" id="sceneDupes" hidden>
+          <span class="scene-dupes-text" id="sceneDupesText"></span>
+          <button class="scene-dupes-btn" id="sceneDupesBtn" type="button">整理</button>
+        </div>
         <div class="scene-list" id="sceneList"></div>
 
         <div class="rail-label"><span>在场角色</span><span id="charCount">加载中…</span></div>
@@ -613,7 +617,7 @@
 
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
-  <script type="module" src="assets/dist/app.bundle.js?v=20261210ts14"></script>
+  <script type="module" src="assets/dist/app.bundle.js?v=20261210dedupe1"></script>
 </body>
 </html>
 

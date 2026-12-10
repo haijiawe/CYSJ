@@ -2345,6 +2345,32 @@ paths:
         default:
           description: 错误；具体状态码和结构见核心路由或源码
       x-dimworld-contract-level: inventory
+  /api/groups/duplicates:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/groups/duplicates
+      description: 扫描所有群，返回仍有同名成员的群；每个名字给出保留 id 与被合并 id。
+      operationId: list_duplicate_members
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/merge-duplicates:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/merge-duplicates
+      description: 合并该群里的同名成员，改写历史会话里的 id 引用；被合并文件先备份到 data/backups。
+      operationId: merge_duplicate_members
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
   /api/images/generate:
     post:
       tags:

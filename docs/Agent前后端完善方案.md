@@ -549,3 +549,14 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 补落库：`materialize_cast` 不再只处理 `start_index` 之后的新临时客。更早的临时客只要还在本场、仍在 `present` 里，下一轮导演巡场时会补落地；已经离场的旧客不会被塞回当前群。
     - 验证：新增 `director_guest_cap_counts_unique_guests_not_members`、`director_materializes_pending_guest_from_earlier_turn`；`cargo test -p dimworld-api director` 29 passed。真实会话 `dirscene-20261210-a` 里导演落地 `孙照白`（戒律堂文书副手，`24695b4f-51b0-480b-a149-4f2cf66f44a7`），点名后本人开口报门第和趟数；随后 `add_scene` 生成新群 `37df46b8-07a7-492a-ae4c-cfa29260b21b`「修仙时代·灯楼后·旧丹房」，9 名成员随行，开场场景卡落盘，新场景第一轮 3 人发言 0 失败。
     - 边界：同名重复成员是旧测试遗留数据，本轮只保证计数和复用不再制造新重复，没有删除用户数据；需要在 UI 里提供合并/清理入口。
+
+52. 2026-12-10 合并同名成员（去重能力与存量清理）：
+    - 后端 `chat/dedupe.rs`：按角色卡 `name` 归并群成员，保留顺序为「非暗场来客优先 → 描述 + personality 更长优先 → 成员顺序靠前」；合并时迁移 `member_config`（保留者无配置则继承权重/冷却）、迁移静音意图、`members` 去重。
+    - 角色库处理：只删本群独占的重复卡；仍被别的群引用的卡不删，只断开本群引用，id 记入 `kept_cards` 返回。
+    - 历史改写：遍历该群全部 chat，对 `header` 和每条消息的 `extra` 做递归整值替换（只替换完全等于被合并 id 的字符串，不会误伤台词），`speaker_id` / `present` / `dimworld_earshot` / `dimworld_focus` / `runtime_characters[].character_id` 一并修正，字符串数组替换后去重。
+    - 先备份：写 `data/backups/merge-<毫秒时间戳>/`，分 `characters/`、`actors/`、`groups/`、`group_chats/` 四个子目录。踩过的坑：初版把角色卡和 actor 放在同一目录，文件名都是 `<id>.json`，后写覆盖前写，备份里只剩 actor；已改子目录并补单测 `backup_keeps_card_and_actor_in_separate_dirs`。
+    - 接口：`GET /api/groups/duplicates`（只返回有重复的群）、`POST /api/groups/{id}/merge-duplicates`。静态路径 `/api/groups/duplicates` 优先于 `/api/groups/{id}`，实测两路由都正常。`docs/openapi.yaml` 已补两条 inventory 占位，`node tools/check-openapi-routes.mjs` 163 路径 / 203 操作全对齐。
+    - 前端：场景栏上方加同名提示条（`#sceneDupes`），有重复才显示，点「整理」弹摘要确认后逐群合并，再重载角色与场景；失败静默隐藏，不挡主流程。
+    - 存量清理：四个群已执行合并（云海山门夜巡移除 3 人、改写 126 个会话文件；旧丹房移除 3 人并删 3 张独占重复卡；东廊灯影台移除 2 人；焦炉廊移除 1 人），保留卡为何守拙 `0bc29fab…`、周铁栓 `841f4a1e…`、赵怀灯 `d4cec67b…`。`GET /api/groups/duplicates` 现在返回 `[]`。
+    - 回归：合并后在云海山门夜巡群续写一拍（灰上两行脚印），cast 为沈照微 / 陆无咎 / 何守拙 / 周铁栓，无重复，4 人发言 0 失败，剧情与上一轮线索连贯。`cargo test -p dimworld-api` 314 passed / 2 ignored。
+    - 已知边界：允许删除 `members` 里同一 id 的重复条目；被合并掉的重复卡若在其他群里仍被引用则只断引用不删卡，因此执行后角色总数不一定下降。

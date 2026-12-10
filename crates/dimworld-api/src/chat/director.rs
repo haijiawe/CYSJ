@@ -153,7 +153,7 @@ struct RunOptions<'a> {
 }
 
 /// 导演生成的来客统一带这个标签，方便用户在角色库里识别和清理。
-const DIRECTOR_GUEST_TAG: &str = "暗场来客";
+pub(crate) const DIRECTOR_GUEST_TAG: &str = "暗场来客";
 const DIRECTOR_GUEST_CREATOR: &str = "暗场导演";
 const SINGLE_DIRECTOR_NOTE: &str = "当前是单聊，没有群 cast。禁止使用 add_character 或 add_scene；需要空间变化时用 state_patch.scene 或 add_event 写门外脚步、敲门、窗外动静等可感知事件。";
 /// 一个场景最多容纳的导演来客数，防止长聊后 cast 无限膨胀。

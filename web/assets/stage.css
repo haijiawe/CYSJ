@@ -181,6 +181,20 @@
 .stage-nav .rail-label{padding:13px 14px 6px}
 .stage-nav .rail-label > span:first-child{letter-spacing:.14em}
 .stage-nav .rail-meta{color:var(--faint);font-size:9.5px;letter-spacing:0;text-transform:none}
+/* 同名成员提示：只在真的存在重复时出现，点“整理”才落盘。 */
+.scene-dupes{
+  display:flex;align-items:center;gap:8px;margin:2px 8px 6px;padding:6px 8px;
+  border:1px solid rgba(211,165,102,.26);border-radius:7px;
+  background:rgba(211,165,102,.07);color:var(--muted);font-size:10.5px;
+}
+.scene-dupes[hidden]{display:none}
+.scene-dupes-text{flex:1;min-width:0;line-height:1.4}
+.scene-dupes-btn{
+  flex:none;height:22px;padding:0 9px;border-radius:6px;font-size:10.5px;
+  border:1px solid rgba(211,165,102,.42);background:rgba(211,165,102,.12);color:var(--brass);
+}
+.scene-dupes-btn:hover{background:var(--brass-soft);color:var(--ink)}
+.scene-dupes-btn:disabled{opacity:.5;cursor:default}
 .scene-list{display:flex;flex-direction:column;gap:4px;padding:0 8px;max-height:224px;overflow:auto;scrollbar-width:thin;scrollbar-color:rgba(211,165,102,.42) transparent}
 .scene-list::-webkit-scrollbar{width:5px}
 .scene-list::-webkit-scrollbar-track{background:transparent}
