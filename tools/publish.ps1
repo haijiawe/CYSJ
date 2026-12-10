@@ -48,8 +48,13 @@ function Start-Production {
         '-Port', "$Port"
     )
     $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments `
-        -Wait -PassThru -WindowStyle Hidden `
+        -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput $startLog -RedirectStandardError $startErr
+    # 不用 -Wait：它会连孙进程一起等，而 run-production.ps1 启动的 dimworld-cli 常驻不退出。
+    $null = $process.WaitForExit(180000)
+    if (-not $process.HasExited) {
+        throw "run-production.ps1 180 秒内未退出（日志 $startLog）"
+    }
     if ($process.ExitCode -ne 0) {
         $detail = if (Test-Path $startErr) { (Get-Content $startErr -Raw).Trim() } else { '' }
         throw "run-production.ps1 退出码 $($process.ExitCode)：$detail（日志 $startLog）"
