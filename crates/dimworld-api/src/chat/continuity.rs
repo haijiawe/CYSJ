@@ -452,9 +452,9 @@ impl SceneLedger {
             .open_questions
             .iter()
             .find(|question| question.asked_turn == turn);
-        let status = if effects.is_empty() {
-            "open"
-        } else if open_question.is_some_and(|question| question.status != "answered") {
+        let status = if effects.is_empty()
+            || open_question.is_some_and(|question| question.status != "answered")
+        {
             "open"
         } else {
             "resolved"
@@ -1335,13 +1335,13 @@ fn summarize_line(text: &str) -> String {
         return String::new();
     }
     // 括号里的动作往往比台词更能说明站位变化；先取第一个完整动作。
-    if let Some(start) = trimmed.find(['（', '(']) {
-        if let Some(end) = trimmed[start..].find(['）', ')']) {
-            let open = trimmed[start..].chars().next().unwrap_or('（');
-            let inside = &trimmed[start + open.len_utf8()..start + end];
-            if inside.chars().count() >= 4 {
-                return clip(inside, 60);
-            }
+    if let Some(start) = trimmed.find(['（', '('])
+        && let Some(end) = trimmed[start..].find(['）', ')'])
+    {
+        let open = trimmed[start..].chars().next().unwrap_or('（');
+        let inside = &trimmed[start + open.len_utf8()..start + end];
+        if inside.chars().count() >= 4 {
+            return clip(inside, 60);
         }
     }
     let first = trimmed
@@ -1614,7 +1614,7 @@ fn question_terms(question: &str) -> Vec<String> {
     for len in 2..=3 {
         for window in chars.windows(len) {
             let term: String = window.iter().collect();
-            if term.chars().any(|ch| is_stop_char(ch)) {
+            if term.chars().any(is_stop_char) {
                 continue;
             }
             if matches!(

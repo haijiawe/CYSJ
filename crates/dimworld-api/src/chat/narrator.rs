@@ -272,6 +272,7 @@ pub(crate) async fn generate_scene_narrator_locked(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn narrator_request(
     group: &Group,
     scene: &str,

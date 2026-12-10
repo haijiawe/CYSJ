@@ -343,6 +343,7 @@ fn scene_focus_limit(cast_len: usize) -> usize {
 
 /// 焦点簇 = 被点名的人 + 主接话人 + 上一句公开说话人 + 已保存焦点 + 权重高的人。
 /// 背景簇不会进入模型调用，只记 pass；这样十余人不会变成十几个并发 Agent。
+#[allow(clippy::too_many_arguments)]
 fn select_scene_focus(
     cast_cards: &[(String, CharacterCard)],
     addressed_names: &[String],
@@ -1074,7 +1075,6 @@ pub(crate) async fn generate_group_scene(
     let max_messages_for_task = max_messages;
     let collective_for_task = wants_collective_reply(&user_input);
     let multi_mode_for_task = multi_mode;
-    let focus_ids_for_task = focus_ids_for_task;
     let base_thread_id_for_task = base_thread_id.clone();
     let turn_index_for_task = turn_index;
     let thread_plan_pool_for_task = thread_plan_pool;
@@ -1267,10 +1267,11 @@ pub(crate) async fn generate_group_scene(
                 reaction_slots = 1;
             }
             // 导演点名的那个旁听者优先进入并发生成，避免它排在背景里被挤掉。
-            if let Some(index) = attempts.iter().position(|plan| plan.reaction_required) {
-                if !selected.contains(&index) && selected.len() < primary_count + reaction_slots {
-                    selected.push(index);
-                }
+            if let Some(index) = attempts.iter().position(|plan| plan.reaction_required)
+                && !selected.contains(&index)
+                && selected.len() < primary_count + reaction_slots
+            {
+                selected.push(index);
             }
             for (index, _) in attempts.iter().enumerate() {
                 if selected.len() >= primary_count + reaction_slots {
@@ -2817,10 +2818,11 @@ fn silence_turns_by_speaker(chat: &ChatFile, cast_ids: &[String]) -> HashMap<Str
         {
             continue;
         }
-        if let Some(speaker) = message.speaker_id() {
-            if cast_ids.iter().any(|id| id == speaker) && !seen.contains_key(speaker) {
-                seen.insert(speaker.to_string(), count);
-            }
+        if let Some(speaker) = message.speaker_id()
+            && cast_ids.iter().any(|id| id == speaker)
+            && !seen.contains_key(speaker)
+        {
+            seen.insert(speaker.to_string(), count);
         }
         count += 1;
     }
@@ -3084,13 +3086,14 @@ fn actor_stream_speaking(raw: &str) -> Option<bool> {
 }
 
 fn remember_partial(partial: Option<&Arc<Mutex<String>>>, text: &str) {
-    if let Some(partial) = partial {
-        if let Ok(mut slot) = partial.lock() {
-            *slot = text.to_string();
-        }
+    if let Some(partial) = partial
+        && let Ok(mut slot) = partial.lock()
+    {
+        *slot = text.to_string();
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn collect_actor_reply(
     model: Arc<dyn ModelPort>,
     request: ChatRequest,
@@ -3122,33 +3125,34 @@ async fn collect_actor_reply(
                 // 没有明确看到 speak:true 之前不把 text 当正文推出去：
                 // 有些模型会先写一句再输出 speak:false，提前推出就会在
                 // actor_pass 时整行消失。
-                if emit_text && speak_signal == Some(true) {
-                    if let Some(full) = actor_stream_text(&content) {
-                        if full.len() > streamed_text.len() && full.starts_with(&streamed_text) {
-                            let fresh = full[streamed_text.len()..].to_string();
-                            streamed_text = full;
-                            remember_partial(partial, &streamed_text);
-                            if let Some(progress) = progress {
-                                let _ = progress.send(streamed_text.clone());
+                if emit_text
+                    && speak_signal == Some(true)
+                    && let Some(full) = actor_stream_text(&content)
+                    && full.len() > streamed_text.len()
+                    && full.starts_with(&streamed_text)
+                {
+                    let fresh = full[streamed_text.len()..].to_string();
+                    streamed_text = full;
+                    remember_partial(partial, &streamed_text);
+                    if let Some(progress) = progress {
+                        let _ = progress.send(streamed_text.clone());
+                    }
+                    if !fresh.is_empty() {
+                        let event = if replace_first && !replaced {
+                            replaced = true;
+                            StreamEvent::ActorReplace {
+                                speaker_id: speaker_id.to_string(),
+                                speaker_name: speaker_name.to_string(),
+                                text: fresh,
                             }
-                            if !fresh.is_empty() {
-                                let event = if replace_first && !replaced {
-                                    replaced = true;
-                                    StreamEvent::ActorReplace {
-                                        speaker_id: speaker_id.to_string(),
-                                        speaker_name: speaker_name.to_string(),
-                                        text: fresh,
-                                    }
-                                } else {
-                                    StreamEvent::ActorDelta {
-                                        speaker_id: speaker_id.to_string(),
-                                        speaker_name: speaker_name.to_string(),
-                                        text: fresh,
-                                    }
-                                };
-                                send_event(tx, event).await;
+                        } else {
+                            StreamEvent::ActorDelta {
+                                speaker_id: speaker_id.to_string(),
+                                speaker_name: speaker_name.to_string(),
+                                text: fresh,
                             }
-                        }
+                        };
+                        send_event(tx, event).await;
                     }
                 }
             }
@@ -3221,6 +3225,7 @@ fn actor_revision_context(draft: &str, heard: &str) -> String {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_actor_attempt(
     model: Arc<dyn ModelPort>,
     request: ChatRequest,
@@ -3271,6 +3276,7 @@ async fn run_actor_attempt(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_actor_plan(
     engine: &Engine,
     model: Arc<dyn ModelPort>,
@@ -3483,10 +3489,10 @@ fn scene_round_context(
     for line in said {
         // 低声话只有说话人和目标知道。其他演员既看不到正文，
         // 也不能在下一句里“恰好”回应没听见的内容。
-        if let Some(earshot) = line.earshot.as_deref() {
-            if !earshot.iter().any(|id| id == listener_id) {
-                continue;
-            }
+        if let Some(earshot) = line.earshot.as_deref()
+            && !earshot.iter().any(|id| id == listener_id)
+        {
+            continue;
         }
         let clipped: String = line.text.chars().take(280).collect();
         let label = match line

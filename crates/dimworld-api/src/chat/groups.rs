@@ -463,6 +463,7 @@ fn looks_like_scene_summary(text: &str, group: &Group) -> bool {
 /// 这样写；这里负责旧会话：
 /// - 第一句是很短的纯布景句，直接把它改成旁白（不额外加重复消息）；
 /// - 第一句是角色开场白，则在前面补一条场景旁白。
+///
 /// 返回是否修改了会话。
 fn ensure_group_narrator_opening(group: &Group, chat: &mut ChatFile) -> bool {
     if chat

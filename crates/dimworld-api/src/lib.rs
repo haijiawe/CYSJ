@@ -1316,6 +1316,7 @@ pub(crate) async fn record_generation_usage_tokens(
     .await;
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn record_generation_usage_tokens_for(
     engine: &Engine,
     model: &str,
