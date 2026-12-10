@@ -3559,11 +3559,22 @@ fn wants_collective_reply(input: &str) -> bool {
 
 fn addressed_speakers(input: &str, actor_names: &[String]) -> Vec<String> {
     let chars: Vec<char> = input.chars().collect();
-    let mut hits = Vec::new();
+    // 命中位置用于把“先叫到的人”排在前面；全名和称谓都记出现位置。
+    let mut hits: Vec<(String, usize)> = Vec::new();
     let honorifics = [
         "爷爷", "奶奶", "叔叔", "阿姨", "大哥", "大姐", "先生", "小姐", "大人", "前辈", "老师",
     ];
+    // 中文群聊里玩家很少叫全名：何执事、沈师姐、赵师兄都是点名。
+    // 只在姓氏唯一时启用，避免“沈师姐”同时命中两个姓沈的人。
+    let role_suffixes = [
+        "执事", "师姐", "师兄", "师妹", "师弟", "师叔", "师伯", "师父", "师尊", "长老",
+        "掌门", "真人", "道长", "公子", "姑娘", "老板", "掌柜", "大夫", "将军", "统领",
+        "队长", "护法", "堂主", "舵主", "帮主", "庄主", "城主", "谷主", "岛主",
+    ];
     for name in actor_names {
+        if hits.iter().any(|(hit, _)| hit == name) {
+            continue;
+        }
         let name_chars: Vec<char> = name.chars().collect();
         if name_chars.is_empty() || name_chars.len() > chars.len() {
             continue;
@@ -3574,7 +3585,7 @@ fn addressed_speakers(input: &str, actor_names: &[String]) -> Vec<String> {
                 '，' | ',' | '。' | '.' | '！' | '!' | '？' | '?' | '；' | ';' | '：' | ':' | '\n'
             )
         };
-        let mut hit = false;
+        let mut hit_pos: Option<usize> = None;
         for start in 0..=chars.len() - name_chars.len() {
             if chars[start..start + name_chars.len()] != name_chars[..] {
                 continue;
@@ -3607,17 +3618,33 @@ fn addressed_speakers(input: &str, actor_names: &[String]) -> Vec<String> {
             // 只把“艾琳，……”或“……，艾琳。”这种称呼当成点名；
             // “艾琳说得对”这类提及不算。
             if before_ok && (after_ok || honorific_ok) {
-                hit = true;
+                hit_pos = Some(input.find(name).unwrap_or(usize::MAX));
                 break;
             }
         }
-        if hit {
-            hits.push(name.clone());
+        if hit_pos.is_none() {
+            // “何执事 / 沈师姐”这类姓氏+职衔也要算点名；只在姓氏唯一时命中。
+            let surname_count = actor_names
+                .iter()
+                .filter(|other| other.starts_with(*name_chars.first().unwrap_or(&' ')))
+                .count();
+            if surname_count == 1 {
+                for role in role_suffixes {
+                    let title = format!("{}{}", name_chars[0], role);
+                    if let Some(pos) = input.find(&title) {
+                        hit_pos = Some(pos);
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(pos) = hit_pos {
+            hits.push((name.clone(), pos));
         }
     }
     // 多个称呼按在输入里第一次出现的位置排，确保先叫到的人先接。
-    hits.sort_by_key(|name| input.find(name).unwrap_or(usize::MAX));
-    hits
+    hits.sort_by_key(|(_, pos)| *pos);
+    hits.into_iter().map(|(name, _)| name).collect()
 }
 
 fn text_too_similar(a: &str, b: &str) -> bool {
@@ -4280,6 +4307,30 @@ mod tests {
             addressed_speakers("再见，艾琳。再见，巴伦。", &names),
             vec!["艾琳", "巴伦"]
         );
+    }
+
+    #[test]
+    fn addressed_speakers_recognizes_surname_and_title() {
+        let names = vec![
+            "何守拙".to_string(),
+            "沈照微".to_string(),
+            "周铁栓".to_string(),
+        ];
+        assert_eq!(
+            addressed_speakers("何执事，册子还差哪一页？", &names),
+            vec!["何守拙"]
+        );
+        assert_eq!(
+            addressed_speakers("沈师姐，封条按哪边？", &names),
+            vec!["沈照微"]
+        );
+        assert_eq!(
+            addressed_speakers("周师兄和沈师姐都来看看。", &names),
+            vec!["周铁栓", "沈照微"]
+        );
+        // 同姓时不能靠“姓+职衔”猜人，避免把话错派给另一个同姓角色。
+        let same_surname = vec!["沈照微".to_string(), "沈照白".to_string()];
+        assert!(addressed_speakers("沈师姐，封条按哪边？", &same_surname).is_empty());
     }
 
     #[test]
