@@ -1,6 +1,7 @@
 // 工作台 · 上下文预算与右栏注入卡片
 import { escapeAttr, escapeHtml, postJSON } from "./api.ts";
 import { state } from "./state.ts";
+import type { ContextInfo } from "./types.ts";
 import { $ } from "./dom.ts";
 import { chatPath, contextWorldActivation } from "./format.ts";
 import { renderChatHeader } from "./render.ts";
@@ -8,18 +9,18 @@ import { renderMemoryInjected } from "./memory.ts";
 
 export function renderRailContext() {
   const entries = state.worldEntries || [];
-  const disabled = new Set(state.chatSettings?.disabled_world_info || []);
-  const active = entries.filter((entry: any) => !entry.disable && !disabled.has(entry.uid));
+  const disabled = new Set((state.chatSettings?.disabled_world_info || []).map(Number));
+  const active = entries.filter((entry) => !entry.disable && !disabled.has(Number(entry.uid)));
   const activated = contextWorldActivation();
   $("#worldCountLabel").textContent = activated == null ? "本场可用" : "已扫描";
   $("#worldActiveLabel").textContent =
     activated == null ? `${active.length} 条可用` : `${activated} 条激活`;
   const chips = (state.context
-    ? (state.context.activated_world_info || []).map((item: any) => item.label)
-    : active.slice(0, 3).map((entry: any) => entry.comment || (entry.key || [])[0] || `条目 ${entry.uid}`)
+    ? (state.context.activated_world_info || []).map((item) => item.label)
+    : active.slice(0, 3).map((entry) => entry.comment || (entry.key || [])[0] || `条目 ${entry.uid}`)
   ).slice(0, 3);
   $("#worldChips").innerHTML = chips.length
-    ? chips.map((chip: any) => `<span class="chip" title="${escapeAttr(chip)}">${escapeHtml(chip)}</span>`).join("")
+    ? chips.map((chip) => `<span class="chip" title="${escapeAttr(chip)}">${escapeHtml(chip)}</span>`).join("")
     : '<span class="chip">暂无激活条目</span>';
   const memoryLabel = $("#memoryActiveLabel");
   if (memoryLabel) memoryLabel.textContent = state.chatSettings?.memory_summary?.trim() ? "已启用" : "未启用";
@@ -36,12 +37,12 @@ export function renderContext() {
   const meterFill = $("#meterFill");
 
   if (!data) {
-    [usedEl, maxEl, remainingEl, percentEl, tokenText].forEach((el: any) => { if (el) el.textContent = "—"; });
-    ["#ctxSystem", "#ctxMemory", "#ctxWorld", "#ctxHistory"].forEach((selector: any) => {
+    [usedEl, maxEl, remainingEl, percentEl, tokenText].forEach((el) => { if (el) el.textContent = "—"; });
+    ["#ctxSystem", "#ctxMemory", "#ctxWorld", "#ctxHistory"].forEach((selector) => {
       const el = $(selector);
       if (el) el.style.width = "0%";
     });
-    ["#ctxSystemText", "#ctxMemoryText", "#ctxWorldText", "#ctxHistoryText"].forEach((selector: any) => {
+    ["#ctxSystemText", "#ctxMemoryText", "#ctxWorldText", "#ctxHistoryText"].forEach((selector) => {
       const el = $(selector);
       if (el) el.textContent = "—";
     });
@@ -70,7 +71,7 @@ export function renderContext() {
     hint.classList.toggle("warn", notes.length > 0 || percent >= 90);
   }
 
-  const segments = [
+  const segments: Array<[string, number, number]> = [
     ["#ctxSystem", stats.system_tokens || 0, budget],
     ["#ctxMemory", stats.memory_tokens || 0, budget],
     ["#ctxWorld", stats.world_info_tokens || 0, budget],
@@ -86,7 +87,7 @@ export function renderContext() {
   $("#ctxHistoryText").textContent = (stats.history_tokens || 0).toLocaleString();
 }
 
-export async function refreshContext(immediate: any = false) {
+export async function refreshContext(immediate = false) {
   clearTimeout(state.contextTimer);
   if (state.sceneMode === "group") {
     state.context = null;
@@ -100,16 +101,17 @@ export async function refreshContext(immediate: any = false) {
       return;
     }
     try {
-      state.context = await postJSON(`${chatPath()}/context`, {
+      const context = await postJSON<ContextInfo>(`${chatPath()}/context`, {
         user_input: $("#composerInput")?.value || "",
         author_note: $("#setAuthorNote")?.value?.trim() || null,
       });
-      state.memoryInjected = state.context.memory || [];
+      state.context = context;
+      state.memoryInjected = context.memory || [];
       renderContext();
       renderMemoryInjected();
       renderRailContext();
       renderChatHeader();
-    } catch (err: any) {
+    } catch (err: unknown) {
       state.context = null;
       renderContext();
       renderChatHeader();

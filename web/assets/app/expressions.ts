@@ -1,6 +1,7 @@
 // 工作台 · 表情差分：情绪推断、消息到图标 URL 的映射
 import { assetUrl, getJSON } from "./api.ts";
 import { state } from "./state.ts";
+import type { ChatMessage } from "./types.ts";
 
 export const EXPRESSION_EMOTIONS = [
   "neutral",
@@ -45,7 +46,7 @@ const EMOTION_RULES = [
   { emotion: "smile", weight: 1, re: /(谢谢|欢迎|很高兴|喜欢)/i },
 ];
 
-export function inferEmotion(text: any) {
+export function inferEmotion(text: unknown) {
   const value = String(text || "");
   if (!value.trim()) return "neutral";
   let best = "neutral";
@@ -62,11 +63,11 @@ export function inferEmotion(text: any) {
   return best;
 }
 
-export function isEmotion(value: any) {
-  return EXPRESSION_EMOTIONS.includes(value);
+export function isEmotion(value: unknown) {
+  return typeof value === "string" && EXPRESSION_EMOTIONS.includes(value);
 }
 
-export function emotionForMessage(msg: any) {
+export function emotionForMessage(msg: ChatMessage) {
   const explicit = msg?.extra?.dimworld_emotion;
   if (isEmotion(explicit)) return explicit;
   const index = Number(msg?.swipe_id || 0);
@@ -74,14 +75,14 @@ export function emotionForMessage(msg: any) {
   return inferEmotion(text);
 }
 
-export function expressionSet(characterId: any) {
-  return (state.expressions || []).find((item: any) => item.character_id === characterId) || null;
+export function expressionSet(characterId: string | undefined) {
+  return (state.expressions || []).find((item) => item.character_id === characterId) || null;
 }
 
-export function expressionUrl(characterId: any, emotion: any) {
+export function expressionUrl(characterId: string | undefined, emotion: unknown) {
   if (!characterId || !isEmotion(emotion)) return "";
   const set = expressionSet(characterId);
-  const asset = set?.items?.find((item: any) => item.emotion === emotion && item.url);
+  const asset = set?.items?.find((item) => item.emotion === emotion && item.url);
   return asset?.url ? assetUrl(asset.url) : "";
 }
 

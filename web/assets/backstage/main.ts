@@ -388,11 +388,11 @@ function voiceOptions(selected: any) {
     .join("");
 }
 
-async function imageFileToPng(file: any) {
+async function imageFileToPng(file: File): Promise<Blob> {
   if (!file || !/^image\//.test(file.type)) throw new Error("请选择图片文件");
   const url = URL.createObjectURL(file);
   try {
-    const image = await new Promise<HTMLImageElement>((resolve: any, reject: any) => {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error("图片读取失败"));
@@ -406,7 +406,7 @@ async function imageFileToPng(file: any) {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("浏览器无法处理图片");
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((resolve: any) => canvas.toBlob(resolve, "image/png"));
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob) throw new Error("图片转 PNG 失败");
     return blob;
   } finally {

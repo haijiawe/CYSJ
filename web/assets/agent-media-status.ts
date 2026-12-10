@@ -1,12 +1,22 @@
 // 在 Agent 设置里显示真实图像/语音后端状态。
 // 只读 /api/settings，不改配置；拿不到状态时明确说“未知”，不猜厂商或能力。
-import { getJSON } from "./shared.ts";
+import { errorMessage, getJSON } from "./shared.ts";
+
+interface MediaServices {
+  image?: boolean;
+  image_local?: boolean;
+  image_cloud?: boolean;
+  image_model?: string;
+  tts?: boolean;
+  asr?: boolean;
+  streaming_asr?: boolean;
+}
 
 const windows = /Windows/i.test(navigator.userAgent || "");
 
-function imageText(services: any) {
+function imageText(services: MediaServices | undefined) {
   if (!services?.image) return "当前实例没有可用的图像服务；Agent 的 image.generate / image.edit 会返回 503。";
-  const parts = [];
+  const parts: string[] = [];
   parts.push(services.image_local ? "本地图像已配置" : "本地图像未配置（不会伪装成本地出图）");
   parts.push(services.image_cloud ? "云端图像已配置" : "云端图像未配置");
   if (services.image_model) parts.push(`服务端别名：${services.image_model}`);
@@ -14,7 +24,7 @@ function imageText(services: any) {
   return `图像后端：${parts.join("；")}。`;
 }
 
-function voiceText(services: any) {
+function voiceText(services: MediaServices | undefined) {
   if (!services?.tts && !services?.asr) {
     return "当前实例没有配置 TTS/ASR；语音按钮会提示不可用。";
   }
@@ -33,11 +43,11 @@ async function refresh() {
   const imageEl = document.getElementById("imageBackendStatus");
   const voiceEl = document.getElementById("voiceEngineStatus");
   try {
-    const settings = await getJSON("api/settings");
+    const settings = await getJSON<{ services?: MediaServices }>("api/settings");
     if (imageEl) imageEl.textContent = imageText(settings.services);
     if (voiceEl) voiceEl.textContent = voiceText(settings.services);
-  } catch (err: any) {
-    const message = `读取媒体状态失败：${err?.message || err}`;
+  } catch (err: unknown) {
+    const message = `读取媒体状态失败：${errorMessage(err)}`;
     if (imageEl) imageEl.textContent = message;
     if (voiceEl) voiceEl.textContent = message;
   }

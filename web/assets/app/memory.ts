@@ -1,6 +1,6 @@
 // 工作台 · 会话摘要与本轮记忆注入预览。
 // 长期记忆的增删改已迁到后台「世界 → 记忆」，这里不再维护记忆库。
-import { escapeAttr, escapeHtml, postJSON, toast } from "./api.ts";
+import { errorMessage, escapeAttr, escapeHtml, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { chatPath } from "./format.ts";
@@ -43,8 +43,8 @@ export function updateMemoryMeta() {
 
 export function setDisabledState() {
   const enabled = !!state.character && !!state.chatId;
-  $$("#presetForm input, #presetForm textarea, #presetForm select, #presetForm button, #saveSettingsBtn, #setMemorySummary, #clearMemoryBtn, #setAutoSummary, #setAutoVector").forEach((el: any) => {
-    el.disabled = !enabled;
+  $$("#presetForm input, #presetForm textarea, #presetForm select, #presetForm button, #saveSettingsBtn, #setMemorySummary, #clearMemoryBtn, #setAutoSummary, #setAutoVector").forEach((el) => {
+    (el as HTMLButtonElement).disabled = !enabled;
   });
   const generate = $("#summarizeMemoryBtn");
   if (generate) generate.disabled = !enabled || state.streaming || state.memoryGenerating;
@@ -75,8 +75,8 @@ export async function generateMemorySummary() {
         ? "摘要已生成，但超过 4000 字符；请缩短后再保存"
         : "摘要已生成，检查内容后点“保存设置”生效"
     );
-  } catch (err: any) {
-    toast(`生成摘要失败：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`生成摘要失败：${errorMessage(err)}`, true);
   } finally {
     state.memoryGenerating = false;
     if (button) button.textContent = "用当前模型生成摘要";
@@ -103,8 +103,8 @@ export async function extractChatMemory() {
       hint.textContent = `从最近 ${Number(result.transcript_messages) || 0} 条消息抽取，写入 ${count} 条长期记忆；可在后台“记忆”里治理`;
     }
     toast(count ? `已抽取 ${count} 条长期记忆` : "本轮没有发现可写入的新事实");
-  } catch (err: any) {
-    toast(`抽取记忆失败：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`抽取记忆失败：${errorMessage(err)}`, true);
   } finally {
     state.memoryExtracting = false;
     if (button) button.textContent = "从最近对话抽取长期记忆";
@@ -121,7 +121,7 @@ export function renderMemoryInjected() {
     box.innerHTML = '<div class="field-text dim">刷新上下文后显示本轮实际带进 prompt 的记忆。</div>';
     return;
   }
-  box.innerHTML = state.memoryInjected.map((hit: any) => {
+  box.innerHTML = state.memoryInjected.map((hit) => {
     const owner = String(hit.owner || "");
     const label = owner.startsWith("group_member:")
       ? "成员私有"

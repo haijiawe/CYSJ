@@ -1,6 +1,5 @@
 // 工作台 · 发送、SSE 读取与停止生成
-import {
-  apiUrl,
+import { errorMessage, isAbortError, apiUrl,
   askToken,
   clearToken,
   escapeHtml,
@@ -8,13 +7,19 @@ import {
   postJSON,
   setStatus,
   toast,
-  withToken,
-} from "./api.ts";
+  withToken, } from "./api.ts";
 import { readSSE } from "../sse.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { chatPath, effective, formatMessage } from "./format.ts";
 import { refreshUsage } from "./presets.ts";
+
+interface GenerationEvent {
+  type?: string;
+  text?: string;
+  message?: string;
+  activated_world_info?: Array<string | number>;
+}
 import { persistSettings } from "./settings.ts";
 import { loadChat } from "./chats.ts";
 import { composerInstruction } from "./composer-controls.ts";
@@ -29,7 +34,7 @@ import {
 } from "./messages.ts";
 import { refreshContext } from "./context.ts";
 
-export function setStreaming(value: any) {
+export function setStreaming(value: boolean) {
   state.streaming = value;
   const send = $("#sendBtn");
   const stop = $("#stopBtn");
@@ -42,7 +47,7 @@ export function setStreaming(value: any) {
   $("#composerInput").disabled = value;
   $("#chatSelect").disabled = value || !state.character;
   $("#newChatBtn").disabled = value;
-  $$(".msg-action").forEach((button: any) => { button.disabled = value; });
+  $$(".msg-action").forEach((button) => { (button as HTMLButtonElement).disabled = value; });
   const generate = $("#summarizeMemoryBtn");
   if (generate) generate.disabled = value || state.memoryGenerating || !state.character || !state.chatId;
   const extract = $("#extractMemoryBtn");
@@ -72,12 +77,12 @@ export async function insertNarration() {
     renderMessages();
     refreshContext(true);
     toast("旁白已插入");
-  } catch (err: any) {
-    toast(`插入旁白失败：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`插入旁白失败：${errorMessage(err)}`, true);
   }
 }
 
-export async function send(mode: any = "normal", regenerateIndex: any = null) {
+export async function send(mode = "normal", regenerateIndex: number | null = null) {
   if (state.streaming || state.memoryGenerating || !state.character || !state.chatId || !state.chatReady) return;
   const input = $("#composerInput");
   const text = input.value.trim();
@@ -93,8 +98,8 @@ export async function send(mode: any = "normal", regenerateIndex: any = null) {
   state.controller = new AbortController();
   setStreaming(true);
 
-  let target: any = null;
-  let normalRow: any = null;
+  let target: Element | null = null;
+  let normalRow: HTMLElement | null = null;
   if (mode === "normal") {
     renderMessages();
     const userRow = document.createElement("div");
@@ -107,12 +112,16 @@ export async function send(mode: any = "normal", regenerateIndex: any = null) {
         </div>`;
     $("#messages").appendChild(userRow);
     normalRow = appendStreamingBubble();
+    if (!normalRow) {
+      setStreaming(false);
+      return;
+    }
     target = normalRow.querySelector(".bubble-content");
     input.value = "";
     refreshContext(true);
   } else {
     target = mode === "regenerate"
-      ? findAssistantContent(regenerateIndex)
+      ? findAssistantContent(Number(regenerateIndex))
       : findLastAssistantContent();
     if (!target) {
       setStreaming(false);
@@ -125,7 +134,7 @@ export async function send(mode: any = "normal", regenerateIndex: any = null) {
   }
 
   const body = {
-    character_id: state.character.id,
+    character_id: state.character!.id,
     chat_id: state.chatId,
     user_input: mode === "normal" ? text : "",
     mode,
@@ -153,14 +162,15 @@ export async function send(mode: any = "normal", regenerateIndex: any = null) {
     }
     if (!res.ok) {
       let message = `${res.status} ${res.statusText}`;
-      try { message = (await res.json()).error || message; } catch (_: any) {}
+      try { message = (await res.json()).error || message; } catch {}
       throw new Error(message);
     }
-    await readSSE(res, (event: any) => {
+    await readSSE<GenerationEvent>(res, (event) => {
+      if (!target) return;
       if (event.type === "reasoning") {
         renderReasoning(target, event.text || "");
       } else if (event.type === "delta") {
-        appendDelta(target, event.text);
+        appendDelta(target, event.text || "");
       } else if (event.type === "done") {
         toast("生成完成");
         // 世界书 automationId 由快捷回复模块监听；用事件解耦，避免
@@ -175,20 +185,21 @@ export async function send(mode: any = "normal", regenerateIndex: any = null) {
       }
     });
     setStreaming(false);
-    await loadChat(state.character.id, state.chatId);
-  } catch (err: any) {
-    if (err.name === "AbortError") {
+    await loadChat(state.character!.id, state.chatId);
+  } catch (err: unknown) {
+    if (isAbortError(err)) {
       setStreaming(false);
-      await loadChat(state.character.id, state.chatId).catch((err: any) => console.warn("后台操作失败", err));
+      await loadChat(state.character!.id, state.chatId).catch((err: unknown) => console.warn("后台操作失败", err));
       return;
     }
     setStreaming(false);
-    if (target && !target.textContent.trim()) target.textContent = "（生成失败）";
-    toast(`生成失败：${err.message}`, true);
-    await loadChat(state.character.id, state.chatId).catch((err: any) => console.warn("后台操作失败", err));
+    const failedTarget = target;
+    if (failedTarget && !failedTarget.textContent?.trim()) failedTarget.textContent = "（生成失败）";
+    toast(`生成失败：${errorMessage(err)}`, true);
+    await loadChat(state.character!.id, state.chatId).catch((err: unknown) => console.warn("后台操作失败", err));
   } finally {
     state.controller = null;
     if (!$("#stopBtn").hidden) setStreaming(false);
-    refreshUsage().catch((err: any) => console.warn("后台操作失败", err));
+    refreshUsage().catch((err: unknown) => console.warn("后台操作失败", err));
   }
 }

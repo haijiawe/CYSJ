@@ -1,68 +1,95 @@
 // 工作台 · 全局 UI 状态
 import { getGroupSession } from "../group-session.ts";
+import type {
+  ActorRecord,
+  CharacterCard,
+  ChatRecord,
+  ChatSearchHit,
+  ChatSettings,
+  ContextInfo,
+  CustomPromptEntry,
+  ExpressionSet,
+  GlobalSettings,
+  GroupRecord,
+  GroupSession,
+  MemoryHit,
+  ModelCatalogEntry,
+  Persona,
+  PresetRecord,
+  QuickReply,
+  RecentChatHit,
+  SceneRecord,
+  ServerInfo,
+  Usage,
+  WorldEntry,
+  WorldRecord,
+} from "./types.ts";
 
 export { clearGroupSession, setGroupSession } from "../group-session.ts";
 
 export type SceneMode = "single" | "group";
 export type ComposerMode = "narrative" | "dialogue";
 
+export type ModalConfirmState = () => void | Promise<void>;
+
 /**
- * 工作台的前端状态。这里先覆盖会被多个模块读写的字段；
- * 其余逐步收窄，避免一次性重写把运行时行为带偏。
+ * 工作台的前端状态。字段类型以工作台实际读取的 JSON 为准；
+ * 后端新增字段不会被这里拒绝，但前端访问时必须先声明。
  */
 export interface AppState {
-  characters: any[];
-  character: any;
-  actor: any;
-  actors: any[];
-  worlds: any[];
-  groups: any[];
-  scenes: any[];
-  scene: any;
+  characters: CharacterCard[];
+  character: CharacterCard | null;
+  actor: ActorRecord | null;
+  actors: ActorRecord[];
+  worlds: WorldRecord[];
+  groups: GroupRecord[];
+  scenes: SceneRecord[];
+  scene: SceneRecord | null;
   sceneMode: SceneMode;
-  sceneChats: any[];
+  sceneChats: string[];
   sceneSpeakerId: string;
   activeWorld: string;
-  groupChat: any;
+  groupChat: ChatRecord | null;
   groupChatId: string;
-  chats: any[];
+  chats: string[];
   chatId: string | null;
   chatReady: boolean;
-  chatRevision: string | number | null;
-  chatSettingsRevision: string | number | null;
-  chat: any;
-  server: any;
-  globalSettings: any;
-  presets: any[];
+  chatRevision: string | null;
+  chatSettingsRevision: string | null;
+  chat: ChatRecord | null;
+  server: ServerInfo | null;
+  globalSettings: GlobalSettings | null;
+  presets: PresetRecord[];
   /** 网关 /v1/models 的型号、上下文、输出上限与思考档位。 */
-  modelCatalog: any[];
+  modelCatalog: ModelCatalogEntry[];
   modelCatalogDefault: string;
   modelCatalogCurrent: string;
-  usage: any;
-  expressions: any[];
-  readonly groupSession: any;
-  chatSettings: Record<string, any>;
-  customPromptDraft: any;
-  worldEntries: any[];
-  context: any;
+  usage: Usage | null;
+  expressions: ExpressionSet[];
+  readonly groupSession: GroupSession | null;
+  chatSettings: ChatSettings;
+  customPromptDraft: CustomPromptEntry[] | null;
+  worldEntries: WorldEntry[];
+  context: ContextInfo | null;
   streaming: boolean;
   memoryGenerating: boolean;
-  memoryInjected: any[];
+  memoryExtracting: boolean;
+  narrating: boolean;
+  memoryInjected: MemoryHit[];
   controller: AbortController | null;
   activeTab: string;
   composerMode: ComposerMode;
   composerPerspective: string;
   composerLanguage: string;
   greetingIndex: number;
-  promptOrderDraft: any;
-  quickReplies: any[];
-  personas: any[];
-  recentChats: any[];
-  chatSearchHits: any[];
+  promptOrderDraft: string[] | null;
+  quickReplies: QuickReply[];
+  personas: Persona[];
+  recentChats: RecentChatHit[];
+  chatSearchHits: ChatSearchHit[];
   searchTimer: number;
   contextTimer: number;
-  modalConfirm: any;
-  [key: string]: any;
+  modalConfirm: ModalConfirmState | null;
 }
 
 export const state: AppState = {
@@ -107,6 +134,8 @@ export const state: AppState = {
   context: null,
   streaming: false,
   memoryGenerating: false,
+  memoryExtracting: false,
+  narrating: false,
   memoryInjected: [],
   controller: null,
   activeTab: "character",

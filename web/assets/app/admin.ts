@@ -4,14 +4,27 @@ import { toast } from "./api.ts";
 import { closeStageOverlays } from "./shell.ts";
 import { clearGroupSession } from "./state.ts";
 
-let controller: any = null;
-let tabs: any = null;
+interface BackstageController {
+  getTab(): string;
+  setTab(tab: string): void;
+  destroy?(): void;
+}
+
+interface BackstageModule {
+  mountBackstage(
+    root: HTMLElement,
+    options: { tab: string; onTabChange: (tab: string) => void },
+  ): BackstageController;
+}
+
+let controller: BackstageController | null = null;
+let tabs: Set<string> | null = null;
 let opened = false;
 let pending = false;
 let stageTitle = "";
 let openToken = 0;
-let stylePromise: any = null;
-let modulePromise: any = null;
+let stylePromise: Promise<void> | null = null;
+let modulePromise: Promise<BackstageModule> | null = null;
 
 const STAGE_INERT = [".app", "#intermission", "#modal"];
 const FOCUSABLE = [
@@ -32,14 +45,14 @@ function tabSet() {
   if (!tabs) {
     tabs = new Set(
       [...document.querySelectorAll("#adminView [data-tab]")]
-        .map((button: any) => button.dataset.tab)
+        .map((button) => (button as HTMLElement).dataset.tab || "")
         .filter(Boolean),
     );
   }
   return tabs;
 }
 
-function normalizeTab(tab: any) {
+function normalizeTab(tab: string) {
   return tabSet().has(tab) ? tab : "characters";
 }
 
@@ -53,13 +66,13 @@ function tabFromHash() {
   return tabSet().has(head) ? head : null;
 }
 
-function writeHash(tab: any) {
+function writeHash(tab: string) {
   const hash = `#admin/${normalizeTab(tab)}`;
   if (location.hash === hash) return;
   history.replaceState(null, "", hash);
 }
 
-function setTitle(tab: any) {
+function setTitle(tab: string) {
   const button = document.querySelector(`#adminView [data-tab="${tab}"]`);
   const label = button?.querySelector("span")?.textContent?.trim()
     || button?.textContent?.trim()
@@ -67,7 +80,7 @@ function setTitle(tab: any) {
   document.title = `后台 · ${label} · 次元世界`;
 }
 
-function setStageInert(inert: any) {
+function setStageInert(inert: boolean) {
   for (const selector of STAGE_INERT) {
     document.querySelector(selector)?.toggleAttribute("inert", inert);
   }
@@ -75,7 +88,7 @@ function setStageInert(inert: any) {
 
 function loadStyles() {
   if (stylePromise) return stylePromise;
-  stylePromise = new Promise<void>((resolve: any, reject: any) => {
+  stylePromise = new Promise<void>((resolve, reject) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = new URL("../backstage.css", import.meta.url).href;
@@ -96,7 +109,7 @@ function loadStyles() {
 function loadModule() {
   if (!modulePromise) {
     const moduleUrl = new URL("../dist/backstage.js?v=20261210strict1", import.meta.url).href;
-    modulePromise = import(moduleUrl).catch((error: any) => {
+    modulePromise = (import(moduleUrl) as Promise<BackstageModule>).catch((error: unknown) => {
       modulePromise = null;
       throw error;
     });
@@ -109,14 +122,14 @@ async function ensureBackstage() {
   return loadModule();
 }
 
-function handleTabChange(tab: any) {
+function handleTabChange(tab: string) {
   if (!opened) return;
   if (tab !== "groups") clearGroupSession();
   writeHash(tab);
   setTitle(tab);
 }
 
-function enter(root: any) {
+function enter(root: HTMLElement) {
   pending = false;
   if (opened) return;
   closeStageOverlays();
@@ -126,7 +139,7 @@ function enter(root: any) {
   setStageInert(true);
 }
 
-function leave(root: any) {
+function leave(root: HTMLElement) {
   opened = false;
   pending = false;
   clearGroupSession();
@@ -147,7 +160,7 @@ function close() {
   document.getElementById("panelMenuBtn")?.focus({ preventScroll: true });
 }
 
-async function open(tab: any = "characters") {
+async function open(tab = "characters") {
   const root = view();
   if (!root) return;
   const modal = document.getElementById("modal");
@@ -165,7 +178,7 @@ async function open(tab: any = "characters") {
   let mod;
   try {
     mod = await ensureBackstage();
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (token !== openToken) return;
     console.error(error);
     close();
@@ -183,7 +196,7 @@ async function open(tab: any = "characters") {
     } else if (controller.getTab() !== next) {
       controller.setTab(next);
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (token !== openToken) return;
     console.error(error);
     close();
@@ -205,21 +218,21 @@ async function open(tab: any = "characters") {
 function syncFromHash() {
   const tab = tabFromHash();
   if (tab) {
-    open(tab).catch((error: any) => console.error(error));
+    open(tab).catch((error: unknown) => console.error(error));
   } else if (opened || pending) {
     close();
   }
 }
 
-function focusables(root: any) {
-  return [...root.querySelectorAll(FOCUSABLE)].filter((element: any) => (
+function focusables(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => (
     !element.closest("[hidden]")
     && !element.closest('[aria-hidden="true"]')
     && element.getClientRects().length > 0
   ));
 }
 
-function onKeydown(event: any) {
+function onKeydown(event: KeyboardEvent) {
   if (!opened || event.defaultPrevented) return;
   if (event.key === "Escape") {
     event.preventDefault();
@@ -248,10 +261,10 @@ function onKeydown(event: any) {
   }
 }
 
-function onFocusIn(event: any) {
+function onFocusIn(event: FocusEvent) {
   if (!opened) return;
   const root = view();
-  if (root && !root.contains(event.target)) {
+  if (root && !(event.target instanceof Node && root.contains(event.target))) {
     root.focus({ preventScroll: true });
   }
 }

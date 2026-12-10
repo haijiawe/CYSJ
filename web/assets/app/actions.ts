@@ -6,11 +6,11 @@ import { chatPath, messageText } from "./format.ts";
 import { loadChat } from "./chats.ts";
 import { send } from "./generate.ts";
 
-export async function copyText(text: any) {
+export async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text);
     toast("已复制");
-  } catch (_: any) {
+  } catch {
     toast("复制失败，浏览器不允许访问剪贴板", true);
   }
 }
@@ -27,7 +27,7 @@ export function openModal({
   body: string;
   confirmText?: string;
   onOpen?: (() => void) | null;
-  onConfirm?: (() => Promise<void>) | null;
+  onConfirm?: (() => void | Promise<void>) | null;
   danger?: boolean;
 }) {
   const modal = $("#modal");
@@ -46,7 +46,7 @@ export function closeModal() {
   state.modalConfirm = null;
 }
 
-export async function editMessage(index: any) {
+export async function editMessage(index: number) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   openModal({
@@ -62,13 +62,13 @@ export async function editMessage(index: any) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ mes: value }),
       });
-      await loadChat(state.character.id, state.chatId);
+      await loadChat(state.character!.id, state.chatId);
       toast("消息已更新");
     },
   });
 }
 
-export function editStoryDay(index: any) {
+export function editStoryDay(index: number) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   const current = msg.extra?.story_day;
@@ -90,13 +90,13 @@ export function editStoryDay(index: any) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ day }),
       });
-      await loadChat(state.character.id, state.chatId);
+      await loadChat(state.character!.id, state.chatId);
       toast(day === null ? "已清掉时间标记" : `已设为第 ${day} 天`);
     },
   });
 }
 
-export function deleteMessage(index: any) {
+export function deleteMessage(index: number) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   openModal({
@@ -106,30 +106,30 @@ export function deleteMessage(index: any) {
     danger: true,
     onConfirm: async () => {
       await getJSON(`${chatPath()}/messages/${index}`, { method: "DELETE" });
-      await loadChat(state.character.id, state.chatId);
+      await loadChat(state.character!.id, state.chatId);
       toast("消息已删除");
     },
   });
 }
 
-export async function branchMessage(index: any) {
+export async function branchMessage(index: number) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
-  const result = await postJSON(`${chatPath()}/branch`, { message_index: index });
-  await loadChat(state.character.id, result.chat_id);
+  const result = await postJSON<{ chat_id: string }>(`${chatPath()}/branch`, { message_index: index });
+  await loadChat(state.character!.id, result.chat_id);
   toast(`已从第 ${index + 1} 条消息创建分支：${result.chat_id}`);
 }
 
-export async function changeSwipe(index: any, dir: any) {
+export async function changeSwipe(index: number, dir: number) {
   const msg = state.chat?.messages?.[index];
   if (!msg || !msg.swipes?.length) return;
   const next = (msg.swipe_id || 0) + dir;
   if (next < 0 || next >= msg.swipes.length) return;
   await postJSON(`${chatPath()}/messages/${index}/swipe`, { swipe_id: next });
-  await loadChat(state.character.id, state.chatId);
+  await loadChat(state.character!.id, state.chatId);
 }
 
-export async function toggleHidden(index: any) {
+export async function toggleHidden(index: number) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   await getJSON(`${chatPath()}/messages/${index}`, {
@@ -140,16 +140,16 @@ export async function toggleHidden(index: any) {
       hidden: !msg.extra?.dimworld_hidden,
     }),
   });
-  await loadChat(state.character.id, state.chatId);
+  await loadChat(state.character!.id, state.chatId);
   toast(msg.extra?.dimworld_hidden ? "消息已恢复" : "消息已隐藏，不再进入上下文");
 }
 
-export async function addBookmark(index: any) {
+export async function addBookmark(index: number) {
   await postJSON(`${chatPath()}/bookmarks`, { message_index: index, label: "" });
   toast("已加书签");
 }
 
-export function addSwipe(index: any) {
+export function addSwipe(index: number) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
   openModal({
@@ -160,13 +160,13 @@ export function addSwipe(index: any) {
       const value = $("#modalEditor").value.trim();
       if (!value) throw new Error("候选不能为空");
       await postJSON(`${chatPath()}/messages/${index}/swipes`, { text: value });
-      await loadChat(state.character.id, state.chatId);
+      await loadChat(state.character!.id, state.chatId);
       toast("已新增候选");
     },
   });
 }
 
-export function deleteSwipe(index: any) {
+export function deleteSwipe(index: number) {
   const msg = state.chat?.messages?.[index];
   if (!msg || !msg.swipes?.length || msg.swipes.length <= 1) return;
   const current = Math.min(msg.swipe_id || 0, msg.swipes.length - 1);
@@ -177,29 +177,30 @@ export function deleteSwipe(index: any) {
     danger: true,
     onConfirm: async () => {
       await getJSON(`${chatPath()}/messages/${index}/swipes/${current}`, { method: "DELETE" });
-      await loadChat(state.character.id, state.chatId);
+      await loadChat(state.character!.id, state.chatId);
       toast("候选已删除");
     },
   });
 }
 
-function closeMessageTools(except: any = null) {
-  document.querySelectorAll(".msg.actions-open, .memory.actions-open").forEach((row: any) => {
+function closeMessageTools(except: Element | null = null) {
+  document.querySelectorAll(".msg.actions-open, .memory.actions-open").forEach((row) => {
     if (row === except) return;
     row.classList.remove("actions-open");
     row.querySelector(".msg-tools-toggle")?.setAttribute("aria-expanded", "false");
   });
 }
 
-export async function handleMessageAction(event: any) {
-  const button = event.target.closest("[data-action]");
+export async function handleMessageAction(event: MouseEvent) {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest<HTMLElement>("[data-action]");
   if (!button) return;
   // 旁白渲染成 .memory 而不是 .msg，所以按 data-index 找行，不能写死 .msg。
-  const row = button.closest("[data-index]");
+  const row = button.closest<HTMLElement>("[data-index]");
   if (!row) return;
   const index = Number(row.dataset.index);
   if (!Number.isInteger(index)) return;
-  const action = button.dataset.action;
+  const action = button.dataset.action || "";
   if (action === "toggle-actions") {
     const open = !row.classList.contains("actions-open");
     closeMessageTools(row);
@@ -242,7 +243,8 @@ export async function handleMessageAction(event: any) {
   closeMessageTools();
 }
 
-document.addEventListener("click", (event: any) => {
+document.addEventListener("click", (event: MouseEvent) => {
+  if (!(event.target instanceof Element)) return;
   if (event.target.closest(".msg-tools")) return;
   closeMessageTools();
 });

@@ -28,7 +28,7 @@ function reasoningOptionsHtml(selected: string, levels: string[]): string {
     : "跟随会话/预设（不指定）";
   const options = [
     `<option value=""${value ? "" : " selected"}>${followLabel}</option>`,
-    ...supported.map((level: any) => {
+    ...supported.map((level) => {
       const label = EFFORT_LABELS[level] || level;
       const suffix = levels.includes(level) ? "" : " · 该模型未声明";
       return `<option value="${escapeAttr(level)}"${level === value ? " selected" : ""}>${escapeHtml(label + suffix)}</option>`;
@@ -51,7 +51,7 @@ export function refreshActorModelMeta() {
 }
 
 
-export function fieldBlock(label: any, text: any, extra: any = "") {
+export function fieldBlock(label: string, text: unknown, extra = "") {
   const empty = !String(text || "").trim();
   return `
       <div class="field">
@@ -78,7 +78,7 @@ export function renderCharacterInspector() {
   const actorLevels = reasoningLevelsFor(actorModelId);
   const actorEffort = String(state.actor?.reasoning_effort || "");
   const modelOptions = (state.modelCatalog || [])
-    .map((entry: any) => {
+    .map((entry) => {
       const id = String(entry?.id || "").trim();
       if (!id) return "";
       const label = entry?.display_name ? ` — ${entry.display_name}` : "";
@@ -94,7 +94,7 @@ export function renderCharacterInspector() {
           <div class="portrait-name">${escapeHtml(character.name)}</div>
           <div class="portrait-tags">
             <span class="pill brass">${escapeHtml(tags[0] || "角色卡")}</span>
-            ${tags.slice(1).map((tag: any) => `<span class="pill">${escapeHtml(tag)}</span>`).join("")}
+            ${tags.slice(1).map((tag) => `<span class="pill">${escapeHtml(tag)}</span>`).join("")}
           </div>
         </div>
       </div>
@@ -107,7 +107,7 @@ export function renderCharacterInspector() {
         <div class="field-head"><span class="field-label">开场白</span><span class="spacer"></span><span class="badge">${greetings.length} 条</span></div>
         <div class="greeting-picker">
           <select id="greetingSelect" class="chat-select greeting-select" aria-label="选择开场白">
-            ${greetings.map((item: any, index: any) => `<option value="${index}"${index === greetingIndex ? " selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+            ${greetings.map((item, index) => `<option value="${index}"${index === greetingIndex ? " selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
           </select>
           <button class="ghost-btn" type="button" data-action="new-chat-greeting">用此开场新建</button>
         </div>
@@ -120,7 +120,7 @@ export function renderCharacterInspector() {
       ${fieldBlock("后置指令", character.post_history_instructions, `<span class="badge">末尾注入</span>`)}
       <div class="field">
         <div class="field-head"><span class="field-label">Actor 设置</span><span class="spacer"></span><span class="badge">${state.actor?.kind || "character"}</span></div>
-        <label class="field-input-label" style="margin-top:8px">显示名<input class="field-input" id="actorDisplayName" type="text" value="${escapeAttr(state.actor?.display_name || state.character.name || "")}" placeholder="群里显示的名字"></label>
+        <label class="field-input-label" style="margin-top:8px">显示名<input class="field-input" id="actorDisplayName" type="text" value="${escapeAttr(state.actor?.display_name || character.name || "")}" placeholder="群里显示的名字"></label>
         <label class="field-input-label" style="margin-top:8px">阵营<input class="field-input" id="actorFaction" type="text" value="${escapeAttr(state.actor?.faction || "")}" placeholder="例如：北境商会"></label>
         <label class="field-input-label" style="margin-top:8px">长期目标<textarea class="field-input" id="actorGoal" rows="2" placeholder="例如：查清师父的死因，但不暴露身份">${escapeAttr(state.actor?.goal || "")}</textarea></label>
         <div class="field-text dim">导演会按这个目标给没开口的角色写暗线；留空时由导演从角色描述里推断短期意图。</div>
@@ -161,16 +161,16 @@ export function renderWorld() {
     return;
   }
   const entries = state.worldEntries || [];
-  const disabled = new Set(state.chatSettings?.disabled_world_info || []);
-  const active = entries.filter((entry: any) => !entry.disable && !disabled.has(entry.uid));
+  const disabled = new Set((state.chatSettings?.disabled_world_info || []).map(Number));
+  const active = entries.filter((entry) => !entry.disable && !disabled.has(Number(entry.uid)));
   if (count) count.textContent = `${active.length} / ${entries.length}`;
   if (!entries.length) {
     list.innerHTML = `<div class="empty-state small"><span>没有可用的世界书条目。角色卡内嵌书或 data/worlds 里放 JSON。</span></div>`;
     renderWorldParams();
     return;
   }
-  list.innerHTML = entries.map((entry: any) => {
-    const on = !entry.disable && !disabled.has(entry.uid);
+  list.innerHTML = entries.map((entry) => {
+    const on = !entry.disable && !disabled.has(Number(entry.uid));
     const keys = (entry.key || []).join(" / ");
     const title = entry.comment || (entry.key || [])[0] || `条目 ${entry.uid}`;
     return `
@@ -193,17 +193,17 @@ export function renderWorldParams() {
   const disabled = state.chatSettings?.disabled_world_info?.length || 0;
   root.innerHTML = `
       <div class="model-row"><span>扫描深度（最近消息）</span><span>${escapeHtml(defaults.scan_depth ?? "—")} 条</span></div>
-      ${defaults.world_info_min_activations > 0 ? `<div class="model-row"><span>世界书最小激活</span><span>${escapeHtml(defaults.world_info_min_activations)} 条${defaults.world_info_min_activations_depth_max > 0 ? ` · 最深 ${escapeHtml(defaults.world_info_min_activations_depth_max)} 条` : ""}</span></div>` : ""}
+      ${Number(defaults.world_info_min_activations) > 0 ? `<div class="model-row"><span>世界书最小激活</span><span>${escapeHtml(defaults.world_info_min_activations)} 条${Number(defaults.world_info_min_activations_depth_max) > 0 ? ` · 最深 ${escapeHtml(defaults.world_info_min_activations_depth_max)} 条` : ""}</span></div>` : ""}
       <div class="model-row"><span>世界书预算</span><span>${Math.round((defaults.world_info_budget_ratio ?? 0) * 100)}%</span></div>
       <div class="model-row"><span>注入顺序</span><span>before → after → depth</span></div>
       <div class="model-row"><span>本会话关闭</span><span>${disabled} 条</span></div>`;
 }
 
-export async function toggleWorld(uid: any) {
+export async function toggleWorld(uid: number) {
   if (!state.chatId) return;
-  const entry = state.worldEntries.find((item: any) => item.uid === uid);
+  const entry = state.worldEntries.find((item) => item.uid === uid);
   if (!entry || entry.disable) return;
-  const disabled = new Set(state.chatSettings?.disabled_world_info || []);
+  const disabled = new Set((state.chatSettings?.disabled_world_info || []).map(Number));
   if (disabled.has(uid)) disabled.delete(uid); else disabled.add(uid);
   state.chatSettings = { ...state.chatSettings, disabled_world_info: [...disabled] };
   renderWorld();

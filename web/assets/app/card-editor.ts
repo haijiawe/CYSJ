@@ -3,7 +3,7 @@
 // 只读写 `api/characters/{id}`，不改聊天、不改 Actor 侧车。角色卡字段分工和酒馆
 // 一致：description 写客观事实，personality 写短行为倾向，scenario 写当下情境，
 // mes_example 写语气样本。编辑器里把这条规则直接写在字段提示上。
-import { escapeAttr, escapeHtml, getJSON, putJSON, toast } from "./api.ts";
+import { errorMessage, escapeAttr, escapeHtml, getJSON, putJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { openModal } from "./actions.ts";
@@ -68,9 +68,10 @@ export async function openCharacterCardEditor() {
   let card = state.character;
   try {
     card = await getJSON(`api/characters/${encodeURIComponent(id)}`);
-  } catch (err: any) {
-    toast(`读取角色卡失败：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`读取角色卡失败：${errorMessage(err)}`, true);
   }
+  if (!card) return;
 
   const depth = card.depth_prompt || {};
   const body = `
@@ -144,7 +145,7 @@ export async function openCharacterCardEditor() {
           </label>
           <label class="field-input-label" style="flex:1">角色
             <select class="field-input" id="cardDepthRole">
-              ${["system", "user", "assistant"].map((role: any) => `<option value="${role}"${(depth.role || "system") === role ? " selected" : ""}>${role}</option>`).join("")}
+              ${["system", "user", "assistant"].map((role) => `<option value="${role}"${(depth.role || "system") === role ? " selected" : ""}>${role}</option>`).join("")}
             </select>
           </label>
         </div>
@@ -187,7 +188,7 @@ export async function openCharacterCardEditor() {
       };
       const saved = await putJSON(`api/characters/${encodeURIComponent(id)}`, payload);
       state.character = { ...(state.character || {}), ...saved };
-      const index = (state.characters || []).findIndex((item: any) => item.id === id);
+      const index = (state.characters || []).findIndex((item) => item.id === id);
       if (index >= 0) state.characters[index] = { ...state.characters[index], ...saved };
       renderCharacterInspector();
       renderCharacters();

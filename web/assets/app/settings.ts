@@ -1,6 +1,7 @@
 // 工作台 · 设置表单、logit_bias 与 Persona
-import { firstChar, putJSON, putJSONWithMeta, toast } from "./api.ts";
+import { errorMessage, firstChar, putJSON, putJSONWithMeta, toast } from "./api.ts";
 import { state } from "./state.ts";
+import type { ActorRecord } from "./types.ts";
 import { $ } from "./dom.ts";
 import { effective, settingsPath } from "./format.ts";
 import { collectCustomPromptsFromDom, currentPromptOrder, renderPreset } from "./presets.ts";
@@ -9,14 +10,14 @@ import { renderCharacterInspector, renderWorld } from "./inspector.ts";
 import { renderMemory } from "./memory.ts";
 import { refreshContext, renderRailContext } from "./context.ts";
 
-export function numberOrNull(value: any) {
+export function numberOrNull(value: unknown): number | null {
   const trimmed = String(value ?? "").trim();
   if (!trimmed) return null;
   const number = Number(trimmed);
   return Number.isFinite(number) ? number : null;
 }
 
-export function parseLogitBias(value: any) {
+export function parseLogitBias(value: unknown): Record<string, number> | null {
   const trimmed = String(value ?? "").trim();
   if (!trimmed) return null;
   const parsed = JSON.parse(trimmed);
@@ -34,15 +35,15 @@ export function parseLogitBias(value: any) {
   return result;
 }
 
-export function formatLogitBias(value: any) {
+export function formatLogitBias(value: unknown) {
   return value && Object.keys(value).length ? JSON.stringify(value) : "";
 }
 
-export function templateToInput(value: any) {
+export function templateToInput(value: unknown) {
   return String(value ?? "").replace(/\n/g, "\\n").replace(/\t/g, "\\t");
 }
 
-export function templateFromInput(value: any) {
+export function templateFromInput(value: unknown) {
   return String(value ?? "").replace(/\\n/g, "\n").replace(/\\t/g, "\t");
 }
 
@@ -102,17 +103,17 @@ export function buildSettingsFromForm() {
   };
 }
 
-export async function persistSettings(showToast: any = true) {
+export async function persistSettings(showToast = true) {
   if (!state.chatReady || !state.character || !state.chatId) return false;
   let settings;
   try {
     settings = buildSettingsFromForm();
-  } catch (err: any) {
-    toast(`设置未保存：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`设置未保存：${errorMessage(err)}`, true);
     return false;
   }
   try {
-    const headers = state.chatSettingsRevision
+    const headers: Record<string, string> = state.chatSettingsRevision
       ? { "if-match": state.chatSettingsRevision }
       : {};
     const { data: saved, response } = await putJSONWithMeta(settingsPath(), settings, { headers });
@@ -129,17 +130,17 @@ export async function persistSettings(showToast: any = true) {
     renderChatHeader();
     refreshContext(true);
     return true;
-  } catch (err: any) {
-    toast(`保存失败：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`保存失败：${errorMessage(err)}`, true);
     return false;
   }
 }
 
 export async function saveActorSettings() {
   if (!state.character?.id) return;
-  const current = state.actor || {};
+  const current: Partial<ActorRecord> = state.actor || {};
   const currentPolicy = current.memory_policy || {};
-  const boolOr = (selector: any, fallback: any) => {
+  const boolOr = (selector: string, fallback: boolean) => {
     const node = $(selector);
     return node ? !!node.checked : fallback;
   };
@@ -154,9 +155,9 @@ export async function saveActorSettings() {
     auto_scene: boolOr("#actorAutoScene", !!currentPolicy.auto_scene),
   };
   try {
-    state.actor = await putJSON(`api/actors/${encodeURIComponent(state.character.id)}`, {
+    state.actor = await putJSON(`api/actors/${encodeURIComponent(state.character!.id)}`, {
       ...current,
-      id: state.character.id,
+      id: state.character!.id,
       kind: current.kind || "character",
       display_name: $("#actorDisplayName")?.value.trim() || state.character.name,
       faction: $("#actorFaction")?.value.trim() || null,
@@ -170,8 +171,8 @@ export async function saveActorSettings() {
     toast("Actor 设置已保存");
     renderCharacterInspector();
     refreshContext(true);
-  } catch (err: any) {
-    toast(`保存 Actor 失败：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`保存 Actor 失败：${errorMessage(err)}`, true);
   }
 }
 

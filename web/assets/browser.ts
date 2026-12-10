@@ -3,34 +3,62 @@
 // 点击、输入和 Agent 的 browser.* 共用同一个 Chrome 会话。
 // `?embed=1` 时由 /agent 的右侧分栏承载，页面会隐藏自己的顶栏并把状态回传给父页面。
 
-import { apiUrl, assetUrl, getJSON, postJSON, toast } from "./shared.ts";
+import { errorMessage, apiUrl, assetUrl, getJSON, postJSON, toast } from "./shared.ts";
 
 if (new URLSearchParams(window.location.search).get("embed") === "1") {
   document.documentElement.classList.add("browser-embed");
 }
 const embed = document.documentElement.classList.contains("browser-embed");
-const $ = (id: string): any => document.getElementById(id);
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+interface BrowserElementInfo {
+  tag?: string;
+  selector?: string;
+  text?: string;
+  name?: string;
+  href?: string;
+  type?: string;
+  [key: string]: unknown;
+}
+
+interface BrowserScreenshot {
+  url?: string;
+  viewport_width?: number;
+  viewport_height?: number;
+  width?: number;
+  height?: number;
+  [key: string]: unknown;
+}
+
+interface BrowserPageState {
+  url?: string;
+  title?: string;
+  screenshot?: BrowserScreenshot | null;
+  elements?: BrowserElementInfo[];
+  [key: string]: unknown;
+}
+
 const el = {
-  back: $("browserBack"),
-  forward: $("browserForward"),
-  reload: $("browserReload"),
-  scrollUp: $("browserScrollUp"),
-  scrollDown: $("browserScrollDown"),
-  addressForm: $("browserAddressForm"),
-  address: $("browserAddress"),
+  back: $<HTMLButtonElement>("browserBack"),
+  forward: $<HTMLButtonElement>("browserForward"),
+  reload: $<HTMLButtonElement>("browserReload"),
+  scrollUp: $<HTMLButtonElement>("browserScrollUp"),
+  scrollDown: $<HTMLButtonElement>("browserScrollDown"),
+  addressForm: $<HTMLFormElement>("browserAddressForm"),
+  address: $<HTMLInputElement>("browserAddress"),
   status: $("browserStatus"),
-  newTab: $("browserNewTab"),
+  newTab: $<HTMLButtonElement>("browserNewTab"),
   shotWrap: $("browserShotWrap"),
-  shot: $("browserShot"),
+  shot: $<HTMLImageElement>("browserShot"),
   empty: $("browserEmpty"),
   shotHint: $("browserShotHint"),
   viewportMeta: $("browserViewportMeta"),
   elements: $("browserElements"),
   elementCount: $("browserElementCount"),
-  typeText: $("browserTypeText"),
-  typeSend: $("browserTypeSend"),
-  typeSubmit: $("browserTypeSubmit"),
-  closeChrome: $("browserCloseChrome"),
+  typeText: $<HTMLInputElement>("browserTypeText"),
+  typeSend: $<HTMLButtonElement>("browserTypeSend"),
+  typeSubmit: $<HTMLInputElement>("browserTypeSubmit"),
+  closeChrome: $<HTMLButtonElement>("browserCloseChrome"),
 };
 
 const state = {
@@ -44,7 +72,7 @@ const state = {
   lastError: "",
 };
 
-function setStatus(text: any, kind: any = "ok") {
+function setStatus(text: string, kind = "ok") {
   const label = el.status?.querySelector("span");
   if (label) label.textContent = text;
   el.status?.classList.toggle("is-error", kind === "error");
@@ -53,7 +81,7 @@ function setStatus(text: any, kind: any = "ok") {
 
 /// 嵌入 /agent 时把当前页面状态回传给父页面，父页面只做标题/状态展示，
 /// 不复制任何浏览器操作，避免出现第二套会话。
-function notifyParent(extra: any = {}) {
+function notifyParent(extra: Record<string, unknown> = {}) {
   if (!embed || window.parent === window) return;
   try {
     window.parent.postMessage(
@@ -67,10 +95,10 @@ function notifyParent(extra: any = {}) {
       },
       window.location.origin,
     );
-  } catch (_: any) {}
+  } catch {}
 }
 
-function setBusy(value: any) {
+function setBusy(value: boolean) {
   el.typeSend.disabled = value;
   el.back.disabled = value;
   el.forward.disabled = value;
@@ -79,7 +107,7 @@ function setBusy(value: any) {
   el.scrollDown.disabled = value;
 }
 
-function normalizeAddress(raw: any) {
+function normalizeAddress(raw: unknown) {
   let value = String(raw || "").trim();
   if (!value) return "";
   if (/^https?:\/\//i.test(value)) return value;
@@ -88,11 +116,12 @@ function normalizeAddress(raw: any) {
   return `https://${value}`;
 }
 
-function displayUrl(url: any) {
-  return !url || url === "about:blank" ? "" : url;
+function displayUrl(url: unknown) {
+  const text = String(url || "");
+  return text === "about:blank" ? "" : text;
 }
 
-function setEmpty(title: any, detail: any) {
+function setEmpty(title: string, detail: string) {
   el.empty.hidden = false;
   el.shot.hidden = true;
   el.shotHint.hidden = true;
@@ -103,7 +132,7 @@ function setEmpty(title: any, detail: any) {
   if (paragraph && detail) paragraph.textContent = detail;
 }
 
-function renderElements(elements: any, blank: any = false) {
+function renderElements(elements: BrowserElementInfo[], blank = false) {
   const list = Array.isArray(elements) ? elements.slice(0, 60) : [];
   el.elementCount.textContent = String(list.length);
   el.elements.replaceChildren();
@@ -164,12 +193,12 @@ function renderElements(elements: any, blank: any = false) {
   }
 }
 
-function textareaLabel(item: any) {
+function textareaLabel(item: BrowserElementInfo) {
   const text = String(item?.text || item?.name || "").replace(/\s+/g, " ").trim();
   return text ? `“${text.slice(0, 24)}”` : String(item?.tag || "输入框");
 }
 
-function applyState(data: any) {
+function applyState(data: BrowserPageState) {
   const screenshot = data?.screenshot || null;
   const url = String(data?.url || "");
   const isBlank = !url || url === "about:blank";
@@ -203,7 +232,7 @@ function applyState(data: any) {
     el.viewportMeta.textContent = "";
   }
 
-  renderElements(data?.elements, isBlank);
+  renderElements(data.elements || [], isBlank);
   if (isBlank) {
     setStatus("受控 Chrome 已就绪 · 输入网址", "ok");
     state.lastError = "";
@@ -222,14 +251,14 @@ function applyState(data: any) {
   notifyParent();
 }
 
-async function refresh({ silent = false }: any = {}) {
+async function refresh({ silent = false }: { silent?: boolean } = {}) {
   if (state.busy || state.polling) return;
   state.polling = true;
   try {
-    const data = await getJSON("api/agent/browser");
+    const data = await getJSON<BrowserPageState>("api/agent/browser");
     applyState(data);
-  } catch (error: any) {
-    const message = error?.message || "浏览器连接失败";
+  } catch (error: unknown) {
+    const message = errorMessage(error) || "浏览器连接失败";
     if (!silent || message !== state.lastError) {
       setStatus(message, "error");
       if (!state.currentUrl) {
@@ -246,14 +275,14 @@ async function refresh({ silent = false }: any = {}) {
   }
 }
 
-async function act(payload: any, busyText: any = "正在操作…") {
+async function act(payload: Record<string, unknown>, busyText = "正在操作…") {
   if (state.busy) return;
   state.busy = true;
   setBusy(true);
   setStatus(busyText, "busy");
   notifyParent({ busy: true });
   try {
-    const data = await postJSON("api/agent/browser/action", payload);
+    const data = await postJSON<{ state?: BrowserPageState }>("api/agent/browser/action", payload);
     if (data?.state) applyState(data.state);
     else if (payload.action === "close") {
       state.currentUrl = "";
@@ -266,10 +295,10 @@ async function act(payload: any, busyText: any = "正在操作…") {
       renderElements([], true);
       notifyParent();
     }
-  } catch (error: any) {
-    toast(error?.message || "浏览器操作失败", true);
-    setStatus(error?.message || "浏览器操作失败", "error");
-    notifyParent({ error: error?.message || "浏览器操作失败" });
+  } catch (error: unknown) {
+    toast(errorMessage(error) || "浏览器操作失败", true);
+    setStatus(errorMessage(error) || "浏览器操作失败", "error");
+    notifyParent({ error: errorMessage(error) || "浏览器操作失败" });
   } finally {
     state.busy = false;
     setBusy(false);
@@ -281,7 +310,7 @@ function bind() {
   el.address.addEventListener("input", () => {
     state.addressDirty = true;
   });
-  el.addressForm.addEventListener("submit", (event: any) => {
+  el.addressForm.addEventListener("submit", (event: SubmitEvent) => {
     event.preventDefault();
     const url = normalizeAddress(el.address.value);
     if (!url) return;
@@ -301,7 +330,7 @@ function bind() {
     window.open(state.currentUrl, "_blank", "noopener,noreferrer");
   });
 
-  el.shot.addEventListener("click", (event: any) => {
+  el.shot.addEventListener("click", (event: MouseEvent) => {
     if (!state.viewport.width || !state.viewport.height) return;
     const rect = el.shot.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -314,7 +343,7 @@ function bind() {
   let wheelTimer = 0;
   el.shotWrap.addEventListener(
     "wheel",
-    (event: any) => {
+    (event: WheelEvent) => {
       if (!state.currentUrl || state.currentUrl === "about:blank") return;
       event.preventDefault();
       wheelDelta += event.deltaY;
@@ -323,7 +352,7 @@ function bind() {
         const dy = Math.max(-1200, Math.min(1200, wheelDelta));
         wheelDelta = 0;
         if (!dy) return;
-        let point: any = null;
+        let point: { x: number; y: number } | null = null;
         if (state.viewport.width && state.viewport.height) {
           const rect = el.shot.getBoundingClientRect();
           if (rect.width && rect.height) {
@@ -362,7 +391,7 @@ function bind() {
     );
   });
 
-  el.typeText.addEventListener("keydown", (event: any) => {
+  el.typeText.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Enter") {
       event.preventDefault();
       el.typeSend.click();
@@ -374,7 +403,7 @@ function bind() {
     void act({ action: "close" }, "正在关闭…");
   });
 
-  document.querySelectorAll("[data-browser-open]").forEach((button: any) => {
+  document.querySelectorAll<HTMLElement>("[data-browser-open]").forEach((button) => {
     button.addEventListener("click", () => {
       const url = button.dataset.browserOpen;
       if (url) void act({ action: "open", url }, "正在打开…");
@@ -385,7 +414,7 @@ function bind() {
     if (!document.hidden) void refresh({ silent: true });
   });
 
-  window.addEventListener("message", (event: any) => {
+  window.addEventListener("message", (event: MessageEvent) => {
     if (event.origin !== window.location.origin || event.source !== window.parent) return;
     if (event.data?.type === "dimworld-browser-refresh") void refresh({ silent: true });
   });

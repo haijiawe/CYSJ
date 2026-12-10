@@ -8,11 +8,21 @@ import { escapeAttr, escapeHtml, toast } from "./api.ts";
 import { state } from "./state.ts";
 
 const STORE_PREFIX = "Dimworld.composer.";
-const MODES = [
+interface ComposerOption {
+  id: string;
+  label: string;
+  hint: string;
+  disabled?: boolean;
+}
+interface LanguageOption extends ComposerOption {
+  reply: string;
+}
+
+const MODES: ComposerOption[] = [
   { id: "narrative", label: "叙事模式", hint: "环境、动作、对白都写" },
   { id: "dialogue", label: "对话模式", hint: "只写台词和必要动作" },
 ];
-const PERSPECTIVES = [
+const PERSPECTIVES: ComposerOption[] = [
   { id: "first_person", label: "第一人称", hint: "玩家在场，只知道自己的感官" },
   { id: "third_limited", label: "第三人称有限", hint: "镜头跟随主角，不能穿墙、不全知" },
   {
@@ -22,7 +32,7 @@ const PERSPECTIVES = [
     disabled: true,
   },
 ];
-const LANGUAGES = [
+const LANGUAGES: LanguageOption[] = [
   { id: "中文", label: "中文", hint: "默认", reply: "简体中文" },
   { id: "English", label: "English", hint: "英文回复", reply: "英文（English）" },
   { id: "日本語", label: "日本語", hint: "日文回复", reply: "日文（日本語）" },
@@ -31,9 +41,9 @@ const LANGUAGES = [
 
 let bound = false;
 let activeKind = "";
-let activeButton: any = null;
+let activeButton: HTMLElement | null = null;
 
-function safeGet(key: any) {
+function safeGet(key: string) {
   try {
     return localStorage.getItem(key);
   } catch {
@@ -41,7 +51,7 @@ function safeGet(key: any) {
   }
 }
 
-function safeSet(key: any, value: any) {
+function safeSet(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -58,16 +68,16 @@ function scopeKey() {
   return `${STORE_PREFIX}default`;
 }
 
-function modeOf(id: any) {
-  return MODES.find((mode: any) => mode.id === id) || MODES[0];
+function modeOf(id: string) {
+  return MODES.find((mode) => mode.id === id) || MODES[0];
 }
 
-function perspectiveOf(id: any) {
-  return PERSPECTIVES.find((perspective: any) => perspective.id === id) || PERSPECTIVES[0];
+function perspectiveOf(id: string) {
+  return PERSPECTIVES.find((perspective) => perspective.id === id) || PERSPECTIVES[0];
 }
 
-function languageOf(id: any) {
-  return LANGUAGES.find((language: any) => language.id === id) || LANGUAGES[0];
+function languageOf(id: string) {
+  return LANGUAGES.find((language) => language.id === id) || LANGUAGES[0];
 }
 
 function syncLabels() {
@@ -91,23 +101,23 @@ function loadComposerState() {
     state.sceneMode === "group"
       ? state.groupChat?.header?.chat_metadata?.dimworld_perspective
       : null;
-  const perspective = headerPerspective || safeGet(`${scopeKey()}:perspective`);
+  const perspective = headerPerspective || safeGet(`${scopeKey()}:perspective`) || "";
   // 全知只用于回放/小说化；旧 header 或本地缓存里的全知，实时场景按
   // 第三人称有限打开，避免用户选中一个后端会拒绝的值。
   const livePerspective = perspective === "third_omniscient" ? "third_limited" : perspective;
   const language = safeGet(`${scopeKey()}:language`);
   state.composerMode = mode === "dialogue" ? "dialogue" : "narrative";
-  state.composerPerspective = PERSPECTIVES.some((item: any) => item.id === livePerspective && !item.disabled)
+  state.composerPerspective = PERSPECTIVES.some((item) => item.id === livePerspective && !item.disabled)
     ? livePerspective
     : "first_person";
-  state.composerLanguage = language && LANGUAGES.some((item: any) => item.id === language) ? language : "中文";
+  state.composerLanguage = language && LANGUAGES.some((item) => item.id === language) ? language : "中文";
   if (headerPerspective && headerPerspective !== state.composerPerspective) {
     saveComposerState("perspective", state.composerPerspective);
   }
   syncLabels();
 }
 
-function saveComposerState(kind: any, value: any) {
+function saveComposerState(kind: string, value: string) {
   safeSet(`${scopeKey()}:${kind}`, value);
 }
 
@@ -132,7 +142,7 @@ export function composerPerspective() {
   return perspectiveOf(state.composerPerspective).id;
 }
 
-function menuOption(attributes: any, label: any, hint: any, checked: any, disabled: any = false) {
+function menuOption(attributes: string, label: string, hint: string, checked: boolean, disabled = false) {
   return `<button type="button" class="composer-menu-item" role="menuitemradio" aria-checked="${checked ? "true" : "false"}" aria-disabled="${disabled ? "true" : "false"}" ${disabled ? "disabled" : ""} ${attributes}>
     <span><b>${escapeHtml(label)}</b>${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</span>
     <span class="check" aria-hidden="true">✓</span>
@@ -141,7 +151,7 @@ function menuOption(attributes: any, label: any, hint: any, checked: any, disabl
 
 function worldSceneList() {
   const world = state.activeWorld || "__unbound";
-  return (state.scenes || []).filter((scene: any) => (scene.worldId || "__unbound") === world);
+  return (state.scenes || []).filter((scene) => (scene.worldId || "__unbound") === world);
 }
 
 function renderModeMenu() {
@@ -150,13 +160,13 @@ function renderModeMenu() {
   return `
     <div class="composer-menu-head">叙事模式</div>
     <p class="composer-menu-note">控制角色回复的写法，只影响后续生成，不改写已有消息。</p>
-    ${MODES.map((mode: any) =>
+    ${MODES.map((mode) =>
       menuOption(`data-composer-mode="${escapeAttr(mode.id)}"`, mode.label, mode.hint, mode.id === current.id),
     ).join("")}
     <div class="composer-menu-sep"></div>
     <div class="composer-menu-head">场景视角</div>
     <p class="composer-menu-note">角色始终是自己的第一人称，只知道自己看见、听见和记得的事；这里控制旁白镜头能知道多少。全知只用于回放/小说化，不进入实时场景。</p>
-    ${PERSPECTIVES.map((perspective: any) =>
+    ${PERSPECTIVES.map((perspective) =>
       menuOption(
         `data-composer-perspective="${escapeAttr(perspective.id)}"`,
         perspective.label,
@@ -173,7 +183,7 @@ function renderSceneMenu() {
   const scenes = worldSceneList();
   const currentId = state.scene?.id || "";
   const items = scenes.length
-    ? scenes.map((scene: any) => {
+    ? scenes.map((scene) => {
       const multi = scene.mode === "group" || (scene.castIds || []).length > 1;
       const agentCount = (scene.castIds || []).length;
       const hint = `${multi ? "多人" : "单人"} · ${agentCount} 个 Agent${scene.subtitle ? ` · ${scene.subtitle}` : ""}`;
@@ -198,7 +208,7 @@ function renderLanguageMenu() {
   return `
     <div class="composer-menu-head">回复语言</div>
     <p class="composer-menu-note">只影响后续生成的回复，不会翻译聊天记录。</p>
-    ${LANGUAGES.map((language: any) =>
+    ${LANGUAGES.map((language) =>
       menuOption(`data-composer-lang="${escapeAttr(language.id)}"`, language.label, language.hint, language.id === current.id),
     ).join("")}`;
 }
@@ -231,7 +241,7 @@ function closeMenu() {
   activeButton = null;
 }
 
-function openMenu(kind: any, button: any) {
+function openMenu(kind: string, button: HTMLElement) {
   const menu = $("#composerMenu");
   if (!menu || !button) return;
   if (!menu.hidden && activeKind === kind && activeButton === button) {
@@ -251,16 +261,16 @@ function openMenu(kind: any, button: any) {
   menu.style.visibility = "";
 }
 
-function setMode(modeId: any) {
+function setMode(modeId: string) {
   const mode = modeOf(modeId);
-  state.composerMode = mode.id as any;
+  state.composerMode = mode.id === "dialogue" ? "dialogue" : "narrative";
   saveComposerState("mode", mode.id);
   syncLabels();
   closeMenu();
   toast(`已切换到${mode.label}`);
 }
 
-function setLanguage(languageId: any) {
+function setLanguage(languageId: string) {
   const language = languageOf(languageId);
   state.composerLanguage = language.id;
   saveComposerState("language", language.id);
@@ -269,7 +279,7 @@ function setLanguage(languageId: any) {
   toast(language.id === "中文" ? "已恢复中文回复" : `回复语言已切到${language.label}`);
 }
 
-function setPerspective(perspectiveId: any) {
+function setPerspective(perspectiveId: string) {
   const perspective = perspectiveOf(perspectiveId);
   if (perspective.disabled) {
     toast("全知视角只用于回放/小说化，实时场景请用第一人称或第三人称有限");
@@ -282,7 +292,8 @@ function setPerspective(perspectiveId: any) {
   toast(`场景视角已切到${perspective.label}`);
 }
 
-function handleMenuClick(event: any) {
+function handleMenuClick(event: MouseEvent) {
+  if (!(event.target instanceof Element)) return;
   const target = event.target.closest("button");
   if (!target) return;
   if (target.dataset.composerMode) {
@@ -325,25 +336,26 @@ export function initComposerControls() {
   if (!modeButton || !languageButton || !menu) return;
   loadComposerState();
 
-  modeButton.addEventListener("click", (event: any) => {
+  modeButton.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
-    openMenu("mode", modeButton);
+    openMenu("mode", modeButton as HTMLElement);
   });
-  sceneButton?.addEventListener("click", (event: any) => {
+  sceneButton?.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
-    openMenu("scene", sceneButton);
+    openMenu("scene", sceneButton as HTMLElement);
   });
-  languageButton.addEventListener("click", (event: any) => {
+  languageButton.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
-    openMenu("language", languageButton);
+    openMenu("language", languageButton as HTMLElement);
   });
   menu.addEventListener("click", handleMenuClick);
-  document.addEventListener("pointerdown", (event: any) => {
+  document.addEventListener("pointerdown", (event: PointerEvent) => {
     if (menu.hidden) return;
+    if (!(event.target instanceof Element)) return;
     if (menu.contains(event.target) || event.target.closest(".mode-button")) return;
     closeMenu();
   });
-  document.addEventListener("keydown", (event: any) => {
+  document.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Escape" && !menu.hidden) closeMenu();
   });
   window.addEventListener("resize", closeMenu);

@@ -9,7 +9,24 @@ const API_ROOT = (() => {
   return path === "/" ? "" : path.replace(/\/$/, "");
 })();
 
-export function apiUrl(path: any) {
+/** 网络边界上的 JSON 形状由调用方按接口声明；这里只负责搬运。 */
+export type JsonRecord = Record<string, unknown>;
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+export function apiUrl(path: string) {
   return `${API_ROOT}/${path}`.replace(/\/{2,}/g, "/");
 }
 
@@ -27,28 +44,30 @@ const TOKEN_KEY = "dimworld_token";
     localStorage.setItem(TOKEN_KEY, token.trim());
     url.searchParams.delete("token");
     history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  } catch (_: any) {}
+  } catch {}
 })();
 
-export function readToken() {
+export function readToken(): string {
   try {
     return localStorage.getItem(TOKEN_KEY) || "";
-  } catch (_: any) {
+  } catch {
     return "";
   }
 }
 
-export function withToken(options: any = {}) {
+export function withToken(options: RequestInit = {}): RequestInit {
   const token = readToken();
   if (!token) return options;
-  return { ...options, headers: { ...(options.headers || {}), "x-dimworld-token": token } };
+  const headers = new Headers(options.headers || {});
+  headers.set("x-dimworld-token", token);
+  return { ...options, headers };
 }
 
 /// 令牌填错时清掉，让下一次请求重新问。
 export function clearToken() {
   try {
     localStorage.removeItem(TOKEN_KEY);
-  } catch (_: any) {}
+  } catch {}
 }
 
 /// 令牌没填时问一次；工作台发消息前的 401 分支直接用它。
@@ -59,12 +78,12 @@ export function askToken() {
   if (!input || !input.trim()) return false;
   try {
     localStorage.setItem(TOKEN_KEY, input.trim());
-  } catch (_: any) {}
+  } catch {}
   return true;
 }
 
 /// <img src> 带不了自定义头，令牌只能走查询串。
-export function assetUrl(path: any) {
+export function assetUrl(path: string) {
   const url = apiUrl(path);
   const token = readToken();
   if (!token) return url;
@@ -74,7 +93,7 @@ export function assetUrl(path: any) {
 
 /// 下载也走带 `x-dimworld-token` 的 fetch，不把令牌拼进 URL。
 /// `pathOrUrl` 可以是 API 相对路径，也可以是同源绝对地址。
-export async function downloadFile(pathOrUrl: any, filename: any = "") {
+export async function downloadFile(pathOrUrl: string, filename = "") {
   const url = /^https?:\/\//i.test(pathOrUrl)
     ? pathOrUrl
     : apiUrl(pathOrUrl);
@@ -89,9 +108,9 @@ export async function downloadFile(pathOrUrl: any, filename: any = "") {
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     try {
-      const body = await res.json();
-      message = body.error || message;
-    } catch (_: any) {}
+      const body = (await res.json()) as JsonRecord;
+      if (typeof body.error === "string" && body.error) message = body.error;
+    } catch {}
     throw new Error(message);
   }
   const blob = await res.blob();
@@ -112,22 +131,24 @@ export async function downloadFile(pathOrUrl: any, filename: any = "") {
 if (typeof document !== "undefined") {
   document.addEventListener(
     "click",
-    (event: any) => {
-      const link = event.target?.closest?.("a[href]") as HTMLAnchorElement | null;
+    (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest<HTMLAnchorElement>("a[href]");
       if (!link || link.target === "_blank" || link.hasAttribute("data-no-fetch")) {
         return;
       }
-      let url;
+      let url: URL;
       try {
         url = new URL(link.href, location.href);
-      } catch (_: any) {
+      } catch {
         return;
       }
       if (url.origin !== location.origin) return;
       if (!/\/(export|download)(\/|$)/.test(url.pathname)) return;
       event.preventDefault();
-      downloadFile(url.href, link.getAttribute("download") || "").catch((err: any) =>
-        toast(`下载失败：${err.message}`, true),
+      downloadFile(url.href, link.getAttribute("download") || "").catch((err: unknown) =>
+        toast(`下载失败：${errorMessage(err)}`, true),
       );
     },
     true,
@@ -135,7 +156,7 @@ if (typeof document !== "undefined") {
 }
 
 /// 发一次请求；401 时问令牌并重试，最多问两次（一次补全、一次改错）。
-async function request(path: string, options: any = {}) {
+async function request(path: string, options: RequestInit = {}): Promise<Response> {
   let res = await fetch(apiUrl(path), withToken(options));
   if (res.status !== 401) return res;
   // 首屏会并发打好几个接口，一起撞 401。只要令牌已被别的请求问到手，
@@ -149,77 +170,65 @@ async function request(path: string, options: any = {}) {
   return fetch(apiUrl(path), withToken(options));
 }
 
-export async function getJSONWithMeta(path: string, options: any = {}) {
+/**
+ * 接口返回体在边界处仍是动态 JSON；具体字段由调用方用泛型声明。
+ * 不给泛型时保留 any，避免把整个工作台的调用点一次性重写成断言。
+ */
+export async function getJSONWithMeta<T = any>(
+  path: string,
+  options: RequestInit = {},
+): Promise<{ data: T; response: Response }> {
   const res = await request(path, options);
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     try {
-      const body = await res.json();
-      message = body.error || message;
-    } catch (_: any) {}
+      const body = (await res.json()) as JsonRecord;
+      if (typeof body.error === "string" && body.error) message = body.error;
+    } catch {}
     throw new Error(message);
   }
-  return { data: await res.json(), response: res };
+  return { data: (await res.json()) as T, response: res };
 }
 
-export async function getJSON(path: string, options: any = {}) {
-  return (await getJSONWithMeta(path, options)).data;
+export async function getJSON<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+  return (await getJSONWithMeta<T>(path, options)).data;
 }
 
-export function postJSONWithMeta(path: string, body: any = undefined, options: any = {}) {
-  return getJSONWithMeta(path, {
-    ...options,
-    method: "POST",
-    headers: { "content-type": "application/json", ...(options.headers || {}) },
-    body: JSON.stringify(body ?? {}),
-  });
+function jsonRequest(method: string, body: unknown, options: RequestInit): RequestInit {
+  const headers = new Headers(options.headers || {});
+  if (!headers.has("content-type")) headers.set("content-type", "application/json");
+  return { ...options, method, headers, body: JSON.stringify(body ?? {}) };
 }
 
-export function postJSON(path: string, body: any = undefined, options: any = {}) {
-  return getJSON(path, {
-    ...options,
-    method: "POST",
-    headers: { "content-type": "application/json", ...(options.headers || {}) },
-    body: JSON.stringify(body ?? {}),
-  });
+export function postJSONWithMeta<T = any>(path: string, body: unknown = undefined, options: RequestInit = {}) {
+  return getJSONWithMeta<T>(path, jsonRequest("POST", body, options));
 }
 
-export function putJSON(path: string, body: any = undefined, options: any = {}) {
-  return getJSON(path, {
-    ...options,
-    method: "PUT",
-    headers: { "content-type": "application/json", ...(options.headers || {}) },
-    body: JSON.stringify(body ?? {}),
-  });
+export function postJSON<T = any>(path: string, body: unknown = undefined, options: RequestInit = {}) {
+  return getJSON<T>(path, jsonRequest("POST", body, options));
 }
 
-export function putJSONWithMeta(path: string, body: any = undefined, options: any = {}) {
-  return getJSONWithMeta(path, {
-    ...options,
-    method: "PUT",
-    headers: { "content-type": "application/json", ...(options.headers || {}) },
-    body: JSON.stringify(body ?? {}),
-  });
+export function putJSON<T = any>(path: string, body: unknown = undefined, options: RequestInit = {}) {
+  return getJSON<T>(path, jsonRequest("PUT", body, options));
 }
 
-export function patchJSON(path: string, body: any = undefined, options: any = {}) {
-  return getJSON(path, {
-    ...options,
-    method: "PATCH",
-    headers: { "content-type": "application/json", ...(options.headers || {}) },
-    body: JSON.stringify(body ?? {}),
-  });
+export function putJSONWithMeta<T = any>(path: string, body: unknown = undefined, options: RequestInit = {}) {
+  return getJSONWithMeta<T>(path, jsonRequest("PUT", body, options));
 }
 
-export function deleteJSON(path: string, body: any = undefined) {
-  return getJSON(path, {
+export function patchJSON<T = any>(path: string, body: unknown = undefined, options: RequestInit = {}) {
+  return getJSON<T>(path, jsonRequest("PATCH", body, options));
+}
+
+export function deleteJSON<T = any>(path: string, body: unknown = undefined) {
+  return getJSON<T>(path, {
     method: "DELETE",
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
-export function escapeHtml(value: any) {
+export function escapeHtml(value: unknown) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -229,27 +238,27 @@ export function escapeHtml(value: any) {
 }
 
 /// 属性值里还要挡反引号，否则拼进模板字符串能被提前闭合。
-export function escapeAttr(value: any) {
+export function escapeAttr(value: unknown) {
   return escapeHtml(value).replace(/`/g, "&#96;");
 }
 
 // CSP 的 script-src 不允许内联 onerror；在捕获阶段统一收头像加载失败，
 // 隐藏破图并显示相邻的字母头像兜底。
-document.addEventListener("error", (event: any) => {
+document.addEventListener("error", (event: Event) => {
   const image = event.target;
   if (!(image instanceof HTMLImageElement)) return;
   if (!image.classList.contains("avatar") && !image.classList.contains("msg-avatar")) return;
   image.hidden = true;
   const fallback = image.nextElementSibling;
-  if (fallback?.classList?.contains("avatar-fallback")) fallback.hidden = false;
+  if (fallback instanceof HTMLElement && fallback.classList.contains("avatar-fallback")) fallback.hidden = false;
 }, true);
 
-export function firstChar(name: any) {
+export function firstChar(name: unknown) {
   return [...String(name || "?")][0] || "?";
 }
 
 /// 旧样例角色卡和开局包的 creator 仍是 Troupe；只统一显示，不改用户数据。
-export function creatorLabel(value: any) {
+export function creatorLabel(value: unknown) {
   const text = String(value || "").trim();
   return text.toLowerCase() === "troupe" ? "次元世界" : text;
 }
@@ -272,17 +281,17 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 /// 显示“模型商”而不是协议名：本地/自建网关不应被误标成 OpenAI。
-export function providerDisplayName(provider: any, apiBase: any = "") {
+export function providerDisplayName(provider: unknown, apiBase: unknown = "") {
   const id = String(provider || "").trim().toLowerCase();
   const base = String(apiBase || "").trim();
   if (id === "custom") return PROVIDER_LABELS.custom;
   if (id === "openai" && base && !/^https:\/\/api\.openai\.com(?:\/|$)/i.test(base)) {
     return PROVIDER_LABELS.custom;
   }
-  return PROVIDER_LABELS[id] || provider || PROVIDER_LABELS.custom;
+  return PROVIDER_LABELS[id] || String(provider || "") || PROVIDER_LABELS.custom;
 }
 
-export function clampText(value: any, max: any = 120) {
+export function clampText(value: unknown, max = 120) {
   const text = String(value || "")
     .replace(/\s+/g, " ")
     .trim();
@@ -290,7 +299,7 @@ export function clampText(value: any, max: any = 120) {
   return `${text.slice(0, max)}…`;
 }
 
-export function setStatus(text: any, isError: any = false) {
+export function setStatus(text: unknown, isError = false) {
   const message = String(text ?? "");
   // 顶栏空间有限：模型名已在场景条里，状态胶囊只保留“已连接”，完整信息放进 title。
   const labelText = message.includes("· 已连接") ? "已连接" : message;
@@ -308,7 +317,7 @@ export function setStatus(text: any, isError: any = false) {
 }
 
 let toastTimer = 0;
-export function toast(message: any, isError: any = false) {
+export function toast(message: string, isError = false) {
   const el = document.getElementById("toast");
   if (!el) return;
   el.textContent = message;

@@ -2,9 +2,10 @@
 // 只覆盖聊天页真正需要的动作，不引入完整的 STscript。
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { toast } from "./api.ts";
+import { errorMessage, toast } from "./api.ts";
 import { send } from "./generate.ts";
 import { changeSwipe } from "./actions.ts";
+import type { QuickReply } from "./types.ts";
 
 function insertAtCursor(text: string) {
   const input = $("#composerInput") as HTMLTextAreaElement;
@@ -72,13 +73,13 @@ async function runLine(line: string) {
   }
   if (name === "delay" || name === "wait") {
     const ms = Math.max(0, Math.min(30_000, Number(rest) || 0));
-    if (ms) await new Promise((resolve: any) => setTimeout(resolve, ms));
+    if (ms) await new Promise<void>((resolve) => setTimeout(resolve, ms));
     return;
   }
   throw new Error(`不认识的快捷命令：${name}`);
 }
 
-export async function runQuickReply(item: any) {
+export async function runQuickReply(item: QuickReply) {
   if (!item) return;
   const command = String(item.command || "").trim();
   if (!command) {
@@ -88,8 +89,8 @@ export async function runQuickReply(item: any) {
   for (const line of command.split(/\r?\n/)) {
     try {
       await runLine(line);
-    } catch (err: any) {
-      toast(`快捷回复「${item.label || item.id || ""}」失败：${err.message}`, true);
+    } catch (err: unknown) {
+      toast(`快捷回复「${item.label || item.id || ""}」失败：${errorMessage(err)}`, true);
       break;
     }
   }
@@ -100,11 +101,11 @@ export async function runQuickReply(item: any) {
 const lastAutomationAt = new Map<string, number>();
 export async function runWorldInfoAutomation(uids: number[] | undefined) {
   if (!uids?.length) return;
-  const activated = new Set(uids.map((uid: any) => Number(uid)));
+  const activated = new Set(uids.map((uid) => Number(uid)));
   const automationIds = new Set(
     (state.worldEntries || [])
-      .filter((entry: any) => activated.has(Number(entry.uid)))
-      .map((entry: any) => String(entry.automationId || entry.automation_id || "").trim())
+      .filter((entry) => activated.has(Number(entry.uid)))
+      .map((entry) => String(entry.automationId || entry.automation_id || "").trim())
       .filter(Boolean),
   );
   if (!automationIds.size) return;
@@ -120,8 +121,8 @@ export async function runWorldInfoAutomation(uids: number[] | undefined) {
   }
 }
 
-window.addEventListener("dimworld:world-info-activated", (event: any) => {
+window.addEventListener("dimworld:world-info-activated", (event: Event) => {
   const uids = (event as CustomEvent).detail?.uids as number[] | undefined;
-  runWorldInfoAutomation(uids).catch((err: any) => toast(`世界书自动化失败：${err.message}`, true));
+  runWorldInfoAutomation(uids).catch((err: unknown) => toast(`世界书自动化失败：${errorMessage(err)}`, true));
 });
 

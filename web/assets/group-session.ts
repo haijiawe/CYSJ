@@ -2,13 +2,15 @@
 //
 // 后台群聊写，舞台顶栏的 Token 明细读；两边都不应该为了这件事互相 import
 // 对方的模块。这里只放状态和事件，不碰 DOM，也不依赖 app/ 或 backstage/。
-let current: any = null;
+import type { GroupSession } from "./app/types.ts";
 
-export function getGroupSession() {
+let current: GroupSession | null = null;
+
+export function getGroupSession(): GroupSession | null {
   return current;
 }
 
-export function setGroupSession(session: any) {
+export function setGroupSession(session: GroupSession | null) {
   current = session || null;
   notify("dimworld:group-session");
 }
@@ -23,7 +25,7 @@ export function requestUsageRefresh() {
   notify("dimworld:usage-refresh");
 }
 
-function notify(name: any) {
+function notify(name: string) {
   if (typeof document !== "undefined") {
     document.dispatchEvent(new Event(name));
   }

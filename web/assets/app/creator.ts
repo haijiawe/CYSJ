@@ -2,7 +2,7 @@
 //
 // 一句 brief → 结构化草稿 → 采用。小说草稿会同步到 novel_projects，
 // 采用后还能把下一章追加到同一个世界。
-import { escapeAttr, escapeHtml, getJSON, postJSON, putJSON, deleteJSON, toast } from "./api.ts";
+import { errorMessage, escapeAttr, escapeHtml, getJSON, postJSON, putJSON, deleteJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { messageText } from "./format.ts";
@@ -11,9 +11,280 @@ import { loadCharacters, selectCharacter } from "./characters.ts";
 import { loadChat } from "./chats.ts";
 import { loadSceneCatalog, openScene } from "./scenes.ts";
 
+/** 创作侧栏里由模型生成、结构随类型变化的对象，只声明界面真正读取的字段。 */
+interface CreatorBeat {
+  text?: string;
+  summary?: string;
+  action?: string;
+  kind?: string;
+  branch?: string;
+  [key: string]: unknown;
+}
+
+interface CreatorEntry {
+  keys?: string[];
+  key?: string | string[];
+  content?: string;
+  comment?: string;
+  kind?: string;
+  secondary_keys?: string[];
+  constant?: boolean;
+  priority?: number | string;
+  evidence?: string;
+  [key: string]: unknown;
+}
+
+interface CreatorCharacter {
+  name?: string;
+  tagline?: string;
+  description?: string;
+  personality?: string;
+  scenario?: string;
+  first_mes?: string;
+  mes_example?: string;
+  tags?: string | string[];
+  avatar_prompt?: string;
+  role?: string;
+  voice?: string;
+  knows?: string[];
+  unknown?: string[];
+  playable?: boolean;
+  tier?: string;
+  identity?: string;
+  aliases?: string[];
+  evidence?: string;
+  [key: string]: unknown;
+}
+
+interface CreatorScene {
+  name?: string;
+  mode?: string;
+  starter?: boolean;
+  cast?: string[];
+  place?: string;
+  time?: string;
+  scene?: string;
+  goal?: string;
+  entry?: string;
+  exit?: string;
+  opening?: string;
+  speaker?: string;
+  [key: string]: unknown;
+}
+
+interface CreatorAct {
+  act?: string;
+  title?: string;
+  summary?: string;
+  beats?: CreatorBeat[];
+  [key: string]: unknown;
+}
+
+interface CreatorReviewIssue {
+  severity?: string;
+  kind?: string;
+  target_type?: string;
+  target_id?: string;
+  field?: string;
+  detail?: string;
+  evidence?: string;
+  fix?: string;
+  [key: string]: unknown;
+}
+
+interface CreatorStart {
+  scene?: string;
+  opening?: string;
+  player_roles?: Array<{ id?: string; label?: string; description?: string; [key: string]: unknown }>;
+  default_role?: string;
+  suggested_actions?: string[];
+  player_knows?: string[];
+  [key: string]: unknown;
+}
+
+interface CreatorMeta {
+  source_chars?: number;
+  coverage?: string;
+  max_chapter_chars?: number;
+  worldbook_warnings?: string[];
+  unit_count?: number;
+  world_entry_count?: number;
+  character_count?: number;
+  scene_count?: number;
+  review_count?: number;
+  [key: string]: unknown;
+}
+
+interface CreatorDraft {
+  book_name?: string;
+  name?: string;
+  tagline?: string;
+  description?: string;
+  personality?: string;
+  scenario?: string;
+  first_mes?: string;
+  mes_example?: string;
+  tags?: string | string[];
+  avatar_prompt?: string;
+  role?: string;
+  voice?: string;
+  knows?: string[];
+  unknown?: string[];
+  playable?: boolean;
+  characters?: CreatorCharacter[];
+  entries?: CreatorEntry[];
+  world?: { book_name?: string; entries?: CreatorEntry[] };
+  opening?: { speaker?: string; summary?: string; scene?: string; text?: string; beats?: CreatorBeat[] };
+  beats?: CreatorBeat[];
+  scene?: string | CreatorScene;
+  title?: string;
+  logline?: string;
+  genre?: string[];
+  outline?: CreatorAct[];
+  scenes?: CreatorScene[];
+  meta?: CreatorMeta;
+  start?: CreatorStart;
+  review?: CreatorReviewIssue[];
+  issues?: unknown[];
+  character_graph?: { characters?: CreatorCharacter[]; unresolved?: unknown[] };
+}
+
+interface ResearchResult {
+  url?: string;
+  title?: string;
+  snippet?: string;
+  [key: string]: unknown;
+}
+
+interface ResearchPage {
+  text?: string;
+  truncated?: boolean;
+  [key: string]: unknown;
+}
+
+interface CreatorCardData {
+  kind: string;
+  draft: CreatorDraft;
+  raw?: string;
+  brief?: string;
+  projectId?: string;
+  issues?: unknown[];
+  ignoredReviewKeys?: string[];
+  persistPromise?: Promise<unknown>;
+  [key: string]: unknown;
+}
+
+interface CreatorResponse {
+  kind?: string;
+  draft?: CreatorDraft;
+  raw?: string;
+  issues?: unknown[];
+  notes?: string;
+  [key: string]: unknown;
+}
+
+interface AppendOptions {
+  projectId?: string;
+  ignoredReviewKeys?: unknown[];
+  persist?: boolean;
+  [key: string]: unknown;
+}
+
+interface CreatorLastDraft {
+  brief: string;
+  kind: string;
+  draft: CreatorDraft;
+}
+
+interface NovelChapter {
+  index?: number;
+  title?: string;
+  undo?: unknown;
+  append?: boolean;
+  [key: string]: unknown;
+}
+
+interface NovelVersion {
+  draft?: CreatorDraft;
+  note?: string;
+  saved_at_ms?: number;
+  [key: string]: unknown;
+}
+
+interface NovelProject {
+  id?: string;
+  title?: string;
+  adopted_world?: string;
+  chapter_count?: number;
+  updated_at_ms?: number;
+  draft?: CreatorDraft;
+  review_state?: Record<string, string>;
+  versions?: NovelVersion[];
+  chapters?: NovelChapter[];
+  [key: string]: unknown;
+}
+
+interface NovelSearchHit {
+  project_id?: string;
+  title?: string;
+  matched_in?: string;
+  chapter_index?: number;
+  chapter_title?: string;
+  updated_at_ms?: number;
+  snippet?: string;
+  [key: string]: unknown;
+}
+
+interface AgentDraftEntry {
+  path?: string;
+  name?: string;
+  is_dir?: boolean;
+  is_symlink?: boolean;
+  bytes?: number;
+  [key: string]: unknown;
+}
+
+interface AgentWorkspaceResponse {
+  path?: string;
+  entries?: AgentDraftEntry[];
+  [key: string]: unknown;
+}
+
+interface AgentFileResponse {
+  path?: string;
+  bytes?: number;
+  truncated?: boolean;
+  content?: string;
+  [key: string]: unknown;
+}
+
+interface CreatorSceneResult {
+  id?: string;
+  name?: string;
+  starter?: boolean;
+  [key: string]: unknown;
+}
+
+interface CreatorCharacterResult {
+  id: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface CreatorAdoptResult {
+  world?: string;
+  scenes?: CreatorSceneResult[];
+  characters?: CreatorCharacterResult[];
+  starter?: string;
+  append?: boolean;
+  chapter_index?: number;
+  project_id?: string;
+  [key: string]: unknown;
+}
+
 let kind = "ensemble";
-let last: any = null;
-let pendingPrevious: any = null;
+let last: CreatorLastDraft | null = null;
+let pendingPrevious: CreatorDraft | null = null;
 let draftSeq = 0;
 let adoptedCount = 0;
 let openedFromAgent = false;
@@ -21,17 +292,17 @@ let novelText = "";
 let novelName = "";
 let novelProjectId = "";
 let researchQuery = "";
-let researchResults: any[] = [];
-const researchFetched = new Map();
-const researchSaved = new Set();
+let researchResults: ResearchResult[] = [];
+const researchFetched = new Map<string, ResearchPage>();
+const researchSaved = new Set<string>();
 let researchRequestSeq = 0;
 let agentDraftPath = ".";
 let agentDraftRequestSeq = 0;
 let agentPreviewRequestSeq = 0;
-let threadBeforeProjects: any = null;
+let threadBeforeProjects: HTMLElement | null = null;
 let threadBeforeProjectsScroll = 0;
 let novelProjectsRequestSeq = 0;
-const drafts = new Map();
+const drafts = new Map<number, CreatorCardData>();
 const contextOn = { scene: true, cast: true, recent: true };
 
 const KIND_LABEL: Record<string, string> = { ensemble: "成团", character: "角色", world: "世界", plot: "场景", novel: "小说", research: "考证" };
@@ -40,7 +311,7 @@ function isMobileLayout() {
   return window.matchMedia("(max-width: 960px)").matches;
 }
 
-function setPanelInert(open: any) {
+function setPanelInert(open: boolean) {
   const panel = $("#creatorPanel");
   if (!panel) return;
   if (open) {
@@ -69,7 +340,7 @@ function positionCreatorFromAgent() {
   creator.style.setProperty("--creator-agent-width", `${Math.round(stageRect.right - left)}px`);
 }
 
-export function openCreator(options: any = {}) {
+export function openCreator(options: { fromAgent?: boolean; kind?: string } = {}) {
   const app = $(".app");
   if (!app) return;
   openedFromAgent = !!options.fromAgent;
@@ -144,18 +415,18 @@ function collectContext() {
   if (contextOn.recent) {
     context.recent = (state.chat?.messages || [])
       .slice(-3)
-      .map((msg: any) => `${msg.is_user ? "你" : msg.name || "角色"}：${messageText(msg).slice(0, 120)}`);
+      .map((msg) => `${msg.is_user ? "你" : msg.name || "角色"}：${messageText(msg).slice(0, 120)}`);
   }
   return context;
 }
 
-function row(label: any, value: any, clamp: any = "") {
+function row(label: string, value: unknown, clamp = "") {
   if (!value) return "";
   const text = Array.isArray(value) ? value.join(" · ") : String(value);
   return `<div class="draft-row"><span class="draft-key">${escapeHtml(label)}</span><span class="draft-val ${clamp}">${escapeHtml(text)}</span></div>`;
 }
 
-function characterFields(draft: any) {
+function characterFields(draft: CreatorDraft) {
   return [
     row("名字", draft.name),
     row("一句话", draft.tagline),
@@ -169,27 +440,27 @@ function characterFields(draft: any) {
   ].join("");
 }
 
-function entryKeys(entry: any) {
+function entryKeys(entry: CreatorEntry) {
   const raw = entry?.keys ?? entry?.key ?? [];
-  if (Array.isArray(raw)) return raw.map((key: any) => String(key).trim()).filter(Boolean);
+  if (Array.isArray(raw)) return raw.map((key) => String(key).trim()).filter(Boolean);
   return String(raw)
     .split(/[,，、]/)
-    .map((key: any) => key.trim())
+    .map((key) => key.trim())
     .filter(Boolean);
 }
 
-function beatText(beat: any) {
+function beatText(beat: CreatorBeat | string | null | undefined) {
   if (typeof beat === "string") return beat;
   if (beat && typeof beat === "object") return beat.text || beat.summary || beat.action || "";
   return String(beat ?? "");
 }
 
-function worldFields(draft: any) {
+function worldFields(draft: CreatorDraft) {
   const entries = Array.isArray(draft.entries) ? draft.entries : [];
   if (!entries.length) return `<div class="draft-raw">这版没有条目，换一版或手动补。</div>`;
   return entries
     .map(
-      (entry: any, index: any) => `<div class="draft-row"><span class="draft-key">条目 ${index + 1}</span><span class="draft-val">
+      (entry, index) => `<div class="draft-row"><span class="draft-key">条目 ${index + 1}</span><span class="draft-val">
         <b>${escapeHtml(entryKeys(entry).join(" / ") || "无触发词")}</b><br>
         ${escapeHtml(entry.content || "")}
       </span></div>`,
@@ -197,7 +468,7 @@ function worldFields(draft: any) {
     .join("");
 }
 
-function plotFields(draft: any) {
+function plotFields(draft: CreatorDraft) {
   const beats = Array.isArray(draft.beats) ? draft.beats : [];
   const scene = String(draft.scene || "").trim();
   const sceneRow = scene
@@ -208,30 +479,30 @@ function plotFields(draft: any) {
     sceneRow +
     beats
       .map(
-        (beat: any, index: any) =>
+        (beat, index) =>
           `<div class="draft-row"><span class="draft-key">${index + 1} · ${escapeHtml(beat.kind || "beat")}</span><span class="draft-val">${escapeHtml(beat.text || "")}${beat.branch ? `<br><span class="ghost-link">分支：${escapeHtml(beat.branch)}</span>` : ""}</span></div>`,
       )
       .join("")
   );
 }
 
-function worldEntries(draft: any) {
+function worldEntries(draft: CreatorDraft): CreatorEntry[] {
   const raw = draft?.world?.entries ?? draft?.entries;
   if (Array.isArray(raw)) return raw.filter(Boolean);
-  if (raw && typeof raw === "object") return Object.values(raw).filter(Boolean);
+  if (raw && typeof raw === "object") return Object.values(raw).filter(Boolean) as CreatorEntry[];
   return [];
 }
 
-function ensembleCharacters(draft: any) {
-  return Array.isArray(draft?.characters) ? draft.characters.filter((item: any) => item && typeof item === "object") : [];
+function ensembleCharacters(draft: CreatorDraft): CreatorCharacter[] {
+  return Array.isArray(draft?.characters) ? draft.characters.filter((item) => item && typeof item === "object") : [];
 }
 
-function ensembleOpening(draft: any) {
+function ensembleOpening(draft: CreatorDraft) {
   const opening = draft?.opening;
   return opening && typeof opening === "object" ? opening : {};
 }
 
-function ensembleCharacter(draft: any, index: any) {
+function ensembleCharacter(draft: CreatorCharacter, index: number) {
   const tags = Array.isArray(draft.tags) ? draft.tags : draft.tags ? [draft.tags] : [];
   const description = String(draft.description || "").trim();
   const personality = String(draft.personality || "").trim();
@@ -256,7 +527,7 @@ function ensembleCharacter(draft: any, index: any) {
   </article>`;
 }
 
-function ensembleFields(draft: any) {
+function ensembleFields(draft: CreatorDraft) {
   const entries = worldEntries(draft);
   const characters = ensembleCharacters(draft);
   const opening = ensembleOpening(draft);
@@ -266,8 +537,8 @@ function ensembleFields(draft: any) {
     ? entries
         .slice(0, 3)
         .map(
-          (entry: any) => `<div class="ensemble-world-note">
-            <span class="ensemble-world-keys">${entryKeys(entry).map((key: any) => `<i>${escapeHtml(key)}</i>`).join("") || "<i>无关键词</i>"}</span>
+          (entry) => `<div class="ensemble-world-note">
+            <span class="ensemble-world-keys">${entryKeys(entry).map((key) => `<i>${escapeHtml(key)}</i>`).join("") || "<i>无关键词</i>"}</span>
             <p>${escapeHtml(String(entry.content || "").trim() || "条目正文未写")}</p>
           </div>`,
         )
@@ -282,49 +553,49 @@ function ensembleFields(draft: any) {
       ${entries.length > 3 ? `<span class="ensemble-more">还有 ${entries.length - 3} 条，采用后全部写入世界书</span>` : ""}
     </div>
     <div class="ensemble-section-head">角色 · 三张卡</div>
-    <div class="ensemble-cast">${characters.map((item: any, index: any) => ensembleCharacter(item, index)).join("") || '<div class="draft-raw">这版没有角色，换一版。</div>'}</div>
+    <div class="ensemble-cast">${characters.map((item, index) => ensembleCharacter(item, index)).join("") || '<div class="draft-raw">这版没有角色，换一版。</div>'}</div>
     <div class="ensemble-opening">
       <div class="ensemble-kicker">第一幕 · ${escapeHtml(opening.speaker || "待定")}</div>
       <b>${escapeHtml(opening.summary || "还没有开场")}</b>
       <p><span class="ensemble-label">时间地点</span>${escapeHtml(opening.scene || "未写")}</p>
       <div class="ensemble-opening-text">${escapeHtml(opening.text || "")}</div>
-      ${beats.length ? `<div class="ensemble-section-sub">可演方向</div><ol>${beats.map((beat: any) => `<li>${escapeHtml(beatText(beat))}</li>`).join("")}</ol>` : ""}
+      ${beats.length ? `<div class="ensemble-section-sub">可演方向</div><ol>${beats.map((beat) => `<li>${escapeHtml(beatText(beat))}</li>`).join("")}</ol>` : ""}
     </div>
   </div>`;
 }
 
-function novelEntries(draft: any) {
+function novelEntries(draft: CreatorDraft): CreatorEntry[] {
   return Array.isArray(draft?.world?.entries) ? draft.world.entries.filter(Boolean) : [];
 }
 
-function novelOutline(draft: any) {
+function novelOutline(draft: CreatorDraft): CreatorAct[] {
   return Array.isArray(draft?.outline) ? draft.outline.filter(Boolean) : [];
 }
 
-function novelScenes(draft: any) {
+function novelScenes(draft: CreatorDraft): CreatorScene[] {
   return Array.isArray(draft?.scenes) ? draft.scenes.filter(Boolean) : [];
 }
 
-function novelGraphCharacters(draft: any) {
+function novelGraphCharacters(draft: CreatorDraft): CreatorCharacter[] {
   const characters = draft?.character_graph?.characters;
-  return Array.isArray(characters) ? characters.filter((item: any) => item && typeof item === "object") : [];
+  return Array.isArray(characters) ? characters.filter((item) => item && typeof item === "object") : [];
 }
 
-function novelReview(draft: any) {
-  return Array.isArray(draft?.review) ? draft.review.filter((item: any) => item && typeof item === "object") : [];
+function novelReview(draft: CreatorDraft): CreatorReviewIssue[] {
+  return Array.isArray(draft?.review) ? draft.review.filter((item) => item && typeof item === "object") : [];
 }
 
-function novelIssueKey(issue: any) {
+function novelIssueKey(issue: CreatorReviewIssue) {
   return [issue.target_type, issue.target_id, issue.field, String(issue.detail || "").trim()]
-    .map((value: any) => String(value || "").trim())
+    .map((value) => String(value || "").trim())
     .join("|");
 }
 
-function novelReviewStatePayload(keys: any = []) {
-  return Object.fromEntries((Array.isArray(keys) ? keys : []).map((key: any) => [key, "ignored"]));
+function novelReviewStatePayload(keys: string[] = []) {
+  return Object.fromEntries((Array.isArray(keys) ? keys : []).map((key) => [key, "ignored"]));
 }
 
-function novelGraphFields(draft: any) {
+function novelGraphFields(draft: CreatorDraft) {
   const characters = novelGraphCharacters(draft);
   const unresolved = Array.isArray(draft?.character_graph?.unresolved)
     ? draft.character_graph.unresolved.filter(Boolean)
@@ -332,7 +603,7 @@ function novelGraphFields(draft: any) {
   if (!characters.length && !unresolved.length) return "";
   const tierLabel: Record<string, string> = { core: "核心", support: "配角", minor: "功能" };
   const rows = characters
-    .map((item: any) => {
+    .map((item) => {
       const name = String(item.name || "未命名").trim();
       const tier = tierLabel[String(item.tier || "")] || "角色";
       const identity = String(item.identity || "").trim();
@@ -351,7 +622,7 @@ function novelGraphFields(draft: any) {
     </div>`;
 }
 
-function novelReviewFields(draft: any, id: any = 0, ignoredKeys: any = []) {
+function novelReviewFields(draft: CreatorDraft, id = 0, ignoredKeys: string[] = []) {
   const review = novelReview(draft);
   if (!review.length) return "";
   const ignoredSet = new Set(Array.isArray(ignoredKeys) ? ignoredKeys : []);
@@ -365,9 +636,9 @@ function novelReviewFields(draft: any, id: any = 0, ignoredKeys: any = []) {
   };
   return `<div class="novel-section-head">审稿<span>${review.length} 处待确认${ignoredSet.size ? ` · 已忽略 ${ignoredSet.size} 处` : ""} · 默认接受，可勾选或忽略</span></div>
     <div class="novel-review">${review
-      .map((issue: any, index: any) => {
-        const severity = ["high", "medium", "low"].includes(issue.severity) ? issue.severity : "low";
-        const kind = kindLabel[issue.kind] || "待确认";
+      .map((issue, index) => {
+        const severity = ["high", "medium", "low"].includes(String(issue.severity || "")) ? String(issue.severity) : "low";
+        const kind = kindLabel[String(issue.kind || "")] || "待确认";
         const evidence = String(issue.evidence || "").trim();
         const fix = String(issue.fix || "").trim();
         const target = [issue.target_type, issue.target_id, issue.field]
@@ -389,15 +660,15 @@ function novelReviewFields(draft: any, id: any = 0, ignoredKeys: any = []) {
       .join("")}</div>`;
 }
 
-function novelMeta(draft: any) {
+function novelMeta(draft: CreatorDraft) {
   return draft?.meta && typeof draft.meta === "object" ? draft.meta : {};
 }
 
-function novelStart(draft: any) {
+function novelStart(draft: CreatorDraft) {
   return draft?.start && typeof draft.start === "object" ? draft.start : {};
 }
 
-function novelKindLabel(kind: any) {
+function novelKindLabel(kind: unknown) {
   return {
     era: "时代",
     place: "地点",
@@ -412,14 +683,14 @@ function novelKindLabel(kind: any) {
   }[String(kind || "")] || "设定";
 }
 
-function novelHealthFields(draft: any) {
+function novelHealthFields(draft: CreatorDraft) {
   const meta = novelMeta(draft);
   const entries = novelEntries(draft);
   const outline = novelOutline(draft);
   const characters = ensembleCharacters(draft);
   const scenes = novelScenes(draft);
   const review = novelReview(draft);
-  const count = (key: any, fallback: any) => {
+  const count = (key: string, fallback: number) => {
     const value = Number(meta[key]);
     return Number.isFinite(value) && value >= 0 ? value : fallback;
   };
@@ -436,12 +707,12 @@ function novelHealthFields(draft: any) {
   ];
   return `<div class="novel-health">
     <div class="novel-health-head"><b>导入体检</b><span>${escapeHtml(coverage)}${sourceChars ? ` · 原文 ${sourceChars} 字` : ""}${meta.max_chapter_chars ? ` · 上限 ${meta.max_chapter_chars} 字` : ""}</span></div>
-    <div class="novel-health-grid">${rows.map(([label, value]: any) => `<div><b>${escapeHtml(String(value))}</b><span>${escapeHtml(label)}</span></div>`).join("")}</div>
-    ${warnings.length ? `<div class="novel-health-warn">世界书建议：${warnings.map((item: any) => escapeHtml(item)).join("；")}</div>` : ""}
+    <div class="novel-health-grid">${rows.map(([label, value]) => `<div><b>${escapeHtml(String(value))}</b><span>${escapeHtml(label)}</span></div>`).join("")}</div>
+    ${warnings.length ? `<div class="novel-health-warn">世界书建议：${warnings.map((item) => escapeHtml(item)).join("；")}</div>` : ""}
   </div>`;
 }
 
-function novelEntryCard(entry: any) {
+function novelEntryCard(entry: CreatorEntry) {
   const keys = entryKeys(entry);
   const secondary = Array.isArray(entry.secondary_keys) ? entry.secondary_keys.filter(Boolean) : [];
   const kind = novelKindLabel(entry.kind);
@@ -450,17 +721,17 @@ function novelEntryCard(entry: any) {
   const evidence = String(entry.evidence || "").trim();
   return `<div class="novel-entry${constant ? " is-constant" : ""}">
     <div class="novel-entry-head"><b>${escapeHtml(String(entry.comment || kind || "未命名设定"))}</b><span class="novel-badge">${escapeHtml(kind)}</span>${constant ? '<span class="novel-badge is-constant">常驻</span>' : ""}${Number.isFinite(priority) ? `<span class="novel-badge is-priority">优先级 ${escapeHtml(String(priority))}</span>` : ""}</div>
-    <div class="novel-entry-keys">${keys.map((key: any) => `<i>${escapeHtml(key)}</i>`).join("") || "<i>无触发词</i>"}${secondary.length ? `<span>限定：${secondary.map((key: any) => escapeHtml(key)).join(" / ")}</span>` : ""}</div>
+    <div class="novel-entry-keys">${keys.map((key) => `<i>${escapeHtml(key)}</i>`).join("") || "<i>无触发词</i>"}${secondary.length ? `<span>限定：${secondary.map((key) => escapeHtml(key)).join(" / ")}</span>` : ""}</div>
     <p>${escapeHtml(String(entry.content || "").trim() || "条目正文未写")}</p>
     ${evidence ? `<div class="novel-entry-evidence">依据：${escapeHtml(evidence)}</div>` : ""}
   </div>`;
 }
 
-function novelStartFields(draft: any) {
+function novelStartFields(draft: CreatorDraft) {
   const start = novelStart(draft);
   if (!start.scene && !start.opening) return "";
   const roles = Array.isArray(start.player_roles) ? start.player_roles.filter(Boolean) : [];
-  const defaultRole = roles.find((role: any) => role.id === start.default_role);
+  const defaultRole = roles.find((role) => role.id === start.default_role);
   const roleText = defaultRole ? `${defaultRole.label || defaultRole.id} · ${defaultRole.description || ""}` : String(start.default_role || "原主角");
   const actions = Array.isArray(start.suggested_actions) ? start.suggested_actions.filter(Boolean) : [];
   const knows = Array.isArray(start.player_knows) ? start.player_knows.filter(Boolean) : [];
@@ -469,12 +740,12 @@ function novelStartFields(draft: any) {
       <div class="novel-start-row"><span>你演谁</span><b>${escapeHtml(roleText)}</b></div>
       <div class="novel-start-row"><span>从哪开始</span><b>${escapeHtml(String(start.scene || "未指定场景"))}</b></div>
       ${start.opening ? `<div class="novel-scene-opening">${escapeHtml(String(start.opening))}</div>` : ""}
-      ${knows.length ? `<div class="novel-start-list"><span>开局已知</span><ul>${knows.map((item: any) => `<li>${escapeHtml(String(item))}</li>`).join("")}</ul></div>` : ""}
-      ${actions.length ? `<div class="novel-start-list"><span>建议行动</span><ol>${actions.map((item: any) => `<li>${escapeHtml(String(item))}</li>`).join("")}</ol></div>` : ""}
+      ${knows.length ? `<div class="novel-start-list"><span>开局已知</span><ul>${knows.map((item) => `<li>${escapeHtml(String(item))}</li>`).join("")}</ul></div>` : ""}
+      ${actions.length ? `<div class="novel-start-list"><span>建议行动</span><ol>${actions.map((item) => `<li>${escapeHtml(String(item))}</li>`).join("")}</ol></div>` : ""}
     </div>`;
 }
 
-function novelFields(draft: any, id: any = 0, ignoredKeys: any = []) {
+function novelFields(draft: CreatorDraft, id = 0, ignoredKeys: string[] = []) {
   const title = String(draft?.title || "未命名小说");
   const logline = String(draft?.logline || "");
   const genre = Array.isArray(draft?.genre) ? draft.genre.filter(Boolean) : [];
@@ -482,19 +753,19 @@ function novelFields(draft: any, id: any = 0, ignoredKeys: any = []) {
   const outline = novelOutline(draft);
   const characters = ensembleCharacters(draft);
   const scenes = novelScenes(draft);
-  const entryHtml = entries.map((entry: any) => novelEntryCard(entry)).join("");
+  const entryHtml = entries.map((entry) => novelEntryCard(entry)).join("");
   const outlineHtml = outline
-    .map((act: any, index: any) => {
+    .map((act, index) => {
       const beats = Array.isArray(act.beats) ? act.beats : [];
       const name = [act.act, act.title].filter(Boolean).join(" · ") || `第 ${index + 1} 幕`;
       return `<div class="novel-act"><b>${escapeHtml(name)}</b>
         <p>${escapeHtml(String(act.summary || ""))}</p>
-        ${beats.length ? `<ol>${beats.map((beat: any) => `<li>${escapeHtml(beatText(beat))}</li>`).join("")}</ol>` : ""}
+        ${beats.length ? `<ol>${beats.map((beat) => `<li>${escapeHtml(beatText(beat))}</li>`).join("")}</ol>` : ""}
       </div>`;
     })
     .join("");
   const sceneHtml = scenes
-    .map((scene: any) => {
+    .map((scene) => {
       const cast = Array.isArray(scene.cast) ? scene.cast.filter(Boolean) : [];
       return `<div class="novel-scene${scene.starter ? " is-starter" : ""}">
         <div class="novel-scene-head"><b>${escapeHtml(scene.name || "未命名场景")}</b><span>${scene.mode === "group" ? "多人" : "单人"} · ${escapeHtml(cast.join("、") || "无 cast")}</span>${scene.starter ? '<span class="novel-badge is-starter">起始</span>' : ""}</div>
@@ -512,7 +783,7 @@ function novelFields(draft: any, id: any = 0, ignoredKeys: any = []) {
       <div class="novel-kicker">小说改编 · 文本世界入口</div>
       <b>${escapeHtml(title)}</b>
       ${logline ? `<p>${escapeHtml(logline)}</p>` : ""}
-      ${genre.length ? `<div class="novel-tags">${genre.map((tag: any) => `<i>${escapeHtml(tag)}</i>`).join("")}</div>` : ""}
+      ${genre.length ? `<div class="novel-tags">${genre.map((tag) => `<i>${escapeHtml(tag)}</i>`).join("")}</div>` : ""}
       <p class="creator-note">导入只读这一章；世界书、角色、场景和开局包都能直接进项目。要换大纲或剧情，点下面的「按我的要求改」，只改副本，不覆盖原稿。</p>
     </div>
     ${novelHealthFields(draft)}
@@ -522,7 +793,7 @@ function novelFields(draft: any, id: any = 0, ignoredKeys: any = []) {
     <div class="novel-outline">${outlineHtml || '<div class="draft-raw">这版没有大纲。</div>'}</div>
     ${graphHtml}
     <div class="novel-section-head">角色<span>${characters.length} 张卡</span></div>
-    <div class="novel-cast">${characters.map((item: any, index: any) => ensembleCharacter(item, index)).join("") || '<div class="draft-raw">这版没有角色。</div>'}</div>
+    <div class="novel-cast">${characters.map((item, index) => ensembleCharacter(item, index)).join("") || '<div class="draft-raw">这版没有角色。</div>'}</div>
     <div class="novel-section-head">场景<span>${scenes.length} 个入口</span></div>
     <div class="novel-scenes">${sceneHtml || '<div class="draft-raw">这版没有场景。</div>'}</div>
     ${novelStartFields(draft)}
@@ -530,20 +801,20 @@ function novelFields(draft: any, id: any = 0, ignoredKeys: any = []) {
   </div>`;
 }
 
-function checkNovel(draft: any) {
+function checkNovel(draft: CreatorDraft) {
   const issues = [];
   const entries = novelEntries(draft);
   const outline = novelOutline(draft);
   const characters = ensembleCharacters(draft);
   const scenes = novelScenes(draft);
-  const names = characters.map((item: any) => String(item.name || "").trim()).filter(Boolean);
+  const names = characters.map((item) => String(item.name || "").trim()).filter(Boolean);
   const genericKeys = new Set(["世界", "故事", "剧情", "人物", "设定", "这里", "他们", "主角", "场景", "东西"]);
   if (!String(draft?.title || "").trim()) issues.push("缺书名");
   if (!String(draft?.world?.book_name || "").trim()) issues.push("世界观缺书名");
   if (entries.length < 5) issues.push("世界书少于 5 条，文本世界容易只剩大纲");
   if (entries.length > 24) issues.push("世界书超过 24 条，先合并重复设定");
   let constantCount = 0;
-  entries.forEach((entry: any, index: any) => {
+  entries.forEach((entry, index) => {
     const content = String(entry?.content || "").trim();
     const keys = entryKeys(entry);
     const constant = entry?.constant === true;
@@ -551,17 +822,17 @@ function checkNovel(draft: any) {
     if (content.length < 50) issues.push(`世界书第 ${index + 1} 条正文太短`);
     if (content.length > 320) issues.push(`世界书第 ${index + 1} 条超过 320 字，建议拆条`);
     if (!keys.length && !constant) issues.push(`世界书第 ${index + 1} 条没有触发词，也不是常驻`);
-    if (keys.length && keys.every((key: any) => genericKeys.has(String(key).trim()))) issues.push(`世界书第 ${index + 1} 条只用了泛化触发词`);
+    if (keys.length && keys.every((key) => genericKeys.has(String(key).trim()))) issues.push(`世界书第 ${index + 1} 条只用了泛化触发词`);
   });
   if (constantCount > 3) issues.push(`世界书常驻条目 ${constantCount} 条，超过 3 条会挤占上下文`);
   if (outline.length < 2) issues.push("大纲少于 2 幕，主线立不住");
-  outline.forEach((act: any, index: any) => {
+  outline.forEach((act, index) => {
     if (!String(act?.summary || "").trim()) issues.push(`大纲第 ${index + 1} 幕缺摘要`);
     if (!Array.isArray(act?.beats) || !act.beats.length) issues.push(`大纲第 ${index + 1} 幕缺节拍`);
   });
   if (characters.length < 1) issues.push("没有角色");
   if (new Set(names).size !== names.length) issues.push("角色名有重复");
-  characters.forEach((item: any) => {
+  characters.forEach((item) => {
     if (!item.name) issues.push("有角色缺名字");
     for (const [field, label] of [
       ["tagline", "一句话身份"],
@@ -575,15 +846,15 @@ function checkNovel(draft: any) {
     issues.push(...characterFieldIssues(item));
   });
   if (scenes.length < 1) issues.push("没有可玩场景");
-  const starters = scenes.filter((scene: any) => scene?.starter === true);
+  const starters = scenes.filter((scene) => scene?.starter === true);
   if (scenes.length && starters.length !== 1) issues.push("起始场景必须且只能有 1 个");
-  scenes.forEach((scene: any, index: any) => {
+  scenes.forEach((scene, index) => {
     const label = String(scene?.name || `场景 ${index + 1}`);
     if (!String(scene?.scene || "").trim()) issues.push(`${label}缺时间地点`);
     if (!String(scene?.opening || "").trim()) issues.push(`${label}缺开场`);
     const cast = Array.isArray(scene?.cast) ? scene.cast.filter(Boolean) : [];
     if (!cast.length) issues.push(`${label}没有 cast`);
-    cast.forEach((name: any) => {
+    cast.forEach((name) => {
       if (!names.includes(String(name))) issues.push(`${label}的 cast「${name}」不在角色表里`);
     });
     const speaker = String(scene?.speaker || "").trim();
@@ -592,7 +863,7 @@ function checkNovel(draft: any) {
   return issues;
 }
 
-function characterFieldIssues(item: any) {
+function characterFieldIssues(item: CreatorCharacter) {
   const issues = [];
   const name = String(item?.name || "某个角色");
   const description = String(item?.description || "").trim();
@@ -609,22 +880,22 @@ function characterFieldIssues(item: any) {
   return issues;
 }
 
-function checkEnsemble(draft: any) {
+function checkEnsemble(draft: CreatorDraft) {
   const issues = [];
   const entries = worldEntries(draft);
   const characters = ensembleCharacters(draft);
-  const names = characters.map((item: any) => String(item.name || "").trim()).filter(Boolean);
+  const names = characters.map((item) => String(item.name || "").trim()).filter(Boolean);
   const opening = ensembleOpening(draft);
   if (!draft?.world?.book_name) issues.push("世界书缺书名");
   if (entries.length < 3) issues.push("世界书少于 3 条，场景容易发空");
   if (entries.length > 6) issues.push("世界书超过 6 条，先把场景收窄");
-  entries.forEach((entry: any, index: any) => {
+  entries.forEach((entry, index) => {
     if (!String(entry?.content || "").trim()) issues.push(`世界书第 ${index + 1} 条没有正文`);
     if (!entryKeys(entry).length) issues.push(`世界书第 ${index + 1} 条没有触发词`);
   });
   if (characters.length !== 3) issues.push("角色需要恰好 3 个");
   if (new Set(names).size !== names.length) issues.push("角色名有重复");
-  characters.forEach((item: any) => {
+  characters.forEach((item) => {
     if (!item.name) issues.push("有角色缺名字");
     if (!String(item.description || "").trim()) issues.push(`${item.name || "某个角色"}缺身份/处境`);
     if (!String(item.personality || "").trim()) issues.push(`${item.name || "某个角色"}缺性格`);
@@ -639,7 +910,7 @@ function checkEnsemble(draft: any) {
   return issues;
 }
 
-function cardHtml(id: any, data: any) {
+function cardHtml(id: number, data: CreatorCardData) {
   const draft = data.draft || {};
   const body =
     data.kind === "ensemble"
@@ -654,7 +925,7 @@ function cardHtml(id: any, data: any) {
   const raw = data.raw ? `<div class="draft-raw">${escapeHtml(data.raw)}</div>` : "";
   const issues = data.issues || [];
   const issuesHtml = issues.length
-    ? `<div class="ensemble-issues"><span>检查 · ${issues.length}</span><ul>${issues.slice(0, 6).map((issue: any) => `<li>${escapeHtml(issue)}</li>`).join("")}</ul></div>`
+    ? `<div class="ensemble-issues"><span>检查 · ${issues.length}</span><ul>${issues.slice(0, 6).map((issue) => `<li>${escapeHtml(issue)}</li>`).join("")}</ul></div>`
     : data.kind === "ensemble"
       ? '<div class="ensemble-ok">检查通过：世界、角色和第一幕都能直接落盘。</div>'
       : data.kind === "novel"
@@ -695,14 +966,14 @@ function cardHtml(id: any, data: any) {
   </article>`;
 }
 
-function appendCard(response: any, brief: any = "", note: any = "", options: any = {}) {
+function appendCard(response: CreatorResponse, brief = "", note = "", options: AppendOptions = {}) {
   const thread = $("#creatorThread");
   if (!thread) return 0;
   thread.querySelector(".creator-empty")?.remove();
   draftSeq += 1;
-  const data: any = {
+  const data: CreatorCardData = {
     kind: response.kind || activeKind(),
-    draft: response.draft,
+    draft: response.draft || {},
     raw: response.raw || "",
     brief,
     projectId: options.projectId || "",
@@ -739,11 +1010,11 @@ function appendCard(response: any, brief: any = "", note: any = "", options: any
   return draftSeq;
 }
 
-function isResearchUrl(value: any) {
+function isResearchUrl(value: unknown) {
   return /^https?:\/\/\S+$/i.test(String(value || "").trim());
 }
 
-function researchHost(url: any) {
+function researchHost(url: string) {
   try {
     return new URL(url).hostname.replace(/^www\./i, "");
   } catch {
@@ -763,7 +1034,7 @@ function renderResearchHome() {
   thread.dataset.ready = "1";
 }
 
-function researchCardHtml(item: any, index: any) {
+function researchCardHtml(item: ResearchResult, index: number) {
   const url = String(item?.url || "");
   const title = String(item?.title || researchHost(url) || "未命名来源");
   const snippet = String(item?.snippet || "").trim();
@@ -785,7 +1056,7 @@ function researchCardHtml(item: any, index: any) {
   </article>`;
 }
 
-function renderResearchResults(status: any = "", failed: any = false) {
+function renderResearchResults(status = "", failed = false) {
   const thread = $("#researchThread");
   if (!thread) return;
   if (!thread.querySelector(".research-home")) renderResearchHome();
@@ -797,11 +1068,11 @@ function renderResearchResults(status: any = "", failed: any = false) {
   const resultsEl = $("#researchResults");
   if (!resultsEl) return;
   resultsEl.innerHTML = researchResults.length
-    ? researchResults.map((item: any, index: any) => researchCardHtml(item, index)).join("")
+    ? researchResults.map((item, index) => researchCardHtml(item, index)).join("")
     : `<div class="research-empty">${failed ? "这次没有拿到可用结果；换关键词，或直接粘贴一个公开网址。" : "还没有结果。"}</div>`;
 }
 
-async function fetchResearchSource(index: any, options: any = {}) {
+async function fetchResearchSource(index: number, options: { silent?: boolean } = {}) {
   const item = researchResults[index];
   if (!item?.url) return;
   const requestSeq = researchRequestSeq;
@@ -818,14 +1089,14 @@ async function fetchResearchSource(index: any, options: any = {}) {
     if (requestSeq !== researchRequestSeq) return;
     researchFetched.set(item.url, fetched);
     renderResearchResults(`${options.silent ? "已读取网址" : "已读取正文"} · ${researchHost(item.url)}`);
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestSeq !== researchRequestSeq) return;
-    renderResearchResults(`读正文失败：${err.message}`, true);
-    if (!options.silent) toast(`读正文失败：${err.message}`, true);
+    renderResearchResults(`读正文失败：${errorMessage(err)}`, true);
+    if (!options.silent) toast(`读正文失败：${errorMessage(err)}`, true);
   }
 }
 
-async function runResearch(raw: any) {
+async function runResearch(raw: unknown) {
   const query = String(raw || "").trim();
   if (!query) {
     $("#creatorBrief")?.focus();
@@ -864,16 +1135,16 @@ async function runResearch(raw: any) {
       researchResults = Array.isArray(response?.results) ? response.results : [];
       renderResearchResults(`找到 ${researchResults.length} 条 · 来源可追溯，内容只作参考`);
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestSeq !== researchRequestSeq) return;
-    renderResearchResults(`查资料失败：${err.message}`, true);
-    toast(`查资料失败：${err.message}`, true);
+    renderResearchResults(`查资料失败：${errorMessage(err)}`, true);
+    toast(`查资料失败：${errorMessage(err)}`, true);
   } finally {
     if (requestSeq === researchRequestSeq) setBusy(false);
   }
 }
 
-async function saveResearchNote(index: any, button: any) {
+async function saveResearchNote(index: number, button: HTMLButtonElement) {
   const item = researchResults[index];
   if (!item?.url) return;
   const requestSeq = researchRequestSeq;
@@ -900,17 +1171,17 @@ async function saveResearchNote(index: any, button: any) {
     if (requestSeq !== researchRequestSeq) return;
     researchSaved.add(item.url);
     renderResearchResults(`已存到草稿箱：${saved.path || "research/"}`);
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (button) {
       button.disabled = false;
       button.textContent = "存为笔记";
     }
-    toast(`存笔记失败：${err.message}`, true);
+    toast(`存笔记失败：${errorMessage(err)}`, true);
   }
 }
 
 
-function setBusy(busy: any) {
+function setBusy(busy: boolean) {
   const button = $("#creatorGo");
   if (!button) return;
   const label =
@@ -933,7 +1204,7 @@ function setBusy(busy: any) {
   button.textContent = busy ? working : label;
 }
 
-async function generate(brief: any, previous: any = null) {
+async function generate(brief: string, previous: CreatorDraft | null = null) {
   if (activeKind() === "research") {
     await runResearch(brief);
     return;
@@ -957,7 +1228,7 @@ async function generate(brief: any, previous: any = null) {
   }
   setBusy(true);
   try {
-    const payload: any = {
+    const payload: { kind: string; brief: string; role: string; context: { scene: string; cast: string[]; recent: string[] }; constraints: { language: string; max_words: number }; novel?: string; title?: string; previous?: CreatorDraft } = {
       kind: activeKind(),
       brief: text,
       role: "creator",
@@ -970,16 +1241,16 @@ async function generate(brief: any, previous: any = null) {
     }
     if (previous) payload.previous = previous;
     const response = await postJSON("api/creator/draft", payload);
-    last = { brief: text, kind: response.kind || activeKind(), draft: response.draft };
+    last = { brief: text, kind: response.kind || activeKind(), draft: response.draft || {} };
     appendCard(response, text);
-  } catch (err: any) {
-    toast(`设定师没写成：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`设定师没写成：${errorMessage(err)}`, true);
   } finally {
     setBusy(false);
   }
 }
 
-function novelProjectRow(project: any) {
+function novelProjectRow(project: NovelProject) {
   const world = project.adopted_world ? ` · 已采用「${escapeHtml(project.adopted_world)}」` : "";
   const chapters = Number(project.chapter_count || 0);
   const time = project.updated_at_ms ? new Date(project.updated_at_ms).toLocaleString() : "";
@@ -989,13 +1260,13 @@ function novelProjectRow(project: any) {
   </button>`;
 }
 
-function novelProjectRows(projects: any) {
+function novelProjectRows(projects: NovelProject[]) {
   return projects.map(novelProjectRow).join("") || '<div class="draft-raw">还没有草稿；先导入一章。</div>';
 }
 
-function novelSearchRows(results: any) {
+function novelSearchRows(results: NovelSearchHit[]) {
   if (!results.length) return '<div class="draft-raw">没有搜到；换个书名、角色或设定词试试。</div>';
-  return results.map((result: any) => {
+  return results.map((result: NovelSearchHit) => {
     const chapter = result.chapter_title
       ? `第 ${result.chapter_index || "?"} 章 · ${result.chapter_title}`
       : "";
@@ -1009,7 +1280,7 @@ function novelSearchRows(results: any) {
   }).join("");
 }
 
-async function searchNovelProjects(rawQuery: any) {
+async function searchNovelProjects(rawQuery: unknown) {
   const query = String(rawQuery || "").trim();
   if (!query) {
     await showNovelProjects();
@@ -1024,12 +1295,12 @@ async function searchNovelProjects(rawQuery: any) {
     rows.innerHTML = novelSearchRows(results);
     const count = $("#novelProjectCount");
     if (count) count.textContent = `搜索「${query}」· ${results.length} 条`;
-  } catch (err: any) {
-    rows.innerHTML = `<div class="draft-raw">搜索失败：${escapeHtml(err.message)}</div>`;
+  } catch (err: unknown) {
+    rows.innerHTML = `<div class="draft-raw">搜索失败：${escapeHtml(errorMessage(err))}</div>`;
   }
 }
 
-function formatBytes(value: any) {
+function formatBytes(value: unknown) {
   const bytes = Number(value);
   if (!Number.isFinite(bytes) || bytes < 0) return "";
   if (bytes < 1024) return `${bytes} B`;
@@ -1037,11 +1308,11 @@ function formatBytes(value: any) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function workspacePathLabel(path: any) {
+function workspacePathLabel(path: string) {
   return !path || path === "." ? "工作区根目录" : path;
 }
 
-function workspaceParent(path: any) {
+function workspaceParent(path: string) {
   const parts = String(path || "")
     .split("/")
     .filter(Boolean);
@@ -1049,7 +1320,7 @@ function workspaceParent(path: any) {
   return parts.join("/") || ".";
 }
 
-function renderAgentDraftList(response: any) {
+function renderAgentDraftList(response: AgentWorkspaceResponse) {
   const list = $("#agentDraftList");
   if (!list) return;
   agentDraftPath = String(response?.path || ".");
@@ -1062,7 +1333,7 @@ function renderAgentDraftList(response: any) {
       : "";
   const rows = entries.length
     ? entries
-        .map((entry: any) => {
+        .map((entry: AgentDraftEntry) => {
           const path = String(entry.path || "");
           const name = String(entry.name || path || "未命名");
           if (entry.is_dir) {
@@ -1080,7 +1351,7 @@ function renderAgentDraftList(response: any) {
   list.innerHTML = `<div class="agent-draft-head"><span>${escapeHtml(workspacePathLabel(agentDraftPath))}</span>${up}</div>${rows}`;
 }
 
-async function loadAgentDrafts(path: any = ".") {
+async function loadAgentDrafts(path = ".") {
   const list = $("#agentDraftList");
   if (!list) return;
   const requestSeq = ++agentDraftRequestSeq;
@@ -1089,13 +1360,13 @@ async function loadAgentDrafts(path: any = ".") {
     const response = await getJSON(`api/agent/workspace/files?path=${encodeURIComponent(path || ".")}`);
     if (requestSeq !== agentDraftRequestSeq || !$("#agentDraftList")) return;
     renderAgentDraftList(response);
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestSeq !== agentDraftRequestSeq) return;
-    list.innerHTML = `<div class="draft-raw">草稿箱读取失败：${escapeHtml(err.message)}</div>`;
+    list.innerHTML = `<div class="draft-raw">草稿箱读取失败：${escapeHtml(errorMessage(err))}</div>`;
   }
 }
 
-async function openAgentDraftFile(path: any) {
+async function openAgentDraftFile(path: string) {
   const preview = $("#agentDraftPreview");
   if (!preview) return;
   const requestSeq = ++agentPreviewRequestSeq;
@@ -1112,10 +1383,10 @@ async function openAgentDraftFile(path: any) {
       <button class="agent-draft-close" type="button" data-agent-preview-close>关闭</button>
     </div>
     <pre class="agent-draft-body">${escapeHtml(response.content || "")}</pre>`;
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestSeq !== agentPreviewRequestSeq) return;
     preview.innerHTML = `<div class="agent-draft-preview-head"><b>${escapeHtml(path)}</b><button class="agent-draft-close" type="button" data-agent-preview-close>关闭</button></div>
-      <div class="draft-raw">读取失败：${escapeHtml(err.message)}</div>`;
+      <div class="draft-raw">读取失败：${escapeHtml(errorMessage(err))}</div>`;
   }
 }
 
@@ -1127,8 +1398,8 @@ async function showNovelProjects() {
   try {
     const response = await getJSON("api/creator/novel/projects");
     projects = Array.isArray(response?.projects) ? response.projects : [];
-  } catch (err: any) {
-    toast(`草稿箱读不出来：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`草稿箱读不出来：${errorMessage(err)}`, true);
     return;
   }
   if (requestSeq !== novelProjectsRequestSeq || kind !== "novel") return;
@@ -1150,7 +1421,7 @@ async function showNovelProjects() {
   await loadAgentDrafts(".");
 }
 
-async function openNovelProject(id: any) {
+async function openNovelProject(id: string) {
   if (!id) return;
   try {
     const project = await getJSON(`api/creator/novel/projects/${encodeURIComponent(id)}`);
@@ -1162,24 +1433,24 @@ async function openNovelProject(id: any) {
       projectId: project.id || id,
       persist: false,
       ignoredReviewKeys: Object.entries(project.review_state || {})
-        .filter(([, status]: any) => status === "ignored")
-        .map(([key]: any) => key),
+        .filter(([, status]) => status === "ignored")
+        .map(([key]) => key),
     });
     novelProjectId = project.id || id;
     renderNovelVersions(project);
     renderNovelUndo(project);
     toast(`已打开「${project.title || "小说草稿"}」`);
-  } catch (err: any) {
-    toast(`打开小说草稿失败：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`打开小说草稿失败：${errorMessage(err)}`, true);
   }
 }
 
-function renderNovelVersions(project: any) {
+function renderNovelVersions(project: NovelProject) {
   const thread = $("#creatorThread");
   const versions = Array.isArray(project?.versions) ? project.versions : [];
   if (!thread || !versions.length) return;
   const id = project.id || "";
-  const rows = versions.map((version: any, index: any) => {
+  const rows = versions.map((version: NovelVersion, index: number) => {
     if (!version?.draft) return "";
     const time = version.saved_at_ms
       ? new Date(version.saved_at_ms).toLocaleString()
@@ -1197,18 +1468,18 @@ function renderNovelVersions(project: any) {
   </div>`);
 }
 
-function renderNovelUndo(project: any) {
+function renderNovelUndo(project: NovelProject) {
   const thread = $("#creatorThread");
   const chapters = Array.isArray(project?.chapters) ? project.chapters : [];
   if (!thread || !chapters.length) return;
   const id = project.id || "";
   const undoable = chapters
-    .filter((chapter: any) => chapter?.undo)
-    .sort((a: any, b: any) => Number(b.index || 0) - Number(a.index || 0));
+    .filter((chapter: NovelChapter) => chapter?.undo)
+    .sort((a: NovelChapter, b: NovelChapter) => Number(b.index || 0) - Number(a.index || 0));
   if (!undoable.length) return;
-  const rows = undoable.map((chapter: any) => {
+  const rows = undoable.map((chapter: NovelChapter) => {
     const label = chapter.title || `第 ${chapter.index || "?"} 章`;
-    const count = chapters.filter((item: any) => Number(item.index || 0) >= Number(chapter.index || 0)).length;
+    const count = chapters.filter((item: NovelChapter) => Number(item.index || 0) >= Number(chapter.index || 0)).length;
     return `<button class="novel-version-row" type="button" data-undo-project="${escapeHtml(id)}" data-undo-index="${escapeHtml(chapter.index ?? "")}" data-undo-label="${escapeHtml(label)}" data-undo-count="${count}">
       <span>撤销到「${escapeHtml(label)}」之前</span>
       <span>${count > 1 ? `回退 ${count} 章` : chapter.append ? "恢复到上一章" : "删除这个世界"}</span>
@@ -1221,10 +1492,10 @@ function renderNovelUndo(project: any) {
   </div>`);
 }
 
-async function persistNovelProject(data: any, note: any = "导入", adoptedWorld: any = "") {
+async function persistNovelProject(data: CreatorCardData, note = "导入", adoptedWorld = "") {
   if (!data?.draft) return null;
   try {
-    const payload: any = {
+    const payload: { draft: CreatorDraft; note: string; review_state: Record<string, string>; id?: string; adopted_world?: string } = {
       draft: data.draft,
       note,
       review_state: novelReviewStatePayload(data.ignoredReviewKeys),
@@ -1237,13 +1508,13 @@ async function persistNovelProject(data: any, note: any = "导入", adoptedWorld
       novelProjectId = saved.id;
     }
     return saved;
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.warn("小说草稿持久化失败", err);
     return null;
   }
 }
 
-async function remixNovel(data: any, instruction: any) {
+async function remixNovel(data: CreatorCardData, instruction: string) {
   if (!data?.draft) return;
   setBusy(true);
   try {
@@ -1256,14 +1527,14 @@ async function remixNovel(data: any, instruction: any) {
       projectId: data.projectId || "",
       ignoredReviewKeys: data.ignoredReviewKeys || [],
     });
-  } catch (err: any) {
-    toast(`改编没写成：${err.message}`, true);
+  } catch (err: unknown) {
+    toast(`改编没写成：${errorMessage(err)}`, true);
   } finally {
     setBusy(false);
   }
 }
 
-async function adopt(id: any, button: any) {
+async function adopt(id: string, button: HTMLButtonElement) {
   const data = drafts.get(Number(id));
   if (!data?.draft) return;
   const stateLabel = document.querySelector(`[data-state="${id}"]`);
@@ -1279,28 +1550,28 @@ async function adopt(id: any, button: any) {
     button.textContent = "已采用";
     if (stateLabel) stateLabel.textContent = `已采用 · 草稿箱 ${adoptedCount}`;
     if (stateLabel) stateLabel.classList.add("adopted");
-  } catch (err: any) {
+  } catch (err: unknown) {
     button.disabled = false;
-    toast(`采用失败：${err.message}`, true);
+    toast(`采用失败：${errorMessage(err)}`, true);
   }
 }
 
-async function adoptNovel(data: any, { targetWorld = "" }: any = {}) {
+async function adoptNovel(data: CreatorCardData, { targetWorld = "" }: { targetWorld?: string } = {}) {
   const draft = data?.draft;
   const issues = checkNovel(draft);
   if (issues.length) throw new Error(`先修好：${issues[0]}`);
   if (data && !data.projectId && data.persistPromise) await data.persistPromise;
   if (data && !data.projectId) await persistNovelProject(data, "导入");
-  const payload: any = { draft };
+  const payload: { draft: CreatorDraft; target_world?: string; project_id?: string } = { draft };
   if (targetWorld) payload.target_world = targetWorld;
   if (data?.projectId) payload.project_id = data.projectId;
-  const result = await postJSON("api/creator/novel/adopt", payload);
+  const result = await postJSON<CreatorAdoptResult>("api/creator/novel/adopt", payload);
   const world = result.world || draft?.world?.book_name || "";
-  const scenes = Array.isArray(result.scenes) ? result.scenes : [];
-  const characters = Array.isArray(result.characters) ? result.characters : [];
-  const starterId = result.starter || scenes.find((scene: any) => scene?.starter)?.id || "";
+  const scenes: CreatorSceneResult[] = Array.isArray(result.scenes) ? result.scenes : [];
+  const characters: CreatorCharacterResult[] = Array.isArray(result.characters) ? result.characters : [];
+  const starterId = result.starter || scenes.find((scene: CreatorSceneResult) => scene?.starter)?.id || "";
   closeCreator();
-  const starter = starterId ? scenes.find((scene: any) => scene.id === starterId) : null;
+  const starter = starterId ? scenes.find((scene: CreatorSceneResult) => scene.id === starterId) : null;
   const action = result.append ? `已追加第 ${result.chapter_index || ""} 章到` : "已写入";
   toast(`${action}「${world}」：${characters.length} 位角色 · ${scenes.length} 个场景${starter ? ` · 从「${starter.name}」开始` : ""}`);
   if (world) {
@@ -1311,15 +1582,15 @@ async function adoptNovel(data: any, { targetWorld = "" }: any = {}) {
     data.projectId = data.projectId || result.project_id || "";
     await persistNovelProject(data, result.append ? `采用第 ${result.chapter_index || ""} 章` : "采用", world);
   }
-  await loadCharacters().catch((err: any) => console.warn("刷新角色失败", err));
-  await loadSceneCatalog().catch((err: any) => console.warn("刷新场景失败", err));
-  const first = (starterId && (state.scenes || []).find((scene: any) => scene.group?.id === starterId))
-    || (state.scenes || []).find((scene: any) => scene.worldId === world)
-    || (state.scenes || []).find((scene: any) => scene.type === "group" && scenes.some((item: any) => item.id === scene.group?.id));
+  await loadCharacters().catch((err: unknown) => console.warn("刷新角色失败", err));
+  await loadSceneCatalog().catch((err: unknown) => console.warn("刷新场景失败", err));
+  const first = (starterId && (state.scenes || []).find((scene) => scene.group?.id === starterId))
+    || (state.scenes || []).find((scene) => scene.worldId === world)
+    || (state.scenes || []).find((scene) => scene.type === "group" && scenes.some((item: CreatorSceneResult) => item.id === scene.group?.id));
   if (first) await openScene(first.id);
 }
 
-function characterPayload(draft: any) {
+function characterPayload(draft: CreatorCharacter | CreatorDraft) {
   return {
     name: draft.name,
     description: draft.description || "",
@@ -1332,7 +1603,7 @@ function characterPayload(draft: any) {
   };
 }
 
-async function adoptCharacter(draft: any) {
+async function adoptCharacter(draft: CreatorDraft) {
   if (!draft.name) throw new Error("草稿缺名字");
   const saved = await postJSON("api/characters", characterPayload(draft));
   toast(`已建卡：${saved.name}`);
@@ -1340,7 +1611,7 @@ async function adoptCharacter(draft: any) {
   await selectCharacter(saved.id);
 }
 
-function uniqueWorldName(base: any, existing: any) {
+function uniqueWorldName(base: unknown, existing: string[]) {
   const clean = String(base || "").trim() || `设定世界-${Date.now()}`;
   if (!existing.includes(clean)) return clean;
   let index = 2;
@@ -1348,13 +1619,13 @@ function uniqueWorldName(base: any, existing: any) {
   return `${clean}-${index}`;
 }
 
-async function saveWorldBook(draft: any, quiet: any = false) {
+async function saveWorldBook(draft: CreatorDraft, quiet = false) {
   const entries = worldEntries(draft);
   if (!entries.length) throw new Error("世界书没有条目");
-  const existing = (await getJSON("api/worlds").catch(() => [])).map((item: any) => item.name).filter(Boolean);
+  const existing = (await getJSON<Array<{ name?: string }>>("api/worlds").catch(() => [])).map((item) => item.name).filter((name): name is string => Boolean(name));
   const name = uniqueWorldName(draft?.world?.book_name || draft?.book_name, existing);
-  const body: { entries: Record<string, any> } = { entries: {} };
-  entries.forEach((entry: any, index: any) => {
+  const body: { entries: Record<string, CreatorEntry> } = { entries: {} };
+  entries.forEach((entry, index) => {
     body.entries[String(index)] = {
       uid: Date.now() + index,
       key: entryKeys(entry),
@@ -1373,11 +1644,11 @@ async function saveWorldBook(draft: any, quiet: any = false) {
   return name;
 }
 
-async function adoptWorld(draft: any) {
+async function adoptWorld(draft: CreatorDraft) {
   await saveWorldBook(draft);
 }
 
-async function bindActorWorld(characterId: any, worldName: any) {
+async function bindActorWorld(characterId: string, worldName: string) {
   const actor = await getJSON(`api/actors/${encodeURIComponent(characterId)}`).catch(() => ({}));
   await putJSON(`api/actors/${encodeURIComponent(characterId)}`, {
     ...actor,
@@ -1388,11 +1659,11 @@ async function bindActorWorld(characterId: any, worldName: any) {
 
 function openingChatId() {
   const stamp = new Date();
-  const pad = (value: any) => String(value).padStart(2, "0");
+  const pad = (value: number) => String(value).padStart(2, "0");
   return `opening-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}`;
 }
 
-async function createOpeningChat(character: any, opening: any) {
+async function createOpeningChat(character: CreatorCharacterResult, opening: { text?: string; scene?: string; summary?: string }) {
   const text = String(opening.text || "").trim();
   if (!text) return "";
   const scene = String(opening.scene || opening.summary || "").trim();
@@ -1434,32 +1705,32 @@ async function createOpeningChat(character: any, opening: any) {
   return chatId;
 }
 
-async function adoptEnsemble(draft: any) {
+async function adoptEnsemble(draft: CreatorDraft) {
   const issues = checkEnsemble(draft);
   if (issues.length) throw new Error(`先修好：${issues[0]}`);
   const characters = ensembleCharacters(draft);
   if (!characters.length) throw new Error("这版没有角色");
-  if (characters.some((item: any) => !String(item.name || "").trim())) throw new Error("有角色缺名字");
+  if (characters.some((item) => !String(item.name || "").trim())) throw new Error("有角色缺名字");
   const opening = ensembleOpening(draft);
   let worldName = "";
-  const created = [];
+  const created: CreatorCharacterResult[] = [];
   try {
     worldName = await saveWorldBook(draft, true);
     for (const item of characters) {
-      const saved = await postJSON("api/characters", characterPayload(item));
+      const saved = await postJSON<CreatorCharacterResult>("api/characters", characterPayload(item));
       created.push(saved);
       await bindActorWorld(saved.id, worldName);
     }
-  } catch (err: any) {
-    await Promise.all(created.map((item: any) => deleteJSON(`api/characters/${encodeURIComponent(item.id)}`).catch((cleanupErr: any) => console.warn("回滚角色失败", item.id, cleanupErr))));
-    if (worldName) await deleteJSON(`api/worlds/${encodeURIComponent(worldName)}`).catch((cleanupErr: any) => console.warn("回滚世界失败", worldName, cleanupErr));
+  } catch (err: unknown) {
+    await Promise.all(created.map((item) => deleteJSON(`api/characters/${encodeURIComponent(item.id)}`).catch((cleanupErr) => console.warn("回滚角色失败", item.id, cleanupErr))));
+    if (worldName) await deleteJSON(`api/worlds/${encodeURIComponent(worldName)}`).catch((cleanupErr) => console.warn("回滚世界失败", worldName, cleanupErr));
     throw err;
   }
-  const primary = created.find((item: any) => item.name === opening.speaker) || created[0];
+  const primary = created.find((item: CreatorCharacterResult) => item.name === opening.speaker) || created[0];
   let chatId = "";
   if (String(opening.text || "").trim()) {
-    chatId = await createOpeningChat(primary, opening).catch((err: any) => {
-      toast(`第一幕没能单独开：${err.message}`, true);
+    chatId = await createOpeningChat(primary, opening).catch((err: unknown) => {
+      toast(`第一幕没能单独开：${errorMessage(err)}`, true);
       return "";
     });
   }
@@ -1470,16 +1741,16 @@ async function adoptEnsemble(draft: any) {
   toast(`已组班：${characters.length} 位角色 · 世界「${worldName}」`);
 }
 
-async function adoptPlot(draft: any) {
+async function adoptPlot(draft: CreatorDraft) {
   if (!state.character || !state.chatId) throw new Error("先选一个会话");
   const beats = Array.isArray(draft.beats) ? draft.beats : [];
   const scene = String(draft.scene || "").trim();
-  const text = [scene ? `场景：${scene}` : "", ...beats.map((beat: any, index: any) => `${index + 1}. ${beat.text || ""}`)]
+  const text = [scene ? `场景：${scene}` : "", ...beats.map((beat: CreatorBeat, index: number) => `${index + 1}. ${beat.text || ""}`)]
     .filter(Boolean)
     .join("\n");
   if (!text.trim()) throw new Error("草稿没有可插入的节拍");
   const chat = await postJSON(
-    `api/chats/${encodeURIComponent(state.character.id)}/${encodeURIComponent(state.chatId)}/messages/system`,
+    `api/chats/${encodeURIComponent(state.character!.id)}/${encodeURIComponent(state.chatId)}/messages/system`,
     { text, name: "设定师" },
   );
   state.chat = chat;
@@ -1487,7 +1758,7 @@ async function adoptPlot(draft: any) {
   toast("已把这段旁白插到本场末尾");
 }
 
-function switchKind(next: any) {
+function switchKind(next: string) {
   kind = next;
   const thread = $("#creatorThread");
   if (thread && next !== "novel" && thread.querySelector(".novel-preview")) {
@@ -1498,7 +1769,7 @@ function switchKind(next: any) {
     novelProjectsRequestSeq += 1;
   }
   const researchMode = next === "research";
-  document.querySelectorAll("#creatorTabs [data-kind]").forEach((button: any) => {
+  document.querySelectorAll("#creatorTabs [data-kind]").forEach((button) => {
     const on = button.dataset.kind === next;
     button.classList.toggle("on", on);
     button.setAttribute("aria-selected", String(on));
@@ -1551,7 +1822,7 @@ function switchKind(next: any) {
   }
 }
 
-function setNovelFile(file: any) {
+function setNovelFile(file: File) {
   if (!file) return;
   if (file.size > 4 * 1024 * 1024) {
     toast("文件太大：单次导入请控制在 4 MB 以内", true);
@@ -1594,7 +1865,7 @@ function clearNovelFile() {
 }
 
 export function initCreator() {
-  document.addEventListener("dimworld:open-creator", (event: any) => {
+  document.addEventListener("dimworld:open-creator", (event) => {
     const detail = event.detail || {};
     openCreator({
       fromAgent: detail.fromAgent !== false,
@@ -1605,7 +1876,7 @@ export function initCreator() {
   $("#novelImportBtn")?.addEventListener("click", () => openCreator({ kind: "novel" }));
   $("#researchBtn")?.addEventListener("click", () => openCreator({ kind: "research" }));
   $("#creatorNovelPick")?.addEventListener("click", () => $("#creatorNovelFile")?.click());
-  $("#creatorNovelFile")?.addEventListener("change", (event: any) => setNovelFile(event.target.files?.[0]));
+  $("#creatorNovelFile")?.addEventListener("change", (event: Event) => setNovelFile((event.target as HTMLInputElement).files?.[0] as File));
   $("#creatorNovelClear")?.addEventListener("click", clearNovelFile);
   $("#creatorNovelProjects")?.addEventListener("click", showNovelProjects);
   $("#creatorResearchDrafts")?.addEventListener("click", () => {
@@ -1619,67 +1890,67 @@ export function initCreator() {
     if (openedFromAgent && isCreatorOpen()) positionCreatorFromAgent();
   });
   // 手机浮窗没有遮罩，点到舞台就收起。
-  document.addEventListener("pointerdown", (event: any) => {
+  document.addEventListener("pointerdown", (event: PointerEvent) => {
     if (!isMobileLayout() || !isCreatorOpen()) return;
-    if (event.target.closest("#creatorPanel")) return;
+    if (!(event.target instanceof Element)) return;
     closeCreator();
   });
-  $("#creatorTabs")?.addEventListener("click", (event: any) => {
-    const button = event.target.closest("[data-kind]");
-    if (button) switchKind(button.dataset.kind);
+  $("#creatorTabs")?.addEventListener("click", (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest("[data-kind]");
+    if (button) switchKind(String((button as HTMLElement).dataset.kind || ""));
   });
-  $("#creatorChips")?.addEventListener("click", (event: any) => {
-    const chip = event.target.closest("[data-context]");
+  $("#creatorChips")?.addEventListener("click", (event: MouseEvent) => {
+    const chip = (event.target as HTMLElement).closest("[data-context]");
     if (!chip) return;
     const key = chip.dataset.context as keyof typeof contextOn;
     if (!key) return;
     contextOn[key] = !contextOn[key];
     renderChips();
   });
-  $("#researchThread")?.addEventListener("click", (event: any) => {
-    const fetchButton = event.target.closest("[data-research-fetch]");
+  $("#researchThread")?.addEventListener("click", (event: MouseEvent) => {
+    const fetchButton = (event.target as HTMLElement).closest("[data-research-fetch]");
     if (fetchButton) {
       fetchResearchSource(Number(fetchButton.dataset.researchFetch));
       return;
     }
-    const noteButton = event.target.closest("[data-research-note]");
+    const noteButton = (event.target as HTMLElement).closest("[data-research-note]");
     if (noteButton) {
-      saveResearchNote(Number(noteButton.dataset.researchNote), noteButton);
+      saveResearchNote(Number(noteButton.dataset.researchNote), noteButton as HTMLButtonElement);
     }
   });
   $("#creatorGo")?.addEventListener("click", () => {
     generate($("#creatorBrief")?.value, pendingPrevious);
     pendingPrevious = null;
   });
-  $("#creatorBrief")?.addEventListener("keydown", (event: any) => {
+  $("#creatorBrief")?.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       generate($("#creatorBrief")?.value, pendingPrevious);
       pendingPrevious = null;
     }
   });
-  $("#creatorThread")?.addEventListener("keydown", (event: any) => {
-    if (event.key !== "Enter" || event.target.id !== "novelProjectSearch") return;
+  $("#creatorThread")?.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || (event.target as HTMLElement).id !== "novelProjectSearch") return;
     event.preventDefault();
-    searchNovelProjects(event.target.value).catch((err: any) => toast(err.message, true));
+    searchNovelProjects((event.target as HTMLInputElement).value).catch((err: unknown) => toast(errorMessage(err), true));
   });
-  $("#creatorThread")?.addEventListener("click", async (event: any) => {
-    const upButton = event.target.closest("[data-agent-up]");
+  $("#creatorThread")?.addEventListener("click", async (event: MouseEvent) => {
+    const upButton = (event.target as HTMLElement).closest("[data-agent-up]");
     if (upButton) {
       await loadAgentDrafts(workspaceParent(agentDraftPath));
       return;
     }
-    const dirButton = event.target.closest("[data-agent-dir]");
+    const dirButton = (event.target as HTMLElement).closest("[data-agent-dir]");
     if (dirButton) {
       await loadAgentDrafts(dirButton.dataset.agentDir || ".");
       return;
     }
-    const fileButton = event.target.closest("[data-agent-file]");
+    const fileButton = (event.target as HTMLElement).closest("[data-agent-file]");
     if (fileButton) {
       await openAgentDraftFile(fileButton.dataset.agentFile || "");
       return;
     }
-    if (event.target.closest("[data-agent-preview-close]")) {
+    if ((event.target as HTMLElement).closest("[data-agent-preview-close]")) {
       const preview = $("#agentDraftPreview");
       if (preview) {
         preview.hidden = true;
@@ -1687,22 +1958,22 @@ export function initCreator() {
       }
       return;
     }
-    const searchButton = event.target.closest("[data-novel-search]");
+    const searchButton = (event.target as HTMLElement).closest("[data-novel-search]");
     if (searchButton) {
       await searchNovelProjects($("#novelProjectSearch")?.value || "");
       return;
     }
-    const appendButton = event.target.closest("[data-adopt-append]");
+    const appendButton = (event.target as HTMLElement).closest("[data-adopt-append]");
     if (appendButton) {
-      adopt(appendButton.dataset.adoptAppend, appendButton);
+      const appendId = appendButton.dataset.adoptAppend;
       return;
     }
-    const adoptButton = event.target.closest("[data-adopt]");
+    const adoptButton = (event.target as HTMLElement).closest("[data-adopt]");
     if (adoptButton) {
-      adopt(adoptButton.dataset.adopt, adoptButton);
+      const adoptId = adoptButton.dataset.adopt;
       return;
     }
-    const ignoreReviewButton = event.target.closest("[data-review-ignore]");
+    const ignoreReviewButton = (event.target as HTMLElement).closest("[data-review-ignore]");
     if (ignoreReviewButton) {
       const id = Number(ignoreReviewButton.dataset.reviewIgnore);
       const data = drafts.get(id);
@@ -1717,23 +1988,23 @@ export function initCreator() {
       await persistNovelProject(data, "审稿状态");
       return;
     }
-    const fixReviewButton = event.target.closest("[data-fix-selected]");
+    const fixReviewButton = (event.target as HTMLElement).closest("[data-fix-selected]");
     if (fixReviewButton) {
       const id = Number(fixReviewButton.dataset.fixSelected);
       const data = drafts.get(id);
       if (!data?.draft) return;
       const card = fixReviewButton.closest(".draft-card");
       const picked = [...(card?.querySelectorAll("[data-review-pick]:checked") || [])]
-        .map((box: any) => Number(box.dataset.reviewIndex))
-        .filter((index: any) => Number.isInteger(index) && index >= 0);
+        .map((box) => Number(box.dataset.reviewIndex))
+        .filter((index) => Number.isInteger(index) && index >= 0);
       if (!picked.length) {
         toast("先勾选要修的审稿问题", true);
         return;
       }
       const review = novelReview(data.draft);
       const lines = picked
-        .filter((index: any) => review[index])
-        .map((index: any) => {
+        .filter((index) => review[index])
+        .map((index) => {
           const issue = review[index];
           const target = [issue.target_type, issue.target_id, issue.field]
             .filter(Boolean)
@@ -1744,7 +2015,7 @@ export function initCreator() {
       await remixNovel(data, instruction);
       return;
     }
-    const undoButton = event.target.closest("[data-undo-project]");
+    const undoButton = (event.target as HTMLElement).closest("[data-undo-project]");
     if (undoButton) {
       const projectId = undoButton.dataset.undoProject || novelProjectId;
       const label = undoButton.dataset.undoLabel || "最后一章";
@@ -1753,7 +2024,7 @@ export function initCreator() {
       if (!projectId) return;
       if (!window.confirm(`撤销到「${label}」之前？将回退 ${count} 章，删除这些章节采用时新增的场景和角色，不能撤销。`)) return;
       try {
-        undoButton.disabled = true;
+        (undoButton as HTMLButtonElement).disabled = true;
         const body = index ? { chapter_index: Number(index) } : {};
         const result = await postJSON(
           `api/creator/novel/projects/${encodeURIComponent(projectId)}/undo`,
@@ -1761,13 +2032,13 @@ export function initCreator() {
         );
         toast(`已回退 ${result.undone_chapters?.length ?? 1} 章，还剩 ${result.remaining_chapters ?? 0} 章`);
         await openNovelProject(projectId);
-      } catch (err: any) {
-        undoButton.disabled = false;
-        toast(`撤销失败：${err.message}`, true);
+      } catch (err: unknown) {
+        (undoButton as HTMLButtonElement).disabled = false;
+        toast(`撤销失败：${errorMessage(err)}`, true);
       }
       return;
     }
-    const restoreButton = event.target.closest("[data-restore-version]");
+    const restoreButton = (event.target as HTMLElement).closest("[data-restore-version]");
     if (restoreButton) {
       const projectId = restoreButton.dataset.restoreProject || novelProjectId;
       if (!projectId) return;
@@ -1778,17 +2049,17 @@ export function initCreator() {
         });
         toast("已回滚到选中版本");
         await openNovelProject(projectId);
-      } catch (err: any) {
-        toast(`回滚失败：${err.message}`, true);
+      } catch (err: unknown) {
+        toast(`回滚失败：${errorMessage(err)}`, true);
       }
       return;
     }
-    const openProjectButton = event.target.closest("[data-open-project]");
+    const openProjectButton = (event.target as HTMLElement).closest("[data-open-project]");
     if (openProjectButton) {
-      await openNovelProject(openProjectButton.dataset.openProject);
+      const projectId = openProjectButton.dataset.openProject;
       return;
     }
-    const remixButton = event.target.closest("[data-remix]");
+    const remixButton = (event.target as HTMLElement).closest("[data-remix]");
     if (remixButton) {
       const data = drafts.get(Number(remixButton.dataset.remix));
       if (!data?.draft) return;
@@ -1799,7 +2070,7 @@ export function initCreator() {
       if (instruction && instruction.trim()) await remixNovel(data, instruction.trim());
       return;
     }
-    const revise = event.target.closest("[data-revise]");
+    const revise = (event.target as HTMLElement).closest("[data-revise]");
     if (revise) {
       const data = drafts.get(Number(revise.dataset.revise));
       if (!data) return;
@@ -1815,7 +2086,7 @@ export function initCreator() {
       }
       return;
     }
-    const again = event.target.closest("[data-again]");
+    const again = (event.target as HTMLElement).closest("[data-again]");
     if (again) {
       const data = drafts.get(Number(again.dataset.again));
       const base = data?.brief || last?.brief || "";
