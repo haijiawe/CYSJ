@@ -537,3 +537,9 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
     - 验证：`npm run typecheck` 0 错误，`npm run build` 成功；`cargo test -p dimworld-api` 306 passed / 2 ignored，`cargo test -p dimworld-agent` 52 passed；`GET /api/agent/roles`、`PUT /api/agent/roles/creator`、通用 Agent 400 拦截均通过。真实浏览器确认主舞台 `?agent=1` 能装载右栏、角色菜单显示通用 Agent 与设定师、角色模型弹窗可切换设定师并显示可编辑字段。
     - 部署：前端版本 `20261210ts14`，源码提交 `3c5ca20`，部署提交 `63ab813`，生产 8014 以 PID `35180` 运行，角色配置文件已生成，`DEPLOY-MANIFEST.json` 已更新。
     - 边界：角色上下文上限只约束 Agent 轨迹拼接，不约束设定师草稿或小说导入；当前前端只暴露通用 Agent 与设定师两个工作区角色，后端已支持合法 id 扩展。
+
+50. 2026-12-10 导演来客默认继承本场模型：
+    - 暗场导演 `add_character` 落库新角色时，先读取本场已有演员配置，按成员顺序取第一个明确设置过 `model` 或 `reasoning_effort` 的演员，把这两项复制到新 `ActorProfile`。
+    - 没有已有配置时保持空值，继续走原有 `DIMWORLD_ACTOR_MODEL` / 全局演员模型回落；不会强行写入当前全局主模型，也不会改已有角色。
+    - 新来客仍是独立角色卡和独立演员，之后可在角色检查器里单独改模型和思路强度，不影响本场其他角色。
+    - 测试：新增 `director_guest_inherits_current_session_actor_model`；`cargo test -p dimworld-api` 307 passed / 2 ignored。

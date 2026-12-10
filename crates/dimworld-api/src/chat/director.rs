@@ -19,6 +19,35 @@ use serde_json::{Value, json};
 const DIRECTOR_STATE_KEY: &str = "dimworld_director";
 /// 上一轮 burst 结束后导演留下的舞台注，下一轮开场时交给演员。
 const PENDING_NOTE_KEY: &str = "dimworld_ensemble_note";
+
+/// 新来客默认沿用本场已有演员的模型与思路强度。
+///
+/// 导演加人时如果新角色全空，前端看到的是一张“没有模型”的卡，实际却回落
+/// 到进程级演员模型；用户会以为它和本场其他角色不是同一套配置。这里只在
+/// 本场已有演员明确设置过模型或思路强度时继承，未设置时仍保持空值，交给
+/// 现有回落逻辑。用户之后可以在角色检查器里单独改。
+fn inherited_guest_profile(
+    store: &dimworld_store::Store,
+    group: &Group,
+) -> (Option<String>, Option<String>) {
+    for member in &group.members {
+        let Ok(actor) = store.load_actor(member) else {
+            continue;
+        };
+        let model = actor
+            .model
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let reasoning_effort = actor
+            .reasoning_effort
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        if model.is_some() || reasoning_effort.is_some() {
+            return (model, reasoning_effort);
+        }
+    }
+    (None, None)
+}
 const ECONOMY_INTERVAL: u32 = 4;
 const DONE_RECHECK_INTERVAL: u32 = 8;
 const ECONOMY_INPUT_BUDGET: usize = 2_500;
@@ -173,6 +202,9 @@ fn materialize_cast(
         .filter(|value| !value.is_empty())
         .unwrap_or(latest_group.name.as_str())
         .to_string();
+    // 新来客不是“另一套模型”：默认沿用本场已有演员的模型/思路强度，
+    // 用户之后仍可在角色检查器里单独切换。
+    let (inherited_model, inherited_effort) = inherited_guest_profile(store, &latest_group);
     for runtime in state
         .runtime_characters
         .get_mut(start_index..)
@@ -244,6 +276,8 @@ fn materialize_cast(
                 .filter(|value| !value.is_empty())
                 .map(ToString::to_string),
             auto_speak: true,
+            model: inherited_model.clone(),
+            reasoning_effort: inherited_effort.clone(),
             ..Default::default()
         };
         if let Err(err) = store.save_actor(&actor) {
@@ -1894,6 +1928,54 @@ mod tests {
         assert!(store.load_actor(id).is_ok());
 
         drop(state);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn director_guest_inherits_current_session_actor_model() {
+        let root = std::env::temp_dir().join(format!(
+            "dimworld-director-inherit-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let store = dimworld_store::Store::new(&root).unwrap();
+        let group = Group {
+            id: "inn".into(),
+            name: "北境旅店".into(),
+            scene_name: Some("旅店·第一夜".into()),
+            world_id: Some("north".into()),
+            members: vec!["existing".into()],
+            ..Default::default()
+        };
+        store.save_group(&group).unwrap();
+        store
+            .save_actor(&ActorProfile {
+                id: "existing".into(),
+                display_name: "掌柜".into(),
+                model: Some("workbuddy/deepseek-v4.1-flash".into()),
+                reasoning_effort: Some("high".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut state = DirectorState {
+            scene: "旅店·第一夜".into(),
+            runtime_characters: vec![RuntimeCharacter {
+                name: "陶顺".into(),
+                scene: "旅店·第一夜".into(),
+                surface_role: "旧货贩子".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let added = materialize_cast(&store, &group, &mut state, 0);
+        assert_eq!(added.len(), 1);
+        let guest = store.load_actor(&added[0].0).unwrap();
+        assert_eq!(
+            guest.model.as_deref(),
+            Some("workbuddy/deepseek-v4.1-flash")
+        );
+        assert_eq!(guest.reasoning_effort.as_deref(), Some("high"));
+
         let _ = std::fs::remove_dir_all(&root);
     }
 
