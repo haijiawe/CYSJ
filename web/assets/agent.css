@@ -2994,3 +2994,353 @@ details.observation { margin-top: 5px; }
   .role-settings-dialog .dialog-foot { align-items: stretch; flex-direction: column; }
   .role-settings-dialog .dialog-actions { justify-content: flex-end; }
 }
+
+/* ── 视觉打磨：Agent 工作台 2.0 ───────────────────────
+ * 与主舞台共用“深色纸面 + 少量荧光”的规则：侧栏和工具栏退到背景，
+ * 目标、执行轨迹和回答按照阅读顺序建立层级，设置弹窗回到真正的模态层。
+ */
+.agent-shell {
+  background:
+    radial-gradient(900px 620px at 84% -12%, rgba(255, 111, 168, .09), transparent 62%),
+    radial-gradient(820px 680px at 0% 112%, rgba(127, 231, 241, .07), transparent 62%),
+    linear-gradient(180deg, #0a1022 0%, #070b17 58%, #05070f 100%);
+}
+.agent-shell .agent-sidebar {
+  gap: 12px;
+  padding: 16px 12px 14px;
+  border-right: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(14, 22, 40, .92), rgba(7, 12, 24, .96));
+}
+.agent-shell .sidebar-top { gap: 6px; }
+.agent-shell .new-chat-btn {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 111, 168, .35);
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(255, 111, 168, .14), rgba(255, 111, 168, .055));
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.agent-shell .new-chat-btn:hover {
+  border-color: rgba(255, 111, 168, .62);
+  background: linear-gradient(180deg, rgba(255, 111, 168, .2), rgba(255, 111, 168, .08));
+}
+.agent-shell .new-chat-plus {
+  width: 22px;
+  height: 22px;
+  background: #ff70a8;
+  color: #1a0e16;
+  font-size: 16px;
+}
+.agent-shell .sidebar-section-head {
+  padding: 8px 5px 4px;
+  color: #7f8bab;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+.agent-shell .history-list { gap: 4px; padding-bottom: 10px; }
+.agent-shell .history-item {
+  padding: 8px 8px;
+  border-radius: 7px;
+}
+.agent-shell .history-item:hover { background: rgba(127, 231, 241, .045); }
+.agent-shell .history-item[aria-current="true"] {
+  border-color: rgba(255, 111, 168, .35);
+  background: linear-gradient(90deg, rgba(255, 111, 168, .11), transparent);
+  box-shadow: inset 2px 0 0 var(--anime-pink);
+}
+.agent-shell .history-goal { color: #d8e2f5; font-size: 11.5px; line-height: 1.4; }
+.agent-shell .history-meta { color: #7d89a8; font-size: 9.5px; }
+.agent-shell .sidebar-foot { border-top: 1px solid var(--line); padding-top: 10px; }
+.agent-shell .side-link { color: #93a1bf; font-size: 10.5px; }
+.agent-shell .side-link:hover { color: var(--anime-cyan); }
+.agent-shell .agent-head {
+  min-height: 64px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(8, 13, 26, .58);
+  backdrop-filter: blur(12px);
+}
+.agent-shell .head-copy h1 { font-size: 17px; font-weight: 750; letter-spacing: .01em; }
+.agent-shell .head-copy p { margin-top: 4px; color: #8c99b8; font-size: 11px; }
+.agent-shell .agent-status {
+  min-height: 26px;
+  padding: 4px 8px;
+  border-color: rgba(141, 255, 196, .2);
+  border-radius: 6px;
+  background: rgba(141, 255, 196, .045);
+  color: #a9cdb8;
+  font-size: 10px;
+  font-weight: 600;
+}
+.agent-shell .agent-status .dot { box-shadow: none; }
+.agent-shell .agent-status.busy {
+  border-color: rgba(231, 191, 120, .3);
+  background: rgba(231, 191, 120, .06);
+  color: #e7c27d;
+}
+.agent-shell .agent-status.error {
+  border-color: rgba(255, 111, 168, .36);
+  background: rgba(255, 111, 168, .07);
+  color: #ff9ec0;
+}
+.agent-shell .ghost-btn,
+.agent-shell .primary-btn,
+.agent-shell .danger-btn,
+.agent-shell .text-btn {
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+.agent-shell .ghost-btn {
+  border-color: var(--line);
+  background: rgba(13, 21, 40, .5);
+  color: #c3cee4;
+}
+.agent-shell .ghost-btn:hover {
+  border-color: rgba(127, 231, 241, .34);
+  background: rgba(127, 231, 241, .07);
+  color: #e9fbff;
+}
+.agent-shell .primary-btn {
+  border: 1px solid rgba(0, 0, 0, .4);
+  background: #ff70a8;
+  color: #1a0e16;
+  box-shadow: 0 3px 0 rgba(8, 5, 12, .55);
+  font-weight: 700;
+}
+.agent-shell .primary-btn:hover { background: #ff86b7; filter: none; }
+.agent-shell .thread-inner { padding: 30px 32px 34px; }
+.agent-shell .thread-empty { max-width: 780px; padding: 34px 0 28px; }
+.agent-shell .agent-badge {
+  width: 46px;
+  height: 46px;
+  margin-bottom: 15px;
+  border: 1px solid rgba(255, 255, 255, .26);
+  border-radius: 11px;
+  background: linear-gradient(135deg, #ff83b2, #9078ff 54%, #72e4ee);
+  box-shadow: 0 12px 28px -18px rgba(255, 111, 168, .8);
+  font-size: 21px;
+  font-weight: 800;
+}
+.agent-shell .thread-empty .eyebrow { color: #cf8ba8; letter-spacing: .15em; }
+.agent-shell .thread-empty h2 {
+  font-size: clamp(25px, 2.5vw, 30px);
+  font-weight: 800;
+  letter-spacing: .01em;
+  text-shadow: none;
+}
+.agent-shell .thread-lead {
+  max-width: 500px;
+  margin: 11px auto 24px;
+  color: #9ca9c8;
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+.agent-shell .suggestion-grid {
+  width: min(100%, 600px);
+  gap: 10px;
+}
+.agent-shell .suggestion {
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .018);
+}
+.agent-shell .suggestion:hover {
+  border-color: rgba(127, 231, 241, .3);
+  background: rgba(127, 231, 241, .045);
+  transform: translateY(-1px);
+}
+.agent-shell .suggestion span { font-size: 12px; font-weight: 650; }
+.agent-shell .suggestion small { margin-top: 3px; color: #7d89a8; font-size: 9.5px; }
+@media (min-width: 721px) {
+  .agent-shell .suggestion-grid .suggestion:last-child { grid-column: 1 / -1; }
+}
+.agent-shell .suggestion-note { color: #7f8bab; font-size: 10.5px; }
+.agent-shell .message { margin-bottom: 26px; }
+.agent-shell .user-message { margin-bottom: 30px; }
+.agent-shell .user-message .message-content {
+  max-width: min(78%, 620px);
+  padding: 12px 15px;
+  border: 1px solid rgba(255, 111, 168, .28);
+  border-radius: 14px 14px 4px 14px;
+  background: linear-gradient(135deg, rgba(255, 111, 168, .14), rgba(144, 120, 255, .1));
+  box-shadow: 0 16px 34px -30px rgba(255, 111, 168, .75);
+}
+.agent-shell .message-content p { font-size: 14px; line-height: 1.75; }
+.agent-shell .message-avatar {
+  width: 28px;
+  height: 28px;
+  border-color: rgba(231, 191, 120, .35);
+  background: rgba(231, 191, 120, .14);
+  color: #e7c27d;
+  font-size: 10px;
+}
+.agent-shell .agent-turn { gap: 12px; margin-bottom: 18px; }
+.agent-shell .agent-avatar {
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(127, 231, 241, .35);
+  border-radius: 9px;
+  background: rgba(127, 231, 241, .12);
+  box-shadow: none;
+  color: #9bedf5;
+}
+.agent-shell .agent-identity strong { font-size: 12px; font-weight: 700; }
+.agent-shell .agent-identity span { color: #7d89a8; font-size: 9.5px; }
+.agent-shell .trace-meta { gap: 6px; margin-bottom: 9px; }
+.agent-shell .trace-meta span {
+  padding: 3px 7px;
+  border-color: var(--line);
+  border-radius: 5px;
+  background: rgba(8, 12, 26, .5);
+  color: #aab6cf;
+  font-size: 9.5px;
+}
+.agent-shell .trace-meta strong { color: #7180a0; }
+.agent-shell .step-thought {
+  padding-left: 10px;
+  border-left: 2px solid rgba(255, 111, 168, .45);
+  color: #c6d0e8;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.agent-shell .step-tool { color: #e3e9f6; font-size: 11.5px; }
+.agent-shell .step-index {
+  border-color: rgba(127, 231, 241, .35);
+  border-radius: 5px;
+  background: #0a1120;
+  color: #9beaf2;
+  transform: none;
+}
+.agent-shell .answer-panel {
+  padding: 15px 16px;
+  border: 1px solid rgba(141, 255, 196, .18);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(141, 255, 196, .045), rgba(127, 231, 241, .018));
+}
+.agent-shell .answer-body { color: #e9effb; font-size: 14.5px; line-height: 1.85; }
+.agent-shell .answer-text a { color: #9fe9f7; border-bottom-color: rgba(159, 233, 247, .38); }
+.agent-shell .answer-head .eyebrow { color: #99e8b8; letter-spacing: .12em; }
+.agent-shell .copy-btn,
+.agent-shell .status-chip {
+  border-color: var(--line);
+  border-radius: 5px;
+  background: rgba(8, 12, 26, .5);
+  color: #95a2be;
+  font-size: 9.5px;
+}
+.agent-page .agent-composer {
+  padding: 10px 24px 16px;
+  border-top: 1px solid var(--line);
+  background: rgba(6, 10, 22, .82);
+}
+.agent-page .agent-composer-box {
+  padding: 9px 12px 7px;
+  border: 1px solid rgba(127, 231, 241, .26);
+  border-radius: 14px;
+  background: rgba(9, 15, 30, .9);
+  box-shadow: 0 18px 40px -34px #000, inset 0 1px 0 rgba(255, 255, 255, .04);
+}
+.agent-page .agent-composer-box:focus-within {
+  border-color: rgba(255, 111, 168, .55);
+  box-shadow: 0 18px 40px -34px #000, 0 0 0 3px rgba(255, 111, 168, .08);
+}
+.agent-page #goal {
+  min-height: 32px;
+  padding: 5px 3px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.agent-page #goal::placeholder { color: #6f7c9e; }
+.agent-page .agent-composer-bar { min-height: 34px; padding-top: 6px; }
+.agent-page .agent-composer-tool { min-height: 26px; padding: 3px 7px; border-radius: 6px; color: #95a2be; font-size: 10.5px; }
+.agent-page .agent-composer-tool:hover { border-color: rgba(127, 231, 241, .22); color: #dffbff; }
+.agent-page .permission-summary {
+  padding: 3px 7px;
+  border-color: var(--line);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .02);
+  color: #8f9cb8;
+  font-size: 10px;
+}
+.agent-page .permission-summary:hover,
+.agent-page .permission-summary[aria-expanded="true"] {
+  border-color: rgba(127, 231, 241, .35);
+  background: rgba(127, 231, 241, .06);
+  color: #dffbff;
+}
+.agent-page .agent-voice-btn {
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, .02);
+  color: #a4b0c8;
+  font-size: 10.5px;
+}
+.agent-page .agent-voice-btn:hover { border-color: rgba(127, 231, 241, .32); background: rgba(127, 231, 241, .06); }
+.agent-page .agent-send-btn {
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(0, 0, 0, .42);
+  border-radius: 8px;
+  background: #ff70a8;
+  color: #1a0e16;
+  box-shadow: 0 3px 0 rgba(8, 5, 12, .55);
+  font-size: 19px;
+  font-weight: 800;
+}
+.agent-page .agent-send-btn:hover { background: #ff86b7; filter: none; transform: translateY(-1px); }
+.agent-page .agent-composer-hint { color: #667394; font-size: 9.5px; }
+
+/* 设置弹窗：从常驻面板回到模态层，并保证长表单的滚动与分组清楚。 */
+.settings-dialog { width: min(840px, calc(100vw - 40px)); }
+.settings-dialog .dialog-card { max-height: min(86vh, 860px); }
+.settings-dialog .dialog-head {
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, rgba(255, 111, 168, .08), rgba(127, 231, 241, .025) 62%, transparent);
+}
+.settings-dialog .dialog-head h2 { font-size: 21px; font-weight: 800; letter-spacing: .01em; }
+.settings-dialog .dialog-head p { margin-top: 5px; color: #95a2c0; font-size: 11.5px; }
+.settings-dialog .dialog-body { padding: 18px 24px 20px; gap: 14px; }
+.settings-dialog .settings-section {
+  padding: 15px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .018);
+}
+.settings-dialog .settings-section-head { margin-bottom: 12px; }
+.settings-dialog .settings-section-head h3 { font-size: 13.5px; font-weight: 700; }
+.settings-dialog .settings-section-head > span { color: #7f8bab; font-size: 10px; }
+.settings-dialog .field > span { color: #aab6d0; font-size: 10.5px; }
+.settings-dialog .field textarea,
+.settings-dialog .field input,
+.settings-dialog .field select {
+  padding: 9px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #080e1d;
+  font-size: 12.5px;
+}
+.settings-dialog .field textarea { min-height: 86px; }
+.settings-dialog .field input,
+.settings-dialog .field select { height: 36px; }
+.settings-dialog .field textarea:focus,
+.settings-dialog .field input:focus,
+.settings-dialog .field select:focus {
+  border-color: rgba(255, 111, 168, .6);
+  box-shadow: 0 0 0 3px rgba(255, 111, 168, .08);
+}
+.settings-dialog .dialog-foot {
+  padding: 13px 24px;
+  border-top: 1px solid var(--line);
+  background: rgba(6, 10, 22, .84);
+}
+.settings-dialog .dialog-foot span { color: #7f8bab; font-size: 10.5px; }
+.settings-dialog .primary-btn { min-height: 34px; padding-inline: 14px; border-radius: 7px; }
+.agent-dialog { border-color: rgba(154, 174, 214, .24); border-radius: 12px; background: #0a1122; box-shadow: 0 30px 90px rgba(0, 0, 0, .68); }
+.agent-dialog::backdrop { background: rgba(3, 6, 14, .76); backdrop-filter: blur(5px); }
+

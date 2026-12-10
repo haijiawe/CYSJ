@@ -62,7 +62,7 @@ async function ensureBrowser() {
         "--no-default-browser-check",
         "--disable-background-networking",
         "--disable-popup-blocking",
-        "--window-size=1440,900",
+        "--window-size=" + (Number(input.width) || 1440) + "," + (Number(input.height) || 900),
         "about:blank",
       ],
       { detached: true, stdio: "ignore", windowsHide: true },

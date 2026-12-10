@@ -441,6 +441,92 @@ const CSS = `
   #adminView .bsx-grid,#adminView .bsx-two{grid-template-columns:1fr}
   #adminView .bsx-detail{padding:11px}
 }
+
+/* 后台视觉打磨：提高长表单可读性，弱化边框噪声，让列表与编辑区层级更明确。 */
+#adminView .manage-top{
+  padding:10px 24px;
+  border-bottom:1px solid rgba(236,227,212,.12);
+  background:linear-gradient(90deg,rgba(211,165,102,.06),rgba(13,11,9,.94) 34%);
+}
+#adminView .manage-brand{gap:14px}
+#adminView .manage-brand h1{font-size:22px;font-weight:600;letter-spacing:.02em}
+#adminView .manage-kicker{font-size:9.5px;color:#9b8a72}
+#adminView .manage-pill{
+  padding:4px 9px;border-color:rgba(236,227,212,.12);
+  background:rgba(0,0,0,.18);color:#8f806c;font-size:9.5px;
+}
+#adminView .manage-pill b{color:#c5b59d}
+#adminView .backstage-nav{
+  gap:16px;padding:20px 12px 18px;
+  background:linear-gradient(180deg,rgba(20,17,14,.72),rgba(10,9,7,.64));
+}
+#adminView .bs-label{padding-bottom:6px;font-size:9.5px;color:#8f806c}
+#adminView .bs-item{padding:9px 10px;border-radius:7px;font-size:12px}
+#adminView .bs-item.active{
+  border-color:rgba(211,165,102,.3);
+  background:linear-gradient(90deg,rgba(211,165,102,.18),rgba(211,165,102,.02));
+}
+#adminView .manage-main{padding:20px 22px}
+#adminView .bsx{grid-template-columns:300px minmax(0,1fr);gap:18px}
+#adminView .bsx-list,#adminView .bsx-detail{
+  border-color:rgba(236,227,212,.13);border-radius:12px;
+  background:rgba(0,0,0,.16);box-shadow:0 20px 54px -46px #000;
+}
+#adminView .bsx-head{padding:14px 16px}
+#adminView .bsx-head h2{font-size:18px;font-weight:600}
+#adminView .bsx-count{font-size:9.5px;padding:3px 8px}
+#adminView .bsx-rows{padding:7px;gap:3px}
+#adminView .bsx-row{gap:10px;padding:9px 10px;border-radius:8px}
+#adminView .bsx-avatar{
+  width:34px;height:34px;flex-basis:34px;border-radius:8px;
+  border-color:rgba(211,165,102,.28);font-size:15px;
+}
+#adminView .bsx-row-text b{font-size:13.5px;font-weight:600}
+#adminView .bsx-row-text small{font-size:10px;color:#8f806c}
+#adminView .bsx-detail{padding:18px 20px}
+#adminView .bsx-detail-head{margin-bottom:14px}
+#adminView .bsx-detail-head h3{font-size:22px;font-weight:600;letter-spacing:.01em}
+#adminView .bsx-detail-head .sub{margin-top:4px;font-size:10.5px;color:#8f806c}
+#adminView .bsx-btn{min-height:32px;padding:6px 12px;border-radius:7px;font-size:11.5px}
+#adminView .bsx-btn.primary{border-color:rgba(211,165,102,.5);background:rgba(211,165,102,.15);color:#e8cf9f}
+#adminView .bsx-form{gap:14px}
+#adminView .bsx-grid{gap:14px}
+#adminView .bsx-field{gap:5px}
+#adminView .bsx-field label{font-size:10px;font-weight:600;letter-spacing:.12em;color:#9b8a72}
+#adminView .bsx-field input,#adminView .bsx-field textarea,#adminView .bsx-field select{
+  min-height:36px;padding:9px 11px;border-color:rgba(236,227,212,.14);
+  border-radius:7px;background:rgba(0,0,0,.22);font-size:12.5px;
+}
+#adminView .bsx-field textarea{min-height:84px;line-height:1.7}
+#adminView .bsx-avatar-editor{
+  gap:14px;margin-bottom:14px;padding:12px 14px;border-radius:10px;
+  border-color:rgba(211,165,102,.2);background:rgba(211,165,102,.045);
+}
+#adminView .bsx-avatar-editor .bsx-avatar{width:72px;height:72px;flex-basis:72px;border-radius:11px;font-size:26px}
+#adminView .bsx-avatar-copy b{font-size:14.5px;font-weight:600}
+#adminView .bsx-avatar-copy small{font-size:10px;line-height:1.55}
+#adminView .bsx-note{padding:10px 12px;font-size:11px;line-height:1.65;color:#9b8a72}
+#adminView .bsx-card{padding:11px 12px;border-radius:8px}
+#adminView .bsx-card header b{font-size:14px;font-weight:600}
+#adminView .bsx-card p{font-size:11.5px;line-height:1.7}
+@media (max-width:1100px){
+  #adminView .bsx{grid-template-columns:255px minmax(0,1fr);gap:14px}
+  #adminView .manage-main{padding:16px}
+}
+@media (max-width:820px){
+  #adminView .manage-top{padding:9px 12px}
+  #adminView .manage-brand h1{font-size:19px}
+  #adminView .backstage-nav{padding:8px 10px;gap:8px}
+  #adminView .bs-item{padding:7px 10px;font-size:11.5px}
+  #adminView .manage-main{padding:12px}
+  #adminView .bsx{gap:12px}
+  #adminView .bsx-detail{padding:14px}
+  #adminView .bsx-detail-head h3{font-size:19px}
+  #adminView .bsx-form{gap:12px}
+  #adminView .bsx-grid{gap:12px}
+  #adminView .bsx-field input,#adminView .bsx-field textarea,#adminView .bsx-field select{font-size:16px}
+}
+
 `;
 
 function ensureStyles() {
