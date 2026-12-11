@@ -8,7 +8,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261211wb3">
   <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261211wb3">
-  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261211human21">
+  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261211human23">
 </head>
 <body class="theme-anime human agent-page">
   <div class="agent-shell">
@@ -295,6 +295,96 @@
         <p class="agent-browser-hint">Agent 的 <code>browser.*</code> 和这里的操作共用同一个受控 Chrome；它打开、点击、滚动时，你会在这里同步看到。</p>
       </aside>
       <button class="agent-browser-scrim" id="agentBrowserScrim" type="button" hidden aria-label="收起内置浏览器"></button>
+
+      <aside class="watch-dialog agent-watch-dock" id="watchDialog" hidden aria-label="项目值守">
+        <div class="dialog-card">
+          <header class="dialog-head watch-dock-head">
+            <div>
+              <p class="eyebrow">PROJECT WATCH</p>
+              <div class="watch-dock-title-row">
+                <h2 id="watchTitle">项目值守</h2>
+                <span class="watch-dock-state" id="watchDockState">待命</span>
+              </div>
+              <p>不绑角色、不读世界书；写操作逐次审批。</p>
+            </div>
+            <button class="icon-btn dialog-close" id="watchClose" type="button" aria-label="收起">×</button>
+          </header>
+
+          <div class="watch-tabs" role="tablist" aria-label="项目值守视图">
+            <button class="watch-tab is-on" type="button" role="tab" aria-selected="true" data-watch-tab="now">现在</button>
+            <button class="watch-tab" type="button" role="tab" aria-selected="false" data-watch-tab="tasks">
+              任务 <span class="watch-tab-count" id="watchTabCount">0</span>
+            </button>
+          </div>
+
+          <div class="dialog-body watch-body">
+            <section class="watch-now-pane" data-watch-pane="now">
+              <div class="watch-context-card">
+                <div class="watch-section-head">
+                  <h3>它看到的现场</h3>
+                  <button class="watch-copy" id="watchContextRefresh" type="button">刷新</button>
+                </div>
+                <div class="watch-context-chips" id="watchContextChips"></div>
+                <p class="watch-context-hint" id="watchContextHint">只在你点击时读取当前界面；密码和密钥不会带上。</p>
+              </div>
+
+              <label class="watch-stuck-label" for="watchStuckInput">你卡在哪一步？</label>
+              <textarea class="watch-stuck-input" id="watchStuckInput" rows="4"
+                placeholder="例如：我在角色卡编辑器，示例对话填完了，但保存没有反应。"></textarea>
+              <button class="btn primary watch-stuck-btn" id="watchStuckBtn" type="button">我卡住了，帮我看</button>
+              <p class="watch-error" id="watchStuckError" hidden></p>
+              <p class="watch-footnote">值守会带着这份现场去查项目；它不会自动改文件，也不会读角色记忆。</p>
+            </section>
+
+            <section class="watch-tasks-pane" data-watch-pane="tasks" hidden>
+              <section class="watch-create">
+                <div class="watch-create-head">
+                  <span>新任务</span>
+                  <span class="watch-readonly-tag" id="watchModeTag">只读调查</span>
+                </div>
+                <div class="watch-mode-switch" role="group" aria-label="任务权限">
+                  <button class="watch-mode-btn is-on" type="button" data-watch-mode="read" aria-pressed="true">只读调查</button>
+                  <button class="watch-mode-btn" type="button" data-watch-mode="write" aria-pressed="false">可写任务</button>
+                </div>
+                <p class="watch-mode-hint" id="watchModeHint">只读：不会修改项目，适合查代码、读文档和定位入口。</p>
+                <textarea id="watchGoal" rows="3" placeholder="例如：检查项目值守入口接在哪些文件，列出证据、影响范围和下一步；可写任务请写清要改什么、怎么验证"></textarea>
+                <div class="watch-create-foot">
+                  <span class="watch-workspace" id="watchWorkspace">工作区读取中…</span>
+                  <button class="btn primary" id="watchCreateBtn" type="button">交给值守</button>
+                </div>
+                <p class="watch-error" id="watchError" hidden></p>
+              </section>
+
+              <div class="watch-grid">
+                <section class="watch-list-wrap" aria-label="项目值守任务队列">
+                  <div class="watch-list-head">
+                    <span>任务队列</span>
+                    <span id="watchQueueCount">0 个任务</span>
+                  </div>
+                  <div class="watch-list" id="watchList" aria-live="polite">
+                    <p class="watch-empty">还没有任务。</p>
+                  </div>
+                </section>
+                <section class="watch-detail" id="watchDetail" aria-label="任务详情" aria-live="polite">
+                  <button class="watch-back" id="watchDetailBack" type="button" hidden>← 返回任务队列</button>
+                  <div class="watch-detail-empty" id="watchDetailEmpty">
+                    <p>选一个任务，查看结论、证据和审批预览。</p>
+                    <p class="watch-footnote">只读任务不会产生审批项；可写任务的每个写/执行动作都要你批准。</p>
+                  </div>
+                  <div id="watchDetailBody" hidden></div>
+                </section>
+              </div>
+            </section>
+          </div>
+
+          <footer class="dialog-foot watch-dock-foot">
+            <span id="watchStatus">待命 · 写操作逐次审批</span>
+            <div class="dialog-actions">
+              <button class="btn" id="watchRefresh" type="button">刷新</button>
+            </div>
+          </footer>
+        </div>
+      </aside>
     </div>
 
   <dialog class="agent-dialog role-settings-dialog" id="roleSettingsDialog" aria-labelledby="roleSettingsTitle">
@@ -616,64 +706,6 @@
     </div>
   </dialog>
 
-  <dialog class="agent-dialog watch-dialog" id="watchDialog" aria-labelledby="watchTitle">
-    <div class="dialog-card">
-      <header class="dialog-head">
-        <div>
-          <p class="eyebrow">PROJECT WATCH</p>
-          <h2 id="watchTitle">项目值守</h2>
-          <p>独立于角色 Agent 的项目任务队列。不绑角色、不读世界书、不碰剧情记忆；只读任务直接调查，可写任务每一步写操作都要你批准。</p>
-        </div>
-        <button class="icon-btn dialog-close" id="watchClose" type="button" aria-label="关闭">×</button>
-      </header>
-      <div class="dialog-body watch-body">
-        <section class="watch-create">
-          <div class="watch-create-head">
-            <span>新任务</span>
-            <span class="watch-readonly-tag" id="watchModeTag">只读调查</span>
-          </div>
-          <div class="watch-mode-switch" role="group" aria-label="任务权限">
-            <button class="watch-mode-btn is-on" type="button" data-watch-mode="read" aria-pressed="true">只读调查</button>
-            <button class="watch-mode-btn" type="button" data-watch-mode="write" aria-pressed="false">可写任务</button>
-          </div>
-          <p class="watch-mode-hint" id="watchModeHint">只读：不会修改项目，适合查代码、读文档和定位入口。</p>
-          <textarea id="watchGoal" rows="3" placeholder="例如：检查项目值守入口接在哪些文件，列出证据、影响范围和下一步；可写任务请写清要改什么、怎么验证"></textarea>
-          <div class="watch-create-foot">
-            <span class="watch-workspace" id="watchWorkspace">工作区读取中…</span>
-            <button class="btn primary" id="watchCreateBtn" type="button">交给值守</button>
-          </div>
-          <p class="watch-error" id="watchError" hidden></p>
-        </section>
-
-        <div class="watch-grid">
-          <section class="watch-list-wrap" aria-label="项目值守任务队列">
-            <div class="watch-list-head">
-              <span>任务队列</span>
-              <span id="watchQueueCount">0 个任务</span>
-            </div>
-            <div class="watch-list" id="watchList" aria-live="polite">
-              <p class="watch-empty">还没有任务。</p>
-            </div>
-          </section>
-          <section class="watch-detail" id="watchDetail" aria-label="任务详情" aria-live="polite">
-            <div class="watch-detail-empty" id="watchDetailEmpty">
-              <p>选一个任务，查看结论、证据和运行轨迹。</p>
-              <p class="watch-footnote">只读任务不会产生审批项；可写任务的每个写/执行动作都要你批准。</p>
-            </div>
-            <div id="watchDetailBody" hidden></div>
-          </section>
-        </div>
-      </div>
-      <footer class="dialog-foot">
-        <span id="watchStatus">待命 · 写操作逐次审批</span>
-        <div class="dialog-actions">
-          <button class="btn" id="watchRefresh" type="button">刷新</button>
-          <button class="btn" id="watchCloseBottom" type="button">关闭</button>
-        </div>
-      </footer>
-    </div>
-  </dialog>
-
   <dialog class="agent-dialog team-dialog" id="teamDialog" aria-labelledby="teamDialogTitle">
     <div class="dialog-card">
       <header class="dialog-head">
@@ -720,7 +752,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261211watch4"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261211watch7"></script>
 </body>
 </html>
 

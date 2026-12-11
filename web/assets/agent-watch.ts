@@ -1,11 +1,12 @@
-// 项目值守：独立于角色 Agent 的只读任务面板。
-// 角色 Agent 负责演戏，这里只接项目调查任务；不绑 actor、chat 或 role。
+// 项目值守：挂在 Agent 工作台右侧的常驻协作栏。
+// 角色 Agent 负责演戏，这里接项目任务；不绑 actor、chat 或 role。
 
 import { errorMessage, getJSON, postJSON, toast } from "./shared.ts";
 import type { AgentRun } from "./agent-types.ts";
 
 type WatchStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 type WatchMode = "read" | "write";
+type WatchTab = "now" | "tasks";
 
 interface WatchTaskSummary {
   id: string;
@@ -27,6 +28,7 @@ interface WatchTaskSummary {
 interface WatchTask {
   id: string;
   goal: string;
+  context?: string | null;
   mode: WatchMode;
   status: WatchStatus;
   created_at_ms: number;
@@ -42,6 +44,15 @@ interface WatchTask {
   attempts: number;
 }
 
+interface ApprovalPreview {
+  kind?: string;
+  path?: string | null;
+  headline?: string;
+  diff?: string | null;
+  detail?: string | null;
+  truncated?: boolean;
+}
+
 interface PendingWatchApproval {
   approval_id: string;
   run_id: string;
@@ -51,6 +62,7 @@ interface PendingWatchApproval {
   actor_id?: string;
   chat_id?: string;
   requested_at_ms: number;
+  preview?: ApprovalPreview;
 }
 
 interface WatchTaskList {
@@ -293,10 +305,14 @@ const state: {
   detail: WatchTaskDetail | null;
   workspace: string;
   mode: WatchMode;
+  tab: WatchTab;
+  context: string[];
+  lastAction: string;
   loadingList: boolean;
   loadingDetail: boolean;
   creating: boolean;
   decidingApproval: boolean;
+  askingHelp: boolean;
   lastApprovalKey: string;
   pollTimer: number;
 } = {
@@ -306,25 +322,41 @@ const state: {
   detail: null,
   workspace: "",
   mode: "read",
+  tab: "now",
+  context: [],
+  lastAction: "",
   loadingList: false,
   loadingDetail: false,
   creating: false,
   decidingApproval: false,
+  askingHelp: false,
   lastApprovalKey: "",
   pollTimer: 0,
 };
 
 const el = {
   open: $id<HTMLButtonElement>("agentWatchBtn"),
-  dialog: $id<HTMLDialogElement>("watchDialog"),
+  dialog: $id<HTMLElement>("watchDialog"),
+  body: document.querySelector<HTMLElement>(".agent-body"),
   close: $id<HTMLButtonElement>("watchClose"),
-  closeBottom: $id<HTMLButtonElement>("watchCloseBottom"),
   refresh: $id<HTMLButtonElement>("watchRefresh"),
   create: $id<HTMLButtonElement>("watchCreateBtn"),
   goal: $id<HTMLTextAreaElement>("watchGoal"),
   modeTag: $id<HTMLElement>("watchModeTag"),
   modeHint: $id<HTMLElement>("watchModeHint"),
   modeButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("[data-watch-mode]")),
+  tabButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("[data-watch-tab]")),
+  panes: Array.from(document.querySelectorAll<HTMLElement>("[data-watch-pane]")),
+  tasksPane: document.querySelector<HTMLElement>('[data-watch-pane="tasks"]'),
+  back: $id<HTMLButtonElement>("watchDetailBack"),
+  tabCount: $id<HTMLElement>("watchTabCount"),
+  dockState: $id<HTMLElement>("watchDockState"),
+  contextChips: $id<HTMLElement>("watchContextChips"),
+  contextHint: $id<HTMLElement>("watchContextHint"),
+  contextRefresh: $id<HTMLButtonElement>("watchContextRefresh"),
+  stuckInput: $id<HTMLTextAreaElement>("watchStuckInput"),
+  stuckBtn: $id<HTMLButtonElement>("watchStuckBtn"),
+  stuckError: $id<HTMLElement>("watchStuckError"),
   error: $id<HTMLElement>("watchError"),
   workspace: $id<HTMLElement>("watchWorkspace"),
   queue: $id<HTMLElement>("watchQueueCount"),
@@ -345,6 +377,165 @@ function setStatus(message: string, error = false) {
   if (!el.status) return;
   el.status.textContent = message;
   el.status.classList.toggle("is-error", error);
+  if (el.dockState) {
+    el.dockState.textContent = error
+      ? "异常"
+      : message.startsWith("等待")
+        ? "等你批准"
+        : message.startsWith("值班") || message.startsWith("正在")
+          ? "值守中"
+          : "待命";
+    el.dockState.classList.toggle("is-alert", error || message.startsWith("等待"));
+    el.dockState.classList.toggle("is-busy", !error && (message.startsWith("值班") || message.startsWith("正在")));
+  }
+}
+
+function setTab(tab: WatchTab) {
+  state.tab = tab;
+  for (const button of el.tabButtons) {
+    const on = button.dataset.watchTab === tab;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-selected", String(on));
+  }
+  for (const pane of el.panes) {
+    pane.hidden = pane.dataset.watchPane !== tab;
+  }
+}
+
+function setStuckError(message = "") {
+  if (!el.stuckError) return;
+  el.stuckError.hidden = !message;
+  el.stuckError.textContent = message;
+}
+
+function isVisible(element: HTMLElement): boolean {
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+}
+
+function textOf(element: Element | null): string {
+  return (element?.textContent || "").replace(/\s+/g, " ").trim();
+}
+
+function focusLabel(element: Element | null): string {
+  if (!(element instanceof HTMLElement)) return "";
+  const aria = element.getAttribute("aria-label") || "";
+  const placeholder = element.getAttribute("placeholder") || "";
+  const name = element.getAttribute("name") || "";
+  let label = "";
+  if (element.id) {
+    const explicit = document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(element.id)}"]`);
+    label = textOf(explicit);
+  }
+  return aria || label || placeholder || name || element.id || element.tagName.toLowerCase();
+}
+
+function isSensitiveField(element: Element | null): boolean {
+  if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) {
+    return false;
+  }
+  const input = element as HTMLInputElement;
+  if (input.type === "password") return true;
+  return /(password|passwd|secret|token|api[-_]?key|credential|授权码|密钥|密码)/i.test(
+    `${element.id} ${element.getAttribute("name") || ""} ${element.getAttribute("placeholder") || ""}`,
+  );
+}
+
+function fieldValue(element: Element | null): string {
+  if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) {
+    return "";
+  }
+  if (isSensitiveField(element)) return "（已隐藏）";
+  const raw = element instanceof HTMLSelectElement
+    ? element.selectedOptions[0]?.textContent || element.value
+    : element.value;
+  const value = String(raw || "").replace(/\s+/g, " ").trim();
+  if (!value) return "";
+  return value.length > 120 ? `${value.slice(0, 120)}…` : value;
+}
+
+function dialogueTitle(dialog: HTMLDialogElement): string {
+  const labelledBy = dialog.getAttribute("aria-labelledby");
+  if (labelledBy) {
+    const label = textOf(document.getElementById(labelledBy));
+    if (label) return label;
+  }
+  return textOf(dialog.querySelector("h2, h1, .dialog-head strong")) || "未命名弹窗";
+}
+
+function captureContextRows(): string[] {
+  const rows: string[] = [];
+  const page = textOf(document.querySelector("#traceTitle")) || document.title || "Agent 工作台";
+  rows.push(`页面：${page}`);
+  rows.push(`地址：${location.pathname}${location.search}${location.hash}`);
+
+  const dialogs = Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]"))
+    .filter((dialog) => dialog.id !== "watchDialog" && isVisible(dialog))
+    .map(dialogueTitle)
+    .filter(Boolean);
+  if (dialogs.length) rows.push(`弹窗：${dialogs.join(" / ")}`);
+
+  const panel = textOf(document.querySelector("main .panel.is-active, main [data-panel].is-active"));
+  if (panel) rows.push(`面板：${panel}`);
+
+  const active = document.activeElement;
+  if (active && active !== document.body && !el.dialog?.contains(active)) {
+    const label = focusLabel(active);
+    const value = fieldValue(active);
+    if (label) rows.push(`焦点：${label}${value ? `（当前值：${value}）` : ""}`);
+  }
+
+  const errors = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[role="alert"], .error, .field-error, .form-error, .mcp-error, .role-settings-error, .watch-error',
+    ),
+  )
+    .filter((element) => !el.dialog?.contains(element) && isVisible(element))
+    .map((element) => textOf(element))
+    .filter(Boolean)
+    .slice(0, 3);
+  if (errors.length) rows.push(`错误：${errors.join(" / ")}`);
+
+  if (state.lastAction) rows.push(`上一步：${state.lastAction}`);
+  return rows;
+}
+
+function renderContextRows() {
+  if (!el.contextChips) return;
+  el.contextChips.replaceChildren();
+  if (!state.context.length) {
+    el.contextChips.append(node("span", "watch-context-empty", "还没有读取到界面现场。点“刷新”或直接说你卡在哪。"));
+    return;
+  }
+  for (const row of state.context) {
+    const [label, ...rest] = row.split("：");
+    const chip = node("div", "watch-context-chip");
+    chip.append(node("b", "", label || "现场"), node("span", "", rest.join("：")));
+    el.contextChips.append(chip);
+  }
+}
+
+function refreshContext() {
+  state.context = captureContextRows();
+  renderContextRows();
+  if (el.contextHint) {
+    el.contextHint.textContent = state.context.length
+      ? "这是它现在能看到的现场。密码、密钥和隐藏字段不会带上。"
+      : "还没有读取到界面现场；先打开你卡住的面板，再点刷新。";
+  }
+}
+
+function serializeContext(): string {
+  return state.context.length
+    ? state.context.join("\n")
+    : "当前界面没有提供可读上下文。";
+}
+
+function rememberAction(target: HTMLElement) {
+  const button = target.closest<HTMLElement>("button, a, [role='button']");
+  if (!button || el.dialog?.contains(button)) return;
+  const label = textOf(button) || button.getAttribute("aria-label") || button.id || "未命名操作";
+  state.lastAction = `点击“${label.slice(0, 60)}”`;
 }
 
 function setMode(mode: WatchMode) {
@@ -365,7 +556,7 @@ function setMode(mode: WatchMode) {
     button.classList.toggle("is-on", on);
     button.setAttribute("aria-pressed", String(on));
   }
-  if (el.dialog?.open) {
+  if (el.dialog && !el.dialog.hidden) {
     setStatus(write ? "可写 · 写操作逐次审批" : "只读 · 不修改项目");
   }
 }
@@ -373,7 +564,7 @@ function setMode(mode: WatchMode) {
 function startPolling() {
   stopPolling();
   state.pollTimer = window.setInterval(() => {
-    if (!el.dialog?.open) return;
+    if (el.dialog?.hidden) return;
     void loadList({ quiet: true });
     if (state.selectedId) void loadDetail(state.selectedId, { quiet: true });
   }, 3000);
@@ -392,6 +583,10 @@ function renderList() {
   if (!state.tasks.length) {
     el.list.append(node("p", "watch-empty", "还没有任务。写一个目标，值守会按任务权限调查或执行。"));
     if (el.queue) el.queue.textContent = "0 个任务";
+    if (el.tabCount) {
+      el.tabCount.textContent = "0";
+      el.tabCount.classList.remove("is-alert");
+    }
     return;
   }
   if (el.queue) {
@@ -401,6 +596,10 @@ function renderList() {
     el.queue.textContent = active
       ? `${active} 个进行中 · 共 ${state.tasks.length} 个`
       : `共 ${state.tasks.length} 个`;
+    if (el.tabCount) {
+      el.tabCount.textContent = String(active);
+      el.tabCount.classList.toggle("is-alert", active > 0);
+    }
   }
   for (const task of state.tasks) {
     const item = node("button", "watch-item");
@@ -480,6 +679,46 @@ function approvalArgumentText(value: unknown): string {
   return text.length > 4_000 ? `${text.slice(0, 4_000)}\n…` : text;
 }
 
+function renderDiff(container: HTMLElement, diff: string) {
+  const pre = node("pre", "watch-diff");
+  const lines = diff.split(/\r?\n/).slice(0, 240);
+  for (const line of lines) {
+    const tone = line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@")
+      ? "is-meta"
+      : line.startsWith("+")
+        ? "is-add"
+        : line.startsWith("-")
+          ? "is-del"
+          : "is-context";
+    pre.append(node("span", `watch-diff-line ${tone}`, line || " "));
+  }
+  container.append(pre);
+}
+
+function renderApprovalPreview(card: HTMLElement, approval: PendingWatchApproval) {
+  const preview = approval.preview;
+  if (!preview) {
+    card.append(node("pre", "watch-approval-args", approvalArgumentText(approval.arguments)));
+    return;
+  }
+
+  const brief = node("div", "watch-approval-brief");
+  if (preview.headline) brief.append(node("strong", "watch-approval-headline", preview.headline));
+  if (preview.path) brief.append(node("code", "watch-approval-path", preview.path));
+  if (preview.detail) brief.append(node("span", "watch-approval-detail", preview.detail));
+  card.append(brief);
+
+  if (preview.diff) {
+    renderDiff(card, preview.diff);
+    if (preview.truncated) card.append(node("p", "watch-approval-truncated", "预览已截断，批准前可展开原始参数核对。"));
+  }
+
+  const details = node("details", "watch-approval-raw");
+  details.append(node("summary", "", "原始参数"));
+  details.append(node("pre", "watch-approval-args", approvalArgumentText(approval.arguments)));
+  card.append(details);
+}
+
 function renderApprovals(container: HTMLElement, detail: WatchTaskDetail) {
   const approvals = Array.isArray(detail.approvals) ? detail.approvals : [];
   if (!approvals.length) {
@@ -509,18 +748,18 @@ function renderApprovals(container: HTMLElement, detail: WatchTaskDetail) {
     card.append(top);
 
     const actions = node("div", "watch-approval-actions");
-    const approve = node("button", "btn primary", "批准");
+    const approve = node("button", "btn primary", "批准一次");
     approve.type = "button";
     approve.dataset.watchApprove = approval.approval_id;
     approve.dataset.runId = approval.run_id;
-    const reject = node("button", "btn danger-btn", "拒绝");
+    const reject = node("button", "btn danger-btn", "拒绝并停止");
     reject.type = "button";
     reject.dataset.watchReject = approval.approval_id;
     reject.dataset.runId = approval.run_id;
     actions.append(approve, reject);
     card.append(actions);
 
-    card.append(node("pre", "watch-approval-args", approvalArgumentText(approval.arguments)));
+    renderApprovalPreview(card, approval);
     section.append(card);
   }
   container.append(section);
@@ -577,6 +816,13 @@ function renderDetail() {
   goal.append(node("span", "watch-kicker", "任务目标"));
   goal.append(node("p", "", task.goal));
   el.detailBody.append(goal);
+
+  if (task.context) {
+    const context = node("section", "watch-goal watch-task-context");
+    context.append(node("span", "watch-kicker", "随任务带来的界面现场"));
+    context.append(node("p", "", task.context));
+    el.detailBody.append(context);
+  }
 
   if (task.answer) {
     const answer = node("section", "watch-answer");
@@ -666,9 +912,7 @@ async function loadList({ quiet = false }: { quiet?: boolean } = {}) {
       el.workspace.title = state.workspace;
     }
     if (state.selectedId && !state.tasks.some((task) => task.id === state.selectedId)) {
-      state.selectedId = "";
-      state.detail = null;
-      renderDetail();
+      clearSelection();
     }
     renderList();
     if (!quiet) {
@@ -724,13 +968,72 @@ function selectTask(id: string) {
   state.selectedId = id;
   state.detail = null;
   state.lastApprovalKey = "";
+  el.tasksPane?.classList.add("has-detail");
+  if (el.back) el.back.hidden = false;
+  setTab("tasks");
   renderDetail();
   renderList();
   void loadDetail(id);
 }
 
+function clearSelection() {
+  state.selectedId = "";
+  state.detail = null;
+  state.lastApprovalKey = "";
+  el.tasksPane?.classList.remove("has-detail");
+  if (el.back) el.back.hidden = true;
+  renderDetail();
+  renderList();
+}
+
+async function submitTask(
+  goal: string,
+  mode: WatchMode,
+  context: string | undefined,
+  options: { clearGoal?: boolean; clearStuck?: boolean } = {},
+) {
+  if (state.creating) return;
+  if (!goal.trim()) return;
+  state.creating = true;
+  if (el.create) el.create.disabled = true;
+  if (el.stuckBtn) el.stuckBtn.disabled = true;
+  setError();
+  setStuckError();
+  setStatus(mode === "write" ? "正在创建可写任务…" : "正在交给值守…");
+  try {
+    const payload: Record<string, unknown> = { goal: goal.trim(), mode };
+    if (context?.trim()) payload.context = context.trim();
+    const data = await postJSON<WatchCreateResponse>("/api/agent/watch/tasks", payload);
+    if (options.clearGoal && el.goal) el.goal.value = "";
+    if (options.clearStuck && el.stuckInput) el.stuckInput.value = "";
+    state.selectedId = data.task.id;
+    state.detail = null;
+    state.lastApprovalKey = "";
+    el.tasksPane?.classList.add("has-detail");
+    if (el.back) el.back.hidden = false;
+    setTab("tasks");
+    toast(mode === "write" ? "可写任务已进入队列，遇到写操作会请求批准" : "任务已进入项目值守队列");
+    await loadList();
+    await loadDetail(data.task.id);
+    startPolling();
+  } catch (err) {
+    const message = errorMessage(err);
+    if (options.clearStuck) {
+      setStuckError(message);
+      setStatus("求助任务创建失败", true);
+    } else {
+      setError(message);
+      setStatus("创建任务失败", true);
+    }
+  } finally {
+    state.creating = false;
+    if (el.create) el.create.disabled = false;
+    if (el.stuckBtn) el.stuckBtn.disabled = false;
+  }
+}
+
 async function createTask() {
-  if (!el.goal || state.creating) return;
+  if (!el.goal) return;
   const goal = el.goal.value.trim();
   if (!goal) {
     setError("先写一个任务目标。");
@@ -746,29 +1049,28 @@ async function createTask() {
   ) {
     return;
   }
-  state.creating = true;
-  if (el.create) el.create.disabled = true;
-  setError();
-  setStatus(mode === "write" ? "正在创建可写任务…" : "正在交给值守…");
+  await submitTask(goal, mode, undefined, { clearGoal: true });
+}
+
+async function askForHelp() {
+  if (!el.stuckInput || state.askingHelp || state.creating) return;
+  const description = el.stuckInput.value.trim();
+  if (!description) {
+    setStuckError("先用一句话说你卡在哪，例如“保存按钮点了没反应”。");
+    el.stuckInput.focus();
+    return;
+  }
+  state.askingHelp = true;
+  if (el.stuckBtn) el.stuckBtn.disabled = true;
+  setStuckError();
+  refreshContext();
+  const context = serializeContext();
+  const goal = `用户在当前界面卡住了，请先判断卡点，再给出下一步。\n\n用户描述：${description}`;
   try {
-    const data = await postJSON<WatchCreateResponse>("/api/agent/watch/tasks", {
-      goal,
-      mode,
-    });
-    el.goal.value = "";
-    state.selectedId = data.task.id;
-    state.detail = null;
-    state.lastApprovalKey = "";
-    toast(mode === "write" ? "可写任务已进入队列，遇到写操作会请求批准" : "任务已进入项目值守队列");
-    await loadList();
-    await loadDetail(data.task.id);
-    startPolling();
-  } catch (err) {
-    setError(errorMessage(err));
-    setStatus("创建任务失败", true);
+    await submitTask(goal, "read", context, { clearStuck: true });
   } finally {
-    state.creating = false;
-    if (el.create) el.create.disabled = false;
+    state.askingHelp = false;
+    if (el.stuckBtn) el.stuckBtn.disabled = false;
   }
 }
 
@@ -801,7 +1103,7 @@ async function decideApproval(
       `/api/agent/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
       { approve },
     );
-    toast(approve ? "已批准，值守继续" : "已拒绝，值守会改走别的步骤");
+    toast(approve ? "已批准，值守继续" : "已拒绝，任务已停止");
     await loadList();
     if (state.selectedId) await loadDetail(state.selectedId);
   } catch (err) {
@@ -823,35 +1125,61 @@ async function copyAnswer() {
   }
 }
 
-function openDialog() {
+function openDock() {
   if (!el.dialog) return;
-  if (!el.dialog.open) el.dialog.showModal();
+  el.dialog.hidden = false;
+  document.body.classList.add("watch-open");
+  el.body?.classList.add("watch-open");
+  window.requestAnimationFrame(() => el.dialog?.classList.add("is-open"));
   setError();
+  setStuckError();
   setMode(state.mode);
+  el.tasksPane?.classList.toggle("has-detail", Boolean(state.selectedId));
+  if (el.back) el.back.hidden = !state.selectedId;
+  setTab(state.selectedId ? "tasks" : "now");
+  refreshContext();
   setStatus("待命 · 写操作逐次审批");
   void loadList();
   startPolling();
-  window.setTimeout(() => el.goal?.focus(), 40);
+  if (state.tab === "now") {
+    window.setTimeout(() => el.stuckInput?.focus(), 60);
+  }
 }
 
-function closeDialog() {
+function closeDock() {
   stopPolling();
-  if (el.dialog?.open) el.dialog.close();
+  if (!el.dialog) return;
+  el.dialog.classList.remove("is-open");
+  document.body.classList.remove("watch-open");
+  el.body?.classList.remove("watch-open");
+  window.setTimeout(() => {
+    if (el.dialog && !el.dialog.classList.contains("is-open")) el.dialog.hidden = true;
+  }, 160);
 }
 
 export function initAgentWatch() {
   if (state.initialized || !el.dialog) return;
   state.initialized = true;
   setMode(state.mode);
+  setTab(state.tab);
+  refreshContext();
 
-  el.open?.addEventListener("click", openDialog);
-  el.close?.addEventListener("click", closeDialog);
-  el.closeBottom?.addEventListener("click", closeDialog);
+  el.open?.addEventListener("click", openDock);
+  el.close?.addEventListener("click", closeDock);
+  el.back?.addEventListener("click", clearSelection);
   el.refresh?.addEventListener("click", () => {
     void loadList();
     if (state.selectedId) void loadDetail(state.selectedId);
   });
   el.create?.addEventListener("click", () => void createTask());
+  el.stuckBtn?.addEventListener("click", () => void askForHelp());
+  el.contextRefresh?.addEventListener("click", refreshContext);
+  for (const button of el.tabButtons) {
+    button.addEventListener("click", () => {
+      setTab(button.dataset.watchTab === "tasks" ? "tasks" : "now");
+      if (state.tab === "tasks" && !state.selectedId && !state.tasks.length) void loadList();
+    });
+  }
   for (const button of el.modeButtons) {
     button.addEventListener("click", () => {
       setMode(button.dataset.watchMode === "write" ? "write" : "read");
@@ -863,10 +1191,22 @@ export function initAgentWatch() {
       void createTask();
     }
   });
-  el.dialog.addEventListener("click", (event: MouseEvent) => {
-    if (event.target === el.dialog) closeDialog();
+  el.stuckInput?.addEventListener("keydown", (event: KeyboardEvent) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      event.preventDefault();
+      void askForHelp();
+    }
   });
-  el.dialog.addEventListener("close", stopPolling);
+  document.addEventListener(
+    "click",
+    (event: MouseEvent) => {
+      if (event.target instanceof HTMLElement) rememberAction(event.target);
+    },
+    true,
+  );
+  document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key === "Escape" && el.dialog && !el.dialog.hidden) closeDock();
+  });
   el.list?.addEventListener("click", (event: MouseEvent) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-watch-id]");
     if (!button || button.disabled) return;

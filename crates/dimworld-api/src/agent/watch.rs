@@ -35,6 +35,9 @@ use super::{
 const TASK_FILE: &str = "watch-tasks.json";
 const MAX_TASKS: usize = 50;
 const MAX_GOAL_CHARS: usize = 8_000;
+const MAX_CONTEXT_CHARS: usize = 4_000;
+const MAX_PREVIEW_FILE_BYTES: u64 = 128 * 1024;
+const MAX_PREVIEW_CHARS: usize = 14_000;
 const MAX_STEPS_READ: usize = 12;
 const MAX_TOOL_CALLS_READ: usize = 16;
 const MAX_STEPS_WRITE: usize = 18;
@@ -118,6 +121,9 @@ struct WatchFinish {
 pub struct WatchTask {
     pub id: String,
     pub goal: String,
+    /// 用户求助时一并带上来的界面现场；只用于这一次任务，不进入角色记忆。
+    #[serde(default)]
+    pub context: Option<String>,
     #[serde(default)]
     pub mode: WatchMode,
     pub status: WatchStatus,
@@ -286,7 +292,12 @@ impl WatchService {
             .ok_or(WatchError::NotFound)
     }
 
-    pub fn create(&self, goal: &str, mode: WatchMode) -> Result<WatchTask, WatchError> {
+    pub fn create(
+        &self,
+        goal: &str,
+        mode: WatchMode,
+        context: Option<&str>,
+    ) -> Result<WatchTask, WatchError> {
         let goal = goal.trim();
         if goal.is_empty() {
             return Err(WatchError::Invalid("任务目标不能为空".into()));
@@ -294,6 +305,14 @@ impl WatchService {
         if goal.chars().count() > MAX_GOAL_CHARS {
             return Err(WatchError::Invalid(format!(
                 "任务目标最多 {MAX_GOAL_CHARS} 字"
+            )));
+        }
+        let context = context.map(str::trim).filter(|value| !value.is_empty());
+        if let Some(context) = context
+            && context.chars().count() > MAX_CONTEXT_CHARS
+        {
+            return Err(WatchError::Invalid(format!(
+                "界面现场最多 {MAX_CONTEXT_CHARS} 字"
             )));
         }
         let _guard = self
@@ -310,6 +329,7 @@ impl WatchService {
         let task = WatchTask {
             id: uuid::Uuid::new_v4().to_string(),
             goal: goal.to_string(),
+            context: context.map(ToOwned::to_owned),
             mode,
             status: WatchStatus::Queued,
             created_at_ms: now_ms(),
@@ -465,11 +485,265 @@ impl WatchService {
     }
 }
 
+fn preview_line_count(text: &str) -> usize {
+    if text.is_empty() {
+        0
+    } else {
+        text.lines().count().max(1)
+    }
+}
+
+fn cap_preview(text: String) -> (String, bool) {
+    if text.chars().count() <= MAX_PREVIEW_CHARS {
+        return (text, false);
+    }
+    let mut capped = text.chars().take(MAX_PREVIEW_CHARS).collect::<String>();
+    capped.push_str("\n… 预览已截断");
+    (capped, true)
+}
+
+fn added_preview(text: &str) -> String {
+    if text.is_empty() {
+        return "(空内容)".into();
+    }
+    text.lines()
+        .map(|line| format!("+{line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn line_diff(old: &str, new: &str) -> (String, bool) {
+    let old_lines = old.lines().take(600).collect::<Vec<_>>();
+    let new_lines = new.lines().take(600).collect::<Vec<_>>();
+    let mut truncated =
+        old.lines().count() > old_lines.len() || new.lines().count() > new_lines.len();
+    let old_len = old_lines.len();
+    let new_len = new_lines.len();
+    let mut table = vec![vec![0usize; new_len + 1]; old_len + 1];
+    for i in (0..old_len).rev() {
+        for j in (0..new_len).rev() {
+            table[i][j] = if old_lines[i] == new_lines[j] {
+                table[i + 1][j + 1] + 1
+            } else {
+                table[i + 1][j].max(table[i][j + 1])
+            };
+        }
+    }
+    let mut lines = Vec::with_capacity(old_len + new_len);
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < old_len && j < new_len {
+        if old_lines[i] == new_lines[j] {
+            lines.push(format!(" {}", old_lines[i]));
+            i += 1;
+            j += 1;
+        } else if table[i + 1][j] >= table[i][j + 1] {
+            lines.push(format!("-{}", old_lines[i]));
+            i += 1;
+        } else {
+            lines.push(format!("+{}", new_lines[j]));
+            j += 1;
+        }
+    }
+    while i < old_len {
+        lines.push(format!("-{}", old_lines[i]));
+        i += 1;
+    }
+    while j < new_len {
+        lines.push(format!("+{}", new_lines[j]));
+        j += 1;
+    }
+    let (text, capped) = cap_preview(lines.join("\n"));
+    truncated |= capped;
+    (text, truncated)
+}
+
+fn preview_file(
+    workspace: Option<&crate::agent_general::Workspace>,
+    raw: &str,
+) -> (String, String) {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return (String::new(), String::new());
+    }
+    let Some(workspace) = workspace else {
+        return (raw.to_string(), String::new());
+    };
+    let display = workspace
+        .resolve(raw, true)
+        .map(|path| workspace.display(&path))
+        .unwrap_or_else(|_| raw.to_string());
+    let Ok(path) = workspace.resolve(raw, false) else {
+        return (display, String::new());
+    };
+    let Ok(metadata) = std::fs::metadata(&path) else {
+        return (display, String::new());
+    };
+    if !metadata.is_file() || metadata.len() > MAX_PREVIEW_FILE_BYTES {
+        return (display, String::new());
+    }
+    let content = std::fs::read_to_string(&path).unwrap_or_default();
+    (display, content)
+}
+
+/// 审批卡的变更预览：在用户批准前把目标、范围和 diff 算出来。
+/// 只读、限长，不写入任何文件；读不到原文时退化为“将写入/将执行”的摘要。
+fn approval_preview(
+    workspace: Option<&crate::agent_general::Workspace>,
+    tool: &str,
+    arguments: &Value,
+) -> Value {
+    let text = |key: &str| arguments.get(key).and_then(Value::as_str).unwrap_or("");
+    match tool {
+        "file.write" => {
+            let content = text("content");
+            let append = arguments
+                .get("append")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let (path, old) = preview_file(workspace, text("path"));
+            let (diff, truncated) = if append || old.is_empty() {
+                (added_preview(content), false)
+            } else {
+                line_diff(&old, content)
+            };
+            let headline = if append {
+                "追加写入"
+            } else if old.is_empty() {
+                "新建文件"
+            } else {
+                "覆盖写入"
+            };
+            json!({
+                "kind": "file_write",
+                "path": path,
+                "headline": headline,
+                "diff": diff,
+                "detail": format!("{} 行 · {} 字节{}", preview_line_count(content), content.len(), if append { " · 追加" } else { "" }),
+                "truncated": truncated,
+            })
+        }
+        "file.edit" => {
+            let old_string = text("old_string");
+            let new_string = text("new_string");
+            let replace_all = arguments
+                .get("replace_all")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let (path, old) = preview_file(workspace, text("path"));
+            let count = if old_string.is_empty() {
+                0
+            } else {
+                old.matches(old_string).count()
+            };
+            let updated = if old.is_empty() {
+                new_string.to_string()
+            } else if count == 0 {
+                old.clone()
+            } else if replace_all {
+                old.replace(old_string, new_string)
+            } else {
+                old.replacen(old_string, new_string, 1)
+            };
+            let (diff, truncated) = if old.is_empty() {
+                (added_preview(new_string), false)
+            } else {
+                line_diff(&old, &updated)
+            };
+            let headline = if count == 0 {
+                "未找到原文".to_string()
+            } else if replace_all {
+                format!("替换全部 {count} 处")
+            } else {
+                "替换 1 处".to_string()
+            };
+            json!({
+                "kind": "file_edit",
+                "path": path,
+                "headline": headline,
+                "diff": diff,
+                "detail": format!("{} 处匹配 · {} 行新文本", count, preview_line_count(new_string)),
+                "truncated": truncated,
+            })
+        }
+        "file.patch" => {
+            let patch = text("patch");
+            let files = patch
+                .lines()
+                .filter(|line| line.starts_with("+++ ") || line.starts_with("--- "))
+                .count();
+            let (diff, truncated) = cap_preview(patch.to_string());
+            json!({
+                "kind": "file_patch",
+                "path": Value::Null,
+                "headline": "应用补丁",
+                "diff": diff,
+                "detail": format!("{files} 个补丁文件头"),
+                "truncated": truncated,
+            })
+        }
+        "file.delete" => json!({
+            "kind": "file_delete",
+            "path": text("path"),
+            "headline": "删除文件",
+            "diff": Value::Null,
+            "detail": "删除后不可恢复；需要时先用 file.patch 建 checkpoint。",
+            "truncated": false,
+        }),
+        "file.move" => json!({
+            "kind": "file_move",
+            "path": text("from"),
+            "headline": "移动 / 重命名",
+            "diff": Value::Null,
+            "detail": format!("{} → {}", text("from"), text("to")),
+            "truncated": false,
+        }),
+        "file.rollback" => json!({
+            "kind": "file_rollback",
+            "path": Value::Null,
+            "headline": "恢复 checkpoint",
+            "diff": Value::Null,
+            "detail": format!("checkpoint {}", text("checkpoint")),
+            "truncated": false,
+        }),
+        "shell.run" => json!({
+            "kind": "command",
+            "path": text("cwd"),
+            "headline": text("command"),
+            "diff": Value::Null,
+            "detail": format!("cwd {} · timeout {} ms", if text("cwd").is_empty() { "." } else { text("cwd") }, arguments.get("timeout_ms").and_then(Value::as_u64).unwrap_or(20_000)),
+            "truncated": false,
+        }),
+        "test.run" => json!({
+            "kind": "test",
+            "path": text("cwd"),
+            "headline": if text("command").is_empty() { "cargo test --quiet" } else { text("command") },
+            "diff": Value::Null,
+            "detail": format!("cwd {} · timeout {} ms", if text("cwd").is_empty() { "." } else { text("cwd") }, arguments.get("timeout_ms").and_then(Value::as_u64).unwrap_or(180_000)),
+            "truncated": false,
+        }),
+        _ => {
+            let detail = serde_json::to_string_pretty(arguments).unwrap_or_default();
+            let (detail, truncated) = cap_preview(detail);
+            json!({
+                "kind": "other",
+                "path": Value::Null,
+                "headline": tool,
+                "diff": Value::Null,
+                "detail": detail,
+                "truncated": truncated,
+            })
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct CreateWatchTaskRequest {
     pub goal: String,
     #[serde(default)]
     pub mode: WatchMode,
+    /// 用户在“我卡住了”入口带来的界面现场，随任务走，不落角色记忆。
+    #[serde(default)]
+    pub context: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -516,7 +790,7 @@ pub async fn create_task(
 ) -> Result<Json<Value>, ApiError> {
     let task = state
         .watch
-        .create(&body.goal, body.mode)
+        .create(&body.goal, body.mode, body.context.as_deref())
         .map_err(watch_error)?;
     let read_only = !task.mode.is_write();
     Ok(Json(json!({
@@ -531,11 +805,29 @@ pub async fn get_task(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let task = state.watch.get(&id).map_err(watch_error)?;
+    let preview_workspace =
+        crate::agent_general::Workspace::new(state.agent_workspace.clone()).ok();
     let approvals = task
         .run_id
         .as_deref()
         .map(|run_id| state.agent_approvals.list(run_id))
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .into_iter()
+        .map(|approval| {
+            let mut value = serde_json::to_value(&approval).unwrap_or_else(|_| json!({}));
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "preview".into(),
+                    approval_preview(
+                        preview_workspace.as_ref(),
+                        &approval.tool,
+                        &approval.arguments,
+                    ),
+                );
+            }
+            value
+        })
+        .collect::<Vec<_>>();
     let run = if let Some(run_id) = task.run_id.as_deref() {
         let run_id = run_id.to_string();
         state
@@ -629,8 +921,20 @@ async fn run_task(
         return Ok(());
     }
 
+    let goal = match task
+        .context
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        Some(context) => format!(
+            "{}\n\n[用户当前界面现场]\n{}\n\n请结合现场判断用户卡在哪里；现场没有提供的状态不要臆测。",
+            task.goal, context
+        ),
+        None => task.goal.clone(),
+    };
     let request = RunAgentRequest {
-        goal: task.goal.clone(),
+        goal,
         system: Some(watch_system(mode).into()),
         allow_write: Some(write_mode),
         max_steps: Some(if write_mode {
@@ -761,10 +1065,15 @@ mod tests {
     fn create_list_and_cancel_task_round_trip() {
         let (service, dir) = temp_service();
         let task = service
-            .create("检查右栏世界书面板", WatchMode::Read)
+            .create(
+                "检查右栏世界书面板",
+                WatchMode::Read,
+                Some("页面：世界书；焦点：第 3 条"),
+            )
             .expect("创建任务");
         assert_eq!(task.status, WatchStatus::Queued);
         assert_eq!(task.mode, WatchMode::Read);
+        assert_eq!(task.context.as_deref(), Some("页面：世界书；焦点：第 3 条"));
         assert_eq!(task.attempts, 0);
 
         let listed = service.list().expect("列出任务");
@@ -781,7 +1090,7 @@ mod tests {
     fn claim_marks_running_and_recovery_requeues_it() {
         let (service, dir) = temp_service();
         let task = service
-            .create("核对项目入口", WatchMode::Write)
+            .create("核对项目入口", WatchMode::Write, None)
             .expect("创建任务");
         assert_eq!(task.mode, WatchMode::Write);
         let (claimed, _) = service.claim_next().expect("领取").expect("应有任务");
@@ -800,14 +1109,51 @@ mod tests {
     fn empty_or_too_long_goal_is_rejected() {
         let (service, dir) = temp_service();
         assert!(matches!(
-            service.create("  ", WatchMode::Read),
+            service.create("  ", WatchMode::Read, None),
             Err(WatchError::Invalid(_))
         ));
         let too_long = "长".repeat(MAX_GOAL_CHARS + 1);
         assert!(matches!(
-            service.create(&too_long, WatchMode::Write),
+            service.create(&too_long, WatchMode::Write, None),
             Err(WatchError::Invalid(_))
         ));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn approval_preview_shows_file_write_diff() {
+        let dir =
+            std::env::temp_dir().join(format!("dimworld-watch-preview-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("note.txt"), "old line\nkeep\n").unwrap();
+        let workspace = crate::agent_general::Workspace::new(dir.clone()).unwrap();
+        let preview = approval_preview(
+            Some(&workspace),
+            "file.write",
+            &json!({"path": "note.txt", "content": "new line\nkeep\n"}),
+        );
+        assert_eq!(preview["headline"], "覆盖写入");
+        let diff = preview["diff"].as_str().unwrap_or_default();
+        assert!(diff.contains("-old line"), "{diff}");
+        assert!(diff.contains("+new line"), "{diff}");
+        assert!(diff.contains(" keep"), "{diff}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn approval_preview_for_command_keeps_cwd_and_command() {
+        let preview = approval_preview(
+            None,
+            "shell.run",
+            &json!({"command": "cargo test --quiet", "cwd": "crates/dimworld-api"}),
+        );
+        assert_eq!(preview["kind"], "command");
+        assert_eq!(preview["headline"], "cargo test --quiet");
+        assert!(
+            preview["detail"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("crates/dimworld-api")
+        );
     }
 }

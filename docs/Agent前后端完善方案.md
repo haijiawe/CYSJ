@@ -706,3 +706,15 @@ API：
     - 提交：`87744ab399cd8b5adcdb4b993df92d2c38624634`（feat(agent): 项目值守支持可写任务与逐次审批）。
     - 部署：生产 `8014` 已由 `tools/publish.ps1` 更新到 `87744ab`，二进制 SHA256 `3926C93189ADC8754D62C353AC241CEF0CA259DA21F37D4AA4DC3B274C3AA3EA`，PID `29836`；`/api/health` 返回 `ok:true`，`/api/agent/watch/tasks` 返回 `read_only:false`、`write_approval:true`、`modes:["read","write"]`，页面资源 `20261211watch4` / `20261211human21`。生产为空队列，没有塞演示任务。
     - 边界：本轮仍不自动提交 Git、不自动部署、不允许审批记忆化；审批等待超时仍按运行 deadline（约 300 秒）以 `Timeout` 失败；`examples/embed` 仍未启动 watch worker。
+
+63. 2026-12-11 项目值守第三版（右侧常驻协作栏、现场上下文与审批预览）：
+    - 形态：移除 `#watchDialog` 的模态 `<dialog>` 与遮罩，改为 `.agent-body` 内第三列 `<aside id="watchDialog" class="watch-dialog agent-watch-dock">`；桌面 `248px minmax(0,1fr) min(clamp(380px,31vw,440px),38vw)`，浏览器栏同时打开时四列；`max-width:1200px` 固定右侧抽屉，`max-width:760px` 全宽覆盖。主界面不再被阻塞，值守栏可随时收起。
+    - 信息架构：值守头部压缩为 `PROJECT WATCH` + 标题 + 状态徽标；新增“现在 / 任务”页签。“现在”显示当前页面、地址、上一步点击和“我卡住了，帮我看”；“任务”显示新建、队列和详情。任务选中后切换为 master-detail：隐藏新建和队列，详情占满整栏，左上角“返回任务队列”。
+    - 现场上下文：`WatchTask.context` 最多 4000 字；前端 `captureContextRows()` 采集页面标题、地址、当前 dialog 标题、激活面板、焦点控件标签和值、可见错误、上一步点击。密码、token、密钥、授权码字段值显示“（已隐藏）”，只读字段不采集；只在打开/刷新“现在”页或点“我卡住了”时生成，不做持续监视。`run_task` 把现场追加到用户目标后，并要求模型“现场没有提供的状态不要臆测”。
+    - 求助流程：`askForHelp()` 要求用户先用一句话描述卡点，创建只读任务并携带现场；成功后自动切到“任务”页选中该任务。实测点击后任务进入队列，详情显示“随任务带来的界面现场”，完成后结论会引用现场而不是只给通用建议。
+    - 审批预览：`approval_preview()` 在 `get_task` 返回审批项时实时计算，不落盘、不写文件。`file.write` 覆盖时给旧/新行级 diff，追加显示 `+` 行，新文件标记“新建文件”；`file.edit` 计算匹配次数并按 `replace_all` 生成替换后 diff；`file.patch` 展示 patch 文本；删除/移动/回滚展示目标和风险；`shell.run` / `test.run` 展示命令、cwd、timeout。行级 diff 使用 600 行内 LCS，预览上限 14,000 字符。
+    - 前端审批卡：先给“批准一次 / 拒绝并停止”，再给工具、路径、headline、diff 和原始参数折叠；diff 按 `+/-/@@/上下文` 着色。拒绝 toast 修正为“已拒绝，任务已停止”，与后端 refusal 即失败一致。
+    - 真实 UI 验收：桌面 1440×804 下右栏在主界面右侧，审批卡完整显示“覆盖写入 + diff + 批准/拒绝”，批准后任务 2 步完成；拒绝后任务 `failed`，错误“工具 file.write 被人工拒绝，任务已停止”，无第二次审批。1100×800 为固定右侧抽屉，390×760 为全宽栏；浏览器与值守同时打开时四列并存。资源版本 `20261211watch7` / `20261211human23`。
+    - 构建门禁：`cargo fmt --all`、`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo test --offline --workspace` 通过（591 passed / 5 ignored）；`npm run typecheck` 0 错误，`build-bundles.ps1` 通过。
+    - 边界：本轮仍是“现场快照 + 判断卡点 + 指引”，不替用户自动点击主界面；审批预览是只读估算，不是 dry-run；审批超时仍按运行 deadline；`examples/embed` 仍未启动 watch worker。
+
