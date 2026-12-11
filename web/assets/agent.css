@@ -4755,6 +4755,24 @@ details.observation { margin-top: 5px; }
 
 .composer-cancel-dup:hover { color: #ffd9e6; border-color: rgba(255, 92, 158, .45); }
 
+/* 排队发送：不再是实心发送键，改成描边，跟停止键一眼分得开。 */
+.agent-send-btn.is-queue {
+  background: rgba(255, 255, 255, .06) !important;
+  box-shadow: none !important;
+  border: 1.5px solid rgba(255, 92, 158, .6);
+  color: #ffd9e6;
+}
+
+.agent-send-btn.is-queue .composer-primary-glyph { font-size: 14px; }
+
+/* 运行中空草稿：主键退回等待，停止只留在左边那颗独立键上。 */
+.agent-send-btn.is-wait {
+  background: rgba(255, 255, 255, .045) !important;
+  box-shadow: none !important;
+  border: 1px solid rgba(255, 255, 255, .12);
+  color: #7f8fb0;
+}
+
 .agent-send-btn.is-stop {
   background: linear-gradient(145deg, #5a2340, #8d2f4f) !important;
   box-shadow: 0 8px 18px -12px rgba(255, 92, 158, .55) !important;

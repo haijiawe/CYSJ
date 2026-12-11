@@ -4620,6 +4620,16 @@ body.human[data-theme] .composer-cancel-dup {
   color: var(--ink-soft);
 }
 body.human[data-theme] .composer-cancel-dup:hover { color: var(--wine); border-color: var(--wine); }
+body.human[data-theme] .agent-send-btn.is-queue {
+  background: var(--paper-raised) !important;
+  border: 1.5px solid var(--wine);
+  color: var(--wine);
+}
+body.human[data-theme] .agent-send-btn.is-wait {
+  background: var(--paper-raised) !important;
+  border: 1px solid var(--line);
+  color: var(--faint);
+}
 body.human[data-theme] .composer-cmd-btn { color: var(--wine); }
 body.human[data-theme] .composer-cmd-btn[aria-expanded="true"] {
   border-color: var(--line-strong);

@@ -1324,10 +1324,11 @@ function composerDraftEmpty(): boolean {
 }
 
 /** 主按钮此刻代表什么动作：停止 / 排队 / 继续 / 发送 / 什么都不做。 */
-function composerPrimaryMode(): "stop" | "queue" | "continue" | "send" | "idle" {
-  if (state.pendingSubmit) return "stop";
-  if (state.streaming) {
-    return composerDraftEmpty() || state.cancelRequested ? "stop" : "queue";
+function composerPrimaryMode(): "wait" | "queue" | "continue" | "send" | "idle" {
+  if (state.streaming || state.pendingSubmit) {
+    // 运行中主键只负责“排队发送”，空草稿就退回等待态；停止交给左边那颗独立键。
+    if (state.cancelRequested || composerDraftEmpty()) return "wait";
+    return "queue";
   }
   if (composerDraftEmpty()) return state.lastFailure ? "continue" : "idle";
   return "send";
@@ -1337,38 +1338,36 @@ function renderComposerPrimary() {
   const btn = el.startBtn;
   if (!btn) return;
   const submitting = state.pendingSubmit !== null;
-  const canceling = state.streaming && state.cancelRequested;
+  const running = state.streaming || submitting;
+  const canceling = running && state.cancelRequested;
   const draftEmpty = composerDraftEmpty();
-  const queueMode = state.streaming && !submitting && !draftEmpty && !state.cancelRequested;
-  const continueMode = !state.streaming && !submitting && draftEmpty && state.lastFailure !== null;
-  const sendMode = !state.streaming && !submitting && !draftEmpty;
-  const stopMode = !queueMode && !continueMode && !sendMode && (state.streaming || submitting);
+  const waitMode = running && (canceling || draftEmpty);
+  const queueMode = running && !canceling && !draftEmpty;
+  const continueMode = !running && draftEmpty && state.lastFailure !== null;
+  const sendMode = !running && !draftEmpty;
   const blockedByUploads = composerUploadsPending();
 
   let disabled = false;
-  if (canceling) disabled = true;
-  else if (stopMode) disabled = false;
+  if (waitMode) disabled = true;
   else if (!queueMode && !continueMode && !sendMode) disabled = true;
   else if (blockedByUploads) disabled = true;
 
-  btn.classList.toggle("is-stop", stopMode);
-  btn.classList.toggle("is-busy", canceling || submitting);
+  btn.classList.toggle("is-wait", waitMode);
+  btn.classList.toggle("is-busy", canceling);
   btn.classList.toggle("is-queue", queueMode);
   btn.classList.toggle("is-continue", continueMode);
-  btn.classList.toggle("is-idle", !stopMode && !queueMode && !continueMode && !sendMode);
+  btn.classList.toggle("is-idle", !waitMode && !queueMode && !continueMode && !sendMode);
   btn.disabled = disabled;
   btn.setAttribute("aria-disabled", disabled ? "true" : "false");
 
-  const label = stopMode ? "停止" : queueMode ? "排队发送" : continueMode ? "继续" : "发送";
+  const label = waitMode ? "运行中" : queueMode ? "排队发送" : continueMode ? "继续" : "发送";
   btn.setAttribute("aria-label", label);
   btn.setAttribute(
     "title",
-    stopMode
+    waitMode
       ? canceling
         ? "正在停止…"
-        : submitting
-          ? "停止这一次发送"
-          : "停止这一轮"
+        : "这一轮在跑，停止按左边那颗"
       : queueMode
         ? "这一轮跑完后接着发"
         : continueMode
@@ -1376,7 +1375,7 @@ function renderComposerPrimary() {
           : "发送",
   );
   const glyph = btn.querySelector<HTMLElement>(".composer-primary-glyph");
-  if (glyph) glyph.textContent = stopMode ? (canceling ? "◌" : "■") : continueMode ? "▶" : "↑";
+  if (glyph) glyph.textContent = waitMode ? (canceling ? "◌" : "·") : queueMode ? "⇥" : continueMode ? "▶" : "↑";
 }
 
 function renderComposerHint() {
@@ -5055,11 +5054,7 @@ function bind() {
   el.startBtn.addEventListener("click", (event: MouseEvent) => {
     event.preventDefault();
     const mode = composerPrimaryMode();
-    if (mode === "stop") {
-      if (!state.cancelRequested) void cancelRun();
-      return;
-    }
-    if (mode === "idle") return;
+    if (mode === "wait" || mode === "idle") return;
     submitComposer();
   });
   el.composerQueue?.addEventListener("click", (event: MouseEvent) => {
