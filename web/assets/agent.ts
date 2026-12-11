@@ -171,6 +171,8 @@ const el = {
   composer: $("composer"),
   composerBox: $("composerBox"),
   composerEditor: $("composerEditor"),
+  composerGhost: $("composerGhost"),
+  composerCmdBtn: $("composerCmdBtn"),
   composerAddBtn: $("composerAddBtn"),
   composerFileInput: $("composerFileInput"),
   composerNotice: $("composerNotice"),
@@ -346,7 +348,9 @@ type RunBody = ReturnType<typeof formBody>;
 /* 输入框里的 `/` 指令台由 installSlashCommands() 装好，把两个入口挂在这里，
  * 这样 onComposerInput 与 submitComposer 不用知道菜单和命令表的存在。 */
 let syncSlashMenu: () => void = () => {};
-let takeSlashCommand: (text: string) => boolean = () => false;interface QueuedGoal {
+let takeSlashCommand: (text: string) => boolean = () => false;
+/** 工具条那颗 `/` 按钮：打开、收起，或把空草稿铺成命令入口。 */
+let toggleSlashMenu: () => void = () => {};interface QueuedGoal {
   id: number;
   label: string;
   body: RunBody;
@@ -662,12 +666,82 @@ function autosizeGoal() {
   );
 }
 
+/* ── 命令的参数提示 ─────────────────────────────────────
+ *
+ * 命令词打完、空格也打了、参数还没写时，在光标右侧挂一句灰字，说清这个参数
+ * 要填什么。用绝对定位而不是插进 contenteditable，编辑器文本和隐藏镜像永远干净。
+ */
+
+const SLASH_GHOST_HINTS: Record<string, string> = {
+  plan: "写要做的目标，回车就铺底稿",
+  theme: "主题名：paper / night / sakura / sky",
+};
+
+let composerGhostFrame = 0;
+
+function isCoarsePointer(): boolean {
+  try {
+    return window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return false;
+  }
+}
+
+function placeComposerGhost(hint: string): void {
+  const ghost = el.composerGhost;
+  const box = el.composerBox;
+  const editor = el.composerEditor;
+  if (!ghost || !box || !editor) return;
+  ghost.textContent = hint;
+  ghost.hidden = false;
+  const boxRect = box.getBoundingClientRect();
+  let caret: DOMRect | null = null;
+  const selection = window.getSelection();
+  if (selection && selection.rangeCount) {
+    const range = selection.getRangeAt(0);
+    if (editor.contains(range.endContainer)) {
+      const rects = range.getClientRects();
+      caret = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
+    }
+  }
+  if (!caret || (!caret.height && !caret.width)) {
+    const editorRect = editor.getBoundingClientRect();
+    caret = new DOMRect(editorRect.left + 2, editorRect.top + 4, 0, 18);
+  }
+  const ghostWidth = ghost.offsetWidth || 0;
+  const left = Math.min(caret.right - boxRect.left + 3, boxRect.width - ghostWidth - 10);
+  const top = caret.top - boxRect.top + (caret.height - 18) / 2;
+  ghost.style.left = `${Math.max(6, left)}px`;
+  ghost.style.top = `${Math.max(3, top)}px`;
+}
+
+function syncComposerGhost(): void {
+  const ghost = el.composerGhost;
+  if (!ghost) return;
+  const text = el.goal?.value ?? "";
+  const body = text.startsWith("/") && !text.includes("\n") ? text.slice(1) : null;
+  const gap = body === null ? -1 : body.search(/\s/);
+  if (body === null || gap < 0) {
+    ghost.hidden = true;
+    return;
+  }
+  const name = body.slice(0, gap).toLowerCase();
+  const arg = body.slice(gap + 1);
+  const hint = SLASH_GHOST_HINTS[name];
+  if (!hint || arg.trim()) {
+    ghost.hidden = true;
+    return;
+  }
+  placeComposerGhost(hint);
+}
+
 function onComposerInput() {
   autosizeGoal();
   renderComposerPrimary();
   renderComposerHint();
   renderContextMeter();
   syncSlashMenu();
+  syncComposerGhost();
   if (state.contextPopOpen) renderContextPop();
 }
 
@@ -917,6 +991,7 @@ function installSlashCommands(): void {
       foot.textContent = "";
       root.hidden = false;
       open = true;
+      el.composerCmdBtn?.setAttribute("aria-expanded", "true");
       return;
     }
     let html = "";
@@ -943,6 +1018,7 @@ function installSlashCommands(): void {
       : `共 ${items.length} 条 · 滚动看全 · Enter 执行`;
     root.hidden = false;
     open = true;
+    el.composerCmdBtn?.setAttribute("aria-expanded", "true");
   }
 
   function close(): void {
@@ -953,6 +1029,7 @@ function installSlashCommands(): void {
     root.hidden = true;
     list.innerHTML = "";
     foot.textContent = "";
+    el.composerCmdBtn?.setAttribute("aria-expanded", "false");
   }
 
   function move(delta: number): void {
@@ -1014,6 +1091,25 @@ function installSlashCommands(): void {
     return true;
   };
 
+  toggleSlashMenu = () => {
+    if (open) {
+      close();
+      return;
+    }
+    const text = el.goal?.value ?? "";
+    if (!text.trim()) {
+      setComposerText("/");
+      focusComposer();
+      return;
+    }
+    if (!text.startsWith("/")) {
+      toast("命令会替换当前草稿：先清空输入框，或在开头敲 /");
+      return;
+    }
+    focusComposer();
+    syncSlashMenu();
+  };
+
   list.addEventListener("click", (event: MouseEvent) => {
     const item = (event.target as HTMLElement).closest<HTMLElement>("[data-slash]");
     if (!item) return;
@@ -1033,9 +1129,13 @@ function installSlashCommands(): void {
 
   // 捕获阶段拦在编辑器自己身上：先于它的 Enter 提交和撤回，焦点在哪也只会有一份处理。
   el.composerEditor?.addEventListener("keydown", (event: KeyboardEvent) => {
-    if (!open) return;
     if (event.isComposing || event.keyCode === 229) return;
     const key = event.key;
+    if (!open) {
+      // 移动端 Esc 收键盘：菜单没开时把焦点交还系统，草稿原样留着。
+      if (key === "Escape" && isCoarsePointer()) el.composerEditor?.blur();
+      return;
+    }
     if (key === "ArrowDown" || key === "ArrowUp") {
       event.preventDefault();
       event.stopPropagation();
@@ -1282,12 +1382,15 @@ function renderComposerHint() {
   const hint = el.composerHint;
   if (!hint) return;
   if (state.pendingSubmit) {
-    hint.textContent = "正在提交…Enter 会排队，不会重复提交";
+    // 拿到 run id 之后就已经能插话了，不必等第一条事件；空草稿仍然只是防重复提交。
+    hint.textContent = state.pendingSubmit.runId && !composerDraftEmpty()
+      ? "运行中 · Enter 排队 · Ctrl+Enter 插话"
+      : "正在提交…Enter 会排队，不会重复提交";
     return;
   }
   if (state.streaming) {
     if (state.cancelRequested) hint.textContent = "正在停止…";
-    else if (!composerDraftEmpty()) hint.textContent = "运行中 · Enter 排队，等这一轮结束再发";
+    else if (!composerDraftEmpty()) hint.textContent = "运行中 · Enter 排队 · Ctrl+Enter 插话";
     else hint.textContent = "运行中 · Enter 不会重复提交";
     return;
   }
@@ -1765,6 +1868,31 @@ function setThreadForRun(goal: string) {
   if (el.agentTurn) el.agentTurn.hidden = false;
 }
 
+/** 运行中被采纳的插话：在对话区补一条用户气泡，标出它是中途插的。 */
+function appendSteerNote(text: string): void {
+  const host = el.goalMessage?.parentElement;
+  const body = String(text || "").trim();
+  if (!host || !body) return;
+  const node = document.createElement("div");
+  node.className = "message user-message thread-steer";
+  const avatar = document.createElement("div");
+  avatar.className = "message-avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = "插";
+  const content = document.createElement("div");
+  content.className = "message-content";
+  const paragraph = document.createElement("p");
+  paragraph.textContent = body;
+  const tag = document.createElement("small");
+  tag.className = "thread-steer-tag";
+  tag.textContent = "运行中插话";
+  content.append(paragraph, tag);
+  node.append(avatar, content);
+  const turn = el.agentTurn;
+  host.insertBefore(node, turn && host.contains(turn) ? turn : null);
+  el.agentThread?.scrollTo({ top: el.agentThread.scrollHeight, behavior: "smooth" });
+}
+
 function startNewChat() {
   if (state.streaming) {
     toast("当前任务还在执行，先停止或等它结束。", true);
@@ -1935,6 +2063,8 @@ function pushStreamText(text: string) {
 }
 
 function resetTrace(goal: string) {
+  // 新的一轮才清掉上一轮的插话气泡：运行结束重绘时它们要留在对话里。
+  el.agentThread?.querySelectorAll(".thread-steer").forEach((node) => node.remove());
   state.run = {
     id: "",
     goal,
@@ -3114,6 +3244,10 @@ function handleEvent(event: AgentStreamEvent) {
       emitAgentVoiceEvent("cysj:agent-started", { run_id: event.run_id, goal: event.goal || "" });
       break;
     }
+    case "steered": {
+      appendSteerNote(String(event.text || ""));
+      break;
+    }
     case "step":
       clearStreamPreview();
       if (event.step) appendStep(event.step);
@@ -3271,6 +3405,37 @@ function submitComposer(): void {
     return;
   }
   void startRun("new");
+}
+
+/** 运行中插话：把草稿塞进正在跑的这一轮，改方向，而不是排队等下一轮。 */
+async function steerComposer(): Promise<void> {
+  if (!state.streaming) {
+    submitComposer();
+    return;
+  }
+  const text = (el.goal?.value ?? "").trim();
+  if (!text) {
+    toast("运行中插话要先写一句。");
+    return;
+  }
+  const runId = state.pendingSubmit?.runId || state.runId;
+  if (!runId) {
+    toast("还没拿到这一轮的 id，等第一条事件到了再插话。");
+    return;
+  }
+  try {
+    await postJSON(`/api/agent/runs/${encodeURIComponent(runId)}/steer`, { text });
+    const hadAttachments = state.attachments.length > 0;
+    if (hadAttachments) clearComposerAttachments(true);
+    setComposerText("");
+    toast(
+      hadAttachments
+        ? "已插话：附件没跟着走，这一步只送了文字。"
+        : "已插话：Agent 下一步就会看见。",
+    );
+  } catch (err) {
+    toast(`插话没送进去：${errorMessage(err)}`, true);
+  }
 }
 
 async function startRun(kind: string, preset?: { body: RunBody; label: string }) {
@@ -4742,6 +4907,7 @@ function bind() {
         onComposerInput();
       },
       onSubmit: () => el.form.requestSubmit(),
+      onSteer: () => void steerComposer(),
       onFiles: (files: File[]) => intakeComposerFiles(files),
       onChipAction: (key: string, action: "remove" | "retry") => {
         if (action === "retry") retryComposerAttachment(key);
@@ -4752,6 +4918,21 @@ function bind() {
   }
 
   installSlashCommands();
+
+  el.composerCmdBtn?.addEventListener("click", (event: MouseEvent) => {
+    event.stopPropagation();
+    toggleSlashMenu();
+  });
+
+  // 光标移动时重排命令提示；只在提示确实亮着的时候算。
+  document.addEventListener("selectionchange", () => {
+    if (!el.composerGhost || el.composerGhost.hidden) return;
+    window.cancelAnimationFrame(composerGhostFrame);
+    composerGhostFrame = window.requestAnimationFrame(() => syncComposerGhost());
+  });
+  el.composerEditor?.addEventListener("blur", () => {
+    if (el.composerGhost) el.composerGhost.hidden = true;
+  });
 
   // 框内滚到边缘后把滚轮交给对话区，短草稿不把滚动手势困住（DSH 的 wheel 接力）。
   el.composerEditor?.addEventListener("wheel", (event: WheelEvent) => {

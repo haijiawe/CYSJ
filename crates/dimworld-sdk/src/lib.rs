@@ -216,6 +216,7 @@ impl DimworldBuilder {
             )),
             mcp_oauth_pending: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            agent_steers: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
             watch: Arc::new(dimworld_api::WatchService::new(&data_dir)),
             director_enabled: false,

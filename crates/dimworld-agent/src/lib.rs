@@ -562,6 +562,13 @@ pub enum AgentEvent {
         run_id: String,
         step: usize,
     },
+    /// 运行中插话：用户在 Agent 执行途中补了一条消息，运行层已把它并入下一步上下文。
+    /// 只用于回显，正式上下文仍以随后的 `Checkpoint` / `Finished` 为准。
+    Steered {
+        run_id: String,
+        step: usize,
+        text: String,
+    },
     /// 内部持久化事件：每步后带一份 `running` 轨迹，HTTP SSE 不转发。
     Checkpoint {
         run: AgentRun,
@@ -582,6 +589,8 @@ pub struct AgentRunRequest {
     /// 可选：由调用方预分配 run id。HTTP 层用它先注册取消令牌；
     /// 普通调用留空时由运行层生成 uuid。
     pub run_id: Option<String>,
+    /// 可选：运行中插话的收件箱；每步开始前取空并入 `history`。
+    pub steer: Option<AgentSteer>,
 }
 
 impl AgentRunRequest {
@@ -593,7 +602,46 @@ impl AgentRunRequest {
             actor_id: None,
             chat_id: None,
             run_id: None,
+            steer: None,
         }
+    }
+}
+
+/// 运行中插话的收件箱。克隆共享同一队列；运行层每步开始前取空，
+/// 把内容拼进对话历史，下一步模型就能看见新的方向。
+#[derive(Debug, Clone, Default)]
+pub struct AgentSteer {
+    pending: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl AgentSteer {
+    /// 追加一条插话，返回当前还没被运行层取走的条数。
+    pub fn push(&self, text: impl Into<String>) -> usize {
+        let text = text.into();
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !text.trim().is_empty() {
+            pending.push(text);
+        }
+        pending.len()
+    }
+
+    /// 取走全部待处理插话。运行层每步调用一次。
+    pub fn drain(&self) -> Vec<String> {
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *pending)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pending
+            .lock()
+            .map(|pending| pending.is_empty())
+            .unwrap_or(true)
     }
 }
 

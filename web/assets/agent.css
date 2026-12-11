@@ -1347,6 +1347,29 @@ body.agent-page .agent-role-wrap { display: none; }
   overflow-wrap: anywhere;
 }
 
+/* 运行中插话：比正式发言轻一档，标出它是中途塞进去的。 */
+.thread-steer {
+  margin-top: -18px;
+  opacity: .9;
+}
+.thread-steer .message-content {
+  border-style: dashed;
+  border-color: rgba(116, 240, 255, .34);
+  background: rgba(116, 240, 255, .07);
+}
+.thread-steer .message-avatar {
+  color: #9fe6ff;
+  border: 1px dashed rgba(116, 240, 255, .46);
+  background: transparent;
+}
+.thread-steer-tag {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: rgba(190, 214, 240, .62);
+}
+
 .agent-turn {
   display: flex;
   gap: 11px;
@@ -1827,6 +1850,35 @@ details.observation { margin-top: 5px; }
   content: attr(data-placeholder);
   color: #6f7c9e;
   pointer-events: none;
+}
+
+/* 命令参数提示：跟着光标走的灰字，绝对定位不占文字流。 */
+.composer-ghost {
+  position: absolute;
+  z-index: 3;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 18px;
+  color: #6f7c9e;
+  opacity: .76;
+}
+
+/* 工具条上的 `/`：和 `+` 并排，移动端也留着。 */
+.composer-cmd-btn {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 13px;
+  font-weight: 600;
+  color: #74f0ff;
+  letter-spacing: .04em;
+}
+
+.composer-cmd-btn[aria-expanded="true"] {
+  border-color: rgba(116, 240, 255, .55);
+  background: rgba(116, 240, 255, .12);
 }
 
 .composer-mirror {

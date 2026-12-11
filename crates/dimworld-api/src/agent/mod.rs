@@ -17,9 +17,9 @@ use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
-    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentTeam, AgentToolProfile, ApprovalGate,
-    ApprovalRequest, FileAgentRunStore, LayeredPlanner, RunStoreError, SandboxPolicy, TeamMember,
-    Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
+    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentSteer, AgentTeam, AgentToolProfile,
+    ApprovalGate, ApprovalRequest, FileAgentRunStore, LayeredPlanner, RunStoreError, SandboxPolicy,
+    TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
 };
 use dimworld_contract::OkResponse;
 use dimworld_domain::{
@@ -105,6 +105,10 @@ pub async fn run(
         quota,
     } = prepared;
     let _guard = register_agent_cancellation(&state, &run_id, cancellation);
+    let _steer_guard = request
+        .steer
+        .clone()
+        .map(|steer| register_agent_steer(&state, &run_id, steer));
     let quota = quota;
     let run_store = agent_run_store(&state);
     let run = match drive_run(runtime, request, run_store.clone()).await {
@@ -256,9 +260,15 @@ pub async fn run_stream(
     let approval_rx = approvals.subscribe();
     let guard =
         register_agent_cancellation(&state, &prepared.run_id, prepared.cancellation.clone());
+    let steer_guard = prepared
+        .request
+        .steer
+        .clone()
+        .map(|steer| register_agent_steer(&state, &prepared.run_id, steer));
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     tokio::spawn(async move {
         let _guard = guard;
+        let _steer_guard = steer_guard;
         let PreparedAgentRun {
             runtime,
             request,
@@ -530,6 +540,37 @@ fn register_agent_cancellation(
     }
 }
 
+/// 插话收件箱的守卫：运行结束后把收件箱从注册表摘掉，避免迟到请求
+/// 往已经没人读的队列里塞消息。
+struct AgentSteerGuard {
+    state: Arc<ApiState>,
+    run_id: String,
+}
+
+impl Drop for AgentSteerGuard {
+    fn drop(&mut self) {
+        if let Ok(mut registry) = self.state.agent_steers.lock() {
+            registry.remove(&self.run_id);
+        }
+    }
+}
+
+fn register_agent_steer(
+    state: &Arc<ApiState>,
+    run_id: &str,
+    steer: AgentSteer,
+) -> AgentSteerGuard {
+    state
+        .agent_steers
+        .lock()
+        .expect("agent steer registry poisoned")
+        .insert(run_id.to_string(), steer);
+    AgentSteerGuard {
+        state: Arc::clone(state),
+        run_id: run_id.to_string(),
+    }
+}
+
 async fn prepare_run(
     state: &Arc<ApiState>,
     mut body: RunAgentRequest,
@@ -661,6 +702,7 @@ async fn prepare_run(
             actor_id: body.actor_id,
             chat_id: body.chat_id,
             run_id: Some(run_id.clone()),
+            steer: Some(AgentSteer::default()),
         },
         run_id,
         cancellation,
@@ -879,6 +921,7 @@ async fn prepare_resume(
         actor_id: body.actor_id,
         chat_id: body.chat_id,
         run_id: None,
+        steer: Some(AgentSteer::default()),
     };
     Ok(PreparedResume {
         runtime,
@@ -906,6 +949,10 @@ pub async fn resume_run(
         quota,
     } = prepared;
     let _guard = register_agent_cancellation(&state, &id, cancellation);
+    let _steer_guard = request
+        .steer
+        .clone()
+        .map(|steer| register_agent_steer(&state, &id, steer));
     let quota = quota;
     let run_store = agent_run_store(&state);
     let run = match drive_resume(runtime, request, prior, run_store.clone()).await {
@@ -934,11 +981,17 @@ pub async fn resume_run_stream(
     let approvals = Arc::clone(&state.agent_approvals);
     let approval_rx = approvals.subscribe();
     let guard = register_agent_cancellation(&state, &id, prepared.cancellation.clone());
+    let steer_guard = prepared
+        .request
+        .steer
+        .clone()
+        .map(|steer| register_agent_steer(&state, &id, steer));
     let run_store = agent_run_store(&state);
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     tokio::spawn(async move {
         let _lease = lease;
         let _guard = guard;
+        let _steer_guard = steer_guard;
         let PreparedResume {
             runtime,
             request,
@@ -1128,6 +1181,44 @@ pub async fn cancel_run(
     let run_id = id.clone();
     let _ = tokio::task::spawn_blocking(move || store.get(&run_id)).await;
     Ok(Json(json!({"id": id, "cancelled": true})))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SteerRunRequest {
+    pub text: String,
+}
+
+/// 运行中插话：把一条新消息塞进正在跑的那一轮，运行层下一步就会看见。
+/// 和排队不同，这是改当前这一轮的方向，不是等它结束再开一轮。
+pub async fn steer_run(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Json(body): Json<SteerRunRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let text = body.text.trim();
+    if text.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "插话内容不能为空"));
+    }
+    if text.chars().count() > 4000 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "插话最多 4000 字，长内容请等这一轮结束后再发",
+        ));
+    }
+    let steer = state
+        .agent_steers
+        .lock()
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "插话注册表不可用"))?
+        .get(&id)
+        .cloned();
+    let Some(steer) = steer else {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "这一轮已经结束了，插话没送进去；想继续就发一条新的",
+        ));
+    };
+    let pending = steer.push(text);
+    Ok(Json(json!({"id": id, "steered": true, "pending": pending})))
 }
 
 struct ChatSearchTool {

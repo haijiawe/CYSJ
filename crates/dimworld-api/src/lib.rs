@@ -20,7 +20,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, Request, State},
     middleware::{self, Next},
 };
-use dimworld_agent::{AgentCancellation, Tool};
+use dimworld_agent::{AgentCancellation, AgentSteer, Tool};
 use dimworld_contract::{
     AsrResponse, BackupListResponse, BackupResponse, BackupSummary, BookmarksResponse,
     BranchChatResponse, CharacterImportResponse, CharacterSummary, ChatIdResponse,
@@ -159,6 +159,8 @@ pub struct ApiState {
     pub mcp_oauth_pending: Arc<Mutex<HashMap<String, PendingMcpOAuth>>>,
     /// 当前进程内正在运行的 Agent 取消令牌。
     pub agent_cancellations: Arc<Mutex<HashMap<String, AgentCancellation>>>,
+    /// 当前进程内正在运行的 Agent 插话收件箱。
+    pub agent_steers: Arc<Mutex<HashMap<String, AgentSteer>>>,
     /// 写工具审批信箱；仅流式运行会挂 gate。
     pub agent_approvals: Arc<AgentApprovalHub>,
     /// 项目值守任务队列。独立于角色 Agent，只读调查任务落在这里。
@@ -533,6 +535,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             get(agent::get_run).delete(agent::delete_run),
         )
         .route("/api/agent/runs/{id}/cancel", post(agent::cancel_run))
+        .route("/api/agent/runs/{id}/steer", post(agent::steer_run))
         .route("/api/agent/runs/{id}/approvals", get(agent::list_approvals))
         .route(
             "/api/agent/runs/{id}/approvals/{approval_id}",

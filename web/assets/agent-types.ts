@@ -180,6 +180,7 @@ export type AgentStreamEvent = { run_id?: string } & (
   | { type: "progress"; step?: number; phase?: string; tool?: string }
   | { type: "token"; step?: number; text?: string }
   | { type: "token_reset"; step?: number }
+  | { type: "steered"; step?: number; text?: string }
   | { type: "checkpoint"; run: AgentRun }
   | { type: "finished"; run: AgentRun }
   | (AgentApproval & { type: "approval_required" })

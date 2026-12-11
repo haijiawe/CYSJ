@@ -219,6 +219,18 @@ body.human[data-theme] .user-message .message-content {
   background: var(--accent-wash);
 }
 
+body.human[data-theme] .thread-steer .message-content {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+}
+body.human[data-theme] .thread-steer .message-avatar {
+  color: var(--wine);
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+}
+body.human[data-theme] .thread-steer-tag { color: var(--faint); }
+
 body.human[data-theme] .primary-btn,
 body.human[data-theme] .agent-send-btn,
 body.human[data-theme] .agent-avatar,
@@ -4600,6 +4612,14 @@ body.human[data-theme] .composer-slash-empty { color: var(--muted); }
 body.human[data-theme] .composer-slash-foot { border-top-color: var(--line); color: var(--faint); }
 
 body.human[data-theme] .composer-editor[data-empty="true"]::before { color: var(--faint); }
+
+body.human[data-theme] .composer-ghost { color: var(--faint); opacity: .82; }
+body.human[data-theme] .composer-cmd-btn { color: var(--wine); }
+body.human[data-theme] .composer-cmd-btn[aria-expanded="true"] {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+}
+
 
 body.human[data-theme] .composer-chip {
   border-color: var(--line-strong);

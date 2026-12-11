@@ -23,6 +23,8 @@ export interface ComposerEditorOptions {
   maxLength?: number;
   onChange?: (text: string) => void;
   onSubmit?: () => void;
+  /** Ctrl/⌘ + Enter：运行中插话，把这条塞进正在跑的那一轮。 */
+  onSteer?: () => void;
   onFiles?: (files: File[]) => void;
   onChipAction?: (key: string, action: "remove" | "retry") => void;
   onLimit?: (limit: number) => void;
@@ -351,6 +353,7 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
     if (event.key === "Enter") {
       event.preventDefault();
       if (event.shiftKey) insertLineBreak();
+      else if (event.ctrlKey || event.metaKey) options.onSteer?.();
       else options.onSubmit?.();
       return;
     }

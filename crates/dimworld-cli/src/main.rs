@@ -851,6 +851,7 @@ async fn main() -> anyhow::Result<()> {
         mcp_status: Arc::new(std::sync::Mutex::new(mcp_status)),
         mcp_oauth_pending: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        agent_steers: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
         watch: Arc::new(dimworld_api::WatchService::new(&args.data_dir)),
         director_enabled: args.director,

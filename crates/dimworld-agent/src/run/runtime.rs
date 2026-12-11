@@ -150,7 +150,7 @@ impl AgentRuntime {
 
     async fn execute(
         &self,
-        request: AgentRunRequest,
+        mut request: AgentRunRequest,
         seed: Option<RunSeed>,
         events: Option<UnboundedSender<AgentEvent>>,
     ) -> AgentRun {
@@ -249,6 +249,27 @@ impl AgentRuntime {
                 status = Some(AgentStatus::Timeout);
                 error = Some("运行超时".into());
                 break;
+            }
+
+            // 用户在运行中插的话：先取空，拼进对话历史，下一步规划就能看见新方向。
+            let steered: Vec<String> = request
+                .steer
+                .as_ref()
+                .map(|steer| steer.drain())
+                .unwrap_or_default();
+            for text in steered {
+                request.history.push(crate::AgentHistoryMessage {
+                    role: "user".into(),
+                    content: format!("（运行中插话）{text}"),
+                });
+                emit(
+                    &events,
+                    AgentEvent::Steered {
+                        run_id: run_id.clone(),
+                        step: index,
+                        text,
+                    },
+                );
             }
 
             let planner_request = PlannerRequest {
