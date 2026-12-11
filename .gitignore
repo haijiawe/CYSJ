@@ -6,6 +6,8 @@
 smoke-report-*.json
 .tmp-watch-data/
 .tmp-ui-data/
+.tmp-*/
+_attachments/
 web/assets/dist/base.css
 .tmp-provider-data/
 
