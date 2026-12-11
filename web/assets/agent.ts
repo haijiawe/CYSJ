@@ -28,6 +28,7 @@ import {
 } from "./agent-media.ts";
 import { initAgentVoice } from "./agent-voice.ts";
 import { initAgentWatch } from "./agent-watch.ts";
+import { initThemePicker } from "./theme.ts";
 import "./agent-media-status.ts";
 import type {
   AgentAction,
@@ -2985,6 +2986,7 @@ function bind() {
 
 async function init() {
   bind();
+  initThemePicker();
   setPermissionMode(loadPermissionMode(), false);
   initAgentWatch();
   if (new URLSearchParams(window.location.search).get("pane") === "browser") {

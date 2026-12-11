@@ -1,0 +1,651 @@
+/* 次元世界的四套底色。
+ *
+ * 版式、字号和交互都沿用 human.css；这里只换纸、墨、幕布和一点点
+ * 二次元印刷感。每套主题都先给语义色，再补少量硬编码表面的覆盖，
+ * 避免把 5000 行阅读版样式复制四份。
+ */
+
+/* ── 主题色板 ───────────────────────────────────────────── */
+
+body.human[data-theme="sakura"] {
+  color-scheme: light;
+  --paper: #f8f0eb;
+  --paper-raised: #fffaf7;
+  --paper-deep: #efddd7;
+  --forest: #302332;
+  --forest-deep: #211823;
+  --forest-soft: #42303f;
+  --ink: #2a2027;
+  --ink-soft: #4f404a;
+  --muted: #796572;
+  --faint: #a18b96;
+  --wine: #b5536b;
+  --wine-deep: #964158;
+  --wine-soft: rgba(181, 83, 107, .10);
+  --gold: #b98952;
+  --gold-soft: rgba(185, 137, 82, .12);
+  --moss: #708676;
+  --line: rgba(42, 32, 39, .12);
+  --line-strong: rgba(42, 32, 39, .22);
+  --paper-rgb: 248, 240, 235;
+  --paper-raised-rgb: 255, 250, 247;
+  --paper-deep-rgb: 239, 221, 215;
+  --forest-rgb: 48, 35, 50;
+  --forest-deep-rgb: 33, 24, 35;
+  --ink-rgb: 42, 32, 39;
+  --wine-rgb: 181, 83, 107;
+  --wine-deep-rgb: 150, 65, 88;
+  --gold-rgb: 185, 137, 82;
+  --moss-rgb: 112, 134, 118;
+  --sidebar-ink-rgb: 246, 235, 237;
+  --accent-wash: #f7e3e5;
+  --accent-wash-rgb: 247, 227, 229;
+  --field-bg: #fffcf9;
+  --brand-bg: #f6e2e5;
+  --brand-ink: #3a2230;
+  --on-accent: #fff9f2;
+  --shadow-rgb: 45, 25, 33;
+}
+
+body.human[data-theme="sky"] {
+  color-scheme: light;
+  --paper: #eef4f7;
+  --paper-raised: #fbfdfe;
+  --paper-deep: #dbe8ee;
+  --forest: #213444;
+  --forest-deep: #162430;
+  --forest-soft: #2e4659;
+  --ink: #1d2b35;
+  --ink-soft: #40515d;
+  --muted: #6a7e8a;
+  --faint: #93a6b1;
+  --wine: #4a7f9d;
+  --wine-deep: #38647d;
+  --wine-soft: rgba(74, 127, 157, .10);
+  --gold: #c19054;
+  --gold-soft: rgba(193, 144, 84, .12);
+  --moss: #5f8878;
+  --line: rgba(29, 43, 53, .12);
+  --line-strong: rgba(29, 43, 53, .22);
+  --paper-rgb: 238, 244, 247;
+  --paper-raised-rgb: 251, 253, 254;
+  --paper-deep-rgb: 219, 232, 238;
+  --forest-rgb: 33, 52, 68;
+  --forest-deep-rgb: 22, 36, 48;
+  --ink-rgb: 29, 43, 53;
+  --wine-rgb: 74, 127, 157;
+  --wine-deep-rgb: 56, 100, 125;
+  --gold-rgb: 193, 144, 84;
+  --moss-rgb: 95, 136, 120;
+  --sidebar-ink-rgb: 235, 243, 247;
+  --accent-wash: #e1eef4;
+  --accent-wash-rgb: 225, 238, 244;
+  --field-bg: #fbfdff;
+  --brand-bg: #dfeef5;
+  --brand-ink: #1d3a4a;
+  --on-accent: #f7fcff;
+  --shadow-rgb: 22, 39, 50;
+}
+
+body.human[data-theme="night"] {
+  color-scheme: dark;
+  --paper: #1d1c25;
+  --paper-raised: #272530;
+  --paper-deep: #15141c;
+  --forest: #14131b;
+  --forest-deep: #0f0e15;
+  --forest-soft: #242130;
+  --ink: #f2eae1;
+  --ink-soft: #d7cbc1;
+  --muted: #ada096;
+  --faint: #817670;
+  --wine: #d78f96;
+  --wine-deep: #c47b84;
+  --wine-soft: rgba(215, 143, 150, .12);
+  --gold: #c9a46b;
+  --gold-soft: rgba(201, 164, 107, .13);
+  --moss: #8aa691;
+  --line: rgba(242, 234, 225, .12);
+  --line-strong: rgba(242, 234, 225, .22);
+  --paper-rgb: 29, 28, 37;
+  --paper-raised-rgb: 39, 37, 48;
+  --paper-deep-rgb: 21, 20, 28;
+  --forest-rgb: 20, 19, 27;
+  --forest-deep-rgb: 15, 14, 21;
+  --ink-rgb: 242, 234, 225;
+  --wine-rgb: 215, 143, 150;
+  --wine-deep-rgb: 196, 123, 132;
+  --gold-rgb: 201, 164, 107;
+  --moss-rgb: 138, 166, 145;
+  --sidebar-ink-rgb: 242, 234, 225;
+  --accent-wash: #3a2a32;
+  --accent-wash-rgb: 58, 42, 50;
+  --field-bg: #211f29;
+  --brand-bg: #2b2836;
+  --brand-ink: #f2eae1;
+  --on-accent: #241b1e;
+  --shadow-rgb: 0, 0, 0;
+}
+
+body.human[data-theme="paper"] {
+  color-scheme: light;
+  --paper: #f6efe2;
+  --paper-raised: #fffaf0;
+  --paper-deep: #e9ddc9;
+  --forest: #20312b;
+  --forest-deep: #17241f;
+  --forest-soft: #2b4038;
+  --ink: #2b261f;
+  --ink-soft: #4f473b;
+  --muted: #776b5b;
+  --faint: #9c8d79;
+  --wine: #934451;
+  --wine-deep: #783541;
+  --wine-soft: rgba(147, 68, 81, .09);
+  --gold: #b1844a;
+  --gold-soft: rgba(177, 132, 74, .12);
+  --moss: #5f7c66;
+  --line: rgba(43, 38, 31, .13);
+  --line-strong: rgba(43, 38, 31, .24);
+  --paper-rgb: 246, 239, 226;
+  --paper-raised-rgb: 255, 250, 240;
+  --paper-deep-rgb: 233, 221, 201;
+  --forest-rgb: 32, 49, 43;
+  --forest-deep-rgb: 23, 36, 31;
+  --ink-rgb: 43, 38, 31;
+  --wine-rgb: 147, 68, 81;
+  --wine-deep-rgb: 120, 53, 65;
+  --gold-rgb: 177, 132, 74;
+  --moss-rgb: 95, 124, 102;
+  --sidebar-ink-rgb: 241, 232, 217;
+  --accent-wash: #f2e5e2;
+  --accent-wash-rgb: 242, 229, 226;
+  --field-bg: #fffdf8;
+  --brand-bg: #f3e7d4;
+  --brand-ink: #17241f;
+  --on-accent: #fff8ed;
+  --shadow-rgb: 20, 27, 23;
+}
+
+/* ── 纸面与主要表面 ─────────────────────────────────────── */
+
+body.human[data-theme] .topbar {
+  background: rgba(var(--paper-rgb), .94);
+  box-shadow: 0 16px 36px -34px rgba(var(--shadow-rgb), .65);
+}
+
+/* 舞台页在未选场景时走 .app:not(.is-read) 的高优先规则，这里跟它同权覆盖。 */
+body.human[data-theme] .app:not(.is-read) .topbar {
+  background: rgba(var(--paper-rgb), .94);
+}
+
+body.human[data-theme] .app:not(.is-read) .topbar-brand,
+body.human[data-theme] .topbar-brand {
+  background: var(--forest);
+}
+
+body.human[data-theme] .app:not(.is-read) .brand-word {
+  color: var(--sidebar-ink);
+}
+
+body.human[data-theme] .agent-head {
+  background: rgba(var(--paper-raised-rgb), .45);
+}
+
+body.human[data-theme] .agent-shell .agent-composer,
+body.human[data-theme] .agent-page .agent-composer {
+  background: linear-gradient(180deg, rgba(var(--paper-rgb), 0), var(--paper) 28%);
+}
+
+body.human[data-theme] .brand-mark {
+  background: var(--brand-bg);
+  color: var(--brand-ink);
+}
+
+body.human[data-theme] .message-avatar,
+body.human[data-theme] .agent-role-avatar {
+  background: var(--paper-deep);
+}
+
+body.human[data-theme] .user-message .message-avatar,
+body.human[data-theme] .user-message .message-content {
+  border-color: rgba(var(--wine-rgb), .20);
+  background: var(--accent-wash);
+}
+
+body.human[data-theme] .primary-btn,
+body.human[data-theme] .agent-send-btn,
+body.human[data-theme] .agent-avatar,
+body.human[data-theme] .agent-badge {
+  border-color: var(--wine);
+  color: var(--on-accent);
+  background: var(--wine);
+}
+
+body.human[data-theme] .primary-btn:hover,
+body.human[data-theme] .agent-send-btn:hover {
+  background: var(--wine-deep);
+}
+
+body.human[data-theme] .field textarea,
+body.human[data-theme] .field input,
+body.human[data-theme] .field select,
+body.human[data-theme] .mcp-add textarea,
+body.human[data-theme] .mcp-path-input input,
+body.human[data-theme] .watch-create textarea {
+  background: var(--field-bg);
+}
+
+body.human[data-theme] .dialog-head,
+body.human[data-theme] .dialog-foot {
+  background: rgba(var(--paper-raised-rgb), .55);
+}
+
+body.human[data-theme] .agent-status {
+  border-color: rgba(var(--moss-rgb), .24);
+  color: var(--moss);
+  background: rgba(var(--moss-rgb), .08);
+}
+
+body.human[data-theme] .action-chip.finish,
+body.human[data-theme] .agent-browser-agent {
+  border-color: rgba(var(--moss-rgb), .24);
+  color: var(--moss);
+  background: rgba(var(--moss-rgb), .07);
+}
+
+body.human[data-theme] .watch-status.is-failed,
+body.human[data-theme] .watch-step-error {
+  color: var(--wine);
+}
+
+body.human[data-theme] .agent-dialog::backdrop {
+  background: rgba(var(--shadow-rgb), .58);
+}
+
+/* ── 一点点漫画分镜感：硬边投影、页码和纸面网点 ─────────── */
+
+body.human[data-theme] .agent-badge {
+  border-radius: 13px 13px 13px 4px;
+  box-shadow: 3px 3px 0 rgba(var(--wine-rgb), .16);
+}
+
+body.human[data-theme] .agent-composer-box {
+  box-shadow:
+    4px 4px 0 rgba(var(--ink-rgb), .045),
+    0 10px 30px -26px rgba(var(--shadow-rgb), .55);
+}
+
+body.human[data-theme] .thread-empty {
+  position: relative;
+  isolation: isolate;
+}
+
+body.human[data-theme] .thread-empty::after {
+  content: "01";
+  position: absolute;
+  top: -54px;
+  right: -6px;
+  z-index: -1;
+  color: rgba(var(--wine-rgb), .055);
+  font-family: var(--serif);
+  font-size: clamp(96px, 11vw, 154px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -.06em;
+  pointer-events: none;
+}
+
+body.human[data-theme="night"] .thread-empty::after {
+  color: rgba(var(--gold-rgb), .10);
+}
+
+body.human[data-theme] .agent-sidebar {
+  background:
+    radial-gradient(circle at 1px 1px, rgba(var(--sidebar-ink-rgb), .10) 1px, transparent 1.4px),
+    radial-gradient(340px 240px at 0% 0%, rgba(var(--gold-rgb), .10), transparent 72%),
+    linear-gradient(180deg, var(--forest), var(--forest-deep));
+  background-size: 16px 16px, auto, auto;
+}
+
+@media (max-width: 720px) {
+  body.human[data-theme] .thread-empty::after {
+    display: none;
+  }
+}
+
+/* 浏览器页的内容是深色画布，纸面装饰只留很淡的一层。 */
+body.human.browser-page[data-theme]::before {
+  opacity: .24;
+}
+
+body.human.browser-page[data-theme]::after {
+  display: none;
+}
+
+/* ── 印刷感：半调网点、纸纹和角落的柔光 ─────────────────── */
+
+body.human[data-theme="sakura"]::before {
+  opacity: .52;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(var(--wine-rgb), .15) 1px, transparent 1.45px),
+    radial-gradient(900px 560px at 100% 0%, rgba(var(--wine-rgb), .08), transparent 68%);
+  background-size: 14px 14px, auto;
+  mix-blend-mode: multiply;
+}
+
+body.human[data-theme="sakura"]::after {
+  content: "";
+  display: block;
+  position: fixed;
+  right: -18vw;
+  top: -22vw;
+  width: 64vw;
+  height: 64vw;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  opacity: .9;
+  background:
+    radial-gradient(circle at 46% 52%, rgba(var(--wine-rgb), .12), transparent 58%),
+    repeating-radial-gradient(circle at 50% 50%, rgba(var(--wine-rgb), .06) 0 1px, transparent 1px 12px);
+  mix-blend-mode: multiply;
+}
+
+body.human[data-theme="sky"]::before {
+  opacity: .48;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(var(--wine-rgb), .14) 1px, transparent 1.4px),
+    linear-gradient(116deg, transparent 0 49%, rgba(var(--wine-rgb), .035) 49% 50%, transparent 50%);
+  background-size: 16px 16px, 74px 74px;
+  mix-blend-mode: multiply;
+}
+
+body.human[data-theme="sky"]::after {
+  content: "";
+  display: block;
+  position: fixed;
+  left: -12vw;
+  top: -18vw;
+  width: 58vw;
+  height: 42vw;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  opacity: .9;
+  background:
+    radial-gradient(ellipse at 44% 50%, rgba(var(--wine-rgb), .12), transparent 60%),
+    radial-gradient(ellipse at 78% 58%, rgba(var(--gold-rgb), .09), transparent 52%);
+  mix-blend-mode: multiply;
+}
+
+body.human[data-theme="night"]::before {
+  opacity: .55;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(var(--ink-rgb), .22) 1px, transparent 1.4px),
+    radial-gradient(900px 620px at 88% -6%, rgba(var(--gold-rgb), .10), transparent 66%);
+  background-size: 18px 18px, auto;
+  mix-blend-mode: screen;
+}
+
+body.human[data-theme="night"]::after {
+  content: "";
+  display: block;
+  position: fixed;
+  right: -14vw;
+  top: -20vw;
+  width: 62vw;
+  height: 62vw;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  opacity: .8;
+  background:
+    radial-gradient(circle at 42% 42%, rgba(var(--wine-rgb), .10), transparent 54%),
+    repeating-radial-gradient(circle at 50% 50%, rgba(var(--ink-rgb), .08) 0 1px, transparent 1px 16px);
+  mix-blend-mode: screen;
+}
+
+body.human[data-theme="paper"]::before {
+  opacity: .22;
+}
+
+/* 夜间版把浅色硬编码的小表面收回暗色，避免刺眼的白块。 */
+body.human[data-theme="night"] .agent-dialog,
+body.human[data-theme="night"] .watch-dialog,
+body.human[data-theme="night"] .settings-section,
+body.human[data-theme="night"] .answer-panel,
+body.human[data-theme="night"] .agent-composer-box,
+body.human[data-theme="night"] .agent-role-menu,
+body.human[data-theme="night"] .permission-menu,
+body.human[data-theme="night"] .watch-create,
+body.human[data-theme="night"] .watch-list-wrap,
+body.human[data-theme="night"] .watch-detail {
+  background: var(--paper-raised);
+}
+
+body.human[data-theme="night"] .topbar {
+  background: rgba(var(--paper-rgb), .96);
+}
+
+body.human[data-theme="night"] .brand-tag,
+body.human[data-theme="night"] .brand-word {
+  color: var(--ink);
+}
+
+body.human[data-theme="night"] .brand-mark {
+  border: 1px solid rgba(var(--gold-rgb), .32);
+  box-shadow: 2px 2px 0 rgba(var(--gold-rgb), .22);
+}
+
+body.human[data-theme="night"] .brand-tag::before {
+  background: var(--gold);
+}
+
+body.human[data-theme="night"] .agent-status {
+  color: var(--moss);
+}
+
+body.human[data-theme="night"] .message-content p,
+body.human[data-theme="night"] .answer-body {
+  color: var(--ink);
+}
+
+body.human[data-theme="night"] .suggestion:hover {
+  background: rgba(var(--paper-raised-rgb), .55);
+}
+
+body.human[data-theme="night"] .thread-empty h2,
+body.human[data-theme="night"] .head-copy h1,
+body.human[data-theme="night"] .dialog-head h2 {
+  color: var(--ink);
+}
+
+/* ── 主题选择器 ─────────────────────────────────────────── */
+
+.theme-picker {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.theme-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-trigger-mark {
+  position: relative;
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 30deg,
+    var(--wine),
+    var(--gold),
+    var(--paper-raised),
+    var(--wine)
+  );
+  box-shadow: inset 0 0 0 2px var(--paper);
+}
+
+.theme-trigger-label {
+  line-height: 1;
+}
+
+.theme-menu {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 90;
+  width: 270px;
+  padding: 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--paper-raised);
+  box-shadow: 0 20px 48px -26px rgba(var(--shadow-rgb), .7);
+  transform-origin: top right;
+}
+
+.theme-menu[hidden] {
+  display: none;
+}
+
+.theme-menu-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 7px 9px 8px;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 12px;
+  letter-spacing: .08em;
+}
+
+.theme-menu-head small {
+  color: var(--faint);
+  font-family: var(--ui);
+  font-size: 8px;
+  letter-spacing: .18em;
+}
+
+.theme-option {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ink);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-option:hover,
+.theme-option:focus-visible {
+  border-color: var(--line);
+  background: rgba(var(--paper-deep-rgb), .48);
+}
+
+.theme-option.is-on {
+  border-color: rgba(var(--wine-rgb), .24);
+  background: var(--wine-soft);
+}
+
+.theme-swatch {
+  display: block;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(var(--ink-rgb), .18);
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .28);
+}
+
+.theme-swatch-sakura {
+  background: linear-gradient(135deg, #fffaf7 0 44%, #f3cbd3 44% 68%, #b5536b 68% 100%);
+}
+
+.theme-swatch-sky {
+  background: linear-gradient(135deg, #fbfdfe 0 44%, #cfe4ef 44% 68%, #4a7f9d 68% 100%);
+}
+
+.theme-swatch-night {
+  background: linear-gradient(135deg, #272530 0 44%, #8e6d74 44% 68%, #d78f96 68% 100%);
+}
+
+.theme-swatch-paper {
+  background: linear-gradient(135deg, #fffaf0 0 44%, #e9ddc9 44% 68%, #934451 68% 100%);
+}
+
+.theme-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.theme-copy b {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-copy small {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 9px;
+  letter-spacing: .02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-check {
+  color: var(--wine);
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0;
+}
+
+.theme-option.is-on .theme-check {
+  opacity: 1;
+}
+
+.theme-option.is-on .theme-copy b {
+  color: var(--wine);
+}
+
+@media (max-width: 720px) {
+  .theme-trigger-label {
+    display: none;
+  }
+
+  .theme-trigger {
+    padding-inline: 8px;
+  }
+
+  .theme-menu {
+    position: fixed;
+    top: 58px;
+    right: 10px;
+    width: min(270px, calc(100vw - 20px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-menu,
+  .theme-option,
+  .theme-trigger-mark {
+    transition: none;
+  }
+}

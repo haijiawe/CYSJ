@@ -46,6 +46,12 @@ Invoke-Esbuild @(
     '--charset=utf8', '--legal-comments=none',
     '--outfile=assets/dist/viewport.js'
 )
+# 主题恢复必须在正文之前执行，避免首屏闪回默认主题。
+Invoke-Esbuild @(
+    'assets/theme-boot.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    '--charset=utf8', '--legal-comments=none',
+    '--outfile=assets/dist/theme-boot.js'
+)
 Invoke-Esbuild @(
     'assets/browser-embed.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
     '--charset=utf8', '--legal-comments=none',
@@ -85,6 +91,10 @@ try {
     Invoke-Esbuild @(
         'assets/human.css', '--minify', '--charset=utf8', '--legal-comments=none',
         '--outfile=assets/dist/human.bundle.css'
+    )
+    Invoke-Esbuild @(
+        'assets/themes.css', '--minify', '--charset=utf8', '--legal-comments=none',
+        '--outfile=assets/dist/themes.bundle.css'
     )
 }
 finally {

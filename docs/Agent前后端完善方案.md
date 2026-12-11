@@ -729,3 +729,12 @@ API：
     - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过。Chrome CDP 实测：在审批卡显示“批准一次 / 拒绝并停止”时点“自动批准：开”，任务从 `running` 变为 `completed`，2 步、1 次工具、无审批残留；关闭自动批准创建可写任务仍会出现审批卡。权限选“全部能力”后重载，摘要仍为“全部能力 · 48/48 工具 · 全部工具”，`localStorage` 值为 `full`。
     - 提交：`387a541a5029f19ad3d5007d8b3db463ddf646ab`（feat(agent): 项目值守支持自动批准并记住权限模式）。
     - 部署：`tools/publish.ps1 -SkipBuild -TargetDir D:\hearth-target` 完成生产部署，源码提交 `49114d0dac5d5f2cf7a7b936c3cbd941f7b68aa1`，二进制 SHA256 `B1E8A796177727F3486BF1FCD15BB93F6E619BBF964A736D4A4F09C365501F8A`，PID `26472`；web 81 个文件，资源版本 `20261211watch8` / `20261211human24`；`/api/health` 返回 `ok:true`，`/api/agent/watch/tasks` 返回 `read_only:false`、`write_approval:true`、空队列。页面可见“自动批准：关”开关，桌面与 390×760 移动端均无横向溢出。
+
+65. 2026-12-11 四套二次元主题与顶栏选择器：
+    - 根因：`index.html` / `agent.html` / `browser.html` 的 body 一直写 `theme-anime human`，而 `human.css` 里 1342 条 `body.theme-anime.human` 规则把 `anime.css` 的霓虹色完全覆盖成暖纸；`theme-anime` 只是名不副实的类名，页面实际一直是暖纸风。
+    - 版式基座：把 `human.css` 的 1342 条选择器改为 `body.human[data-theme]`，让阅读版成为四套主题共用骨架；新增 `--paper/--ink/--wine/--gold/--forest` 等语义色和 `--*-rgb` 分量，硬编码的浅色表面、错误色、输入底色、头像底和侧栏文字 token 化。`human.bundle.css` 从 196KB 回落到 145.2KB，接近改造前 142KB。
+    - 四套主题：`sakura` 樱花日和（奶油纸 / 樱粉 / 墨紫，默认）、`sky` 青空教室（雾蓝纸 / 海蓝 / 暖金）、`night` 星夜放映（夜墨 / 旧玫瑰 / 星金，暗色）、`paper` 暖纸剧场（米纸 / 酒红 / 森林绿）。标题继续用宋体、正文无衬线；酒红只做动作和选中，暖金只做小标签。
+    - 选择器：新增 `web/assets/theme.ts`，在 `.topbar-actions` 最前面注入“主题”按钮与菜单，支持点击、方向键、Esc、外点关闭和跨标签 `storage` 同步；localStorage key 为 `dimworld.theme`。`theme-boot.ts` 在 body 开头、正文解析前恢复主题，避免首屏先闪默认色。
+    - 视觉细节：侧栏加入半调网点与金色柔光，Agent 徽标改硬边偏移投影和不对称圆角，输入框加纸面硬投影，空态右侧加大号浅色“01”页码；浏览器页把纸面装饰压到 0.24 透明度并关闭大柔光圈。
+    - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过；Chrome 截图确认四主题桌面 1440×900、1024×768、768×900 和 390×760 移动端均无横向溢出；点击“星夜放映”后 `data-theme=night`、localStorage=`night`、选中项与背景正确，刷新后仍保持。
+    - 边界：本轮只改前端 CSS / TS / HTML 与构建脚本，不改后端、不迁移数据；`anime.css` 仍被打进 base bundle，但 body 不再带 `theme-anime`，当前完全休眠。

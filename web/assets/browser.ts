@@ -4,6 +4,7 @@
 // `?embed=1` 时由 /agent 的右侧分栏承载，页面会隐藏自己的顶栏并把状态回传给父页面。
 
 import { errorMessage, apiUrl, assetUrl, getJSON, postJSON, toast } from "./shared.ts";
+import { initThemePicker } from "./theme.ts";
 
 if (new URLSearchParams(window.location.search).get("embed") === "1") {
   document.documentElement.classList.add("browser-embed");
@@ -421,6 +422,7 @@ function bind() {
 }
 
 bind();
+initThemePicker();
 void refresh();
 window.setInterval(() => {
   if (!document.hidden) void refresh({ silent: true });
