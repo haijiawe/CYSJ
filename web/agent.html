@@ -8,7 +8,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261211wb3">
   <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261211wb3">
-  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261211human23">
+  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261211human24">
 </head>
 <body class="theme-anime human agent-page">
   <div class="agent-shell">
@@ -314,6 +314,10 @@
             <button class="watch-tab is-on" type="button" role="tab" aria-selected="true" data-watch-tab="now">现在</button>
             <button class="watch-tab" type="button" role="tab" aria-selected="false" data-watch-tab="tasks">
               任务 <span class="watch-tab-count" id="watchTabCount">0</span>
+            </button>
+            <button class="watch-auto-approve" id="watchAutoApprove" type="button" aria-pressed="false"
+              title="开启后，项目值守的写文件和命令会直接执行，不再逐次询问；只在本页打开时生效">
+              自动批准：关
             </button>
           </div>
 
@@ -752,7 +756,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261211watch7"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261211watch8"></script>
 </body>
 </html>
 

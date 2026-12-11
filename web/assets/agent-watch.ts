@@ -313,6 +313,8 @@ const state: {
   creating: boolean;
   decidingApproval: boolean;
   askingHelp: boolean;
+  autoApprove: boolean;
+  autoTried: Set<string>;
   lastApprovalKey: string;
   pollTimer: number;
 } = {
@@ -330,9 +332,21 @@ const state: {
   creating: false,
   decidingApproval: false,
   askingHelp: false,
+  autoApprove: false,
+  autoTried: new Set(),
   lastApprovalKey: "",
   pollTimer: 0,
 };
+
+const AUTO_APPROVE_KEY = "dimworld.watch.autoApprove";
+
+function loadAutoApprove(): boolean {
+  try {
+    return localStorage.getItem(AUTO_APPROVE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 const el = {
   open: $id<HTMLButtonElement>("agentWatchBtn"),
@@ -345,6 +359,7 @@ const el = {
   modeTag: $id<HTMLElement>("watchModeTag"),
   modeHint: $id<HTMLElement>("watchModeHint"),
   modeButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("[data-watch-mode]")),
+  autoApprove: $id<HTMLButtonElement>("watchAutoApprove"),
   tabButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("[data-watch-tab]")),
   panes: Array.from(document.querySelectorAll<HTMLElement>("[data-watch-pane]")),
   tasksPane: document.querySelector<HTMLElement>('[data-watch-pane="tasks"]'),
@@ -748,15 +763,21 @@ function renderApprovals(container: HTMLElement, detail: WatchTaskDetail) {
     card.append(top);
 
     const actions = node("div", "watch-approval-actions");
-    const approve = node("button", "btn primary", "批准一次");
-    approve.type = "button";
-    approve.dataset.watchApprove = approval.approval_id;
-    approve.dataset.runId = approval.run_id;
-    const reject = node("button", "btn danger-btn", "拒绝并停止");
-    reject.type = "button";
-    reject.dataset.watchReject = approval.approval_id;
-    reject.dataset.runId = approval.run_id;
-    actions.append(approve, reject);
+    if (state.autoApprove) {
+      actions.append(
+        node("p", "watch-approval-idle", "自动批准已开启，正在放行这个动作…"),
+      );
+    } else {
+      const approve = node("button", "btn primary", "批准一次");
+      approve.type = "button";
+      approve.dataset.watchApprove = approval.approval_id;
+      approve.dataset.runId = approval.run_id;
+      const reject = node("button", "btn danger-btn", "拒绝并停止");
+      reject.type = "button";
+      reject.dataset.watchReject = approval.approval_id;
+      reject.dataset.runId = approval.run_id;
+      actions.append(approve, reject);
+    }
     card.append(actions);
 
     renderApprovalPreview(card, approval);
@@ -796,7 +817,7 @@ function renderDetail() {
     node(
       "span",
       `watch-badge ${mode === "write" ? "is-write" : ""}`,
-      mode === "write" ? "可写 · 逐次审批" : "只读",
+      mode === "write" ? (state.autoApprove ? "可写 · 自动批准" : "可写 · 逐次审批") : "只读",
     ),
   );
   if (task.run_id) badgeLine.append(node("span", "watch-badge is-mono", `Run ${shortId(task.run_id)}`));
@@ -875,7 +896,9 @@ function renderDetail() {
   const foot = node("p", "watch-footnote");
   foot.textContent =
     mode === "write"
-      ? "这是项目值守，不是角色 Agent；它不读角色记忆。写/执行工具会逐次请求你的批准，未批准不会执行。"
+      ? state.autoApprove
+        ? "自动批准已开启：值守的写文件和命令会直接执行，不再逐次询问；只在当前页面打开时生效。"
+        : "这是项目值守，不是角色 Agent；它不读角色记忆。写/执行工具会逐次请求你的批准，未批准不会执行。"
       : "这是项目值守，不是角色 Agent；它不读角色记忆，也不会修改文件。只读任务没有审批项。";
   el.detailBody.append(foot);
 
@@ -960,6 +983,7 @@ async function loadDetail(id: string, { quiet = false }: { quiet?: boolean } = {
     }
   } finally {
     state.loadingDetail = false;
+    if (state.autoApprove) autoApprovePending();
     if (state.selectedId && state.selectedId !== id) void loadDetail(state.selectedId);
   }
 }
@@ -967,6 +991,7 @@ async function loadDetail(id: string, { quiet = false }: { quiet?: boolean } = {
 function selectTask(id: string) {
   state.selectedId = id;
   state.detail = null;
+  state.autoTried.clear();
   state.lastApprovalKey = "";
   el.tasksPane?.classList.add("has-detail");
   if (el.back) el.back.hidden = false;
@@ -1089,10 +1114,49 @@ async function cancelTask(id: string) {
   }
 }
 
+function updateAutoApproveButton() {
+  if (!el.autoApprove) return;
+  el.autoApprove.textContent = state.autoApprove ? "自动批准：开" : "自动批准：关";
+  el.autoApprove.classList.toggle("is-on", state.autoApprove);
+  el.autoApprove.setAttribute("aria-pressed", String(state.autoApprove));
+  el.autoApprove.title = state.autoApprove
+    ? "已信任项目值守：写文件和命令会直接执行；点此恢复逐次批准"
+    : "开启后，项目值守的写文件和命令会直接执行，不再逐次询问；只在本页打开时生效";
+}
+
+function setAutoApprove(on: boolean) {
+  state.autoApprove = on;
+  if (on) state.autoTried.clear();
+  try {
+    localStorage.setItem(AUTO_APPROVE_KEY, on ? "1" : "0");
+  } catch {
+    // 忽略隐私模式下的存储失败。
+  }
+  updateAutoApproveButton();
+  if (on) {
+    toast("已信任项目值守：写文件和命令会直接执行。");
+    void autoApprovePending();
+  } else {
+    toast("已关闭自动批准，写操作会再次逐次确认。");
+  }
+  if (state.selectedId) renderDetail();
+}
+
+function autoApprovePending() {
+  if (!state.autoApprove || !state.detail || state.decidingApproval) return;
+  const approval = (state.detail.approvals || []).find(
+    (item) => !state.autoTried.has(item.approval_id),
+  );
+  if (!approval) return;
+  state.autoTried.add(approval.approval_id);
+  void decideApproval(approval.run_id, approval.approval_id, true, true);
+}
+
 async function decideApproval(
   runId: string,
   approvalId: string,
   approve: boolean,
+  quiet = false,
 ) {
   if (!runId || !approvalId || state.decidingApproval) return;
   state.decidingApproval = true;
@@ -1103,14 +1167,26 @@ async function decideApproval(
       `/api/agent/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
       { approve },
     );
-    toast(approve ? "已批准，值守继续" : "已拒绝，任务已停止");
+    if (!quiet) toast(approve ? "已批准，值守继续" : "已拒绝，任务已停止");
     await loadList();
     if (state.selectedId) await loadDetail(state.selectedId);
   } catch (err) {
     setError(errorMessage(err));
     setStatus(approve ? "批准失败" : "拒绝失败", true);
+    if (quiet) {
+      state.autoApprove = false;
+      try {
+        localStorage.setItem(AUTO_APPROVE_KEY, "0");
+      } catch {
+        // 忽略隐私模式下的存储失败。
+      }
+      updateAutoApproveButton();
+      if (state.selectedId) renderDetail();
+      toast("自动批准失败，已切回逐次确认。", true);
+    }
   } finally {
     state.decidingApproval = false;
+    if (state.autoApprove) autoApprovePending();
   }
 }
 
@@ -1138,7 +1214,7 @@ function openDock() {
   if (el.back) el.back.hidden = !state.selectedId;
   setTab(state.selectedId ? "tasks" : "now");
   refreshContext();
-  setStatus("待命 · 写操作逐次审批");
+  setStatus(state.autoApprove ? "待命 · 自动批准已开启" : "待命 · 写操作逐次审批");
   void loadList();
   startPolling();
   if (state.tab === "now") {
@@ -1160,6 +1236,8 @@ function closeDock() {
 export function initAgentWatch() {
   if (state.initialized || !el.dialog) return;
   state.initialized = true;
+  state.autoApprove = loadAutoApprove();
+  updateAutoApproveButton();
   setMode(state.mode);
   setTab(state.tab);
   refreshContext();
@@ -1172,6 +1250,7 @@ export function initAgentWatch() {
     if (state.selectedId) void loadDetail(state.selectedId);
   });
   el.create?.addEventListener("click", () => void createTask());
+  el.autoApprove?.addEventListener("click", () => setAutoApprove(!state.autoApprove));
   el.stuckBtn?.addEventListener("click", () => void askForHelp());
   el.contextRefresh?.addEventListener("click", refreshContext);
   for (const button of el.tabButtons) {

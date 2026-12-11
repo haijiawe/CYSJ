@@ -4876,6 +4876,26 @@ body.theme-anime.human.agent-page .watch-tab-count.is-alert {
   color: #fff8ed;
   background: var(--wine);
 }
+body.theme-anime.human.agent-page .watch-auto-approve {
+  margin: 0 0 6px auto;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 9px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+body.theme-anime.human.agent-page .watch-auto-approve:hover {
+  border-color: rgba(147, 68, 81, .35);
+  color: var(--wine);
+}
+body.theme-anime.human.agent-page .watch-auto-approve.is-on {
+  border-color: rgba(147, 68, 81, .35);
+  background: var(--wine-soft);
+  color: var(--wine);
+}
 
 body.theme-anime.human.agent-page .agent-watch-dock .watch-body {
   flex: 1 1 auto;

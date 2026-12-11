@@ -348,6 +348,26 @@ const PERMISSION_PRESETS: Record<string, PermissionPreset> = {
   },
 };
 
+const PERMISSION_KEY = "dimworld.agent.permissionMode";
+
+function loadPermissionMode(): string {
+  try {
+    const saved = localStorage.getItem(PERMISSION_KEY) || "";
+    if (PERMISSION_PRESETS[saved]) return saved;
+  } catch {
+    /* 隐私模式下读取失败时回退到标准 */
+  }
+  return "standard";
+}
+
+function rememberPermissionMode(mode: string) {
+  try {
+    localStorage.setItem(PERMISSION_KEY, mode);
+  } catch {
+    /* 隐私模式下 localStorage 可能不可写 */
+  }
+}
+
 function rememberProtocol(runId: string, protocol: string) {
   if (!runId || !protocol) return;
   try {
@@ -539,9 +559,10 @@ function toolAllowedByPermissions(tool: AgentTool, permissions: PermissionSnapsh
   ));
 }
 
-function setPermissionMode(mode: string) {
+function setPermissionMode(mode: string, remember = true) {
   const preset = PERMISSION_PRESETS[mode];
   if (!preset) return;
+  if (remember) rememberPermissionMode(mode);
   state.codingMode = false;
   el.allowWrite.checked = preset.write;
   el.allowNetwork.checked = preset.network;
@@ -2964,6 +2985,7 @@ function bind() {
 
 async function init() {
   bind();
+  setPermissionMode(loadPermissionMode(), false);
   initAgentWatch();
   if (new URLSearchParams(window.location.search).get("pane") === "browser") {
     setBrowserDock(true);
