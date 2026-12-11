@@ -174,6 +174,7 @@ const el = {
   composerAddBtn: $("composerAddBtn"),
   composerFileInput: $("composerFileInput"),
   composerNotice: $("composerNotice"),
+  composerQueue: $("composerQueue"),
   composerAddMenu: $("composerAddMenu"),
   composerHint: $("composerHint"),
   contextMeterBtn: $("contextMeterBtn"),
@@ -340,6 +341,22 @@ const el = {
   threadBrowserBtn: $("threadBrowserBtn"),
 };
 
+type RunBody = ReturnType<typeof formBody>;
+
+interface QueuedGoal {
+  id: number;
+  label: string;
+  body: RunBody;
+}
+
+interface PendingSubmit {
+  body: RunBody;
+  label: string;
+  controller: AbortController;
+  runId: string | null;
+  startedAt: number;
+}
+
 const state = {
   role: "agent",
   roleSettings: null as AgentRolesResponse | null,
@@ -387,6 +404,10 @@ const state = {
   epoch: 0,
   cancelRequested: false,
   isResume: false,
+  queued: [] as QueuedGoal[],
+  pendingSubmit: null as PendingSubmit | null,
+  lastFailure: null as { body: RunBody; label: string } | null,
+  submitSeq: 0,
   history: [] as AgentRun[],
   historyOffset: 0,
   historyTotal: 0,
@@ -805,37 +826,123 @@ function composerDraftEmpty(): boolean {
   return !el.goal.value.trim() && !composerHasReadyAttachment();
 }
 
+/** 主按钮此刻代表什么动作：停止 / 排队 / 继续 / 发送 / 什么都不做。 */
+function composerPrimaryMode(): "stop" | "queue" | "continue" | "send" | "idle" {
+  if (state.pendingSubmit) return "stop";
+  if (state.streaming) {
+    return composerDraftEmpty() || state.cancelRequested ? "stop" : "queue";
+  }
+  if (composerDraftEmpty()) return state.lastFailure ? "continue" : "idle";
+  return "send";
+}
+
 function renderComposerPrimary() {
   const btn = el.startBtn;
   if (!btn) return;
-  const streaming = state.streaming;
-  const canceling = streaming && state.cancelRequested;
-  const idle = !streaming && composerDraftEmpty();
-  btn.classList.toggle("is-stop", streaming);
-  btn.classList.toggle("is-busy", canceling);
-  btn.classList.toggle("is-idle", idle);
-  btn.disabled = canceling || (!streaming && (idle || composerUploadsPending()));
-  btn.setAttribute("aria-disabled", btn.disabled ? "true" : "false");
-  btn.setAttribute("aria-label", streaming ? "停止" : "发送");
-  btn.title = streaming
-    ? (canceling ? "正在停止…" : "停止这一轮")
-    : "发送";
+  const submitting = state.pendingSubmit !== null;
+  const canceling = state.streaming && state.cancelRequested;
+  const draftEmpty = composerDraftEmpty();
+  const queueMode = state.streaming && !submitting && !draftEmpty && !state.cancelRequested;
+  const continueMode = !state.streaming && !submitting && draftEmpty && state.lastFailure !== null;
+  const sendMode = !state.streaming && !submitting && !draftEmpty;
+  const stopMode = !queueMode && !continueMode && !sendMode && (state.streaming || submitting);
+  const blockedByUploads = composerUploadsPending();
+
+  let disabled = false;
+  if (canceling) disabled = true;
+  else if (stopMode) disabled = false;
+  else if (!queueMode && !continueMode && !sendMode) disabled = true;
+  else if (blockedByUploads) disabled = true;
+
+  btn.classList.toggle("is-stop", stopMode);
+  btn.classList.toggle("is-busy", canceling || submitting);
+  btn.classList.toggle("is-queue", queueMode);
+  btn.classList.toggle("is-continue", continueMode);
+  btn.classList.toggle("is-idle", !stopMode && !queueMode && !continueMode && !sendMode);
+  btn.disabled = disabled;
+  btn.setAttribute("aria-disabled", disabled ? "true" : "false");
+
+  const label = stopMode ? "停止" : queueMode ? "排队发送" : continueMode ? "继续" : "发送";
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute(
+    "title",
+    stopMode
+      ? canceling
+        ? "正在停止…"
+        : submitting
+          ? "停止这一次发送"
+          : "停止这一轮"
+      : queueMode
+        ? "这一轮跑完后接着发"
+        : continueMode
+          ? "重跑上一次失败的目标"
+          : "发送",
+  );
   const glyph = btn.querySelector<HTMLElement>(".composer-primary-glyph");
-  if (glyph) glyph.textContent = streaming ? (canceling ? "◌" : "■") : "↑";
+  if (glyph) glyph.textContent = stopMode ? (canceling ? "◌" : "■") : continueMode ? "▶" : "↑";
 }
 
 function renderComposerHint() {
   const hint = el.composerHint;
   if (!hint) return;
+  if (state.pendingSubmit) {
+    hint.textContent = "正在提交…Enter 会排队，不会重复提交";
+    return;
+  }
   if (state.streaming) {
-    hint.textContent = state.cancelRequested ? "正在停止…" : "运行中 · Enter 不会重复提交";
+    if (state.cancelRequested) hint.textContent = "正在停止…";
+    else if (!composerDraftEmpty()) hint.textContent = "运行中 · Enter 排队，等这一轮结束再发";
+    else hint.textContent = "运行中 · Enter 不会重复提交";
     return;
   }
   if (composerUploadsPending()) {
     hint.textContent = "文件传完再发";
     return;
   }
+  if (state.lastFailure && composerDraftEmpty()) {
+    hint.textContent = "上一次没跑成 · Enter 重试";
+    return;
+  }
   hint.textContent = "Enter 发送 · Shift + Enter 换行";
+}
+
+/** 排队条：常驻在胶囊上方，不用弹窗；每条能单独撤掉。 */
+function renderComposerQueue() {
+  const box = el.composerQueue;
+  if (!box) return;
+  if (!state.queued.length) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  const head = document.createElement("span");
+  head.className = "composer-queue-head";
+  head.textContent = `排队 ${state.queued.length}`;
+  const nodes: HTMLElement[] = [head];
+  for (const item of state.queued.slice(0, 4)) {
+    const chip = document.createElement("span");
+    chip.className = "composer-queue-item";
+    chip.title = item.label;
+    const text = document.createElement("span");
+    text.className = "composer-queue-text";
+    text.textContent = item.label;
+    const drop = document.createElement("button");
+    drop.type = "button";
+    drop.className = "composer-queue-drop";
+    drop.dataset.queueDrop = String(item.id);
+    drop.setAttribute("aria-label", "移出队列");
+    drop.textContent = "×";
+    chip.append(text, drop);
+    nodes.push(chip);
+  }
+  if (state.queued.length > 4) {
+    const more = document.createElement("span");
+    more.className = "composer-queue-item";
+    more.textContent = `还有 ${state.queued.length - 4} 条`;
+    nodes.push(more);
+  }
+  box.replaceChildren(...nodes);
+  box.hidden = false;
 }
 
 function syncComposerState() {
@@ -1274,6 +1381,10 @@ function startNewChat() {
   state.run = null;
   state.runId = null;
   state.selectedRunId = null;
+  state.queued = [];
+  state.lastFailure = null;
+  state.pendingSubmit = null;
+  renderComposerQueue();
   state.pendingApprovals.clear();
   state.approvalErrors.clear();
   state.cancelRequested = false;
@@ -2543,11 +2654,12 @@ function resumeBody() {
   return validationBody({ requireGoal: false });
 }
 
-async function requestStream(path: string, body: unknown) {
-  const options = {
+async function requestStream(path: string, body: unknown, signal?: AbortSignal) {
+  const options: RequestInit = {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   };
   let res = await fetch(apiUrl(path), withToken(options));
   if (res.status === 401) {
@@ -2657,11 +2769,17 @@ function handleEvent(event: AgentStreamEvent) {
     }
     case "finished": {
       const run = event.run;
+      const submitted = state.pendingSubmit;
       state.streaming = false;
+      state.pendingSubmit = null;
       state.cancelRequested = false;
       state.browserToolActive = false;
       state.pendingApprovals.clear();
       state.approvalErrors.clear();
+      // 只有真的失败/耗尽才给"继续"，主动取消不该被当成可重试。
+      const retryable = run ? run.status === "failed" || run.status === "max_steps" || run.status === "max_tool_calls" || run.status === "timeout" : false;
+      if (retryable && submitted) state.lastFailure = { body: submitted.body, label: submitted.label };
+      else if (!run || run.status === "completed") state.lastFailure = null;
       if (run) {
         rememberRun(run);
         renderRun(run);
@@ -2671,13 +2789,18 @@ function handleEvent(event: AgentStreamEvent) {
       setPageStatus(statusLabel(run?.status), run?.status === "completed" ? "ok" : "error");
       renderApprovals();
       void loadHistory();
+      syncComposerState();
+      flushQueue();
       emitAgentVoiceEvent("cysj:agent-finished", { run });
       break;
     }
     case "error": {
+      const submitted = state.pendingSubmit;
       state.streaming = false;
+      state.pendingSubmit = null;
       state.browserToolActive = false;
       setStreamingUi(false);
+      if (submitted) state.lastFailure = { body: submitted.body, label: submitted.label };
       const message = event.message || "运行异常";
       if (state.run) {
         state.run.status = "failed";
@@ -2686,6 +2809,8 @@ function handleEvent(event: AgentStreamEvent) {
       }
       setPageStatus("运行异常", "error");
       toast(message, true);
+      syncComposerState();
+      flushQueue();
       emitAgentVoiceEvent("cysj:agent-error", { message });
       break;
     }
@@ -2694,14 +2819,75 @@ function handleEvent(event: AgentStreamEvent) {
   }
 }
 
-async function startRun(kind: string) {
-  if (state.streaming) return;
-  let body;
+function runLabel(body: RunBody): string {
+  const goal = String(body.goal || "").trim();
+  if (goal) return goal;
+  const count = body.attachments?.length ?? 0;
+  return count ? `附件 ${count} 个` : "";
+}
+
+/** 运行中按 Enter：目标进队列，等这一轮结束接着发，不打断当前进度。 */
+function enqueueGoal(): void {
+  let body: RunBody;
   try {
-    body = kind === "resume" ? resumeBody() : formBody();
+    body = formBody();
   } catch (err) {
     toast(errorMessage(err), true);
     return;
+  }
+  const label = runLabel(body);
+  if (!label) return;
+  state.queued.push({ id: ++state.submitSeq, label, body });
+  setComposerText("");
+  clearComposerAttachments();
+  renderComposerQueue();
+  syncComposerState();
+  toast(`已排队：这一轮结束后接着发（${state.queued.length} 条等待）。`);
+}
+
+function flushQueue(): void {
+  if (state.streaming || state.pendingSubmit) return;
+  const next = state.queued.shift();
+  renderComposerQueue();
+  if (!next) return;
+  void startRun("new", { body: next.body, label: next.label });
+}
+
+/** 主按钮 / Enter / 表单提交的唯一入口：空闲就发，跑着就排队，失败后空草稿就继续。 */
+function submitComposer(): void {
+  if (state.pendingSubmit) {
+    // 提交阶段按 Enter 也别把输入吃掉：有草稿就排队，等这一轮开始/结束再发。
+    if (composerDraftEmpty()) return;
+    enqueueGoal();
+    return;
+  }
+  if (state.streaming) {
+    if (composerDraftEmpty()) return;
+    enqueueGoal();
+    return;
+  }
+  if (state.lastFailure && composerDraftEmpty()) {
+    const failed = state.lastFailure;
+    state.lastFailure = null;
+    syncComposerState();
+    void startRun("new", { body: failed.body, label: failed.label });
+    return;
+  }
+  void startRun("new");
+}
+
+async function startRun(kind: string, preset?: { body: RunBody; label: string }) {
+  if (state.streaming || state.pendingSubmit) return;
+  let body: RunBody;
+  if (preset) {
+    body = preset.body;
+  } else {
+    try {
+      body = kind === "resume" ? resumeBody() : formBody();
+    } catch (err) {
+      toast(errorMessage(err), true);
+      return;
+    }
   }
   const runId = kind === "resume" ? state.runId : null;
   if (kind === "resume" && !runId) {
@@ -2709,13 +2895,22 @@ async function startRun(kind: string) {
     return;
   }
 
+  const label = preset?.label ?? runLabel(body);
+  const controller = new AbortController();
+  state.pendingSubmit = {
+    body,
+    label,
+    controller,
+    runId: kind === "resume" ? String(runId) : null,
+    startedAt: Date.now(),
+  };
   // 同步消费提交资格：禁用按钮只表达状态，不作为唯一闸门。
   state.streaming = true;
   state.cancelRequested = false;
   state.isResume = kind === "resume";
   const epoch = ++state.epoch;
   if (kind === "new") {
-    resetTrace(body.goal || (body.attachments?.length ? `附件 ${body.attachments.length} 个` : ""));
+    resetTrace(label);
     state.selectedRunId = null;
   } else {
     state.pendingApprovals.clear();
@@ -2724,14 +2919,21 @@ async function startRun(kind: string) {
     el.traceSub.hidden = false;
   }
   setStreamingUi(true);
-  setPageStatus(kind === "resume" ? "恢复中" : "连接中", "busy");
+  setPageStatus(kind === "resume" ? "恢复中" : "提交中", "busy");
+  renderComposerPrimary();
 
   try {
     const path =
       kind === "resume"
         ? `/api/agent/runs/${encodeURIComponent(String(runId))}/resume/stream`
         : "/api/agent/run/stream";
-    const res = await requestStream(path, body);
+    const res = await requestStream(path, body, controller.signal);
+    // 运行 id 先由响应头给到：提交阶段就能取消，不必等第一条事件。
+    const headerRunId = res.headers.get("x-agent-run-id");
+    if (headerRunId && state.pendingSubmit && epoch === state.epoch) {
+      state.pendingSubmit.runId = headerRunId;
+      if (!state.runId) state.runId = headerRunId;
+    }
     await readSSE<AgentStreamEvent>(res, (event) => {
       if (epoch !== state.epoch) return;
       handleEvent(event);
@@ -2747,24 +2949,56 @@ async function startRun(kind: string) {
   } catch (err) {
     if (epoch !== state.epoch) return;
     state.streaming = false;
-    setStreamingUi(false);
-    setPageStatus("连接失败", "error");
-    toast(`启动失败：${errorMessage(err)}`, true);
-    if (state.run) {
-      state.run.status = "failed";
-      state.run.error = errorMessage(err);
-      renderRun(state.run);
+    if (controller.signal.aborted) {
+      setStreamingUi(false);
+      setPageStatus("已停止", "warn");
+      toast("已停止这一次发送。");
+    } else {
+      state.lastFailure = { body, label };
+      setStreamingUi(false);
+      setPageStatus("连接失败", "error");
+      toast(`启动失败：${errorMessage(err)}`, true);
+      if (state.run) {
+        state.run.status = "failed";
+        state.run.error = errorMessage(err);
+        renderRun(state.run);
+      }
+      emitAgentVoiceEvent("cysj:agent-error", { message: errorMessage(err) });
     }
-    emitAgentVoiceEvent("cysj:agent-error", { message: errorMessage(err) });
   } finally {
     if (epoch === state.epoch) {
       state.streaming = false;
+      state.pendingSubmit = null;
       setStreamingUi(false);
+      syncComposerState();
+      // 主动停止时不自动续发队列，让用户决定下一步。
+      if (!controller.signal.aborted) flushQueue();
     }
   }
 }
 
 async function cancelRun() {
+  const pending = state.pendingSubmit;
+  if (pending) {
+    // 提交阶段：本地中止请求；已经拿到 run id 的再通知服务端停下。
+    pending.controller.abort();
+    const knownId = pending.runId;
+    state.pendingSubmit = null;
+    state.streaming = false;
+    state.cancelRequested = true;
+    // 主动停止不是失败，别让"继续"挂在那儿。
+    state.lastFailure = null;
+    setStreamingUi(false);
+    setPageStatus("已停止", "warn");
+    el.traceSub.textContent = "已停止：这一次没有发出去。";
+    el.traceSub.hidden = false;
+    renderComposerPrimary();
+    syncComposerState();
+    if (knownId) {
+      void postJSON(`/api/agent/runs/${encodeURIComponent(knownId)}/cancel`, {}).catch(() => {});
+    }
+    return;
+  }
   const id = state.runId;
   if (!id || state.cancelRequested) return;
   state.cancelRequested = true;
@@ -4018,7 +4252,7 @@ function bind() {
   });
   el.form.addEventListener("submit", (event: SubmitEvent) => {
     event.preventDefault();
-    void startRun("new");
+    submitComposer();
   });
   el.cancelBtn.addEventListener("click", () => void cancelRun());
   el.cancelTraceBtn.addEventListener("click", () => void cancelRun());
@@ -4221,9 +4455,22 @@ function bind() {
   });
 
   el.startBtn.addEventListener("click", (event: MouseEvent) => {
-    if (!state.streaming) return;
     event.preventDefault();
-    if (!state.cancelRequested) void cancelRun();
+    const mode = composerPrimaryMode();
+    if (mode === "stop") {
+      if (!state.cancelRequested) void cancelRun();
+      return;
+    }
+    if (mode === "idle") return;
+    submitComposer();
+  });
+  el.composerQueue?.addEventListener("click", (event: MouseEvent) => {
+    const drop = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-queue-drop]");
+    if (!drop) return;
+    const id = Number(drop.dataset.queueDrop);
+    state.queued = state.queued.filter((item) => item.id !== id);
+    renderComposerQueue();
+    syncComposerState();
   });
 
   syncComposerState();

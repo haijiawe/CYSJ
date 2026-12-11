@@ -4176,6 +4176,55 @@ details.observation { margin-top: 5px; }
   background: var(--anime-cyan, #74f0ff);
 }
 
+/* 排队条：胶囊上方的常驻窄条，一行显示等待中的目标，不占弹窗。 */
+.composer-queue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px 6px;
+  padding: 2px;
+  color: #9fb2d6;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.composer-queue[hidden] { display: none; }
+.composer-queue-head {
+  flex: none;
+  color: #7f92b4;
+}
+.composer-queue-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 240px;
+  padding: 1px 1px 1px 8px;
+  border: 1px solid rgba(116, 240, 255, .3);
+  border-radius: 999px;
+  background: rgba(116, 240, 255, .09);
+  color: #cfd9ec;
+}
+.composer-queue-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.composer-queue-drop {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.composer-queue-drop:hover { color: #fff; background: rgba(255, 120, 140, .28); }
+
 .composer-notice[data-level="error"] {
   border-color: rgba(255, 120, 140, .38);
   color: #ffc3ce;

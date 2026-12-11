@@ -4563,6 +4563,18 @@ body.human[data-theme="ukiyo"] .app:not(.is-read) #messages .empty-state .empty-
 
 body.human[data-theme] .composer-editor { color: var(--ink); caret-color: var(--wine); }
 
+body.human[data-theme] .composer-queue { color: var(--muted); font-size: 11px; }
+
+body.human[data-theme] .composer-queue-head { color: var(--faint); }
+
+body.human[data-theme] .composer-queue-item {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+
+body.human[data-theme] .composer-queue-drop:hover { color: #fff; background: rgba(var(--wine-rgb), .26); }
+
 body.human[data-theme] .composer-editor[data-empty="true"]::before { color: var(--faint); }
 
 body.human[data-theme] .composer-chip {

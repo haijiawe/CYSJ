@@ -6,13 +6,13 @@
   <script src="assets/dist/viewport.js?v=20261210strict1"></script>
   <title>次元世界 · Agent</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261212dsh4">
-  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261212dsh4">
-  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261212dsh4">
-  <link rel="stylesheet" href="assets/dist/themes.bundle.css?v=20261212dsh4">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261212state7">
+  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261212state7">
+  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261212state7">
+  <link rel="stylesheet" href="assets/dist/themes.bundle.css?v=20261212state7">
 </head>
 <body class="theme-sakura human agent-page" data-theme="sakura">
-  <script src="assets/dist/theme-boot.js?v=20261212dsh4"></script>
+  <script src="assets/dist/theme-boot.js?v=20261212state7"></script>
   <div class="agent-shell">
     <header class="topbar agent-topbar">
       <a class="topbar-brand" href="./" aria-label="返回角色扮演舞台">
@@ -219,6 +219,7 @@
           <form id="runForm" class="agent-composer-form">
             <div class="composer-shell" id="composerShell">
               <div class="composer-notice" id="composerNotice" role="status" hidden></div>
+              <div class="composer-queue" id="composerQueue" role="status" aria-live="polite" hidden></div>
               <div class="agent-composer-box" id="composerBox" data-composer-card>
                 <div class="composer-editor" id="composerEditor" contenteditable="true" role="textbox"
                   aria-multiline="true" aria-label="给 Agent 一个目标" spellcheck="false"
@@ -862,7 +863,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261212dsh4"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261212state7"></script>
 </body>
 </html>
 

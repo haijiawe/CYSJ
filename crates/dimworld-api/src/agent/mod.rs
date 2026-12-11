@@ -12,7 +12,7 @@ use crate::agent_general::Workspace;
 use async_trait::async_trait;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use dimworld_agent::{
@@ -159,6 +159,7 @@ async fn forward_events(
     tx: &mpsc::Sender<Result<Event, Infallible>>,
     run_store: &FileAgentRunStore,
     run_id: &str,
+    cancellation: &AgentCancellation,
     hub: &AgentApprovalHub,
 ) -> (bool, Option<AgentEvent>) {
     let mut client_gone = false;
@@ -186,6 +187,8 @@ async fn forward_events(
                 let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
                 if tx.send(Ok(Event::default().data(data))).await.is_err() {
                     client_gone = true;
+                    // 页面已经断开：没人再看这一轮，直接取消运行，别让模型和工具白跑。
+                    cancellation.cancel();
                 }
             }
             approval = approval_rx.recv(), if approvals_open => {
@@ -245,6 +248,8 @@ pub async fn run_stream(
     Json(body): Json<RunAgentRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let prepared = prepare_run(&state, body, true).await?;
+    // 把 run id 放进响应头：前端在收到第一条 SSE 事件之前就能取消刚提交的运行。
+    let run_id_for_header = prepared.run_id.clone();
     let run_store = agent_run_store(&state);
     let approvals = Arc::clone(&state.agent_approvals);
     // 先订阅再启动 runner，避免第一条审批请求在订阅建立前被广播丢掉。
@@ -258,6 +263,7 @@ pub async fn run_stream(
             runtime,
             request,
             run_id,
+            cancellation,
             quota,
             ..
         } = prepared;
@@ -266,7 +272,8 @@ pub async fn run_stream(
             tokio::spawn(async move { runtime.run_with_events(request, Some(event_tx)).await });
 
         let (client_gone, finished_event) =
-            forward_events(event_rx, approval_rx, &tx, &run_store, &run_id, &approvals).await;
+            forward_events(event_rx, approval_rx, &tx, &run_store, &run_id, &cancellation, &approvals)
+                .await;
 
         let run = match runner.await {
             Ok(run) => run,
@@ -294,7 +301,14 @@ pub async fn run_stream(
             let _ = tx.send(Ok(Event::default().data(data))).await;
         }
     });
-    Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
+    Ok((
+        [(
+            HeaderName::from_static("x-agent-run-id"),
+            HeaderValue::from_str(&run_id_for_header)
+                .unwrap_or_else(|_| HeaderValue::from_static("")),
+        )],
+        Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()),
+    ))
 }
 
 async fn save_agent_run(store: &FileAgentRunStore, run: &AgentRun) {
@@ -914,6 +928,8 @@ pub async fn resume_run_stream(
     Json(body): Json<ResumeAgentRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let lease = acquire_resume_lease(&state, &id).await?;
+    // 同 run_stream：续跑也把 run id 放进响应头，前端可立即取消。
+    let id_for_header = id.clone();
     let prepared = prepare_resume(&state, &id, body, true).await?;
     let approvals = Arc::clone(&state.agent_approvals);
     let approval_rx = approvals.subscribe();
@@ -928,6 +944,7 @@ pub async fn resume_run_stream(
             request,
             prior,
             prior_usage,
+            cancellation,
             quota,
             ..
         } = prepared;
@@ -940,7 +957,8 @@ pub async fn resume_run_stream(
         });
 
         let (client_gone, finished_event) =
-            forward_events(event_rx, approval_rx, &tx, &run_store, &run_id, &approvals).await;
+            forward_events(event_rx, approval_rx, &tx, &run_store, &run_id, &cancellation, &approvals)
+                .await;
 
         let run = match runner.await {
             Ok(run) => run,
@@ -983,7 +1001,14 @@ pub async fn resume_run_stream(
             let _ = tx.send(Ok(Event::default().data(data))).await;
         }
     });
-    Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
+    Ok((
+        [(
+            HeaderName::from_static("x-agent-run-id"),
+            HeaderValue::from_str(&id_for_header)
+                .unwrap_or_else(|_| HeaderValue::from_static("")),
+        )],
+        Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()),
+    ))
 }
 
 fn agent_resume_error(err: AgentError) -> ApiError {
