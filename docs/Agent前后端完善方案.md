@@ -716,5 +716,7 @@ API：
     - 前端审批卡：先给“批准一次 / 拒绝并停止”，再给工具、路径、headline、diff 和原始参数折叠；diff 按 `+/-/@@/上下文` 着色。拒绝 toast 修正为“已拒绝，任务已停止”，与后端 refusal 即失败一致。
     - 真实 UI 验收：桌面 1440×804 下右栏在主界面右侧，审批卡完整显示“覆盖写入 + diff + 批准/拒绝”，批准后任务 2 步完成；拒绝后任务 `failed`，错误“工具 file.write 被人工拒绝，任务已停止”，无第二次审批。1100×800 为固定右侧抽屉，390×760 为全宽栏；浏览器与值守同时打开时四列并存。资源版本 `20261211watch7` / `20261211human23`。
     - 构建门禁：`cargo fmt --all`、`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo test --offline --workspace` 通过（591 passed / 5 ignored）；`npm run typecheck` 0 错误，`build-bundles.ps1` 通过。
+    - 提交：`9cba2101fef80c6ed8c46fd6755d5adb22ddf76a`（feat(agent): 项目值守改为右侧常驻栏并补审批预览）。
+    - 部署：`tools/publish.ps1` 构建 release 并更新生产 8014，二进制 SHA256 `30069818557CB75BB93BA26B8DAB59913B2568C7AF2102884294B968C2D69AA7`，PID `24500`；`/api/health` 返回 `ok:true`，`/api/agent/watch/tasks` 返回 `read_only:false`、`write_approval:true`、`modes:["read","write"]`、空任务列表；生产页面资源 `20261211watch7` / `20261211human23`，右栏与主界面并排，未向生产塞演示任务。
     - 边界：本轮仍是“现场快照 + 判断卡点 + 指引”，不替用户自动点击主界面；审批预览是只读估算，不是 dry-run；审批超时仍按运行 deadline；`examples/embed` 仍未启动 watch worker。
 
