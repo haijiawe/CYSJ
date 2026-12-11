@@ -4962,6 +4962,7 @@ function bind() {
 
   installSlashCommands();
 
+  // 左侧那颗 `+` 就是命令台入口：点一下铺出 `/`，再点收起；附件在 /files 里。
   el.composerAddBtn?.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
     toggleSlashMenu();
@@ -4992,11 +4993,6 @@ function bind() {
     if (thread.scrollTop !== before) event.preventDefault();
   }, { passive: false });
 
-  // 左侧那颗 `+` 就是命令台入口：点一下铺出 `/`，再点收起；附件在 /files 里。
-  el.composerAddBtn?.addEventListener("click", (event: MouseEvent) => {
-    event.stopPropagation();
-    toggleSlashMenu();
-  });
   el.composerFileInput?.addEventListener("change", () => {
     const picked = el.composerFileInput.files ? [...el.composerFileInput.files] : [];
     el.composerFileInput.value = "";
