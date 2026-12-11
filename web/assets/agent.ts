@@ -4120,6 +4120,21 @@ function bind() {
     });
   }
 
+  // 框内滚到边缘后把滚轮交给对话区，短草稿不把滚动手势困住（DSH 的 wheel 接力）。
+  el.composerEditor?.addEventListener("wheel", (event: WheelEvent) => {
+    const editor = el.composerEditor;
+    if (!editor) return;
+    if (editor.scrollHeight <= editor.clientHeight + 1) return;
+    const atTop = editor.scrollTop <= 0;
+    const atBottom = editor.scrollTop + editor.clientHeight >= editor.scrollHeight - 1;
+    if (!(event.deltaY < 0 && atTop) && !(event.deltaY > 0 && atBottom)) return;
+    const thread = el.agentThread;
+    if (!thread) return;
+    const before = thread.scrollTop;
+    thread.scrollTop = before + event.deltaY;
+    if (thread.scrollTop !== before) event.preventDefault();
+  }, { passive: false });
+
   el.composerAddBtn?.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
     toggleComposerAddMenu();
@@ -4168,6 +4183,25 @@ function bind() {
     el.composerBox.classList.remove("is-dropping");
     const files = event.dataTransfer?.files ? [...event.dataTransfer.files] : [];
     if (files.length) intakeComposerFiles(files);
+  });
+
+  // 卡片外粘贴文件也收（DSH 的文档级 intake 路由）；编辑器自己的粘贴已经 preventDefault，这里跳过。
+  document.addEventListener("paste", (event: ClipboardEvent) => {
+    if (event.defaultPrevented) return;
+    const files = event.clipboardData?.files ? [...event.clipboardData.files] : [];
+    if (!files.length) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.isContentEditable || target.closest("input, textarea, [contenteditable='true']"))) return;
+    event.preventDefault();
+    intakeComposerFiles(files);
+    focusComposer();
+  });
+
+  // 点工具栏按钮不该把光标从编辑器里抢走（DSH 的 keepFocus）。
+  el.composerBox?.addEventListener("mousedown", (event: MouseEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (!target || !target.closest("button, [role='button'], a")) return;
+    event.preventDefault();
   });
 
   el.contextMeterBtn?.addEventListener("click", () => toggleContextPop());
