@@ -760,3 +760,14 @@ API：
     - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过，3 个 Node 测试通过；1440×900 四主题与主题菜单、1024×768 星夜、390×760 四主题和移动端菜单均已截图检查；主题点击后 `data-theme=night`、`localStorage=night`、菜单关闭、刷新后保持。主舞台 1440×900 和 1024×768 均确认空态卡完整显示，1024 下按钮不被输入框遮挡；390×760 无横向溢出。资源版本最终升到 `20261211theme4`。
     - 部署：源码提交 `b4a4efc6dcad5a81803eefc9ce5ad0783bde9104`（feat(web): make stage empty state a chapter cover），生产 8014 由 `tools/publish.ps1 -SkipBuild` 更新，web 86 个文件，二进制 SHA256 仍为 `B1E8A796177727F3486BF1FCD15BB93F6E619BBF964A736D4A4F09C365501F8A`，生产 PID `30596`，部署仓库提交 `cb80269`；`/api/health` 返回 `ok:true`，项目值守接口保持 `read_only:false`、`write_approval:true`、空队列。生产页面资源版本为 `20261211theme4`，Agent 空态、主题菜单和主舞台章节封面均已上线。
     - 边界：仍是纯前端 CSS / TS 主题层，不改后端、数据或权限；没有引入图片或角色立绘；主题底图只承担氛围，正文保持高对比；移动端章节卡内容超过一屏时使用内部滚动，不把输入框顶出视口。
+
+68. 2026-12-11 主题第四版：保留四套场景，再加三套完全不同的美术语言：
+    - 判断：第三版已经解决了“像后台”的问题，但四套仍然共享同一套章节卡骨架，只是场景、色相和强调色不同。用户要求“创意一些，各种风都可以走”，因此这轮不再微调原四套，而是新增三套从构图、边框、字体气质到小部件都不同的实验主题，总数变成 7 套；仍然不生成图片，全部用 CSS 完成。
+    - 05 赛博终端：深黑底 + 透视网格 + 扫描线覆盖，青色 `#00e5ff` 与品红 `#ff2d95` 双霓虹；顶栏、侧栏、章节卡、建议卡、输入框都改成切角矩形（`clip-path`），标题与编号改用无衬线宽字距，章节卡内加入 `CYBER // NEON`、`NODE 05` 等 HUD 微标签；发送按钮和第五张建议卡使用霓虹渐变，整体是终端 / HUD 气质。
+    - 06 黑白漫画：暖白纸 + 网点 + 放射状速度线，纯黑 3–4px 实线边框、零圆角、硬偏移黑色投影；标题改用重宋体，章节数字做成红色描边空心字，红色只做印章式点色（编号、发送、阴影、选中）；第五张“搜索公开资料”反转成黑底白字。主题菜单也是白纸黑框，选中项反黑并加红色偏移阴影，整体像漫画分镜格。
+    - 07 浮世绘：深蓝墨底 + 青海波纹样 + 右上金箔日轮，金色 `#e0b15f` 与青蓝 `#74c9d8`；章节卡、输入框和按钮回到 1–2px 细金边、双线内框和小圆角，标题用宋体，编号用金色描边；章节标签改成 `UKIYO / WAVE`、`WAVE 07`，输入框和发送按钮用金箔渐变，整体是蓝墨金箔的浮世绘屏风气质。
+    - 主题系统：`theme.ts` 的 `THEMES` 增加 `cyber / manga / ukiyo`，编号 `05–07`；`theme-boot.ts` 的 `ids` 同步为 7 个，保证刷新后新主题不会被重置成樱花。主题菜单仍为“选择场景 / SELECT SCENE”，7 项在 1440×900 下高 533px、最后一项底部 579px、菜单底部 590px，完整可见；菜单增加 `max-height: min(72vh, 640px)` 和内部滚动，低高度窗口和 390px 移动端可滚动查看全部 7 项。
+    - 主舞台补全：主舞台与 Agent 工作台是两套输入结构。Agent 用 `.agent-composer-box / .agent-send-btn`，主舞台用 `.composer / .send-btn / .composer::before / .empty-action`，且后者被 `.app:not(.is-read)` 和 `#messages .empty-state` 的高优先级规则覆盖。这轮分别按主题补齐主舞台的输入框、发送按钮、`PANEL / INPUT / UKIYO` 标签和“导入角色卡”按钮，避免出现“Agent 页已经是新主题、舞台页输入区还是暖纸色”的半套效果。
+    - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过，3 个 Node 测试通过；1440×900 的 cyber / manga / ukiyo Agent 页、主舞台、主题菜单，1024×768 的 cyber，390×760 的三套移动端和漫画菜单均已截图检查，均无横向溢出；逐项点击 7 个主题后 `data-theme`、`localStorage`、选中项和背景一致，刷新后保持 `ukiyo`；主题菜单 `count=7`、`scrollHeight=533`、`lastBottom=579`，没有截断。旧的四套主题（以 night 为例）回归截图正常。
+    - 部署：源码提交 `6d56c9fa36ff6d3a73995d27b843b7350a2ca83f`（feat(web): add cyber, manga and ukiyo themes），生产 8014 由 `tools/publish.ps1 -SkipBuild` 更新，web 86 个文件，资源版本升到 `20261211theme5`，二进制 SHA256 仍为 `B1E8A796177727F3486BF1FCD15BB93F6E619BBF964A736D4A4F09C365501F8A`；生产 PID `24696`，部署仓库提交 `2508a13`；`/api/health` 返回 `ok:true`，项目值守接口保持 `read_only:false`、`write_approval:true`、空队列。生产页已实测 cyber / manga / ukiyo 和 7 项主题菜单。
+    - 边界：仍是纯前端 CSS / TS 主题层，不改后端、数据或权限；没有引入图片或角色立绘；七套主题共用同一份 HTML 语义和交互，主题只改变视觉层；低高度窗口主题菜单使用内部滚动；新增主题不改变默认 `sakura` 和已有用户的 `localStorage` 主题选择。
