@@ -155,6 +155,17 @@ export interface Usage {
   [key: string]: unknown;
 }
 
+export interface StoryBlock {
+  kind: "scene" | "action" | "dialogue" | "thought";
+  speaker?: string;
+  text: string;
+}
+
+export interface NovelStory {
+  blocks: StoryBlock[];
+  choices: string[];
+}
+
 export interface MessageExtra {
   story_day?: number;
   narrator?: boolean;
@@ -168,6 +179,7 @@ export interface MessageExtra {
   dimworld_thread?: string;
   dimworld_aside_to?: string;
   dimworld_reply_to?: string;
+  dimworld_story?: NovelStory;
   [key: string]: unknown;
 }
 

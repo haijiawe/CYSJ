@@ -28,7 +28,7 @@ import type {
 export { clearGroupSession, setGroupSession } from "../group-session.ts";
 
 export type SceneMode = "single" | "group";
-export type ComposerMode = "narrative" | "dialogue";
+export type ComposerMode = "narrative" | "dialogue" | "novel";
 
 export type ModalConfirmState = () => void | Promise<void>;
 export type ModalCloseGuard = () => boolean;

@@ -4,6 +4,7 @@ import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.ts";
 import { emotionForMessage, expressionUrl } from "./expressions.ts";
+import { renderNovelMessages } from "./novel.ts";
 import type { CharacterCard, ChatMessage } from "./types.ts";
 
 function assistantAvatar(character: CharacterCard | null, msg: ChatMessage) {
@@ -117,6 +118,7 @@ function groupMessageActions(index: number, msg: ChatMessage) {
 export function renderGroupMessages() {
   const container = $("#messages");
   if (!container) return;
+  container.classList.remove("novel-mode");
   container.classList.add("group-chat");
   const messages = state.groupChat?.messages || [];
   if (!messages.length) {
@@ -202,12 +204,17 @@ function assistantGroupAvatar(character: CharacterCard | null, fallbackName: str
 }
 
 export function renderMessages() {
+  if (state.composerMode === "novel") {
+    renderNovelMessages();
+    return;
+  }
   if (state.sceneMode === "group") {
     renderGroupMessages();
     return;
   }
   const container = $("#messages");
   if (!container) return;
+  container.classList.remove("novel-mode");
   container.classList.remove("group-chat");
   if (!state.character) {
     showEmptyChat("先选一个场景", "从左侧世界与场景里选一个场景，或者新建一个。");
@@ -289,6 +296,19 @@ export function appendStreamingBubble() {
   // 不先塞空气泡，也不做“呼吸点”动画：消息行先露头，正文气泡等第一段
   // 正文到达才出现；如果上游先给 reasoning，就在这一行里直接显示思考过程。
   const row = document.createElement("div");
+  if (state.composerMode === "novel") {
+    const host = container.querySelector(".novel-page") || container;
+    row.className = "novel-live";
+    row.style.display = "none";
+    row.innerHTML = `
+        <div class="novel-turn-head"><span>${escapeHtml(name)}</span><time>刚刚</time></div>
+        <div class="novel-flow">
+          <div class="bubble" style="display:none"><span class="bubble-content"></span></div>
+        </div>`;
+    host.appendChild(row);
+    scrollMessagesToBottom();
+    return row;
+  }
   row.className = "msg streaming";
   row.style.display = "none";
   row.innerHTML = `

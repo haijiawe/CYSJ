@@ -75,6 +75,10 @@ pub struct GenerateRequest {
     pub regenerate_index: Option<usize>,
     #[serde(default)]
     pub author_note: Option<String>,
+    /// 互动小说模式：输出仍落成一条普通 assistant 消息，但额外解析成
+    /// 可持久化的场景/动作/对白/内心节拍，供前端按场景页排版。
+    #[serde(default)]
+    pub novel: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

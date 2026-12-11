@@ -21,6 +21,7 @@ interface LanguageOption extends ComposerOption {
 const MODES: ComposerOption[] = [
   { id: "narrative", label: "叙事模式", hint: "环境、动作、对白都写" },
   { id: "dialogue", label: "对话模式", hint: "只写台词和必要动作" },
+  { id: "novel", label: "小说模式", hint: "场景页排版，结尾给可选行动" },
 ];
 const PERSPECTIVES: ComposerOption[] = [
   { id: "first_person", label: "第一人称", hint: "玩家在场，只知道自己的感官" },
@@ -106,7 +107,7 @@ function loadComposerState() {
   // 第三人称有限打开，避免用户选中一个后端会拒绝的值。
   const livePerspective = perspective === "third_omniscient" ? "third_limited" : perspective;
   const language = safeGet(`${scopeKey()}:language`);
-  state.composerMode = mode === "dialogue" ? "dialogue" : "narrative";
+  state.composerMode = mode === "dialogue" ? "dialogue" : mode === "novel" ? "novel" : "narrative";
   state.composerPerspective = PERSPECTIVES.some((item) => item.id === livePerspective && !item.disabled)
     ? livePerspective
     : "first_person";
@@ -127,7 +128,22 @@ function saveComposerState(kind: string, value: string) {
  */
 export function composerInstruction() {
   const parts = [];
-  if (state.composerMode === "dialogue") {
+  if (state.composerMode === "novel") {
+    parts.push([
+      "【输出模式·互动小说】",
+      "这一回合要像小说正文，不像聊天回复。只写当前角色能看见、听见、做到的事；不要替玩家行动，不要写玩家的内心，不要解释你在写作。",
+      "每段只做一件事，段首用标记，正文自然：",
+      "【场景】环境、光线、声音、气味",
+      "【动作】具体动作或身体反应，至少一个能被看见的细节",
+      "【对白】角色名：「台词」",
+      "【内心】只写当前角色自己知道、且不会直接被玩家听见的念头，少量使用",
+      "角色可以沉默、转身、拒绝回答、谈条件；不要每段都笑，不要用“微微一笑”“眼中闪过”这类通用动作。",
+      "正文结束后另起一行，严格给三个可执行行动，每行一个：",
+      "【选项】具体动作或对白",
+      "【选项】具体动作或对白",
+      "【选项】具体动作或对白",
+    ].join("\n"));
+  } else if (state.composerMode === "dialogue") {
     parts.push("【输出模式】对话模式：只写角色台词和必要动作，不写环境描写、旁白和内心独白。");
   }
   const language = languageOf(state.composerLanguage);
@@ -261,12 +277,13 @@ function openMenu(kind: string, button: HTMLElement) {
   menu.style.visibility = "";
 }
 
-function setMode(modeId: string) {
+export function setComposerMode(modeId: string) {
   const mode = modeOf(modeId);
-  state.composerMode = mode.id === "dialogue" ? "dialogue" : "narrative";
+  state.composerMode = mode.id === "dialogue" ? "dialogue" : mode.id === "novel" ? "novel" : "narrative";
   saveComposerState("mode", mode.id);
   syncLabels();
   closeMenu();
+  document.dispatchEvent(new CustomEvent("dimworld:composer-mode-changed", { detail: { mode: mode.id } }));
   toast(`已切换到${mode.label}`);
 }
 
@@ -297,7 +314,7 @@ function handleMenuClick(event: MouseEvent) {
   const target = event.target.closest("button");
   if (!target) return;
   if (target.dataset.composerMode) {
-    setMode(target.dataset.composerMode);
+    setComposerMode(target.dataset.composerMode);
     return;
   }
   if (target.dataset.composerPerspective) {

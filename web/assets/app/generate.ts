@@ -102,15 +102,25 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
   let normalRow: HTMLElement | null = null;
   if (mode === "normal") {
     renderMessages();
-    const userRow = document.createElement("div");
-    userRow.className = "msg user";
-    userRow.innerHTML = `
-        <span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>
-        <div class="msg-body">
-          <div class="msg-top"><span class="msg-time">刚刚</span><span class="msg-name">${escapeHtml(effective("user_name") || "User")}</span></div>
-          <div class="bubble"><span class="bubble-content">${formatMessage(text)}</span></div>
-        </div>`;
-    $("#messages").appendChild(userRow);
+    if (state.composerMode === "novel") {
+      const page = $("#messages .novel-page");
+      if (page) {
+        const userRow = document.createElement("div");
+        userRow.className = "novel-user";
+        userRow.innerHTML = `<span class="novel-user-label">你</span><div class="novel-user-text">${formatMessage(text)}</div>`;
+        page.insertBefore(userRow, page.querySelector(".novel-choices"));
+      }
+    } else {
+      const userRow = document.createElement("div");
+      userRow.className = "msg user";
+      userRow.innerHTML = `
+          <span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>
+          <div class="msg-body">
+            <div class="msg-top"><span class="msg-time">刚刚</span><span class="msg-name">${escapeHtml(effective("user_name") || "User")}</span></div>
+            <div class="bubble"><span class="bubble-content">${formatMessage(text)}</span></div>
+          </div>`;
+      $("#messages").appendChild(userRow);
+    }
     normalRow = appendStreamingBubble();
     if (!normalRow) {
       setStreaming(false);
@@ -143,6 +153,7 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
       $("#setAuthorNote")?.value?.trim() || "",
       composerInstruction(),
     ].filter(Boolean).join("\n\n") || null,
+    novel: state.composerMode === "novel",
   };
 
   try {

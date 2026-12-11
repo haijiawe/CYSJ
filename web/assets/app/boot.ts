@@ -35,7 +35,7 @@ import {
   openSearchHit,
   renameCurrentChat,
 } from "./chats.ts";
-import { showEmptyChat } from "./messages.ts";
+import { showEmptyChat, renderMessages } from "./messages.ts";
 import { closeModal, handleMessageAction, openModal } from "./actions.ts";
 import { renderCharacterInspector, refreshActorModelMeta, toggleWorld, openWorldbookForCurrentSession } from "./inspector.ts";
 import { openCharacterCardEditor } from "./card-editor.ts";
@@ -56,6 +56,7 @@ import { initCreator } from "./creator.ts";
 import { initIntermission } from "./intermission.ts";
 import { initVoice } from "./voice.ts";
 import { initComposerControls } from "./composer-controls.ts";
+import { initNovelMode } from "./novel.ts";
 import {
   generateSceneImage,
   indexVectors,
@@ -68,6 +69,7 @@ import {
 } from "./services.ts";
 
 export function bind() {
+  document.addEventListener("dimworld:composer-mode-changed", () => renderMessages());
   $("#charSearch").addEventListener("input", () => {
     renderCharacters();
   });
@@ -382,6 +384,7 @@ export function setTab(name: string) {
 export async function boot() {
   bind();
   initComposerControls();
+  initNovelMode();
   initVoice();
   initShell();
   initAdmin();

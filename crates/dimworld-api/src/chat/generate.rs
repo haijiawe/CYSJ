@@ -53,6 +53,8 @@ struct Generation {
     auto_scene: bool,
     started_at: std::time::Instant,
     mode: GenerateMode,
+    /// 互动小说模式：正文落盘前解析成场景/动作/对白节拍。
+    novel: bool,
     /// 持有到这一轮模型调用和收尾落盘结束；防止同一会话的两次生成互相覆盖。
     _lease: Option<dimworld_store::ChatGenerationLease>,
     /// 开流前预扣的 token 额度，收尾记账后释放。
@@ -193,6 +195,7 @@ pub(crate) async fn generate(
         card,
         started_at,
         mode: request.mode,
+        novel: request.novel,
         _lease: Some(generation_lease),
         _quota: quota,
     };
@@ -731,6 +734,9 @@ fn commit_reply(
     match &generation.finish {
         FinishMode::Append => {
             let mut message = ChatMessage::assistant(generation.card.name.clone(), text);
+            if generation.novel {
+                novel_turn::apply_to_message(&mut message, text);
+            }
             message.set_emotion_from_text();
             if !reasoning.trim().is_empty() {
                 message.set_reasoning(std::mem::take(reasoning));
@@ -756,10 +762,18 @@ fn commit_reply(
             }
             Ok(None)
         }
-        FinishMode::Continue => engine
-            .commit_continuation(character_id, chat_id, text)
-            .map(Some)
-            .map_err(|e| e.to_string()),
+        FinishMode::Continue => {
+            let mut done = engine
+                .commit_continuation(character_id, chat_id, text)
+                .map_err(|e| e.to_string())?;
+            if generation.novel
+                && let Some(message) = done.messages.last_mut()
+            {
+                let raw = message.mes.clone();
+                novel_turn::apply_to_message(message, &raw);
+            }
+            Ok(Some(done))
+        }
         FinishMode::Swipe { index, previous } => {
             let index = *index;
             let previous = previous.clone();
@@ -767,12 +781,17 @@ fn commit_reply(
             engine
                 .store
                 .update_message(character_id, chat_id, index, |message| {
+                    let body = if generation.novel {
+                        novel_turn::apply_to_message(message, &text)
+                    } else {
+                        text.clone()
+                    };
                     if message.swipes.is_empty() {
                         message.swipes = vec![previous];
                     }
-                    message.swipes.push(text.clone());
+                    message.swipes.push(body.clone());
                     message.swipe_id = message.swipes.len() - 1;
-                    message.mes = text.clone();
+                    message.mes = body;
                     message.set_emotion_from_text();
                 })
                 .map(Some)
@@ -975,3 +994,4 @@ mod tests {
         );
     }
 }
+
