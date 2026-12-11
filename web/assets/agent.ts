@@ -631,7 +631,9 @@ function autosizeGoal() {
       ? "给 Agent 一个目标…"
       : "给 Agent 一个目标，例如：先查最近的聊天，再总结北境相关设定";
   el.goal.style.height = "27px";
-  el.goal.style.height = `${Math.min(Math.max(el.goal.scrollHeight, 27), 170)}px`;
+  // 单 scrollport：窄屏 10 行、宽屏 14 行封顶，超过就在框内滚动（对齐 DSH 的行数上限）。
+  const maxHeight = (width < 500 ? 10 : 14) * 22;
+  el.goal.style.height = `${Math.min(Math.max(el.goal.scrollHeight, 27), maxHeight)}px`;
 }
 
 /* ── 输入框附件 ─────────────────────────────────────────
