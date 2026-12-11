@@ -6,13 +6,13 @@
   <script src="assets/dist/viewport.js?v=20261210strict1"></script>
   <title>次元世界 · Agent</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261212steer1">
-  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261212steer1">
-  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261212steer1">
-  <link rel="stylesheet" href="assets/dist/themes.bundle.css?v=20261212steer1">
+  <link rel="stylesheet" href="assets/dist/base.bundle.css?v=20261212dsh1">
+  <link rel="stylesheet" href="assets/dist/agent.bundle.css?v=20261212dsh1">
+  <link rel="stylesheet" href="assets/dist/human.bundle.css?v=20261212dsh1">
+  <link rel="stylesheet" href="assets/dist/themes.bundle.css?v=20261212dsh1">
 </head>
 <body class="theme-sakura human agent-page" data-theme="sakura">
-  <script src="assets/dist/theme-boot.js?v=20261212steer1"></script>
+  <script src="assets/dist/theme-boot.js?v=20261212dsh1"></script>
   <div class="agent-shell">
     <header class="topbar agent-topbar">
       <a class="topbar-brand" href="./" aria-label="返回角色扮演舞台">
@@ -234,16 +234,10 @@
                 <div class="agent-composer-bar">
                   <div class="agent-composer-left">
                     <button class="composer-add" id="composerAddBtn" type="button"
-                      aria-label="添加文件或打开更多操作" aria-haspopup="menu"
-                      aria-controls="composerAddMenu" aria-expanded="false"
-                      title="添加文件（也可以拖进来、粘贴图片）">
-                      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M7.25 2.5h1.5v4.75h4.75v1.5H8.75v4.75h-1.5V8.75H2.5v-1.5h4.75V2.5Z" fill="currentColor"/></svg>
-                    </button>
-                    <button class="composer-add composer-cmd-btn" id="composerCmdBtn" type="button"
-                      aria-label="打开斜杠命令" aria-haspopup="listbox"
+                      aria-label="命令与附件" aria-haspopup="listbox"
                       aria-controls="composerSlash" aria-expanded="false"
-                      title="命令：敲 / 或点这里">
-                      <span aria-hidden="true">/</span>
+                      title="命令：敲 / 或点这里，附件在 /files">
+                      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M7.25 2.5h1.5v4.75h4.75v1.5H8.75v4.75h-1.5V8.75H2.5v-1.5h4.75V2.5Z" fill="currentColor"/></svg>
                     </button>
                     <input id="composerFileInput" type="file" multiple hidden>
                     <button class="agent-composer-tool" type="button" data-open-settings="run" data-desktop-only="1">
@@ -303,20 +297,6 @@
                       aria-disabled="true" data-sending=""><span class="composer-primary-glyph" aria-hidden="true">↑</span></button>
                   </div>
                 </div>
-              </div>
-              <div class="composer-add-menu" id="composerAddMenu" role="menu" aria-label="更多输入操作" hidden>
-                <button type="button" role="menuitem" data-add-action="files">
-                  <span class="composer-add-icon" aria-hidden="true">＋</span>
-                  <span class="composer-add-copy"><b>添加文件</b><small>也可以拖进来、粘贴图片</small></span>
-                </button>
-                <button type="button" role="menuitem" data-add-action="settings">
-                  <span class="composer-add-icon" aria-hidden="true">⚙</span>
-                  <span class="composer-add-copy"><b>运行设置</b><small>步数、工具、权限细项</small></span>
-                </button>
-                <button type="button" role="menuitem" data-add-action="coding">
-                  <span class="composer-add-icon" aria-hidden="true">&lt;/&gt;</span>
-                  <span class="composer-add-copy"><b>编程模式</b><small>文件、索引、Git、测试与自动修复</small></span>
-                </button>
               </div>
               <div class="composer-dock">
                 <button class="context-meter" id="contextMeterBtn" type="button"
@@ -471,6 +451,17 @@
           <p class="model-settings-intro">每个服务商保存自己的地址、密钥和模型。模型会出现在输入框右侧，选中后走对应服务商。</p>
           <div class="provider-list" id="modelProviderList" role="list"></div>
           <button class="provider-add" id="modelProviderAdd" type="button">＋ 添加服务商</button>
+          <div class="provider-add-choices" id="providerAddChoices" hidden>
+            <button class="provider-add-choice" type="button" data-provider-add-mode="catalog">
+              <b>内置目录</b>
+              <small>OpenAI、DeepSeek、Claude、Gemini 这些常用端点，地址协议都填好，你只要给密钥</small>
+            </button>
+            <button class="provider-add-choice" type="button" data-provider-add-mode="custom">
+              <b>自定义端点</b>
+              <small>中转站、本地 Ollama / LM Studio，自己填地址和协议</small>
+            </button>
+          </div>
+          <div class="provider-catalog" id="providerCatalog" role="list" hidden></div>
           <div class="provider-editor" id="modelProviderEditor" hidden>
             <div class="provider-editor-head">
               <div>
@@ -874,7 +865,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="assets/dist/agent.bundle.js?v=20261212steer1"></script>
+  <script type="module" src="assets/dist/agent.bundle.js?v=20261212dsh1"></script>
 </body>
 </html>
 

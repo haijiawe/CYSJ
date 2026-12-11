@@ -4614,6 +4614,12 @@ body.human[data-theme] .composer-slash-foot { border-top-color: var(--line); col
 body.human[data-theme] .composer-editor[data-empty="true"]::before { color: var(--faint); }
 
 body.human[data-theme] .composer-ghost { color: var(--faint); opacity: .82; }
+body.human[data-theme] .composer-cancel-dup {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+}
+body.human[data-theme] .composer-cancel-dup:hover { color: var(--wine); border-color: var(--wine); }
 body.human[data-theme] .composer-cmd-btn { color: var(--wine); }
 body.human[data-theme] .composer-cmd-btn[aria-expanded="true"] {
   border-color: var(--line-strong);

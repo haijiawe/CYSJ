@@ -4041,6 +4041,71 @@ details.observation { margin-top: 5px; }
 .provider-add:hover,
 .provider-model-add:hover { border-color: var(--ink-soft); color: var(--ink); }
 
+/* 添加服务商的两档入口：内置目录 与 自定义端点。 */
+.provider-add-choices {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.provider-add-choice {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(var(--ink-rgb), .012);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.provider-add-choice:hover { border-color: var(--accent, var(--wine)); }
+.provider-add-choice b { font-size: 11px; font-weight: 600; }
+.provider-add-choice small { color: var(--muted); font-size: 9.5px; line-height: 1.5; }
+
+.provider-catalog {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(var(--ink-rgb), .008);
+}
+
+.provider-catalog-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.provider-catalog-item:hover { background: rgba(var(--ink-rgb), .045); }
+.provider-catalog-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 10px;
+}
+.provider-catalog-copy { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.provider-catalog-copy b { font-size: 10.5px; font-weight: 600; }
+.provider-catalog-copy small { color: var(--faint); font-size: 9px; }
+.provider-catalog-note { flex: none; color: var(--faint); font-size: 9px; }
+
 .provider-editor {
   margin-top: 10px;
   padding: 12px;
@@ -4676,7 +4741,19 @@ details.observation { margin-top: 5px; }
   line-height: 1.5;
 }
 
-.composer-cancel-dup { display: none !important; }
+/* 运行中那颗独立停止键：比主键矮一点、浅一档，别跟发送键抢眼。 */
+.composer-cancel-dup {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .05);
+  color: #9aa8c8;
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+
+.composer-cancel-dup:hover { color: #ffd9e6; border-color: rgba(255, 92, 158, .45); }
 
 .agent-send-btn.is-stop {
   background: linear-gradient(145deg, #5a2340, #8d2f4f) !important;

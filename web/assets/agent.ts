@@ -172,12 +172,10 @@ const el = {
   composerBox: $("composerBox"),
   composerEditor: $("composerEditor"),
   composerGhost: $("composerGhost"),
-  composerCmdBtn: $("composerCmdBtn"),
   composerAddBtn: $("composerAddBtn"),
   composerFileInput: $("composerFileInput"),
   composerNotice: $("composerNotice"),
   composerQueue: $("composerQueue"),
-  composerAddMenu: $("composerAddMenu"),
   composerHint: $("composerHint"),
   contextMeterBtn: $("contextMeterBtn"),
   contextMeterFill: $("contextMeterFill"),
@@ -238,6 +236,8 @@ const el = {
   roleSettingsFooterActions: $("roleSettingsFooterActions"),
   modelProviderList: $("modelProviderList"),
   modelProviderAdd: $("modelProviderAdd"),
+  providerAddChoices: $("providerAddChoices"),
+  providerCatalog: $("providerCatalog"),
   providerEditor: $("modelProviderEditor"),
   providerEditorTitle: $("providerEditorTitle"),
   providerEditorSub: $("providerEditorSub"),
@@ -371,6 +371,7 @@ const state = {
   providers: null as ProviderListResponse | null,
   settingsTab: "providers" as "providers" | "workspaces",
   providerEditing: null as ProviderDraft | null,
+  providerAddMode: "" as "" | "catalog" | "custom",
   providerBusy: false,
   providerProbeBusy: false,
   providerError: "",
@@ -991,7 +992,7 @@ function installSlashCommands(): void {
       foot.textContent = "";
       root.hidden = false;
       open = true;
-      el.composerCmdBtn?.setAttribute("aria-expanded", "true");
+      el.composerAddBtn?.setAttribute("aria-expanded", "true");
       return;
     }
     let html = "";
@@ -1018,7 +1019,7 @@ function installSlashCommands(): void {
       : `共 ${items.length} 条 · 滚动看全 · Enter 执行`;
     root.hidden = false;
     open = true;
-    el.composerCmdBtn?.setAttribute("aria-expanded", "true");
+    el.composerAddBtn?.setAttribute("aria-expanded", "true");
   }
 
   function close(): void {
@@ -1029,7 +1030,7 @@ function installSlashCommands(): void {
     root.hidden = true;
     list.innerHTML = "";
     foot.textContent = "";
-    el.composerCmdBtn?.setAttribute("aria-expanded", "false");
+    el.composerAddBtn?.setAttribute("aria-expanded", "false");
   }
 
   function move(delta: number): void {
@@ -1451,14 +1452,6 @@ function syncComposerState() {
   renderContextMeter();
   renderContextPop();
   autosizeGoal();
-}
-
-function toggleComposerAddMenu(open?: boolean) {
-  const menu = el.composerAddMenu;
-  if (!menu) return;
-  const next = open ?? menu.hidden;
-  menu.hidden = !next;
-  el.composerAddBtn?.setAttribute("aria-expanded", next ? "true" : "false");
 }
 
 function intakeComposerFiles(files: File[]) {
@@ -2017,7 +2010,9 @@ function setPageStatus(text: string, mode = "ok") {
 }
 
 function setStreamingUi(streaming: boolean) {
-  el.cancelBtn.hidden = true;
+  // 运行中在发送键旁边单独立一颗停止键（DSH 的 stop + primary 并存），
+  // 主键留给「排队发送 / 继续」，不再一个人兼两种意思。
+  el.cancelBtn.hidden = !(streaming || state.pendingSubmit);
   el.cancelBtn.disabled = state.cancelRequested;
   el.cancelTraceBtn.hidden = !state.runId || !(state.run?.status === "running" || streaming);
   el.cancelTraceBtn.disabled = state.cancelRequested;
@@ -3926,6 +3921,27 @@ function providerProtocolLabel(protocol: string) {
   return PROVIDER_PROTOCOL_LABELS[protocol] || protocol || "内置";
 }
 
+/** 内置目录：地址和协议按各家官方写法预填，选完只剩密钥要填。
+ *  Anthropic 是按 `{base}/messages` 拼的，所以带 /v1；Gemini 用的是 v1beta。 */
+type ProviderTemplate = {
+  id: string;
+  name: string;
+  protocol: "openai-compatible" | "text-completion" | "anthropic" | "gemini";
+  base_url: string;
+  note: string;
+};
+
+const PROVIDER_TEMPLATES: ProviderTemplate[] = [
+  { id: "openai", name: "OpenAI", protocol: "openai-compatible", base_url: "https://api.openai.com/v1", note: "官方直连" },
+  { id: "deepseek", name: "DeepSeek", protocol: "openai-compatible", base_url: "https://api.deepseek.com/v1", note: "官方直连" },
+  { id: "moonshot", name: "Moonshot", protocol: "openai-compatible", base_url: "https://api.moonshot.cn/v1", note: "Kimi 系列" },
+  { id: "zhipu", name: "智谱 GLM", protocol: "openai-compatible", base_url: "https://open.bigmodel.cn/api/paas/v4", note: "GLM 系列" },
+  { id: "openrouter", name: "OpenRouter", protocol: "openai-compatible", base_url: "https://openrouter.ai/api/v1", note: "聚合中转" },
+  { id: "claude", name: "Anthropic Claude", protocol: "anthropic", base_url: "https://api.anthropic.com/v1", note: "Claude 系列" },
+  { id: "makersuite", name: "Google Gemini", protocol: "gemini", base_url: "https://generativelanguage.googleapis.com/v1beta", note: "Gemini 系列" },
+  { id: "custom", name: "本地端点", protocol: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", note: "Ollama / LM Studio" },
+];
+
 function providerModelPrefix(providerId: string) {
   return providerId ? `${providerId}/` : "";
 }
@@ -3965,15 +3981,34 @@ function providerCardHtml(provider: ProviderView, builtin: boolean) {
   </article>`;
 }
 
+function providerCatalogHtml(): string {
+  return PROVIDER_TEMPLATES.map((item) => (
+    `<button class="provider-catalog-item" type="button" role="listitem" data-provider-template="${escapeHtml(item.id)}">`
+    + `<span class="provider-catalog-mark" aria-hidden="true">${escapeHtml(item.name.slice(0, 1))}</span>`
+    + `<span class="provider-catalog-copy"><b>${escapeHtml(item.name)}</b><small>${escapeHtml(item.base_url)}</small></span>`
+    + `<span class="provider-catalog-note">${escapeHtml(item.note)}</span>`
+    + `</button>`
+  )).join("");
+}
+
 function renderProviders() {
   if (!el.modelProviderList) return;
   const data = state.providers;
   if (!data) {
     el.modelProviderList.innerHTML = `<p class="provider-empty">没有读到服务商列表。服务端可能还是旧版本。</p>`;
     if (el.modelProviderAdd) el.modelProviderAdd.hidden = true;
+    if (el.providerAddChoices) el.providerAddChoices.hidden = true;
+    if (el.providerCatalog) el.providerCatalog.hidden = true;
     return;
   }
-  if (el.modelProviderAdd) el.modelProviderAdd.hidden = Boolean(state.providerEditing);
+  const choosing = !state.providerEditing;
+  if (el.modelProviderAdd) el.modelProviderAdd.hidden = !choosing || state.providerAddMode !== "";
+  if (el.providerAddChoices) el.providerAddChoices.hidden = !choosing || state.providerAddMode !== "";
+  if (el.providerCatalog) {
+    const show = choosing && state.providerAddMode === "catalog";
+    el.providerCatalog.hidden = !show;
+    if (show) el.providerCatalog.innerHTML = providerCatalogHtml();
+  }
   el.modelProviderList.innerHTML = [
     providerCardHtml(data.default, true),
     ...data.providers.map((item) => providerCardHtml(item, false)),
@@ -4047,9 +4082,10 @@ function syncProviderInputs() {
   renderProviderModels();
 }
 
-function editProvider(provider: ProviderView | null) {
+function editProvider(provider: ProviderView | null, template?: ProviderTemplate) {
   state.providerError = "";
   state.providerDeleteArmed = "";
+  state.providerAddMode = "";
   state.providerEditing = provider
     ? {
         id: provider.id,
@@ -4063,9 +4099,9 @@ function editProvider(provider: ProviderView | null) {
     : {
         id: null,
         builtin: false,
-        name: "",
-        protocol: "openai-compatible",
-        base_url: "",
+        name: template?.name || "",
+        protocol: template?.protocol || "openai-compatible",
+        base_url: template?.base_url || "",
         has_key: false,
         models: [],
       };
@@ -4401,27 +4437,33 @@ function modelHintText(modelId: string) {
 }
 
 async function refreshRoleSettings() {
+  // 角色配置先单独落地：模型列表要走网关卡，网关慢或掉线时不能把座位标题一起拖住。
   try {
-    const [roles, models, settings, providers, server] = await Promise.all([
-      getJSON("/api/agent/roles"),
-      getJSON("/api/models").then((value) => ({ value, error: "" })).catch((err) => ({ value: null, error: errorMessage(err) })),
-      getJSON("/api/settings").catch(() => null),
-      getJSON("/api/agent/providers").catch(() => null),
-      getJSON("/api/server").catch(() => null),
-    ]);
-    state.roleSettings = roles;
-    state.models = Array.isArray(models.value?.models) ? models.value.models : [];
-    state.modelsError = models.error;
-    state.providers = providers && Array.isArray(providers.providers) ? providers : null;
-    const serverContext = Number(server?.max_context);
-    state.serverMaxContext = Number.isFinite(serverContext) && serverContext > 0 ? serverContext : 0;
-    const provider = String(settings?.provider || "").trim();
-    state.providerName = provider ? providerLabel(provider) : "模型网关";
-    state.providerBase = String(settings?.api_base || "").trim();
+    state.roleSettings = await getJSON("/api/agent/roles");
   } catch (err) {
     state.roleSettings = null;
     toast(`读取角色设置失败：${errorMessage(err)}`, true);
   }
+  updateRoleMenuMeta();
+  renderModelSeat();
+  renderRoleSettings();
+  if (el.modelMenu && !el.modelMenu.hidden) renderModelMenu();
+
+  // 目录类信息各自兜底，慢的那个只影响自己的面板。
+  const [models, settings, providers, server] = await Promise.all([
+    getJSON("/api/models").then((value) => ({ value, error: "" })).catch((err) => ({ value: null, error: errorMessage(err) })),
+    getJSON("/api/settings").catch(() => null),
+    getJSON("/api/agent/providers").catch(() => null),
+    getJSON("/api/server").catch(() => null),
+  ]);
+  state.models = Array.isArray(models.value?.models) ? models.value.models : [];
+  state.modelsError = models.error;
+  state.providers = providers && Array.isArray(providers.providers) ? providers : null;
+  const serverContext = Number(server?.max_context);
+  state.serverMaxContext = Number.isFinite(serverContext) && serverContext > 0 ? serverContext : 0;
+  const provider = String(settings?.provider || "").trim();
+  state.providerName = provider ? providerLabel(provider) : "模型网关";
+  state.providerBase = String(settings?.api_base || "").trim();
   updateRoleMenuMeta();
   renderRoleSettings();
   renderProviders();
@@ -4506,6 +4548,7 @@ function openRoleSettings(tab: "providers" | "workspaces" = "providers") {
   if (!el.roleSettingsDialog) return;
   state.roleSettingsTarget = state.role;
   state.providerEditing = null;
+  state.providerAddMode = "";
   state.providerError = "";
   setModelSettingsTab(tab);
   renderRoleSettings();
@@ -4919,7 +4962,7 @@ function bind() {
 
   installSlashCommands();
 
-  el.composerCmdBtn?.addEventListener("click", (event: MouseEvent) => {
+  el.composerAddBtn?.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
     toggleSlashMenu();
   });
@@ -4949,27 +4992,10 @@ function bind() {
     if (thread.scrollTop !== before) event.preventDefault();
   }, { passive: false });
 
+  // 左侧那颗 `+` 就是命令台入口：点一下铺出 `/`，再点收起；附件在 /files 里。
   el.composerAddBtn?.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
-    toggleComposerAddMenu();
-  });
-  el.composerAddMenu?.addEventListener("click", (event: MouseEvent) => {
-    const item = (event.target as HTMLElement).closest<HTMLElement>("[data-add-action]");
-    if (!item) return;
-    event.stopPropagation();
-    toggleComposerAddMenu(false);
-    const action = item.dataset.addAction;
-    if (action === "files") {
-      el.composerFileInput?.click();
-      return;
-    }
-    if (action === "settings") {
-      openSettings("run");
-      return;
-    }
-    if (action === "coding") {
-      el.codingModeBtn?.click();
-    }
+    toggleSlashMenu();
   });
   el.composerFileInput?.addEventListener("change", () => {
     const picked = el.composerFileInput.files ? [...el.composerFileInput.files] : [];
@@ -5024,14 +5050,10 @@ function bind() {
     if (state.contextPopOpen && !target.closest("#contextPop") && !target.closest("#contextMeterBtn")) {
       toggleContextPop(false);
     }
-    if (el.composerAddMenu?.hidden === false && !target.closest("#composerAddMenu") && !target.closest("#composerAddBtn")) {
-      toggleComposerAddMenu(false);
-    }
   });
   document.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     if (state.contextPopOpen) toggleContextPop(false);
-    if (el.composerAddMenu?.hidden === false) toggleComposerAddMenu(false);
   });
 
   el.startBtn.addEventListener("click", (event: MouseEvent) => {
@@ -5118,7 +5140,30 @@ function bind() {
   for (const tab of el.modelSettingsTabs) {
     tab.addEventListener("click", () => setModelSettingsTab(tab.dataset.modelSettingsTab === "workspaces" ? "workspaces" : "providers"));
   }
-  el.modelProviderAdd?.addEventListener("click", () => editProvider(null));
+  // 添加服务商先让你选「内置目录 / 自定义端点」，跟 DSH 的两档添加一致。
+  el.modelProviderAdd?.addEventListener("click", () => {
+    state.providerAddMode = "";
+    state.providerError = "";
+    renderProviders();
+    el.providerAddChoices?.querySelector<HTMLElement>("[data-provider-add-mode='catalog']")?.focus();
+  });
+  el.providerAddChoices?.addEventListener("click", (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-add-mode]");
+    if (!button) return;
+    const mode = button.dataset.providerAddMode;
+    if (mode === "catalog") {
+      state.providerAddMode = "catalog";
+      renderProviders();
+      return;
+    }
+    editProvider(null);
+  });
+  el.providerCatalog?.addEventListener("click", (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-template]");
+    if (!button) return;
+    const template = PROVIDER_TEMPLATES.find((item) => item.id === button.dataset.providerTemplate);
+    if (template) editProvider(null, template);
+  });
   el.modelProviderList?.addEventListener("click", (event: MouseEvent) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-edit]");
     if (!button) return;
