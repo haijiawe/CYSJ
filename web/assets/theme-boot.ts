@@ -2,7 +2,7 @@
 // 与 theme.ts 共用同一个 localStorage key 和四个主题 id。
 
 const key = "dimworld.theme";
-const ids = ["sakura", "sky", "night", "paper"] as const;
+const ids = ["sakura", "sky", "night", "paper", "cyber", "manga", "ukiyo"] as const;
 
 let saved: string | null = null;
 try {

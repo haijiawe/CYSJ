@@ -28,6 +28,24 @@ export const THEMES = [
     note: "舞台 · 幕布 · 脚灯",
     code: "04",
   },
+  {
+    id: "cyber",
+    name: "赛博终端",
+    note: "霓虹 · HUD · 扫描线",
+    code: "05",
+  },
+  {
+    id: "manga",
+    name: "黑白漫画",
+    note: "网点 · 分镜 · 对白",
+    code: "06",
+  },
+  {
+    id: "ukiyo",
+    name: "浮世绘",
+    note: "海浪 · 金箔 · 蓝墨",
+    code: "07",
+  },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]["id"];

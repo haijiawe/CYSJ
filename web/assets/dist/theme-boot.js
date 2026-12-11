@@ -1,1 +1,1 @@
-var a="dimworld.theme",s=["sakura","sky","night","paper"],t=null;try{t=localStorage.getItem(a)}catch{}var o=t&&s.includes(t)?t:"sakura";for(let e of s)document.body.classList.toggle(`theme-${e}`,e===o);document.body.dataset.theme=o;
+var o="dimworld.theme",s=["sakura","sky","night","paper","cyber","manga","ukiyo"],t=null;try{t=localStorage.getItem(o)}catch{}var a=t&&s.includes(t)?t:"sakura";for(let e of s)document.body.classList.toggle(`theme-${e}`,e===a);document.body.dataset.theme=a;

@@ -3127,3 +3127,1432 @@ body.human[data-theme] #messages .empty-state .empty-action:hover {
     transition: none;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   第四轮：实验主题 / EXPERIMENTAL THEMES
+   在四套场景主题之外，再走三条完全不同的美术方向：
+   赛博终端、黑白漫画、浮世绘。仍然只使用 CSS，不引入位图。
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── 05 赛博终端 / CYBER TERMINAL ───────────────────────────── */
+
+body.human[data-theme="cyber"] {
+  --paper: #050a13;
+  --paper-rgb: 5, 10, 19;
+  --paper-raised: #081422;
+  --paper-raised-rgb: 8, 20, 34;
+  --paper-deep: #030710;
+  --paper-deep-rgb: 3, 7, 16;
+  --forest: #06111e;
+  --forest-deep: #02060d;
+  --forest-rgb: 6, 17, 30;
+  --ink: #e7fbff;
+  --ink-rgb: 231, 251, 255;
+  --ink-soft: #b7e8f2;
+  --muted: #7da6b8;
+  --faint: #527585;
+  --wine: #00e5ff;
+  --wine-rgb: 0, 229, 255;
+  --wine-deep: #007c99;
+  --wine-soft: rgba(0, 229, 255, .10);
+  --gold: #ff2d95;
+  --gold-rgb: 255, 45, 149;
+  --gold-soft: rgba(255, 45, 149, .12);
+  --line: rgba(0, 229, 255, .16);
+  --line-strong: rgba(0, 229, 255, .30);
+  --sidebar-ink: #dffcff;
+  --sidebar-ink-rgb: 223, 252, 255;
+  --field-bg: #071422;
+  --anime-accent: #00e5ff;
+  --anime-accent-2: #ff2d95;
+  --anime-accent-rgb: 0, 229, 255;
+  --anime-panel: rgba(4, 14, 26, .78);
+  --anime-panel-strong: rgba(5, 17, 30, .93);
+  --anime-card: rgba(7, 23, 39, .80);
+  --anime-card-hover: rgba(10, 32, 52, .97);
+  --anime-border: rgba(95, 235, 255, .24);
+  --anime-line: rgba(95, 235, 255, .15);
+  --anime-shadow: rgba(0, 0, 0, .82);
+  --anime-glow: rgba(0, 229, 255, .26);
+  --anime-ink: #e7fbff;
+  --anime-muted: #86b6c7;
+  --anime-outline: rgba(95, 235, 255, .46);
+}
+
+body.human[data-theme="cyber"]::before {
+  opacity: 1;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 48%, rgba(0, 0, 0, .72) 76%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0 48%, rgba(0, 0, 0, .72) 76%, transparent 100%);
+  background-color: #02060c;
+  background-image:
+    radial-gradient(ellipse 52% 38% at 50% 0%, rgba(0, 229, 255, .16), transparent 72%),
+    radial-gradient(ellipse 34% 28% at 88% 8%, rgba(255, 45, 149, .14), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(0, 229, 255, .09) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(0deg, rgba(0, 229, 255, .06) 0 1px, transparent 1px 64px),
+    linear-gradient(180deg, #06111f 0%, #02060d 74%, #000 100%);
+  background-size: auto;
+  background-repeat: no-repeat;
+}
+
+body.human[data-theme="cyber"]::after {
+  display: block;
+  opacity: .34;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, .55) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, transparent 0 22%, rgba(0, 229, 255, .06) 48%, rgba(0, 0, 0, .54) 100%);
+  background-size: auto;
+  background-repeat: repeat, no-repeat;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+body.human[data-theme="cyber"] .topbar {
+  border-bottom: 1px solid rgba(0, 229, 255, .22);
+  background: linear-gradient(180deg, rgba(2, 8, 15, .95), rgba(5, 16, 28, .74));
+  box-shadow: 0 1px 0 rgba(0, 229, 255, .12), 0 18px 40px -30px #00e5ff;
+}
+
+body.human[data-theme="cyber"] .topbar::after {
+  background: linear-gradient(90deg, transparent, #00e5ff, #ff2d95, transparent);
+  opacity: .9;
+}
+
+body.human[data-theme="cyber"] .topbar-brand {
+  border-right: 1px solid rgba(0, 229, 255, .20);
+  background: linear-gradient(180deg, #030b14, #050f1b);
+}
+
+body.human[data-theme="cyber"] .brand-mark {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  color: #021016;
+  background: #00e5ff;
+  box-shadow: 0 0 18px rgba(0, 229, 255, .48);
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .theme-trigger {
+  border: 1px solid rgba(0, 229, 255, .34);
+  border-radius: 0;
+  color: #dffcff;
+  background: rgba(0, 229, 255, .06);
+  box-shadow: inset 0 0 0 1px rgba(0, 229, 255, .08);
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+
+body.human[data-theme="cyber"] .theme-menu {
+  border: 1px solid rgba(0, 229, 255, .30);
+  border-radius: 0;
+  background: rgba(3, 12, 22, .97);
+  box-shadow: 0 28px 70px -24px #00e5ff, inset 0 0 0 1px rgba(0, 229, 255, .08);
+}
+
+body.human[data-theme="cyber"] .theme-menu-head {
+  color: #dffcff;
+  font-family: var(--ui);
+  letter-spacing: .12em;
+}
+
+body.human[data-theme="cyber"] .theme-option {
+  border-radius: 0;
+}
+
+body.human[data-theme="cyber"] .theme-option.is-on {
+  border-color: rgba(0, 229, 255, .64);
+  background: linear-gradient(90deg, rgba(0, 229, 255, .18), rgba(255, 45, 149, .04));
+  box-shadow: inset 3px 0 0 #00e5ff, 0 0 18px -8px rgba(0, 229, 255, .8);
+}
+
+body.human[data-theme="cyber"] .agent-sidebar {
+  border-right-color: rgba(0, 229, 255, .20);
+  background:
+    radial-gradient(circle at 8px 8px, rgba(0, 229, 255, .16) 1.5px, transparent 2px) 0 0 / 18px 18px,
+    radial-gradient(ellipse 240px 160px at 0% 0%, rgba(255, 45, 149, .18), transparent 72%),
+    linear-gradient(180deg, #07131f, #02060c);
+}
+
+body.human[data-theme="cyber"] .agent-head {
+  border-bottom-color: rgba(0, 229, 255, .18);
+  background: linear-gradient(180deg, rgba(5, 16, 28, .88), rgba(3, 10, 18, .48));
+}
+
+body.human[data-theme="cyber"] .head-copy h1 {
+  color: #eaffff;
+  font-family: var(--ui);
+  font-size: 20px;
+  letter-spacing: .04em;
+}
+
+body.human[data-theme="cyber"] .agent-status {
+  border-color: rgba(0, 229, 255, .34);
+  color: #00e5ff;
+  background: rgba(0, 229, 255, .08);
+  border-radius: 0;
+}
+
+body.human[data-theme="cyber"] .thread-empty {
+  border: 1px solid rgba(0, 229, 255, .36);
+  border-top: 2px solid #00e5ff;
+  border-radius: 0;
+  background:
+    linear-gradient(90deg, rgba(0, 229, 255, .05) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(0deg, rgba(0, 229, 255, .04) 1px, transparent 1px) 0 0 / 48px 48px,
+    radial-gradient(ellipse 380px 200px at 88% -8%, rgba(255, 45, 149, .18), transparent 70%),
+    linear-gradient(150deg, rgba(4, 16, 28, .92), rgba(3, 10, 18, .97));
+  box-shadow: 0 0 0 1px rgba(0, 229, 255, .08), 0 0 48px -18px rgba(0, 229, 255, .56), 18px 18px 0 -12px rgba(0, 229, 255, .12);
+}
+
+body.human[data-theme="cyber"] .thread-empty::before {
+  content: "05";
+  color: rgba(0, 229, 255, .10);
+  font-family: var(--ui);
+  -webkit-text-stroke: 1px rgba(0, 229, 255, .28);
+  text-shadow: 12px 12px 0 rgba(0, 229, 255, .035);
+}
+
+body.human[data-theme="cyber"] .thread-empty::after {
+  content: "CYBER // NEON";
+  color: rgba(0, 229, 255, .58);
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .agent-badge {
+  width: 48px;
+  height: 48px;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  color: #021016;
+  background: #00e5ff;
+  box-shadow: 0 0 20px rgba(0, 229, 255, .35);
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .thread-empty .eyebrow {
+  border-radius: 0;
+  border-color: rgba(0, 229, 255, .36);
+  color: #00e5ff;
+  background: rgba(0, 229, 255, .08);
+}
+
+body.human[data-theme="cyber"] .thread-empty .eyebrow::after {
+  content: " / NODE 05";
+  color: #86b6c7;
+}
+
+body.human[data-theme="cyber"] .thread-empty h2 {
+  color: #eaffff;
+  font-family: var(--ui);
+  font-size: clamp(32px, 3.6vw, 44px);
+  letter-spacing: -.02em;
+}
+
+body.human[data-theme="cyber"] .thread-empty h2::after {
+  height: 3px;
+  border-radius: 0;
+  background: linear-gradient(90deg, #00e5ff, #ff2d95);
+  box-shadow: 0 0 18px rgba(0, 229, 255, .55);
+}
+
+body.human[data-theme="cyber"] .thread-lead {
+  color: #86b6c7;
+}
+
+body.human[data-theme="cyber"] .suggestion {
+  border: 1px solid rgba(0, 229, 255, .26);
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  background: rgba(5, 20, 34, .84);
+  box-shadow: 3px 3px 0 rgba(0, 229, 255, .10);
+}
+
+body.human[data-theme="cyber"] .suggestion:nth-child(even) {
+  border-left: 1px solid rgba(0, 229, 255, .26);
+}
+
+body.human[data-theme="cyber"] .suggestion:hover,
+body.human[data-theme="cyber"] .suggestion:focus-visible {
+  border-color: #00e5ff;
+  background: rgba(8, 29, 47, .98);
+  box-shadow: 4px 4px 0 rgba(255, 45, 149, .24), 0 0 22px -8px rgba(0, 229, 255, .9);
+}
+
+body.human[data-theme="cyber"] .suggestion::before {
+  border-radius: 0;
+  border-color: rgba(0, 229, 255, .36);
+  color: #00e5ff;
+  background: rgba(0, 229, 255, .08);
+  font-family: var(--ui);
+  transform: none;
+}
+
+body.human[data-theme="cyber"] .suggestion span {
+  color: #e7fbff;
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .suggestion small {
+  color: #86b6c7;
+}
+
+body.human[data-theme="cyber"] .thread-empty .suggestion:last-child {
+  background: linear-gradient(104deg, rgba(0, 229, 255, .15), rgba(255, 45, 149, .07) 58%, rgba(5, 20, 34, .86));
+}
+
+body.human[data-theme="cyber"] .agent-composer-box,
+body.human[data-theme="cyber"] .composer {
+  border: 1px solid rgba(0, 229, 255, .28);
+  border-radius: 0;
+  background: rgba(3, 12, 22, .94);
+  box-shadow: 0 0 0 1px rgba(0, 229, 255, .06), 0 24px 54px -30px #00e5ff;
+}
+
+body.human[data-theme="cyber"] .agent-composer-box:focus-within {
+  border-color: #00e5ff;
+  box-shadow: 0 0 0 3px rgba(0, 229, 255, .10), 0 0 34px -12px rgba(0, 229, 255, .65);
+}
+
+body.human[data-theme="cyber"] .agent-composer-box textarea,
+body.human[data-theme="cyber"] .composer textarea {
+  color: #e7fbff;
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .agent-send-btn {
+  border-radius: 0;
+  color: #021016;
+  background: #00e5ff;
+  box-shadow: 3px 3px 0 rgba(255, 45, 149, .34), 0 0 20px -8px #00e5ff;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+
+body.human[data-theme="cyber"] .composer::before {
+  content: "INPUT // 下一句";
+  border-radius: 0;
+  border-color: rgba(0, 229, 255, .34);
+  color: #00e5ff;
+  background: #04101d;
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .message-content,
+body.human[data-theme="cyber"] .app:not(.is-read) #messages .msg .bubble {
+  border-radius: 0;
+  border-left: 3px solid #00e5ff;
+  background: rgba(4, 16, 28, .92);
+  box-shadow: 0 12px 30px -30px #000;
+}
+
+body.human[data-theme="cyber"] .app:not(.is-read) #messages .msg.user .bubble {
+  border-right: 3px solid #ff2d95;
+  border-left: 1px solid rgba(0, 229, 255, .18);
+  border-radius: 0;
+}
+
+body.human[data-theme="cyber"] .main,
+body.human[data-theme="cyber"] .app:not(.is-read) .main {
+  background: linear-gradient(180deg, rgba(2, 8, 15, .12), rgba(2, 7, 13, .50) 52%, rgba(1, 4, 8, .86));
+}
+
+body.human[data-theme="cyber"] .chat-head,
+body.human[data-theme="cyber"] .scene-strip {
+  border-color: rgba(0, 229, 255, .16);
+  background: rgba(4, 14, 25, .42);
+}
+
+body.human[data-theme="cyber"] .new-chat-btn {
+  border-radius: 0;
+  border-color: rgba(0, 229, 255, .30);
+  background: linear-gradient(135deg, rgba(0, 229, 255, .16), rgba(255, 45, 149, .06));
+}
+
+body.human[data-theme="cyber"] .new-chat-plus {
+  border-radius: 0;
+  color: #021016;
+  background: #00e5ff;
+}
+
+body.human[data-theme="cyber"] #messages .empty-state {
+  border-radius: 0;
+  box-shadow: 8px 8px 0 rgba(0, 229, 255, .10), 0 0 40px -16px #00e5ff;
+}
+
+body.human[data-theme="cyber"] #messages .empty-state strong {
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] #messages .empty-state strong::before { content: "STAGE 05"; }
+body.human[data-theme="cyber"] #messages .empty-state strong::after { content: "CONNECT / SCENE 05"; }
+body.human[data-theme="cyber"] #messages .empty-state::before { content: "05"; }
+body.human[data-theme="cyber"] #messages .empty-state::after { content: "SCENE 05"; }
+
+
+/* ── 06 黑白漫画 / INK & PANEL ──────────────────────────────── */
+
+body.human[data-theme="manga"] {
+  --paper: #f3efe4;
+  --paper-rgb: 243, 239, 228;
+  --paper-raised: #fffdf7;
+  --paper-raised-rgb: 255, 253, 247;
+  --paper-deep: #e9e2d2;
+  --paper-deep-rgb: 233, 226, 210;
+  --forest: #151515;
+  --forest-deep: #0a0a0a;
+  --forest-rgb: 21, 21, 21;
+  --ink: #111111;
+  --ink-rgb: 17, 17, 17;
+  --ink-soft: #242424;
+  --muted: #56524a;
+  --faint: #7c766c;
+  --wine: #e3002b;
+  --wine-rgb: 227, 0, 43;
+  --wine-deep: #9e001e;
+  --wine-soft: rgba(227, 0, 43, .09);
+  --gold: #111111;
+  --gold-rgb: 17, 17, 17;
+  --gold-soft: rgba(17, 17, 17, .07);
+  --line: rgba(17, 17, 17, .26);
+  --line-strong: rgba(17, 17, 17, .56);
+  --sidebar-ink: #fffdf7;
+  --sidebar-ink-rgb: 255, 253, 247;
+  --field-bg: #fffdf7;
+  --anime-accent: #e3002b;
+  --anime-accent-2: #111111;
+  --anime-accent-rgb: 227, 0, 43;
+  --anime-panel: rgba(255, 253, 246, .93);
+  --anime-panel-strong: #fffdf6;
+  --anime-card: #fffdf7;
+  --anime-card-hover: #ffffff;
+  --anime-border: #111111;
+  --anime-line: rgba(17, 17, 17, .20);
+  --anime-shadow: rgba(17, 17, 17, .92);
+  --anime-glow: rgba(227, 0, 43, .14);
+  --anime-ink: #111111;
+  --anime-muted: #4b4b4b;
+  --anime-outline: #101010;
+}
+
+body.human[data-theme="manga"]::before {
+  opacity: 1;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 72%, rgba(0, 0, 0, .52) 88%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0 72%, rgba(0, 0, 0, .52) 88%, transparent 100%);
+  background-color: #f3efe4;
+  background-image:
+    radial-gradient(circle, rgba(0, 0, 0, .14) 1px, transparent 1.35px),
+    repeating-conic-gradient(from 202deg at 50% -12%, transparent 0 5deg, rgba(0, 0, 0, .038) 5deg 5.5deg, transparent 5.5deg 11deg),
+    linear-gradient(135deg, transparent 0 58%, rgba(0, 0, 0, .045) 58% 58.35%, transparent 58.35%),
+    linear-gradient(180deg, #fbf8f0, #eee7d8);
+  background-size: 9px 9px, auto, auto, auto;
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat;
+}
+
+body.human[data-theme="manga"]::after {
+  display: block;
+  opacity: .45;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, .035) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, transparent 0 65%, rgba(243, 239, 228, .9) 100%);
+  background-size: auto;
+  background-repeat: repeat, no-repeat;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+body.human[data-theme="manga"] .topbar {
+  border-bottom: 3px solid #111;
+  background: #fffdf6;
+  box-shadow: 0 4px 0 rgba(17, 17, 17, .13);
+}
+
+body.human[data-theme="manga"] .topbar::after {
+  height: 1px;
+  background: #111;
+  opacity: 1;
+}
+
+body.human[data-theme="manga"] .topbar-brand {
+  border-right: 3px solid #111;
+  background: #111;
+}
+
+body.human[data-theme="manga"] .brand-mark {
+  clip-path: none;
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #111;
+  background: #fffdf6;
+  box-shadow: 3px 3px 0 #e3002b;
+  font-family: var(--serif);
+}
+
+body.human[data-theme="manga"] .theme-trigger {
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #111;
+  background: #fffdf6;
+  box-shadow: 3px 3px 0 #111;
+}
+
+body.human[data-theme="manga"] .theme-trigger:hover {
+  background: #fff;
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #111;
+}
+
+body.human[data-theme="manga"] .theme-menu {
+  border: 3px solid #111;
+  border-radius: 0;
+  background: #fffdf6;
+  box-shadow: 8px 8px 0 #111;
+}
+
+body.human[data-theme="manga"] .theme-menu-head {
+  border-bottom: 2px solid #111;
+  color: #111;
+  font-family: var(--serif);
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+body.human[data-theme="manga"] .theme-option {
+  border-radius: 0;
+}
+
+body.human[data-theme="manga"] .theme-option:hover {
+  background: #fff;
+  border-color: #111;
+}
+
+body.human[data-theme="manga"] .theme-option.is-on {
+  border-color: #111;
+  background: #111;
+  box-shadow: 4px 4px 0 #e3002b;
+}
+
+body.human[data-theme="manga"] .theme-option.is-on .theme-copy b,
+body.human[data-theme="manga"] .theme-option.is-on .theme-copy small,
+body.human[data-theme="manga"] .theme-option.is-on .theme-code {
+  color: #fffdf6;
+}
+
+body.human[data-theme="manga"] .agent-sidebar {
+  border-right: 3px solid #111;
+  background:
+    radial-gradient(circle at 8px 8px, rgba(255, 255, 255, .10) 1.2px, transparent 1.6px) 0 0 / 15px 15px,
+    linear-gradient(180deg, #171717, #0b0b0b);
+}
+
+body.human[data-theme="manga"] .new-chat-btn {
+  border: 2px solid #fffdf6;
+  border-radius: 0;
+  color: #111;
+  background: #fffdf6;
+  box-shadow: 4px 4px 0 #e3002b;
+}
+
+body.human[data-theme="manga"] .new-chat-btn:hover {
+  color: #111;
+  background: #fff;
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #e3002b;
+}
+
+body.human[data-theme="manga"] .new-chat-plus {
+  border-radius: 0;
+  color: #fffdf6;
+  background: #111;
+}
+
+body.human[data-theme="manga"] .agent-head {
+  border-bottom: 3px solid #111;
+  background: #fffdf6;
+}
+
+body.human[data-theme="manga"] .head-copy h1 {
+  color: #111;
+  font-family: var(--serif);
+  font-size: 27px;
+  letter-spacing: -.01em;
+}
+
+body.human[data-theme="manga"] .agent-status {
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #e3002b;
+  background: #fffdf6;
+  font-weight: 700;
+}
+
+body.human[data-theme="manga"] .thread-empty {
+  border: 4px solid #111;
+  border-radius: 0;
+  background:
+    radial-gradient(circle, rgba(0, 0, 0, .09) 1px, transparent 1.3px) 0 0 / 7px 7px,
+    #fffdf6;
+  box-shadow: 10px 10px 0 #111;
+}
+
+body.human[data-theme="manga"] .thread-empty::before {
+  content: "06";
+  color: transparent;
+  font-family: var(--serif);
+  -webkit-text-stroke: 2px rgba(17, 17, 17, .18);
+  text-shadow: 8px 8px 0 rgba(227, 0, 43, .06);
+}
+
+body.human[data-theme="manga"] .thread-empty::after {
+  content: "INK / PANEL";
+  color: #111;
+  font-family: var(--serif);
+  font-weight: 700;
+  letter-spacing: .10em;
+}
+
+body.human[data-theme="manga"] .agent-badge {
+  width: 46px;
+  height: 46px;
+  clip-path: none;
+  border: 3px solid #111;
+  border-radius: 0;
+  color: #fffdf6;
+  background: #111;
+  box-shadow: 4px 4px 0 #e3002b;
+  font-family: var(--serif);
+}
+
+body.human[data-theme="manga"] .thread-empty .eyebrow {
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #111;
+  background: #fffdf6;
+  font-weight: 700;
+}
+
+body.human[data-theme="manga"] .thread-empty .eyebrow::before {
+  background: #e3002b;
+}
+
+body.human[data-theme="manga"] .thread-empty .eyebrow::after {
+  content: " / PANEL 06";
+  color: #56524a;
+}
+
+body.human[data-theme="manga"] .thread-empty h2 {
+  color: #111;
+  font-family: var(--serif);
+  font-size: clamp(38px, 4.6vw, 54px);
+  font-weight: 900;
+  letter-spacing: -.035em;
+}
+
+body.human[data-theme="manga"] .thread-empty h2::after {
+  width: 96px;
+  height: 6px;
+  border-radius: 0;
+  background: #e3002b;
+  transform: none;
+}
+
+body.human[data-theme="manga"] .thread-lead {
+  color: #56524a;
+}
+
+body.human[data-theme="manga"] .suggestion {
+  border: 3px solid #111;
+  border-radius: 0;
+  background: #fffdf7;
+  box-shadow: 5px 5px 0 #111;
+}
+
+body.human[data-theme="manga"] .suggestion:hover,
+body.human[data-theme="manga"] .suggestion:focus-visible {
+  border-color: #111;
+  background: #fff;
+  transform: translate(-2px, -2px);
+  box-shadow: 7px 7px 0 #111;
+}
+
+body.human[data-theme="manga"] .suggestion::before {
+  width: 26px;
+  height: 26px;
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #fffdf6;
+  background: #e3002b;
+  font-family: var(--serif);
+  transform: none;
+}
+
+body.human[data-theme="manga"] .suggestion span {
+  color: #111;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+body.human[data-theme="manga"] .suggestion small {
+  color: #56524a;
+}
+
+body.human[data-theme="manga"] .thread-empty .suggestion:last-child {
+  border-color: #111;
+  background: #111;
+  box-shadow: 6px 6px 0 #e3002b;
+}
+
+body.human[data-theme="manga"] .thread-empty .suggestion:last-child span,
+body.human[data-theme="manga"] .thread-empty .suggestion:last-child small {
+  color: #fffdf6;
+}
+
+body.human[data-theme="manga"] .thread-empty .suggestion:last-child::before {
+  border-color: #fffdf6;
+  color: #111;
+  background: #fffdf6;
+}
+
+body.human[data-theme="manga"] .agent-composer-box,
+body.human[data-theme="manga"] .composer {
+  border: 3px solid #111;
+  border-radius: 0;
+  background: #fffdf7;
+  box-shadow: 7px 7px 0 #111;
+}
+
+body.human[data-theme="manga"] .agent-composer-box:focus-within {
+  box-shadow: 7px 7px 0 #e3002b;
+}
+
+body.human[data-theme="manga"] .agent-composer-box textarea,
+body.human[data-theme="manga"] .composer textarea {
+  color: #111;
+  font-family: var(--serif);
+  font-size: 16px;
+}
+
+body.human[data-theme="manga"] .agent-send-btn {
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #fffdf6;
+  background: #111;
+  box-shadow: 4px 4px 0 #e3002b;
+}
+
+body.human[data-theme="manga"] .agent-send-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #e3002b;
+}
+
+body.human[data-theme="manga"] .composer::before {
+  content: "PANEL / 下一句";
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #fffdf6;
+  background: #111;
+  font-family: var(--serif);
+  font-weight: 700;
+}
+
+body.human[data-theme="manga"] .message-content,
+body.human[data-theme="manga"] .app:not(.is-read) #messages .msg .bubble {
+  border: 3px solid #111;
+  border-left: 7px solid #e3002b;
+  border-radius: 0;
+  background: #fffdf7;
+  box-shadow: 6px 6px 0 #111;
+}
+
+body.human[data-theme="manga"] .app:not(.is-read) #messages .msg.user .bubble {
+  border-right: 7px solid #111;
+  border-left: 3px solid #111;
+  border-radius: 0;
+}
+
+body.human[data-theme="manga"] .main,
+body.human[data-theme="manga"] .app:not(.is-read) .main {
+  background:
+    repeating-linear-gradient(135deg, transparent 0 32px, rgba(17, 17, 17, .025) 32px 33px),
+    rgba(255, 253, 246, .42);
+}
+
+body.human[data-theme="manga"] .chat-head,
+body.human[data-theme="manga"] .scene-strip {
+  border-color: #111;
+  background: #fffdf6;
+}
+
+body.human[data-theme="manga"] #messages .empty-state {
+  border: 4px solid #111;
+  border-radius: 0;
+  background: #fffdf7;
+  box-shadow: 10px 10px 0 #111;
+}
+
+body.human[data-theme="manga"] #messages .empty-state strong {
+  color: #111;
+  font-family: var(--serif);
+  font-weight: 900;
+  letter-spacing: -.03em;
+}
+
+body.human[data-theme="manga"] #messages .empty-state strong::before { content: "STAGE 06"; }
+body.human[data-theme="manga"] #messages .empty-state strong::after { content: "PANEL / SCENE 06"; }
+body.human[data-theme="manga"] #messages .empty-state::before { content: "06"; }
+body.human[data-theme="manga"] #messages .empty-state::after { content: "SCENE 06"; }
+
+
+/* ── 07 浮世绘 / UKIYO-E WAVE ──────────────────────────────── */
+
+body.human[data-theme="ukiyo"] {
+  --paper: #0a1a29;
+  --paper-rgb: 10, 26, 41;
+  --paper-raised: #102638;
+  --paper-raised-rgb: 16, 38, 56;
+  --paper-deep: #06111c;
+  --paper-deep-rgb: 6, 17, 28;
+  --forest: #0d2233;
+  --forest-deep: #06111c;
+  --forest-rgb: 13, 34, 51;
+  --ink: #f6ead4;
+  --ink-rgb: 246, 234, 212;
+  --ink-soft: #e6d5b8;
+  --muted: #b8c9d4;
+  --faint: #7690a0;
+  --wine: #e0b15f;
+  --wine-rgb: 224, 177, 95;
+  --wine-deep: #a9772c;
+  --wine-soft: rgba(224, 177, 95, .10);
+  --gold: #74c9d8;
+  --gold-rgb: 116, 201, 216;
+  --gold-soft: rgba(116, 201, 216, .10);
+  --line: rgba(224, 177, 95, .20);
+  --line-strong: rgba(224, 177, 95, .42);
+  --sidebar-ink: #f6ead4;
+  --sidebar-ink-rgb: 246, 234, 212;
+  --field-bg: #0c2030;
+  --anime-accent: #e0b15f;
+  --anime-accent-2: #74c9d8;
+  --anime-accent-rgb: 224, 177, 95;
+  --anime-panel: rgba(9, 25, 40, .84);
+  --anime-panel-strong: rgba(12, 32, 50, .95);
+  --anime-card: rgba(13, 34, 53, .76);
+  --anime-card-hover: rgba(18, 44, 67, .97);
+  --anime-border: rgba(224, 177, 95, .38);
+  --anime-line: rgba(184, 214, 231, .16);
+  --anime-shadow: rgba(0, 0, 0, .68);
+  --anime-glow: rgba(224, 177, 95, .22);
+  --anime-ink: #f7ead4;
+  --anime-muted: #b3c9d6;
+  --anime-outline: rgba(224, 177, 95, .56);
+}
+
+body.human[data-theme="ukiyo"]::before {
+  opacity: 1;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 50%, rgba(0, 0, 0, .80) 78%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0 50%, rgba(0, 0, 0, .80) 78%, transparent 100%);
+  background-color: #071522;
+  background-image:
+    radial-gradient(circle at 84% 7%, #f8e9c3 0 4.0%, rgba(224, 177, 95, .34) 4.2% 8.0%, transparent 8.2%),
+    radial-gradient(circle at 50% 100%, transparent 0 24px, rgba(116, 201, 216, .18) 24px 26px, transparent 26px 50px),
+    radial-gradient(circle at 50% 100%, transparent 0 24px, rgba(224, 177, 95, .11) 24px 26px, transparent 26px 50px),
+    linear-gradient(180deg, #102a40 0%, #071522 58%, #030a12 100%);
+  background-size: auto, 100px 50px, 100px 50px, auto;
+  background-repeat: no-repeat, repeat, repeat, no-repeat;
+  background-position: 0 0, 0 0, 50px 25px, 0 0;
+}
+
+body.human[data-theme="ukiyo"]::after {
+  display: block;
+  opacity: .42;
+  background-image:
+    radial-gradient(circle, rgba(224, 177, 95, .10) 1px, transparent 1.4px),
+    linear-gradient(180deg, transparent 0 60%, rgba(3, 10, 18, .55) 100%);
+  background-size: 16px 16px, auto;
+  background-repeat: repeat, no-repeat;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+body.human[data-theme="ukiyo"] .topbar {
+  border-bottom: 1px solid rgba(224, 177, 95, .36);
+  background: linear-gradient(180deg, rgba(8, 23, 37, .96), rgba(10, 29, 45, .78));
+  box-shadow: 0 1px 0 rgba(224, 177, 95, .14), 0 18px 44px -32px #000;
+}
+
+body.human[data-theme="ukiyo"] .topbar::after {
+  background: linear-gradient(90deg, transparent, rgba(224, 177, 95, .9), rgba(116, 201, 216, .7), transparent);
+  opacity: .8;
+}
+
+body.human[data-theme="ukiyo"] .topbar-brand {
+  border-right: 1px solid rgba(224, 177, 95, .22);
+  background: linear-gradient(180deg, #0b2032, #071522);
+}
+
+body.human[data-theme="ukiyo"] .brand-mark {
+  color: #08131d;
+  background: linear-gradient(145deg, #f8e9c3, #e0b15f 54%, #b47f32);
+  box-shadow: 0 0 0 1px rgba(248, 233, 195, .28), 0 0 20px -6px rgba(224, 177, 95, .5);
+  font-family: var(--serif);
+}
+
+body.human[data-theme="ukiyo"] .theme-trigger {
+  border: 1px solid rgba(224, 177, 95, .42);
+  border-radius: 2px;
+  color: #f6ead4;
+  background: rgba(224, 177, 95, .07);
+  box-shadow: inset 0 0 0 1px rgba(224, 177, 95, .08);
+}
+
+body.human[data-theme="ukiyo"] .theme-menu {
+  border: 1px solid rgba(224, 177, 95, .40);
+  border-radius: 2px;
+  background: rgba(7, 21, 34, .98);
+  box-shadow: 0 30px 72px -26px #000, inset 0 0 0 1px rgba(224, 177, 95, .08);
+}
+
+body.human[data-theme="ukiyo"] .theme-menu-head {
+  color: #f6ead4;
+  font-family: var(--serif);
+  letter-spacing: .10em;
+}
+
+body.human[data-theme="ukiyo"] .theme-option {
+  border-radius: 2px;
+}
+
+body.human[data-theme="ukiyo"] .theme-option.is-on {
+  border-color: rgba(224, 177, 95, .72);
+  background: linear-gradient(90deg, rgba(224, 177, 95, .16), rgba(116, 201, 216, .04));
+  box-shadow: inset 3px 0 0 #e0b15f;
+}
+
+body.human[data-theme="ukiyo"] .agent-sidebar {
+  border-right-color: rgba(224, 177, 95, .24);
+  background:
+    radial-gradient(circle at 50% 100%, transparent 0 22px, rgba(116, 201, 216, .08) 22px 24px, transparent 24px 46px) 0 100% / 92px 46px repeat-x,
+    radial-gradient(ellipse 240px 160px at 0% 0%, rgba(224, 177, 95, .16), transparent 72%),
+    linear-gradient(180deg, #0d2233, #06111c);
+}
+
+body.human[data-theme="ukiyo"] .agent-head {
+  border-bottom-color: rgba(224, 177, 95, .20);
+  background: linear-gradient(180deg, rgba(13, 34, 51, .84), rgba(7, 21, 34, .56));
+}
+
+body.human[data-theme="ukiyo"] .head-copy h1 {
+  color: #f6ead4;
+  font-family: var(--serif);
+  font-size: 24px;
+}
+
+body.human[data-theme="ukiyo"] .agent-status {
+  border-color: rgba(224, 177, 95, .40);
+  border-radius: 2px;
+  color: #e0b15f;
+  background: rgba(224, 177, 95, .08);
+}
+
+body.human[data-theme="ukiyo"] .thread-empty {
+  border: 1px solid rgba(224, 177, 95, .52);
+  border-radius: 2px;
+  background:
+    radial-gradient(circle at 50% 100%, transparent 0 20px, rgba(116, 201, 216, .07) 20px 22px, transparent 22px 44px) 0 100% / 96px 48px repeat-x,
+    radial-gradient(ellipse 360px 180px at 88% -10%, rgba(224, 177, 95, .18), transparent 70%),
+    linear-gradient(150deg, rgba(12, 33, 51, .94), rgba(6, 17, 28, .98));
+  box-shadow: inset 0 0 0 1px rgba(224, 177, 95, .10), inset 0 0 0 7px rgba(4, 13, 22, .54), 0 32px 70px -38px #000;
+}
+
+body.human[data-theme="ukiyo"] .thread-empty::before {
+  content: "07";
+  color: transparent;
+  font-family: var(--serif);
+  -webkit-text-stroke: 1px rgba(224, 177, 95, .30);
+  text-shadow: 10px 10px 0 rgba(116, 201, 216, .05);
+}
+
+body.human[data-theme="ukiyo"] .thread-empty::after {
+  content: "UKIYO / WAVE";
+  color: rgba(224, 177, 95, .62);
+  font-family: var(--serif);
+  letter-spacing: .10em;
+}
+
+body.human[data-theme="ukiyo"] .agent-badge {
+  color: #08131d;
+  background: linear-gradient(145deg, #f8e9c3, #e0b15f 54%, #b47f32);
+  box-shadow: 0 0 0 1px rgba(248, 233, 195, .22), 0 0 18px -8px rgba(224, 177, 95, .7);
+  font-family: var(--serif);
+}
+
+body.human[data-theme="ukiyo"] .thread-empty .eyebrow {
+  border-radius: 2px;
+  border-color: rgba(224, 177, 95, .46);
+  color: #e0b15f;
+  background: rgba(224, 177, 95, .08);
+}
+
+body.human[data-theme="ukiyo"] .thread-empty .eyebrow::after {
+  content: " / WAVE 07";
+  color: #b3c9d6;
+}
+
+body.human[data-theme="ukiyo"] .thread-empty h2 {
+  color: #f6ead4;
+  font-family: var(--serif);
+  font-size: clamp(36px, 4.2vw, 50px);
+}
+
+body.human[data-theme="ukiyo"] .thread-empty h2::after {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #e0b15f, #74c9d8);
+  box-shadow: 0 0 16px rgba(224, 177, 95, .35);
+}
+
+body.human[data-theme="ukiyo"] .thread-lead {
+  color: #b3c9d6;
+}
+
+body.human[data-theme="ukiyo"] .suggestion {
+  border: 1px solid rgba(224, 177, 95, .32);
+  border-radius: 2px 12px 2px 12px;
+  background: rgba(13, 34, 53, .78);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, .22);
+}
+
+body.human[data-theme="ukiyo"] .suggestion:hover,
+body.human[data-theme="ukiyo"] .suggestion:focus-visible {
+  border-color: rgba(224, 177, 95, .78);
+  background: rgba(18, 44, 67, .98);
+  box-shadow: 5px 5px 0 rgba(224, 177, 95, .16), 0 0 24px -12px rgba(224, 177, 95, .7);
+}
+
+body.human[data-theme="ukiyo"] .suggestion::before {
+  border-radius: 2px;
+  border-color: rgba(224, 177, 95, .44);
+  color: #e0b15f;
+  background: rgba(224, 177, 95, .08);
+  font-family: var(--serif);
+  transform: none;
+}
+
+body.human[data-theme="ukiyo"] .suggestion span {
+  color: #f7ead4;
+  font-family: var(--serif);
+  font-size: 15px;
+}
+
+body.human[data-theme="ukiyo"] .suggestion small {
+  color: #b3c9d6;
+}
+
+body.human[data-theme="ukiyo"] .thread-empty .suggestion:last-child {
+  background: linear-gradient(104deg, rgba(224, 177, 95, .16), rgba(116, 201, 216, .08) 58%, rgba(13, 34, 53, .86));
+}
+
+body.human[data-theme="ukiyo"] .agent-composer-box,
+body.human[data-theme="ukiyo"] .composer {
+  border: 1px solid rgba(224, 177, 95, .38);
+  border-radius: 2px;
+  background: rgba(7, 21, 34, .94);
+  box-shadow: 0 26px 60px -34px #000, inset 0 0 0 1px rgba(224, 177, 95, .06);
+}
+
+body.human[data-theme="ukiyo"] .agent-composer-box:focus-within {
+  border-color: rgba(224, 177, 95, .76);
+  box-shadow: 0 0 0 3px rgba(224, 177, 95, .08), 0 0 32px -14px rgba(224, 177, 95, .6);
+}
+
+body.human[data-theme="ukiyo"] .agent-composer-box textarea,
+body.human[data-theme="ukiyo"] .composer textarea {
+  color: #f6ead4;
+  font-family: var(--serif);
+  font-size: 15px;
+}
+
+body.human[data-theme="ukiyo"] .agent-send-btn {
+  border-radius: 2px;
+  color: #08131d;
+  background: linear-gradient(145deg, #f8e9c3, #e0b15f 58%, #c08a3c);
+  box-shadow: 3px 3px 0 rgba(116, 201, 216, .22);
+}
+
+body.human[data-theme="ukiyo"] .composer::before {
+  content: "UKIYO / 下一句";
+  border-radius: 2px;
+  border-color: rgba(224, 177, 95, .36);
+  color: #e0b15f;
+  background: #0a1c2c;
+  font-family: var(--serif);
+}
+
+body.human[data-theme="ukiyo"] .message-content,
+body.human[data-theme="ukiyo"] .app:not(.is-read) #messages .msg .bubble {
+  border-radius: 2px;
+  border-left: 3px solid #e0b15f;
+  background: rgba(9, 25, 40, .92);
+}
+
+body.human[data-theme="ukiyo"] .app:not(.is-read) #messages .msg.user .bubble {
+  border-right: 3px solid #74c9d8;
+  border-left: 1px solid rgba(224, 177, 95, .18);
+  border-radius: 2px;
+}
+
+body.human[data-theme="ukiyo"] .main,
+body.human[data-theme="ukiyo"] .app:not(.is-read) .main {
+  background: linear-gradient(180deg, rgba(7, 21, 34, .16), rgba(6, 17, 28, .52) 54%, rgba(3, 10, 18, .88));
+}
+
+body.human[data-theme="ukiyo"] .chat-head,
+body.human[data-theme="ukiyo"] .scene-strip {
+  border-color: rgba(224, 177, 95, .18);
+  background: rgba(10, 26, 41, .42);
+}
+
+body.human[data-theme="ukiyo"] .new-chat-btn {
+  border-radius: 2px;
+  border-color: rgba(224, 177, 95, .40);
+  background: linear-gradient(135deg, rgba(224, 177, 95, .18), rgba(116, 201, 216, .06));
+}
+
+body.human[data-theme="ukiyo"] .new-chat-plus {
+  border-radius: 2px;
+  color: #08131d;
+  background: #e0b15f;
+}
+
+body.human[data-theme="ukiyo"] #messages .empty-state {
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(224, 177, 95, .10), 0 30px 64px -42px #000;
+}
+
+body.human[data-theme="ukiyo"] #messages .empty-state strong {
+  font-family: var(--serif);
+}
+
+body.human[data-theme="ukiyo"] #messages .empty-state strong::before { content: "STAGE 07"; }
+body.human[data-theme="ukiyo"] #messages .empty-state strong::after { content: "WAVE / SCENE 07"; }
+body.human[data-theme="ukiyo"] #messages .empty-state::before { content: "07"; }
+body.human[data-theme="ukiyo"] #messages .empty-state::after { content: "SCENE 07"; }
+
+
+/* 七套主题后，菜单需要一点滚动余量，但默认仍在一屏内。 */
+body.human[data-theme] .theme-menu {
+  max-height: min(72vh, 640px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--wine-rgb), .38) transparent;
+}
+
+body.human[data-theme="cyber"] .theme-menu,
+body.human[data-theme="ukiyo"] .theme-menu {
+  scrollbar-color: rgba(var(--anime-accent-rgb), .42) transparent;
+}
+
+body.human[data-theme] .theme-swatch {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, .14);
+}
+
+.theme-swatch-cyber {
+  background:
+    linear-gradient(90deg, transparent 0 46%, rgba(255, 45, 149, .95) 46% 50%, transparent 50%),
+    repeating-linear-gradient(0deg, rgba(0, 229, 255, .32) 0 1px, transparent 1px 5px),
+    linear-gradient(135deg, #02060d 0 54%, #063046 54% 76%, #00e5ff 76% 100%);
+}
+
+.theme-swatch-manga {
+  background:
+    radial-gradient(circle, rgba(17, 17, 17, .9) 1px, transparent 1.25px) 0 0 / 6px 6px,
+    linear-gradient(135deg, #fffdf7 0 58%, #e3002b 58% 63%, #111 63% 100%);
+}
+
+.theme-swatch-ukiyo {
+  background:
+    radial-gradient(circle at 72% 28%, #f8e9c3 0 11%, rgba(224, 177, 95, .7) 11% 16%, transparent 16.5%),
+    radial-gradient(circle at 50% 100%, transparent 0 9px, rgba(116, 201, 216, .75) 9px 11px, transparent 11px 21px) 0 100% / 42px 21px repeat-x,
+    linear-gradient(135deg, #123047 0 58%, #071522 58% 100%);
+}
+
+body.human[data-theme="manga"] .theme-swatch {
+  border-color: #111;
+}
+
+body.human[data-theme="manga"] .theme-swatch::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(17, 17, 17, .55);
+  pointer-events: none;
+}
+
+body.human[data-theme="manga"] .theme-option.is-on .theme-swatch::after {
+  border-color: rgba(255, 253, 246, .55);
+}
+
+@media (max-width: 720px) {
+  body.human[data-theme] .theme-menu {
+    max-height: min(70vh, 560px);
+  }
+
+  body.human[data-theme="manga"] .thread-empty {
+    box-shadow: 6px 6px 0 #111;
+  }
+
+  body.human[data-theme="manga"] .suggestion {
+    box-shadow: 4px 4px 0 #111;
+  }
+
+  body.human[data-theme="manga"] .agent-composer-box,
+  body.human[data-theme="manga"] .composer {
+    box-shadow: 5px 5px 0 #111;
+  }
+}
+
+
+/* 主舞台（index）使用 .app / .composer / .send-btn / .empty-action，
+   与 Agent 工作台的 .agent-composer-box / .agent-send-btn 是两套结构，
+   这里把三套实验主题补到主舞台。 */
+
+body.human[data-theme="cyber"] .app .composer,
+body.human[data-theme="cyber"] .app:not(.is-read) .composer {
+  border: 1px solid rgba(0, 229, 255, .30);
+  border-radius: 0;
+  background: rgba(3, 12, 22, .94);
+  box-shadow: 0 0 0 1px rgba(0, 229, 255, .06), 0 24px 54px -30px #00e5ff;
+}
+
+body.human[data-theme="cyber"] .app .composer::before {
+  content: "INPUT // 下一句";
+  border-radius: 0;
+  border-color: rgba(0, 229, 255, .34);
+  color: #00e5ff;
+  background: #04101d;
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .app .composer textarea {
+  color: #e7fbff;
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .app .send-btn {
+  border-radius: 0;
+  color: #021016;
+  background: #00e5ff;
+  box-shadow: 3px 3px 0 rgba(255, 45, 149, .34), 0 0 20px -8px #00e5ff;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+
+body.human[data-theme="cyber"] .empty-action {
+  border: 1px solid rgba(0, 229, 255, .42);
+  border-radius: 0;
+  color: #00e5ff;
+  background: rgba(0, 229, 255, .08);
+  box-shadow: 3px 3px 0 rgba(255, 45, 149, .20);
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+
+body.human[data-theme="manga"] .app .composer,
+body.human[data-theme="manga"] .app:not(.is-read) .composer {
+  border: 3px solid #111;
+  border-radius: 0;
+  background: #fffdf7;
+  box-shadow: 7px 7px 0 #111;
+}
+
+body.human[data-theme="manga"] .app .composer::before {
+  content: "PANEL / 下一句";
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #fffdf6;
+  background: #111;
+  font-family: var(--serif);
+  font-weight: 700;
+}
+
+body.human[data-theme="manga"] .app .composer textarea {
+  color: #111;
+  font-family: var(--serif);
+  font-size: 16px;
+}
+
+body.human[data-theme="manga"] .app .send-btn {
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #fffdf6;
+  background: #111;
+  box-shadow: 4px 4px 0 #e3002b;
+}
+
+body.human[data-theme="manga"] .app .send-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #e3002b;
+}
+
+body.human[data-theme="manga"] .empty-action {
+  border: 3px solid #111;
+  border-radius: 0;
+  color: #111;
+  background: #fffdf6;
+  box-shadow: 5px 5px 0 #e3002b;
+  font-family: var(--serif);
+  font-weight: 700;
+}
+
+body.human[data-theme="manga"] .empty-action:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 7px 7px 0 #111;
+}
+
+body.human[data-theme="ukiyo"] .app .composer,
+body.human[data-theme="ukiyo"] .app:not(.is-read) .composer {
+  border: 1px solid rgba(224, 177, 95, .40);
+  border-radius: 2px;
+  background: rgba(7, 21, 34, .94);
+  box-shadow: 0 26px 60px -34px #000, inset 0 0 0 1px rgba(224, 177, 95, .06);
+}
+
+body.human[data-theme="ukiyo"] .app .composer::before {
+  content: "UKIYO / 下一句";
+  border-radius: 2px;
+  border-color: rgba(224, 177, 95, .36);
+  color: #e0b15f;
+  background: #0a1c2c;
+  font-family: var(--serif);
+}
+
+body.human[data-theme="ukiyo"] .app .composer textarea {
+  color: #f6ead4;
+  font-family: var(--serif);
+  font-size: 15px;
+}
+
+body.human[data-theme="ukiyo"] .app .send-btn {
+  border-radius: 2px;
+  color: #08131d;
+  background: linear-gradient(145deg, #f8e9c3, #e0b15f 58%, #c08a3c);
+  box-shadow: 3px 3px 0 rgba(116, 201, 216, .22);
+}
+
+body.human[data-theme="ukiyo"] .empty-action {
+  border: 1px solid rgba(224, 177, 95, .52);
+  border-radius: 2px;
+  color: #e0b15f;
+  background: rgba(224, 177, 95, .08);
+  box-shadow: 3px 3px 0 rgba(116, 201, 216, .18);
+  font-family: var(--serif);
+}
+
+
+/* 主舞台的伪元素与发送按钮还有一层 .app:not(.is-read) 的更高优先级，
+   这里单独补掉，避免主题只换外壳、输入区仍是默认暖纸色。 */
+
+body.human[data-theme="cyber"] .app:not(.is-read) .composer::before,
+body.human[data-theme="cyber"] .app .composer::before {
+  content: "INPUT // 下一句";
+  border-radius: 0;
+  border-color: rgba(0, 229, 255, .34);
+  color: #00e5ff;
+  background: #04101d;
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .app:not(.is-read) .composer textarea {
+  color: #e7fbff;
+  font-family: var(--ui);
+}
+
+body.human[data-theme="cyber"] .app:not(.is-read) .composer .send-btn {
+  border-radius: 0;
+  color: #021016;
+  background: #00e5ff;
+  box-shadow: 3px 3px 0 rgba(255, 45, 149, .34), 0 0 20px -8px #00e5ff;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+
+body.human[data-theme="manga"] .app:not(.is-read) .composer::before,
+body.human[data-theme="manga"] .app .composer::before {
+  content: "PANEL / 下一句";
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #fffdf6;
+  background: #111;
+  font-family: var(--serif);
+  font-weight: 700;
+}
+
+body.human[data-theme="manga"] .app:not(.is-read) .composer textarea {
+  color: #111;
+  font-family: var(--serif);
+  font-size: 16px;
+}
+
+body.human[data-theme="manga"] .app:not(.is-read) .composer .send-btn {
+  border: 2px solid #111;
+  border-radius: 0;
+  color: #fffdf6;
+  background: #111;
+  box-shadow: 4px 4px 0 #e3002b;
+}
+
+body.human[data-theme="ukiyo"] .app:not(.is-read) .composer::before,
+body.human[data-theme="ukiyo"] .app .composer::before {
+  content: "UKIYO / 下一句";
+  border-radius: 2px;
+  border-color: rgba(224, 177, 95, .36);
+  color: #e0b15f;
+  background: #0a1c2c;
+  font-family: var(--serif);
+}
+
+body.human[data-theme="ukiyo"] .app:not(.is-read) .composer textarea {
+  color: #f6ead4;
+  font-family: var(--serif);
+  font-size: 15px;
+}
+
+body.human[data-theme="ukiyo"] .app:not(.is-read) .composer .send-btn {
+  border-radius: 2px;
+  color: #08131d;
+  background: linear-gradient(145deg, #f8e9c3, #e0b15f 58%, #c08a3c);
+  box-shadow: 3px 3px 0 rgba(116, 201, 216, .22);
+}
+
+
+/* 主舞台空态里的“导入角色卡”按钮，选择器层级比普通 .empty-action 深，
+   需要按实际 DOM 再补一层。 */
+
+body.human[data-theme="cyber"] .app:not(.is-read) #messages .empty-state .empty-action {
+  border: 1px solid rgba(0, 229, 255, .46);
+  border-radius: 0;
+  color: #00e5ff;
+  background: rgba(0, 229, 255, .10);
+  box-shadow: 4px 4px 0 rgba(255, 45, 149, .22);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+
+body.human[data-theme="manga"] .app:not(.is-read) #messages .empty-state .empty-action {
+  border: 3px solid #111;
+  border-radius: 0;
+  color: #111;
+  background: #fffdf6;
+  box-shadow: 5px 5px 0 #e3002b;
+  font-family: var(--serif);
+  font-weight: 700;
+}
+
+body.human[data-theme="manga"] .app:not(.is-read) #messages .empty-state .empty-action:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 7px 7px 0 #111;
+}
+
+body.human[data-theme="ukiyo"] .app:not(.is-read) #messages .empty-state .empty-action {
+  border: 1px solid rgba(224, 177, 95, .58);
+  border-radius: 2px;
+  color: #e0b15f;
+  background: rgba(224, 177, 95, .10);
+  box-shadow: 4px 4px 0 rgba(116, 201, 216, .20);
+  font-family: var(--serif);
+}
