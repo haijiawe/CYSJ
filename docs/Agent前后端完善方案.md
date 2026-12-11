@@ -747,4 +747,5 @@ API：
     - 主舞台：`.main` 从实色纸改为半透明纸面，让场景从纸背后透出，同时保留正文对比度；舞台空态也有主题字和边框。
     - 主题菜单：标题改为“换一张舞台 / SCENE”，四个色片改成四张迷你场景；夜间菜单改为深色纸面，不再出现浅色弹窗。
     - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过；四主题 1440×900、1024×768、390×760 截图无横向溢出；主题点击后 `data-theme`、`localStorage`、选中项和背景一致，刷新后保持；浏览器页和舞台页均检查过。
+    - 部署：源码提交 `b4bd9aaa7a57ee55893f8fecaac963a64369dcdd`（feat(web): rebuild themes as CSS scenes），生产 web 86 个文件，资源版本统一升到 `20261211theme2`，二进制 SHA256 仍为 `B1E8A796177727F3486BF1FCD15BB93F6E619BBF964A736D4A4F09C365501F8A`；生产 PID `37312`，`/api/health` 返回 `ok:true`，`/api/agent/watch/tasks` 仍为 `read_only:false`、`write_approval:true`、空队列。生产页实测星夜舞台、Agent 页和移动端均显示第二轮场景主题，不再是第一轮的单纯换色。
     - 边界：仍然是纯前端主题层，不改后端和数据；主题底图是 CSS 装饰，不承担信息表达，正文仍使用高对比墨色。
