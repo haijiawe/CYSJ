@@ -154,6 +154,15 @@ const el = {
   roleSettingsStatus: $("roleSettingsStatus"),
   roleSettingsReset: $("roleSettingsReset"),
   roleSettingsSave: $("roleSettingsSave"),
+  modelSeat: $("agentModelSeat"),
+  modelBtn: $("agentModelBtn"),
+  modelMenu: $("agentModelMenu"),
+  modelName: $("agentModelName"),
+  modelEffort: $("agentModelEffort"),
+  modelRoleList: $("modelRoleList"),
+  modelProviderName: $("modelProviderName"),
+  modelProviderBase: $("modelProviderBase"),
+  modelProviderCount: $("modelProviderCount"),
   eventsBtn: $("agentEventsBtn"),
   eventsDialog: $("agentEventsDialog"),
   closeEvents: $("closeAgentEvents"),
@@ -245,6 +254,12 @@ const state = {
   roleSettings: null as AgentRolesResponse | null,
   roleSettingsTarget: "",
   models: [] as AgentModelInfo[],
+  modelMenuView: "root" as "root" | "model" | "effort",
+  modelMenuQuery: "",
+  modelMenuSaving: false,
+  modelMenuError: "",
+  providerName: "",
+  providerBase: "",
   roleSettingsSaving: false,
   streaming: false,
   streamText: "",
@@ -2214,6 +2229,224 @@ function formatContext(value: unknown) {
   return String(number);
 }
 
+function effortLabel(value: unknown) {
+  const key = String(value || "").trim();
+  return key ? REASONING_LABELS[key] || key : "默认";
+}
+
+function roleDisplayName(role: string) {
+  return roleProfile(role)?.name || ROLE_META[role]?.name || role;
+}
+
+/** 输入框右侧那枚“模型座位”：一行同时显示模型和思考强度。 */
+function renderModelSeat() {
+  if (!el.modelBtn || !el.modelName || !el.modelEffort) return;
+  const profile = roleProfile(state.role);
+  const effective = String(profile?.effective_model || profile?.model || globalModelName());
+  el.modelName.textContent = shortModel(effective);
+  el.modelEffort.textContent = effortLabel(profile?.reasoning_effort);
+  el.modelBtn.classList.toggle("is-busy", state.modelMenuSaving);
+  el.modelBtn.classList.toggle("is-follow", !profile?.model);
+  el.modelBtn.disabled = state.modelMenuSaving;
+  el.modelBtn.setAttribute(
+    "title",
+    `${roleDisplayName(state.role)} · ${effective} · 思考 ${effortLabel(profile?.reasoning_effort)}`,
+  );
+  if (!el.modelMenu?.hidden) renderModelMenu();
+}
+
+function openModelMenu(view: "root" | "model" | "effort" = "root") {
+  if (!el.modelMenu || !el.modelBtn) return;
+  state.modelMenuView = view;
+  state.modelMenuQuery = "";
+  state.modelMenuError = "";
+  el.modelMenu.hidden = false;
+  el.modelBtn.setAttribute("aria-expanded", "true");
+  renderModelMenu();
+  requestAnimationFrame(() => {
+    const target = el.modelMenu?.querySelector<HTMLElement>(
+      view === "model"
+        ? "[data-model-search], [data-model-option].is-on, [data-model-option]"
+        : "[data-model-option].is-on, [data-model-option]",
+    );
+    target?.focus({ preventScroll: true });
+  });
+}
+
+function closeModelMenu() {
+  if (!el.modelMenu || !el.modelBtn) return;
+  el.modelMenu.hidden = true;
+  el.modelBtn.setAttribute("aria-expanded", "false");
+  state.modelMenuView = "root";
+  state.modelMenuQuery = "";
+}
+
+function modelMenuHeader(title: string, back: boolean) {
+  return `<div class="model-menu-head">
+    ${back ? `<button class="model-menu-back" type="button" data-model-back aria-label="返回">‹</button>` : `<span class="model-menu-mark" aria-hidden="true">◇</span>`}
+    <div class="model-menu-title"><b>${escapeHtml(title)}</b><small>${escapeHtml(roleDisplayName(state.role))}</small></div>
+    <button class="model-menu-close" type="button" data-model-close aria-label="关闭">×</button>
+  </div>`;
+}
+
+function modelGroups() {
+  const groups = new Map<string, AgentModelInfo[]>();
+  for (const item of state.models) {
+    const id = String(item.id || "").trim();
+    if (!id) continue;
+    const slash = id.indexOf("/");
+    const provider = slash > 0 ? id.slice(0, slash) : "网关";
+    const list = groups.get(provider) || [];
+    list.push(item);
+    groups.set(provider, list);
+  }
+  return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+function modelMatches(id: string, display: string, query: string) {
+  if (!query) return true;
+  const needle = query.toLowerCase();
+  return `${id} ${display}`.toLowerCase().includes(needle);
+}
+
+function renderModelList() {
+  const profile = roleProfile(state.role);
+  const selected = String(profile?.model || "");
+  const query = state.modelMenuQuery.trim();
+  const rows: string[] = [];
+  if (selected === "") {
+    rows.push(`<button class="model-option is-on" type="button" role="option" aria-selected="true"
+      data-model-option data-model-pick=""><span class="model-option-copy"><b>跟随全局</b><small>${escapeHtml(globalModelName())}</small></span><span class="model-option-check" aria-hidden="true">✓</span></button>`);
+  } else if (!query) {
+    rows.push(`<button class="model-option" type="button" role="option" aria-selected="false"
+      data-model-option data-model-pick=""><span class="model-option-copy"><b>跟随全局</b><small>${escapeHtml(globalModelName())}</small></span><span class="model-option-check" aria-hidden="true"></span></button>`);
+  }
+  let visible = 0;
+  for (const [provider, items] of modelGroups()) {
+    const matched = items.filter((item) => {
+      const id = String(item.id || "");
+      return modelMatches(id, item.display_name || "", query);
+    });
+    if (!matched.length) continue;
+    rows.push(`<p class="model-group-label">${escapeHtml(provider)}</p>`);
+    for (const item of matched) {
+      const id = String(item.id || "");
+      const on = id === selected;
+      visible += 1;
+      const info = [
+        item.display_name && item.display_name !== id ? item.display_name : "",
+        formatContext(item.context_length || item.context_window || item.max_input_tokens || 0),
+        item.reasoning === false ? "不推理" : "",
+      ].filter(Boolean).join(" · ");
+      rows.push(`<button class="model-option ${on ? "is-on" : ""}" type="button" role="option" aria-selected="${on}"
+        data-model-option data-model-pick="${escapeHtml(id)}">
+        <span class="model-option-copy"><b>${escapeHtml(shortModel(id))}</b><small>${escapeHtml(info || id)}</small></span>
+        <span class="model-option-check" aria-hidden="true">${on ? "✓" : ""}</span>
+      </button>`);
+    }
+  }
+  if (!visible && query && selected === "") {
+    rows.push(`<p class="model-empty">没有匹配的模型。可以直接在设置里手填型号。</p>`);
+  }
+  return `<div class="model-list" role="listbox" aria-label="模型">${rows.join("")}</div>`;
+}
+
+function renderEffortList() {
+  const profile = roleProfile(state.role);
+  const effective = String(profile?.effective_model || globalModelName());
+  const info = modelInfo(effective);
+  const current = String(profile?.reasoning_effort || "");
+  if (info?.reasoning === false) {
+    return `<p class="model-empty">${escapeHtml(shortModel(effective))} 不声明思考强度，只能用模型默认行为。</p>`;
+  }
+  const levels = Array.isArray(info?.reasoning_levels)
+    ? info.reasoning_levels.map((item) => String(item).trim()).filter(Boolean)
+    : [];
+  const values = levels.slice();
+  if (current && !values.includes(current)) values.unshift(current);
+  const rows = [`<button class="model-option ${current ? "" : "is-on"}" type="button" role="option" aria-selected="${!current}"
+    data-model-option data-effort-pick=""><span class="model-option-copy"><b>默认</b><small>交给模型和网关决定</small></span><span class="model-option-check" aria-hidden="true">${current ? "" : "✓"}</span></button>`];
+  for (const value of values) {
+    const on = value === current;
+    rows.push(`<button class="model-option ${on ? "is-on" : ""}" type="button" role="option" aria-selected="${on}"
+      data-model-option data-effort-pick="${escapeHtml(value)}">
+      <span class="model-option-copy"><b>${escapeHtml(REASONING_LABELS[value] || value)}</b><small>${escapeHtml(value)}</small></span>
+      <span class="model-option-check" aria-hidden="true">${on ? "✓" : ""}</span>
+    </button>`);
+  }
+  return `<div class="model-list" role="listbox" aria-label="思考强度">${rows.join("")}</div>`;
+}
+
+function renderModelMenu() {
+  if (!el.modelMenu) return;
+  const profile = roleProfile(state.role);
+  const effective = String(profile?.effective_model || globalModelName());
+  const effort = effortLabel(profile?.reasoning_effort);
+  let html = "";
+  if (state.modelMenuView === "model") {
+    const search = state.models.length > 4
+      ? `<div class="model-search">
+        <input data-model-search type="search" autocomplete="off" spellcheck="false" placeholder="搜索模型" value="${escapeHtml(state.modelMenuQuery)}" aria-label="搜索模型">
+      </div>`
+      : "";
+    html = `${modelMenuHeader("模型", true)}
+      ${search}
+      ${renderModelList()}`;
+  } else if (state.modelMenuView === "effort") {
+    html = `${modelMenuHeader("思考强度", true)}
+      <p class="model-subnote">${escapeHtml(shortModel(effective))} · 下一次运行生效</p>
+      ${renderEffortList()}`;
+  } else {
+    html = `${modelMenuHeader("模型与思考", false)}
+      <button class="model-entry" type="button" data-model-option data-model-go="model">
+        <span class="model-entry-key">模型</span>
+        <span class="model-entry-value">${escapeHtml(shortModel(effective))}</span>
+        <span class="model-entry-arrow" aria-hidden="true">›</span>
+      </button>
+      <button class="model-entry" type="button" data-model-option data-model-go="effort">
+        <span class="model-entry-key">思考</span>
+        <span class="model-entry-value">${escapeHtml(effort)}</span>
+        <span class="model-entry-arrow" aria-hidden="true">›</span>
+      </button>
+      <button class="model-menu-settings" type="button" data-model-option data-model-settings>模型设置…</button>
+      <p class="model-menu-foot">${state.models.length} 个可用模型 · 只影响当前工作区的下一次运行</p>`;
+  }
+  if (state.modelMenuError) {
+    html += `<p class="model-menu-error" role="alert">${escapeHtml(state.modelMenuError)}</p>`;
+  }
+  el.modelMenu.innerHTML = html;
+}
+
+async function saveModelSeat(partial: AgentRoleProfile) {
+  if (state.modelMenuSaving) return;
+  const target = state.role;
+  const current = roleProfile(target);
+  const profile: AgentRoleProfile = {
+    model: current?.model ?? null,
+    reasoning_effort: current?.reasoning_effort ?? null,
+    max_context: current?.max_context ?? null,
+    ...partial,
+  };
+  state.modelMenuSaving = true;
+  state.modelMenuError = "";
+  renderModelSeat();
+  try {
+    state.roleSettings = await putJSON(`/api/agent/roles/${encodeURIComponent(target)}`, profile);
+    state.modelMenuSaving = false;
+    updateRoleMenuMeta();
+    renderRoleSettings();
+    renderModelSeat();
+    closeModelMenu();
+    toast(`${roleDisplayName(target)}已切到 ${shortModel(profile.model || globalModelName())}`);
+  } catch (err) {
+    state.modelMenuSaving = false;
+    state.modelMenuError = `切换失败：${errorMessage(err)}`;
+    renderModelSeat();
+    renderModelMenu();
+    toast(state.modelMenuError, true);
+  }
+}
+
 function updateRoleMenuMeta() {
   el.rolePickers.forEach((picker) => {
     picker.querySelectorAll<HTMLElement>("[data-agent-role]").forEach((option) => {
@@ -2221,8 +2454,10 @@ function updateRoleMenuMeta() {
       const small = option.querySelector("small");
       if (!small) return;
       if (id === "agent") {
-        small.textContent = `全局 · ${shortModel(globalModelName())}`;
-        option.setAttribute("title", "通用 Agent 固定使用全局模型，不能单独配置");
+        const profile = roleProfile("agent");
+        const model = profile?.model || globalModelName();
+        small.textContent = `${profile?.model ? "独立" : "全局"} · ${shortModel(model)}`;
+        option.setAttribute("title", "通用 Agent 的模型可在输入框右侧直接切换");
       } else {
         const profile = roleProfile(id);
         const model = profile?.model || globalModelName();
@@ -2253,7 +2488,7 @@ function renderRoleSettings() {
   const availableRoles = state.roleSettings?.roles?.length
     ? state.roleSettings.roles
     : [
-        { id: "agent", name: "通用 Agent", global: true },
+        { id: "agent", name: "通用 Agent", global: false },
         { id: "creator", name: "设定师", global: false },
       ];
   let role = state.roleSettingsTarget || fallbackRole;
@@ -2265,44 +2500,58 @@ function renderRoleSettings() {
       .join("");
     el.roleSettingsTarget.value = role;
   }
+  if (el.modelRoleList) {
+    el.modelRoleList.innerHTML = availableRoles
+      .map((item) => {
+        const view = item as AgentRoleView;
+        const effective = String(view.effective_model || globalModelName());
+        const followed = !view.model;
+        return `<button class="model-role-card ${item.id === role ? "is-on" : ""}" type="button" role="listitem"
+          data-role-card="${escapeHtml(item.id)}" aria-pressed="${item.id === role}">
+          <span class="model-role-avatar" aria-hidden="true">${escapeHtml((item.name || item.id).slice(0, 1))}</span>
+          <span class="model-role-copy">
+            <b>${escapeHtml(item.name || item.id)}</b>
+            <small>${escapeHtml(shortModel(effective))} · ${escapeHtml(effortLabel(view.reasoning_effort))}</small>
+          </span>
+          <span class="model-role-state">${followed ? "跟随全局" : "独立"}</span>
+        </button>`;
+      })
+      .join("");
+  }
   const view = roleProfile(role);
   const profile = view || {
     id: role,
     name: role === "creator" ? "设定师" : "通用 Agent",
-    global: role === "agent",
+    global: false,
     model: null,
     reasoning_effort: null,
     max_context: null,
     effective_model: globalModelName(),
-    source: role === "agent" ? "global" : "fallback",
+    source: "global",
   };
-  const isGlobal = Boolean(profile.global);
   const model = String(profile.model || "");
   const effective = String(profile.effective_model || globalModelName());
   const info = modelInfo(effective);
+  const followed = !model;
 
   if (el.roleSettingsName) el.roleSettingsName.textContent = profile.name;
   if (el.roleSettingsSource) {
-    el.roleSettingsSource.textContent = isGlobal
-      ? "全局继承"
-      : profile.source === "role"
-        ? "独立配置"
-        : "跟随全局";
+    el.roleSettingsSource.textContent = followed ? "跟随全局" : "独立配置";
+    el.roleSettingsSource.classList.toggle("is-follow", followed);
   }
   if (el.roleSettingsNote) {
-    el.roleSettingsNote.textContent = isGlobal
-      ? "通用 Agent 是所有新任务的默认入口，固定使用进程级全局模型；要换全局模型，请改启动参数。"
-      : "设定师可以单独选模型、思路强度和上下文预算；保存后只影响设定师，不会改通用 Agent 或角色卡。";
+    el.roleSettingsNote.textContent = followed
+      ? `没有单独指定模型，当前使用全局的 ${globalModelName()}。`
+      : "这个工作区有独立模型；清空模型即可重新跟随全局。";
   }
   if (el.roleSettingsFields) {
-    el.roleSettingsFields.classList.toggle("is-readonly", isGlobal);
+    el.roleSettingsFields.classList.toggle("is-readonly", state.roleSettingsSaving);
   }
   if (el.roleSettingsModel) {
-    el.roleSettingsModel.disabled = isGlobal;
+    el.roleSettingsModel.disabled = state.roleSettingsSaving;
     el.roleSettingsModel.value = model;
-    el.roleSettingsModel.placeholder = isGlobal
-      ? globalModelName()
-      : `留空跟随全局：${globalModelName()}`;
+    el.roleSettingsModel.placeholder = `留空跟随全局：${globalModelName()}`;
+    el.roleSettingsModel.title = modelHintText(effective);
   }
   if (el.roleSettingsModelList) {
     el.roleSettingsModelList.innerHTML = state.models
@@ -2316,10 +2565,10 @@ function renderRoleSettings() {
     const { options, disabled } = reasoningOptionsFor(model || effective, profile.reasoning_effort || "");
     el.roleSettingsReasoning.innerHTML = options;
     el.roleSettingsReasoning.value = profile.reasoning_effort || "";
-    el.roleSettingsReasoning.disabled = isGlobal || disabled;
+    el.roleSettingsReasoning.disabled = state.roleSettingsSaving || disabled;
   }
   if (el.roleSettingsContext) {
-    el.roleSettingsContext.disabled = isGlobal;
+    el.roleSettingsContext.disabled = state.roleSettingsSaving;
     el.roleSettingsContext.value = profile.max_context ? String(profile.max_context) : "";
     const nativeContext = info?.context_length || info?.context_window || info?.max_input_tokens || 0;
     el.roleSettingsContext.placeholder = nativeContext
@@ -2333,42 +2582,78 @@ function renderRoleSettings() {
       `最大输出 ${formatContext(info?.max_output_tokens || 0)}`,
       info?.tool_call ? "支持工具调用" : "未声明工具调用",
     ];
-    if (!model && !isGlobal) bits.push("当前未单独指定模型");
     bits.push("上下文上限只约束 Agent 轨迹拼接");
     el.roleSettingsDetail.innerHTML = bits.join(" · ");
+  }
+  if (el.modelProviderName) {
+    state.providerName = state.providerName || "模型网关";
+    el.modelProviderName.textContent = state.providerName;
+  }
+  if (el.modelProviderBase) {
+    el.modelProviderBase.textContent = state.providerBase || "服务地址由服务端启动参数配置";
+  }
+  if (el.modelProviderCount) {
+    el.modelProviderCount.textContent = `${state.models.length} 个模型`;
   }
   if (el.roleSettingsError) {
     el.roleSettingsError.hidden = true;
     el.roleSettingsError.textContent = "";
   }
   if (el.roleSettingsSave) {
-    el.roleSettingsSave.disabled = isGlobal;
+    el.roleSettingsSave.disabled = state.roleSettingsSaving;
     el.roleSettingsSave.textContent = state.roleSettingsSaving ? "保存中…" : "保存";
   }
   if (el.roleSettingsReset) {
-    el.roleSettingsReset.disabled = isGlobal || state.roleSettingsSaving;
+    el.roleSettingsReset.disabled = state.roleSettingsSaving || followed;
   }
   if (el.roleSettingsStatus) {
-    el.roleSettingsStatus.textContent = isGlobal
-      ? "通用 Agent 使用全局配置，不可在这里改。"
-      : "只影响 Agent 运行和设定师草稿，不改角色卡。";
+    el.roleSettingsStatus.textContent = "只影响 Agent 运行，不改角色卡。";
   }
+  renderModelSeat();
+}
+
+function modelHintText(modelId: string) {
+  const info = modelInfo(modelId);
+  if (!info) return modelId || "留空跟随全局模型";
+  return [
+    info.display_name && info.display_name !== info.id ? info.display_name : "",
+    `上下文 ${formatContext(info.context_length || info.context_window || info.max_input_tokens || 0)}`,
+    info.reasoning === false ? "不支持思考强度" : "可调思考强度",
+  ].filter(Boolean).join(" · ");
 }
 
 async function refreshRoleSettings() {
   try {
-    const [roles, models] = await Promise.all([
+    const [roles, models, settings] = await Promise.all([
       getJSON("/api/agent/roles"),
       getJSON("/api/models").catch(() => ({ models: [] })),
+      getJSON("/api/settings").catch(() => null),
     ]);
     state.roleSettings = roles;
     state.models = Array.isArray(models?.models) ? models.models : [];
+    const provider = String(settings?.provider || "").trim();
+    state.providerName = provider ? providerLabel(provider) : "模型网关";
+    state.providerBase = String(settings?.api_base || "").trim();
   } catch (err) {
     state.roleSettings = null;
     toast(`读取角色设置失败：${errorMessage(err)}`, true);
   }
   updateRoleMenuMeta();
   renderRoleSettings();
+}
+
+function providerLabel(id: string) {
+  const labels: Record<string, string> = {
+    openai: "OpenAI",
+    deepseek: "DeepSeek",
+    moonshot: "Moonshot",
+    openrouter: "OpenRouter",
+    anthropic: "Anthropic",
+    gemini: "Gemini",
+    siliconflow: "SiliconFlow",
+    custom: "自定义服务",
+  };
+  return labels[id] || id;
 }
 
 async function loadEventAgents() {
@@ -2443,15 +2728,15 @@ function openRoleSettings() {
 async function saveRoleSettings(profile: AgentRoleProfile) {
   if (state.roleSettingsSaving) return;
   const target = state.roleSettingsTarget || state.role;
-  if (target === "agent") return;
   state.roleSettingsSaving = true;
   renderRoleSettings();
   try {
     state.roleSettings = await putJSON(`/api/agent/roles/${encodeURIComponent(target)}`, profile);
-    toast(`${roleProfile(target)?.name || "角色"}模型已保存`);
+    toast(`${roleDisplayName(target)}模型已保存`);
     state.roleSettingsSaving = false;
     updateRoleMenuMeta();
     renderRoleSettings();
+    renderModelSeat();
   } catch (err) {
     state.roleSettingsSaving = false;
     if (el.roleSettingsError) {
@@ -2555,6 +2840,8 @@ function setRole(role: string) {
   }
   updateRoleMenuMeta();
   if (el.roleSettingsDialog?.open) renderRoleSettings();
+  renderModelSeat();
+  closeModelMenu();
 }
 
 function initRolePickers() {
@@ -2912,6 +3199,91 @@ function bind() {
   el.roleSettingsTarget?.addEventListener("change", () => {
     state.roleSettingsTarget = String(el.roleSettingsTarget.value || state.role);
     renderRoleSettings();
+  });
+  el.modelRoleList?.addEventListener("click", (event: MouseEvent) => {
+    const card = (event.target as HTMLElement).closest<HTMLElement>("[data-role-card]");
+    if (!card) return;
+    state.roleSettingsTarget = card.dataset.roleCard || state.role;
+    renderRoleSettings();
+  });
+  el.modelBtn?.addEventListener("click", (event: MouseEvent) => {
+    event.stopPropagation();
+    if (el.modelMenu?.hidden) openModelMenu("root");
+    else closeModelMenu();
+  });
+  el.modelMenu?.addEventListener("click", (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    event.stopPropagation();
+    if (target.closest("[data-model-close]")) {
+      closeModelMenu();
+      el.modelBtn?.focus({ preventScroll: true });
+      return;
+    }
+    if (target.closest("[data-model-back]")) {
+      openModelMenu("root");
+      return;
+    }
+    if (target.closest("[data-model-settings]")) {
+      closeModelMenu();
+      openRoleSettings();
+      return;
+    }
+    const go = target.closest<HTMLElement>("[data-model-go]");
+    if (go) {
+      openModelMenu(go.dataset.modelGo === "effort" ? "effort" : "model");
+      return;
+    }
+    const modelPick = target.closest<HTMLElement>("[data-model-pick]");
+    if (modelPick) {
+      const id = String(modelPick.dataset.modelPick || "");
+      void saveModelSeat({ model: id || null, reasoning_effort: null });
+      return;
+    }
+    const effortPick = target.closest<HTMLElement>("[data-effort-pick]");
+    if (effortPick) void saveModelSeat({ reasoning_effort: String(effortPick.dataset.effortPick || "") || null });
+  });
+  el.modelMenu?.addEventListener("input", (event: Event) => {
+    const input = (event.target as HTMLElement).closest<HTMLInputElement>("[data-model-search]");
+    if (!input) return;
+    state.modelMenuQuery = input.value;
+    renderModelMenu();
+    requestAnimationFrame(() => {
+      const next = el.modelMenu?.querySelector<HTMLInputElement>("[data-model-search]");
+      if (!next) return;
+      next.focus({ preventScroll: true });
+      next.setSelectionRange(next.value.length, next.value.length);
+    });
+  });
+  el.modelMenu?.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (state.modelMenuView === "root") closeModelMenu();
+      else openModelMenu("root");
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End", "Enter"].includes(event.key)) return;
+    const options = [...(el.modelMenu?.querySelectorAll<HTMLElement>("[data-model-option]") || [])];
+    if (!options.length) return;
+    const current = options.findIndex((option) => option === document.activeElement);
+    if (event.key === "Enter") {
+      if (current >= 0) {
+        event.preventDefault();
+        options[current].click();
+      }
+      return;
+    }
+    let next = current;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = options.length - 1;
+    else if (current < 0) next = event.key === "ArrowUp" ? options.length - 1 : 0;
+    else if (event.key === "ArrowDown") next = (current + 1) % options.length;
+    else next = (current - 1 + options.length) % options.length;
+    event.preventDefault();
+    options[next].focus({ preventScroll: true });
+  });
+  document.addEventListener("click", (event: MouseEvent) => {
+    if (!(event.target as HTMLElement).closest(".agent-model-seat")) closeModelMenu();
   });
   el.closeSettings?.addEventListener("click", closeSettings);
   el.closeSettingsBottom?.addEventListener("click", closeSettings);

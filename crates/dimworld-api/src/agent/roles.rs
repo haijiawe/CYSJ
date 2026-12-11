@@ -1,7 +1,7 @@
-//! Agent 角色级模型配置。
+//! Agent 工作区级模型配置。
 //!
-//! 通用 Agent 始终使用进程级全局模型；其他工作区角色（当前是设定师）
-//! 各自保存模型、思路强度和活动上下文预算。配置只影响 Agent 运行，
+//! 每个工作区（通用 Agent、设定师等）都能保存模型、思路强度和活动上下文预算；
+//! 没有单独保存时回落到进程级全局模型。配置只影响 Agent 运行，
 //! 不改角色卡、演员模型或会话设置。
 
 use std::collections::BTreeMap;
@@ -176,17 +176,18 @@ fn role_view(
     let effective_model = profile
         .and_then(|profile| profile.model.clone())
         .unwrap_or_else(|| state.engine.config.model.clone());
-    let source = if global {
-        "global".to_string()
-    } else if profile.and_then(|profile| profile.model.as_ref()).is_some() {
+    let source = if profile.and_then(|profile| profile.model.as_ref()).is_some() {
         "role".to_string()
+    } else if global {
+        "global".to_string()
     } else {
         "fallback".to_string()
     };
     AgentRoleView {
         id: id.to_string(),
         name: role_name(id),
-        global,
+        // 现在每个工作区都能保存模型覆盖；global 仅表示“没有覆盖时回落到全局”。
+        global: false,
         model: profile.and_then(|profile| profile.model.clone()),
         reasoning_effort: profile.and_then(|profile| profile.reasoning_effort.clone()),
         max_context: profile.and_then(|profile| profile.max_context),
@@ -197,7 +198,8 @@ fn role_view(
 
 fn role_payload(state: &ApiState, settings: &AgentRoleSettings) -> Value {
     let mut roles = Vec::new();
-    roles.push(role_view(state, "agent", None, true));
+    // 通用 Agent 也允许保存一次运行用的模型覆盖；没有保存时回落到进程级全局模型。
+    roles.push(role_view(state, "agent", settings.roles.get("agent"), true));
     roles.push(role_view(
         state,
         "creator",
@@ -218,8 +220,7 @@ fn role_payload(state: &ApiState, settings: &AgentRoleSettings) -> Value {
     })
 }
 
-/// 读取角色级配置。`agent` 和空值保持全局；其他 id 读取落盘设置，
-/// 没有保存过时返回默认值，由调用方回退到全局模型。
+/// 读取工作区级配置；任何 id 没有保存过时返回默认值，由调用方回退到全局模型。
 pub(crate) fn resolve_agent_role_profile(
     state: &ApiState,
     role: Option<&str>,
@@ -228,9 +229,6 @@ pub(crate) fn resolve_agent_role_profile(
         return Ok(AgentRoleProfile::default());
     };
     let id = role_id(role)?;
-    if id == "agent" {
-        return Ok(AgentRoleProfile::default());
-    }
     let settings = load_settings(state)?;
     Ok(settings.roles.get(&id).cloned().unwrap_or_default())
 }
@@ -248,12 +246,6 @@ pub(crate) async fn save_role(
     Json(body): Json<AgentRoleProfile>,
 ) -> Result<Json<Value>, ApiError> {
     let id = role_id(&id)?;
-    if id == "agent" {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "通用 Agent 固定使用全局模型，不能单独配置；请改全局启动参数",
-        ));
-    }
     let profile = body.clean()?;
     let mut settings = load_settings(&state)?;
     settings.version = 1;
