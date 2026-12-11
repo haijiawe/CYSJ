@@ -4575,6 +4575,30 @@ body.human[data-theme] .composer-queue-item {
 
 body.human[data-theme] .composer-queue-drop:hover { color: #fff; background: rgba(var(--wine-rgb), .26); }
 
+body.human[data-theme] .composer-slash {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+  box-shadow: 0 24px 48px -30px rgba(0, 0, 0, .55);
+}
+
+body.human[data-theme] .composer-slash-item { color: var(--ink); }
+
+body.human[data-theme] .composer-slash-item.is-on {
+  background: rgba(var(--wine-rgb), .12);
+  box-shadow: inset 2px 0 0 var(--wine);
+}
+
+body.human[data-theme] .composer-slash-group { color: var(--faint); }
+
+body.human[data-theme] .composer-slash-word { color: var(--wine); }
+
+body.human[data-theme] .composer-slash-copy b { color: var(--ink); }
+
+body.human[data-theme] .composer-slash-copy small,
+body.human[data-theme] .composer-slash-empty { color: var(--muted); }
+
+body.human[data-theme] .composer-slash-foot { border-top-color: var(--line); color: var(--faint); }
+
 body.human[data-theme] .composer-editor[data-empty="true"]::before { color: var(--faint); }
 
 body.human[data-theme] .composer-chip {

@@ -118,6 +118,24 @@ function syncPicker(picker: HTMLElement, id: ThemeId): void {
   });
 }
 
+export function currentThemeId(): ThemeId {
+  return currentTheme();
+}
+
+/** 换主题给输入框的 /theme 用：改 body 类、存 localStorage，并把顶栏选择器同步过去。 */
+export function setTheme(id: ThemeId): void {
+  applyTheme(id);
+  const picker = document.querySelector<HTMLElement>(".theme-picker");
+  if (picker) syncPicker(picker, id);
+}
+
+export function cycleTheme(): ThemeId {
+  const index = THEME_IDS.indexOf(currentTheme());
+  const next = THEME_IDS[(index + 1) % THEME_IDS.length] ?? "sakura";
+  setTheme(next);
+  return next;
+}
+
 export function initThemePicker(): void {
   if (document.documentElement.classList.contains("browser-embed")) return;
   const actions = document.querySelector<HTMLElement>(".topbar-actions");

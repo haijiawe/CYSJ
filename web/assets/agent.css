@@ -4225,6 +4225,88 @@ details.observation { margin-top: 5px; }
 }
 .composer-queue-drop:hover { color: #fff; background: rgba(255, 120, 140, .28); }
 
+/* `/` 指令台：贴在输入框上方的紧凑浮层，键盘和鼠标共用同一个选中项。 */
+.composer-slash {
+  position: absolute;
+  z-index: 37;
+  left: 8px;
+  bottom: calc(100% + 8px);
+  width: min(520px, calc(100% - 16px));
+  padding: 5px 5px 0;
+  border: 1px solid rgba(116, 240, 255, .26);
+  border-radius: 12px;
+  background: rgba(10, 16, 33, .98);
+  box-shadow: 0 22px 44px -26px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .05);
+  backdrop-filter: blur(10px);
+}
+
+.composer-slash[hidden] { display: none; }
+
+.composer-slash-list {
+  max-height: 268px;
+  padding-bottom: 3px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.composer-slash-group {
+  margin: 4px 0 2px;
+  padding: 0 9px;
+  font-size: 10px;
+  letter-spacing: .14em;
+  color: #6f83a6;
+}
+
+.composer-slash-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  color: #dbe6ff;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-slash-item.is-on {
+  background: rgba(116, 240, 255, .1);
+  box-shadow: inset 2px 0 0 #74f0ff;
+}
+
+.composer-slash-word {
+  flex: none;
+  min-width: 64px;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.2;
+  color: #9fd1ff;
+}
+
+.composer-slash-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+
+.composer-slash-copy b { font-size: 12.5px; font-weight: 600; color: #eaf2ff; }
+
+.composer-slash-copy small {
+  overflow: hidden;
+  font-size: 11px;
+  color: #8fa3c4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.composer-slash-empty { margin: 0; padding: 10px 8px; font-size: 12px; color: #8fa3c4; }
+
+.composer-slash-foot {
+  margin: 0;
+  padding: 5px 8px 6px;
+  border-top: 1px solid rgba(116, 240, 255, .12);
+  font-size: 10.5px;
+  color: #7e8fb0;
+}
+
 .composer-notice[data-level="error"] {
   border-color: rgba(255, 120, 140, .38);
   color: #ffc3ce;
