@@ -7,22 +7,26 @@ export const THEMES = [
   {
     id: "sakura",
     name: "樱花日和",
-    note: "日轮 · 花瓣 · 漫画网点",
+    note: "少女漫 · 花瓣 · 日轮",
+    code: "01",
   },
   {
     id: "sky",
     name: "青空教室",
-    note: "窗格 · 云团 · 放课后",
+    note: "放课后 · 云 · 窗格",
+    code: "02",
   },
   {
     id: "night",
     name: "星夜放映",
-    note: "星点 · 月亮 · 放映光",
+    note: "星海 · 月 · 放映光",
+    code: "03",
   },
   {
     id: "paper",
     name: "暖纸剧场",
-    note: "幕布 · 脚灯 · 纸剧场",
+    note: "舞台 · 幕布 · 脚灯",
+    code: "04",
   },
 ] as const;
 
@@ -53,12 +57,12 @@ function currentTheme(): ThemeId {
 function menuMarkup(): string {
   return `
     <div class="theme-menu" role="menu" aria-label="界面主题" hidden>
-      <div class="theme-menu-head"><span>换一张舞台</span><small>SCENE</small></div>
+      <div class="theme-menu-head"><span>选择场景</span><small>SELECT SCENE</small></div>
       ${THEMES.map(
         (theme) => `
         <button class="theme-option" type="button" role="menuitemradio"
           aria-checked="false" data-theme-choice="${theme.id}">
-          <span class="theme-swatch theme-swatch-${theme.id}" aria-hidden="true"></span>
+          <span class="theme-swatch theme-swatch-${theme.id}" data-code="${theme.code}" aria-hidden="true"></span>
           <span class="theme-copy"><b>${theme.name}</b><small>${theme.note}</small></span>
           <span class="theme-check" aria-hidden="true">✓</span>
         </button>`,

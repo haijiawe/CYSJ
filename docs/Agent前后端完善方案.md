@@ -749,3 +749,14 @@ API：
     - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过；四主题 1440×900、1024×768、390×760 截图无横向溢出；主题点击后 `data-theme`、`localStorage`、选中项和背景一致，刷新后保持；浏览器页和舞台页均检查过。
     - 部署：源码提交 `b4bd9aaa7a57ee55893f8fecaac963a64369dcdd`（feat(web): rebuild themes as CSS scenes），生产 web 86 个文件，资源版本统一升到 `20261211theme2`，二进制 SHA256 仍为 `B1E8A796177727F3486BF1FCD15BB93F6E619BBF964A736D4A4F09C365501F8A`；生产 PID `37312`，`/api/health` 返回 `ok:true`，`/api/agent/watch/tasks` 仍为 `read_only:false`、`write_approval:true`、空队列。生产页实测星夜舞台、Agent 页和移动端均显示第二轮场景主题，不再是第一轮的单纯换色。
     - 边界：仍然是纯前端主题层，不改后端和数据；主题底图是 CSS 装饰，不承担信息表达，正文仍使用高对比墨色。
+
+67. 2026-12-11 主题第三版：从“场景换色”改成“二次元游戏界面”：
+    - 判断：第二版虽然有日轮、窗格、星夜和幕布，但空态仍是一张横向白卡，信息密度、排印层级和小部件都更像后台；这轮不再加渐变，而是按二次元游戏 UI 的共同语言重做骨架。参考方向集中在高饱和场景底、玻璃章节卡、深色描边、大号章节数字、英文微标签、场景化菜单和视觉小说式台词窗，不引入角色立绘或生成图片。
+    - 视觉系统：`themes.css` 末尾追加第三轮覆盖层，新增 `--anime-accent / --anime-accent-2 / --anime-panel / --anime-card / --anime-outline / --anime-shadow / --anime-glow` 等变量；四套主题分别使用樱粉+夕橙、青蓝+暖黄、星紫+青蓝、酒红+暖金。背景改为真正的场景：樱花夕照与日轮、教室窗格与云团、星海月晕与极光、酒红幕布与脚灯；统一修正 `body::before` 的 `background-size` / `repeat`，避免星夜月亮被平铺成一排。
+    - Agent 空态：`.thread-empty` 变成章节卡，2px 深色描边、3px 强调色顶边、`8px 26px 26px 26px` 不对称圆角、硬偏移阴影、玻璃底；右上角放巨大 `01–04`，右侧竖排 `SAKURA DAYS / AOZORA CLASS / STARLIGHT / PAPER STAGE`，左上角六边形“次”徽章和 `SCENE 01` 胶囊标签。标题放大到 `clamp(34px, 4vw, 48px)`，下方加斜切双色渐变条。
+    - 建议卡：从分隔表改成带编号的卡片网格；桌面 1440 使用 4 列，第五张“搜索公开资料”横跨整行作为横向动作条；1200 以下回退 2 列，720 以下单列。卡片保留 2px 深色描边、不对称圆角、右下编号章，hover 上浮并出现硬偏移彩色阴影。
+    - 其他部件：顶栏改玻璃条和双色渐变底线；品牌章改六边形渐变徽章；主题按钮改白色玻璃胶囊；主题菜单改成 320px 的“选择场景 / SELECT SCENE”卡，每个主题一张 62×46 迷你场景色片和 `01–04` 编号；Agent 侧栏改深色渐变、左侧强调色竖线和右上圆环；输入框、发送按钮、Agent 消息气泡和舞台台词窗统一成游戏 UI 的圆角/描边/光圈。
+    - 移动端修复：第三轮首次截图发现 390×760 下 Agent 空态被推到页面下方、标题和建议列表被输入框遮住。根因是主题层给 `.agent-sidebar` 加了 `position:relative`，覆盖了 `agent.css` 在 ≤900px 的 `position:absolute` 抽屉规则，侧栏因此重新占据 grid 第一行 367px。改为只在 `min-width:901px` 给侧栏 `position:relative`，移动端恢复绝对定位；修复后 390×760 的 `.agent-main` 从 y=425 回到 y=58，内容区高度 702px，空态从 y=154 开始，无横向溢出。
+    - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过，3 个 Node 测试通过；1440×900 四主题与主题菜单、1024×768 星夜、390×760 四主题和移动端菜单均已截图检查，`scrollWidth == clientWidth`；主题点击后 `data-theme=night`、`localStorage=night`、菜单关闭、刷新后保持。资源版本升到 `20261211theme3`。
+    - 部署：源码提交 `待填`；生产 8014 由 `tools/publish.ps1 -SkipBuild` 更新，web 文件数与二进制 SHA256 见发布记录；`/api/health` 仍返回 `ok:true`，项目值守接口保持 `read_only:false`、`write_approval:true`、空队列。
+    - 边界：仍是纯前端 CSS / TS 主题层，不改后端、数据或权限；没有引入图片或角色立绘；主题底图只承担氛围，正文保持高对比；移动端章节卡内容超过一屏时使用内部滚动，不把输入框顶出视口。

@@ -1641,3 +1641,1404 @@ body.human.browser-page[data-theme]::after {
     transition: none;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   第三轮：二次元游戏界面 / ANIME GAME UI
+   参考二次元游戏的共同语言：高饱和场景、玻璃卡片、章节编号、
+   圆角对话框、英文微标签、斜切和网点；不引入位图素材。
+   ══════════════════════════════════════════════════════════════ */
+
+body.human[data-theme] {
+  --anime-accent: var(--wine);
+  --anime-accent-2: var(--gold);
+  --anime-accent-rgb: var(--wine-rgb);
+  --anime-panel: rgba(255, 255, 255, .76);
+  --anime-panel-strong: rgba(255, 255, 255, .92);
+  --anime-card: rgba(255, 255, 255, .64);
+  --anime-card-hover: rgba(255, 255, 255, .96);
+  --anime-border: rgba(255, 255, 255, .78);
+  --anime-line: rgba(var(--wine-rgb), .14);
+  --anime-shadow: rgba(var(--wine-rgb), .24);
+  --anime-glow: rgba(var(--wine-rgb), .18);
+  --anime-ink: var(--ink);
+  --anime-muted: var(--muted);
+  --anime-outline: rgba(43, 27, 42, .50);
+}
+
+body.human[data-theme="sakura"] {
+  --anime-accent: #f2558b;
+  --anime-accent-2: #ffb45e;
+  --anime-accent-rgb: 242, 85, 139;
+  --anime-panel: rgba(255, 249, 252, .78);
+  --anime-panel-strong: rgba(255, 252, 253, .94);
+  --anime-card: rgba(255, 255, 255, .64);
+  --anime-card-hover: rgba(255, 255, 255, .96);
+  --anime-border: rgba(255, 255, 255, .88);
+  --anime-line: rgba(150, 55, 90, .14);
+  --anime-shadow: rgba(120, 35, 66, .28);
+  --anime-glow: rgba(242, 85, 139, .22);
+  --anime-ink: #2b1b2a;
+  --anime-muted: #725264;
+  --anime-outline: rgba(43, 27, 42, .68);
+}
+
+body.human[data-theme="sky"] {
+  --anime-accent: #1f9edc;
+  --anime-accent-2: #ffd05a;
+  --anime-accent-rgb: 31, 158, 220;
+  --anime-panel: rgba(247, 253, 255, .80);
+  --anime-panel-strong: rgba(252, 254, 255, .94);
+  --anime-card: rgba(255, 255, 255, .68);
+  --anime-card-hover: #ffffff;
+  --anime-border: rgba(255, 255, 255, .88);
+  --anime-line: rgba(24, 93, 128, .14);
+  --anime-shadow: rgba(20, 89, 124, .25);
+  --anime-glow: rgba(31, 158, 220, .22);
+  --anime-ink: #102a3a;
+  --anime-muted: #4e6c7d;
+  --anime-outline: rgba(16, 42, 58, .64);
+}
+
+body.human[data-theme="night"] {
+  --anime-accent: #9b7bff;
+  --anime-accent-2: #5fe7ff;
+  --anime-accent-rgb: 155, 123, 255;
+  --anime-panel: rgba(14, 20, 35, .82);
+  --anime-panel-strong: rgba(20, 27, 46, .92);
+  --anime-card: rgba(24, 31, 52, .74);
+  --anime-card-hover: rgba(35, 44, 70, .94);
+  --anime-border: rgba(170, 200, 255, .20);
+  --anime-line: rgba(160, 190, 255, .14);
+  --anime-shadow: rgba(0, 0, 0, .62);
+  --anime-glow: rgba(110, 180, 255, .20);
+  --anime-ink: #f5f2ff;
+  --anime-muted: #b6bed8;
+  --anime-outline: rgba(180, 210, 255, .34);
+}
+
+body.human[data-theme="paper"] {
+  --anime-accent: #b0384a;
+  --anime-accent-2: #d9a441;
+  --anime-accent-rgb: 176, 56, 74;
+  --anime-panel: rgba(255, 249, 238, .84);
+  --anime-panel-strong: rgba(255, 252, 246, .94);
+  --anime-card: rgba(255, 252, 245, .72);
+  --anime-card-hover: #fffdf7;
+  --anime-border: rgba(255, 255, 255, .74);
+  --anime-line: rgba(110, 62, 45, .15);
+  --anime-shadow: rgba(110, 45, 58, .26);
+  --anime-glow: rgba(176, 56, 74, .16);
+  --anime-ink: #2c2620;
+  --anime-muted: #705c4b;
+  --anime-outline: rgba(60, 35, 28, .62);
+}
+
+/* ── 场景：从“淡底纹”改成有主光、有空气感的动画背景 ───────── */
+
+body.human[data-theme="sakura"]::before {
+  opacity: .92;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 18%, rgba(0, 0, 0, .76) 48%, transparent 88%);
+  mask-image: linear-gradient(180deg, #000 0 18%, rgba(0, 0, 0, .76) 48%, transparent 88%);
+  background-color: #ffe8f1;
+  background-image:
+    radial-gradient(circle at 82% 8%, #fffdf4 0 5.2%, rgba(255, 241, 186, .94) 5.4% 7.2%, rgba(255, 126, 166, .38) 7.4% 11.6%, transparent 12%),
+    repeating-conic-gradient(from 205deg at 82% 3%, rgba(255, 255, 255, .18) 0 1.1deg, transparent 1.1deg 6.4deg),
+    radial-gradient(ellipse 34px 10px at 14% 22%, rgba(255, 92, 145, .30), transparent 70%),
+    radial-gradient(ellipse 25px 8px at 28% 37%, rgba(255, 92, 145, .22), transparent 70%),
+    radial-gradient(ellipse 30px 9px at 55% 18%, rgba(255, 92, 145, .20), transparent 70%),
+    radial-gradient(ellipse 22px 7px at 73% 42%, rgba(255, 92, 145, .18), transparent 70%),
+    radial-gradient(ellipse 28px 8px at 88% 30%, rgba(255, 92, 145, .24), transparent 70%),
+    repeating-linear-gradient(115deg, transparent 0 64px, rgba(255, 255, 255, .15) 64px 66px),
+    linear-gradient(160deg, #ffe5ef 0%, #ffc5da 38%, #fff3ee 100%);
+}
+
+body.human[data-theme="sky"]::before {
+  opacity: .94;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 20%, rgba(0, 0, 0, .72) 50%, transparent 88%);
+  mask-image: linear-gradient(180deg, #000 0 20%, rgba(0, 0, 0, .72) 50%, transparent 88%);
+  background-color: #bdeeff;
+  background-image:
+    radial-gradient(ellipse 34% 14% at 18% 18%, rgba(255, 255, 255, .96), transparent 66%),
+    radial-gradient(ellipse 26% 10% at 55% 12%, rgba(255, 255, 255, .84), transparent 70%),
+    radial-gradient(ellipse 38% 16% at 84% 30%, rgba(255, 255, 255, .66), transparent 72%),
+    repeating-linear-gradient(90deg, transparent 0 120px, rgba(255, 255, 255, .19) 120px 122px),
+    repeating-linear-gradient(0deg, transparent 0 90px, rgba(255, 255, 255, .13) 90px 92px),
+    radial-gradient(circle at 84% 8%, #fffef4 0 4.4%, rgba(255, 246, 202, .42) 4.6% 8%, transparent 8.3%),
+    linear-gradient(180deg, #3fb9f2 0%, #9fe4ff 48%, #f6feff 100%);
+}
+
+body.human[data-theme="night"]::before {
+  opacity: .98;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 30%, rgba(0, 0, 0, .78) 62%, transparent 94%);
+  mask-image: linear-gradient(180deg, #000 0 30%, rgba(0, 0, 0, .78) 62%, transparent 94%);
+  background-color: #070b16;
+  background-image:
+    radial-gradient(ellipse 52% 42% at 18% 18%, rgba(109, 80, 255, .30), transparent 70%),
+    radial-gradient(ellipse 38% 28% at 85% 22%, rgba(57, 211, 255, .14), transparent 70%),
+    radial-gradient(circle at 82% 8%, #fff8dc 0 4.2%, rgba(255, 231, 158, .58) 4.4% 7.4%, rgba(255, 222, 150, .14) 7.6% 11.6%, transparent 12%),
+    radial-gradient(circle at 22% 24%, rgba(255, 255, 255, .92) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 58% 12%, rgba(255, 255, 255, .68) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 43% 42%, rgba(180, 210, 255, .62) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 70% 54%, rgba(255, 210, 238, .55) 0 1px, transparent 1.6px),
+    repeating-linear-gradient(115deg, transparent 0 96px, rgba(120, 220, 255, .045) 96px 98px),
+    linear-gradient(160deg, #070b16 0%, #10152a 50%, #080b14 100%);
+}
+
+body.human[data-theme="paper"]::before {
+  opacity: .94;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 18%, rgba(0, 0, 0, .72) 52%, transparent 90%);
+  mask-image: linear-gradient(180deg, #000 0 18%, rgba(0, 0, 0, .72) 52%, transparent 90%);
+  background-color: #fbf2df;
+  background-image:
+    radial-gradient(ellipse 46% 30% at 50% -8%, rgba(255, 249, 216, .92), transparent 68%),
+    radial-gradient(ellipse 12% 70% at -2% 50%, rgba(117, 32, 52, .30), transparent 72%),
+    radial-gradient(ellipse 12% 70% at 102% 50%, rgba(117, 32, 52, .30), transparent 72%),
+    repeating-linear-gradient(90deg, rgba(130, 52, 68, .06) 0 1px, transparent 1px 22px),
+    radial-gradient(ellipse 40% 16% at 50% 108%, rgba(177, 132, 74, .16), transparent 70%),
+    linear-gradient(180deg, #fff9ea 0%, #f8ecd8 58%, #efdfc6 100%);
+}
+
+/* 场景层只铺满一次，避免旧主题的 repeat/size 列表把月亮复制成一排。 */
+body.human[data-theme="sakura"]::before,
+body.human[data-theme="sky"]::before,
+body.human[data-theme="night"]::before,
+body.human[data-theme="paper"]::before {
+  background-size: auto;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+}
+
+/* 网点与暖光：只在页面上缘轻轻出现，正文区域让位给玻璃面板。 */
+body.human[data-theme]::after {
+  background-image:
+    radial-gradient(circle, rgba(var(--anime-accent-rgb), .10) 1px, transparent 1.4px),
+    linear-gradient(180deg, rgba(var(--paper-rgb), .02), rgba(var(--paper-rgb), .22) 58%, rgba(var(--paper-rgb), .64) 100%);
+  background-size: 14px 14px, auto;
+  background-repeat: repeat, no-repeat;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 48%, transparent 86%);
+  mask-image: linear-gradient(180deg, #000 0 48%, transparent 86%);
+}
+
+body.human[data-theme="night"]::after {
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(255, 255, 255, .9) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 64% 18%, rgba(190, 220, 255, .8) 0 1px, transparent 1.5px),
+    linear-gradient(180deg, transparent 0 20%, rgba(4, 7, 15, .26) 58%, rgba(4, 7, 15, .86) 100%);
+  background-size: 220px 180px, 260px 220px, auto;
+  background-repeat: repeat, repeat, no-repeat;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 62%, transparent 94%);
+  mask-image: linear-gradient(180deg, #000 0 62%, transparent 94%);
+}
+
+/* ── 顶栏：玻璃条、双色底线和六边形徽章 ───────────────────── */
+
+body.human[data-theme] .topbar {
+  position: relative;
+  border-bottom: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .74), rgba(255, 247, 250, .58));
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .72),
+    0 14px 34px -30px var(--anime-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  backdrop-filter: blur(22px) saturate(1.25);
+}
+
+body.human[data-theme="sky"] .topbar {
+  background: linear-gradient(180deg, rgba(248, 253, 255, .80), rgba(226, 247, 255, .60));
+}
+
+body.human[data-theme="night"] .topbar {
+  background: linear-gradient(180deg, rgba(8, 12, 24, .82), rgba(15, 21, 38, .68));
+  box-shadow:
+    0 1px 0 rgba(177, 210, 255, .10),
+    0 14px 34px -26px #000;
+}
+
+body.human[data-theme="paper"] .topbar {
+  background: linear-gradient(180deg, rgba(255, 251, 242, .88), rgba(248, 238, 221, .68));
+}
+
+body.human[data-theme] .topbar::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--anime-accent), var(--anime-accent-2), transparent);
+  opacity: .62;
+  pointer-events: none;
+}
+
+body.human[data-theme] .topbar-brand {
+  background: linear-gradient(135deg, #4b203c, #241326);
+}
+
+body.human[data-theme="sky"] .topbar-brand {
+  background: linear-gradient(135deg, #0e4a6d, #062536);
+}
+
+body.human[data-theme="night"] .topbar-brand {
+  background: linear-gradient(135deg, #0a0d1b, #17122b);
+}
+
+body.human[data-theme="paper"] .topbar-brand {
+  background: linear-gradient(135deg, #4a1e2a, #251117);
+}
+
+body.human[data-theme] .brand-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: #fff;
+  background: linear-gradient(145deg, var(--anime-accent), var(--anime-accent-2));
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, .26));
+  box-shadow: none;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .30);
+  transform: none;
+}
+
+body.human[data-theme] .brand-tag {
+  color: rgba(255, 255, 255, .62);
+  letter-spacing: .16em;
+}
+
+/* 主题按钮和菜单：像游戏里的“换装 / 场景选择”。 */
+body.human[data-theme] .theme-trigger {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, .82);
+  border-radius: 999px;
+  color: var(--anime-ink);
+  background: rgba(255, 255, 255, .46);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .88),
+    0 7px 18px -15px var(--anime-shadow);
+}
+
+body.human[data-theme] .theme-trigger:hover,
+body.human[data-theme] .theme-trigger[aria-expanded="true"] {
+  color: var(--anime-accent);
+  border-color: rgba(var(--anime-accent-rgb), .42);
+  background: rgba(255, 255, 255, .88);
+}
+
+body.human[data-theme] .theme-trigger-mark {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, .84);
+  border-radius: 50%;
+  background: conic-gradient(from 210deg, var(--anime-accent), var(--anime-accent-2), var(--anime-accent));
+  box-shadow: 0 0 0 1px rgba(var(--anime-accent-rgb), .30);
+}
+
+body.human[data-theme] .theme-menu {
+  width: 320px;
+  padding: 10px;
+  border: 1px solid var(--anime-border);
+  border-radius: 18px;
+  background: var(--anime-panel-strong);
+  box-shadow:
+    0 28px 70px -30px var(--anime-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, .82);
+  -webkit-backdrop-filter: blur(24px) saturate(1.25);
+  backdrop-filter: blur(24px) saturate(1.25);
+}
+
+body.human[data-theme="night"] .theme-menu {
+  border-color: rgba(170, 200, 255, .22);
+  background: rgba(17, 23, 40, .96);
+  box-shadow: 0 28px 70px -24px #000, inset 0 1px 0 rgba(180, 210, 255, .12);
+}
+
+body.human[data-theme] .theme-menu-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 7px 9px 10px;
+  border-bottom: 1px solid var(--anime-line);
+  color: var(--anime-ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .05em;
+}
+
+body.human[data-theme] .theme-menu-head small {
+  color: var(--anime-accent);
+  font-family: var(--ui);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .20em;
+}
+
+body.human[data-theme] .theme-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+  margin-top: 4px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  color: var(--anime-ink);
+  background: transparent;
+}
+
+body.human[data-theme] .theme-option:hover,
+body.human[data-theme] .theme-option:focus-visible {
+  border-color: rgba(var(--anime-accent-rgb), .22);
+  background: rgba(var(--anime-accent-rgb), .07);
+}
+
+body.human[data-theme] .theme-option.is-on {
+  border-color: rgba(var(--anime-accent-rgb), .46);
+  background: linear-gradient(90deg, rgba(var(--anime-accent-rgb), .16), rgba(var(--anime-accent-rgb), .03));
+  box-shadow: inset 3px 0 0 var(--anime-accent);
+}
+
+body.human[data-theme] .theme-swatch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 62px;
+  height: 46px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .46);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08);
+}
+
+body.human[data-theme] .theme-swatch::after {
+  content: attr(data-code);
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: #fff;
+  background: rgba(0, 0, 0, .34);
+  font-family: var(--ui);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .35);
+}
+
+body.human[data-theme] .theme-swatch-sakura {
+  background:
+    radial-gradient(circle at 76% 28%, #fffdf6 0 12%, rgba(255, 241, 186, .9) 13% 20%, transparent 21%),
+    radial-gradient(ellipse 18% 7% at 26% 64%, #ff8caf 0 68%, transparent 72%),
+    linear-gradient(140deg, #ffd7e5 0 52%, #ff9fbe 52% 70%, #6b2e52 70% 100%);
+}
+
+body.human[data-theme] .theme-swatch-sky {
+  background:
+    radial-gradient(ellipse 44% 20% at 26% 30%, #fff 0 60%, transparent 65%),
+    repeating-linear-gradient(90deg, transparent 0 12px, rgba(255, 255, 255, .55) 12px 13px),
+    linear-gradient(140deg, #9fe8ff 0 56%, #2f9edc 56% 72%, #0c3d5a 72%);
+}
+
+body.human[data-theme] .theme-swatch-night {
+  background:
+    radial-gradient(circle at 76% 22%, #fff7d0 0 10%, rgba(255, 231, 158, .6) 11% 15%, transparent 16%),
+    radial-gradient(circle at 20% 60%, #fff 0 1px, transparent 1.7px),
+    radial-gradient(circle at 56% 36%, #aee7ff 0 1px, transparent 1.7px),
+    linear-gradient(140deg, #171a3a 0 50%, #3d2c76 50% 72%, #0a0d18 72%);
+}
+
+body.human[data-theme] .theme-swatch-paper {
+  background:
+    radial-gradient(ellipse at 50% 0%, #fff9dd 0 38%, transparent 60%),
+    repeating-linear-gradient(90deg, #7a2c3e 0 4px, #a04a58 4px 8px, #5b1e2b 8px 12px);
+}
+
+body.human[data-theme] .theme-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+body.human[data-theme] .theme-copy b {
+  color: var(--anime-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+body.human[data-theme] .theme-copy small {
+  overflow: hidden;
+  color: var(--anime-muted);
+  font-size: 9.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+body.human[data-theme] .theme-check {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border: 1px solid rgba(var(--anime-accent-rgb), .34);
+  border-radius: 50%;
+  color: var(--anime-accent);
+  background: rgba(var(--anime-accent-rgb), .08);
+  font-size: 10px;
+  opacity: .42;
+}
+
+body.human[data-theme] .theme-option.is-on .theme-check {
+  color: #fff;
+  border-color: var(--anime-accent);
+  background: var(--anime-accent);
+  opacity: 1;
+}
+
+/* ── 工作台：深色侧栏 + 玻璃主区 ──────────────────────────── */
+
+body.human[data-theme] .agent-sidebar {
+  border-right-color: rgba(255, 255, 255, .10);
+  background:
+    radial-gradient(ellipse 240px 160px at 0% 0%, rgba(var(--anime-accent-rgb), .18), transparent 72%),
+    radial-gradient(circle at 88% 82%, rgba(255, 255, 255, .07), transparent 46%),
+    linear-gradient(180deg, #29172b, #160f20);
+}
+
+body.human[data-theme="sky"] .agent-sidebar {
+  background:
+    radial-gradient(ellipse 240px 160px at 0% 0%, rgba(94, 205, 255, .20), transparent 72%),
+    radial-gradient(circle at 88% 82%, rgba(255, 220, 120, .08), transparent 46%),
+    linear-gradient(180deg, #103b52, #081e2c);
+}
+
+body.human[data-theme="night"] .agent-sidebar {
+  background:
+    radial-gradient(ellipse 240px 160px at 0% 0%, rgba(125, 95, 255, .22), transparent 72%),
+    radial-gradient(circle at 88% 82%, rgba(95, 231, 255, .08), transparent 46%),
+    linear-gradient(180deg, #0a0d19, #070a12);
+}
+
+body.human[data-theme="paper"] .agent-sidebar {
+  background:
+    radial-gradient(ellipse 240px 160px at 0% 0%, rgba(203, 93, 91, .16), transparent 72%),
+    radial-gradient(circle at 88% 82%, rgba(217, 164, 65, .10), transparent 46%),
+    linear-gradient(180deg, #3b1b25, #1c1015);
+}
+
+body.human[data-theme] .agent-sidebar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  width: 3px;
+  background: linear-gradient(180deg, var(--anime-accent), transparent 62%, var(--anime-accent-2));
+  opacity: .82;
+  pointer-events: none;
+}
+
+body.human[data-theme] .agent-sidebar::after {
+  content: "";
+  position: absolute;
+  top: 24px;
+  right: 13px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, .10);
+  border-radius: 50%;
+  box-shadow: 0 0 0 7px rgba(255, 255, 255, .025), 0 0 0 14px rgba(255, 255, 255, .018);
+  pointer-events: none;
+}
+
+body.human[data-theme] .new-chat-btn {
+  min-height: 42px;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 13px;
+  color: #fffaf6;
+  background: linear-gradient(135deg, rgba(var(--anime-accent-rgb), .30), rgba(255, 255, 255, .06));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .20), 0 8px 22px -18px var(--anime-glow);
+  font-weight: 700;
+}
+
+body.human[data-theme] .new-chat-btn:hover {
+  border-color: rgba(var(--anime-accent-rgb), .62);
+  background: linear-gradient(135deg, rgba(var(--anime-accent-rgb), .46), rgba(255, 255, 255, .10));
+}
+
+body.human[data-theme] .new-chat-plus {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--anime-accent);
+  background: #fff;
+  box-shadow: 0 2px 7px rgba(0, 0, 0, .22);
+  font-size: 16px;
+}
+
+body.human[data-theme] .agent-role-btn {
+  border-radius: 12px;
+  border-color: rgba(255, 255, 255, .16);
+  background: rgba(255, 255, 255, .055);
+}
+
+body.human[data-theme] .agent-role-avatar {
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(145deg, var(--anime-accent), var(--anime-accent-2));
+  border-color: rgba(255, 255, 255, .28);
+}
+
+body.human[data-theme] .history-item {
+  border-radius: 11px;
+}
+
+body.human[data-theme] .history-item[aria-current="true"] {
+  border-color: rgba(var(--anime-accent-rgb), .34);
+  background: linear-gradient(90deg, rgba(var(--anime-accent-rgb), .18), rgba(var(--anime-accent-rgb), .03));
+  box-shadow: inset 3px 0 0 var(--anime-accent);
+}
+
+body.human[data-theme] .history-goal {
+  color: #f7f0f5;
+}
+
+body.human[data-theme] .sidebar-section-head {
+  color: rgba(255, 255, 255, .48);
+  letter-spacing: .18em;
+}
+
+body.human[data-theme] .agent-head {
+  position: relative;
+  border-bottom: 1px solid var(--anime-line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .12));
+  -webkit-backdrop-filter: blur(16px) saturate(1.16);
+  backdrop-filter: blur(16px) saturate(1.16);
+}
+
+body.human[data-theme="night"] .agent-head {
+  background: linear-gradient(180deg, rgba(16, 22, 38, .62), rgba(10, 15, 27, .28));
+}
+
+body.human[data-theme] .agent-head::after {
+  content: "";
+  position: absolute;
+  right: 22px;
+  bottom: 0;
+  left: 22px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--anime-accent), transparent);
+  opacity: .46;
+  pointer-events: none;
+}
+
+body.human[data-theme] .head-copy h1 {
+  color: var(--anime-ink);
+  font-size: 22px;
+  letter-spacing: .02em;
+}
+
+body.human[data-theme] .head-copy p {
+  color: var(--anime-muted);
+}
+
+body.human[data-theme] .agent-status {
+  border-color: rgba(var(--anime-accent-rgb), .28);
+  color: var(--anime-accent);
+  background: rgba(var(--anime-accent-rgb), .08);
+}
+
+/* ── 空态：一张真正的二次元“章节卡” ─────────────────────── */
+
+body.human[data-theme] .thread-empty {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: 780px;
+  margin: 3vh auto 0;
+  padding: 34px 34px 30px;
+  overflow: hidden;
+  border: 2px solid var(--anime-outline);
+  border-top: 3px solid rgba(var(--anime-accent-rgb), .78);
+  border-radius: 8px 26px 26px 26px;
+  text-align: left;
+  background:
+    radial-gradient(520px 260px at 108% -8%, var(--anime-glow), transparent 66%),
+    linear-gradient(150deg, var(--anime-panel), var(--anime-panel-strong));
+  box-shadow:
+    8px 8px 0 rgba(var(--anime-accent-rgb), .10),
+    0 34px 90px -42px var(--anime-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, .82);
+  -webkit-backdrop-filter: blur(24px) saturate(1.18);
+  backdrop-filter: blur(24px) saturate(1.18);
+}
+
+body.human[data-theme="night"] .thread-empty {
+  border-top-color: rgba(120, 210, 255, .58);
+  background:
+    radial-gradient(520px 280px at 108% -8%, rgba(116, 104, 255, .20), transparent 66%),
+    linear-gradient(150deg, rgba(17, 24, 42, .86), rgba(10, 15, 27, .94));
+  box-shadow: 0 34px 90px -34px #000, inset 0 1px 0 rgba(196, 220, 255, .14);
+}
+
+body.human[data-theme="sakura"] .thread-empty {
+  background:
+    radial-gradient(circle, rgba(242, 85, 139, .055) 1px, transparent 1.4px) 0 0 / 12px 12px,
+    radial-gradient(ellipse 240px 130px at 82% -4%, rgba(255, 180, 94, .16), transparent 68%),
+    linear-gradient(150deg, rgba(255, 249, 252, .82), rgba(255, 252, 253, .96));
+}
+
+body.human[data-theme="sky"] .thread-empty {
+  background:
+    radial-gradient(ellipse 260px 90px at 10% 2%, rgba(255, 255, 255, .86), transparent 70%),
+    radial-gradient(ellipse 230px 78px at 88% 0%, rgba(255, 255, 255, .70), transparent 70%),
+    repeating-linear-gradient(0deg, transparent 0 36px, rgba(31, 158, 220, .045) 36px 37px),
+    linear-gradient(150deg, rgba(247, 253, 255, .84), rgba(252, 254, 255, .96));
+}
+
+body.human[data-theme="night"] .thread-empty {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 255, 255, .55) 0 1px, transparent 1.5px) 0 0 / 96px 86px,
+    radial-gradient(ellipse 300px 170px at 102% -4%, rgba(112, 88, 255, .24), transparent 68%),
+    linear-gradient(150deg, rgba(17, 24, 42, .88), rgba(10, 15, 27, .95));
+}
+
+body.human[data-theme="paper"] .thread-empty {
+  background:
+    radial-gradient(ellipse 270px 100px at 50% -10%, rgba(255, 250, 220, .84), transparent 70%),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(110, 62, 45, .045) 31px 32px),
+    linear-gradient(150deg, rgba(255, 249, 238, .88), rgba(255, 252, 246, .96));
+}
+
+body.human[data-theme] .thread-empty > * {
+  position: relative;
+  z-index: 1;
+}
+
+body.human[data-theme] .thread-empty::before {
+  position: absolute;
+  top: -22px;
+  right: 10px;
+  z-index: 0;
+  color: rgba(var(--anime-accent-rgb), .08);
+  font-family: var(--ui);
+  font-size: clamp(156px, 18vw, 236px);
+  font-weight: 900;
+  line-height: .78;
+  letter-spacing: -.09em;
+  pointer-events: none;
+  -webkit-text-stroke: 1px rgba(var(--anime-accent-rgb), .18);
+  text-shadow: 10px 10px 0 rgba(var(--anime-accent-rgb), .035);
+}
+
+body.human[data-theme="sakura"] .thread-empty::before { content: "01"; }
+body.human[data-theme="sky"] .thread-empty::before { content: "02"; }
+body.human[data-theme="night"] .thread-empty::before { content: "03"; }
+body.human[data-theme="paper"] .thread-empty::before { content: "04"; }
+
+body.human[data-theme] .thread-empty::after {
+  content: "SAKURA DAYS";
+  position: absolute;
+  top: 30px;
+  right: 16px;
+  z-index: 0;
+  color: rgba(var(--anime-accent-rgb), .44);
+  font-family: var(--ui);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .28em;
+  writing-mode: vertical-rl;
+  pointer-events: none;
+}
+
+body.human[data-theme="sakura"] .thread-empty::after { content: "SAKURA DAYS"; }
+body.human[data-theme="sky"] .thread-empty::after { content: "AOZORA CLASS"; }
+body.human[data-theme="night"] .thread-empty::after { content: "STARLIGHT"; }
+body.human[data-theme="paper"] .thread-empty::after { content: "PAPER STAGE"; }
+
+body.human[data-theme] .agent-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 50px;
+  margin: 0 0 17px;
+  border: 0;
+  border-radius: 0;
+  color: #fff;
+  background: linear-gradient(145deg, var(--anime-accent), var(--anime-accent-2));
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  filter: drop-shadow(0 8px 14px var(--anime-glow));
+  box-shadow: none;
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+body.human[data-theme] .thread-empty .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 13px;
+  padding: 5px 10px;
+  border: 1px solid rgba(var(--anime-accent-rgb), .24);
+  border-radius: 999px;
+  color: var(--anime-accent);
+  background: rgba(var(--anime-accent-rgb), .07);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .15em;
+}
+
+body.human[data-theme] .thread-empty .eyebrow::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--anime-accent);
+  transform: rotate(45deg);
+}
+
+body.human[data-theme] .thread-empty .eyebrow::after {
+  content: " / SCENE 01";
+  color: var(--anime-muted);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: .10em;
+  opacity: .72;
+}
+
+body.human[data-theme="sky"] .thread-empty .eyebrow::after { content: " / SCENE 02"; }
+body.human[data-theme="night"] .thread-empty .eyebrow::after { content: " / SCENE 03"; }
+body.human[data-theme="paper"] .thread-empty .eyebrow::after { content: " / SCENE 04"; }
+
+body.human[data-theme] .thread-empty h2 {
+  max-width: 620px;
+  margin: 0 0 13px;
+  color: var(--anime-ink);
+  font-family: var(--serif);
+  font-size: clamp(34px, 4vw, 48px);
+  font-weight: 600;
+  line-height: 1.17;
+  letter-spacing: .012em;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .34);
+}
+
+body.human[data-theme] .thread-empty h2::after {
+  content: "";
+  display: block;
+  width: 94px;
+  height: 4px;
+  margin-top: 17px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--anime-accent), var(--anime-accent-2), transparent);
+  box-shadow: 0 0 16px var(--anime-glow);
+  transform: skewX(-20deg);
+}
+
+body.human[data-theme="night"] .thread-empty h2::after {
+  box-shadow: 0 0 18px rgba(120, 220, 255, .26);
+}
+
+body.human[data-theme] .thread-lead {
+  max-width: 570px;
+  margin: 0 0 27px;
+  color: var(--anime-muted);
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+body.human[data-theme] .suggestion-grid {
+  gap: 12px;
+  border: 0;
+  background: transparent;
+}
+
+@media (min-width: 1200px) {
+  body.human[data-theme] .thread-empty .suggestion-grid {
+    margin-top: 19px;
+    gap: 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  body.human[data-theme] .thread-empty .suggestion {
+    min-height: 78px;
+    padding: 13px 38px 12px 14px;
+  }
+
+  body.human[data-theme] .thread-empty .suggestion:nth-child(even) {
+    padding-left: 14px;
+  }
+
+  body.human[data-theme] .thread-empty .suggestion b {
+    font-size: 13.5px;
+  }
+
+  body.human[data-theme] .thread-empty .suggestion span {
+    margin-top: 5px;
+    font-size: 10.8px;
+    line-height: 1.45;
+  }
+
+  body.human[data-theme] .thread-empty .suggestion::before {
+    top: 9px;
+    right: 9px;
+    width: 25px;
+    height: 25px;
+    font-size: 9px;
+  }
+
+  body.human[data-theme] .thread-empty .suggestion-grid .suggestion:last-child,
+  body.human[data-theme] .thread-empty .suggestion:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  body.human[data-theme] .thread-empty .suggestion:last-child {
+    display: flex;
+    min-height: 62px;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 44px 12px 14px;
+    background: linear-gradient(104deg, rgba(var(--anime-accent-rgb), .11), var(--anime-card) 66%);
+  }
+
+  body.human[data-theme] .thread-empty .suggestion:last-child span {
+    margin-top: 0;
+  }
+}
+
+body.human[data-theme] .suggestion {
+  position: relative;
+  min-height: 84px;
+  padding: 16px 46px 15px 17px;
+  overflow: hidden;
+  border: 2px solid var(--anime-outline);
+  border-radius: 4px 15px 15px 15px;
+  color: var(--anime-ink);
+  background: var(--anime-card);
+  box-shadow: 3px 3px 0 rgba(var(--anime-accent-rgb), .12);
+  transition: transform .2s ease, background .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+
+body.human[data-theme] .suggestion:nth-child(even) {
+  padding-left: 17px;
+  border-left: 2px solid var(--anime-outline);
+}
+
+body.human[data-theme] .suggestion::before {
+  content: "0" counter(suggestion);
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(var(--anime-accent-rgb), .18);
+  border-radius: 9px;
+  color: var(--anime-accent);
+  background: rgba(var(--anime-accent-rgb), .09);
+  font-family: var(--ui);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  transform: skewX(-6deg);
+}
+
+body.human[data-theme] .suggestion::after {
+  content: "";
+  position: absolute;
+  top: 18%;
+  bottom: 18%;
+  left: 0;
+  width: 3px;
+  height: auto;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--anime-accent), var(--anime-accent-2));
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform .2s ease;
+}
+
+body.human[data-theme] .suggestion:hover,
+body.human[data-theme] .suggestion:focus-visible {
+  border-color: rgba(var(--anime-accent-rgb), .82);
+  background: var(--anime-card-hover);
+  box-shadow: 5px 5px 0 rgba(var(--anime-accent-rgb), .22);
+  transform: translateY(-3px);
+}
+
+body.human[data-theme] .suggestion:hover::after,
+body.human[data-theme] .suggestion:focus-visible::after {
+  width: 3px;
+  transform: scaleY(1);
+}
+
+body.human[data-theme] .suggestion span {
+  color: var(--anime-ink);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .01em;
+}
+
+body.human[data-theme] .suggestion small {
+  margin-top: 5px;
+  color: var(--anime-muted);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+/* 主题各自的卡片玻璃色，压过上一轮的换色规则。 */
+body.human[data-theme="sakura"] .suggestion { background: rgba(255, 255, 255, .66); }
+body.human[data-theme="sakura"] .suggestion:hover { background: #fff; transform: translateY(-3px); }
+body.human[data-theme="sky"] .suggestion { background: rgba(255, 255, 255, .70); }
+body.human[data-theme="sky"] .suggestion:hover { background: #fff; box-shadow: 5px 5px 0 rgba(31, 158, 220, .20); }
+body.human[data-theme="night"] .suggestion { background: rgba(24, 31, 52, .78); }
+body.human[data-theme="night"] .suggestion:hover { background: rgba(35, 44, 70, .96); box-shadow: 5px 5px 0 rgba(95, 231, 255, .16); }
+body.human[data-theme="night"] .suggestion::before { color: #9b7bff; }
+body.human[data-theme="paper"] .suggestion { background: rgba(255, 252, 245, .76); }
+body.human[data-theme="paper"] .suggestion:hover { background: #fffdf7; box-shadow: 5px 5px 0 rgba(176, 56, 74, .18); }
+
+/* ── 输入和对话：圆角玻璃、双层边线、气泡尾巴感 ───────────── */
+
+body.human[data-theme] .agent-composer-box {
+  border: 1px solid var(--anime-border);
+  border-radius: 20px;
+  background: var(--anime-panel-strong);
+  box-shadow:
+    0 22px 52px -30px var(--anime-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, .84);
+}
+
+body.human[data-theme] .agent-composer-box:focus-within {
+  border-color: rgba(var(--anime-accent-rgb), .52);
+  box-shadow:
+    0 0 0 3px rgba(var(--anime-accent-rgb), .10),
+    0 22px 52px -30px var(--anime-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, .84);
+}
+
+body.human[data-theme] .agent-composer-box textarea {
+  color: var(--anime-ink);
+}
+
+body.human[data-theme] .agent-composer-box textarea::placeholder {
+  color: var(--anime-muted);
+  opacity: .82;
+}
+
+body.human[data-theme] .agent-send-btn {
+  border: 0;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(145deg, var(--anime-accent), var(--anime-accent-2));
+  box-shadow:
+    0 10px 20px -12px var(--anime-glow),
+    inset 0 1px 0 rgba(255, 255, 255, .46);
+  font-weight: 800;
+}
+
+body.human[data-theme] .agent-send-btn:hover {
+  filter: brightness(1.05) saturate(1.08);
+  box-shadow:
+    0 12px 26px -12px var(--anime-glow),
+    inset 0 1px 0 rgba(255, 255, 255, .58);
+}
+
+body.human[data-theme] .agent-composer-tool {
+  border-color: var(--anime-line);
+  background: rgba(255, 255, 255, .18);
+}
+
+body.human[data-theme] .agent-composer-tool:hover {
+  border-color: rgba(var(--anime-accent-rgb), .40);
+  color: var(--anime-accent);
+}
+
+body.human[data-theme] .message-content {
+  border: 1px solid var(--anime-line);
+  border-left: 4px solid var(--anime-accent);
+  border-radius: 3px 18px 18px 18px;
+  background: var(--anime-panel-strong);
+  box-shadow: 0 12px 28px -28px var(--anime-shadow);
+}
+
+body.human[data-theme] .message-avatar,
+body.human[data-theme] .agent-role-avatar {
+  border: 2px solid rgba(255, 255, 255, .72);
+  box-shadow: 0 4px 14px -10px var(--anime-shadow);
+}
+
+body.human[data-theme="night"] .message-avatar,
+body.human[data-theme="night"] .agent-role-avatar {
+  border-color: rgba(180, 210, 255, .30);
+}
+
+/* ── 舞台：对话气泡也做成动画台词窗，而不是纸片列表 ───────── */
+
+body.human[data-theme] .main,
+body.human[data-theme] .app:not(.is-read) .main {
+  background:
+    radial-gradient(900px 420px at 74% -12%, rgba(255, 255, 255, .24), transparent 72%),
+    linear-gradient(180deg, rgba(var(--paper-rgb), .26), rgba(var(--paper-rgb), .50) 45%, rgba(var(--paper-rgb), .70));
+}
+
+body.human[data-theme="night"] .main,
+body.human[data-theme="night"] .app:not(.is-read) .main {
+  background:
+    radial-gradient(900px 420px at 74% -12%, rgba(100, 130, 255, .12), transparent 72%),
+    linear-gradient(180deg, rgba(7, 11, 22, .28), rgba(8, 13, 26, .48) 48%, rgba(6, 10, 20, .78));
+}
+
+body.human[data-theme] .chat-head {
+  border-bottom: 1px solid var(--anime-line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .26), transparent);
+}
+
+body.human[data-theme="night"] .chat-head {
+  background: linear-gradient(180deg, rgba(20, 28, 48, .50), transparent);
+}
+
+body.human[data-theme] .chat-avatar {
+  border: 2px solid rgba(255, 255, 255, .78);
+  box-shadow: 0 0 0 3px rgba(var(--anime-accent-rgb), .10), 0 6px 16px -10px var(--anime-shadow);
+}
+
+body.human[data-theme] .chat-title {
+  color: var(--anime-ink);
+}
+
+body.human[data-theme] .scene-strip {
+  border-bottom-color: var(--anime-line);
+  background: rgba(255, 255, 255, .16);
+}
+
+body.human[data-theme="night"] .scene-strip {
+  background: rgba(17, 24, 42, .32);
+}
+
+body.human[data-theme] .composer {
+  border: 1px solid var(--anime-border);
+  border-radius: 20px;
+  background: var(--anime-panel-strong);
+  box-shadow:
+    0 24px 54px -32px var(--anime-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, .86);
+}
+
+body.human[data-theme="night"] .composer {
+  border-color: rgba(170, 200, 255, .18);
+  background: rgba(15, 21, 38, .92);
+  box-shadow: 0 24px 54px -24px #000, inset 0 1px 0 rgba(190, 215, 255, .10);
+}
+
+body.human[data-theme] .composer::before {
+  content: "NEXT / 下一句";
+  top: -10px;
+  left: 16px;
+  padding: 3px 9px;
+  border: 1px solid rgba(var(--anime-accent-rgb), .34);
+  border-radius: 999px;
+  color: var(--anime-accent);
+  background: var(--anime-panel-strong);
+  box-shadow: 0 5px 12px -10px var(--anime-shadow);
+  font-family: var(--ui);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .12em;
+  transform: none;
+}
+
+body.human[data-theme] .composer-top,
+body.human[data-theme] .composer textarea,
+body.human[data-theme] .composer-bottom {
+  color: var(--anime-ink);
+}
+
+body.human[data-theme] .composer textarea::placeholder {
+  color: var(--anime-muted);
+}
+
+body.human[data-theme] .app:not(.is-read) #messages .msg .bubble {
+  padding: 15px 19px;
+  border: 1px solid var(--anime-line);
+  border-left: 4px solid var(--anime-accent);
+  border-radius: 4px 20px 20px 20px;
+  color: var(--anime-ink);
+  background: var(--anime-panel-strong);
+  box-shadow: 0 12px 30px -30px var(--anime-shadow);
+  font-size: 15px;
+  line-height: 1.9;
+}
+
+body.human[data-theme] .app:not(.is-read) #messages .msg.user .bubble {
+  border: 1px solid rgba(var(--anime-accent-rgb), .20);
+  border-right: 4px solid var(--anime-accent);
+  border-left: 1px solid rgba(var(--anime-accent-rgb), .20);
+  border-radius: 20px 4px 20px 20px;
+  color: var(--anime-ink);
+  background: linear-gradient(145deg, rgba(var(--anime-accent-rgb), .14), var(--anime-panel-strong) 64%);
+  box-shadow: 0 12px 30px -30px var(--anime-shadow);
+}
+
+body.human[data-theme] .app:not(.is-read) #messages .msg.narrator .bubble {
+  padding: 5px 0 5px 19px;
+  border: 0;
+  border-left: 1px solid rgba(var(--anime-accent-rgb), .56);
+  border-radius: 0;
+  color: var(--anime-muted);
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 2.02;
+}
+
+body.human[data-theme] .app:not(.is-read) #messages .msg.user .bubble {
+  color: var(--anime-ink);
+}
+
+/* 舞台空态：同样的章节卡，而不是把大字硬贴在空白上。 */
+body.human[data-theme] #messages .empty-state {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 212px;
+  padding: 30px 30px 26px;
+  border: 2px solid var(--anime-outline);
+  border-top: 3px solid rgba(var(--anime-accent-rgb), .70);
+  border-radius: 4px 22px 22px 22px;
+  color: var(--anime-muted);
+  background: linear-gradient(150deg, var(--anime-panel), var(--anime-panel-strong));
+  box-shadow:
+    6px 6px 0 rgba(var(--anime-accent-rgb), .10),
+    0 26px 64px -38px var(--anime-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, .78);
+  -webkit-backdrop-filter: blur(20px) saturate(1.14);
+  backdrop-filter: blur(20px) saturate(1.14);
+}
+
+body.human[data-theme="night"] #messages .empty-state {
+  border-color: rgba(180, 210, 255, .34);
+  border-top-color: rgba(120, 210, 255, .68);
+  background: linear-gradient(150deg, rgba(19, 27, 48, .82), rgba(9, 14, 26, .92));
+  box-shadow: 6px 6px 0 rgba(95, 231, 255, .08), 0 26px 64px -30px #000, inset 0 1px 0 rgba(190, 215, 255, .10);
+}
+
+body.human[data-theme] #messages .empty-state > * {
+  position: relative;
+  z-index: 1;
+}
+
+body.human[data-theme] #messages .empty-state strong {
+  color: var(--anime-ink);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+
+body.human[data-theme] #messages .empty-state strong::before {
+  content: "STAGE 01";
+  display: block;
+  margin-bottom: 8px;
+  color: var(--anime-accent);
+  font-family: var(--ui);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .24em;
+}
+
+body.human[data-theme="sky"] #messages .empty-state strong::before { content: "STAGE 02"; }
+body.human[data-theme="night"] #messages .empty-state strong::before { content: "STAGE 03"; }
+body.human[data-theme="paper"] #messages .empty-state strong::before { content: "STAGE 04"; }
+
+body.human[data-theme] #messages .empty-state::before {
+  top: -10px;
+  right: 8px;
+  z-index: 0;
+  color: rgba(var(--anime-accent-rgb), .07);
+  font-family: var(--ui);
+  font-size: clamp(96px, 13vw, 132px);
+  font-weight: 900;
+  line-height: .78;
+  letter-spacing: -.09em;
+  -webkit-text-stroke: 1px rgba(var(--anime-accent-rgb), .14);
+  text-shadow: 8px 8px 0 rgba(var(--anime-accent-rgb), .03);
+}
+
+body.human[data-theme="sakura"] #messages .empty-state::before { content: "01"; transform: rotate(0); }
+body.human[data-theme="sky"] #messages .empty-state::before { content: "02"; transform: rotate(0); }
+body.human[data-theme="night"] #messages .empty-state::before { content: "03"; transform: rotate(0); }
+body.human[data-theme="paper"] #messages .empty-state::before { content: "04"; transform: rotate(0); }
+
+body.human[data-theme] #messages .empty-state::after {
+  content: "SCENE 01";
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 0;
+  color: rgba(var(--anime-accent-rgb), .52);
+  font-family: var(--ui);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .22em;
+  pointer-events: none;
+}
+
+body.human[data-theme="sky"] #messages .empty-state::after { content: "SCENE 02"; }
+body.human[data-theme="night"] #messages .empty-state::after { content: "SCENE 03"; }
+body.human[data-theme="paper"] #messages .empty-state::after { content: "SCENE 04"; }
+
+/* ── 窄屏：保留章节卡和编号，把装饰收进屏幕内 ─────────────── */
+
+@media (min-width: 901px) {
+  body.human[data-theme] .agent-sidebar {
+    position: relative;
+  }
+}
+
+@media (max-width: 720px) {
+  body.human[data-theme] .topbar::after {
+    opacity: .46;
+  }
+
+  body.human[data-theme] .theme-menu {
+    width: min(320px, calc(100vw - 18px));
+  }
+
+  body.human[data-theme] .brand-mark {
+    width: 30px;
+    height: 32px;
+    font-size: 15px;
+  }
+
+  body.human[data-theme] .thread-empty {
+    margin: 18px auto 0;
+    padding: 23px 18px 22px;
+    border-radius: 20px;
+  }
+
+  body.human[data-theme] .thread-empty::before {
+    top: -10px;
+    right: -8px;
+    font-size: 142px;
+  }
+
+  body.human[data-theme] .thread-empty::after {
+    display: none;
+  }
+
+  body.human[data-theme] .thread-empty .eyebrow {
+    padding: 4px 8px;
+    font-size: 8px;
+  }
+
+  body.human[data-theme] .thread-empty .eyebrow::after {
+    display: none;
+  }
+
+  body.human[data-theme] .thread-empty h2 {
+    margin-bottom: 10px;
+    font-size: 30px;
+    line-height: 1.22;
+  }
+
+  body.human[data-theme] .thread-empty h2::after {
+    width: 70px;
+    height: 3px;
+    margin-top: 13px;
+  }
+
+  body.human[data-theme] .thread-lead {
+    margin-bottom: 19px;
+    font-size: 12.5px;
+    line-height: 1.72;
+  }
+
+  body.human[data-theme] .agent-badge {
+    width: 40px;
+    height: 44px;
+    margin-bottom: 13px;
+    font-size: 17px;
+  }
+
+  body.human[data-theme] .suggestion-grid {
+    gap: 8px;
+  }
+
+  body.human[data-theme] .suggestion {
+    min-height: 72px;
+    padding: 13px 38px 12px 14px;
+    border-radius: 13px;
+  }
+
+  body.human[data-theme] .suggestion:nth-child(even) {
+    padding-left: 14px;
+  }
+
+  body.human[data-theme] .suggestion::before {
+    top: 10px;
+    right: 10px;
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+    font-size: 8px;
+  }
+
+  body.human[data-theme] .suggestion span {
+    font-size: 13px;
+  }
+
+  body.human[data-theme] .suggestion small {
+    font-size: 10px;
+  }
+
+  body.human[data-theme] .theme-swatch {
+    width: 52px;
+    height: 40px;
+  }
+
+  body.human[data-theme] .theme-option {
+    min-height: 58px;
+  }
+
+  body.human[data-theme] .theme-copy b {
+    font-size: 12px;
+  }
+
+  body.human[data-theme] .theme-copy small {
+    font-size: 9px;
+  }
+
+  body.human[data-theme] .agent-composer-box {
+    border-radius: 17px;
+  }
+
+  body.human[data-theme] .agent-send-btn {
+    border-radius: 12px;
+  }
+
+  body.human[data-theme] #messages .empty-state strong {
+    font-size: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.human[data-theme] .suggestion,
+  body.human[data-theme] .suggestion::after,
+  body.human[data-theme] .theme-trigger {
+    transition: none;
+  }
+}
