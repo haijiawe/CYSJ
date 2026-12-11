@@ -343,6 +343,26 @@ fn tool_profiles_keep_roleplay_creator_and_engineering_separate() {
         AgentToolProfile::General,
         "mcp.demo.read_file"
     ));
+    assert!(profile_allows(AgentToolProfile::WatchWrite, "file.write"));
+    assert!(profile_allows(AgentToolProfile::WatchWrite, "file.patch"));
+    assert!(profile_allows(AgentToolProfile::WatchWrite, "shell.run"));
+    assert!(profile_allows(AgentToolProfile::WatchWrite, "test.run"));
+    assert!(profile_allows(
+        AgentToolProfile::WatchWrite,
+        "code.diagnostics"
+    ));
+    assert!(!profile_allows(
+        AgentToolProfile::WatchWrite,
+        "memory.write"
+    ));
+    assert!(!profile_allows(
+        AgentToolProfile::WatchWrite,
+        "worldbook.patch"
+    ));
+    assert!(!profile_allows(
+        AgentToolProfile::WatchWrite,
+        "mcp.demo.write_file"
+    ));
     assert!(profile_allows(AgentToolProfile::All, "shell.run"));
 }
 

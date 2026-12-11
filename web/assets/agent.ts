@@ -307,6 +307,7 @@ const PROFILE_LABELS: Record<string, string> = {
   engineering: "工程",
   general: "通用助理",
   watch: "项目值守",
+  watch_write: "项目值守（可写）",
 };
 
 const PROTOCOL_KEY = "dimworld.agent.protocol.";

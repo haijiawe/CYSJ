@@ -5,11 +5,13 @@ import { errorMessage, getJSON, postJSON, toast } from "./shared.ts";
 import type { AgentRun } from "./agent-types.ts";
 
 type WatchStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+type WatchMode = "read" | "write";
 
 interface WatchTaskSummary {
   id: string;
   goal: string;
   goal_chars: number;
+  mode: WatchMode;
   status: WatchStatus;
   created_at_ms: number;
   started_at_ms: number;
@@ -25,6 +27,7 @@ interface WatchTaskSummary {
 interface WatchTask {
   id: string;
   goal: string;
+  mode: WatchMode;
   status: WatchStatus;
   created_at_ms: number;
   started_at_ms: number;
@@ -39,6 +42,17 @@ interface WatchTask {
   attempts: number;
 }
 
+interface PendingWatchApproval {
+  approval_id: string;
+  run_id: string;
+  tool: string;
+  arguments: unknown;
+  step: number;
+  actor_id?: string;
+  chat_id?: string;
+  requested_at_ms: number;
+}
+
 interface WatchTaskList {
   tasks: WatchTaskSummary[];
   active: number;
@@ -46,6 +60,8 @@ interface WatchTaskList {
   workspace: string;
   max_tasks: number;
   read_only: boolean;
+  write_approval: boolean;
+  modes: WatchMode[];
 }
 
 interface WatchTaskDetail {
@@ -53,11 +69,14 @@ interface WatchTaskDetail {
   run: AgentRun | null;
   workspace: string;
   read_only: boolean;
+  write_approval: boolean;
+  approvals: PendingWatchApproval[];
 }
 
 interface WatchCreateResponse {
   task: WatchTask;
   read_only: boolean;
+  write_approval: boolean;
 }
 
 const $id = <T extends HTMLElement>(id: string): T | null =>
@@ -81,6 +100,15 @@ const STATUS_LABELS: Record<WatchStatus, string> = {
   failed: "失败",
   cancelled: "已取消",
 };
+
+const MODE_LABELS: Record<WatchMode, string> = {
+  read: "只读",
+  write: "可写",
+};
+
+function taskMode(task: { mode?: string }): WatchMode {
+  return task.mode === "write" ? "write" : "read";
+}
 
 function statusLabel(status: string): string {
   return STATUS_LABELS[status as WatchStatus] || status || "未知";
@@ -264,9 +292,12 @@ const state: {
   selectedId: string;
   detail: WatchTaskDetail | null;
   workspace: string;
+  mode: WatchMode;
   loadingList: boolean;
   loadingDetail: boolean;
   creating: boolean;
+  decidingApproval: boolean;
+  lastApprovalKey: string;
   pollTimer: number;
 } = {
   initialized: false,
@@ -274,9 +305,12 @@ const state: {
   selectedId: "",
   detail: null,
   workspace: "",
+  mode: "read",
   loadingList: false,
   loadingDetail: false,
   creating: false,
+  decidingApproval: false,
+  lastApprovalKey: "",
   pollTimer: 0,
 };
 
@@ -288,6 +322,9 @@ const el = {
   refresh: $id<HTMLButtonElement>("watchRefresh"),
   create: $id<HTMLButtonElement>("watchCreateBtn"),
   goal: $id<HTMLTextAreaElement>("watchGoal"),
+  modeTag: $id<HTMLElement>("watchModeTag"),
+  modeHint: $id<HTMLElement>("watchModeHint"),
+  modeButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("[data-watch-mode]")),
   error: $id<HTMLElement>("watchError"),
   workspace: $id<HTMLElement>("watchWorkspace"),
   queue: $id<HTMLElement>("watchQueueCount"),
@@ -310,6 +347,29 @@ function setStatus(message: string, error = false) {
   el.status.classList.toggle("is-error", error);
 }
 
+function setMode(mode: WatchMode) {
+  state.mode = mode;
+  const write = mode === "write";
+  if (el.modeTag) {
+    el.modeTag.textContent = write ? "可写 · 逐次审批" : "只读调查";
+    el.modeTag.classList.toggle("is-write", write);
+  }
+  if (el.modeHint) {
+    el.modeHint.textContent = write
+      ? "可写：能改文件、跑命令和测试，但每个写/执行动作都会先停下来等你批准。"
+      : "只读：不会修改项目，适合查代码、读文档和定位入口。";
+  }
+  if (el.create) el.create.textContent = write ? "交给值守 · 需审批" : "交给值守";
+  for (const button of el.modeButtons) {
+    const on = button.dataset.watchMode === mode;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-pressed", String(on));
+  }
+  if (el.dialog?.open) {
+    setStatus(write ? "可写 · 写操作逐次审批" : "只读 · 不修改项目");
+  }
+}
+
 function startPolling() {
   stopPolling();
   state.pollTimer = window.setInterval(() => {
@@ -330,7 +390,7 @@ function renderList() {
   if (!el.list) return;
   el.list.replaceChildren();
   if (!state.tasks.length) {
-    el.list.append(node("p", "watch-empty", "还没有任务。写一个目标，值守会先只读调查。"));
+    el.list.append(node("p", "watch-empty", "还没有任务。写一个目标，值守会按任务权限调查或执行。"));
     if (el.queue) el.queue.textContent = "0 个任务";
     return;
   }
@@ -356,6 +416,7 @@ function renderList() {
     const goal = node("span", "watch-item-goal", task.goal.replace(/\s+/g, " ").trim());
     const meta = node("span", "watch-item-meta");
     const bits = [
+      MODE_LABELS[taskMode(task)],
       formatTime(task.created_at_ms),
       `${task.steps} 步`,
       `${task.tool_calls} 工具`,
@@ -409,6 +470,62 @@ function renderTrace(container: HTMLElement, run: AgentRun | null) {
   container.append(wrap);
 }
 
+function approvalArgumentText(value: unknown): string {
+  let text = "";
+  try {
+    text = JSON.stringify(value, null, 2) || String(value ?? "");
+  } catch {
+    text = String(value ?? "");
+  }
+  return text.length > 4_000 ? `${text.slice(0, 4_000)}\n…` : text;
+}
+
+function renderApprovals(container: HTMLElement, detail: WatchTaskDetail) {
+  const approvals = Array.isArray(detail.approvals) ? detail.approvals : [];
+  if (!approvals.length) {
+    if (taskMode(detail.task) === "write" && detail.task.status === "running") {
+      container.append(
+        node("p", "watch-approval-idle", "有写/执行动作时，会在这里停下来等你批准。"),
+      );
+    }
+    return;
+  }
+
+  const section = node("section", "watch-approvals");
+  const head = node("div", "watch-section-head");
+  head.append(node("h3", "", "等待你的批准"));
+  head.append(node("span", "watch-approval-count", `${approvals.length} 个动作`));
+  section.append(head);
+
+  for (const approval of approvals) {
+    const card = node("div", "watch-approval");
+    card.dataset.approvalId = approval.approval_id;
+
+    const top = node("div", "watch-approval-top");
+    top.append(node("strong", "watch-approval-tool", `工具 · ${approval.tool}`));
+    top.append(
+      node("span", "watch-approval-step", `第 ${Number(approval.step) + 1} 步`),
+    );
+    card.append(top);
+
+    const actions = node("div", "watch-approval-actions");
+    const approve = node("button", "btn primary", "批准");
+    approve.type = "button";
+    approve.dataset.watchApprove = approval.approval_id;
+    approve.dataset.runId = approval.run_id;
+    const reject = node("button", "btn danger-btn", "拒绝");
+    reject.type = "button";
+    reject.dataset.watchReject = approval.approval_id;
+    reject.dataset.runId = approval.run_id;
+    actions.append(approve, reject);
+    card.append(actions);
+
+    card.append(node("pre", "watch-approval-args", approvalArgumentText(approval.arguments)));
+    section.append(card);
+  }
+  container.append(section);
+}
+
 function renderDetail() {
   if (!el.detailBody || !el.detailEmpty) return;
   const detail = state.detail;
@@ -427,8 +544,22 @@ function renderDetail() {
   const titleWrap = node("div", "watch-detail-title");
   titleWrap.append(node("h3", "", taskTitle(task)));
   const badgeLine = node("div", "watch-detail-badges");
-  badgeLine.append(node("span", `watch-status ${statusTone(task.status)}`, statusLabel(task.status)));
-  badgeLine.append(node("span", "watch-badge", "只读"));
+  const waiting = Array.isArray(detail.approvals) && detail.approvals.length > 0;
+  badgeLine.append(
+    node(
+      "span",
+      `watch-status ${waiting ? "is-waiting" : statusTone(task.status)}`,
+      waiting ? "等待批准" : statusLabel(task.status),
+    ),
+  );
+  const mode = taskMode(task);
+  badgeLine.append(
+    node(
+      "span",
+      `watch-badge ${mode === "write" ? "is-write" : ""}`,
+      mode === "write" ? "可写 · 逐次审批" : "只读",
+    ),
+  );
   if (task.run_id) badgeLine.append(node("span", "watch-badge is-mono", `Run ${shortId(task.run_id)}`));
   titleWrap.append(badgeLine);
   head.append(titleWrap);
@@ -439,6 +570,8 @@ function renderDetail() {
     head.append(cancel);
   }
   el.detailBody.append(head);
+
+  renderApprovals(el.detailBody, detail);
 
   const goal = node("section", "watch-goal");
   goal.append(node("span", "watch-kicker", "任务目标"));
@@ -481,15 +614,43 @@ function renderDetail() {
 
   if (task.status === "running") {
     el.detailBody.append(
-      node("p", "watch-running-note", "值守正在只读调查。结论落盘后，这里会自动刷新。"),
+      node(
+        "p",
+        "watch-running-note",
+        mode === "write"
+          ? "值守正在调查或执行。遇到写/执行动作会停下等待批准，结论落盘后这里会自动刷新。"
+          : "值守正在只读调查。结论落盘后，这里会自动刷新。",
+      ),
     );
   }
 
   renderTrace(el.detailBody, detail.run);
 
   const foot = node("p", "watch-footnote");
-  foot.textContent = "这是项目值守，不是角色 Agent；它不读角色记忆，也不会修改文件。写权限当前关闭，所以没有审批项。";
+  foot.textContent =
+    mode === "write"
+      ? "这是项目值守，不是角色 Agent；它不读角色记忆。写/执行工具会逐次请求你的批准，未批准不会执行。"
+      : "这是项目值守，不是角色 Agent；它不读角色记忆，也不会修改文件。只读任务没有审批项。";
   el.detailBody.append(foot);
+
+  const approvalKey = waiting
+    ? detail.approvals.map((item) => item.approval_id).join(",")
+    : "";
+  const freshApproval = approvalKey !== "" && approvalKey !== state.lastApprovalKey;
+  state.lastApprovalKey = approvalKey;
+  if (freshApproval && window.matchMedia("(max-width: 760px)").matches) {
+    window.requestAnimationFrame(() => {
+      const scroller = el.detailBody?.parentElement;
+      const section = el.detailBody?.querySelector(".watch-approval");
+      if (!scroller || !section) return;
+      const top =
+        section.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop -
+        4;
+      scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    });
+  }
 }
 
 async function loadList({ quiet = false }: { quiet?: boolean } = {}) {
@@ -514,7 +675,7 @@ async function loadList({ quiet = false }: { quiet?: boolean } = {}) {
       setStatus(
         data.active > 0
           ? `值班中 · ${data.active} 个任务未结束`
-          : "只读 · 不修改项目",
+          : "待命 · 写操作逐次审批",
       );
     }
   } catch (err) {
@@ -543,7 +704,11 @@ async function loadDetail(id: string, { quiet = false }: { quiet?: boolean } = {
       el.workspace.title = data.workspace;
     }
     renderDetail();
-    if (!quiet) setStatus(`任务${statusLabel(data.task.status)}`);
+    setStatus(
+      data.approvals?.length
+        ? "等待你批准写/执行动作"
+        : `任务${statusLabel(data.task.status)}`,
+    );
   } catch (err) {
     if (!quiet) {
       setError(errorMessage(err));
@@ -558,6 +723,7 @@ async function loadDetail(id: string, { quiet = false }: { quiet?: boolean } = {
 function selectTask(id: string) {
   state.selectedId = id;
   state.detail = null;
+  state.lastApprovalKey = "";
   renderDetail();
   renderList();
   void loadDetail(id);
@@ -571,16 +737,29 @@ async function createTask() {
     el.goal.focus();
     return;
   }
+  const mode = state.mode;
+  if (
+    mode === "write" &&
+    !window.confirm(
+      "这是可写任务：值守可以修改工作区文件、运行命令和测试。每个写/执行动作都会停下来等你批准。继续创建？",
+    )
+  ) {
+    return;
+  }
   state.creating = true;
   if (el.create) el.create.disabled = true;
   setError();
-  setStatus("正在交给值守…");
+  setStatus(mode === "write" ? "正在创建可写任务…" : "正在交给值守…");
   try {
-    const data = await postJSON<WatchCreateResponse>("/api/agent/watch/tasks", { goal });
+    const data = await postJSON<WatchCreateResponse>("/api/agent/watch/tasks", {
+      goal,
+      mode,
+    });
     el.goal.value = "";
     state.selectedId = data.task.id;
     state.detail = null;
-    toast("任务已进入项目值守队列");
+    state.lastApprovalKey = "";
+    toast(mode === "write" ? "可写任务已进入队列，遇到写操作会请求批准" : "任务已进入项目值守队列");
     await loadList();
     await loadDetail(data.task.id);
     startPolling();
@@ -608,6 +787,31 @@ async function cancelTask(id: string) {
   }
 }
 
+async function decideApproval(
+  runId: string,
+  approvalId: string,
+  approve: boolean,
+) {
+  if (!runId || !approvalId || state.decidingApproval) return;
+  state.decidingApproval = true;
+  setError();
+  setStatus(approve ? "正在批准…" : "正在拒绝…");
+  try {
+    await postJSON(
+      `/api/agent/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
+      { approve },
+    );
+    toast(approve ? "已批准，值守继续" : "已拒绝，值守会改走别的步骤");
+    await loadList();
+    if (state.selectedId) await loadDetail(state.selectedId);
+  } catch (err) {
+    setError(errorMessage(err));
+    setStatus(approve ? "批准失败" : "拒绝失败", true);
+  } finally {
+    state.decidingApproval = false;
+  }
+}
+
 async function copyAnswer() {
   const text = state.detail?.task.answer?.trim();
   if (!text) return;
@@ -623,7 +827,8 @@ function openDialog() {
   if (!el.dialog) return;
   if (!el.dialog.open) el.dialog.showModal();
   setError();
-  setStatus("只读 · 不修改项目");
+  setMode(state.mode);
+  setStatus("待命 · 写操作逐次审批");
   void loadList();
   startPolling();
   window.setTimeout(() => el.goal?.focus(), 40);
@@ -637,6 +842,7 @@ function closeDialog() {
 export function initAgentWatch() {
   if (state.initialized || !el.dialog) return;
   state.initialized = true;
+  setMode(state.mode);
 
   el.open?.addEventListener("click", openDialog);
   el.close?.addEventListener("click", closeDialog);
@@ -646,6 +852,11 @@ export function initAgentWatch() {
     if (state.selectedId) void loadDetail(state.selectedId);
   });
   el.create?.addEventListener("click", () => void createTask());
+  for (const button of el.modeButtons) {
+    button.addEventListener("click", () => {
+      setMode(button.dataset.watchMode === "write" ? "write" : "read");
+    });
+  }
   el.goal?.addEventListener("keydown", (event: KeyboardEvent) => {
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       event.preventDefault();
@@ -663,6 +874,24 @@ export function initAgentWatch() {
   });
   el.detailBody?.addEventListener("click", (event: MouseEvent) => {
     const target = event.target as HTMLElement;
+    const approve = target.closest<HTMLButtonElement>("[data-watch-approve]");
+    if (approve) {
+      void decideApproval(
+        approve.dataset.runId || "",
+        approve.dataset.watchApprove || "",
+        true,
+      );
+      return;
+    }
+    const reject = target.closest<HTMLButtonElement>("[data-watch-reject]");
+    if (reject) {
+      void decideApproval(
+        reject.dataset.runId || "",
+        reject.dataset.watchReject || "",
+        false,
+      );
+      return;
+    }
     const cancel = target.closest<HTMLButtonElement>("[data-watch-cancel]");
     if (cancel) {
       void cancelTask(cancel.dataset.watchCancel || "");

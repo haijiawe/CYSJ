@@ -238,31 +238,41 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 
 考证保存是用户显式点击「存为笔记」触发的前端动作，只允许写到 `agent-workspace/research/`，不经过 Agent 工具审批；Agent 自己调用 `file.write` 仍然必须逐次审批。两者不能混成同一条免审批写路径。
 
-### 3.6 项目值守（只读任务队列）
+### 3.6 项目值守（只读 + 可写逐次审批）
 
-项目值守不是角色 Agent，也不是事件订阅 Agent。角色 Agent 负责演戏，事件 Agent 只在 `chat.done` / `chat.user` 时做一次短生命周期记录，项目值守则接独立项目任务：查代码、读文档、定位入口、给结论。它不绑 `actor_id` / `chat_id` / `role`，不读角色卡、世界书、剧情记忆，也不进入角色选择器。
+项目值守不是角色 Agent，也不是事件订阅 Agent。角色 Agent 负责演戏，事件 Agent 只在 `chat.done` / `chat.user` 时做一次短生命周期记录，项目值守则接独立项目任务：查代码、读文档、定位入口、给结论，或者在用户逐次批准下改文件、跑命令和测试。它不绑 `actor_id` / `chat_id` / `role`，不读角色卡、世界书、剧情记忆，也不进入角色选择器。
 
 任务模型 `WatchTask`：
 
-- `id`、`goal`、`status`、`created_at_ms`、`started_at_ms`、`finished_at_ms`
+- `id`、`goal`、`mode`、`status`、`created_at_ms`、`started_at_ms`、`finished_at_ms`
 - `run_id`、`answer`、`error`
 - `steps`、`tool_calls`、`prompt_tokens`、`completion_tokens`、`attempts`
+- `mode`：`read` / `write`，默认 `read`
 - `status`：`queued` / `running` / `completed` / `failed` / `cancelled`
 
 `WatchService` 落盘到数据目录 `watch-tasks.json`，先写临时文件再 rename；最多保留 50 个未完成任务，`goal` 最多 8000 字；单 worker 串行领取。服务重启时把遗留 `running` 重新排队。用户取消是终态，worker 后续返回不会覆盖。
 
 API：
 
-- `GET /api/agent/watch/tasks`：`{tasks, active, queued, workspace, max_tasks, read_only}`
-- `POST /api/agent/watch/tasks`：`{goal}`
-- `GET /api/agent/watch/tasks/{id}`：`{task, run, workspace, read_only}`
+- `GET /api/agent/watch/tasks`：`{tasks, active, queued, workspace, max_tasks, read_only:false, write_approval:true, modes:[read,write]}`
+- `POST /api/agent/watch/tasks`：`{goal, mode}`；`mode` 省略时按 `read` 处理
+- `GET /api/agent/watch/tasks/{id}`：`{task, run, workspace, read_only, write_approval, approvals}`
 - `POST /api/agent/watch/tasks/{id}/cancel`
 
-运行层使用 `AgentToolProfile::Watch`，`allow_write=false`、`allow_filesystem=true`、`allow_process=true`、`allow_network=true`、`auto_repair=false`、`role=None`、`actor_id=None`、`chat_id=None`。只读预算为最多 12 步、16 次工具调用；`max_output_tokens=4096`，因为 900 token 在 Hy4 Flash 这类推理模型上会被 reasoning 吃光，工具结果回填后容易返回空内容。
+`approvals` 直接复用运行层 `AgentApprovalHub` 的待审批列表；批准/拒绝仍走通用接口：
 
-允许工具：`file.list`、`file.read`、`file.glob`、`file.grep`、`code.search`、`code.index`、`git.status`、`git.diff`、`git.log`、`web.search`、`web.fetch`、`observation.read`。禁止 `file.write`、`file.edit`、`file.patch`、`file.rollback`、`file.delete`、`file.move`、`shell.run`、`test.run`、`code.diagnostics`、`memory.write`、`worldbook.patch` 等写/执行工具。
+- `GET /api/agent/runs/{run_id}/approvals`
+- `POST /api/agent/runs/{run_id}/approvals/{approval_id}`，body `{"approve":true|false}`
 
-`LayeredPlanner` 在原生工具协议返回空决策、坏参数等任何错误时，关闭 native 并回退 JSON 决策协议，避免一次坏返回把整个只读 run 判死。只读任务没有审批项，UI 明确写“写权限当前关闭”，不伪造审批按钮。
+运行层按任务模式选择画像：
+
+- `read`：`AgentToolProfile::Watch`，`allow_write=false`，最多 12 步 / 16 次工具。
+- `write`：`AgentToolProfile::WatchWrite`，`allow_write=true`，最多 18 步 / 24 次工具；`prepare_run(..., interactive_approval=true)` 挂 `HttpApprovalGate`，每个 `ToolPermission::Write` 工具（`file.write/edit/patch/rollback/delete/move`、`shell.run`、`test.run`、`code.diagnostics` 等）都会挂起等待用户批准。用户拒绝后运行立即以 `Failed` 停止，不把拒绝回传给模型反复重试。
+- 两种模式都保持 `allow_filesystem=true`、`allow_process=true`、`allow_network=true`、`auto_repair=false`、`role=None`、`actor_id=None`、`chat_id=None`；`max_output_tokens=4096`，因为 900 token 在 Hy4 Flash 这类推理模型上会被 reasoning 吃光。
+
+允许工具：只读模式为 `file.list`、`file.read`、`file.glob`、`file.grep`、`code.search`、`code.index`、`git.status`、`git.diff`、`git.log`、`web.search`、`web.fetch`、`observation.read`；可写模式在此基础上增加 `file.write`、`file.edit`、`file.patch`、`file.rollback`、`file.delete`、`file.move`、`code.diagnostics`、`shell.run`、`test.run`。两种模式都拒绝 `memory.write`、`worldbook.patch` 等角色/世界书写工具和动态/MCP 工具。
+
+`LayeredPlanner` 在原生工具协议返回空决策、坏参数等任何错误时，关闭 native 并回退 JSON 决策协议，避免一次坏返回把整个 run 判死。只读任务没有审批项；可写任务的审批卡展示工具名、JSON 参数、步数和批准/拒绝按钮。
 
 ## 4. 前端工作台
 
@@ -312,13 +322,14 @@ API：
 
 ### 4.5 项目值守面板
 
-侧栏底部在“多 Agent 会诊”和“事件 Agent”之间新增“项目值守 只读”入口，打开独立 `#watchDialog`。它不是角色工作台的一部分，弹窗内不出现角色、世界书或剧情控件。
+侧栏底部在“多 Agent 会诊”和“事件 Agent”之间新增“项目值守 审批”入口，打开独立 `#watchDialog`。它不是角色工作台的一部分，弹窗内不出现角色、世界书或剧情控件。
 
-- 新任务：多行目标、工作区路径、只读标签、“交给值守”按钮；`Ctrl/Cmd+Enter` 提交，空目标不发请求。
-- 任务队列：状态徽标、目标摘要、创建时间、步数、工具数、尝试次数；3 秒轮询，选中任务后在详情栏显示。
+- 新任务：多行目标、只读/可写模式切换、工作区路径、“交给值守”按钮；可写模式额外显示“需审批”，提交前用确认框说明会修改工作区；`Ctrl/Cmd+Enter` 提交，空目标不发请求。
+- 任务队列：状态徽标、目标摘要、模式（只读/可写）、创建时间、步数、工具数、尝试次数；3 秒轮询，选中任务后在详情栏显示。
 - 详情：目标、状态、run id、时间、步数、工具、token、错误、调查结论、运行轨迹。
+- 审批：可写任务在运行中出现待审批动作时，详情顶部显示“等待你的批准”，每张卡展示工具名、步数、JSON 参数和“批准/拒绝”；批准/拒绝调用通用 run 审批接口，拒绝后运行立即停止。桌面端按钮优先于参数展示；移动端首次出现审批时会自动滚到审批卡。
 - 结论按安全 Markdown 子集渲染：标题、粗体、行内代码、有序/无序列表、表格；所有文本先作为文本节点创建，不把模型输出直接塞进 `innerHTML`。
-- 运行中显示“取消任务”，取消走确认框；完成后可复制结论；底部明确写“这是项目值守，不是角色 Agent；它不读角色记忆，也不会修改文件。写权限当前关闭，所以没有审批项。”
+- 运行中显示“取消任务”，取消走确认框；完成后可复制结论；底部按模式写“只读 · 不修改项目”或“可写 · 写操作逐次审批”，并明确这是项目值守而不是角色 Agent。
 - 桌面双栏：队列 300px + 详情自适应，弹窗最大 1100px 宽、`calc(100vh - 72px)` 高；760px 以下单栏，队列 `minmax(140px, 32%)`、详情剩余高度，底部状态保留。
 
 ## 5. 安全与失败边界
@@ -683,3 +694,13 @@ API：
     - 全量门禁：`cargo fmt --all -- --check`、`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo test --offline --workspace` 全部退出 0；34 个测试套件合计 587 passed、0 failed、5 ignored（5 个为手动联网/真实环境测试）。`node --experimental-strip-types --test tests/*.test.mjs` 3 passed。
     - 生产部署：源码提交 `f0ce2714a0e073f11f21984ee2486139a43b1179`（含 Watch 画像拒绝动态/MCP 工具的收紧），发布产物 `E:\cysj-target-perf\release\dimworld-cli.exe` 的 SHA256 为 `A382F926B79B27C85B3CF5B4A68D77DA6AA8EDC2ABCCE7345A39500BA7D75C67`，web 81 个文件；8014 以 PID 7740 重启，`/api/health` 返回 `ok:true`，`/api/agent/watch/tasks` 返回 `read_only:true`、`workspace:E:\GitHub\CYSJ-source`、空任务列表；浏览器打开 `http://127.0.0.1:8014/agent.html` 能看到“项目值守 只读”入口、空队列和“选一个任务，查看结论、证据和运行轨迹”的空状态，资源版本为 `20261211watch3` / `20261211human20`。
     - 当前边界：写权限仍未开启，没有审批项；不绑定角色卡、世界书、剧情记忆；`examples/embed` 只构造 `ApiState.watch`，未启动 worker。
+
+62. 2026-12-11 项目值守第二版（可写任务与逐次审批）：
+    - 任务模式：`WatchTask` 增加 `mode: read|write`，旧 `watch-tasks.json` 缺省按 `read` 读取；创建请求接受 `{goal, mode}`，列表返回 `modes:[read,write]`、`read_only:false`、`write_approval:true`，详情返回 `approvals`。
+    - 可写画像：`AgentToolProfile::WatchWrite` 在只读清单上增加 `file.write/edit/patch/rollback/delete/move`、`code.diagnostics`、`shell.run`、`test.run`；仍拒绝 `memory.write`、`worldbook.patch` 和动态/MCP 工具。可写预算 18 步 / 24 次工具，只读仍为 12 / 16。
+    - 审批链路：可写任务 `prepare_run(..., interactive_approval=true)` 挂 `HttpApprovalGate`，运行层对每个 `ToolPermission::Write` 工具挂起；详情轮询直接读 `AgentApprovalHub` 的待审批列表，前端用通用 `POST /api/agent/runs/{run_id}/approvals/{approval_id}` 批准/拒绝。`AgentRuntime` 新增 `with_stop_on_denied`，项目值守拒绝后立即以 `Failed` 停止，避免模型反复请求同一写动作。
+    - 后端验证：`cargo test --offline -p dimworld-api` 335 passed；`cargo test --offline -p dimworld-agent` 53+9+1+2+1+2 passed；新增 `stop_on_denied_halts_before_the_model_can_retry`。`cargo fmt --all -- --check`、`cargo clippy --offline --workspace --all-targets -- -D warnings`、`cargo test --offline --workspace` 全部退出 0（591 passed / 5 ignored）。
+    - 真实审批验收（8015 调试服务 + 本地确定性 OpenAI 兼容替身，模型不会真的写文件）：创建 `mode:"write"` 任务后详情出现 `file.write` 待审批项，批准前目标文件不存在；批准后文件写入 `approved`、run 2 步完成、`tool_calls=1`。第二个可写任务拒绝后 run 状态 `failed`、错误“工具 file.write 被人工拒绝，任务已停止”，不再产生第二次审批，目标文件不存在。替换模型只是为了让验收可重复，不把替身输出当成真实模型记录。
+    - 前端：入口改为“项目值守 审批”，新建区增加只读/可写切换和动态提示；列表/详情显示模式徽标；详情顶部显示“等待你的批准”卡，卡内先放批准/拒绝按钮、再放 JSON 参数；移动端首次出现审批自动滚到审批卡；运行中/完成/失败状态与底部脚注按模式动态更新。`npm run typecheck` 0 错误，`build-bundles.ps1` 通过，资源版本 `20261211watch4` / `20261211human21`。
+    - 真实 UI 验收：桌面 1440×900 下可写模式显示“可写 · 逐次审批”，待审批卡按钮可见；点“批准”后任务 `completed`，点“拒绝”后任务 `failed` 且无第二次审批；移动端 390×760 打开可写任务会自动滚到审批卡，无横向溢出。截图保存在 `.tmp-watch-data/watch-write-mode.png`、`watch-approval-pending4.png`、`watch-approval-approved.png`、`watch-write-mobile3.png`。
+    - 边界：本轮仍不自动提交 Git、不自动部署、不允许审批记忆化；审批等待超时仍按运行 deadline（约 300 秒）以 `Timeout` 失败；`examples/embed` 仍未启动 watch worker。

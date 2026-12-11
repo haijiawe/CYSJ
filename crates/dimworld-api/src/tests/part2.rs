@@ -3187,9 +3187,11 @@ async fn project_watch_tasks_create_list_detail_and_cancel() {
 
     let (status, body) = call(&app, Method::GET, "/api/agent/watch/tasks", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["read_only"], true);
+    assert_eq!(body["read_only"], false);
+    assert_eq!(body["write_approval"], true);
     assert_eq!(body["queued"].as_u64(), Some(1));
     assert_eq!(body["tasks"].as_array().map(Vec::len), Some(1));
+    assert_eq!(body["tasks"][0]["mode"], "read");
 
     let (status, body) = call(
         &app,
@@ -3219,4 +3221,37 @@ async fn project_watch_tasks_create_list_detail_and_cancel() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test]
+async fn project_watch_write_task_is_explicit_and_approval_aware() {
+    let app = test_app();
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/agent/watch/tasks",
+        Some(json!({
+            "goal": "在工作区写一个临时验收文件",
+            "mode": "write"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["read_only"], false);
+    assert_eq!(body["write_approval"], true);
+    assert_eq!(body["task"]["mode"], "write");
+    assert_eq!(body["task"]["status"], "queued");
+
+    let task_id = body["task"]["id"].as_str().expect("任务 id");
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/api/agent/watch/tasks/{task_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["task"]["mode"], "write");
+    assert_eq!(body["read_only"], false);
+    assert!(body["approvals"].as_array().is_some_and(Vec::is_empty));
 }

@@ -23,6 +23,7 @@ pub struct AgentRuntime {
     policy: AgentPolicy,
     cancellation: Option<AgentCancellation>,
     approval_gate: Option<Arc<dyn ApprovalGate>>,
+    stop_on_denied: bool,
 }
 
 struct RunSeed {
@@ -46,6 +47,7 @@ impl AgentRuntime {
             policy,
             cancellation: None,
             approval_gate: None,
+            stop_on_denied: false,
         }
     }
 
@@ -53,6 +55,13 @@ impl AgentRuntime {
     /// `allow_write` 行为。
     pub fn with_approval_gate(mut self, gate: Arc<dyn ApprovalGate>) -> Self {
         self.approval_gate = Some(gate);
+        self
+    }
+
+    /// 人工拒绝写操作后立即结束运行，而不是把拒绝回传给模型继续尝试。
+    /// 项目值守的可写任务用这个模式，避免模型在用户拒绝后反复请求同一动作。
+    pub fn with_stop_on_denied(mut self, stop: bool) -> Self {
+        self.stop_on_denied = stop;
         self
     }
 
@@ -599,6 +608,11 @@ impl AgentRuntime {
                                 &usage,
                                 tool_calls,
                             );
+                            if self.stop_on_denied {
+                                status = Some(AgentStatus::Failed);
+                                error = Some(format!("工具 {tool} 被人工拒绝，任务已停止"));
+                                break;
+                            }
                             continue;
                         }
                     }

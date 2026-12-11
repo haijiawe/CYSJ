@@ -467,6 +467,9 @@ pub enum AgentToolProfile {
     General,
     /// 项目值守：只读的文件、代码索引、Git 与联网工具。
     Watch,
+    /// 项目值守（可写）：在只读工具之外增加写文件、命令和测试；每个写/执行
+    /// 工具仍由 API 层的审批通道逐次确认。
+    WatchWrite,
 }
 
 impl AgentToolProfile {
@@ -478,6 +481,7 @@ impl AgentToolProfile {
             Self::Engineering => "engineering",
             Self::General => "general",
             Self::Watch => "watch",
+            Self::WatchWrite => "watch_write",
         }
     }
 }

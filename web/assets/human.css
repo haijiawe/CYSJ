@@ -4167,6 +4167,11 @@ body.theme-anime.human.agent-page .watch-readonly-tag {
   background: rgba(95, 124, 102, .08);
   font-size: 9.5px;
 }
+body.theme-anime.human.agent-page .watch-readonly-tag.is-write {
+  border-color: rgba(147, 68, 81, .28);
+  color: var(--wine);
+  background: var(--wine-soft);
+}
 body.theme-anime.human.agent-page .watch-create textarea {
   width: 100%;
   min-height: 68px;
@@ -4601,6 +4606,128 @@ body.theme-anime.human.agent-page .watch-empty {
   line-height: 1.6;
   text-align: center;
 }
+body.theme-anime.human.agent-page .watch-mode-switch {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: fit-content;
+  margin-top: 8px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+}
+body.theme-anime.human.agent-page .watch-mode-btn {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background .18s var(--ease), color .18s var(--ease);
+}
+body.theme-anime.human.agent-page .watch-mode-btn:hover { color: var(--wine); }
+body.theme-anime.human.agent-page .watch-mode-btn.is-on {
+  color: #fffaf0;
+  background: var(--wine);
+}
+body.theme-anime.human.agent-page .watch-mode-btn:focus-visible {
+  outline: 2px solid rgba(147, 68, 81, .38);
+  outline-offset: 1px;
+}
+body.theme-anime.human.agent-page .watch-mode-hint {
+  margin: 6px 0 0;
+  color: var(--faint);
+  font-size: 9.5px;
+  line-height: 1.55;
+}
+body.theme-anime.human.agent-page .watch-badge.is-write {
+  color: var(--wine);
+  border-color: rgba(147, 68, 81, .28);
+  background: var(--wine-soft);
+}
+body.theme-anime.human.agent-page .watch-status.is-waiting {
+  color: var(--wine);
+  border-color: rgba(147, 68, 81, .28);
+  background: var(--wine-soft);
+}
+body.theme-anime.human.agent-page .watch-approvals {
+  margin: 0 0 13px;
+  padding: 11px 12px 4px;
+  border: 1px solid rgba(147, 68, 81, .3);
+  border-radius: 8px;
+  background: rgba(147, 68, 81, .045);
+}
+body.theme-anime.human.agent-page .watch-approvals .watch-section-head {
+  padding-bottom: 7px;
+}
+body.theme-anime.human.agent-page .watch-approvals .watch-section-head h3 {
+  color: var(--wine);
+}
+body.theme-anime.human.agent-page .watch-approval-count {
+  color: var(--wine);
+  font-size: 9.5px;
+}
+body.theme-anime.human.agent-page .watch-approval {
+  padding: 9px 0 10px;
+  border-top: 1px solid rgba(147, 68, 81, .14);
+}
+body.theme-anime.human.agent-page .watch-approval-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+body.theme-anime.human.agent-page .watch-approval-tool {
+  color: var(--ink);
+  font-family: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+body.theme-anime.human.agent-page .watch-approval-step {
+  flex: 0 0 auto;
+  color: var(--faint);
+  font-size: 9px;
+}
+body.theme-anime.human.agent-page .watch-approval-args {
+  max-height: 64px;
+  margin: 6px 0 0;
+  padding: 7px 8px;
+  overflow: auto;
+  border: 1px solid rgba(147, 68, 81, .14);
+  border-radius: 5px;
+  background: rgba(255, 250, 240, .72);
+  color: var(--muted);
+  font: 9.5px/1.55 "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+body.theme-anime.human.agent-page .watch-approval-actions {
+  display: flex;
+  gap: 7px;
+  margin-top: 8px;
+}
+body.theme-anime.human.agent-page .watch-approval-actions .btn {
+  padding: 4px 12px;
+  font-size: 10.5px;
+}
+body.theme-anime.human.agent-page .watch-approval-actions .btn.primary {
+  border-color: var(--wine);
+  background: var(--wine);
+  color: #fffaf0;
+  font-weight: 600;
+}
+body.theme-anime.human.agent-page .watch-approval-actions .btn.primary:hover {
+  background: var(--wine-deep);
+}
+body.theme-anime.human.agent-page .watch-approval-idle {
+  margin: 0 0 12px;
+  color: var(--faint);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
 
 @media (max-width: 760px) {
   body.theme-anime.human.agent-page .watch-dialog {
@@ -4625,6 +4752,19 @@ body.theme-anime.human.agent-page .watch-empty {
   body.theme-anime.human.agent-page .watch-create textarea {
     height: 64px;
     min-height: 64px;
+  }
+  body.theme-anime.human.agent-page .watch-mode-switch {
+    margin-top: 6px;
+  }
+  body.theme-anime.human.agent-page .watch-mode-btn {
+    padding: 3px 10px;
+    font-size: 10px;
+  }
+  body.theme-anime.human.agent-page .watch-mode-hint {
+    font-size: 9px;
+  }
+  body.theme-anime.human.agent-page .watch-approval-args {
+    max-height: 56px;
   }
   body.theme-anime.human.agent-page .watch-grid {
     grid-template-columns: minmax(0, 1fr);

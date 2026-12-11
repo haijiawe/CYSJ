@@ -591,9 +591,11 @@ async fn prepare_run(
         .with_cancellation(cancellation.clone());
     // 流式运行把写工具审批交给浏览器；非流式运行没有承接方，不挂 gate。
     let runtime = if interactive_approval {
-        runtime.with_approval_gate(Arc::new(HttpApprovalGate {
-            hub: Arc::clone(&state.agent_approvals),
-        }))
+        runtime
+            .with_approval_gate(Arc::new(HttpApprovalGate {
+                hub: Arc::clone(&state.agent_approvals),
+            }))
+            .with_stop_on_denied(tool_profile == AgentToolProfile::WatchWrite)
     } else {
         runtime
     };
@@ -809,9 +811,11 @@ async fn prepare_resume(
     let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
         .with_cancellation(cancellation.clone());
     let runtime = if interactive_approval {
-        runtime.with_approval_gate(Arc::new(HttpApprovalGate {
-            hub: Arc::clone(&state.agent_approvals),
-        }))
+        runtime
+            .with_approval_gate(Arc::new(HttpApprovalGate {
+                hub: Arc::clone(&state.agent_approvals),
+            }))
+            .with_stop_on_denied(tool_profile == AgentToolProfile::WatchWrite)
     } else {
         runtime
     };
@@ -2097,9 +2101,12 @@ fn agent_config_error(err: dimworld_agent::AgentError) -> ApiError {
 
 fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
     if !is_builtin_tool(name) {
-        // Watch 是第一版只读值守，不能因为 MCP/动态工具不在内建清单里就放行；
+        // Watch 是项目值守，不能因为 MCP/动态工具不在内建清单里就放行；
         // 否则外部工具可能绕过文件/命令限制。其他画像仍保留动态工具。
-        return profile != AgentToolProfile::Watch;
+        return !matches!(
+            profile,
+            AgentToolProfile::Watch | AgentToolProfile::WatchWrite
+        );
     }
     match profile {
         AgentToolProfile::All => true,
@@ -2212,6 +2219,30 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "file.grep"
                 | "code.search"
                 | "code.index"
+                | "git.status"
+                | "git.diff"
+                | "git.log"
+                | "web.search"
+                | "web.fetch"
+                | "observation.read"
+        ),
+        AgentToolProfile::WatchWrite => matches!(
+            name,
+            "file.list"
+                | "file.read"
+                | "file.glob"
+                | "file.grep"
+                | "file.write"
+                | "file.edit"
+                | "file.patch"
+                | "file.rollback"
+                | "file.delete"
+                | "file.move"
+                | "code.search"
+                | "code.index"
+                | "code.diagnostics"
+                | "test.run"
+                | "shell.run"
                 | "git.status"
                 | "git.diff"
                 | "git.log"

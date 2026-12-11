@@ -1023,6 +1023,40 @@ async fn emits_progress_before_planning_and_tool_execution() {
     );
 }
 
+struct DenyApproval;
+
+#[async_trait]
+impl ApprovalGate for DenyApproval {
+    async fn approve(&self, _request: &ApprovalRequest) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+#[tokio::test]
+async fn stop_on_denied_halts_before_the_model_can_retry() {
+    let planner = Arc::new(ScriptedPlanner::new(vec![
+        tool("notes.write", json!({"text": "第一次"})),
+        tool("notes.write", json!({"text": "不应重试"})),
+        finish("不应到达。"),
+    ]));
+    let world = World::default();
+    let runtime = AgentRuntime::new(planner, registry(&world), policy(4, 4, true))
+        .with_approval_gate(Arc::new(DenyApproval))
+        .with_stop_on_denied(true);
+    let run = runtime.run(AgentRunRequest::new("拒绝后停止")).await;
+
+    assert_eq!(run.status, AgentStatus::Failed);
+    assert_eq!(run.steps.len(), 1);
+    assert!(matches!(run.steps[0].action, AgentAction::Denied { .. }));
+    assert!(
+        run.error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("任务已停止")
+    );
+    assert!(world.notes.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn write_without_approval_channel_is_denied() {
     let planner = Arc::new(ScriptedPlanner::new(vec![
