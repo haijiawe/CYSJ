@@ -1155,12 +1155,12 @@ body.human[data-theme] .agent-composer-box:focus-within {
   border-color: rgba(var(--wine-rgb), .48);
   box-shadow: 0 0 0 3px rgba(var(--wine-rgb), .07);
 }
-body.human[data-theme] #goal {
+body.human[data-theme] #composerEditor {
   color: var(--ink);
   font-size: 15px;
-  line-height: 1.75;
+  line-height: 23px;
 }
-body.human[data-theme] #goal::placeholder { color: var(--faint); }
+body.human[data-theme] #composerEditor[data-empty="true"]::before { color: var(--faint); }
 body.human[data-theme] .agent-composer-tool,
 body.human[data-theme] .permission-summary { color: var(--muted); font-size: 10px; }
 body.human[data-theme] .agent-composer-tool:hover { color: var(--wine); border-color: rgba(var(--wine-rgb), .24); }
@@ -1656,7 +1656,7 @@ body.human[data-theme] #adminView .bsx-error { border-color: rgba(var(--wine-rgb
   body.human[data-theme] .suggestion span { font-size: 13px; }
   body.human[data-theme] .agent-page .agent-composer,
   body.human[data-theme] .agent-shell .agent-composer { padding: 6px 12px 12px; }
-  body.human[data-theme] #goal { font-size: 16px; }
+  body.human[data-theme] #composerEditor { font-size: 16px; }
   body.human[data-theme] .agent-composer-tool { display: none; }
   body.human[data-theme] .agent-composer-hint { display: none; }
 

@@ -21,6 +21,11 @@ import {
 import { readSSE } from "./sse.ts";
 import { historyGoalLabel } from "./agent-history-label.ts";
 import {
+  createComposerEditor,
+  type ComposerChipView,
+  type ComposerEditor,
+} from "./composer-editor.ts";
+import {
   imageRefsFromObservation,
   imageRefsFromText,
   resolveImageSrc,
@@ -165,7 +170,7 @@ const el = {
   goal: $("goal"),
   composer: $("composer"),
   composerBox: $("composerBox"),
-  composerAttachments: $("composerAttachments"),
+  composerEditor: $("composerEditor"),
   composerAddBtn: $("composerAddBtn"),
   composerFileInput: $("composerFileInput"),
   composerNotice: $("composerNotice"),
@@ -360,6 +365,7 @@ const state = {
   streamText: "",
   serverMaxContext: 0,
   attachments: [] as ComposerAttachment[],
+  composer: null as ComposerEditor | null,
   contextPopOpen: false,
   runId: null as string | null,
   run: null as AgentRun | null,
@@ -619,21 +625,36 @@ function formatTime(ms: unknown) {
 }
 
 function autosizeGoal() {
-  if (!el.goal) return;
-  const width = el.goal.getBoundingClientRect().width;
-  if (width < 80) {
-    el.goal.style.height = "27px";
-    return;
-  }
-  el.goal.placeholder = state.attachments.length > 0
-    ? (width < 500 ? "补一句要怎么处理…" : "可以直接发送，或补一句想让我怎么处理这些文件")
-    : width < 500
-      ? "给 Agent 一个目标…"
-      : "给 Agent 一个目标，例如：先查最近的聊天，再总结北境相关设定";
-  el.goal.style.height = "27px";
-  // 单 scrollport：窄屏 10 行、宽屏 14 行封顶，超过就在框内滚动（对齐 DSH 的行数上限）。
-  const maxHeight = (width < 500 ? 10 : 14) * 22;
-  el.goal.style.height = `${Math.min(Math.max(el.goal.scrollHeight, 27), maxHeight)}px`;
+  const editor = state.composer;
+  if (!editor) return;
+  const width = editor.element.getBoundingClientRect().width;
+  if (width < 80) return;
+  editor.setPlaceholder(
+    state.attachments.length > 0
+      ? (width < 500 ? "补一句要怎么处理…" : "可以直接发送，或补一句想让我怎么处理这些文件")
+      : width < 500
+        ? "给 Agent 一个目标…"
+        : "给 Agent 一个目标，例如：先查最近的聊天，再总结北境相关设定",
+  );
+}
+
+function onComposerInput() {
+  autosizeGoal();
+  renderComposerPrimary();
+  renderComposerHint();
+  renderContextMeter();
+  if (state.contextPopOpen) renderContextPop();
+}
+
+/// 写回草稿：编辑器与隐藏镜像同步，输入框状态跟着一起刷新。
+function setComposerText(text: string) {
+  state.composer?.setText(text);
+  if (el.goal) el.goal.value = text;
+  onComposerInput();
+}
+
+function focusComposer() {
+  state.composer?.focus();
 }
 
 /* ── 输入框附件 ─────────────────────────────────────────
@@ -717,36 +738,44 @@ function showComposerNotice(text: string, level: "info" | "error" = "info", auto
   }
 }
 
+function composerChipHtml(item: ComposerAttachment): { html: string; title: string } {
+  const thumb = item.kind === "image" && item.previewUrl
+    ? `<span class="composer-chip-thumb has-image" style="background-image:url('${escapeHtml(item.previewUrl)}')"></span>`
+    : `<span class="composer-chip-thumb" data-kind="${escapeHtml(item.kind)}">${escapeHtml(attachmentIcon(item.kind))}</span>`;
+  const status = item.status === "uploading"
+    ? `<span class="composer-chip-pulse" aria-hidden="true"></span>`
+    : item.status === "error"
+      ? `<span class="composer-chip-error" aria-hidden="true"></span>`
+      : "";
+  const retry = item.status === "error"
+    ? `<button type="button" class="composer-chip-retry" data-attach-action="retry">重试</button>`
+    : "";
+  const progress = item.status === "uploading"
+    ? `<span class="composer-chip-progress"><i style="width:${Math.max(2, Math.round(item.progress))}%"></i></span>`
+    : "";
+  const html = [
+    thumb,
+    `<span class="composer-chip-name">${escapeHtml(item.name)}</span>`,
+    status,
+    retry,
+    `<button type="button" class="composer-chip-remove" data-attach-action="remove" aria-label="移除 ${escapeHtml(item.name)}">×</button>`,
+    progress,
+  ].join("");
+  const title = item.status === "error"
+    ? (item.error || "上传失败")
+    : item.status === "uploading"
+      ? `上传中 ${Math.round(item.progress)}%`
+      : `${humanFileSize(item.size)} · ${attachmentKindLabel(item.kind)}`;
+  return { html, title };
+}
+
 function renderComposerAttachments() {
-  const wrap = el.composerAttachments;
-  if (!wrap) return;
-  if (!state.attachments.length) {
-    wrap.hidden = true;
-    wrap.replaceChildren();
-    return;
-  }
-  wrap.hidden = false;
-  wrap.innerHTML = state.attachments.map((item) => {
-    const failed = item.status === "error";
-    const thumb = item.kind === "image" && item.previewUrl
-      ? `<span class="composer-chip-thumb has-image" style="background-image:url('${escapeHtml(item.previewUrl)}')"></span>`
-      : `<span class="composer-chip-thumb" data-kind="${escapeHtml(item.kind)}">${escapeHtml(attachmentIcon(item.kind))}</span>`;
-    const meta = failed
-      ? `<span class="composer-chip-meta is-error">${escapeHtml(item.error || "上传失败")}</span>`
-      : item.status === "uploading"
-        ? `<span class="composer-chip-meta">上传中 ${Math.round(item.progress)}%</span>`
-        : `<span class="composer-chip-meta">${escapeHtml(humanFileSize(item.size))} · ${escapeHtml(attachmentKindLabel(item.kind))}</span>`;
-    return `<div class="composer-chip" data-key="${escapeHtml(item.key)}" data-status="${item.status}" data-kind="${escapeHtml(item.kind)}">
-      ${thumb}
-      <span class="composer-chip-copy">
-        <span class="composer-chip-name">${escapeHtml(item.name)}</span>
-        ${meta}
-      </span>
-      ${failed ? `<button type="button" class="composer-chip-retry" data-attach-action="retry">重试</button>` : ""}
-      <button type="button" class="composer-chip-remove" data-attach-action="remove" aria-label="移除 ${escapeHtml(item.name)}">×</button>
-      ${item.status === "uploading" ? `<span class="composer-chip-progress"><i style="width:${Math.max(2, Math.round(item.progress))}%"></i></span>` : ""}
-    </div>`;
-  }).join("");
+  if (!state.composer) return;
+  const views: ComposerChipView[] = state.attachments.map((item) => {
+    const chip = composerChipHtml(item);
+    return { key: item.key, status: item.status, html: chip.html, title: chip.title };
+  });
+  state.composer.syncChips(views);
 }
 
 function updateComposerUploadNotice() {
@@ -861,6 +890,8 @@ function intakeComposerFiles(files: File[]) {
     };
     if (item.kind === "image") item.previewUrl = URL.createObjectURL(file);
     state.attachments.push(item);
+    const chip = composerChipHtml(item);
+    state.composer?.insertChip({ key: item.key, status: item.status, html: chip.html, title: chip.title });
     void uploadComposerAttachment(item);
   }
   renderComposerAttachments();
@@ -1257,14 +1288,13 @@ function startNewChat() {
   el.traceTitle.textContent = "新任务";
   el.traceSub.textContent = "给 Agent 一个目标，它会拆解步骤、调用工具，写操作会先请你批准。";
   el.traceSub.hidden = true;
-  el.goal.value = "";
+  setComposerText("");
   if (state.attachments.length) clearComposerAttachments(false);
-  autosizeGoal();
   setPageStatus("准备就绪", "ok");
   setStreamingUi(false);
   renderApprovals();
   toggleSidebar(false);
-  el.goal.focus();
+  focusComposer();
 }
 
 async function copyAnswer() {
@@ -1422,8 +1452,7 @@ function resetTrace(goal: string) {
   el.traceSub.hidden = false;
   el.traceMeta.hidden = true;
   setThreadForRun(goal);
-  el.goal.value = "";
-  autosizeGoal();
+  setComposerText("");
   renderApprovals();
 }
 
@@ -2570,9 +2599,7 @@ function handleEvent(event: AgentStreamEvent) {
       if (!event.resumed && state.attachments.length) clearComposerAttachments(true);
       if (!event.resumed) {
         // 草稿已经变成一条运行，输入框回到空；目标原文留在轨迹标题里。
-        el.goal.value = "";
-        autosizeGoal();
-        syncComposerState();
+        setComposerText("");
       }
       setStreamingUi(true);
       setPageStatus("运行中", "busy");
@@ -4075,25 +4102,23 @@ function bind() {
     }
   });
 
-  el.goal.addEventListener("input", () => {
-    autosizeGoal();
-    renderComposerPrimary();
-    renderComposerHint();
-    renderContextMeter();
-    if (state.contextPopOpen) renderContextPop();
-  });
-  el.goal.addEventListener("keydown", (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    el.form.requestSubmit();
-  });
-  el.goal.addEventListener("paste", (event: ClipboardEvent) => {
-    const files = event.clipboardData?.files ? [...event.clipboardData.files] : [];
-    const images = files.filter((file) => (file.type || "").startsWith("image/"));
-    if (!images.length) return;
-    event.preventDefault();
-    intakeComposerFiles(images);
-  });
+  if (el.composerEditor) {
+    state.composer = createComposerEditor({
+      element: el.composerEditor,
+      maxLength: 8000,
+      onChange: (text: string) => {
+        if (el.goal) el.goal.value = text;
+        onComposerInput();
+      },
+      onSubmit: () => el.form.requestSubmit(),
+      onFiles: (files: File[]) => intakeComposerFiles(files),
+      onChipAction: (key: string, action: "remove" | "retry") => {
+        if (action === "retry") retryComposerAttachment(key);
+        else removeComposerAttachment(key);
+      },
+      onLimit: () => showComposerNotice("最多 8000 字，超出的已经截掉。", "error", 4000),
+    });
+  }
 
   el.composerAddBtn?.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
@@ -4121,22 +4146,6 @@ function bind() {
     const picked = el.composerFileInput.files ? [...el.composerFileInput.files] : [];
     el.composerFileInput.value = "";
     if (picked.length) intakeComposerFiles(picked);
-  });
-  el.composerAttachments?.addEventListener("click", (event: MouseEvent) => {
-    const chip = (event.target as HTMLElement).closest<HTMLElement>(".composer-chip");
-    const action = (event.target as HTMLElement).closest<HTMLElement>("[data-attach-action]");
-    if (!chip) return;
-    const key = chip.dataset.key || "";
-    if (!key) return;
-    if (action?.dataset.attachAction === "remove") {
-      event.stopPropagation();
-      removeComposerAttachment(key);
-      return;
-    }
-    if (action?.dataset.attachAction === "retry") {
-      event.stopPropagation();
-      retryComposerAttachment(key);
-    }
   });
 
   let composerDragDepth = 0;
@@ -4442,9 +4451,8 @@ function bind() {
 
   document.querySelectorAll<HTMLElement>("[data-suggestion]").forEach((button) => {
     button.addEventListener("click", () => {
-      el.goal.value = button.dataset.suggestion || "";
-      autosizeGoal();
-      el.goal.focus();
+      setComposerText(button.dataset.suggestion || "");
+      focusComposer();
     });
   });
 
@@ -4524,8 +4532,7 @@ const agentVoiceBridge = {
   submitGoal(goal: string) {
     const text = String(goal || "").trim();
     if (!text || state.streaming) return false;
-    el.goal.value = text;
-    el.goal.dispatchEvent(new Event("input", { bubbles: true }));
+    setComposerText(text);
     void startRun("new");
     return true;
   },

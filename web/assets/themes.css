@@ -4561,6 +4561,10 @@ body.human[data-theme="ukiyo"] .app:not(.is-read) #messages .empty-state .empty-
  * 附件 chip、提示行、上下文条都改吃主题变量，亮纸和暗场共用一套结构。
  */
 
+body.human[data-theme] .composer-editor { color: var(--ink); caret-color: var(--wine); }
+
+body.human[data-theme] .composer-editor[data-empty="true"]::before { color: var(--faint); }
+
 body.human[data-theme] .composer-chip {
   border-color: var(--line-strong);
   background: var(--paper-raised);
@@ -4574,8 +4578,11 @@ body.human[data-theme] .composer-chip[data-status="error"] {
 }
 
 body.human[data-theme] .composer-chip-name { color: var(--ink); }
-body.human[data-theme] .composer-chip-meta { color: var(--muted); }
-body.human[data-theme] .composer-chip-meta.is-error { color: var(--wine-deep); }
+
+body.human[data-theme] .composer-chip-pulse { background: var(--gold); }
+body.human[data-theme] .composer-chip-error { background: var(--wine); }
+body.human[data-theme] .composer-chip-progress { background: var(--line); }
+body.human[data-theme] .composer-chip-progress > i { background: linear-gradient(90deg, var(--gold), var(--wine)); }
 
 body.human[data-theme] .composer-chip-thumb {
   color: var(--ink-soft);
