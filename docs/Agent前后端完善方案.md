@@ -728,4 +728,4 @@ API：
     - 安全边界：自动批准只在当前页面打开时生效；关闭页面后，新的写/执行动作仍会在后端挂起等待批准。它不改变后端 `HttpApprovalGate`，也不把审批结果持久化为“永久信任”；用户随时可点开关恢复逐次确认。
     - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过。Chrome CDP 实测：在审批卡显示“批准一次 / 拒绝并停止”时点“自动批准：开”，任务从 `running` 变为 `completed`，2 步、1 次工具、无审批残留；关闭自动批准创建可写任务仍会出现审批卡。权限选“全部能力”后重载，摘要仍为“全部能力 · 48/48 工具 · 全部工具”，`localStorage` 值为 `full`。
     - 提交：`387a541a5029f19ad3d5007d8b3db463ddf646ab`（feat(agent): 项目值守支持自动批准并记住权限模式）。
-    - 部署：本轮只改前端，生产 `web` 已同步到 `E:\GitHub\CYSJ\web`，资源版本 `20261211watch8` / `20261211human24`；`8014` 进程保持 PID `24500`，`/api/health` 返回 `ok:true`，页面可见“自动批准：关”开关，桌面与 390×760 移动端均无横向溢出。
+    - 部署：`tools/publish.ps1 -SkipBuild -TargetDir D:\hearth-target` 完成生产部署，源码提交 `49114d0dac5d5f2cf7a7b936c3cbd941f7b68aa1`，二进制 SHA256 `B1E8A796177727F3486BF1FCD15BB93F6E619BBF964A736D4A4F09C365501F8A`，PID `26472`；web 81 个文件，资源版本 `20261211watch8` / `20261211human24`；`/api/health` 返回 `ok:true`，`/api/agent/watch/tasks` 返回 `read_only:false`、`write_approval:true`、空队列。页面可见“自动批准：关”开关，桌面与 390×760 移动端均无横向溢出。
