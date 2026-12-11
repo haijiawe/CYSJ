@@ -416,7 +416,9 @@ mod tests {
 
     #[test]
     fn detects_truncated_or_choice_less_turn() {
-        let complete = parse("【场景】炉火压下去。\n【对白】沈照微：「走。」\n【选项】走\n【选项】留\n【选项】问她");
+        let complete = parse(
+            "【场景】炉火压下去。\n【对白】沈照微：「走。」\n【选项】走\n【选项】留\n【选项】问她",
+        );
         assert!(complete.is_complete());
         let truncated = parse("【场景】炉火压下去。\n【对白】沈照");
         assert!(!truncated.is_complete());
@@ -431,4 +433,3 @@ mod tests {
         assert_eq!(story.choices, vec!["走", "留"]);
     }
 }
-

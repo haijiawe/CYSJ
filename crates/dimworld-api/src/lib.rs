@@ -1582,6 +1582,8 @@ mod media;
 mod memory;
 #[path = "chat/messages.rs"]
 mod messages;
+#[path = "chat/novel_ledger.rs"]
+mod novel_ledger;
 #[path = "chat/novel_turn.rs"]
 mod novel_turn;
 #[path = "settings/prefs.rs"]

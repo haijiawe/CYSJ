@@ -145,6 +145,14 @@ pub(crate) async fn generate(
         combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&goal));
     }
     combined_author_note = director::merge_offscreen_note(combined_author_note, &chat, &card.name);
+    // 小说模式的道具/承诺/公开事实是硬账，不靠提示词自觉。放在最后注入，
+    // 让角色先看到本轮舞台，再被上一轮已经发生的事约束。
+    if request.novel
+        && let Some(ledger) = novel_ledger::NovelLedger::load(&chat)
+    {
+        let note = ledger.render_for_actor(&card.name);
+        combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&note));
+    }
 
     let round = Round {
         character_id: &character_id,
@@ -578,7 +586,11 @@ async fn run_generation(
                 tracing::warn!(
                     blocks = story.blocks.len(),
                     choices = story.choices.len(),
-                    tail = story.blocks.last().map(|block| block.text.as_str()).unwrap_or(""),
+                    tail = story
+                        .blocks
+                        .last()
+                        .map(|block| block.text.as_str())
+                        .unwrap_or(""),
                     next_max_tokens = request.max_tokens.unwrap_or_default(),
                     "小说回合缺选项或结尾截断，自动重试一次"
                 );
@@ -959,6 +971,29 @@ fn spawn_post_generation(generation: &Generation) {
             }
         });
     }
+    if generation.novel {
+        let ledger_state = state.clone();
+        let ledger_character = character_id.clone();
+        let ledger_chat = chat_id.clone();
+        let ledger_actor = generation.card.name.clone();
+        tokio::spawn(async move {
+            if let Err(error) = novel_ledger::auto_update(
+                &ledger_state,
+                &ledger_character,
+                &ledger_chat,
+                &ledger_actor,
+            )
+            .await
+            {
+                tracing::warn!(
+                    error = %error,
+                    character = %ledger_character,
+                    chat = %ledger_chat,
+                    "生成后更新小说账本失败"
+                );
+            }
+        });
+    }
     if !generation.auto_extract {
         return;
     }
@@ -1018,4 +1053,3 @@ mod tests {
         );
     }
 }
-
