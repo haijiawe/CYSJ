@@ -2901,6 +2901,91 @@ body.human[data-theme="sky"] #messages .empty-state::after { content: "SCENE 02"
 body.human[data-theme="night"] #messages .empty-state::after { content: "SCENE 03"; }
 body.human[data-theme="paper"] #messages .empty-state::after { content: "SCENE 04"; }
 
+/* 主舞台空态：从横向提示卡改成视觉小说式章节封面 */
+body.human[data-theme] #messages .empty-state {
+  display: flex;
+  width: min(640px, calc(100% - 36px));
+  max-width: 640px;
+  min-height: 356px;
+  margin: max(28px, 6vh) auto;
+  padding: 54px 46px 42px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background:
+    radial-gradient(ellipse 90% 120% at 50% -20%, rgba(var(--anime-accent-rgb), .16), transparent 62%),
+    linear-gradient(150deg, var(--anime-panel), var(--anime-panel-strong));
+}
+
+body.human[data-theme="night"] #messages .empty-state {
+  background:
+    radial-gradient(ellipse 90% 120% at 50% -20%, rgba(var(--anime-accent-rgb), .22), transparent 62%),
+    linear-gradient(150deg, rgba(19, 27, 48, .82), rgba(9, 14, 26, .92));
+}
+
+body.human[data-theme] #messages .empty-state strong {
+  max-width: 480px;
+  font-size: clamp(28px, 3.2vw, 38px);
+  line-height: 1.22;
+}
+
+body.human[data-theme] #messages .empty-state strong::after {
+  content: "SELECT A SCENE";
+  display: block;
+  margin-top: 12px;
+  color: var(--anime-accent);
+  font-family: var(--ui);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .46em;
+}
+
+body.human[data-theme] #messages .empty-state .empty-action {
+  min-height: 42px;
+  margin-top: 24px;
+  padding: 0 24px;
+  border: 2px solid var(--anime-outline);
+  border-radius: 999px;
+  color: var(--anime-ink);
+  background: linear-gradient(112deg, rgba(var(--anime-accent-rgb), .26), rgba(var(--anime-accent-2-rgb), .18));
+  box-shadow: 3px 3px 0 rgba(var(--anime-accent-rgb), .16);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+body.human[data-theme] #messages .empty-state .empty-action:hover {
+  border-color: var(--anime-accent);
+  box-shadow: 4px 4px 0 rgba(var(--anime-accent-rgb), .26);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 1100px), (max-height: 820px) {
+  body.human[data-theme] #messages .empty-state {
+    min-height: 280px;
+    margin: 18px auto;
+    padding: 38px 32px 30px;
+  }
+
+  body.human[data-theme] #messages .empty-state strong {
+    font-size: 31px;
+  }
+}
+
+@media (max-width: 720px) {
+  body.human[data-theme] #messages .empty-state {
+    width: calc(100% - 24px);
+    min-height: 300px;
+    margin: 20px auto;
+    padding: 38px 22px 32px;
+  }
+
+  body.human[data-theme] #messages .empty-state strong {
+    font-size: 27px;
+  }
+}
+
 /* ── 窄屏：保留章节卡和编号，把装饰收进屏幕内 ─────────────── */
 
 @media (min-width: 901px) {
