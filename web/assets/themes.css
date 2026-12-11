@@ -125,6 +125,9 @@ body.human[data-theme="night"] {
   --brand-ink: #f2eae1;
   --on-accent: #241b1e;
   --shadow-rgb: 0, 0, 0;
+  --radius-s: 2px;
+  --radius-m: 6px;
+  --radius-l: 10px;
 }
 
 body.human[data-theme="paper"] {
@@ -165,6 +168,9 @@ body.human[data-theme="paper"] {
   --brand-ink: #17241f;
   --on-accent: #fff8ed;
   --shadow-rgb: 20, 27, 23;
+  --radius-s: 3px;
+  --radius-m: 8px;
+  --radius-l: 12px;
 }
 
 /* ── 纸面与主要表面 ─────────────────────────────────────── */
@@ -646,6 +652,992 @@ body.human[data-theme="night"] .dialog-head h2 {
   .theme-menu,
   .theme-option,
   .theme-trigger-mark {
+    transition: none;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   第二轮：场景化主题
+   不再只是给同一张纸换颜色。四套主题各自有一块用 CSS 画的
+   背景、一种版式性格和一组专属小部件；仍然共用 human.css 的
+   阅读版骨架，正文对比度和点击区域不跟着装饰一起变。
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── 色板重定：提高每套主题的辨识度，不靠荧光色 ───────────── */
+
+body.human[data-theme="sakura"] {
+  --paper: #fbf1f2;
+  --paper-raised: #fffaf9;
+  --paper-deep: #f2dde2;
+  --forest: #332238;
+  --forest-deep: #211625;
+  --forest-soft: #49324c;
+  --ink: #2a1f28;
+  --ink-soft: #4d3a46;
+  --muted: #7c6472;
+  --faint: #a9919e;
+  --wine: #c04f6d;
+  --wine-deep: #a33c58;
+  --wine-soft: rgba(192, 79, 109, .10);
+  --gold: #b98952;
+  --gold-soft: rgba(185, 137, 82, .12);
+  --moss: #708876;
+  --line: rgba(42, 31, 40, .12);
+  --line-strong: rgba(42, 31, 40, .22);
+  --paper-rgb: 251, 241, 242;
+  --paper-raised-rgb: 255, 250, 249;
+  --paper-deep-rgb: 242, 221, 226;
+  --forest-rgb: 51, 34, 56;
+  --forest-deep-rgb: 33, 22, 37;
+  --ink-rgb: 42, 31, 40;
+  --wine-rgb: 192, 79, 109;
+  --wine-deep-rgb: 163, 60, 88;
+  --gold-rgb: 185, 137, 82;
+  --moss-rgb: 112, 136, 118;
+  --sidebar-ink-rgb: 248, 235, 240;
+  --accent-wash: #f8e2e7;
+  --accent-wash-rgb: 248, 226, 231;
+  --field-bg: #fffcfb;
+  --brand-bg: #f6dfe5;
+  --brand-ink: #3a2230;
+  --on-accent: #fff9f4;
+  --shadow-rgb: 48, 24, 34;
+  --radius-s: 10px;
+  --radius-m: 14px;
+  --radius-l: 22px;
+}
+
+body.human[data-theme="sky"] {
+  --paper: #edf5fa;
+  --paper-raised: #f9fdff;
+  --paper-deep: #d9e9f2;
+  --forest: #1b3042;
+  --forest-deep: #102231;
+  --forest-soft: #29465b;
+  --ink: #162b39;
+  --ink-soft: #40535f;
+  --muted: #6a7e8a;
+  --faint: #93a6b1;
+  --wine: #2f739e;
+  --wine-deep: #235b7e;
+  --wine-soft: rgba(47, 115, 158, .10);
+  --gold: #c29255;
+  --gold-soft: rgba(194, 146, 85, .12);
+  --moss: #4e8877;
+  --line: rgba(22, 43, 57, .12);
+  --line-strong: rgba(22, 43, 57, .22);
+  --paper-rgb: 237, 245, 250;
+  --paper-raised-rgb: 249, 253, 255;
+  --paper-deep-rgb: 217, 233, 242;
+  --forest-rgb: 27, 48, 66;
+  --forest-deep-rgb: 16, 34, 49;
+  --ink-rgb: 22, 43, 57;
+  --wine-rgb: 47, 115, 158;
+  --wine-deep-rgb: 35, 91, 126;
+  --gold-rgb: 194, 146, 85;
+  --moss-rgb: 78, 136, 119;
+  --sidebar-ink-rgb: 235, 244, 249;
+  --accent-wash: #e1eff6;
+  --accent-wash-rgb: 225, 239, 246;
+  --field-bg: #fbfdff;
+  --brand-bg: #dcecf4;
+  --brand-ink: #17394a;
+  --on-accent: #f7fcff;
+  --shadow-rgb: 19, 45, 60;
+  --radius-s: 4px;
+  --radius-m: 6px;
+  --radius-l: 8px;
+}
+
+body.human[data-theme="night"] {
+  --paper: #10131d;
+  --paper-raised: #191d2b;
+  --paper-deep: #0a0d15;
+  --forest: #0b0e16;
+  --forest-deep: #06090f;
+  --forest-soft: #171b28;
+  --ink: #f0e9e2;
+  --ink-soft: #d4c8be;
+  --muted: #a99c92;
+  --faint: #7d716b;
+  --wine: #e08498;
+  --wine-deep: #c96980;
+  --wine-soft: rgba(224, 132, 152, .13);
+  --gold: #d6b06b;
+  --gold-soft: rgba(214, 176, 107, .13);
+  --moss: #82a897;
+  --line: rgba(240, 233, 226, .12);
+  --line-strong: rgba(240, 233, 226, .22);
+  --paper-rgb: 16, 19, 29;
+  --paper-raised-rgb: 25, 29, 43;
+  --paper-deep-rgb: 10, 13, 21;
+  --forest-rgb: 11, 14, 22;
+  --forest-deep-rgb: 6, 9, 15;
+  --ink-rgb: 240, 233, 226;
+  --wine-rgb: 224, 132, 152;
+  --wine-deep-rgb: 201, 105, 128;
+  --gold-rgb: 214, 176, 107;
+  --moss-rgb: 130, 168, 151;
+  --sidebar-ink-rgb: 242, 234, 225;
+  --accent-wash: #34232c;
+  --accent-wash-rgb: 52, 35, 44;
+  --field-bg: #151925;
+  --brand-bg: #202433;
+  --brand-ink: #f0e9e2;
+  --on-accent: #24161b;
+  --shadow-rgb: 0, 0, 0;
+  --radius-s: 2px;
+  --radius-m: 6px;
+  --radius-l: 10px;
+}
+
+body.human[data-theme="paper"] {
+  --paper: #f8f0e0;
+  --paper-raised: #fffaf0;
+  --paper-deep: #eaddc6;
+  --forest: #1e312a;
+  --forest-deep: #14241e;
+  --forest-soft: #2b4038;
+  --ink: #2a241c;
+  --ink-soft: #4f473b;
+  --muted: #776b5b;
+  --faint: #9c8d79;
+  --wine: #8f3e4b;
+  --wine-deep: #74313d;
+  --wine-soft: rgba(143, 62, 75, .09);
+  --gold: #b1844a;
+  --gold-soft: rgba(177, 132, 74, .12);
+  --moss: #5f7c66;
+  --line: rgba(42, 36, 28, .13);
+  --line-strong: rgba(42, 36, 28, .24);
+  --paper-rgb: 248, 240, 224;
+  --paper-raised-rgb: 255, 250, 240;
+  --paper-deep-rgb: 234, 221, 198;
+  --forest-rgb: 30, 49, 42;
+  --forest-deep-rgb: 20, 36, 30;
+  --ink-rgb: 42, 36, 28;
+  --wine-rgb: 143, 62, 75;
+  --wine-deep-rgb: 116, 49, 61;
+  --gold-rgb: 177, 132, 74;
+  --moss-rgb: 95, 124, 102;
+  --sidebar-ink-rgb: 241, 232, 217;
+  --accent-wash: #f2e5e2;
+  --accent-wash-rgb: 242, 229, 226;
+  --field-bg: #fffdf8;
+  --brand-bg: #f3e7d4;
+  --brand-ink: #17241f;
+  --on-accent: #fff8ed;
+  --shadow-rgb: 20, 27, 23;
+  --radius-s: 3px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+}
+
+/* ── 页面底图：四套完全不同的 CSS 场景 ───────────────────── */
+
+body.human[data-theme]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 1;
+  background-repeat: no-repeat;
+  background-size: cover;
+  mix-blend-mode: normal;
+}
+
+body.human[data-theme]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 1;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+/* 让内容整体浮在场景之上；工作台内部的实色面板仍会盖住底图。 */
+body.human[data-theme] .app,
+body.human[data-theme] .agent-shell,
+body.human[data-theme] .browser-shell {
+  position: relative;
+  z-index: 1;
+}
+
+body.human[data-theme] .agent-shell,
+body.human[data-theme] .agent-body,
+body.human[data-theme] .agent-main {
+  background: transparent;
+}
+
+/* 主舞台保留一点纸的遮挡，但让场景从纸背后透出来。 */
+body.human[data-theme] .main,
+body.human[data-theme] .app:not(.is-read) .main {
+  background:
+    linear-gradient(180deg, rgba(var(--paper-rgb), .62), rgba(var(--paper-rgb), .84) 46%, rgba(var(--paper-rgb), .95)),
+    radial-gradient(760px 460px at 68% -10%, rgba(255, 255, 255, .28), transparent 68%);
+}
+
+/* 樱花日和：右上角一轮日轮、漫画集中线和散落花瓣。 */
+body.human[data-theme="sakura"]::before {
+  opacity: .58;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 12%, rgba(0, 0, 0, .58) 38%, transparent 72%);
+  mask-image: linear-gradient(180deg, #000 0 12%, rgba(0, 0, 0, .58) 38%, transparent 72%);
+  background-image:
+    radial-gradient(circle at 84% 12%, rgba(255, 255, 255, .64) 0 7%, rgba(247, 201, 213, .40) 7.2% 12.6%, transparent 13%),
+    radial-gradient(circle at 84% 12%, transparent 0 18%, rgba(192, 79, 109, .09) 18.2% 18.55%, transparent 18.8%),
+    repeating-conic-gradient(from 206deg at 84% 6%, rgba(192, 79, 109, .030) 0 1.2deg, transparent 1.2deg 5.8deg),
+    radial-gradient(ellipse 26px 8px at 20% 24%, rgba(192, 79, 109, .12), transparent 70%),
+    radial-gradient(ellipse 16px 6px at 48% 14%, rgba(192, 79, 109, .10), transparent 70%),
+    radial-gradient(ellipse 20px 7px at 70% 34%, rgba(192, 79, 109, .09), transparent 70%),
+    linear-gradient(118deg, transparent 0 60%, rgba(51, 34, 56, .025) 60.2% 60.5%, transparent 60.7%),
+    linear-gradient(180deg, #fdf4f5, #f8e9ee 55%, #f5e0e7);
+  background-size: auto, auto, auto, 280px 230px, 340px 260px, 300px 250px, auto, auto;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat, repeat, no-repeat, no-repeat;
+}
+
+body.human[data-theme="sakura"]::after {
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, .34), transparent 54%),
+    linear-gradient(180deg, rgba(251, 241, 242, .30), rgba(251, 241, 242, .64) 42%, rgba(251, 241, 242, .94) 100%);
+}
+
+/* 青空教室：窗格、云团和一条斜进来的日光。 */
+body.human[data-theme="sky"]::before {
+  opacity: .62;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 10%, rgba(0, 0, 0, .52) 40%, transparent 74%);
+  mask-image: linear-gradient(180deg, #000 0 10%, rgba(0, 0, 0, .52) 40%, transparent 74%);
+  background-image:
+    radial-gradient(ellipse 38% 15% at 20% 16%, rgba(255, 255, 255, .74), transparent 68%),
+    radial-gradient(ellipse 30% 12% at 62% 11%, rgba(255, 255, 255, .68), transparent 68%),
+    radial-gradient(ellipse 26% 10% at 84% 30%, rgba(255, 255, 255, .42), transparent 70%),
+    radial-gradient(circle at 78% 19%, rgba(255, 244, 215, .56) 0 4.6%, transparent 4.9%),
+    repeating-linear-gradient(90deg, transparent 0 158px, rgba(47, 115, 158, .050) 158px 160px),
+    repeating-linear-gradient(0deg, transparent 0 126px, rgba(47, 115, 158, .040) 126px 128px),
+    linear-gradient(118deg, rgba(255, 255, 255, .24), transparent 44%),
+    linear-gradient(180deg, #f4fbff, #eaf4fa 58%, #dfeef6);
+  background-size: auto, auto, auto, auto, auto, auto, auto, auto;
+  background-repeat: no-repeat;
+}
+
+body.human[data-theme="sky"]::after {
+  background-image:
+    linear-gradient(180deg, rgba(237, 245, 250, .28), rgba(237, 245, 250, .58) 48%, rgba(237, 245, 250, .92) 100%),
+    radial-gradient(ellipse at 50% 100%, rgba(255, 255, 255, .24), transparent 60%);
+}
+
+/* 星夜放映：星点、月亮和一束很淡的放映光。 */
+body.human[data-theme="night"]::before {
+  background-color: #0d111b;
+  background-image:
+    radial-gradient(circle at 82% 13%, rgba(255, 248, 230, .96) 0 4.1%, rgba(214, 176, 107, .42) 4.35% 7.8%, transparent 8%),
+    radial-gradient(circle at 82% 13%, transparent 0 13%, rgba(214, 176, 107, .12) 13.2% 13.55%, transparent 13.8%),
+    radial-gradient(circle at 22% 28%, rgba(255, 255, 255, .85) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 66% 44%, rgba(224, 132, 152, .75) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 42% 70%, rgba(255, 255, 255, .55) 0 .8px, transparent 1.3px),
+    linear-gradient(116deg, transparent 0 36%, rgba(214, 176, 107, .06) 36.2% 57%, transparent 57.2%),
+    radial-gradient(ellipse 80% 55% at 50% 118%, rgba(224, 132, 152, .12), transparent 70%),
+    linear-gradient(180deg, #0b0e17, #10131d 48%, #090c13);
+  background-size: auto, auto, 190px 170px, 240px 220px, 150px 190px, auto, auto, auto;
+  background-repeat: no-repeat, no-repeat, repeat, repeat, repeat, no-repeat, no-repeat, no-repeat;
+}
+
+body.human[data-theme="night"]::after {
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, .04), transparent 48%),
+    linear-gradient(180deg, rgba(16, 19, 29, .06), rgba(16, 19, 29, .38) 52%, rgba(16, 19, 29, .88) 100%);
+}
+
+/* 暖纸剧场：两侧幕布、头顶脚灯和纸面渐暗。 */
+body.human[data-theme="paper"]::before {
+  opacity: .66;
+  -webkit-mask-image: linear-gradient(180deg, #000 0 12%, rgba(0, 0, 0, .55) 42%, transparent 76%);
+  mask-image: linear-gradient(180deg, #000 0 12%, rgba(0, 0, 0, .55) 42%, transparent 76%);
+  background-color: #f8f0e0;
+  background-image:
+    radial-gradient(ellipse 62% 42% at 50% -12%, rgba(255, 250, 230, .68), transparent 68%),
+    radial-gradient(ellipse 18% 60% at 0% 50%, rgba(143, 62, 75, .12), transparent 70%),
+    radial-gradient(ellipse 18% 60% at 100% 50%, rgba(143, 62, 75, .12), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(143, 62, 75, .055) 0 2px, rgba(143, 62, 75, .014) 2px 18px),
+    linear-gradient(180deg, #fbf4e7, #f8f0e0 58%, #f0e3cf);
+  background-size: auto, auto, auto, auto, auto;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, no-repeat;
+}
+
+body.human[data-theme="paper"]::after {
+  background-image:
+    linear-gradient(180deg, rgba(248, 240, 224, .26), rgba(248, 240, 224, .56) 48%, rgba(248, 240, 224, .92) 100%),
+    radial-gradient(ellipse at 50% 100%, rgba(177, 132, 74, .08), transparent 62%);
+}
+
+/* ── 顶栏和品牌：四套主题各自的“节目单封面” ───────────────── */
+
+body.human[data-theme] .topbar {
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(var(--paper-rgb), .94), rgba(var(--paper-rgb), .86));
+  box-shadow: 0 16px 36px -34px rgba(var(--shadow-rgb), .65);
+}
+
+body.human[data-theme="sakura"] .topbar {
+  border-bottom-color: rgba(var(--wine-rgb), .16);
+  background: linear-gradient(180deg, rgba(255, 250, 249, .93), rgba(251, 241, 242, .87));
+}
+
+body.human[data-theme="sky"] .topbar {
+  border-bottom-color: rgba(var(--wine-rgb), .15);
+  background: linear-gradient(180deg, rgba(249, 253, 255, .94), rgba(237, 245, 250, .84));
+}
+
+body.human[data-theme="night"] .topbar {
+  border-bottom-color: rgba(var(--gold-rgb), .22);
+  background: linear-gradient(180deg, rgba(12, 15, 24, .96), rgba(16, 19, 29, .90));
+  box-shadow: 0 18px 44px -30px #000;
+}
+
+body.human[data-theme="paper"] .topbar {
+  border-bottom-color: rgba(var(--gold-rgb), .30);
+  background: linear-gradient(180deg, rgba(255, 250, 240, .94), rgba(248, 240, 224, .86));
+}
+
+body.human[data-theme] .app:not(.is-read) .topbar {
+  background: linear-gradient(180deg, rgba(var(--paper-rgb), .94), rgba(var(--paper-rgb), .86));
+}
+
+body.human[data-theme="night"] .app:not(.is-read) .topbar {
+  background: linear-gradient(180deg, rgba(12, 15, 24, .96), rgba(16, 19, 29, .90));
+}
+
+body.human[data-theme] .app:not(.is-read) .topbar-brand,
+body.human[data-theme] .topbar-brand {
+  background: linear-gradient(135deg, var(--forest), var(--forest-deep));
+}
+
+body.human[data-theme="sakura"] .topbar-brand {
+  background: linear-gradient(135deg, #3a243d, #211625);
+  border-right: 1px solid rgba(255, 205, 218, .10);
+}
+
+body.human[data-theme="sky"] .topbar-brand {
+  background: linear-gradient(135deg, #1b3a4d, #0e2231);
+  border-right: 1px solid rgba(180, 221, 242, .14);
+}
+
+body.human[data-theme="night"] .topbar-brand {
+  background: linear-gradient(135deg, #080b12, #111522);
+  border-right: 1px solid rgba(var(--gold-rgb), .18);
+}
+
+body.human[data-theme="paper"] .topbar-brand {
+  background: linear-gradient(135deg, #21362d, #14241e);
+  border-right: 1px solid rgba(var(--gold-rgb), .22);
+}
+
+body.human[data-theme] .brand-mark {
+  color: var(--brand-ink);
+  background: var(--brand-bg);
+  border: 1px solid rgba(var(--gold-rgb), .30);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, .10);
+}
+
+body.human[data-theme="sakura"] .brand-mark {
+  border-color: rgba(255, 226, 233, .55);
+  border-radius: 50% 50% 50% 10px;
+  transform: rotate(-4deg);
+}
+
+body.human[data-theme="sky"] .brand-mark {
+  border-color: rgba(188, 228, 248, .65);
+  border-radius: 50%;
+  box-shadow: inset 0 -9px 0 rgba(47, 115, 158, .22), 2px 2px 0 rgba(0, 0, 0, .10);
+}
+
+body.human[data-theme="night"] .brand-mark {
+  border-color: rgba(var(--gold-rgb), .55);
+  border-radius: 3px;
+  color: var(--gold);
+  background: transparent;
+  box-shadow: 0 0 18px rgba(var(--gold-rgb), .12);
+}
+
+body.human[data-theme="paper"] .brand-mark {
+  border-color: rgba(var(--gold-rgb), .55);
+  border-radius: 50% 50% 10px 10px;
+  box-shadow: inset 0 0 0 2px rgba(var(--gold-rgb), .16), 2px 2px 0 rgba(0, 0, 0, .10);
+}
+
+body.human[data-theme] .brand-tag {
+  color: rgba(var(--sidebar-ink-rgb), .55);
+}
+
+body.human[data-theme="night"] .brand-tag {
+  color: rgba(var(--gold-rgb), .72);
+}
+
+/* ── Agent 左栏：不再是同一块深绿色 ───────────────────────── */
+
+body.human[data-theme] .agent-sidebar {
+  border-right-color: rgba(var(--sidebar-ink-rgb), .10);
+}
+
+body.human[data-theme="sakura"] .agent-sidebar {
+  background:
+    radial-gradient(ellipse 120px 40px at 14% 16%, rgba(255, 186, 204, .14), transparent 70%),
+    radial-gradient(circle at 82% 82%, rgba(255, 226, 233, .07), transparent 45%),
+    repeating-linear-gradient(135deg, transparent 0 19px, rgba(255, 255, 255, .026) 19px 20px),
+    linear-gradient(180deg, #3a243d, #211625);
+}
+
+body.human[data-theme="sky"] .agent-sidebar {
+  background:
+    radial-gradient(ellipse 180px 80px at 10% 10%, rgba(170, 220, 246, .14), transparent 70%),
+    repeating-linear-gradient(0deg, transparent 0 23px, rgba(209, 236, 250, .055) 23px 24px),
+    linear-gradient(90deg, rgba(255, 255, 255, .04), transparent 45%),
+    linear-gradient(180deg, #1b3447, #0e2231);
+}
+
+body.human[data-theme="night"] .agent-sidebar {
+  background:
+    radial-gradient(circle at 8px 8px, rgba(214, 176, 107, .18) 1.5px, transparent 2px) 0 0 / 18px 18px,
+    radial-gradient(circle at 8px 8px, rgba(224, 132, 152, .10) 1px, transparent 1.5px) 5px 5px / 18px 18px,
+    linear-gradient(180deg, #080b12, #111522);
+}
+
+body.human[data-theme="paper"] .agent-sidebar {
+  background:
+    radial-gradient(ellipse 170px 90px at 0% 0%, rgba(177, 132, 74, .14), transparent 72%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .025) 0 1px, transparent 1px 19px),
+    linear-gradient(180deg, #21362d, #14241e);
+}
+
+/* ── 空态：大幅主题字、编辑线和编号，形成书页/分镜感 ───────── */
+
+body.human[data-theme] .thread-empty {
+  position: relative;
+  isolation: isolate;
+  padding-top: 20px;
+}
+
+body.human[data-theme] .thread-empty::before {
+  position: absolute;
+  top: 18px;
+  right: -6px;
+  z-index: -1;
+  color: rgba(var(--wine-rgb), .075);
+  font-family: var(--serif);
+  font-size: clamp(128px, 15vw, 210px);
+  font-weight: 700;
+  line-height: .8;
+  letter-spacing: -.06em;
+  pointer-events: none;
+}
+
+body.human[data-theme="sakura"] .thread-empty::before {
+  content: "花";
+  top: 58px;
+  color: rgba(var(--wine-rgb), .095);
+  transform: rotate(5deg);
+}
+
+body.human[data-theme="sky"] .thread-empty::before {
+  content: "空";
+  top: 46px;
+  color: rgba(var(--wine-rgb), .085);
+  transform: rotate(-4deg);
+}
+
+body.human[data-theme="night"] .thread-empty::before {
+  content: "夜";
+  top: 16px;
+  color: rgba(var(--gold-rgb), .10);
+  text-shadow: 0 0 34px rgba(var(--gold-rgb), .12);
+  transform: rotate(4deg);
+}
+
+body.human[data-theme="paper"] .thread-empty::before {
+  content: "幕";
+  top: 46px;
+  color: rgba(var(--wine-rgb), .085);
+  transform: rotate(-5deg);
+}
+
+body.human[data-theme] .thread-empty::after {
+  content: none;
+  display: none;
+}
+
+body.human[data-theme] .thread-empty .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid rgba(var(--wine-rgb), .22);
+  border-radius: 3px;
+  color: var(--wine);
+  background: rgba(var(--paper-raised-rgb), .42);
+  font-size: 8.5px;
+  letter-spacing: .20em;
+}
+
+body.human[data-theme] .thread-empty .eyebrow::before {
+  content: "";
+  width: 14px;
+  height: 1px;
+  background: currentColor;
+}
+
+body.human[data-theme="night"] .thread-empty .eyebrow {
+  border-color: rgba(var(--gold-rgb), .30);
+  color: var(--gold);
+  background: rgba(10, 13, 21, .42);
+}
+
+body.human[data-theme] .thread-empty h2::after {
+  content: "";
+  display: block;
+  width: 64px;
+  height: 4px;
+  margin-top: 15px;
+  background: var(--wine);
+  transform: skewX(-22deg);
+}
+
+body.human[data-theme="sakura"] .thread-empty h2::after {
+  background: linear-gradient(90deg, var(--wine), rgba(var(--wine-rgb), .12));
+}
+
+body.human[data-theme="sky"] .thread-empty h2::after {
+  width: 98px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--wine), var(--gold), transparent);
+}
+
+body.human[data-theme="night"] .thread-empty h2::after {
+  width: 96px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--gold), transparent);
+  transform: none;
+}
+
+body.human[data-theme="paper"] .thread-empty h2::after {
+  width: 72px;
+  height: 5px;
+  background: var(--wine);
+  box-shadow: 0 3px 0 rgba(var(--gold-rgb), .36);
+  transform: none;
+}
+
+body.human[data-theme="sakura"] .thread-empty h2,
+body.human[data-theme="sakura"] .chat-title {
+  letter-spacing: .018em;
+}
+
+body.human[data-theme="sky"] .thread-empty h2,
+body.human[data-theme="sky"] .chat-title {
+  letter-spacing: -.012em;
+}
+
+body.human[data-theme="night"] .thread-empty h2,
+body.human[data-theme="night"] .chat-title {
+  font-weight: 500;
+  letter-spacing: .045em;
+}
+
+body.human[data-theme="paper"] .thread-empty h2,
+body.human[data-theme="paper"] .chat-title {
+  letter-spacing: .012em;
+}
+
+/* 舞台空态也放同一枚主题字，避免主界面只剩换色。 */
+body.human[data-theme] #messages .empty-state {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  color: var(--muted);
+  background: rgba(var(--paper-raised-rgb), .34);
+}
+
+body.human[data-theme] #messages .empty-state strong {
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: .035em;
+}
+
+body.human[data-theme] #messages .empty-state::before {
+  position: absolute;
+  top: -14px;
+  right: 3%;
+  z-index: -1;
+  color: rgba(var(--wine-rgb), .055);
+  font-family: var(--serif);
+  font-size: clamp(110px, 15vw, 190px);
+  font-weight: 700;
+  line-height: .8;
+  letter-spacing: -.06em;
+  pointer-events: none;
+}
+
+body.human[data-theme="sakura"] #messages .empty-state::before { content: "花"; transform: rotate(5deg); }
+body.human[data-theme="sky"] #messages .empty-state::before { content: "空"; transform: rotate(-4deg); }
+body.human[data-theme="night"] #messages .empty-state::before { content: "夜"; color: rgba(var(--gold-rgb), .09); transform: rotate(4deg); }
+body.human[data-theme="paper"] #messages .empty-state::before { content: "幕"; transform: rotate(-5deg); }
+
+body.human[data-theme="night"] #messages .empty-state {
+  border-color: rgba(var(--gold-rgb), .18);
+  background: rgba(0, 0, 0, .16);
+}
+
+/* ── 建议卡片：从透明列表改成真正可读的纸片/玻璃片 ─────────── */
+
+body.human[data-theme] .suggestion-grid {
+  gap: 1px;
+  border: 1px solid var(--line);
+  background: var(--line);
+  counter-reset: suggestion;
+}
+
+body.human[data-theme] .suggestion {
+  position: relative;
+  min-height: 74px;
+  padding: 16px 40px 16px 18px;
+  border: 0;
+  border-radius: 0;
+  background: rgba(var(--paper-raised-rgb), .76);
+  counter-increment: suggestion;
+  transition: background .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+
+body.human[data-theme] .suggestion::before {
+  content: "0" counter(suggestion);
+  position: absolute;
+  top: 12px;
+  right: 13px;
+  color: var(--faint);
+  font-family: var(--serif);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .08em;
+}
+
+body.human[data-theme] .suggestion::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 18px;
+  width: 0;
+  height: 2px;
+  background: var(--wine);
+  transition: width .2s ease;
+}
+
+body.human[data-theme] .suggestion:hover,
+body.human[data-theme] .suggestion:focus-visible {
+  background: var(--paper-raised);
+  box-shadow: 0 10px 26px -24px rgba(var(--shadow-rgb), .7);
+}
+
+body.human[data-theme] .suggestion:hover::after,
+body.human[data-theme] .suggestion:focus-visible::after {
+  width: 34px;
+}
+
+body.human[data-theme="sakura"] .suggestion {
+  background: rgba(255, 250, 249, .78);
+}
+
+body.human[data-theme="sakura"] .suggestion:hover {
+  background: #fffaf9;
+  transform: translateX(3px);
+}
+
+body.human[data-theme="sky"] .suggestion {
+  background: rgba(249, 253, 255, .78);
+}
+
+body.human[data-theme="sky"] .suggestion:hover {
+  background: #fbfdff;
+  box-shadow: inset 0 -2px 0 rgba(var(--wine-rgb), .36);
+}
+
+body.human[data-theme="night"] .suggestion {
+  background: rgba(25, 29, 43, .74);
+}
+
+body.human[data-theme="night"] .suggestion:hover {
+  background: rgba(34, 38, 55, .92);
+  box-shadow: inset 0 0 0 1px rgba(var(--gold-rgb), .18);
+}
+
+body.human[data-theme="night"] .suggestion::before {
+  color: rgba(var(--gold-rgb), .58);
+}
+
+body.human[data-theme="paper"] .suggestion {
+  background: rgba(255, 250, 240, .74);
+}
+
+body.human[data-theme="paper"] .suggestion:hover {
+  background: #fffaf0;
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+
+/* ── 输入框：四套主题各自像纸、像课桌、像放映窗、像舞台提示 ─ */
+
+body.human[data-theme] .agent-composer-box {
+  border: 1px solid var(--line-strong);
+  background: rgba(var(--paper-raised-rgb), .86);
+  box-shadow: 4px 4px 0 rgba(var(--ink-rgb), .045), 0 10px 30px -26px rgba(var(--shadow-rgb), .55);
+}
+
+body.human[data-theme="sakura"] .agent-composer-box {
+  border-color: rgba(var(--wine-rgb), .22);
+  border-radius: 20px 20px 20px 8px;
+  background: rgba(255, 250, 249, .90);
+  box-shadow: 4px 4px 0 rgba(var(--wine-rgb), .08), 0 16px 36px -28px rgba(var(--shadow-rgb), .55);
+}
+
+body.human[data-theme="sky"] .agent-composer-box {
+  border-color: rgba(var(--wine-rgb), .26);
+  border-radius: 8px;
+  background: rgba(251, 253, 255, .92);
+  box-shadow: none;
+}
+
+body.human[data-theme="night"] .agent-composer-box {
+  border-color: rgba(var(--gold-rgb), .24);
+  border-radius: 12px;
+  background: rgba(16, 19, 29, .88);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 18px 38px -28px #000;
+}
+
+body.human[data-theme="paper"] .agent-composer-box {
+  border-color: rgba(var(--gold-rgb), .34);
+  border-radius: 4px;
+  background: rgba(255, 250, 240, .90);
+  box-shadow: 3px 3px 0 rgba(var(--ink-rgb), .05);
+}
+
+body.human[data-theme="night"] .agent-composer-hint,
+body.human[data-theme="night"] .agent-composer-tool {
+  color: var(--muted);
+}
+
+body.human[data-theme="night"] .agent-composer-tool {
+  border-color: rgba(var(--sidebar-ink-rgb), .12);
+  background: rgba(255, 255, 255, .03);
+}
+
+body.human[data-theme="night"] .agent-composer-tool:hover {
+  border-color: rgba(var(--gold-rgb), .34);
+  color: var(--gold);
+}
+
+/* ── 对话和角色卡：主题色只做边线，正文仍用高对比墨色 ─────── */
+
+body.human[data-theme] .message-content {
+  border-left: 3px solid rgba(var(--wine-rgb), .38);
+  background: rgba(var(--paper-raised-rgb), .82);
+}
+
+body.human[data-theme="sakura"] .message-content {
+  border-left-color: var(--wine);
+  background: rgba(255, 250, 249, .88);
+}
+
+body.human[data-theme="sky"] .message-content {
+  border-left-color: var(--wine);
+  background: rgba(251, 253, 255, .90);
+}
+
+body.human[data-theme="night"] .message-content {
+  border-left-color: rgba(var(--gold-rgb), .56);
+  background: linear-gradient(180deg, rgba(31, 35, 51, .92), rgba(20, 24, 36, .90));
+}
+
+body.human[data-theme="paper"] .message-content {
+  border-left-color: var(--gold);
+  background: rgba(255, 250, 240, .88);
+}
+
+body.human[data-theme] .message-avatar,
+body.human[data-theme] .agent-role-avatar {
+  border: 1px solid rgba(var(--wine-rgb), .22);
+  background: var(--paper-deep);
+}
+
+body.human[data-theme="night"] .message-avatar,
+body.human[data-theme="night"] .agent-role-avatar {
+  border-color: rgba(var(--gold-rgb), .22);
+  background: #202433;
+}
+
+/* ── 主题菜单：做成四张小场景卡 ───────────────────────────── */
+
+body.human[data-theme] .theme-menu {
+  width: 296px;
+  padding: 8px;
+  border-color: rgba(var(--wine-rgb), .26);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  box-shadow: 0 24px 54px -30px rgba(var(--shadow-rgb), .72);
+}
+
+body.human[data-theme="night"] .theme-menu {
+  border-color: rgba(var(--gold-rgb), .30);
+  background: #171b28;
+}
+
+body.human[data-theme="paper"] .theme-menu {
+  border-color: rgba(var(--gold-rgb), .34);
+  border-radius: 4px;
+}
+
+body.human[data-theme] .theme-menu-head {
+  padding: 8px 10px 9px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+}
+
+body.human[data-theme="night"] .theme-menu-head {
+  color: var(--ink);
+}
+
+body.human[data-theme] .theme-option {
+  min-height: 52px;
+  margin-top: 2px;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+body.human[data-theme] .theme-option:hover,
+body.human[data-theme] .theme-option:focus-visible {
+  background: rgba(var(--paper-deep-rgb), .38);
+}
+
+body.human[data-theme] .theme-option.is-on {
+  border-color: rgba(var(--wine-rgb), .40);
+  background: linear-gradient(90deg, rgba(var(--wine-rgb), .14), rgba(var(--wine-rgb), .02));
+}
+
+body.human[data-theme="night"] .theme-option.is-on {
+  border-color: rgba(var(--gold-rgb), .40);
+  background: linear-gradient(90deg, rgba(var(--gold-rgb), .13), rgba(var(--gold-rgb), .01));
+}
+
+body.human[data-theme] .theme-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 2px 8px -6px #000;
+}
+
+body.human[data-theme] .theme-swatch-sakura {
+  background:
+    radial-gradient(circle at 74% 24%, #fffaf7 0 18%, transparent 19%),
+    linear-gradient(135deg, #f8e5ea 0 42%, #d77b91 42% 66%, #3a243d 66% 100%);
+}
+
+body.human[data-theme] .theme-swatch-sky {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 8px, rgba(255, 255, 255, .32) 8px 9px),
+    linear-gradient(135deg, #f4fbff 0 42%, #8cc7e5 42% 66%, #1b3a4d 66% 100%);
+}
+
+body.human[data-theme] .theme-swatch-night {
+  background:
+    radial-gradient(circle at 74% 24%, #f3d69e 0 11%, transparent 12%),
+    radial-gradient(circle at 24% 64%, #f0e9e2 0 2px, transparent 3px),
+    linear-gradient(135deg, #111522 0 48%, #2c2436 48% 68%, #e08498 68% 100%);
+}
+
+body.human[data-theme] .theme-swatch-paper {
+  background:
+    radial-gradient(ellipse at 50% 0%, #fffaf0 0 35%, transparent 60%),
+    repeating-linear-gradient(90deg, #7c3442 0 3px, #9a4a57 3px 6px, #6f2d39 6px 9px);
+}
+
+body.human[data-theme] .theme-check {
+  color: var(--wine);
+}
+
+body.human[data-theme="night"] .theme-check {
+  color: var(--gold);
+}
+
+/* ── 值守/弹窗等二级面板：跟着主题走，但保持正文清晰 ───────── */
+
+body.human[data-theme] .watch-dialog,
+body.human[data-theme] .agent-dialog {
+  border-color: var(--line-strong);
+  background: rgba(var(--paper-rgb), .96);
+}
+
+body.human[data-theme="night"] .watch-dialog,
+body.human[data-theme="night"] .agent-dialog {
+  border-color: rgba(var(--gold-rgb), .20);
+  background: rgba(12, 15, 24, .97);
+}
+
+body.human[data-theme] .watch-head,
+body.human[data-theme] .watch-tabs,
+body.human[data-theme] .dialog-head,
+body.human[data-theme] .dialog-foot {
+  background: rgba(var(--paper-raised-rgb), .58);
+}
+
+body.human[data-theme="night"] .watch-head,
+body.human[data-theme="night"] .watch-tabs,
+body.human[data-theme="night"] .dialog-head,
+body.human[data-theme="night"] .dialog-foot {
+  background: rgba(21, 25, 37, .82);
+}
+
+/* ── 浏览器页：底图让位给深色画布 ─────────────────────────── */
+
+body.human.browser-page[data-theme]::before {
+  opacity: .20;
+  filter: saturate(.72);
+}
+
+body.human.browser-page[data-theme]::after {
+  display: none;
+}
+
+/* ── 窄屏：保留主题字和边线，去掉会挤压内容的装饰 ─────────── */
+
+@media (max-width: 720px) {
+  body.human[data-theme] .thread-empty::before {
+    font-size: 150px;
+    top: -14px;
+    right: -8px;
+    opacity: .72;
+  }
+
+  body.human[data-theme] .thread-empty::after {
+    display: none;
+  }
+
+  body.human[data-theme] .theme-menu {
+    width: min(296px, calc(100vw - 20px));
+  }
+
+  body.human[data-theme] .suggestion {
+    padding: 14px 36px 14px 16px;
+  }
+
+  body.human[data-theme] .theme-swatch {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.human[data-theme] .suggestion,
+  body.human[data-theme] .suggestion::after {
     transition: none;
   }
 }

@@ -7,22 +7,22 @@ export const THEMES = [
   {
     id: "sakura",
     name: "樱花日和",
-    note: "奶油纸 · 樱粉 · 墨紫",
+    note: "日轮 · 花瓣 · 漫画网点",
   },
   {
     id: "sky",
     name: "青空教室",
-    note: "雾蓝纸 · 海蓝 · 暖金",
+    note: "窗格 · 云团 · 放课后",
   },
   {
     id: "night",
     name: "星夜放映",
-    note: "夜墨 · 旧玫瑰 · 星金",
+    note: "星点 · 月亮 · 放映光",
   },
   {
     id: "paper",
     name: "暖纸剧场",
-    note: "米纸 · 酒红 · 森林绿",
+    note: "幕布 · 脚灯 · 纸剧场",
   },
 ] as const;
 
@@ -53,7 +53,7 @@ function currentTheme(): ThemeId {
 function menuMarkup(): string {
   return `
     <div class="theme-menu" role="menu" aria-label="界面主题" hidden>
-      <div class="theme-menu-head"><span>换个底色</span><small>THEME</small></div>
+      <div class="theme-menu-head"><span>换一张舞台</span><small>SCENE</small></div>
       ${THEMES.map(
         (theme) => `
         <button class="theme-option" type="button" role="menuitemradio"
