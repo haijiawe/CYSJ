@@ -4121,3 +4121,491 @@ details.observation { margin-top: 5px; }
 
 .provider-state { margin-left: 2px; }
 .provider-card > .btn { flex: none; }
+
+/* ── 胶囊输入框：附件、底栏、上下文条 ─────────────────────
+ *
+ * 结构跟 DSH 的 composer 一致：卡片里依次是附件行、唯一的输入滚动区、
+ * 工具栏；卡片下面另有一条 dock 放上下文估算和键盘提示。默认配色贴合
+ * 夜场；主题覆盖在 themes.css 末尾，用主题变量重画同一批部件。
+ */
+
+.composer-shell {
+  position: relative;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.composer-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px 6px;
+  padding: 5px 9px;
+  border: 1px solid rgba(116, 240, 255, .18);
+  border-radius: 8px;
+  color: #9fb2d6;
+  background: rgba(116, 240, 255, .05);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.composer-notice::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--anime-cyan, #74f0ff);
+}
+
+.composer-notice[data-level="error"] {
+  border-color: rgba(255, 120, 140, .38);
+  color: #ffc3ce;
+  background: rgba(255, 90, 120, .09);
+}
+
+.composer-notice[data-level="error"]::before {
+  background: #ff7a95;
+}
+
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 1px 1px 8px;
+}
+
+.composer-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 268px;
+  padding: 4px 5px 4px 4px;
+  border: 1px solid rgba(116, 240, 255, .22);
+  border-radius: 10px;
+  background: rgba(116, 240, 255, .05);
+  overflow: hidden;
+  transition: border-color var(--ease, .18s ease), background var(--ease, .18s ease);
+}
+
+.composer-chip:hover { border-color: rgba(116, 240, 255, .4); }
+
+.composer-chip[data-status="uploading"] {
+  opacity: .82;
+  border-style: dashed;
+}
+
+.composer-chip[data-status="error"] {
+  border-color: rgba(255, 120, 140, .55);
+  background: rgba(255, 90, 120, .09);
+}
+
+.composer-chip-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: #cfe3ff;
+  background: rgba(116, 240, 255, .12);
+  background-size: cover;
+  background-position: center;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.composer-chip-thumb[data-kind="image"] { background-color: rgba(123, 155, 255, .18); color: #dbe6ff; }
+.composer-chip-thumb[data-kind="text"] { background-color: rgba(120, 224, 190, .14); color: #c6f4e4; }
+.composer-chip-thumb[data-kind="pdf"] { background-color: rgba(255, 176, 120, .16); color: #ffe0c7; }
+.composer-chip-thumb[data-kind="audio"] { background-color: rgba(196, 148, 255, .16); color: #ecd9ff; }
+.composer-chip-thumb[data-kind="video"] { background-color: rgba(255, 143, 196, .16); color: #ffd9ea; }
+
+.composer-chip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.composer-chip-name {
+  display: block;
+  max-width: 172px;
+  overflow: hidden;
+  color: #e6eeff;
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-chip-meta {
+  display: block;
+  color: #8595b8;
+  font-size: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-chip-meta.is-error { color: #ff9fb2; }
+
+.composer-chip-remove,
+.composer-chip-retry {
+  flex: none;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+}
+
+.composer-chip-remove {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #8b9bbe;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.composer-chip-remove:hover { color: #fff; background: rgba(255, 120, 140, .28); }
+
+.composer-chip-retry {
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 160, 180, .4);
+  border-radius: 5px;
+  color: #ffc3ce;
+  font-size: 9.5px;
+}
+
+.composer-chip-retry:hover { border-color: rgba(255, 160, 180, .75); }
+
+.composer-chip-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: rgba(116, 240, 255, .16);
+}
+
+.composer-chip-progress > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(116, 240, 255, .6), rgba(255, 92, 158, .7));
+  transition: width .16s linear;
+}
+
+.composer-add {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(116, 240, 255, .24);
+  border-radius: 50%;
+  color: #cfe0ff;
+  background: rgba(116, 240, 255, .06);
+  cursor: pointer;
+  transition: border-color var(--ease, .18s ease), transform var(--ease, .18s ease);
+}
+
+.composer-add:hover {
+  border-color: rgba(116, 240, 255, .55);
+  transform: translateY(-1px);
+}
+
+.agent-composer-box.is-dropping {
+  border-color: rgba(255, 92, 158, .75) !important;
+  box-shadow: 0 0 0 2px rgba(255, 92, 158, .18), 0 14px 34px -28px rgba(0, 0, 0, .9) !important;
+}
+
+.agent-composer-box.is-dropping::after {
+  content: "松手就加上";
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: #ffd9e7;
+  background: rgba(255, 92, 158, .24);
+  font-size: 9.5px;
+  pointer-events: none;
+}
+
+.agent-composer-box { position: relative; }
+
+.composer-dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 22px;
+  padding: 6px 8px 0;
+}
+
+.context-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  color: #8fa0c2;
+  background: none;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.context-meter:hover { color: #c6d6f4; }
+
+.context-meter-bar {
+  display: block;
+  flex: none;
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(116, 240, 255, .14);
+  overflow: hidden;
+}
+
+.context-meter-bar > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(116, 240, 255, .55), rgba(255, 92, 158, .62));
+  transition: width .22s ease;
+}
+
+.context-meter.is-warm { color: #ffc0ce; }
+.context-meter.is-warm .context-meter-bar { background: rgba(255, 120, 140, .18); }
+.context-meter.is-warm .context-meter-bar > i { background: linear-gradient(90deg, #ff9f7a, #ff5f86); }
+
+.composer-dock .agent-composer-hint {
+  margin: 0;
+  color: #6f7c9e;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.context-pop {
+  position: absolute;
+  z-index: 40;
+  right: 6px;
+  bottom: calc(100% + 8px);
+  width: min(300px, calc(100vw - 28px));
+  padding: 10px 11px 9px;
+  border: 1px solid rgba(116, 240, 255, .28);
+  border-radius: 12px;
+  background: rgba(10, 16, 33, .97);
+  box-shadow: 0 22px 44px -26px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .05);
+  backdrop-filter: blur(10px);
+}
+
+.context-pop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: #e8efff;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.context-pop-head small { color: #7f8fb2; font-size: 9px; font-weight: 400; }
+
+.context-pop-meter {
+  height: 4px;
+  margin: 8px 0 9px;
+  border-radius: 2px;
+  background: rgba(116, 240, 255, .13);
+  overflow: hidden;
+}
+
+.context-pop-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(116, 240, 255, .6), rgba(255, 92, 158, .66));
+}
+
+.context-pop-rows {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.context-pop-rows > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.context-pop-rows dt { margin: 0; color: #8798bb; font-size: 10px; }
+.context-pop-rows dd {
+  margin: 0;
+  max-width: 172px;
+  overflow: hidden;
+  color: #dbe6ff;
+  font-size: 10px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-pop-note {
+  margin: 9px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid rgba(116, 240, 255, .1);
+  color: #7584a6;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.composer-cancel-dup { display: none !important; }
+
+.agent-send-btn.is-stop {
+  background: linear-gradient(145deg, #5a2340, #8d2f4f) !important;
+  box-shadow: 0 8px 18px -12px rgba(255, 92, 158, .55) !important;
+}
+
+.agent-send-btn.is-stop .composer-primary-glyph {
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.agent-send-btn.is-busy .composer-primary-glyph {
+  display: inline-block;
+  animation: composer-spin 1.05s linear infinite;
+}
+
+.agent-send-btn.is-idle {
+  color: #7f8dab !important;
+  background: rgba(120, 140, 190, .18) !important;
+  box-shadow: none !important;
+  cursor: default;
+}
+
+@keyframes composer-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 720px) {
+  .composer-chip { max-width: 100%; }
+  .composer-chip-name { max-width: 46vw; }
+  .composer-dock { padding: 5px 6px 0; gap: 8px; }
+  .context-meter { font-size: 9px; }
+  .context-meter-bar { width: 34px; }
+  .context-pop { right: 2px; left: 2px; width: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-send-btn.is-busy .composer-primary-glyph { animation: none; }
+  .composer-chip-progress > i,
+  .context-meter-bar > i { transition: none; }
+}
+
+/* 窄屏：工具栏收成一行，文字标签让位给图标；模型与发送另起一行。 */
+@media (max-width: 640px) {
+  .agent-composer-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .agent-composer-bar button { min-width: 0; min-height: 34px; }
+
+  .agent-composer-left {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .composer-add {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .agent-composer-tool { padding: 3px 7px; }
+  .agent-composer-tool .tool-label { display: none; }
+
+  .agent-composer-left .permission-summary {
+    max-width: 108px;
+    padding: 5px 6px;
+  }
+
+  .agent-composer-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .agent-model-effort { display: none; }
+}
+/* 「＋」菜单：附件、运行设置、编程模式收在一处，窄屏只留这一颗按钮。 */
+.composer-add-menu {
+  position: absolute;
+  z-index: 36;
+  left: 8px;
+  bottom: 46px;
+  width: min(252px, calc(100vw - 32px));
+  padding: 5px;
+  border: 1px solid rgba(116, 240, 255, .28);
+  border-radius: 11px;
+  background: rgba(10, 16, 33, .98);
+  box-shadow: 0 20px 40px -24px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .05);
+  backdrop-filter: blur(10px);
+}
+
+.composer-add-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  color: #dbe6ff;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-add-menu button:hover { background: rgba(116, 240, 255, .08); }
+
+.composer-add-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: #cfe3ff;
+  background: rgba(116, 240, 255, .1);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.composer-add-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.composer-add-copy b { font-size: 11px; font-weight: 600; }
+.composer-add-copy small { color: #8595b8; font-size: 9px; }
+
+@media (max-width: 640px) {
+  .agent-composer-tool[data-desktop-only] { display: none; }
+  .composer-add-menu { bottom: 44px; left: 6px; }
+}

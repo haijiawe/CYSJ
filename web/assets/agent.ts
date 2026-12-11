@@ -98,6 +98,22 @@ interface AgentModelInfo {
   tool_call?: boolean;
 }
 
+interface ComposerAttachment {
+  key: string;
+  name: string;
+  size: number;
+  mediaType: string;
+  kind: string;
+  status: "uploading" | "ready" | "error";
+  progress: number;
+  error?: string;
+  id?: string;
+  path?: string;
+  file: File;
+  previewUrl?: string;
+  xhr?: XMLHttpRequest;
+}
+
 interface ProviderModelDraft {
   id: string;
   display_name?: string;
@@ -148,6 +164,17 @@ const el = {
   form: $("runForm"),
   goal: $("goal"),
   composer: $("composer"),
+  composerBox: $("composerBox"),
+  composerAttachments: $("composerAttachments"),
+  composerAddBtn: $("composerAddBtn"),
+  composerFileInput: $("composerFileInput"),
+  composerNotice: $("composerNotice"),
+  composerAddMenu: $("composerAddMenu"),
+  composerHint: $("composerHint"),
+  contextMeterBtn: $("contextMeterBtn"),
+  contextMeterFill: $("contextMeterFill"),
+  contextMeterLabel: $("contextMeterLabel"),
+  contextPop: $("contextPop"),
   system: $("system"),
   protocol: $("protocol"),
   maxSteps: $("maxSteps"),
@@ -331,6 +358,9 @@ const state = {
   roleSettingsSaving: false,
   streaming: false,
   streamText: "",
+  serverMaxContext: 0,
+  attachments: [] as ComposerAttachment[],
+  contextPopOpen: false,
   runId: null as string | null,
   run: null as AgentRun | null,
   selectedRunId: null as string | null,
@@ -595,11 +625,459 @@ function autosizeGoal() {
     el.goal.style.height = "27px";
     return;
   }
-  el.goal.placeholder = width < 500
-    ? "给 Agent 一个目标…"
-    : "给 Agent 一个目标，例如：先查最近的聊天，再总结北境相关设定";
+  el.goal.placeholder = state.attachments.length > 0
+    ? (width < 500 ? "补一句要怎么处理…" : "可以直接发送，或补一句想让我怎么处理这些文件")
+    : width < 500
+      ? "给 Agent 一个目标…"
+      : "给 Agent 一个目标，例如：先查最近的聊天，再总结北境相关设定";
   el.goal.style.height = "27px";
   el.goal.style.height = `${Math.min(Math.max(el.goal.scrollHeight, 27), 170)}px`;
+}
+
+/* ── 输入框附件 ─────────────────────────────────────────
+ *
+ * 附件先落到 Agent 工作区 `_attachments/<id>/`，再把 id 交给运行请求；
+ * 服务端按 id 反查真实路径写进 system，所以 Agent 能用文件工具真的读到。
+ * 上传中/失败/就绪三态都摆在 chip 上，失败可重试，也能单独移除。
+ */
+
+const ATTACH_LIMIT_BYTES = 32 * 1024 * 1024;
+const ATTACH_LIMIT_COUNT = 12;
+const ATTACH_TOKEN_ESTIMATE = 240;
+
+function humanFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+function attachmentKindLabel(kind: string): string {
+  const labels: Record<string, string> = {
+    image: "图片",
+    text: "文本",
+    pdf: "PDF",
+    audio: "音频",
+    video: "视频",
+  };
+  return labels[kind] || "文件";
+}
+
+function attachmentIcon(kind: string): string {
+  switch (kind) {
+    case "image": return "图";
+    case "text": return "文";
+    case "pdf": return "PDF";
+    case "audio": return "声";
+    case "video": return "影";
+    default: return "件";
+  }
+}
+
+function guessAttachmentKind(file: File): string {
+  const type = (file.type || "").toLowerCase();
+  if (type.startsWith("image/")) return "image";
+  if (type === "application/pdf") return "pdf";
+  if (type.startsWith("audio/")) return "audio";
+  if (type.startsWith("video/")) return "video";
+  if (type.startsWith("text/") || /(json|xml|javascript|typescript)/.test(type)) return "text";
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (["md", "markdown", "txt", "log", "csv", "json", "yaml", "yml", "toml", "rs", "py", "ts", "tsx", "js", "html", "css", "sh"].includes(ext)) {
+    return "text";
+  }
+  if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"].includes(ext)) return "image";
+  return "file";
+}
+
+let composerNoticeTimer = 0;
+let composerNoticeSeq = 0;
+let lastUploadNotice = "";
+
+function showComposerNotice(text: string, level: "info" | "error" = "info", autoClearMs = 0) {
+  const node = el.composerNotice;
+  if (!node) return;
+  window.clearTimeout(composerNoticeTimer);
+  composerNoticeSeq += 1;
+  const seq = composerNoticeSeq;
+  if (!text) {
+    node.hidden = true;
+    node.textContent = "";
+    node.dataset.level = "";
+    return;
+  }
+  node.hidden = false;
+  node.textContent = text;
+  node.dataset.level = level;
+  if (autoClearMs > 0) {
+    composerNoticeTimer = window.setTimeout(() => {
+      if (seq !== composerNoticeSeq) return;
+      showComposerNotice("");
+    }, autoClearMs);
+  }
+}
+
+function renderComposerAttachments() {
+  const wrap = el.composerAttachments;
+  if (!wrap) return;
+  if (!state.attachments.length) {
+    wrap.hidden = true;
+    wrap.replaceChildren();
+    return;
+  }
+  wrap.hidden = false;
+  wrap.innerHTML = state.attachments.map((item) => {
+    const failed = item.status === "error";
+    const thumb = item.kind === "image" && item.previewUrl
+      ? `<span class="composer-chip-thumb has-image" style="background-image:url('${escapeHtml(item.previewUrl)}')"></span>`
+      : `<span class="composer-chip-thumb" data-kind="${escapeHtml(item.kind)}">${escapeHtml(attachmentIcon(item.kind))}</span>`;
+    const meta = failed
+      ? `<span class="composer-chip-meta is-error">${escapeHtml(item.error || "上传失败")}</span>`
+      : item.status === "uploading"
+        ? `<span class="composer-chip-meta">上传中 ${Math.round(item.progress)}%</span>`
+        : `<span class="composer-chip-meta">${escapeHtml(humanFileSize(item.size))} · ${escapeHtml(attachmentKindLabel(item.kind))}</span>`;
+    return `<div class="composer-chip" data-key="${escapeHtml(item.key)}" data-status="${item.status}" data-kind="${escapeHtml(item.kind)}">
+      ${thumb}
+      <span class="composer-chip-copy">
+        <span class="composer-chip-name">${escapeHtml(item.name)}</span>
+        ${meta}
+      </span>
+      ${failed ? `<button type="button" class="composer-chip-retry" data-attach-action="retry">重试</button>` : ""}
+      <button type="button" class="composer-chip-remove" data-attach-action="remove" aria-label="移除 ${escapeHtml(item.name)}">×</button>
+      ${item.status === "uploading" ? `<span class="composer-chip-progress"><i style="width:${Math.max(2, Math.round(item.progress))}%"></i></span>` : ""}
+    </div>`;
+  }).join("");
+}
+
+function updateComposerUploadNotice() {
+  const uploading = state.attachments.filter((item) => item.status === "uploading").length;
+  const failed = state.attachments.filter((item) => item.status === "error").length;
+  const key = `${uploading}:${failed}`;
+  if (key === lastUploadNotice) return;
+  lastUploadNotice = key;
+  if (uploading) {
+    showComposerNotice(`${uploading} 个文件正在上传，传完才能发。`, "info");
+  } else if (failed) {
+    showComposerNotice(`${failed} 个文件没传上去，点“重试”或先移除。`, "error", 6000);
+  } else {
+    showComposerNotice("");
+  }
+}
+
+function composerHasReadyAttachment(): boolean {
+  return state.attachments.some((item) => item.status === "ready");
+}
+
+function composerUploadsPending(): boolean {
+  return state.attachments.some((item) => item.status !== "ready");
+}
+
+function composerDraftEmpty(): boolean {
+  return !el.goal.value.trim() && !composerHasReadyAttachment();
+}
+
+function renderComposerPrimary() {
+  const btn = el.startBtn;
+  if (!btn) return;
+  const streaming = state.streaming;
+  const canceling = streaming && state.cancelRequested;
+  const idle = !streaming && composerDraftEmpty();
+  btn.classList.toggle("is-stop", streaming);
+  btn.classList.toggle("is-busy", canceling);
+  btn.classList.toggle("is-idle", idle);
+  btn.disabled = canceling || (!streaming && (idle || composerUploadsPending()));
+  btn.setAttribute("aria-disabled", btn.disabled ? "true" : "false");
+  btn.setAttribute("aria-label", streaming ? "停止" : "发送");
+  btn.title = streaming
+    ? (canceling ? "正在停止…" : "停止这一轮")
+    : "发送";
+  const glyph = btn.querySelector<HTMLElement>(".composer-primary-glyph");
+  if (glyph) glyph.textContent = streaming ? (canceling ? "◌" : "■") : "↑";
+}
+
+function renderComposerHint() {
+  const hint = el.composerHint;
+  if (!hint) return;
+  if (state.streaming) {
+    hint.textContent = state.cancelRequested ? "正在停止…" : "运行中 · Enter 不会重复提交";
+    return;
+  }
+  if (composerUploadsPending()) {
+    hint.textContent = "文件传完再发";
+    return;
+  }
+  hint.textContent = "Enter 发送 · Shift + Enter 换行";
+}
+
+function syncComposerState() {
+  renderComposerPrimary();
+  renderComposerHint();
+  updateComposerUploadNotice();
+  renderContextMeter();
+  renderContextPop();
+  autosizeGoal();
+}
+
+function toggleComposerAddMenu(open?: boolean) {
+  const menu = el.composerAddMenu;
+  if (!menu) return;
+  const next = open ?? menu.hidden;
+  menu.hidden = !next;
+  el.composerAddBtn?.setAttribute("aria-expanded", next ? "true" : "false");
+}
+
+function intakeComposerFiles(files: File[]) {
+  if (!files.length) return;
+  if (state.streaming) {
+    showComposerNotice("这一轮还在跑，先停下再加附件。", "error", 5000);
+    return;
+  }
+  const room = ATTACH_LIMIT_COUNT - state.attachments.length;
+  if (room <= 0) {
+    showComposerNotice(`一次最多带 ${ATTACH_LIMIT_COUNT} 个附件。`, "error", 5000);
+    return;
+  }
+  if (files.length > room) {
+    showComposerNotice(`一次最多带 ${ATTACH_LIMIT_COUNT} 个附件，多出的没加。`, "error", 5000);
+  }
+  for (const file of files.slice(0, room)) {
+    if (!file.size) {
+      showComposerNotice(`「${file.name}」是空文件，没有加上。`, "error", 5000);
+      continue;
+    }
+    if (file.size > ATTACH_LIMIT_BYTES) {
+      showComposerNotice(`「${file.name}」超过 ${humanFileSize(ATTACH_LIMIT_BYTES)}，没有加上。`, "error", 6000);
+      continue;
+    }
+    const item: ComposerAttachment = {
+      key: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      name: file.name || "attachment.bin",
+      size: file.size,
+      mediaType: file.type || "application/octet-stream",
+      kind: guessAttachmentKind(file),
+      status: "uploading",
+      progress: 0,
+      file,
+    };
+    if (item.kind === "image") item.previewUrl = URL.createObjectURL(file);
+    state.attachments.push(item);
+    void uploadComposerAttachment(item);
+  }
+  renderComposerAttachments();
+  syncComposerState();
+}
+
+function uploadComposerAttachment(item: ComposerAttachment): Promise<void> {
+  return new Promise((resolve) => {
+    item.status = "uploading";
+    item.progress = 0;
+    item.error = undefined;
+    const xhr = new XMLHttpRequest();
+    item.xhr = xhr;
+    const settle = (status: "ready" | "error", error?: string) => {
+      item.status = status;
+      item.error = error;
+      if (item.xhr === xhr) item.xhr = undefined;
+      renderComposerAttachments();
+      syncComposerState();
+      resolve();
+    };
+    xhr.open("POST", apiUrl(`api/agent/attachments?name=${encodeURIComponent(item.name)}`));
+    const token = readToken();
+    if (token) xhr.setRequestHeader("x-dimworld-token", token);
+    xhr.setRequestHeader(
+      "Content-Type",
+      item.mediaType && item.mediaType !== "application/octet-stream" ? item.mediaType : "application/octet-stream",
+    );
+    xhr.timeout = 120_000;
+    xhr.upload.onprogress = (event) => {
+      if (!event.lengthComputable || !event.total) return;
+      item.progress = Math.min(99, (event.loaded / event.total) * 100);
+      renderComposerAttachments();
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const payload = JSON.parse(xhr.responseText || "{}") as {
+            id?: string;
+            path?: string;
+            kind?: string;
+            media_type?: string;
+          };
+          if (!payload.id) throw new Error("服务端没有返回附件 id");
+          item.id = payload.id;
+          item.path = payload.path;
+          if (payload.kind) item.kind = payload.kind;
+          if (payload.media_type) item.mediaType = payload.media_type;
+          item.progress = 100;
+          settle("ready");
+        } catch (err) {
+          settle("error", errorMessage(err));
+        }
+        return;
+      }
+      let message = `上传失败（${xhr.status}）`;
+      try {
+        const payload = JSON.parse(xhr.responseText || "{}") as { error?: string };
+        if (payload.error) message = payload.error;
+      } catch {}
+      if (xhr.status === 401) message = "需要访问令牌";
+      if (xhr.status === 413) message = `文件超过 ${humanFileSize(ATTACH_LIMIT_BYTES)}`;
+      settle("error", message);
+    };
+    xhr.onerror = () => settle("error", "网络中断，没能传上去");
+    xhr.ontimeout = () => settle("error", "上传超时");
+    xhr.onabort = () => {
+      if (item.status === "uploading") settle("error", "已取消");
+    };
+    xhr.send(item.file);
+  });
+}
+
+function retryComposerAttachment(key: string) {
+  const item = state.attachments.find((entry) => entry.key === key);
+  if (!item || item.status === "uploading") return;
+  if (item.id) {
+    item.id = undefined;
+    item.path = undefined;
+  }
+  item.status = "uploading";
+  item.error = undefined;
+  item.progress = 0;
+  renderComposerAttachments();
+  syncComposerState();
+  void uploadComposerAttachment(item).then(() => {});
+}
+
+function removeComposerAttachment(key: string, keepServer = false) {
+  const index = state.attachments.findIndex((item) => item.key === key);
+  if (index < 0) return;
+  const [item] = state.attachments.splice(index, 1);
+  item.xhr?.abort();
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  if (item.id && !keepServer) {
+    void fetch(apiUrl(`api/agent/attachments/${encodeURIComponent(item.id)}`), withToken({ method: "DELETE" }))
+      .catch(() => {});
+  }
+  renderComposerAttachments();
+  syncComposerState();
+  if (el.goal) autosizeGoal();
+}
+
+/// 运行真正开始后清空草稿附件；服务端文件保留，Agent 还要按路径读。
+function clearComposerAttachments(keepServer = true) {
+  for (const item of state.attachments) {
+    item.xhr?.abort();
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    if (item.id && !keepServer) {
+      void fetch(apiUrl(`api/agent/attachments/${encodeURIComponent(item.id)}`), withToken({ method: "DELETE" }))
+        .catch(() => {});
+    }
+  }
+  state.attachments = [];
+  lastUploadNotice = "";
+  renderComposerAttachments();
+  syncComposerState();
+}
+
+/* ── 上下文用量 ─────────────────────────────────────────
+ *
+ * 后端会按角色 max_context 与模型窗口裁剪提示词；这里只是把“这轮大概
+ * 会占多少”摆在输入框下面，让人知道什么时候该清历史或换模型。
+ */
+
+function estimateTokens(text: string): number {
+  if (!text) return 0;
+  let cjk = 0;
+  let other = 0;
+  for (const ch of text) {
+    if (/[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(ch)) cjk += 1;
+    else other += 1;
+  }
+  return cjk + Math.ceil(other / 4);
+}
+
+function activeContextModel(): AgentModelInfo | null {
+  const profile = roleProfile(state.role);
+  const id = String(profile?.effective_model || profile?.model || globalModelName() || "");
+  if (!id) return null;
+  const exact = state.models.find((model) => model.id === id);
+  if (exact) return exact;
+  const tail = id.split("/").pop();
+  return state.models.find((model) => model.id.split("/").pop() === tail) || null;
+}
+
+function contextBudget(): { limit: number; used: number; roleLimit: number | null; info: AgentModelInfo | null; known: boolean } {
+  const info = activeContextModel();
+  const roleLimit = roleProfile(state.role)?.max_context ?? null;
+  const native = Number(info?.context_length || info?.context_window || info?.max_input_tokens || 0);
+  // 后端默认预算来自 config.max_context；模型窗口只是能力上限。
+  const fallback = Number(state.serverMaxContext || 0);
+  const known = Boolean((roleLimit && roleLimit > 0) || fallback > 0 || native > 0);
+  const limit = roleLimit && roleLimit > 0 ? roleLimit : fallback > 0 ? fallback : native > 0 ? native : 128_000;
+  const historyTokens = estimateTokens(state.conversation.map((turn) => turn.content).join("\n"));
+  const goalTokens = estimateTokens(el.goal.value);
+  const readyCount = state.attachments.filter((item) => item.status === "ready").length;
+  const used = historyTokens + goalTokens + readyCount * ATTACH_TOKEN_ESTIMATE;
+  return { limit, used, roleLimit, info, known };
+}
+
+function formatTokenCount(value: number): string {
+  if (value >= 1000) return `${(value / 1000).toFixed(value >= 10_000 ? 0 : 1)}K`;
+  return String(value);
+}
+
+function renderContextMeter() {
+  const fill = el.contextMeterFill;
+  const label = el.contextMeterLabel;
+  if (!fill || !label) return;
+  const { limit, used, known } = contextBudget();
+  const ratio = limit > 0 ? Math.min(1, used / limit) : 0;
+  fill.style.width = `${Math.max(used > 0 ? 2 : 0, ratio * 100)}%`;
+  el.contextMeterBtn.classList.toggle("is-warm", ratio >= 0.8);
+  if (!known) {
+    label.textContent = used > 0 ? `上下文 ${formatTokenCount(used)}` : "上下文 --";
+    el.contextMeterBtn.setAttribute("title", "还在读模型和角色设置");
+    return;
+  }
+  label.textContent = used > 0
+    ? `上下文 ${formatTokenCount(used)} / ${formatTokenCount(limit)}`
+    : `上下文窗口 ${formatTokenCount(limit)}`;
+  el.contextMeterBtn.setAttribute(
+    "title",
+    `本轮大约占 ${Math.round(ratio * 100)}% 的上下文窗口；点开看明细`,
+  );
+}
+
+function renderContextPop() {
+  const pop = el.contextPop;
+  if (!pop) return;
+  if (!state.contextPopOpen) {
+    pop.hidden = true;
+    return;
+  }
+  const budget = contextBudget();
+  const historyTokens = estimateTokens(state.conversation.map((turn) => turn.content).join("\n"));
+  const goalTokens = estimateTokens(el.goal.value);
+  const ready = state.attachments.filter((item) => item.status === "ready");
+  const attachTokens = ready.length * ATTACH_TOKEN_ESTIMATE;
+  const ratio = budget.limit > 0 ? Math.min(1, budget.used / budget.limit) : 0;
+  pop.innerHTML = `
+    <div class="context-pop-head"><span>上下文估算</span><small>按字数折算，不是账单</small></div>
+    <div class="context-pop-meter"><i style="width:${Math.max(ratio * 100, budget.used > 0 ? 2 : 0)}%"></i></div>
+    <dl class="context-pop-rows">
+      <div><dt>当前模型</dt><dd>${escapeHtml(budget.info?.display_name || budget.info?.id || globalModelName() || "全局模型")}</dd></div>
+      <div><dt>窗口上限</dt><dd>${formatTokenCount(budget.limit)}${budget.roleLimit ? " · 角色设置" : ""}</dd></div>
+      <div><dt>历史 ${state.conversation.length} 条</dt><dd>约 ${formatTokenCount(historyTokens)}</dd></div>
+      <div><dt>本轮目标</dt><dd>约 ${formatTokenCount(goalTokens)}</dd></div>
+      <div><dt>附件 ${ready.length} 个</dt><dd>约 ${formatTokenCount(attachTokens)}</dd></div>
+    </dl>
+    <p class="context-pop-note">只算输入框和对话；系统提示、工具结果与记忆由后端按预算裁剪。</p>`;
+  pop.hidden = false;
+}
+
+function toggleContextPop(open?: boolean) {
+  state.contextPopOpen = open ?? !state.contextPopOpen;
+  el.contextMeterBtn.setAttribute("aria-expanded", state.contextPopOpen ? "true" : "false");
+  renderContextPop();
 }
 
 interface PermissionSnapshot {
@@ -778,6 +1256,7 @@ function startNewChat() {
   el.traceSub.textContent = "给 Agent 一个目标，它会拆解步骤、调用工具，写操作会先请你批准。";
   el.traceSub.hidden = true;
   el.goal.value = "";
+  if (state.attachments.length) clearComposerAttachments(false);
   autosizeGoal();
   setPageStatus("准备就绪", "ok");
   setStreamingUi(false);
@@ -871,14 +1350,15 @@ function setPageStatus(text: string, mode = "ok") {
 }
 
 function setStreamingUi(streaming: boolean) {
-  el.startBtn.disabled = streaming;
-  el.cancelBtn.hidden = !streaming || !state.runId;
+  el.cancelBtn.hidden = true;
   el.cancelBtn.disabled = state.cancelRequested;
   el.cancelTraceBtn.hidden = !state.runId || !(state.run?.status === "running" || streaming);
   el.cancelTraceBtn.disabled = state.cancelRequested;
   el.resumeBtn.hidden = streaming || !state.runId || state.run?.status !== "running";
   el.cancelBtn.textContent = state.cancelRequested ? "正在停止…" : "停止";
   el.cancelTraceBtn.textContent = state.cancelRequested ? "正在停止…" : "停止";
+  renderComposerPrimary();
+  renderComposerHint();
   renderHistory();
 }
 
@@ -1968,8 +2448,14 @@ async function loadApprovals(runId: string) {
 
 function validationBody({ requireGoal }: { requireGoal: boolean }) {
   const goal = el.goal.value.trim();
-  if (requireGoal && !goal) {
-    throw new Error("目标不能为空");
+  const readyAttachments = requireGoal
+    ? state.attachments.filter((item) => item.status === "ready" && item.id)
+    : [];
+  if (requireGoal && composerUploadsPending()) {
+    throw new Error("还有文件在上传或没传上去，传完再发。");
+  }
+  if (requireGoal && !goal && !readyAttachments.length) {
+    throw new Error("写一句目标，或先添加附件");
   }
   const maxSteps = Number(el.maxSteps.value);
   const maxToolCalls = Number(el.maxToolCalls.value);
@@ -1993,6 +2479,9 @@ function validationBody({ requireGoal }: { requireGoal: boolean }) {
     role: state.role === "creator" ? "creator" : "agent",
   };
   if (requireGoal) body.goal = goal;
+  if (readyAttachments.length) {
+    body.attachments = readyAttachments.map((item) => ({ id: String(item.id) }));
+  }
   const system = el.system.value.trim();
   if (system) body.system = system;
   const denied = state.tools
@@ -2076,6 +2565,13 @@ function handleEvent(event: AgentStreamEvent) {
       el.traceMeta.hidden = false;
       el.traceMeta.innerHTML = traceMetaHtml(state.run || { id: "", goal: event.goal || "", status: "running", steps: [], usage: {} });
       state.browserToolActive = false;
+      if (!event.resumed && state.attachments.length) clearComposerAttachments(true);
+      if (!event.resumed) {
+        // 草稿已经变成一条运行，输入框回到空；目标原文留在轨迹标题里。
+        el.goal.value = "";
+        autosizeGoal();
+        syncComposerState();
+      }
       setStreamingUi(true);
       setPageStatus("运行中", "busy");
       emitAgentVoiceEvent("cysj:agent-started", { run_id: event.run_id, goal: event.goal || "" });
@@ -2190,7 +2686,7 @@ async function startRun(kind: string) {
   state.isResume = kind === "resume";
   const epoch = ++state.epoch;
   if (kind === "new") {
-    resetTrace(body.goal || "");
+    resetTrace(body.goal || (body.attachments?.length ? `附件 ${body.attachments.length} 个` : ""));
     state.selectedRunId = null;
   } else {
     state.pendingApprovals.clear();
@@ -2315,6 +2811,8 @@ function renderModelSeat() {
   el.modelEffort.textContent = effortLabel(profile?.reasoning_effort);
   el.modelBtn.classList.toggle("is-busy", state.modelMenuSaving);
   el.modelBtn.classList.toggle("is-follow", !profile?.model);
+  renderContextMeter();
+  if (state.contextPopOpen) renderContextPop();
   el.modelBtn.disabled = state.modelMenuSaving;
   el.modelBtn.setAttribute(
     "title",
@@ -3079,16 +3577,19 @@ function modelHintText(modelId: string) {
 
 async function refreshRoleSettings() {
   try {
-    const [roles, models, settings, providers] = await Promise.all([
+    const [roles, models, settings, providers, server] = await Promise.all([
       getJSON("/api/agent/roles"),
       getJSON("/api/models").then((value) => ({ value, error: "" })).catch((err) => ({ value: null, error: errorMessage(err) })),
       getJSON("/api/settings").catch(() => null),
       getJSON("/api/agent/providers").catch(() => null),
+      getJSON("/api/server").catch(() => null),
     ]);
     state.roleSettings = roles;
     state.models = Array.isArray(models.value?.models) ? models.value.models : [];
     state.modelsError = models.error;
     state.providers = providers && Array.isArray(providers.providers) ? providers : null;
+    const serverContext = Number(server?.max_context);
+    state.serverMaxContext = Number.isFinite(serverContext) && serverContext > 0 ? serverContext : 0;
     const provider = String(settings?.provider || "").trim();
     state.providerName = provider ? providerLabel(provider) : "模型网关";
     state.providerBase = String(settings?.api_base || "").trim();
@@ -3572,12 +4073,115 @@ function bind() {
     }
   });
 
-  el.goal.addEventListener("input", autosizeGoal);
+  el.goal.addEventListener("input", () => {
+    autosizeGoal();
+    renderComposerPrimary();
+    renderComposerHint();
+    renderContextMeter();
+    if (state.contextPopOpen) renderContextPop();
+  });
   el.goal.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     el.form.requestSubmit();
   });
+  el.goal.addEventListener("paste", (event: ClipboardEvent) => {
+    const files = event.clipboardData?.files ? [...event.clipboardData.files] : [];
+    const images = files.filter((file) => (file.type || "").startsWith("image/"));
+    if (!images.length) return;
+    event.preventDefault();
+    intakeComposerFiles(images);
+  });
+
+  el.composerAddBtn?.addEventListener("click", (event: MouseEvent) => {
+    event.stopPropagation();
+    toggleComposerAddMenu();
+  });
+  el.composerAddMenu?.addEventListener("click", (event: MouseEvent) => {
+    const item = (event.target as HTMLElement).closest<HTMLElement>("[data-add-action]");
+    if (!item) return;
+    event.stopPropagation();
+    toggleComposerAddMenu(false);
+    const action = item.dataset.addAction;
+    if (action === "files") {
+      el.composerFileInput?.click();
+      return;
+    }
+    if (action === "settings") {
+      openSettings("run");
+      return;
+    }
+    if (action === "coding") {
+      el.codingModeBtn?.click();
+    }
+  });
+  el.composerFileInput?.addEventListener("change", () => {
+    const picked = el.composerFileInput.files ? [...el.composerFileInput.files] : [];
+    el.composerFileInput.value = "";
+    if (picked.length) intakeComposerFiles(picked);
+  });
+  el.composerAttachments?.addEventListener("click", (event: MouseEvent) => {
+    const chip = (event.target as HTMLElement).closest<HTMLElement>(".composer-chip");
+    const action = (event.target as HTMLElement).closest<HTMLElement>("[data-attach-action]");
+    if (!chip) return;
+    const key = chip.dataset.key || "";
+    if (!key) return;
+    if (action?.dataset.attachAction === "remove") {
+      event.stopPropagation();
+      removeComposerAttachment(key);
+      return;
+    }
+    if (action?.dataset.attachAction === "retry") {
+      event.stopPropagation();
+      retryComposerAttachment(key);
+    }
+  });
+
+  let composerDragDepth = 0;
+  el.composerBox?.addEventListener("dragenter", (event: DragEvent) => {
+    event.preventDefault();
+    composerDragDepth += 1;
+    el.composerBox.classList.add("is-dropping");
+  });
+  el.composerBox?.addEventListener("dragover", (event: DragEvent) => {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  });
+  el.composerBox?.addEventListener("dragleave", () => {
+    composerDragDepth = Math.max(0, composerDragDepth - 1);
+    if (!composerDragDepth) el.composerBox.classList.remove("is-dropping");
+  });
+  el.composerBox?.addEventListener("drop", (event: DragEvent) => {
+    event.preventDefault();
+    composerDragDepth = 0;
+    el.composerBox.classList.remove("is-dropping");
+    const files = event.dataTransfer?.files ? [...event.dataTransfer.files] : [];
+    if (files.length) intakeComposerFiles(files);
+  });
+
+  el.contextMeterBtn?.addEventListener("click", () => toggleContextPop());
+  document.addEventListener("pointerdown", (event: PointerEvent) => {
+    const target = event.target as HTMLElement;
+    if (state.contextPopOpen && !target.closest("#contextPop") && !target.closest("#contextMeterBtn")) {
+      toggleContextPop(false);
+    }
+    if (el.composerAddMenu?.hidden === false && !target.closest("#composerAddMenu") && !target.closest("#composerAddBtn")) {
+      toggleComposerAddMenu(false);
+    }
+  });
+  document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    if (state.contextPopOpen) toggleContextPop(false);
+    if (el.composerAddMenu?.hidden === false) toggleComposerAddMenu(false);
+  });
+
+  el.startBtn.addEventListener("click", (event: MouseEvent) => {
+    if (!state.streaming) return;
+    event.preventDefault();
+    if (!state.cancelRequested) void cancelRun();
+  });
+
+  syncComposerState();
 
   document.querySelectorAll<HTMLElement>("[data-new-chat]").forEach((button) => {
     button.addEventListener("click", startNewChat);

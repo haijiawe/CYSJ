@@ -848,6 +848,18 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/generate", post(generate))
         .route("/api/models", get(list_models))
         .route(
+            "/api/agent/attachments",
+            post(agent::attachments::upload_attachment),
+        )
+        .route(
+            "/api/agent/attachments/{id}",
+            delete(agent::attachments::delete_attachment),
+        )
+        .route(
+            "/api/agent/attachments/{id}/raw",
+            get(agent::attachments::read_attachment),
+        )
+        .route(
             "/api/agent/providers",
             get(agent::providers::list_providers).post(agent::providers::create_provider_route),
         )

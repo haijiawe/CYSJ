@@ -4556,3 +4556,144 @@ body.human[data-theme="ukiyo"] .app:not(.is-read) #messages .empty-state .empty-
   box-shadow: 4px 4px 0 rgba(116, 201, 216, .20);
   font-family: var(--serif);
 }
+
+/* ── 胶囊输入框：主题化 ─────────────────────────────
+ * 附件 chip、提示行、上下文条都改吃主题变量，亮纸和暗场共用一套结构。
+ */
+
+body.human[data-theme] .composer-chip {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+}
+
+body.human[data-theme] .composer-chip:hover { border-color: var(--wine); }
+
+body.human[data-theme] .composer-chip[data-status="error"] {
+  border-color: rgba(var(--wine-rgb), .5);
+  background: rgba(var(--wine-rgb), .08);
+}
+
+body.human[data-theme] .composer-chip-name { color: var(--ink); }
+body.human[data-theme] .composer-chip-meta { color: var(--muted); }
+body.human[data-theme] .composer-chip-meta.is-error { color: var(--wine-deep); }
+
+body.human[data-theme] .composer-chip-thumb {
+  color: var(--ink-soft);
+  background-color: var(--paper-deep);
+  background-size: cover;
+  background-position: center;
+}
+
+body.human[data-theme] .composer-chip-thumb[data-kind="image"] {
+  color: var(--wine-deep);
+  background-color: rgba(var(--wine-rgb), .12);
+}
+
+body.human[data-theme] .composer-chip-thumb[data-kind="text"] {
+  color: var(--moss);
+  background-color: rgba(var(--moss-rgb), .14);
+}
+
+body.human[data-theme] .composer-chip-thumb[data-kind="pdf"] {
+  color: var(--gold);
+  background-color: rgba(var(--gold-rgb), .14);
+}
+
+body.human[data-theme] .composer-chip-thumb[data-kind="audio"],
+body.human[data-theme] .composer-chip-thumb[data-kind="video"] {
+  color: var(--wine);
+  background-color: rgba(var(--wine-rgb), .1);
+}
+
+body.human[data-theme] .composer-chip-remove { color: var(--muted); }
+body.human[data-theme] .composer-chip-remove:hover { color: var(--paper-raised); background: var(--wine); }
+
+body.human[data-theme] .composer-chip-retry {
+  color: var(--wine-deep);
+  border-color: rgba(var(--wine-rgb), .45);
+}
+
+body.human[data-theme] .composer-add {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+}
+
+body.human[data-theme] .composer-add:hover {
+  color: var(--wine);
+  border-color: var(--wine);
+}
+
+body.human[data-theme] .composer-notice {
+  color: var(--muted);
+  background: var(--paper-raised);
+  border-color: var(--line);
+}
+
+body.human[data-theme] .composer-notice::before { background: var(--gold); }
+
+body.human[data-theme] .composer-notice[data-level="error"] {
+  color: var(--wine-deep);
+  background: rgba(var(--wine-rgb), .07);
+  border-color: rgba(var(--wine-rgb), .34);
+}
+
+body.human[data-theme] .composer-notice[data-level="error"]::before { background: var(--wine); }
+
+body.human[data-theme] .composer-dock .agent-composer-hint { color: var(--faint); }
+
+body.human[data-theme] .context-meter { color: var(--muted); }
+body.human[data-theme] .context-meter-bar { background: var(--line); }
+body.human[data-theme] .context-meter-bar > i { background: linear-gradient(90deg, var(--gold), var(--wine)); }
+body.human[data-theme] .context-meter.is-warm { color: var(--wine-deep); }
+body.human[data-theme] .context-meter.is-warm .context-meter-bar > i {
+  background: linear-gradient(90deg, var(--gold), var(--wine-deep));
+}
+
+body.human[data-theme] .context-pop {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+  box-shadow:
+    6px 8px 0 rgba(var(--ink-rgb), .06),
+    0 22px 44px -30px rgba(var(--ink-rgb), .45);
+}
+
+body.human[data-theme] .context-pop-head { color: var(--ink); }
+body.human[data-theme] .context-pop-head small { color: var(--faint); }
+body.human[data-theme] .context-pop-meter { background: var(--line); }
+body.human[data-theme] .context-pop-meter > i { background: linear-gradient(90deg, var(--gold), var(--wine)); }
+body.human[data-theme] .context-pop-rows dt { color: var(--muted); }
+body.human[data-theme] .context-pop-rows dd { color: var(--ink); }
+body.human[data-theme] .context-pop-note { color: var(--faint); border-top-color: var(--line); }
+
+body.human[data-theme] .agent-send-btn.is-idle {
+  color: var(--faint) !important;
+  background: var(--paper-deep) !important;
+  box-shadow: none !important;
+}
+
+body.human[data-theme] .agent-send-btn.is-stop {
+  background: var(--wine-deep) !important;
+  box-shadow: 0 10px 20px -12px rgba(var(--wine-rgb), .5) !important;
+}
+
+body.human[data-theme] .agent-composer-box.is-dropping {
+  border-color: var(--wine) !important;
+  box-shadow: 0 0 0 3px rgba(var(--wine-rgb), .12) !important;
+}
+
+body.human[data-theme] .agent-composer-box.is-dropping::after {
+  color: var(--paper-raised);
+  background: var(--wine);
+}
+body.human[data-theme] .composer-add-menu {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+  box-shadow: 6px 8px 0 rgba(var(--ink-rgb), .06), 0 20px 40px -26px rgba(var(--ink-rgb), .45);
+}
+
+body.human[data-theme] .composer-add-menu button { color: var(--ink); }
+body.human[data-theme] .composer-add-menu button:hover { background: rgba(var(--wine-rgb), .08); }
+body.human[data-theme] .composer-add-icon { color: var(--ink-soft); background: var(--paper-deep); }
+body.human[data-theme] .composer-add-copy b { color: var(--ink); }
+body.human[data-theme] .composer-add-copy small { color: var(--muted); }

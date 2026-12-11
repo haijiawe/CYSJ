@@ -39,6 +39,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use crate::agent_approval::{DecideApprovalError, PendingAgentApproval};
 use crate::{AgentApprovalHub, ApiError, ApiState, QuotaReservation, reserve_token_quota_for};
 
+pub(crate) mod attachments;
 pub(crate) mod events;
 pub(crate) mod providers;
 pub(crate) mod roles;
@@ -86,6 +87,9 @@ pub struct RunAgentRequest {
     /// 工作区角色 id。`agent` 或空值使用全局模型；`creator` 读取角色级设置。
     #[serde(default)]
     pub role: Option<String>,
+    /// 输入框里带上的附件 id；服务端按 id 反查真实路径后写进 system。
+    #[serde(default)]
+    pub attachments: Vec<attachments::AttachmentRefInput>,
 }
 
 pub async fn run(
@@ -514,11 +518,29 @@ fn register_agent_cancellation(
 
 async fn prepare_run(
     state: &Arc<ApiState>,
-    body: RunAgentRequest,
+    mut body: RunAgentRequest,
     interactive_approval: bool,
 ) -> Result<PreparedAgentRun, ApiError> {
+    let attachment_refs = std::mem::take(&mut body.attachments);
+    let mut resolved_attachments = Vec::new();
+    for item in attachment_refs {
+        let Some(id) = item.id.as_deref().map(str::trim).filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        let view = attachments::lookup_attachment(state, id).await?;
+        if resolved_attachments
+            .iter()
+            .any(|existing: &attachments::AttachmentView| existing.id == view.id)
+        {
+            continue;
+        }
+        resolved_attachments.push(view);
+        if resolved_attachments.len() >= attachments::MAX_ATTACHMENTS_PER_RUN {
+            break;
+        }
+    }
     let goal = body.goal.trim();
-    if goal.is_empty() {
+    if goal.is_empty() && resolved_attachments.is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "goal 不能为空"));
     }
     if goal.chars().count() > 8_000 {
@@ -527,6 +549,13 @@ async fn prepare_run(
             "goal 过长，最多 8000 字",
         ));
     }
+    // 只有附件没有文字时，补一句中性的默认目标：用户真实意图仍由附件承载，
+    // 但模型需要一个可执行的动作，而不是空指令。
+    let goal_text = if goal.is_empty() {
+        "请查看我附上的文件，说明你看到的要点，并提出下一步。".to_string()
+    } else {
+        goal.to_string()
+    };
     let mut history = Vec::new();
     for message in body.history {
         let role = message.role.trim();
@@ -602,10 +631,17 @@ async fn prepare_run(
         runtime
     };
     let system = agent_system_with_image_facts(&state.services, body.system);
+    let system = match attachments::attachments_system_block(&resolved_attachments) {
+        Some(block) => Some(match system {
+            Some(value) => format!("{value}\n\n{block}"),
+            None => block,
+        }),
+        None => system,
+    };
     Ok(PreparedAgentRun {
         runtime,
         request: AgentRunRequest {
-            goal: goal.to_string(),
+            goal: goal_text,
             system,
             history,
             actor_id: body.actor_id,

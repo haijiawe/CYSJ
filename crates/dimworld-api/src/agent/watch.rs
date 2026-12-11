@@ -936,6 +936,7 @@ async fn run_task(
     let request = RunAgentRequest {
         goal,
         system: Some(watch_system(mode).into()),
+        attachments: Vec::new(),
         allow_write: Some(write_mode),
         max_steps: Some(if write_mode {
             MAX_STEPS_WRITE

@@ -211,6 +211,7 @@ async fn run_event_agent(
         denied_tools: Vec::new(),
         profile: Some(AgentToolProfile::All),
         history: Vec::new(),
+        attachments: Vec::new(),
         actor_id: event
             .actor_id
             .clone()

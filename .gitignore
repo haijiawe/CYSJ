@@ -8,3 +8,7 @@ smoke-report-*.json
 .tmp-ui-data/
 web/assets/dist/base.css
 .tmp-provider-data/
+
+# 构建/同步工具留下的备份
+web/assets/dist/*.bak
+web/assets/composer-dock.css

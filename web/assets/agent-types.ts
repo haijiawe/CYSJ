@@ -170,6 +170,8 @@ export interface AgentRunRequestBody {
   actor_id?: string;
   chat_id?: string;
   history?: AgentConversationTurn[];
+  /// 输入框附件；只传 id，服务端按 id 反查真实路径。
+  attachments?: { id: string }[];
 }
 
 export type AgentStreamEvent = { run_id?: string } & (
