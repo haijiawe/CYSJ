@@ -172,7 +172,12 @@ pub(crate) async fn generate(
         director_changed,
     )?;
 
-    let chat_request = state.engine.chat_request_for(&build);
+    let mut chat_request = state.engine.chat_request_for(&build);
+    // 互动小说要同时容纳场景/动作/对白/内心和三个选项，推理模型还会先花
+    // 一段预算在想上；沿用聊天的 1024 预算会只出推理、不出正文。
+    if request.novel {
+        chat_request.max_tokens = Some(chat_request.max_tokens.unwrap_or(4_096).max(4_096));
+    }
     let memory_policy = state
         .engine
         .store
@@ -498,6 +503,7 @@ async fn run_generation(
     // token 预算；推理模型常把预算全花在 reasoning 上，预算翻倍后通常
     // 能留出正文空间。两次都没有正文才向客户端报错。
     let mut attempt = 0;
+    let mut novel_retry = false;
     let (reply, text) = loop {
         attempt += 1;
         let mut stream = match tokio::time::timeout(
@@ -560,6 +566,24 @@ async fn run_generation(
             )
             .await;
             return;
+        }
+        // 小说回合被上游从中间截断时，正文看起来仍非空；但缺选项或最后一块
+        // 只有半句，直接落盘会变成一页断稿。自动重试一次更完整的输出。
+        if generation.novel && !novel_retry {
+            let story = novel_turn::parse(&text);
+            if !story.is_complete() {
+                novel_retry = true;
+                let previous = request.max_tokens.unwrap_or(4_096);
+                request.max_tokens = Some(previous.saturating_mul(2).min(16_384));
+                tracing::warn!(
+                    blocks = story.blocks.len(),
+                    choices = story.choices.len(),
+                    tail = story.blocks.last().map(|block| block.text.as_str()).unwrap_or(""),
+                    next_max_tokens = request.max_tokens.unwrap_or_default(),
+                    "小说回合缺选项或结尾截断，自动重试一次"
+                );
+                continue;
+            }
         }
         break (reply, text);
     };

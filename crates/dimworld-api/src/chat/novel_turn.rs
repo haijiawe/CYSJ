@@ -40,6 +40,16 @@ impl NovelStory {
             .collect::<Vec<_>>()
             .join("\n\n")
     }
+
+    /// 可直接展示的完整回合一版：三个选项齐全，最后一块不是被截断的半句。
+    /// 只用于决定要不要重试一次，不参与落盘。
+    pub(crate) fn is_complete(&self) -> bool {
+        let has_tail = self
+            .blocks
+            .last()
+            .is_some_and(|block| block.text.trim().chars().count() >= 4);
+        self.choices.len() == MAX_CHOICES && has_tail
+    }
 }
 
 /// 解析模型正文，并把结果写进 `dimworld_story`。返回值是去掉选项后的正文，
@@ -402,6 +412,16 @@ mod tests {
             .join("\n");
         let story = parse(&raw);
         assert_eq!(story.blocks.len(), MAX_BLOCKS);
+    }
+
+    #[test]
+    fn detects_truncated_or_choice_less_turn() {
+        let complete = parse("【场景】炉火压下去。\n【对白】沈照微：「走。」\n【选项】走\n【选项】留\n【选项】问她");
+        assert!(complete.is_complete());
+        let truncated = parse("【场景】炉火压下去。\n【对白】沈照");
+        assert!(!truncated.is_complete());
+        let no_choices = parse("【场景】炉火压下去。\n【对白】沈照微：「走。」");
+        assert!(!no_choices.is_complete());
     }
 
     #[test]
