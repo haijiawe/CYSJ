@@ -110,7 +110,12 @@ impl NovelLedger {
             if name.is_empty() {
                 continue;
             }
-            if let Some(existing) = self.props.iter_mut().find(|prop| prop.name == name) {
+            let key = canonical_key(&name);
+            if let Some(existing) = self
+                .props
+                .iter_mut()
+                .find(|prop| canonical_key(&prop.name) == key)
+            {
                 if !incoming.owner.trim().is_empty() {
                     existing.owner = clip(&incoming.owner, 40);
                 }
@@ -133,7 +138,13 @@ impl NovelLedger {
 
         for fact in delta.facts {
             let fact = clip(&fact, 160);
-            if !fact.is_empty() && !self.facts.iter().any(|existing| existing == &fact) {
+            let key = canonical_key(&fact);
+            if !fact.is_empty()
+                && !self
+                    .facts
+                    .iter()
+                    .any(|existing| canonical_key(existing) == key)
+            {
                 self.facts.push(fact);
             }
         }
@@ -238,7 +249,7 @@ impl NovelLedger {
             return String::new();
         }
         format!(
-            "【前情硬账·{actor_name}】\n{}\n以上是已经发生、不能改口的事实。道具位置、承诺和已发生事件以这里为准；玩家角色并不自动知道你的内心。不要逐条复述这份账本。",
+            "【前情硬账·{actor_name}】\n{}\n以上是已经发生、不能改口的事实。道具位置、承诺和已发生事件以这里为准；玩家角色并不自动知道你的内心。不要逐条复述这份账本。\n如果玩家本轮明确拿走、放下或移动了某件东西，以玩家本轮动作为准，并在正文里体现归属变化。",
             lines.join("\n")
         )
     }
@@ -260,6 +271,48 @@ fn clip(text: &str, max: usize) -> String {
     text.chars().take(max).collect::<String>() + "…"
 }
 
+/// 账本去重键：忽略引号、书名号、标点和空白，避免“令牌”和““征用”令牌”被记成两件东西。
+fn canonical_key(text: &str) -> String {
+    text.chars()
+        .filter(|ch| {
+            !ch.is_whitespace()
+                && !matches!(
+                    ch,
+                    '“' | '”'
+                        | '"'
+                        | '‘'
+                        | '’'
+                        | '\''
+                        | '「'
+                        | '」'
+                        | '『'
+                        | '』'
+                        | '《'
+                        | '》'
+                        | '（'
+                        | '）'
+                        | '('
+                        | ')'
+                        | '【'
+                        | '】'
+                        | '，'
+                        | '。'
+                        | '、'
+                        | '；'
+                        | '：'
+                        | '！'
+                        | '？'
+                        | ','
+                        | '.'
+                        | ';'
+                        | ':'
+                        | '!'
+                        | '?'
+                )
+        })
+        .collect()
+}
+
 /// 回复落盘后的后台抽取。抢不到生成租约就放弃，避免覆盖下一轮。
 pub(crate) async fn auto_update(
     state: &Arc<ApiState>,
@@ -276,37 +329,77 @@ pub(crate) async fn auto_update(
     if transcript.trim().is_empty() {
         return Ok(());
     }
+    let existing = NovelLedger::load(&chat)
+        .and_then(|ledger| serde_json::to_string(&ledger).ok())
+        .filter(|text| !text.is_empty())
+        .map(|text| format!("已有账本（只用于去重，不要原样输出）：\n{text}\n\n"))
+        .unwrap_or_default();
     let system = format!(
         "你是互动小说的连续性账本提取器。只输出 JSON，不要解释，不要 markdown。\n\
          当前角色：{actor_name}\n\
          输出结构：{{\"props\":[{{\"name\":\"\",\"owner\":\"\",\"location\":\"\",\"note\":\"\"}}],\"facts\":[\"\"],\"promises\":[{{\"text\":\"\",\"from\":\"\",\"to\":\"\",\"status\":\"open\"}}],\"private_notes\":[\"\"]}}\n\
          规则：\n\
          1. 只记录对话里明确写出的事实；不确定就留空，不要补设。\n\
-         2. props 只记有名字、且发生了持有/交出/收回/放置/移动的道具。owner 填“玩家”“{actor_name}”或明确的人名；位置不确定就留空。\n\
-         3. facts 只记已经发生、下一轮不能改口的公开事件，最多 5 条，每条一句话。\n\
-         4. promises 只记明确答应或威胁过的条件；status 用 open/done/broken。\n\
-         5. private_notes 只记 {actor_name} 没说出口的念头或秘密，最多 4 条；没有就空数组。\n\
+         2. props 只记有名字、且发生了持有/交出/收回/放置/移动的道具。owner 填“玩家”“{actor_name}”或明确的人名；位置不确定就留空。已有道具只在归属或位置变化时输出新值覆盖，没变化不要重复。\n\
+         3. facts 只记最近这一轮新发生或状态改变的事件，最多 5 条，每条一句话；已有账本里的事实不要重复，补充细节就合并成一句。\n\
+         4. promises 只记明确答应或威胁过的条件；已有承诺只在状态变化时输出；status 用 open/done/broken。\n\
+         5. private_notes 只记 {actor_name} 没说出口的念头或秘密，最多 4 条；已有念头不要重复，没有就空数组。\n\
          6. 不要把玩家的动作写成 {actor_name} 的动作，不要替玩家做决定。"
     );
-    let user = format!("最近对话：\n{transcript}\n\n请输出账本 JSON。");
-    let request = ChatRequest {
-        model: state.engine.config.model.clone(),
-        messages: vec![
-            InMessage::new("system", system),
-            InMessage::new("user", user),
-        ],
-        temperature: 0.1,
-        max_tokens: Some(1200),
-        ..Default::default()
-    };
-    let (text, _) = collect_stream(state.engine.model.clone(), request, EXTRACT_TIMEOUT)
-        .await
-        .map_err(|error| match error {
-            crate::aux_stream::AuxStreamError::Timeout => "账本抽取超时".to_string(),
-            crate::aux_stream::AuxStreamError::Upstream(message) => message,
-        })?;
-    let delta: LedgerDelta = serde_json::from_value(parse_json_object(&text)?)
-        .map_err(|_| "账本 JSON 字段不完整".to_string())?;
+    let user =
+        format!("{existing}最近对话：\n{transcript}\n\n只输出本轮新增或状态变化的账本增量 JSON。");
+    let models = [
+        "workbuddy/deepseek-v4.1-flash".to_string(),
+        "opencode-zen-free/mimo-v2.6-flash-free".to_string(),
+        state.engine.config.model.clone(),
+    ];
+    let mut text = String::new();
+    let mut last_error = String::new();
+    for (index, model) in models.iter().enumerate() {
+        if index > 0 && *model == models[0] {
+            continue;
+        }
+        let request = ChatRequest {
+            model: model.clone(),
+            messages: vec![
+                InMessage::new("system", system.clone()),
+                InMessage::new("user", user.clone()),
+            ],
+            temperature: 0.1,
+            max_tokens: Some(3000),
+            reasoning_effort: if index == 0 { None } else { Some("low".into()) },
+            ..Default::default()
+        };
+        match collect_stream(state.engine.model.clone(), request, EXTRACT_TIMEOUT).await {
+            Ok((value, _)) if !value.trim().is_empty() => {
+                text = value;
+                break;
+            }
+            Ok(_) => last_error = "账本抽取返回空正文".to_string(),
+            Err(crate::aux_stream::AuxStreamError::Timeout) => {
+                last_error = "账本抽取超时".to_string()
+            }
+            Err(crate::aux_stream::AuxStreamError::Upstream(message)) => last_error = message,
+        }
+        tracing::warn!(
+            model = model.as_str(),
+            error = last_error.as_str(),
+            "小说账本抽取模型失败，尝试回退"
+        );
+    }
+    if text.trim().is_empty() {
+        return Err(last_error);
+    }
+    let value = parse_json_object(&text).map_err(|error| {
+        tracing::warn!(
+            chars = text.chars().count(),
+            preview = text.chars().take(200).collect::<String>(),
+            "小说账本抽取没有返回 JSON"
+        );
+        error
+    })?;
+    let delta: LedgerDelta =
+        serde_json::from_value(value).map_err(|_| "账本 JSON 字段不完整".to_string())?;
 
     let _lease = state
         .engine
@@ -413,6 +506,24 @@ mod tests {
         assert_eq!(ledger.props.len(), 1);
         assert_eq!(ledger.props[0].owner, "沈照微");
         assert_eq!(ledger.facts.len(), 2);
+    }
+
+    #[test]
+    fn quoted_prop_name_merges_with_plain_name() {
+        let mut ledger = NovelLedger::default();
+        ledger.merge(delta(), 1);
+        let update = LedgerDelta {
+            props: vec![PropTrack {
+                name: "“令牌”".into(),
+                owner: "玩家".into(),
+                location: "袖中".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        ledger.merge(update, 2);
+        assert_eq!(ledger.props.len(), 1);
+        assert_eq!(ledger.props[0].owner, "玩家");
     }
 
     #[test]
