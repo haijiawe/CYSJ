@@ -365,6 +365,7 @@ fn test_app_with_transcription(transcription: Arc<dyn TranscriptionPort>) -> Tes
         watch: Arc::new(crate::WatchService::new(&root)),
         director_enabled: false,
         director_mode: String::new(),
+        providers: None,
     });
     TestApp {
         router: router(state.clone()),
@@ -464,6 +465,7 @@ fn test_app_full_services_director(
         watch: Arc::new(crate::WatchService::new(&root)),
         director_enabled,
         director_mode,
+        providers: None,
     });
     TestApp {
         router: router(state.clone()),

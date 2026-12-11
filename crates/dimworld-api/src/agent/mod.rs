@@ -40,9 +40,11 @@ use crate::agent_approval::{DecideApprovalError, PendingAgentApproval};
 use crate::{AgentApprovalHub, ApiError, ApiState, QuotaReservation, reserve_token_quota_for};
 
 pub(crate) mod events;
+pub(crate) mod providers;
 pub(crate) mod roles;
 pub(crate) mod watch;
 pub(crate) use events::{EventContext, list_events, save_events, spawn_event_agents};
+pub use providers::ProviderRegistry;
 pub(crate) use roles::{AgentRoleProfile, list_roles, resolve_agent_role_profile, save_role};
 pub use watch::{WatchService, spawn_watch_worker};
 

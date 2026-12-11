@@ -98,6 +98,43 @@ interface AgentModelInfo {
   tool_call?: boolean;
 }
 
+interface ProviderModelDraft {
+  id: string;
+  display_name?: string;
+  context_length?: number | null;
+  max_output_tokens?: number | null;
+  reasoning?: boolean;
+  reasoning_levels?: string[];
+  tool_call?: boolean;
+}
+
+interface ProviderView {
+  id: string;
+  name: string;
+  protocol: string;
+  base_url: string;
+  model_count: number;
+  has_key: boolean;
+  builtin: boolean;
+  models: ProviderModelDraft[];
+}
+
+interface ProviderListResponse {
+  default: ProviderView;
+  providers: ProviderView[];
+  protocols: string[];
+}
+
+interface ProviderDraft {
+  id: string | null;
+  builtin: boolean;
+  name: string;
+  protocol: string;
+  base_url: string;
+  has_key: boolean;
+  models: ProviderModelDraft[];
+}
+
 const REASONING_LABELS: Record<string, string> = {
   none: "不推理",
   low: "低",
@@ -160,9 +197,31 @@ const el = {
   modelName: $("agentModelName"),
   modelEffort: $("agentModelEffort"),
   modelRoleList: $("modelRoleList"),
-  modelProviderName: $("modelProviderName"),
-  modelProviderBase: $("modelProviderBase"),
-  modelProviderCount: $("modelProviderCount"),
+  modelSettingsTabs: [...document.querySelectorAll<HTMLElement>("[data-model-settings-tab]")],
+  modelProvidersPane: $("modelProvidersPane"),
+  modelWorkspacesPane: $("modelWorkspacesPane"),
+  roleSettingsFooterActions: $("roleSettingsFooterActions"),
+  modelProviderList: $("modelProviderList"),
+  modelProviderAdd: $("modelProviderAdd"),
+  providerEditor: $("modelProviderEditor"),
+  providerEditorTitle: $("providerEditorTitle"),
+  providerEditorSub: $("providerEditorSub"),
+  providerEditorBadge: $("providerEditorBadge"),
+  providerName: $("providerName"),
+  providerId: $("providerId"),
+  providerProtocol: $("providerProtocol"),
+  providerBase: $("providerBase"),
+  providerKey: $("providerKey"),
+  providerKeyHint: $("providerKeyHint"),
+  providerModelCount: $("providerModelCount"),
+  providerProbe: $("providerProbe"),
+  providerProbeStatus: $("providerProbeStatus"),
+  providerModels: $("providerModels"),
+  providerModelAdd: $("providerModelAdd"),
+  providerError: $("providerError"),
+  providerDelete: $("providerDelete"),
+  providerCancel: $("providerCancel"),
+  providerSave: $("providerSave"),
   eventsBtn: $("agentEventsBtn"),
   eventsDialog: $("agentEventsDialog"),
   closeEvents: $("closeAgentEvents"),
@@ -253,10 +312,19 @@ const state = {
   role: "agent",
   roleSettings: null as AgentRolesResponse | null,
   roleSettingsTarget: "",
+  providers: null as ProviderListResponse | null,
+  settingsTab: "providers" as "providers" | "workspaces",
+  providerEditing: null as ProviderDraft | null,
+  providerBusy: false,
+  providerProbeBusy: false,
+  providerError: "",
+  providerDeleteArmed: "",
   models: [] as AgentModelInfo[],
+  modelsError: "",
   modelMenuView: "root" as "root" | "model" | "effort",
   modelMenuQuery: "",
   modelMenuSaving: false,
+  modelMenuPending: "",
   modelMenuError: "",
   providerName: "",
   providerBase: "",
@@ -2265,20 +2333,21 @@ function openModelMenu(view: "root" | "model" | "effort" = "root") {
   renderModelMenu();
   requestAnimationFrame(() => {
     const target = el.modelMenu?.querySelector<HTMLElement>(
-      view === "model"
-        ? "[data-model-search], [data-model-option].is-on, [data-model-option]"
+      view === "root"
+        ? "[data-model-option]"
         : "[data-model-option].is-on, [data-model-option]",
     );
     target?.focus({ preventScroll: true });
   });
 }
 
-function closeModelMenu() {
+function closeModelMenu(restoreFocus = false) {
   if (!el.modelMenu || !el.modelBtn) return;
   el.modelMenu.hidden = true;
   el.modelBtn.setAttribute("aria-expanded", "false");
   state.modelMenuView = "root";
   state.modelMenuQuery = "";
+  if (restoreFocus) el.modelBtn.focus({ preventScroll: true });
 }
 
 function modelMenuHeader(title: string, back: boolean) {
@@ -2303,35 +2372,64 @@ function modelGroups() {
   return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
+function fuzzyScore(haystack: string, query: string): number | null {
+  const hay = haystack.toLowerCase();
+  const needle = query.toLowerCase().replace(/\s+/g, "");
+  if (!needle) return 0;
+  if (hay.startsWith(needle)) return 0;
+  let score = hay.length * 0.01;
+  let from = 0;
+  let last = -2;
+  for (const char of needle) {
+    const index = hay.indexOf(char, from);
+    if (index < 0) return null;
+    if (index === last + 1) score -= 2;
+    else score += index - from;
+    if (index === 0 || /[\s/_.-]/.test(hay[index - 1] || "")) score -= 3;
+    last = index;
+    from = index + 1;
+  }
+  return score;
+}
+
 function modelMatches(id: string, display: string, query: string) {
   if (!query) return true;
-  const needle = query.toLowerCase();
-  return `${id} ${display}`.toLowerCase().includes(needle);
+  return fuzzyScore(`${id} ${display}`, query) !== null;
 }
 
 function renderModelList() {
   const profile = roleProfile(state.role);
   const selected = String(profile?.model || "");
   const query = state.modelMenuQuery.trim();
+  const pending = state.modelMenuPending;
+  const globalPending = pending === "__global";
+  const globalCheck = globalPending ? `<span class="model-option-spinner" aria-label="切换中"></span>` : `<span class="model-option-check" aria-hidden="true"></span>`;
   const rows: string[] = [];
   if (selected === "") {
     rows.push(`<button class="model-option is-on" type="button" role="option" aria-selected="true"
-      data-model-option data-model-pick=""><span class="model-option-copy"><b>跟随全局</b><small>${escapeHtml(globalModelName())}</small></span><span class="model-option-check" aria-hidden="true">✓</span></button>`);
+      data-model-option data-model-pick=""><span class="model-option-copy"><b>跟随全局</b><small>${escapeHtml(globalModelName())}</small></span>${globalPending ? `<span class="model-option-spinner" aria-label="切换中"></span>` : `<span class="model-option-check" aria-hidden="true">✓</span>`}</button>`);
   } else if (!query) {
     rows.push(`<button class="model-option" type="button" role="option" aria-selected="false"
-      data-model-option data-model-pick=""><span class="model-option-copy"><b>跟随全局</b><small>${escapeHtml(globalModelName())}</small></span><span class="model-option-check" aria-hidden="true"></span></button>`);
+      data-model-option data-model-pick=""><span class="model-option-copy"><b>跟随全局</b><small>${escapeHtml(globalModelName())}</small></span>${globalCheck}</button>`);
   }
   let visible = 0;
   for (const [provider, items] of modelGroups()) {
-    const matched = items.filter((item) => {
-      const id = String(item.id || "");
-      return modelMatches(id, item.display_name || "", query);
-    });
+    const matched = items
+      .map((item, order) => {
+        const id = String(item.id || "");
+        const slash = id.indexOf("/");
+        const bare = slash >= 0 ? id.slice(slash + 1) : id;
+        const score = fuzzyScore(`${bare} ${item.display_name || ""}`, query);
+        return { item, order, score };
+      })
+      .filter((entry) => entry.score !== null)
+      .sort((a, b) => (a.score as number) - (b.score as number) || a.order - b.order);
     if (!matched.length) continue;
     rows.push(`<p class="model-group-label">${escapeHtml(provider)}</p>`);
-    for (const item of matched) {
+    for (const { item } of matched) {
       const id = String(item.id || "");
       const on = id === selected;
+      const isPending = pending === id;
       visible += 1;
       const info = [
         item.display_name && item.display_name !== id ? item.display_name : "",
@@ -2341,12 +2439,15 @@ function renderModelList() {
       rows.push(`<button class="model-option ${on ? "is-on" : ""}" type="button" role="option" aria-selected="${on}"
         data-model-option data-model-pick="${escapeHtml(id)}">
         <span class="model-option-copy"><b>${escapeHtml(shortModel(id))}</b><small>${escapeHtml(info || id)}</small></span>
-        <span class="model-option-check" aria-hidden="true">${on ? "✓" : ""}</span>
+        ${isPending ? `<span class="model-option-spinner" aria-label="切换中"></span>` : `<span class="model-option-check" aria-hidden="true">${on ? "✓" : ""}</span>`}
       </button>`);
     }
   }
   if (!visible && query && selected === "") {
     rows.push(`<p class="model-empty">没有匹配的模型。可以直接在设置里手填型号。</p>`);
+  }
+  if (!visible && !state.models.length && state.modelsError) {
+    rows.push(`<p class="model-empty">模型目录没加载出来。${escapeHtml(state.modelsError)}</p>`);
   }
   return `<div class="model-list" role="listbox" aria-label="模型">${rows.join("")}</div>`;
 }
@@ -2364,14 +2465,16 @@ function renderEffortList() {
     : [];
   const values = levels.slice();
   if (current && !values.includes(current)) values.unshift(current);
+  const pending = state.modelMenuPending;
+  const defaultKey = "effort:";
   const rows = [`<button class="model-option ${current ? "" : "is-on"}" type="button" role="option" aria-selected="${!current}"
-    data-model-option data-effort-pick=""><span class="model-option-copy"><b>默认</b><small>交给模型和网关决定</small></span><span class="model-option-check" aria-hidden="true">${current ? "" : "✓"}</span></button>`];
+    data-model-option data-effort-pick=""><span class="model-option-copy"><b>默认</b><small>交给模型和网关决定</small></span>${pending === defaultKey ? `<span class="model-option-spinner" aria-label="切换中"></span>` : `<span class="model-option-check" aria-hidden="true">${current ? "" : "✓"}</span>`}</button>`];
   for (const value of values) {
     const on = value === current;
     rows.push(`<button class="model-option ${on ? "is-on" : ""}" type="button" role="option" aria-selected="${on}"
       data-model-option data-effort-pick="${escapeHtml(value)}">
       <span class="model-option-copy"><b>${escapeHtml(REASONING_LABELS[value] || value)}</b><small>${escapeHtml(value)}</small></span>
-      <span class="model-option-check" aria-hidden="true">${on ? "✓" : ""}</span>
+      ${pending === `effort:${value}` ? `<span class="model-option-spinner" aria-label="切换中"></span>` : `<span class="model-option-check" aria-hidden="true">${on ? "✓" : ""}</span>`}
     </button>`);
   }
   return `<div class="model-list" role="listbox" aria-label="思考强度">${rows.join("")}</div>`;
@@ -2391,6 +2494,7 @@ function renderModelMenu() {
       : "";
     html = `${modelMenuHeader("模型", true)}
       ${search}
+      ${state.modelsError ? `<div class="model-menu-error is-inline" role="alert"><span>模型目录没加载出来</span><button type="button" data-model-retry>重试</button></div>` : ""}
       ${renderModelList()}`;
   } else if (state.modelMenuView === "effort") {
     html = `${modelMenuHeader("思考强度", true)}
@@ -2429,17 +2533,23 @@ async function saveModelSeat(partial: AgentRoleProfile) {
   };
   state.modelMenuSaving = true;
   state.modelMenuError = "";
+  state.modelMenuPending = "model" in partial
+    ? (partial.model || "__global")
+    : `effort:${partial.reasoning_effort || ""}`;
   renderModelSeat();
+  if (!el.modelMenu?.hidden) renderModelMenu();
   try {
     state.roleSettings = await putJSON(`/api/agent/roles/${encodeURIComponent(target)}`, profile);
     state.modelMenuSaving = false;
+    state.modelMenuPending = "";
     updateRoleMenuMeta();
     renderRoleSettings();
     renderModelSeat();
-    closeModelMenu();
+    closeModelMenu(true);
     toast(`${roleDisplayName(target)}已切到 ${shortModel(profile.model || globalModelName())}`);
   } catch (err) {
     state.modelMenuSaving = false;
+    state.modelMenuPending = "";
     state.modelMenuError = `切换失败：${errorMessage(err)}`;
     renderModelSeat();
     renderModelMenu();
@@ -2480,6 +2590,359 @@ function reasoningOptionsFor(modelId: string, current: string) {
     options.push(`<option value="${escapeHtml(value)}">${escapeHtml(REASONING_LABELS[value] || value)} · ${escapeHtml(value)}</option>`);
   }
   return { options: options.join(""), levels, disabled: model?.reasoning === false };
+}
+
+const PROVIDER_PROTOCOL_LABELS: Record<string, string> = {
+  "openai-compatible": "OpenAI 兼容",
+  "text-completion": "Text Completion",
+  anthropic: "Anthropic",
+  gemini: "Gemini",
+};
+
+function providerProtocolLabel(protocol: string) {
+  return PROVIDER_PROTOCOL_LABELS[protocol] || protocol || "内置";
+}
+
+function providerModelPrefix(providerId: string) {
+  return providerId ? `${providerId}/` : "";
+}
+
+function builtinModelCount() {
+  const custom = new Set((state.providers?.providers || []).map((item) => providerModelPrefix(item.id)));
+  return state.models.filter((item) => {
+    for (const prefix of custom) if (item.id.startsWith(prefix)) return false;
+    return true;
+  }).length;
+}
+
+function providerCardHtml(provider: ProviderView, builtin: boolean) {
+  const count = builtin ? builtinModelCount() : provider.model_count;
+  const key = builtin
+    ? `<span class="provider-state is-ok">服务端密钥</span>`
+    : provider.has_key
+      ? `<span class="provider-state is-ok">密钥已存</span>`
+      : `<span class="provider-state is-warn">缺密钥</span>`;
+  const idLine = builtin ? "默认路由，未加前缀的模型都走这里" : `${provider.id}/…`;
+  return `<article class="provider-card${builtin ? " is-builtin" : ""}" role="listitem" data-provider-card="${escapeHtml(provider.id)}">
+    <div class="provider-card-main">
+      <div class="provider-card-title">
+        <b>${escapeHtml(provider.name)}</b>
+        ${builtin ? "" : `<span class="provider-protocol">${escapeHtml(providerProtocolLabel(provider.protocol))}</span>`}
+        ${builtin ? `<span class="provider-builtin-pill">内置</span>` : ""}
+        ${key}
+      </div>
+      <p class="provider-card-meta"><span>${escapeHtml(idLine)}</span><span>${count} 个模型</span></p>
+      <p class="provider-card-base">${escapeHtml(provider.base_url || "未填 Base URL")}</p>
+    </div>
+    ${
+      builtin
+        ? `<span class="provider-card-lock" title="由启动参数提供">只读</span>`
+        : `<button class="btn small" type="button" data-provider-edit="${escapeHtml(provider.id)}">编辑</button>`
+    }
+  </article>`;
+}
+
+function renderProviders() {
+  if (!el.modelProviderList) return;
+  const data = state.providers;
+  if (!data) {
+    el.modelProviderList.innerHTML = `<p class="provider-empty">没有读到服务商列表。服务端可能还是旧版本。</p>`;
+    if (el.modelProviderAdd) el.modelProviderAdd.hidden = true;
+    return;
+  }
+  if (el.modelProviderAdd) el.modelProviderAdd.hidden = Boolean(state.providerEditing);
+  el.modelProviderList.innerHTML = [
+    providerCardHtml(data.default, true),
+    ...data.providers.map((item) => providerCardHtml(item, false)),
+  ].join("");
+  if (el.providerEditor) el.providerEditor.hidden = !state.providerEditing;
+  if (state.providerEditing) {
+    if (el.providerEditorTitle) el.providerEditorTitle.textContent = state.providerEditing.id ? "编辑服务商" : "添加服务商";
+    if (el.providerEditorBadge) {
+      el.providerEditorBadge.textContent = state.providerEditing.id ? state.providerEditing.id : "新建";
+      el.providerEditorBadge.classList.toggle("is-warn", !state.providerEditing.has_key);
+    }
+    if (el.providerDelete) el.providerDelete.hidden = !state.providerEditing.id;
+    if (el.providerSave) {
+      el.providerSave.disabled = state.providerBusy;
+      el.providerSave.textContent = state.providerBusy ? "保存中…" : "保存";
+    }
+    if (el.providerProbe) {
+      el.providerProbe.disabled = state.providerProbeBusy;
+      el.providerProbe.textContent = state.providerProbeBusy ? "探测中…" : "探测模型";
+    }
+  }
+  if (el.providerError) el.providerError.hidden = !state.providerError;
+  if (el.providerError && state.providerError) el.providerError.textContent = state.providerError;
+}
+
+function providerModelRowHtml(model: ProviderModelDraft, index: number) {
+  const levels = (model.reasoning_levels || []).join(", ");
+  return `<div class="provider-model-row" data-provider-model-row="${index}">
+    <input data-provider-model-field="id" value="${escapeHtml(model.id)}" placeholder="模型 id" autocomplete="off" spellcheck="false" aria-label="模型 id">
+    <input data-provider-model-field="display_name" value="${escapeHtml(model.display_name || "")}" placeholder="显示名" autocomplete="off" spellcheck="false" aria-label="显示名">
+    <input data-provider-model-field="context_length" value="${model.context_length ? String(model.context_length) : ""}" placeholder="上下文" inputmode="numeric" aria-label="上下文">
+    <input data-provider-model-field="reasoning_levels" value="${escapeHtml(levels)}" placeholder="思考档位 low, high" autocomplete="off" spellcheck="false" aria-label="思考档位">
+    <label class="provider-model-tool"><input data-provider-model-field="tool_call" type="checkbox"${model.tool_call ? " checked" : ""}> 工具</label>
+    <button class="provider-model-remove" type="button" data-provider-model-remove="${index}" aria-label="移除模型">×</button>
+  </div>`;
+}
+
+function renderProviderModels() {
+  if (!el.providerModels || !state.providerEditing) return;
+  const models = state.providerEditing.models;
+  el.providerModels.innerHTML = models.length
+    ? models.map((model, index) => providerModelRowHtml(model, index)).join("")
+    : `<p class="provider-empty">还没有模型。可以点“探测模型”自动拉，或手动添加。</p>`;
+  if (el.providerModelCount) el.providerModelCount.textContent = `${models.length} 个`;
+}
+
+function syncProviderInputs() {
+  const draft = state.providerEditing;
+  if (!draft) return;
+  if (el.providerName) el.providerName.value = draft.name;
+  if (el.providerId) {
+    el.providerId.value = draft.id || "";
+    el.providerId.disabled = Boolean(draft.id);
+  }
+  if (el.providerProtocol) {
+    const options = state.providers?.protocols?.length
+      ? state.providers.protocols
+      : Object.keys(PROVIDER_PROTOCOL_LABELS);
+    el.providerProtocol.innerHTML = options
+      .map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(providerProtocolLabel(item))}</option>`)
+      .join("");
+    el.providerProtocol.value = draft.protocol || options[0] || "openai-compatible";
+  }
+  if (el.providerBase) el.providerBase.value = draft.base_url;
+  if (el.providerKey) {
+    el.providerKey.value = "";
+    el.providerKey.placeholder = draft.has_key ? "已保存，留空不修改" : "sk-…";
+  }
+  if (el.providerKeyHint) el.providerKeyHint.textContent = draft.has_key ? "已保存，留空不修改" : "只写不读";
+  if (el.providerProbeStatus) el.providerProbeStatus.textContent = "";
+  renderProviderModels();
+}
+
+function editProvider(provider: ProviderView | null) {
+  state.providerError = "";
+  state.providerDeleteArmed = "";
+  state.providerEditing = provider
+    ? {
+        id: provider.id,
+        builtin: false,
+        name: provider.name,
+        protocol: provider.protocol || "openai-compatible",
+        base_url: provider.base_url,
+        has_key: provider.has_key,
+        models: provider.models.map((model) => ({ ...model })),
+      }
+    : {
+        id: null,
+        builtin: false,
+        name: "",
+        protocol: "openai-compatible",
+        base_url: "",
+        has_key: false,
+        models: [],
+      };
+  syncProviderInputs();
+  renderProviders();
+  el.providerName?.focus();
+}
+
+function readProviderModelRows(): ProviderModelDraft[] {
+  const rows = [...el.providerModels?.querySelectorAll<HTMLElement>("[data-provider-model-row]") || []];
+  return rows.map((row) => {
+    const read = (field: string) =>
+      row.querySelector<HTMLInputElement>(`[data-provider-model-field="${field}"]`);
+    const context = Number(String(read("context_length")?.value || "").trim() || 0);
+    const levels = String(read("reasoning_levels")?.value || "")
+      .split(/[,，\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    return {
+      id: String(read("id")?.value || "").trim(),
+      display_name: String(read("display_name")?.value || "").trim() || undefined,
+      context_length: Number.isFinite(context) && context > 0 ? Math.round(context) : undefined,
+      reasoning: levels.length > 0,
+      reasoning_levels: levels,
+      tool_call: Boolean(read("tool_call")?.checked),
+    } satisfies ProviderModelDraft;
+  });
+}
+
+function structSyncProviderModels() {
+  if (!state.providerEditing) return;
+  state.providerEditing.models = readProviderModelRows();
+}
+
+function collectProviderDraft(): ProviderDraft {
+  const draft = state.providerEditing;
+  if (!draft) throw new Error("没有正在编辑的服务商");
+  draft.name = String(el.providerName?.value || "").trim();
+  draft.protocol = String(el.providerProtocol?.value || "").trim();
+  draft.base_url = String(el.providerBase?.value || "").trim();
+  if (!draft.name) throw new Error("服务商名称不能为空");
+  if (!draft.base_url) throw new Error("Base URL 不能为空");
+  if (!/^https?:\/\//i.test(draft.base_url)) throw new Error("Base URL 要以 http:// 或 https:// 开头");
+  const models = readProviderModelRows();
+  models.forEach((model, index) => {
+    if (!model.id) throw new Error(`第 ${index + 1} 个模型缺 id`);
+  });
+  const seen = new Set<string>();
+  for (const model of models) {
+    if (seen.has(model.id)) throw new Error(`模型 ${model.id} 重复`);
+    seen.add(model.id);
+  }
+  draft.models = models;
+  return draft;
+}
+
+async function saveProvider() {
+  if (state.providerBusy) return;
+  state.providerError = "";
+  let draft: ProviderDraft;
+  try {
+    draft = collectProviderDraft();
+  } catch (err) {
+    state.providerError = errorMessage(err);
+    renderProviders();
+    return;
+  }
+  state.providerBusy = true;
+  renderProviders();
+  const requestedId = draft.id ? "" : String(el.providerId?.value || "").trim();
+  const body = {
+    id: draft.id ? undefined : requestedId || undefined,
+    name: draft.name,
+    protocol: draft.protocol,
+    base_url: draft.base_url,
+    api_key: String(el.providerKey?.value || "").trim() || undefined,
+    clear_api_key: false,
+    models: draft.models,
+  };
+  try {
+    if (draft.id) {
+      await putJSON(`/api/agent/providers/${encodeURIComponent(draft.id)}`, body);
+    } else {
+      await postJSON("/api/agent/providers", body);
+    }
+    toast(draft.id ? "服务商已更新" : "服务商已添加");
+    state.providerEditing = null;
+    state.providerBusy = false;
+    await refreshRoleSettings();
+    renderProviders();
+  } catch (err) {
+    state.providerBusy = false;
+    state.providerError = errorMessage(err);
+    renderProviders();
+  }
+}
+
+async function probeProvider() {
+  if (state.providerProbeBusy) return;
+  state.providerError = "";
+  const protocol = String(el.providerProtocol?.value || "").trim();
+  const baseUrl = String(el.providerBase?.value || "").trim();
+  if (!baseUrl) {
+    state.providerError = "先填 Base URL 再探测";
+    renderProviders();
+    return;
+  }
+  state.providerProbeBusy = true;
+  if (el.providerProbeStatus) el.providerProbeStatus.textContent = "正在拉模型目录…";
+  renderProviders();
+  try {
+    const result = await postJSON("/api/agent/providers/probe", {
+      provider_id: state.providerEditing?.id || undefined,
+      protocol,
+      base_url: baseUrl,
+      api_key: String(el.providerKey?.value || "").trim() || undefined,
+    });
+    const models = Array.isArray(result?.models) ? result.models : [];
+    if (!state.providerEditing) return;
+    const existing = new Set(state.providerEditing.models.map((item) => item.id));
+    for (const model of models) {
+      const id = String(model?.id || "").trim();
+      if (!id || existing.has(id)) continue;
+      existing.add(id);
+      state.providerEditing.models.push({
+        id,
+        display_name: String(model?.display_name || "").trim() || undefined,
+        context_length: Number(model?.context_length) || undefined,
+        max_output_tokens: Number(model?.max_output_tokens) || undefined,
+        reasoning: Array.isArray(model?.reasoning_levels) && model.reasoning_levels.length > 0,
+        reasoning_levels: Array.isArray(model?.reasoning_levels) ? model.reasoning_levels : [],
+        tool_call: Boolean(model?.tool_call),
+      });
+    }
+    if (el.providerProbeStatus) {
+      el.providerProbeStatus.textContent = models.length
+        ? `拉到 ${models.length} 个模型，已并入清单`
+        : "端点没有返回模型";
+    }
+    renderProviderModels();
+    renderProviders();
+  } catch (err) {
+    state.providerError = `探测失败：${errorMessage(err)}`;
+    if (el.providerProbeStatus) el.providerProbeStatus.textContent = "";
+    renderProviders();
+  } finally {
+    state.providerProbeBusy = false;
+    if (el.providerProbe) {
+      el.providerProbe.disabled = false;
+      el.providerProbe.textContent = "探测模型";
+    }
+  }
+}
+
+async function deleteProvider() {
+  const draft = state.providerEditing;
+  if (!draft?.id || state.providerBusy) return;
+  if (state.providerDeleteArmed !== draft.id) {
+    state.providerDeleteArmed = draft.id;
+    if (el.providerDelete) el.providerDelete.textContent = "再点一次确认删除";
+    setTimeout(() => {
+      if (state.providerDeleteArmed !== draft.id) return;
+      state.providerDeleteArmed = "";
+      if (el.providerDelete) el.providerDelete.textContent = "删除服务商";
+    }, 4_000);
+    return;
+  }
+  state.providerBusy = true;
+  state.providerDeleteArmed = "";
+  if (el.providerDelete) el.providerDelete.textContent = "删除中…";
+  try {
+    await deleteJSON(`/api/agent/providers/${encodeURIComponent(draft.id)}`);
+    toast("服务商已删除");
+    state.providerEditing = null;
+    state.providerBusy = false;
+    await refreshRoleSettings();
+    renderProviders();
+  } catch (err) {
+    state.providerBusy = false;
+    state.providerError = errorMessage(err);
+    if (el.providerDelete) el.providerDelete.textContent = "删除服务商";
+    renderProviders();
+  }
+}
+
+function setModelSettingsTab(tab: "providers" | "workspaces") {
+  state.settingsTab = tab;
+  for (const button of el.modelSettingsTabs) {
+    const on = button.dataset.modelSettingsTab === tab;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-selected", on ? "true" : "false");
+  }
+  if (el.modelProvidersPane) el.modelProvidersPane.hidden = tab !== "providers";
+  if (el.modelWorkspacesPane) el.modelWorkspacesPane.hidden = tab !== "workspaces";
+  if (el.roleSettingsFooterActions) el.roleSettingsFooterActions.hidden = tab !== "workspaces";
+  if (el.roleSettingsStatus) {
+    el.roleSettingsStatus.textContent =
+      tab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响 Agent 运行，不改角色卡。";
+  }
+  if (tab === "providers") renderProviders();
 }
 
 function renderRoleSettings() {
@@ -2585,16 +3048,6 @@ function renderRoleSettings() {
     bits.push("上下文上限只约束 Agent 轨迹拼接");
     el.roleSettingsDetail.innerHTML = bits.join(" · ");
   }
-  if (el.modelProviderName) {
-    state.providerName = state.providerName || "模型网关";
-    el.modelProviderName.textContent = state.providerName;
-  }
-  if (el.modelProviderBase) {
-    el.modelProviderBase.textContent = state.providerBase || "服务地址由服务端启动参数配置";
-  }
-  if (el.modelProviderCount) {
-    el.modelProviderCount.textContent = `${state.models.length} 个模型`;
-  }
   if (el.roleSettingsError) {
     el.roleSettingsError.hidden = true;
     el.roleSettingsError.textContent = "";
@@ -2607,9 +3060,11 @@ function renderRoleSettings() {
     el.roleSettingsReset.disabled = state.roleSettingsSaving || followed;
   }
   if (el.roleSettingsStatus) {
-    el.roleSettingsStatus.textContent = "只影响 Agent 运行，不改角色卡。";
+    el.roleSettingsStatus.textContent =
+      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响 Agent 运行，不改角色卡。";
   }
   renderModelSeat();
+  renderProviders();
 }
 
 function modelHintText(modelId: string) {
@@ -2624,13 +3079,16 @@ function modelHintText(modelId: string) {
 
 async function refreshRoleSettings() {
   try {
-    const [roles, models, settings] = await Promise.all([
+    const [roles, models, settings, providers] = await Promise.all([
       getJSON("/api/agent/roles"),
-      getJSON("/api/models").catch(() => ({ models: [] })),
+      getJSON("/api/models").then((value) => ({ value, error: "" })).catch((err) => ({ value: null, error: errorMessage(err) })),
       getJSON("/api/settings").catch(() => null),
+      getJSON("/api/agent/providers").catch(() => null),
     ]);
     state.roleSettings = roles;
-    state.models = Array.isArray(models?.models) ? models.models : [];
+    state.models = Array.isArray(models.value?.models) ? models.value.models : [];
+    state.modelsError = models.error;
+    state.providers = providers && Array.isArray(providers.providers) ? providers : null;
     const provider = String(settings?.provider || "").trim();
     state.providerName = provider ? providerLabel(provider) : "模型网关";
     state.providerBase = String(settings?.api_base || "").trim();
@@ -2640,6 +3098,7 @@ async function refreshRoleSettings() {
   }
   updateRoleMenuMeta();
   renderRoleSettings();
+  renderProviders();
 }
 
 function providerLabel(id: string) {
@@ -2717,9 +3176,12 @@ async function saveEventAgents() {
   }
 }
 
-function openRoleSettings() {
+function openRoleSettings(tab: "providers" | "workspaces" = "providers") {
   if (!el.roleSettingsDialog) return;
   state.roleSettingsTarget = state.role;
+  state.providerEditing = null;
+  state.providerError = "";
+  setModelSettingsTab(tab);
   renderRoleSettings();
   el.roleSettingsDialog.showModal();
   void refreshRoleSettings();
@@ -3176,7 +3638,47 @@ function bind() {
   });
   el.eventsReload?.addEventListener("click", () => void loadEventAgents());
   el.eventsSave?.addEventListener("click", () => void saveEventAgents());
-  el.roleSettingsBtn?.addEventListener("click", openRoleSettings);
+  el.roleSettingsBtn?.addEventListener("click", () => openRoleSettings("workspaces"));
+  for (const tab of el.modelSettingsTabs) {
+    tab.addEventListener("click", () => setModelSettingsTab(tab.dataset.modelSettingsTab === "workspaces" ? "workspaces" : "providers"));
+  }
+  el.modelProviderAdd?.addEventListener("click", () => editProvider(null));
+  el.modelProviderList?.addEventListener("click", (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-edit]");
+    if (!button) return;
+    const id = String(button.dataset.providerEdit || "");
+    const provider = state.providers?.providers.find((item) => item.id === id);
+    if (provider) editProvider(provider);
+  });
+  el.providerCancel?.addEventListener("click", () => {
+    state.providerEditing = null;
+    state.providerError = "";
+    state.providerDeleteArmed = "";
+    if (el.providerDelete) el.providerDelete.textContent = "删除服务商";
+    renderProviders();
+  });
+  el.providerSave?.addEventListener("click", () => void saveProvider());
+  el.providerProbe?.addEventListener("click", () => void probeProvider());
+  el.providerDelete?.addEventListener("click", () => void deleteProvider());
+  el.providerModelAdd?.addEventListener("click", () => {
+    if (!state.providerEditing) return;
+    structSyncProviderModels();
+    state.providerEditing.models.push({ id: "", reasoning_levels: [], tool_call: true });
+    renderProviderModels();
+    renderProviders();
+    const rows = el.providerModels?.querySelectorAll<HTMLElement>("[data-provider-model-row]");
+    rows?.[rows.length - 1]?.querySelector<HTMLInputElement>('[data-provider-model-field="id"]')?.focus();
+  });
+  el.providerModels?.addEventListener("click", (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-model-remove]");
+    if (!button || !state.providerEditing) return;
+    structSyncProviderModels();
+    const index = Number(button.dataset.providerModelRemove || "-1");
+    if (index < 0) return;
+    state.providerEditing.models.splice(index, 1);
+    renderProviderModels();
+    renderProviders();
+  });
   el.closeRoleSettings?.addEventListener("click", () => el.roleSettingsDialog?.close());
   el.roleSettingsDialog?.addEventListener("click", (event: MouseEvent) => {
     if (event.target === el.roleSettingsDialog) el.roleSettingsDialog.close();
@@ -3214,6 +3716,13 @@ function bind() {
   el.modelMenu?.addEventListener("click", (event: MouseEvent) => {
     const target = event.target as HTMLElement;
     event.stopPropagation();
+    if (target.closest("[data-model-retry]")) {
+      void (async () => {
+        await refreshRoleSettings();
+        renderModelMenu();
+      })();
+      return;
+    }
     if (target.closest("[data-model-close]")) {
       closeModelMenu();
       el.modelBtn?.focus({ preventScroll: true });
@@ -3255,11 +3764,38 @@ function bind() {
     });
   });
   el.modelMenu?.addEventListener("keydown", (event: KeyboardEvent) => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" || (event.key === "Tab" && event.shiftKey)) {
       event.preventDefault();
       event.stopPropagation();
-      if (state.modelMenuView === "root") closeModelMenu();
+      if (state.modelMenuView === "root") closeModelMenu(true);
       else openModelMenu("root");
+      return;
+    }
+    const typingSearch = document.activeElement?.matches?.("[data-model-search]") === true;
+    if (
+      state.modelMenuView === "model" &&
+      !typingSearch &&
+      event.key.length === 1 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      state.modelMenuQuery = event.key;
+      renderModelMenu();
+      requestAnimationFrame(() => {
+        const next = el.modelMenu?.querySelector<HTMLInputElement>("[data-model-search]");
+        next?.focus({ preventScroll: true });
+        next?.setSelectionRange(1, 1);
+      });
+      return;
+    }
+    if (event.key === "Tab") {
+      const options = [...(el.modelMenu?.querySelectorAll<HTMLElement>("[data-model-option]") || [])];
+      if (!options.length) return;
+      event.preventDefault();
+      const current = options.findIndex((option) => option === document.activeElement);
+      (options[current >= 0 ? current : 0] as HTMLElement | undefined)?.click();
       return;
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End", "Enter"].includes(event.key)) return;

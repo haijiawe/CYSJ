@@ -492,8 +492,16 @@ async fn main() -> anyhow::Result<()> {
     };
     let provider_model = create_provider(&args.provider, &resolved_base, &args.api_key);
     let policy = RetryPolicy::new(args.retry_attempts, args.retry_base_ms);
-    let model: Arc<dyn dimworld_llm::ModelPort> =
+    let default_model: Arc<dyn dimworld_llm::ModelPort> =
         Arc::new(RetryingModel::new(provider_model, policy));
+    let model_router = Arc::new(dimworld_llm::ProviderRouter::new(default_model));
+    let providers = Arc::new(dimworld_api::ProviderRegistry::open(
+        &args.data_dir,
+        model_router.clone(),
+        args.provider.clone(),
+        resolved_base.clone(),
+    ));
+    let model: Arc<dyn dimworld_llm::ModelPort> = model_router;
     let mut config = EngineConfig {
         model: args.model.clone(),
         api_base: resolved_base.clone(),
@@ -847,6 +855,7 @@ async fn main() -> anyhow::Result<()> {
         watch: Arc::new(dimworld_api::WatchService::new(&args.data_dir)),
         director_enabled: args.director,
         director_mode: args.director_mode.clone().unwrap_or_default(),
+        providers: Some(providers),
     });
 
     let app = router(state.clone());

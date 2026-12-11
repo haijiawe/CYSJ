@@ -58,6 +58,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::RwLock as AsyncRwLock;
+
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tower_http::cors::CorsLayer;
@@ -166,6 +167,8 @@ pub struct ApiState {
     pub director_enabled: bool,
     /// 导演预算模式：`full` / `economy` / `off`；空串按 economy。
     pub director_mode: String,
+    /// 用户新增的模型服务商；测试或 SDK 未装配时为 None。
+    pub providers: Option<Arc<ProviderRegistry>>,
 }
 
 impl ApiState {
@@ -366,7 +369,7 @@ mod recall;
 #[path = "creation/research.rs"]
 mod research;
 
-pub use agent::{WatchService, spawn_watch_worker};
+pub use agent::{ProviderRegistry, WatchService, spawn_watch_worker};
 pub use agent_approval::AgentApprovalHub;
 pub use mcp_admin::{clear_mcp_client_cache, load_persisted_mcp_config, save_persisted_mcp_config};
 use recall::rank_memory_records;
@@ -844,6 +847,19 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/images/generate", post(generate_image))
         .route("/api/generate", post(generate))
         .route("/api/models", get(list_models))
+        .route(
+            "/api/agent/providers",
+            get(agent::providers::list_providers).post(agent::providers::create_provider_route),
+        )
+        .route(
+            "/api/agent/providers/probe",
+            post(agent::providers::probe_provider_route),
+        )
+        .route(
+            "/api/agent/providers/{id}",
+            put(agent::providers::update_provider_route)
+                .delete(agent::providers::delete_provider_route),
+        )
         .route("/api/settings", get(get_settings))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), require_token))

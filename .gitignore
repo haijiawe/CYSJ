@@ -7,3 +7,4 @@ smoke-report-*.json
 .tmp-watch-data/
 .tmp-ui-data/
 web/assets/dist/base.css
+.tmp-provider-data/

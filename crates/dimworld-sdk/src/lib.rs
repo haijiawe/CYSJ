@@ -220,6 +220,7 @@ impl DimworldBuilder {
             watch: Arc::new(dimworld_api::WatchService::new(&data_dir)),
             director_enabled: false,
             director_mode: String::new(),
+            providers: None,
         });
         Ok(Dimworld { engine, state })
     }

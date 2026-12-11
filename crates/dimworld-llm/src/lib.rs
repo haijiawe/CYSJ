@@ -12,7 +12,7 @@
 //! 只换目录项，不换调用方。
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -376,6 +376,136 @@ impl ModelPort for RetryingModel {
 
     async fn list_models(&self) -> Result<Vec<ModelCatalogEntry>, LlmError> {
         self.inner.list_models().await
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 多服务商路由
+// ---------------------------------------------------------------------------
+
+/// 按模型 id 的第一段路由到不同服务商。
+///
+/// 约定：`<provider>/<model>` 命中已注册服务商时，只把 `<model>` 交给该服务商；
+/// 没有命中时整串交给默认服务商。这样既兼容现有网关把 `provider/model`
+/// 直接当模型名的行为，也能让用户新增的服务商真正走自己的 Base URL。
+pub struct ProviderRouter {
+    default: Arc<dyn ModelPort>,
+    routes: RwLock<BTreeMap<String, Arc<dyn ModelPort>>>,
+    catalogs: RwLock<BTreeMap<String, Vec<ModelCatalogEntry>>>,
+}
+
+impl ProviderRouter {
+    pub fn new(default: Arc<dyn ModelPort>) -> Self {
+        Self {
+            default,
+            routes: RwLock::new(BTreeMap::new()),
+            catalogs: RwLock::new(BTreeMap::new()),
+        }
+    }
+
+    pub fn install(&self, id: impl Into<String>, port: Arc<dyn ModelPort>) {
+        if let Ok(mut routes) = self.routes.write() {
+            routes.insert(id.into(), port);
+        }
+    }
+
+    /// 保存服务商自己声明的模型目录；目录存在时不再向上游请求，避免
+    /// 每次打开模型菜单都打一次 `/models`。
+    pub fn install_catalog(&self, id: impl Into<String>, models: Vec<ModelCatalogEntry>) {
+        if let Ok(mut catalogs) = self.catalogs.write() {
+            catalogs.insert(id.into(), models);
+        }
+    }
+
+    pub fn remove(&self, id: &str) {
+        if let Ok(mut routes) = self.routes.write() {
+            routes.remove(id);
+        }
+        if let Ok(mut catalogs) = self.catalogs.write() {
+            catalogs.remove(id);
+        }
+    }
+
+    pub fn route_ids(&self) -> Vec<String> {
+        self.routes
+            .read()
+            .map(|routes| routes.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn has_route(&self, id: &str) -> bool {
+        self.routes
+            .read()
+            .map(|routes| routes.contains_key(id))
+            .unwrap_or(false)
+    }
+
+    fn port_for(&self, model: &str) -> (Arc<dyn ModelPort>, String) {
+        let Some((provider, rest)) = model.split_once('/') else {
+            return (Arc::clone(&self.default), model.to_string());
+        };
+        if rest.trim().is_empty() {
+            return (Arc::clone(&self.default), model.to_string());
+        }
+        let port = self
+            .routes
+            .read()
+            .ok()
+            .and_then(|routes| routes.get(provider).cloned());
+        match port {
+            Some(port) => (port, rest.to_string()),
+            None => (Arc::clone(&self.default), model.to_string()),
+        }
+    }
+}
+
+#[async_trait]
+impl ModelPort for ProviderRouter {
+    async fn stream_chat(&self, mut request: ChatRequest) -> Result<ChatStream, LlmError> {
+        let (port, model) = self.port_for(&request.model);
+        request.model = model;
+        port.stream_chat(request).await
+    }
+
+    fn supports_native_tools(&self) -> bool {
+        if self.default.supports_native_tools() {
+            return true;
+        }
+        self.routes
+            .read()
+            .map(|routes| routes.values().any(|port| port.supports_native_tools()))
+            .unwrap_or(false)
+    }
+
+    async fn list_models(&self) -> Result<Vec<ModelCatalogEntry>, LlmError> {
+        let mut models = self.default.list_models().await.unwrap_or_default();
+        let routes: Vec<(String, Arc<dyn ModelPort>)> = self
+            .routes
+            .read()
+            .map(|routes| {
+                routes
+                    .iter()
+                    .map(|(id, port)| (id.clone(), Arc::clone(port)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let catalogs = self
+            .catalogs
+            .read()
+            .map(|catalogs| catalogs.clone())
+            .unwrap_or_default();
+        for (id, port) in routes {
+            let entries = if let Some(catalog) = catalogs.get(&id) {
+                catalog.clone()
+            } else {
+                port.list_models().await.unwrap_or_default()
+            };
+            for mut entry in entries {
+                entry.id = format!("{id}/{}", entry.id);
+                models.push(entry);
+            }
+        }
+        Ok(models)
     }
 }
 
@@ -2007,5 +2137,90 @@ mod tests {
         assert_eq!(catalog[1].reasoning_levels, ["none", "high"]);
         assert!(!catalog[2].reasoning);
         assert!(catalog[2].reasoning_levels.is_empty());
+    }
+
+    struct TaggedModel {
+        tag: &'static str,
+        seen: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    #[async_trait]
+    impl ModelPort for TaggedModel {
+        async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+            self.seen
+                .lock()
+                .expect("seen")
+                .push(format!("{}:{}", self.tag, request.model));
+            Ok(ChatStream::new(stream::iter(vec![Ok(ChatDelta::Content(
+                self.tag.to_string(),
+            ))])))
+        }
+
+        async fn list_models(&self) -> Result<Vec<ModelCatalogEntry>, LlmError> {
+            Ok(vec![ModelCatalogEntry {
+                id: self.tag.to_string(),
+                display_name: None,
+                owned_by: None,
+                context_length: None,
+                context_window: None,
+                max_input_tokens: None,
+                max_output_tokens: None,
+                created: None,
+                created_at: None,
+                object: None,
+                model_type: None,
+                magpie_label: None,
+                reasoning: false,
+                reasoning_levels: Vec::new(),
+                tool_call: false,
+                supported_parameters: Vec::new(),
+                input_modalities: Vec::new(),
+                output_modalities: Vec::new(),
+                native_endpoints: Vec::new(),
+                pricing: BTreeMap::new(),
+            }])
+        }
+    }
+
+    #[tokio::test]
+    async fn router_dispatches_by_provider_prefix_and_aggregates_models() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let default = Arc::new(TaggedModel {
+            tag: "default",
+            seen: Arc::clone(&seen),
+        });
+        let vendor = Arc::new(TaggedModel {
+            tag: "vendor",
+            seen: Arc::clone(&seen),
+        });
+        let router = ProviderRouter::new(default);
+        router.install("vendor", vendor);
+        router
+            .stream_chat(ChatRequest {
+                model: "vendor/model-a".into(),
+                ..sample_request()
+            })
+            .await
+            .expect("routed");
+        router
+            .stream_chat(ChatRequest {
+                model: "gateway/model-b".into(),
+                ..sample_request()
+            })
+            .await
+            .expect("default");
+        assert_eq!(
+            seen.lock().expect("seen").as_slice(),
+            ["vendor:model-a", "default:gateway/model-b"]
+        );
+        let ids: Vec<String> = router
+            .list_models()
+            .await
+            .expect("catalog")
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+        assert!(ids.contains(&"default".to_string()));
+        assert!(ids.contains(&"vendor/vendor".to_string()));
     }
 }
