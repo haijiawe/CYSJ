@@ -720,3 +720,12 @@ API：
     - 部署：`tools/publish.ps1` 构建 release 并更新生产 8014，二进制 SHA256 `30069818557CB75BB93BA26B8DAB59913B2568C7AF2102884294B968C2D69AA7`，PID `24500`；`/api/health` 返回 `ok:true`，`/api/agent/watch/tasks` 返回 `read_only:false`、`write_approval:true`、`modes:["read","write"]`、空任务列表；生产页面资源 `20261211watch7` / `20261211human23`，右栏与主界面并排，未向生产塞演示任务。
     - 边界：本轮仍是“现场快照 + 判断卡点 + 指引”，不替用户自动点击主界面；审批预览是只读估算，不是 dry-run；审批超时仍按运行 deadline；`examples/embed` 仍未启动 watch worker。
 
+
+64. 2026-12-11 项目值守自动批准与权限记忆：
+    - 自动批准：右侧值守栏“任务”页签行新增 `自动批准：关/开` 开关；开启后，值守的 `file.write/edit/patch/delete/move`、`shell.run`、`test.run` 等写/执行动作不再逐次弹“批准一次”，由前端按现有审批 API 逐个放行；关闭后恢复逐次确认。开关状态写入 `localStorage` 的 `dimworld.watch.autoApprove`，刷新后保留。
+    - 交互细节：等待中的审批卡在自动批准开启时显示“自动批准已开启，正在放行这个动作…”；详情徽标从“可写 · 逐次审批”变为“可写 · 自动批准”；底栏说明和值守状态同步。自动批准 API 失败时自动切回逐次确认并提示，避免卡在“正在放行”。
+    - 权限记忆：Agent 输入框下方的权限预设（只读/标准/全部能力）选择写入 `localStorage` 的 `dimworld.agent.permissionMode`，`init()` 时恢复上次选择；没有保存过时仍回退到“标准”。这样用户选过一次“全部能力”后，不再每次刷新都回到“标准”。
+    - 安全边界：自动批准只在当前页面打开时生效；关闭页面后，新的写/执行动作仍会在后端挂起等待批准。它不改变后端 `HttpApprovalGate`，也不把审批结果持久化为“永久信任”；用户随时可点开关恢复逐次确认。
+    - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过。Chrome CDP 实测：在审批卡显示“批准一次 / 拒绝并停止”时点“自动批准：开”，任务从 `running` 变为 `completed`，2 步、1 次工具、无审批残留；关闭自动批准创建可写任务仍会出现审批卡。权限选“全部能力”后重载，摘要仍为“全部能力 · 48/48 工具 · 全部工具”，`localStorage` 值为 `full`。
+    - 提交：`387a541a5029f19ad3d5007d8b3db463ddf646ab`（feat(agent): 项目值守支持自动批准并记住权限模式）。
+    - 部署：本轮只改前端，生产 `web` 已同步到 `E:\GitHub\CYSJ\web`，资源版本 `20261211watch8` / `20261211human24`；`8014` 进程保持 PID `24500`，`/api/health` 返回 `ok:true`，页面可见“自动批准：关”开关，桌面与 390×760 移动端均无横向溢出。
