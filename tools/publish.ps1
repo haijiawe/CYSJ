@@ -47,18 +47,12 @@ function Start-Production {
         '-DataDir', $DataDir,
         '-Port', "$Port"
     )
-    $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments `
-        -PassThru -WindowStyle Hidden `
+    # 不用 -PassThru / -Wait：run-production.ps1 会启动常驻 exe 后退出，
+    # 持有子进程句柄会让外层管道一直等；改为只等健康检查，避免部署脚本被挂住。
+    Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments `
+        -WindowStyle Hidden `
         -RedirectStandardOutput $startLog -RedirectStandardError $startErr
-    # 不用 -Wait：它会连孙进程一起等，而 run-production.ps1 启动的 dimworld-cli 常驻不退出。
-    $null = $process.WaitForExit(180000)
-    if (-not $process.HasExited) {
-        throw "run-production.ps1 180 秒内未退出（日志 $startLog）"
-    }
-    if ($process.ExitCode -ne 0) {
-        $detail = if (Test-Path $startErr) { (Get-Content $startErr -Raw).Trim() } else { '' }
-        throw "run-production.ps1 退出码 $($process.ExitCode)：$detail（日志 $startLog）"
-    }
+    Start-Sleep -Milliseconds 800
 }
 
 function Stop-PortOwner([int]$p) {

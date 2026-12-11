@@ -737,4 +737,5 @@ API：
     - 选择器：新增 `web/assets/theme.ts`，在 `.topbar-actions` 最前面注入“主题”按钮与菜单，支持点击、方向键、Esc、外点关闭和跨标签 `storage` 同步；localStorage key 为 `dimworld.theme`。`theme-boot.ts` 在 body 开头、正文解析前恢复主题，避免首屏先闪默认色。
     - 视觉细节：侧栏加入半调网点与金色柔光，Agent 徽标改硬边偏移投影和不对称圆角，输入框加纸面硬投影，空态右侧加大号浅色“01”页码；浏览器页把纸面装饰压到 0.24 透明度并关闭大柔光圈。
     - 验证：`npm run typecheck` 0 错误，`build-bundles.ps1` 通过；Chrome 截图确认四主题桌面 1440×900、1024×768、768×900 和 390×760 移动端均无横向溢出；点击“星夜放映”后 `data-theme=night`、localStorage=`night`、选中项与背景正确，刷新后仍保持。
+    - 部署：源码提交 `c162d3dd010c5d7dc73f499851c6dfc8d44a80ad`，生产 web 86 个文件，资源版本统一为 `20261211theme1`；生产 PID `29780`，`/api/health` 返回 `ok:true`，`/api/agent/watch/tasks` 仍为 `read_only:false`、`write_approval:true`、空队列；生产页实测 `theme=sakura`、主题选择器存在、390px 无横向溢出，点击夜间主题并刷新后保持。
     - 边界：本轮只改前端 CSS / TS / HTML 与构建脚本，不改后端、不迁移数据；`anime.css` 仍被打进 base bundle，但 body 不再带 `theme-anime`，当前完全休眠。
