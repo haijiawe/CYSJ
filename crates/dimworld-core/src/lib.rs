@@ -1052,7 +1052,9 @@ impl Engine {
             ],
             temperature: 0.15,
             top_p: 0.9,
-            max_tokens: Some(900),
+            // 推理模型会先烧掉一大段思考再吐 JSON；900 token 的旧预算在免费模型上
+            // 经常只出思考、不出数组，抽取直接报“找不到 JSON 数组”。给足 4k。
+            max_tokens: Some(4_096),
             frequency_penalty: 0.0,
             presence_penalty: 0.0,
             top_k: None,
