@@ -361,6 +361,7 @@ mod continuity;
 mod creator;
 #[path = "chat/ensemble.rs"]
 mod ensemble;
+pub mod hooks;
 #[path = "settings/mcp.rs"]
 mod mcp_admin;
 #[path = "chat/narrator.rs"]
@@ -625,6 +626,8 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/actors/{id}", get(get_actor).put(save_actor))
         .route("/api/chats/search", get(search_chats))
         .route("/api/chats/recent", get(recent_chats))
+        .route("/api/hooks", get(hooks::list_hooks))
+        .route("/api/hooks/reload", post(hooks::reload_hooks))
         .route(
             "/api/chats/{character}/{chat}/settings",
             get(get_chat_settings).put(save_chat_settings),

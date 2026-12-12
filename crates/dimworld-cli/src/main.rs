@@ -471,6 +471,8 @@ async fn main() -> anyhow::Result<()> {
 
     let store = Store::new(&args.data_dir)
         .with_context(|| format!("无法初始化数据目录 {}", args.data_dir.display()))?;
+    // 本地插件钩子：只读 data/hooks.json，没配置就是空表。
+    dimworld_api::hooks::init(&args.data_dir);
 
     if args.agent_run_retention > 0 {
         let run_store = FileAgentRunStore::new(args.data_dir.join("agent_runs"));

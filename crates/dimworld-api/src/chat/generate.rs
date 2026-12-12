@@ -692,6 +692,7 @@ async fn run_generation(
             return;
         }
     };
+    let committed = completed.is_some();
     settle(
         &mut generation,
         &text,
@@ -704,6 +705,18 @@ async fn run_generation(
         &tx,
     )
     .await;
+    // 本地插件钩子：只在真正落盘成功后发，失败不阻塞、不回滚。
+    if committed {
+        crate::hooks::emit(
+            "message_created",
+            serde_json::json!({
+                "character": generation.character_id,
+                "chat": generation.chat_id,
+                "text": text,
+                "activated_world_info": generation.activated_world_info,
+            }),
+        );
+    }
 }
 
 /// 流里攒出来的两段文本。推理不写正文，但要和正文一起攒，收尾时分别处理。

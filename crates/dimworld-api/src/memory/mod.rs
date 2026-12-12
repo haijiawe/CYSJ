@@ -485,6 +485,18 @@ pub(crate) fn save_extracted_facts(
         records.push(saved_record.clone());
         saved.push(saved_record);
     }
+    if !saved.is_empty() {
+        crate::hooks::emit(
+            "memory_extracted",
+            serde_json::json!({
+                "chat_kind": source.chat_kind,
+                "chat": source.chat_id,
+                "owner": scope.owner_key(),
+                "count": saved.len(),
+                "texts": saved.iter().map(|record| record.text.clone()).collect::<Vec<_>>(),
+            }),
+        );
+    }
     Ok(saved)
 }
 
