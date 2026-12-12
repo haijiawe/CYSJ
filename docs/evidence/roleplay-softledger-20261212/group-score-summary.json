@@ -1,0 +1,162 @@
+{
+  "cysj": [
+    {
+      "consistency": 0.932,
+      "voice": 0.941,
+      "scene": 0.925,
+      "plot_progress": 0.958,
+      "continuity": 0.97,
+      "freedom": 0.936,
+      "anti_ai": 0.923,
+      "overall": 0.947,
+      "group_interaction": 0.948,
+      "turn_naturalness": 0.955,
+      "information_gap": 0.95
+    },
+    {
+      "consistency": 0.91,
+      "voice": 0.91,
+      "scene": 0.93,
+      "plot_progress": 0.95,
+      "continuity": 0.89,
+      "freedom": 0.93,
+      "anti_ai": 0.88,
+      "overall": 0.91,
+      "group_interaction": 0.95,
+      "turn_naturalness": 0.92,
+      "information_gap": 0.94
+    },
+    {
+      "consistency": 0.92,
+      "voice": 0.9,
+      "scene": 0.9,
+      "plot_progress": 0.9,
+      "continuity": 0.92,
+      "freedom": 0.88,
+      "anti_ai": 0.9,
+      "overall": 0.9,
+      "group_interaction": 0.88,
+      "turn_naturalness": 0.86,
+      "information_gap": 0.9
+    }
+  ],
+  "tavern": [
+    {
+      "consistency": 0.79,
+      "voice": 0.742,
+      "scene": 0.803,
+      "plot_progress": 0.852,
+      "continuity": 0.785,
+      "freedom": 0.828,
+      "anti_ai": 0.708,
+      "overall": 0.79,
+      "group_interaction": 0.812,
+      "turn_naturalness": 0.84,
+      "information_gap": 0.805
+    },
+    {
+      "consistency": 0.79,
+      "voice": 0.68,
+      "scene": 0.76,
+      "plot_progress": 0.8,
+      "continuity": 0.75,
+      "freedom": 0.72,
+      "anti_ai": 0.6,
+      "overall": 0.71,
+      "group_interaction": 0.78,
+      "turn_naturalness": 0.77,
+      "information_gap": 0.74
+    },
+    {
+      "consistency": 0.65,
+      "voice": 0.72,
+      "scene": 0.75,
+      "plot_progress": 0.76,
+      "continuity": 0.62,
+      "freedom": 0.72,
+      "anti_ai": 0.55,
+      "overall": 0.7,
+      "group_interaction": 0.76,
+      "turn_naturalness": 0.78,
+      "information_gap": 0.72
+    }
+  ],
+  "rows": [
+    {
+      "dimension": "consistency",
+      "cysj": 0.9207,
+      "tavern": 0.7433,
+      "gap": 0.1774
+    },
+    {
+      "dimension": "voice",
+      "cysj": 0.917,
+      "tavern": 0.714,
+      "gap": 0.203
+    },
+    {
+      "dimension": "scene",
+      "cysj": 0.9183,
+      "tavern": 0.771,
+      "gap": 0.1473
+    },
+    {
+      "dimension": "plot_progress",
+      "cysj": 0.936,
+      "tavern": 0.804,
+      "gap": 0.132
+    },
+    {
+      "dimension": "continuity",
+      "cysj": 0.9267,
+      "tavern": 0.7183,
+      "gap": 0.2084
+    },
+    {
+      "dimension": "freedom",
+      "cysj": 0.9153,
+      "tavern": 0.756,
+      "gap": 0.1593
+    },
+    {
+      "dimension": "anti_ai",
+      "cysj": 0.901,
+      "tavern": 0.6193,
+      "gap": 0.2817
+    },
+    {
+      "dimension": "overall",
+      "cysj": 0.919,
+      "tavern": 0.7333,
+      "gap": 0.1857
+    },
+    {
+      "dimension": "group_interaction",
+      "cysj": 0.926,
+      "tavern": 0.784,
+      "gap": 0.142
+    },
+    {
+      "dimension": "turn_naturalness",
+      "cysj": 0.9117,
+      "tavern": 0.7967,
+      "gap": 0.115
+    },
+    {
+      "dimension": "information_gap",
+      "cysj": 0.93,
+      "tavern": 0.755,
+      "gap": 0.175
+    }
+  ],
+  "core8": {
+    "cysj": 0.9192,
+    "tavern": 0.7324,
+    "gap": 0.1868
+  },
+  "overall11": {
+    "cysj": 0.919,
+    "tavern": 0.7333,
+    "gap": 0.1857
+  }
+}

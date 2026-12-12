@@ -13,6 +13,9 @@ use serde_json::Value;
 const LEDGER_KEY: &str = "dimworld_scene_ledger";
 const MAX_FACTS: usize = 8;
 const MAX_QUESTIONS: usize = 6;
+/// 一个问题连续这么多拍没有被正面回答，就从“未结”降为“过期”。
+/// 长聊里玩家可能故意不接、角色也可能用行动带过；账本不能永远催。
+const QUESTION_EXPIRY_TURNS: usize = 3;
 const MAX_ISSUES: usize = 5;
 const MAX_CONTRADICTIONS: usize = 8;
 const MAX_TERMS: usize = 10;
@@ -379,6 +382,13 @@ impl SceneLedger {
                     if !beat.effect.contains(&answer) {
                         beat.effect = clip(&format!("{}；已回应：{answer}", beat.effect), 220);
                     }
+                }
+            } else if target.saturating_sub(question.asked_turn) >= QUESTION_EXPIRY_TURNS {
+                // 玩家可以不接、角色也可以挡过去；连续三拍都没人答，
+                // 这个问题就不再当“未结”催，避免长聊变成复读催稿。
+                question.status = "dropped".into();
+                if question.answer.trim().is_empty() {
+                    question.answer = "未回答，已过期".into();
                 }
             }
         }
@@ -2919,6 +2929,37 @@ mod tests {
         assert!(text.contains("还没落地的因果"));
         assert!(text.contains("你的长期目标"));
         assert!(text.contains("门闩被铁片撬开"));
+    }
+
+    #[test]
+    fn unanswered_questions_expire_after_three_turns() {
+        let mut ledger = SceneLedger {
+            premise: "门外有人，屋里还有一炉火。".into(),
+            open_questions: vec![OpenQuestion {
+                text: "你刚才在找什么？".into(),
+                asked_turn: 1,
+                status: "open".into(),
+                answer: String::new(),
+            }],
+            last_turn: 3,
+            ..Default::default()
+        };
+        let messages = vec![
+            user("你刚才在找什么？"),
+            actor("沈照微", "找能用的。"),
+            user("炉子里还有火。"),
+            actor("沈照微", "火不能留。"),
+            user("外面有人在走。"),
+            actor("沈照微", "关门。"),
+            user("你拿什么换？"),
+            actor("沈照微", "腰牌押你手里。"),
+        ];
+        // 第 5 拍审计第 4 拍：问题从第 1 拍起连续三拍没人正面答，过期。
+        ledger.audit_previous_round(&messages, 5);
+        assert_eq!(ledger.open_questions[0].status, "dropped");
+        assert!(ledger.open_questions[0].answer.contains("过期"));
+        let text = ledger.render_for_single_actor("xiuxian_shen", "沈照微");
+        assert!(!text.contains("你刚才在找什么？"));
     }
 
     #[test]
