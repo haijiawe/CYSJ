@@ -1073,38 +1073,35 @@ impl SceneLedger {
                 || text.contains(&format!("{actor}把"))
                 || text.contains(&format!("{actor}从"))
                 || text.contains(&format!("{actor}在"));
-            // 单聊里没有登记第二个角色时，裸“他/她”只可能是在写玩家或
-            // 把角色写成第三人称；“其他/他们”不算。
-            let bare_third = (text.contains('他') || text.contains('她'))
-                && !text.contains("其他")
-                && !text.contains("他们")
-                && ![
-                    "一个人",
-                    "有人",
-                    "门外",
-                    "外头",
-                    "另一",
-                    "对方",
-                    "旁人",
-                    "守卫",
-                    "士兵",
-                    "随从",
-                    "侍从",
-                    "来人",
-                    "门缝",
-                    "门槛",
-                    "脚步声",
-                    "靴声",
-                ]
-                .iter()
-                .any(|marker| text.contains(marker));
-            if has_third_person || names_self || bare_third {
+            // 单聊里玩家被写成“他/她”的典型句法：等他回话、看他一眼、
+            // 伸向他、给他。只盯这些“把玩家当第三人”的搭配，避免把
+            // 门外追兵、莉泽这类真实第三人一并误报。
+            let player_as_third = [
+                "等他", "看他", "对他", "向他", "给他", "问他", "找他", "跟他", "和他", "让他",
+                "替他", "为他", "拉他", "推他", "拽他", "把他", "拿他", "看她", "对她", "向她",
+                "给她", "问她", "找她", "跟她", "和她", "让她", "替她", "为她", "拉她", "推她",
+                "拽她", "把她", "拿她",
+            ]
+            .iter()
+            .any(|marker| text.contains(marker));
+            if has_third_person || names_self || player_as_third {
                 self.push_contradiction(
                     format!(
                         "单聊视角摇摆：这一拍用第三人称（{actor} / 她 / 他）写自己，或者整段没有“我”。下一拍必须从“我”的动作/身体/内心写起，玩家只用“你”；真有第三人就先写名字。"
                     ),
                     turn,
                 );
+            }
+        }
+    }
+
+    /// 图纸/施工图是同一件东西的两个叫法；更新归属时一起改，
+    /// 避免玩家卷“图纸”时账本另一条“施工图”还挂在角色身上。
+    fn set_prop_owner(&mut self, name: &str, owner: &str, note: String) {
+        for item in &mut self.props {
+            if prop_names_match(&item.name, name) {
+                item.owner = owner.to_string();
+                item.note = note.clone();
             }
         }
     }
@@ -1121,16 +1118,19 @@ impl SceneLedger {
                 if prop.owner.trim().is_empty() || !text.contains(&prop.name) {
                     continue;
                 }
-                let Some(target) = handoff_target(text, &self.present) else {
+                // 只从这件道具出现的位置往后找接收者，避免同一段里
+                // “图纸往你手里一塞……矿灯往洞内推”把矿灯也算成给玩家。
+                let Some(pos) = text.find(&prop.name) else {
+                    continue;
+                };
+                let after = &text[pos + prop.name.len()..];
+                let Some(target) = handoff_target(after, &self.present) else {
                     if actor_takes_prop(text, &prop.name)
                         && (prop.owner == "你"
                             || prop.owner == giver
                             || prop.owner.trim().is_empty())
                     {
-                        if let Some(item) = self.props.get_mut(index) {
-                            item.owner = giver.clone();
-                            item.note = format!("第{turn}轮由{giver}拿起");
-                        }
+                        self.set_prop_owner(&prop.name, &giver, format!("第{turn}轮由{giver}拿起"));
                     }
                     continue;
                 };
@@ -1140,10 +1140,11 @@ impl SceneLedger {
                 if prop.owner == giver || prop.owner == "你" || prop.owner.trim().is_empty() {
                     // 持有者明确递出，才允许转移；玩家手里的东西被角色顺手拿起
                     // 也按“从玩家手里拿”处理，不再为这类自然动作额外报警。
-                    if let Some(item) = self.props.get_mut(index) {
-                        item.owner = target.clone();
-                        item.note = format!("第{turn}轮由{giver}交给{target}");
-                    }
+                    self.set_prop_owner(
+                        &prop.name,
+                        &target,
+                        format!("第{turn}轮由{giver}交给{target}"),
+                    );
                     self.push_fact(format!("{giver}把{}交给{target}", prop.name));
                 } else if target != prop.owner {
                     self.push_contradiction(
@@ -1274,6 +1275,13 @@ impl SceneLedger {
             parts.push(prop.name.clone());
             parts.push(prop.owner.clone());
         }
+        parts.extend(
+            [
+                "门洞", "洞口", "洞内", "洞外", "石壁", "碎石", "坡顶", "旗角", "井口", "侧道",
+            ]
+            .iter()
+            .map(|value| (*value).to_string()),
+        );
         parts.extend(self.facts.iter().cloned());
         parts.join("\n")
     }
@@ -2537,6 +2545,10 @@ fn noun_before(text: &str, marker: &str) -> Option<String> {
     }
 }
 
+fn prop_names_match(a: &str, b: &str) -> bool {
+    a == b || matches!((a, b), ("施工图", "图纸") | ("图纸", "施工图"))
+}
+
 fn term_seen(term: &str, text: &str) -> bool {
     if text.contains(term) {
         return true;
@@ -2817,6 +2829,13 @@ fn is_stop_char(ch: char) -> bool {
             | '到'
             | '去'
             | '来'
+            | '往'
+            | '进'
+            | '退'
+            | '回'
+            | '里'
+            | '内'
+            | '外'
             | '说'
             | '问'
             | '看'
