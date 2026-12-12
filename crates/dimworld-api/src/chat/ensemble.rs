@@ -846,6 +846,12 @@ pub(crate) async fn generate_group_scene(
         } else {
             format!("{actor_ledger}\n\n{actor_note}")
         };
+        // 导演的时钟/线索/目标要变成这一拍的压力，不能只留在导演状态里。
+        let actor_note = if let Some(pressure) = director::story_pressure_note(&chat) {
+            format!("{pressure}\n\n{actor_note}")
+        } else {
+            actor_note
+        };
         let actor_note = {
             let constraints = ledger.actor_constraints(&card.name);
             if constraints.trim().is_empty() {
