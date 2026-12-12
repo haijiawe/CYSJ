@@ -385,6 +385,30 @@ function providerModelPrefix(providerId: string) {
   return providerId ? `${providerId}/` : "";
 }
 
+/** 内置网关：启动参数给的默认路由，只读，无前缀模型都走这里。 */
+function builtinModelCount() {
+  const custom = new Set((state.providers?.providers || []).map((item) => providerModelPrefix(item.id)));
+  return state.models.filter((item) => {
+    for (const prefix of custom) if (item.id.startsWith(prefix)) return false;
+    return true;
+  }).length;
+}
+
+function providerBuiltinCardHtml(provider: ProviderView) {
+  return `<article class="provider-card is-builtin" role="listitem" data-provider-card="${escapeHtml(provider.id)}">
+    <div class="provider-card-main">
+      <div class="provider-card-title">
+        <b>${escapeHtml(provider.name)}</b>
+        <span class="provider-builtin-pill">内置</span>
+        <span class="provider-state is-ok">服务端密钥</span>
+      </div>
+      <p class="provider-card-meta"><span>默认路由，未加前缀的模型都走这里</span><span>${builtinModelCount()} 个模型</span></p>
+      <p class="provider-card-base">${escapeHtml(provider.base_url || "未填 Base URL")}</p>
+    </div>
+    <span class="provider-card-lock" title="由启动参数提供">只读</span>
+  </article>`;
+}
+
 function providerCardHtml(provider: ProviderView) {
   const key = provider.has_key
     ? `<span class="provider-state is-ok">密钥已存</span>`
@@ -412,9 +436,18 @@ function renderProviders() {
     return;
   }
   if (el.modelProviderAdd) el.modelProviderAdd.hidden = Boolean(state.providerEditing);
-  el.modelProviderList.innerHTML = data.providers.length
-    ? data.providers.map((item) => providerCardHtml(item)).join("")
-    : `<p class="provider-empty">还没有服务商。点下面的“添加服务商”，填地址和密钥就能接上。</p>`;
+  const custom = data.providers;
+  el.modelProviderList.innerHTML = `
+    <div class="provider-group">
+      <p class="provider-group-label">服务商</p>
+      ${providerBuiltinCardHtml(data.default)}
+    </div>
+    <div class="provider-group">
+      <p class="provider-group-label">自定义</p>
+      ${custom.length
+        ? custom.map((item) => providerCardHtml(item)).join("")
+        : `<p class="provider-empty">还没有自定义服务商。点下面的“添加服务商”，填地址和密钥就能接上。</p>`}
+    </div>`;
   if (el.providerEditor) el.providerEditor.hidden = !state.providerEditing;
   if (state.providerEditing) {
     if (el.providerEditorTitle) el.providerEditorTitle.textContent = state.providerEditing.id ? "编辑服务商" : "添加服务商";
@@ -704,4 +737,4 @@ function setModelSettingsTab(tab: "providers" | "workspaces") {
   }
   if (tab === "providers") renderProviders();
 }
-export { globalModelName, roleProfile, modelInfo, shortModel, formatContext, effortLabel, roleDisplayName, renderModelSeat, openModelMenu, closeModelMenu, modelMenuHeader, modelGroups, fuzzyScore, modelMatches, renderModelList, renderEffortList, renderModelMenu, saveModelSeat, reasoningOptionsFor, providerProtocolLabel, providerModelPrefix, providerCardHtml, renderProviders, providerModelRowHtml, renderProviderModels, syncProviderInputs, editProvider, readProviderModelRows, structSyncProviderModels, collectProviderDraft, saveProvider, probeProvider, deleteProvider, setModelSettingsTab, PROVIDER_PROTOCOL_LABELS };
+export { globalModelName, roleProfile, modelInfo, shortModel, formatContext, effortLabel, roleDisplayName, renderModelSeat, openModelMenu, closeModelMenu, modelMenuHeader, modelGroups, fuzzyScore, modelMatches, renderModelList, renderEffortList, renderModelMenu, saveModelSeat, reasoningOptionsFor, providerProtocolLabel, providerModelPrefix, providerCardHtml, providerBuiltinCardHtml, renderProviders, providerModelRowHtml, renderProviderModels, syncProviderInputs, editProvider, readProviderModelRows, structSyncProviderModels, collectProviderDraft, saveProvider, probeProvider, deleteProvider, setModelSettingsTab, PROVIDER_PROTOCOL_LABELS };
