@@ -5,7 +5,8 @@ param(
     [int]$Port = 8014,
     [string]$Workspace = 'E:\GitHub\CYSJ-source',
     [string]$ApiBase = 'http://127.0.0.1:3425/v1',
-    [string]$Model = 'auto/hy4flash-free',
+    [string]$Model = 'opencode-zen-free/deepseek-v4.1-flash-free',
+    [string]$ActorModel = 'opencode-zen-free/deepseek-v4.1-flash-free',
     [string]$MemoryModel = 'opencode-zen-free/mimo-v2.6-flash-free',
     [string]$ComfyBase = 'http://127.0.0.1:8188',
     [string]$ComfyCheckpoint = 'qwen_image_2.1_turbo_int8_convrot.safetensors',
@@ -52,6 +53,7 @@ $arguments = @(
     '--image-model', 'qwen_image_2.1_turbo'
 )
 
+$env:DIMWORLD_ACTOR_MODEL = $ActorModel
 $process = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru `
     -RedirectStandardOutput $outLog -RedirectStandardError $errLog -WindowStyle Hidden
 Set-Content -LiteralPath (Join-Path $Deploy 'PRODUCTION-PID.txt') -Value $process.Id -Encoding ascii

@@ -547,7 +547,15 @@ fn normalize_shot(raw: &str) -> String {
 }
 
 fn clip_camera_field(raw: &str) -> String {
-    raw.trim()
+    // 镜头卡是中文场面提示；模型偶尔会把 "newly" 这类英文副词混进 focus。
+    // 这层只做清理，不改变正文；正文的英文泄漏由角色输出的 latin_leak 检查负责。
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|ch| !ch.is_ascii_alphabetic())
+        .collect();
+    cleaned
+        .trim()
         .trim_matches(|ch: char| ch == '。' || ch == '，' || ch == ',' || ch == '；')
         .chars()
         .take(48)
@@ -617,6 +625,16 @@ mod tests {
         let (text, camera) = parse_narrator_payload("夜雨敲在铜铃上。");
         assert_eq!(text, "夜雨敲在铜铃上。");
         assert!(camera.is_none());
+    }
+
+    #[test]
+    fn camera_fields_drop_stray_latin_words() {
+        let (_, camera) = parse_narrator_payload(
+            "{\"text\":\"廊下多了脚印。\",\"camera\":{\"shot\":\"近景\",\"focus\":\"newly出现的湿脚印\"}}",
+        );
+        let camera = camera.expect("应解析出镜头卡");
+        assert_eq!(camera.shot, "medium");
+        assert_eq!(camera.focus, "出现的湿脚印");
     }
 
     #[test]
