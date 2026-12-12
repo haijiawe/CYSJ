@@ -1328,12 +1328,6 @@ impl SceneLedger {
                 ));
             }
         }
-        if !self.issues.is_empty() {
-            lines.push("连续性提醒（不用解释，别把已发生的事说反）：".into());
-            for issue in self.issues.iter().take(2) {
-                lines.push(format!("- {}", clip(issue, 130)));
-            }
-        }
         lines.push(
             "规则：账本只保证已经发生的事不改口；不要求逐条回答。你可以挡、拖、骗、走、动手、付代价，也可以先做自己的事；但被逼到门口的事不能当没发生。".into(),
         );

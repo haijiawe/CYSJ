@@ -590,8 +590,26 @@ fn single_scene_name(chat: &ChatFile) -> String {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or("未标注")
-        .to_string()
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            chat.messages
+                .iter()
+                .find(|message| message.is_system && message.mes.contains("[场景]"))
+                .and_then(|message| scene_name_from_scene_text(&message.mes))
+        })
+        .unwrap_or_else(|| "未标注".to_string())
+}
+
+/// 从 `[场景] 夜，灯楼后·旧丹房。……` 里取第一句做地点。
+/// 只用于单聊账本的“时间/地点”，不改导演的完整场景前提。
+fn scene_name_from_scene_text(text: &str) -> Option<String> {
+    let body = text.trim().strip_prefix("[场景]").unwrap_or(text).trim();
+    let head = body.split('。').next().unwrap_or(body).trim();
+    if head.is_empty() {
+        None
+    } else {
+        Some(clip(head, 80))
+    }
 }
 
 /// 单聊导演的原始冲突。优先用聊天里的场景 system，其次场景备注，
@@ -2298,7 +2316,7 @@ mod tests {
             single_premise(&chat, &card),
             "[场景] 夜，灯楼后·旧丹房。炉盖错开一寸。"
         );
-        assert_eq!(single_scene_name(&chat), "未标注");
+        assert_eq!(single_scene_name(&chat), "夜，灯楼后·旧丹房");
         chat.header = json!({"scene": "灯楼后·旧丹房"});
         assert_eq!(single_scene_name(&chat), "灯楼后·旧丹房");
     }
