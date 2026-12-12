@@ -86,6 +86,9 @@ async function pickCharacter() {
   if (!wanted) return rows[0];
   const found = rows.find((row) => row.id === wanted || row.name === wanted);
   if (!found) throw new Error(`找不到角色：${wanted}`);
+  // 列表接口只给 id/name/头像，裁判要核对性格与场景，必须取详情
+  const detail = await request('GET', `/api/characters/${encodeURIComponent(found.id)}`);
+  if (detail && typeof detail === 'object' && detail.description !== undefined) return detail;
   return found;
 }
 
