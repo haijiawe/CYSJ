@@ -181,6 +181,12 @@ pub(crate) async fn generate(
     )?;
 
     let mut chat_request = state.engine.chat_request_for(&build);
+    // 台词吃的是手感，不是分析精度：温度别顶到 1.0，轻惩罚压复读和套话；
+    // 再补一小段“怎么写”的正向约束。互动小说有自己的分镜格式，不动它。
+    if !request.novel {
+        apply_play_sampling(&mut chat_request);
+        append_play_craft(&mut chat_request);
+    }
     // 互动小说要同时容纳场景/动作/对白/内心和三个选项，推理模型还会先花
     // 一段预算在想上；沿用聊天的 1024 预算会只出推理、不出正文。
     if request.novel {
@@ -267,6 +273,31 @@ pub(crate) fn append_author_note(base: Option<&str>, extra: Option<&str>) -> Opt
         (Some(base), None) => Some(base.to_string()),
         (None, Some(extra)) => Some(extra.to_string()),
         (None, None) => None,
+    }
+}
+
+/// 角色台词的采样：温度落在 0.85–0.95（别顶到 1.0 飘），轻惩罚压复读和套话。
+fn apply_play_sampling(request: &mut dimworld_llm::ChatRequest) {
+    request.temperature = request.temperature.clamp(0.85, 0.95);
+    request.presence_penalty = request.presence_penalty.max(0.2);
+    request.frequency_penalty = request.frequency_penalty.max(0.3);
+}
+
+const PLAY_CRAFT: &str = "【这一轮怎么写】\n- 具体：至少一个能看见或听见的变化（动作、物件、身体反应），不要只写情绪和判断。\n- 短：台词以短句为主；可以停顿、答非所问、沉默，用括号里的动作代替说话。\n- 克制：不解释动机，不总结情绪，不把潜台词说破，不替玩家决定他没说出口的事。\n- 不写套话：仿佛、宛如、一丝、不易察觉、空气凝固、五味杂陈、不由自主。";
+
+/// 把“怎么写”的约束贴到系统提示末尾。角色卡自带 system_prompt 时也要有：
+/// 卡里那几句管人设，这几句管笔法，不冲突。
+fn append_play_craft(request: &mut dimworld_llm::ChatRequest) {
+    let marker = "【这一轮怎么写】";
+    if let Some(system) = request.messages.iter_mut().find(|m| m.role == "system") {
+        if !system.content.contains(marker) {
+            system.content.push_str("\n\n");
+            system.content.push_str(PLAY_CRAFT);
+        }
+    } else {
+        request
+            .messages
+            .insert(0, dimworld_llm::InMessage::new("system", PLAY_CRAFT));
     }
 }
 
@@ -1117,8 +1148,43 @@ fn card_latin_words(card: &CharacterCard) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{latin_leak_tokens, strip_think_blocks};
+    use super::{append_play_craft, apply_play_sampling, latin_leak_tokens, strip_think_blocks};
     use dimworld_domain::CharacterCard;
+    use dimworld_llm::{ChatRequest, InMessage};
+
+    #[test]
+    fn clamps_play_sampling_and_appends_craft_once() {
+        let mut request = ChatRequest {
+            temperature: 1.0,
+            messages: vec![InMessage::new("system", "卡里的设定")],
+            ..Default::default()
+        };
+        apply_play_sampling(&mut request);
+        append_play_craft(&mut request);
+        assert!((request.temperature - 0.95).abs() < 0.001);
+        assert_eq!(request.presence_penalty, 0.2);
+        assert_eq!(request.frequency_penalty, 0.3);
+        assert!(request.messages[0].content.contains("【这一轮怎么写】"));
+        append_play_craft(&mut request);
+        assert_eq!(
+            request.messages[0]
+                .content
+                .matches("【这一轮怎么写】")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn adds_craft_as_system_when_card_has_none() {
+        let mut request = ChatRequest {
+            messages: vec![InMessage::new("user", "你来了。")],
+            ..Default::default()
+        };
+        append_play_craft(&mut request);
+        assert_eq!(request.messages[0].role, "system");
+        assert!(request.messages[0].content.contains("【这一轮怎么写】"));
+    }
 
     #[test]
     fn flags_english_tokens_inside_chinese_reply() {

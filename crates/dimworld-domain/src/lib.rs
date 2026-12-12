@@ -2462,8 +2462,14 @@ impl Default for GenerationPreset {
             // 正文还没开始就 finish。1024 留出正文空间，同时仍限制单轮长度。
             max_tokens: 1024,
             max_context: 8192,
+            // 默认提示词用中文写，且是“怎么写”的约束而不是一句英文开工令：
+            // 卡里没有 system_prompt 的角色会直接吃这一段，英文指令容易把正文带成英文。
             system_prompt:
-                "Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}."
+                "你是 {{char}}，正在和 {{user}} 对话。用第一人称写这一轮的动作与台词。\n\
+                 - 具体：至少一个能看见或听见的变化（动作、物件、身体反应），不要只写情绪和判断。\n\
+                 - 短：台词以短句为主；可以停顿、答非所问、沉默，用括号里的动作代替说话。\n\
+                 - 克制：不解释动机，不总结情绪，不把潜台词说破，不替 {{user}} 决定他没说出口的事。\n\
+                 - 不写套话：仿佛、宛如、一丝、不易察觉、空气凝固、五味杂陈、不由自主。"
                     .into(),
             post_history_instructions: String::new(),
             stop: Vec::new(),
