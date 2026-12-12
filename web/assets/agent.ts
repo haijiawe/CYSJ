@@ -782,6 +782,46 @@ function installSlashCommands(): void {
 
   const entries: SlashCommand[] = [
     {
+      id: "stage",
+      word: "stage",
+      label: "回主舞台",
+      hint: "跳回次元世界，接着上一场演",
+      words: ["舞台", "主页", "次元世界", "回去"],
+      run: () => { window.location.href = apiUrl(""); },
+    },
+    {
+      id: "cast",
+      word: "cast",
+      label: "角色卡",
+      hint: "主舞台的人物列：导入新卡、改头像、改口吻",
+      words: ["角色", "人物", "角色卡", "人设"],
+      run: () => { window.location.href = apiUrl("?tab=character"); },
+    },
+    {
+      id: "world",
+      word: "world",
+      label: "世界书",
+      hint: "关键词怎么触发、哪些条目常驻",
+      words: ["世界", "世界书", "设定集", "lore"],
+      run: () => { window.location.href = apiUrl("?tab=world"); },
+    },
+    {
+      id: "memory",
+      word: "memory",
+      label: "长期记忆",
+      hint: "抽出来的旧账，按人按群翻",
+      words: ["记忆", "回忆", "旧账", "memory"],
+      run: () => { window.location.href = apiUrl("?tab=memory"); },
+    },
+    {
+      id: "preset",
+      word: "preset",
+      label: "预设",
+      hint: "系统提示、越狱串、采样参数都在这儿",
+      words: ["预设", "提示词", "prompt"],
+      run: () => { window.location.href = apiUrl("?tab=preset"); },
+    },
+    {
       id: "new",
       word: "new",
       label: "新任务",
@@ -883,18 +923,6 @@ function installSlashCommands(): void {
       run: () => openModelMenu("root"),
     },
     {
-      id: "theme",
-      word: "theme",
-      label: "换主题",
-      hint: "轮到下一个界面场景",
-      words: ["主题", "皮肤", "场景"],
-      run: () => {
-        const id = cycleTheme();
-        const meta = THEMES.find((theme) => theme.id === id);
-        toast(`主题：${meta?.name || id}`);
-      },
-    },
-    {
       id: "browser",
       word: "browser",
       label: "内置浏览器",
@@ -927,6 +955,18 @@ function installSlashCommands(): void {
       run: () => document.getElementById("agentVoiceBtn")?.click(),
     },
     {
+      id: "theme",
+      word: "theme",
+      label: "换主题",
+      hint: "轮到下一个界面场景",
+      words: ["主题", "皮肤", "场景"],
+      run: () => {
+        const id = cycleTheme();
+        const meta = THEMES.find((theme) => theme.id === id);
+        toast(`主题：${meta?.name || id}`);
+      },
+    },
+    {
       id: "help",
       word: "help",
       label: "全部命令",
@@ -946,6 +986,7 @@ function installSlashCommands(): void {
 
   // 分组只影响空查询时的视觉节奏；过滤时按匹配度排，不插小标题。
   const GROUPS: Record<string, string> = {
+    stage: "去舞台", cast: "去舞台", world: "去舞台", memory: "去舞台", preset: "去舞台",
     new: "动手", stop: "动手", retry: "动手", plan: "动手", clear: "动手",
     files: "输入", coding: "输入",
     run: "面板", tools: "面板", model: "面板", browser: "面板",
