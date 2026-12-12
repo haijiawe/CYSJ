@@ -500,6 +500,7 @@ async fn main() -> anyhow::Result<()> {
         model_router.clone(),
         args.provider.clone(),
         resolved_base.clone(),
+        policy,
     ));
     let model: Arc<dyn dimworld_llm::ModelPort> = model_router;
     let mut config = EngineConfig {

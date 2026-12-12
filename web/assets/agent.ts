@@ -4232,7 +4232,9 @@ function bind() {
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-edit]");
     if (!button) return;
     const id = String(button.dataset.providerEdit || "");
-    const provider = state.providers?.providers.find((item) => item.id === id);
+    const provider =
+      state.providers?.providers.find((item) => item.id === id) ||
+      (state.providers?.default.id === id ? state.providers.default : undefined);
     if (provider) editProvider(provider);
   });
   el.providerCancel?.addEventListener("click", () => {

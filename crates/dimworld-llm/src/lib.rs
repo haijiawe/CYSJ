@@ -389,7 +389,7 @@ impl ModelPort for RetryingModel {
 /// 没有命中时整串交给默认服务商。这样既兼容现有网关把 `provider/model`
 /// 直接当模型名的行为，也能让用户新增的服务商真正走自己的 Base URL。
 pub struct ProviderRouter {
-    default: Arc<dyn ModelPort>,
+    default: RwLock<Arc<dyn ModelPort>>,
     routes: RwLock<BTreeMap<String, Arc<dyn ModelPort>>>,
     catalogs: RwLock<BTreeMap<String, Vec<ModelCatalogEntry>>>,
 }
@@ -397,9 +397,25 @@ pub struct ProviderRouter {
 impl ProviderRouter {
     pub fn new(default: Arc<dyn ModelPort>) -> Self {
         Self {
-            default,
+            default: RwLock::new(default),
             routes: RwLock::new(BTreeMap::new()),
             catalogs: RwLock::new(BTreeMap::new()),
+        }
+    }
+
+    /// 换掉默认网关。设置页把「内置网关」改成自己的地址后，无前缀模型马
+    /// 上走新地址，不用重启。
+    pub fn set_default(&self, port: Arc<dyn ModelPort>) {
+        match self.default.write() {
+            Ok(mut slot) => *slot = port,
+            Err(err) => *err.into_inner() = port,
+        }
+    }
+
+    fn default_port(&self) -> Arc<dyn ModelPort> {
+        match self.default.read() {
+            Ok(port) => Arc::clone(&port),
+            Err(err) => Arc::clone(&err.into_inner()),
         }
     }
 
@@ -442,10 +458,10 @@ impl ProviderRouter {
 
     fn port_for(&self, model: &str) -> (Arc<dyn ModelPort>, String) {
         let Some((provider, rest)) = model.split_once('/') else {
-            return (Arc::clone(&self.default), model.to_string());
+            return (self.default_port(), model.to_string());
         };
         if rest.trim().is_empty() {
-            return (Arc::clone(&self.default), model.to_string());
+            return (self.default_port(), model.to_string());
         }
         let port = self
             .routes
@@ -454,7 +470,7 @@ impl ProviderRouter {
             .and_then(|routes| routes.get(provider).cloned());
         match port {
             Some(port) => (port, rest.to_string()),
-            None => (Arc::clone(&self.default), model.to_string()),
+            None => (self.default_port(), model.to_string()),
         }
     }
 }
@@ -468,7 +484,7 @@ impl ModelPort for ProviderRouter {
     }
 
     fn supports_native_tools(&self) -> bool {
-        if self.default.supports_native_tools() {
+        if self.default_port().supports_native_tools() {
             return true;
         }
         self.routes
@@ -478,7 +494,7 @@ impl ModelPort for ProviderRouter {
     }
 
     async fn list_models(&self) -> Result<Vec<ModelCatalogEntry>, LlmError> {
-        let mut models = self.default.list_models().await.unwrap_or_default();
+        let mut models = self.default_port().list_models().await.unwrap_or_default();
         let routes: Vec<(String, Arc<dyn ModelPort>)> = self
             .routes
             .read()

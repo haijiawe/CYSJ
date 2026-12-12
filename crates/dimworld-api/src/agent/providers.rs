@@ -11,7 +11,10 @@ use std::sync::{Arc, RwLock};
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
-use dimworld_llm::{ModelCatalogEntry, ModelPort, ProviderKind, ProviderRouter, create_provider};
+use dimworld_llm::{
+    ModelCatalogEntry, ModelPort, ProviderKind, ProviderRouter, RetryPolicy, RetryingModel,
+    create_provider,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{ApiError, ApiState};
@@ -232,6 +235,7 @@ pub struct ProviderRegistry {
     path: PathBuf,
     default_id: String,
     default_base: String,
+    retry: RetryPolicy,
     store: RwLock<ProviderFile>,
 }
 
@@ -243,6 +247,7 @@ impl ProviderRegistry {
         router: Arc<ProviderRouter>,
         default_id: impl Into<String>,
         default_base: impl Into<String>,
+        retry: RetryPolicy,
     ) -> Self {
         let path = data_dir.join(PROVIDERS_FILE);
         let store = match fs::read_to_string(&path) {
@@ -261,6 +266,7 @@ impl ProviderRegistry {
             path,
             default_id: default_id.into(),
             default_base: default_base.into(),
+            retry,
             store: RwLock::new(store),
         };
         registry.sync_all();
@@ -268,14 +274,28 @@ impl ProviderRegistry {
     }
 
     fn sync_all(&self) {
-        for record in self
+        let records = self
             .store
             .read()
             .map(|store| store.providers.clone())
-            .unwrap_or_default()
-        {
-            self.sync_record(&record);
+            .unwrap_or_default();
+        let mut override_default: Option<ProviderRecord> = None;
+        for record in &records {
+            self.sync_record(record);
+            if record.id == self.default_id {
+                override_default = Some(record.clone());
+            }
         }
+        // 设置页改过「内置网关」的地址时，启动就把默认口换成保存的那条。
+        if let Some(record) = override_default {
+            self.router.set_default(self.default_port(&record));
+        }
+    }
+
+    /// 默认口也包一层重试，和启动时 cli 构造的 default port 保持一致。
+    fn default_port(&self, record: &ProviderRecord) -> Arc<dyn ModelPort> {
+        let port = create_provider(&record.protocol, &record.base_url, &record.api_key);
+        Arc::new(RetryingModel::new(port, self.retry))
     }
 
     fn sync_record(&self, record: &ProviderRecord) {
@@ -325,28 +345,45 @@ impl ProviderRegistry {
     }
 
     pub(crate) fn list(&self) -> ProviderListResponse {
-        let providers = self
+        let store = self
             .store
             .read()
-            .map(|store| {
-                store
-                    .providers
-                    .iter()
-                    .map(|record| self.view(record))
-                    .collect()
-            })
+            .map(|store| store.clone())
             .unwrap_or_default();
-        ProviderListResponse {
-            default: ProviderView {
+        let override_default = store
+            .providers
+            .iter()
+            .find(|record| record.id == self.default_id);
+        let default = match override_default {
+            Some(record) => ProviderView {
+                id: record.id.clone(),
+                name: record.name.clone(),
+                protocol: record.protocol.clone(),
+                base_url: record.base_url.clone(),
+                model_count: record.models.len(),
+                has_key: !record.api_key.trim().is_empty(),
+                builtin: true,
+                models: record.models.clone(),
+            },
+            None => ProviderView {
                 id: self.default_id.clone(),
                 name: "内置网关".to_string(),
-                protocol: String::new(),
+                protocol: "openai-compatible".to_string(),
                 base_url: self.default_base.clone(),
                 model_count: 0,
                 has_key: true,
                 builtin: true,
                 models: Vec::new(),
             },
+        };
+        let providers = store
+            .providers
+            .iter()
+            .filter(|record| record.id != self.default_id)
+            .map(|record| self.view(record))
+            .collect();
+        ProviderListResponse {
+            default,
             providers,
             protocols: [
                 "openai-compatible",
@@ -508,9 +545,20 @@ impl ProviderRegistry {
     }
 
     pub(crate) fn update(&self, id: &str, input: ProviderInput) -> Result<ProviderView, ApiError> {
-        let existing = self
-            .get_record(id)
-            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "服务商不存在"))?;
+        let existing = match self.get_record(id) {
+            Some(record) => record,
+            // 「内置网关」没有落盘记录时，用启动参数给它起一个基底，第一次
+            // 编辑就把覆盖写进文件，之后启动走覆盖。
+            None if id == self.default_id => ProviderRecord {
+                id: self.default_id.clone(),
+                name: "内置网关".to_string(),
+                protocol: "openai-compatible".to_string(),
+                base_url: self.default_base.clone(),
+                api_key: String::new(),
+                models: Vec::new(),
+            },
+            None => return Err(ApiError::new(StatusCode::NOT_FOUND, "服务商不存在")),
+        };
         let mut record = Self::validate(&input, Some(&existing))?;
         record.id = existing.id;
         let mut next = self
@@ -518,19 +566,36 @@ impl ProviderRegistry {
             .read()
             .map(|store| store.clone())
             .unwrap_or_default();
-        let Some(slot) = next.providers.iter_mut().find(|item| item.id == id) else {
-            return Err(ApiError::new(StatusCode::NOT_FOUND, "服务商不存在"));
-        };
-        *slot = record.clone();
+        match next.providers.iter_mut().find(|item| item.id == id) {
+            Some(slot) => *slot = record.clone(),
+            None => {
+                if next.providers.len() >= MAX_PROVIDERS {
+                    return Err(ApiError::new(
+                        StatusCode::BAD_REQUEST,
+                        format!("最多保存 {MAX_PROVIDERS} 个服务商"),
+                    ));
+                }
+                next.providers.push(record.clone());
+            }
+        }
         self.save(&next)?;
         *self.store.write().map_err(|_| {
             ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "服务商配置锁不可用")
         })? = next;
         self.sync_record(&record);
+        if record.id == self.default_id {
+            self.router.set_default(self.default_port(&record));
+        }
         Ok(self.view(&record))
     }
 
     pub(crate) fn remove(&self, id: &str) -> Result<(), ApiError> {
+        if id == self.default_id {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "内置网关不能删除；要换地址直接编辑它",
+            ));
+        }
         if self.get_record(id).is_none() {
             return Err(ApiError::new(StatusCode::NOT_FOUND, "服务商不存在"));
         }

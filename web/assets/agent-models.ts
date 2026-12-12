@@ -405,7 +405,7 @@ function providerBuiltinCardHtml(provider: ProviderView) {
       <p class="provider-card-meta"><span>默认路由，未加前缀的模型都走这里</span><span>${builtinModelCount()} 个模型</span></p>
       <p class="provider-card-base">${escapeHtml(provider.base_url || "未填 Base URL")}</p>
     </div>
-    <span class="provider-card-lock" title="由启动参数提供">只读</span>
+    <button class="btn small" type="button" data-provider-edit="${escapeHtml(provider.id)}">编辑</button>
   </article>`;
 }
 
@@ -452,7 +452,7 @@ function renderProviders() {
       el.providerEditorBadge.textContent = state.providerEditing.id ? state.providerEditing.id : "新建";
       el.providerEditorBadge.classList.toggle("is-warn", !state.providerEditing.has_key);
     }
-    if (el.providerDelete) el.providerDelete.hidden = !state.providerEditing.id;
+    if (el.providerDelete) el.providerDelete.hidden = !state.providerEditing.id || state.providerEditing.builtin;
     if (el.providerSave) {
       el.providerSave.disabled = state.providerBusy;
       el.providerSave.textContent = state.providerBusy ? "保存中…" : "保存";
@@ -520,7 +520,7 @@ function editProvider(provider: ProviderView | null) {
   state.providerEditing = provider
     ? {
         id: provider.id,
-        builtin: false,
+        builtin: provider.builtin,
         name: provider.name,
         protocol: provider.protocol || "openai-compatible",
         base_url: provider.base_url,

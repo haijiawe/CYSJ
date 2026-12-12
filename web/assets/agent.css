@@ -4030,7 +4030,6 @@ details.observation { margin-top: 5px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.provider-card-lock { color: var(--faint); font-size: 9px; }
 .provider-empty {
   margin: 0;
   padding: 10px 0;
