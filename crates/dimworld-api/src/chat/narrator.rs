@@ -60,6 +60,17 @@ const NARRATOR_RULES_THIRD_OMNISCIENT: &str = r#"你是「次元世界」的旁�
 9. 80~140 个汉字，一到两段；不要标题、不要列表、不要 markdown、不要解释。
 10. 只输出 JSON：{"text":"..."}。"#;
 
+/// 镜头卡不是给读者看的标签，而是逼模型在写正文前先做一次镜头选择。
+/// 没有这一步，旁白最容易退化成“全景 + 氛围 + 比喻”的默认腔。
+const NARRATOR_CAMERA_RULE: &str = r#"镜头卡（必须和正文一起输出）：
+- 在 JSON 里增加 "camera" 对象，字段固定为：
+  {"shot":"特写|近景|中景|全景|细节","focus":"这一拍注意力落在什么具体物或动作","sound":"一个具体声音，可空","light":"一处光/影变化，可空","movement":"镜头运动，通常空"}
+- 每拍只选一个景别；连续几拍不要都用全景。若上一拍是全景，这一拍优先近景、特写或细节。
+- focus 必须是画面里能指出来的东西，不写“气氛”“情绪”“命运”这类抽象词。
+- sound 和 light 各最多一个，不要堆形容词；没有就不写，不要编。
+- 正文里不要出现“镜头”“景别”“特写”“近景”这些词，也不要用括号写舞台说明。
+- 最终只输出一个 JSON 对象：{"text":"...","camera":{...}}。"#;
+
 fn narrator_rules(perspective: ScenePerspective) -> &'static str {
     match perspective {
         ScenePerspective::FirstPerson => NARRATOR_RULES_FIRST_PERSON,
@@ -82,12 +93,15 @@ pub(crate) struct NarratorRequest {
 pub(crate) struct NarratorResponse {
     ok: bool,
     text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera: Option<SceneCamera>,
     message_count: usize,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct NarratorOutcome {
     pub text: String,
+    pub camera: Option<SceneCamera>,
     pub message_count: usize,
 }
 
@@ -127,6 +141,7 @@ pub(crate) async fn generate_scene_narrator(
     Ok(Json(NarratorResponse {
         ok: true,
         text: outcome.text,
+        camera: outcome.camera,
         message_count: outcome.message_count,
     }))
 }
@@ -142,7 +157,7 @@ pub(crate) async fn generate_scene_narrator_text(
     focus: &str,
     ledger: Option<&str>,
     perspective: Option<ScenePerspective>,
-) -> Result<(String, Option<ChatUsage>), ApiError> {
+) -> Result<(String, Option<SceneCamera>, Option<ChatUsage>), ApiError> {
     let perspective = perspective.unwrap_or_else(|| perspective_from_header(chat));
     let scene = group
         .scene_name
@@ -160,6 +175,7 @@ pub(crate) async fn generate_scene_narrator_text(
         .filter(|value| !value.is_empty())
         .unwrap_or("（无）")
         .to_string();
+    let repetition = performance::narrator_repetition_note(&chat.messages, 8);
     let request = narrator_request(
         group,
         &scene,
@@ -168,6 +184,7 @@ pub(crate) async fn generate_scene_narrator_text(
         &last_narration,
         &ledger,
         &focus,
+        repetition.as_deref(),
         perspective,
     );
     let (mut raw, reasoning, mut usage) =
@@ -189,14 +206,14 @@ pub(crate) async fn generate_scene_narrator_text(
             usage = retry_usage;
         }
     }
-    let text = parse_narrator_text(&raw);
+    let (text, camera) = parse_narrator_payload(&raw);
     if text.is_empty() || text.trim_start().starts_with("{\"") {
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "旁白没有返回可用正文",
         ));
     }
-    Ok((text, usage))
+    Ok((text, camera, usage))
 }
 
 pub(crate) async fn generate_scene_narrator_locked(
@@ -230,7 +247,7 @@ pub(crate) async fn generate_scene_narrator_locked(
     let ledger = super::continuity::SceneLedger::load(&chat)
         .map(|ledger| ledger.render_for_narrator())
         .unwrap_or_default();
-    let (text, usage) = generate_scene_narrator_text(
+    let (text, camera, usage) = generate_scene_narrator_text(
         state,
         &group,
         &chat,
@@ -241,11 +258,17 @@ pub(crate) async fn generate_scene_narrator_locked(
     .await?;
 
     let mut message = ChatMessage::assistant("旁白", &text);
-    message.extra = json!({
+    let mut extra = json!({
         "narrator": true,
         "scene": scene,
         "perspective": perspective.as_str(),
     });
+    if let Some(camera) = &camera
+        && !camera.is_empty()
+    {
+        extra["dimworld_camera"] = serde_json::to_value(camera).unwrap_or(Value::Null);
+    }
+    message.extra = extra;
     dimworld_core::story_time::stamp_next(&chat.messages, &mut message);
     chat.messages.push(message);
     state
@@ -268,6 +291,7 @@ pub(crate) async fn generate_scene_narrator_locked(
 
     Ok(NarratorOutcome {
         text,
+        camera,
         message_count: chat.messages.len(),
     })
 }
@@ -281,6 +305,7 @@ fn narrator_request(
     last_narration: &str,
     ledger: &str,
     focus: &str,
+    repetition: Option<&str>,
     perspective: ScenePerspective,
 ) -> ChatRequest {
     let world = group
@@ -301,7 +326,7 @@ fn narrator_request(
         focus
     };
     let user = format!(
-        "[场景] {scene}\n[世界] {world}\n[视角] {}\n[在场] {}\n[场景设定] {scenario}\n\n[场景账本｜只能依此写可见变化]\n{ledger}\n\n[最近公开对话]\n{}\n\n[上一拍旁白（只承接变化，禁止复述）]\n{}\n\n[这一拍要写的画面]\n{focus}\n\n请按这个视角只写画面，不写角色台词、内心和回应。只输出 JSON。",
+        "[场景] {scene}\n[世界] {world}\n[视角] {}\n[在场] {}\n[场景设定] {scenario}\n\n[场景账本｜只能依此写可见变化]\n{ledger}\n\n[最近公开对话]\n{}\n\n[上一拍旁白（只承接变化，禁止复述）]\n{}\n\n[这一拍要写的画面]\n{focus}\n\n[复读预警]\n{}\n\n请按这个视角只写画面，不写角色台词、内心和回应。按镜头卡格式只输出 JSON。",
         perspective.label(),
         if present.is_empty() {
             "无".to_string()
@@ -317,12 +342,16 @@ fn narrator_request(
             "（无，这是开场）".to_string()
         } else {
             last_narration.to_string()
-        }
+        },
+        repetition.unwrap_or("（无）")
     );
     ChatRequest {
         model: super::ensemble::actor_model(),
         messages: vec![
-            InMessage::new("system", narrator_rules(perspective)),
+            InMessage::new(
+                "system",
+                format!("{}\n\n{NARRATOR_CAMERA_RULE}", narrator_rules(perspective)),
+            ),
             InMessage::new("user", user),
         ],
         temperature: 0.85,
@@ -442,7 +471,7 @@ fn last_narration(chat: &ChatFile) -> String {
         .unwrap_or_default()
 }
 
-fn narrator_payload(raw: &str) -> Option<String> {
+fn narrator_json_value(raw: &str) -> Option<Value> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -453,37 +482,95 @@ fn narrator_payload(raw: &str) -> Option<String> {
         .map(|rest| rest.trim_start())
         .map(|rest| rest.strip_suffix("```").unwrap_or(rest).trim())
         .unwrap_or(trimmed);
-    serde_json::from_str::<Value>(unfenced)
-        .ok()
-        .or_else(|| {
-            let start = unfenced.find('{')?;
-            let end = unfenced.rfind('}')?;
-            (end > start)
-                .then(|| serde_json::from_str::<Value>(&unfenced[start..=end]).ok())
-                .flatten()
-        })
-        .and_then(|value| {
-            value
-                .get("text")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
+    serde_json::from_str::<Value>(unfenced).ok().or_else(|| {
+        let start = unfenced.find('{')?;
+        let end = unfenced.rfind('}')?;
+        (end > start)
+            .then(|| serde_json::from_str::<Value>(&unfenced[start..=end]).ok())
+            .flatten()
+    })
 }
 
-fn parse_narrator_text(raw: &str) -> String {
+fn narrator_payload(raw: &str) -> Option<(String, Option<SceneCamera>)> {
+    let value = narrator_json_value(raw)?;
+    let text = value
+        .get("text")
+        .and_then(Value::as_str)
+        .map(str::to_string)?;
+    let camera = value.get("camera").and_then(camera_from_value);
+    Some((text, camera))
+}
+
+fn camera_from_value(value: &Value) -> Option<SceneCamera> {
+    let object = value.as_object()?;
+    let camera = SceneCamera {
+        shot: object
+            .get("shot")
+            .and_then(Value::as_str)
+            .map(normalize_shot)
+            .unwrap_or_default(),
+        focus: object
+            .get("focus")
+            .and_then(Value::as_str)
+            .map(clip_camera_field)
+            .unwrap_or_default(),
+        sound: object
+            .get("sound")
+            .and_then(Value::as_str)
+            .map(clip_camera_field)
+            .unwrap_or_default(),
+        light: object
+            .get("light")
+            .and_then(Value::as_str)
+            .map(clip_camera_field)
+            .unwrap_or_default(),
+        movement: object
+            .get("movement")
+            .or_else(|| object.get("move"))
+            .and_then(Value::as_str)
+            .map(clip_camera_field)
+            .unwrap_or_default(),
+    };
+    (!camera.is_empty()).then_some(camera)
+}
+
+fn normalize_shot(raw: &str) -> String {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    match trimmed.as_str() {
+        "特写" | "close" | "closeup" | "close-up" => "close".to_string(),
+        "近景" | "medium close" | "medium_close" => "medium".to_string(),
+        "中景" | "medium" | "medium shot" => "medium".to_string(),
+        "全景" | "wide" | "wide shot" | "establishing" => "wide".to_string(),
+        "细节" | "detail" | "insert" => "detail".to_string(),
+        _ => clip_camera_field(raw),
+    }
+}
+
+fn clip_camera_field(raw: &str) -> String {
+    raw.trim()
+        .trim_matches(|ch: char| ch == '。' || ch == '，' || ch == ',' || ch == '；')
+        .chars()
+        .take(48)
+        .collect()
+}
+
+fn parse_narrator_payload(raw: &str) -> (String, Option<SceneCamera>) {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return String::new();
+        return (String::new(), None);
     }
-    let candidate = narrator_payload(trimmed).unwrap_or_else(|| {
-        let unfenced = trimmed
-            .strip_prefix("```json")
-            .or_else(|| trimmed.strip_prefix("```"))
-            .map(|rest| rest.trim_start())
-            .map(|rest| rest.strip_suffix("```").unwrap_or(rest).trim())
-            .unwrap_or(trimmed);
-        unfenced.to_string()
-    });
+    let (candidate, camera) = match narrator_payload(trimmed) {
+        Some((text, camera)) => (text, camera),
+        None => {
+            let unfenced = trimmed
+                .strip_prefix("```json")
+                .or_else(|| trimmed.strip_prefix("```"))
+                .map(|rest| rest.trim_start())
+                .map(|rest| rest.strip_suffix("```").unwrap_or(rest).trim())
+                .unwrap_or(trimmed);
+            (unfenced.to_string(), None)
+        }
+    };
     let cleaned = candidate
         .trim()
         .trim_matches('"')
@@ -491,7 +578,12 @@ fn parse_narrator_text(raw: &str) -> String {
         .trim_start_matches("旁白:")
         .trim()
         .to_string();
-    cleaned.chars().take(NARRATOR_TEXT_LIMIT).collect()
+    (cleaned.chars().take(NARRATOR_TEXT_LIMIT).collect(), camera)
+}
+
+#[cfg(test)]
+fn parse_narrator_text(raw: &str) -> String {
+    parse_narrator_payload(raw).0
 }
 
 #[cfg(test)]
@@ -504,6 +596,27 @@ mod tests {
             parse_narrator_text("```json\n{\"text\":\"山门外的雾漫过石阶。\"}\n```"),
             "山门外的雾漫过石阶。"
         );
+    }
+
+    #[test]
+    fn parses_camera_card_and_normalizes_shot() {
+        let (text, camera) = parse_narrator_payload(
+            "{\"text\":\"灯焰缩了一下。\",\"camera\":{\"shot\":\"特写\",\"focus\":\"灯芯\",\"sound\":\"灯花爆开\",\"light\":\"火苗压低\",\"move\":\"\"}}",
+        );
+        assert_eq!(text, "灯焰缩了一下。");
+        let camera = camera.expect("应解析出镜头卡");
+        assert_eq!(camera.shot, "close");
+        assert_eq!(camera.focus, "灯芯");
+        assert_eq!(camera.sound, "灯花爆开");
+        assert_eq!(camera.light, "火苗压低");
+        assert!(camera.movement.is_empty());
+    }
+
+    #[test]
+    fn camera_is_optional_and_body_stays_plain_text() {
+        let (text, camera) = parse_narrator_payload("夜雨敲在铜铃上。");
+        assert_eq!(text, "夜雨敲在铜铃上。");
+        assert!(camera.is_none());
     }
 
     #[test]

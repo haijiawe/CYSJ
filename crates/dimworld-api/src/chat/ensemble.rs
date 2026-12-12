@@ -82,6 +82,8 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 30. 你的职责以内的事，按你的身份处理。你是执事、领队、掌门、管事，就不要像外人一样盘问自己人；也不要替别人做他职责内的决定。
 31. 账本列出“上一拍连续性问题”时，这一轮必须修正；不能装没发生，也不能用一句“我不知道”把矛盾糊过去。
 32. 账本没有的地点、物件和大事，不能当成既成事实。尤其是爆炸、死亡、灭门、大军这类不可逆事件，只有玩家明确说发生、或账本已经记录，才能写；否则只能作为猜测、传闻或提议，并马上回到本场主线。
+33. 先看上一句是谁对谁说的。若是另一个角色对另一个角色说，你可以回那个人；不要一律把话头抢回玩家。没有你要接的线就 pass。
+34. 你可以拒绝回答、岔开话题、起身走开或先做自己的事；但只能用正文表达，不要宣称场景切换、不要替别人决定、不要凭空改在场名单。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
 {"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"turn_type":"full"}
@@ -1104,7 +1106,7 @@ pub(crate) async fn generate_group_scene(
             )
             .await
             {
-                Ok(Ok((text, usage))) => {
+                Ok(Ok((text, camera, usage))) => {
                     if let Some(usage) = usage {
                         crate::record_generation_usage_tokens(
                             &narrator_state.engine,
@@ -1120,10 +1122,13 @@ pub(crate) async fn generate_group_scene(
                     let _ = gate_rx.await;
                     send_event(
                         &narrator_tx,
-                        StreamEvent::SceneNarration { text: text.clone() },
+                        StreamEvent::SceneNarration {
+                            text: text.clone(),
+                            camera: camera.clone(),
+                        },
                     )
                     .await;
-                    Some(text)
+                    Some((text, camera))
                 }
                 Ok(Err(err)) => {
                     tracing::warn!(error = ?err, "开场旁白生成失败，继续演员接话");
@@ -2147,7 +2152,7 @@ pub(crate) async fn generate_group_scene(
         // 前面，保持“旁白 → 玩家 → 角色”的阅读顺序。
         if let Some(handle) = narrator_task {
             match handle.await {
-                Ok(Some(text)) => {
+                Ok(Some((text, camera))) => {
                     if let Ok(mut latest) = engine
                         .store
                         .load_group_chat(&group_id_for_task, &chat_id_for_task)
@@ -2166,11 +2171,18 @@ pub(crate) async fn generate_group_scene(
                                 .unwrap_or(latest.messages.len())
                         };
                         let mut message = ChatMessage::assistant("旁白", &text);
-                        message.extra = json!({
+                        let mut extra = json!({
                             "narrator": true,
                             "scene": narrator_scene_key,
                             "perspective": perspective.as_str(),
                         });
+                        if let Some(camera) = &camera
+                            && !camera.is_empty()
+                        {
+                            extra["dimworld_camera"] =
+                                serde_json::to_value(camera).unwrap_or(Value::Null);
+                        }
+                        message.extra = extra;
                         dimworld_core::story_time::stamp_next(
                             &latest.messages[..insert_at],
                             &mut message,
@@ -2877,6 +2889,10 @@ fn actor_voice_note(
         prefix.push_str(" 你这一轮是旁边接话的人：最多两句、60 字以内，要接住刚才的话头；可以是一个动作加半句话，不要写成整段回答。");
     } else if !is_baton {
         prefix.push_str(" 你是插话，最多两句。");
+    }
+    if let Some(repetition) = performance::actor_repetition_note(&chat.messages, speaker_id, 8) {
+        prefix.push_str("\n");
+        prefix.push_str(&repetition);
     }
     format!("{prefix}\n\n{note}")
 }

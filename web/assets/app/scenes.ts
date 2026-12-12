@@ -20,7 +20,7 @@ import {
 } from "./api.ts";
 import { readSSE } from "../sse.ts";
 import { state } from "./state.ts";
-import type { CharacterCard, ChatRecord, GroupRecord, SceneRecord, WorldEntry } from "./types.ts";
+import type { CharacterCard, ChatRecord, GroupRecord, SceneCamera, SceneRecord, WorldEntry } from "./types.ts";
 import { $, $$ } from "./dom.ts";
 import {
   avatarUrl,
@@ -36,7 +36,7 @@ import { loadChat, newChat } from "./chats.ts";
 import { setStreaming } from "./generate.ts";
 import { composerInstruction, composerPerspective } from "./composer-controls.ts";
 import { closeModal, openModal } from "./actions.ts";
-import { renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom } from "./messages.ts";
+import { renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom, cameraHtml } from "./messages.ts";
 
 const SCENE_KEY = "Dimworld.scene";
 const WORLD_KEY = "Dimworld.world";
@@ -948,11 +948,12 @@ function appendUserRow(text: string) {
   return row;
 }
 
-function appendNarratorRow(text: string, anchor: HTMLElement | null) {
+function appendNarratorRow(text: string, anchor: HTMLElement | null, camera?: SceneCamera | null) {
   const row = document.createElement("div");
   row.className = "msg narrator";
   row.innerHTML = `<div class="msg-body">
       <div class="msg-top"><span class="msg-name">旁白</span><span class="msg-time">刚刚</span></div>
+      ${cameraHtml(camera)}
       <div class="bubble"><span class="bubble-content"></span></div>
     </div>`;
   const content = row.querySelector(".bubble-content");
@@ -1167,7 +1168,7 @@ export async function runFreeScene() {
         if (event.narrator) appendNarratorRow(event.narrator, userRow);
         // 不再插入“正在输入…”面板；每位演员的第一段思考或正文直接落成消息行。
       } else if (event.type === "scene_narration") {
-        if (event.text) appendNarratorRow(event.text, userRow);
+        if (event.text) appendNarratorRow(event.text, userRow, event.camera as SceneCamera | undefined);
       } else if (event.type === "actor_start") {
         const row = appendSpeakerStreaming({
           id: event.speaker_id,

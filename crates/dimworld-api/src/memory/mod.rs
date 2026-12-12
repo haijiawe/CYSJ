@@ -380,8 +380,12 @@ fn clip_memory_text(value: &str, max_chars: usize) -> String {
 }
 
 fn belief_trust_delta(text: &str, confidence: f32) -> i32 {
-    let positive = ["信任", "亲近", "好感", "喜欢", "盟友", "合作", "认可", "尊敬", "救"];
-    let negative = ["戒备", "敌意", "恨", "杀", "背叛", "威胁", "骗", "偷", "抢", "伤"];
+    let positive = [
+        "信任", "亲近", "好感", "喜欢", "盟友", "合作", "认可", "尊敬", "救",
+    ];
+    let negative = [
+        "戒备", "敌意", "恨", "杀", "背叛", "威胁", "骗", "偷", "抢", "伤",
+    ];
     let mut raw = 0i32;
     for word in positive {
         if text.contains(word) {
@@ -1078,12 +1082,30 @@ fn graph_is_item(record: &MemoryRecord) -> bool {
         return true;
     }
     const ITEM_WORDS: &[&str] = &[
-        "灵石", "丹药", "伤药", "药膏", "令牌", "符", "剑", "刀", "匕首", "硬币", "铜钱",
-        "银两", "地图", "钥匙", "储物袋", "法宝", "玉佩", "玉简", "书", "卷轴", "酒", "茶",
+        "灵石",
+        "丹药",
+        "伤药",
+        "药膏",
+        "令牌",
+        "符",
+        "剑",
+        "刀",
+        "匕首",
+        "硬币",
+        "铜钱",
+        "银两",
+        "地图",
+        "钥匙",
+        "储物袋",
+        "法宝",
+        "玉佩",
+        "玉简",
+        "书",
+        "卷轴",
+        "酒",
+        "茶",
     ];
-    ITEM_WORDS
-        .iter()
-        .any(|word| record.text.contains(word))
+    ITEM_WORDS.iter().any(|word| record.text.contains(word))
 }
 
 fn graph_label(value: &str, max_chars: usize) -> String {
@@ -1143,7 +1165,10 @@ fn build_memory_graph(
             label: graph_kind_label(kind).into(),
             kind: kind.into(),
         });
-        if let Some(subject) = record.subject.as_deref().filter(|value| !value.trim().is_empty())
+        if let Some(subject) = record
+            .subject
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
             && root_subject != Some(subject)
         {
             let subject_id = format!("subject:{subject}");
@@ -2158,12 +2183,7 @@ mod tests {
         assert_eq!(graph.counts.get("event"), Some(&1));
         assert_eq!(graph.counts.get("item"), Some(&1));
         assert_eq!(graph.nodes.len(), 6); // root + 用户 + 4 条记忆
-        assert!(
-            graph
-                .edges
-                .iter()
-                .any(|edge| edge.kind == "relationship")
-        );
+        assert!(graph.edges.iter().any(|edge| edge.kind == "relationship"));
     }
 
     #[test]
@@ -2181,7 +2201,12 @@ mod tests {
             ("用户".to_string(), "user".to_string()),
         ];
         assert_eq!(
-            relationship_target_id("沈照微欠试炼者一条命", Some("character:shen"), "shen", &aliases),
+            relationship_target_id(
+                "沈照微欠试炼者一条命",
+                Some("character:shen"),
+                "shen",
+                &aliases
+            ),
             "user"
         );
         assert_eq!(
@@ -2193,7 +2218,12 @@ mod tests {
             "user"
         );
         assert_eq!(
-            relationship_target_id("沈照微警惕沈砚之", Some("character:other"), "shen", &aliases),
+            relationship_target_id(
+                "沈照微警惕沈砚之",
+                Some("character:other"),
+                "shen",
+                &aliases
+            ),
             "other"
         );
     }

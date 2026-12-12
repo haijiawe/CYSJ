@@ -219,6 +219,21 @@ a{color:inherit;text-decoration:none}
 #messages.group-chat .msg.narrator .msg-name{color:#b7a483;font-size:11px;letter-spacing:.16em}
 #messages.group-chat .msg.narrator .bubble{padding:0 2px;background:transparent;border:0;box-shadow:none;color:#a99b87;font-style:italic;line-height:1.9}
 #messages.group-chat .msg.narrator .bubble-content{display:block}
+/* 镜头条：旁白的“第二层信息”，低对比度，不参加正文排版。 */
+#messages.group-chat .msg.narrator .narrator-camera{
+  display:flex;flex-wrap:wrap;align-items:center;gap:4px;
+  margin:0 0 7px 2px;color:#8f8270;font-size:10px;line-height:1.5;
+  letter-spacing:.02em;font-style:normal;
+}
+#messages.group-chat .msg.narrator .narrator-camera span{white-space:nowrap}
+#messages.group-chat .msg.narrator .narrator-camera .nc-shot{
+  padding:1px 6px;border:1px solid rgba(201,169,113,.2);border-radius:999px;color:#b29a6e;
+}
+#messages.group-chat .msg.narrator .narrator-camera .nc-focus{color:#a99b87}
+#messages.group-chat .msg.narrator .narrator-camera .nc-sound,
+#messages.group-chat .msg.narrator .narrator-camera .nc-light,
+#messages.group-chat .msg.narrator .narrator-camera .nc-move{color:#8f8270}
+#messages.group-chat .msg.narrator .narrator-camera .nc-sep{color:rgba(169,155,135,.35)}
 /* 短反应和纯动作不抢完整发言的视觉重量，但仍是真实正文。 */
 #messages.group-chat .msg.turn-reaction .bubble{padding-top:9px;padding-bottom:9px;border-color:rgba(236,227,212,.07)}
 #messages.group-chat .msg.turn-reaction .bubble-content{color:#161326}

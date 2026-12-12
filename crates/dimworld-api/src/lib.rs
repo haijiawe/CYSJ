@@ -29,10 +29,11 @@ use dimworld_contract::{
     GroupGreetingsResponse, GroupSummarizeResponse, GroupVectorIndexResponse, Health,
     ImageResponse, ImportResponse, MemoryGraphResponse, MemoryListResponse, MemoryOverviewResponse,
     MemoryRecordResponse, MemoryScopeSummary, OkResponse, PresetSavedResponse, PromptSectionInfo,
-    ProviderSummary, ProvidersResponse, RecallResponse, RestoreBackupResponse, ServerInfo,
-    ServiceFlags, SettingsResponse, StreamEvent, SummarizeResponse, TimelineDay, TimelineResponse,
-    TranslateResponse, TtsResponse, UsageResponse, VectorHitSummary, VectorHitsResponse,
-    VectorIndexResponse, VectorIndexState, VectorStatus, WorldCreatedResponse, WorldSavedResponse,
+    ProviderSummary, ProvidersResponse, RecallResponse, RestoreBackupResponse, SceneCamera,
+    ServerInfo, ServiceFlags, SettingsResponse, StreamEvent, SummarizeResponse, TimelineDay,
+    TimelineResponse, TranslateResponse, TtsResponse, UsageResponse, VectorHitSummary,
+    VectorHitsResponse, VectorIndexResponse, VectorIndexState, VectorStatus, WorldCreatedResponse,
+    WorldSavedResponse,
 };
 use dimworld_core::{
     ChatContextInput, Engine, EngineError, ExtractedFact, GroupContextInput,
@@ -368,6 +369,8 @@ mod mcp_admin;
 mod narrator;
 #[path = "creation/novel/mod.rs"]
 mod novel;
+#[path = "chat/performance.rs"]
+mod performance;
 #[path = "memory/recall.rs"]
 mod recall;
 #[path = "creation/research.rs"]

@@ -94,6 +94,35 @@ pub struct SceneCastMember {
     pub name: String,
 }
 
+/// 旁白这一拍的镜头卡。它不是正文，只描述镜头选择和场面调度。
+///
+/// 字段全部可选：模型偶尔只写正文，前端仍按普通旁白渲染；但只要模型给出
+/// 镜头，就按同一套字段落盘，避免把“景别/焦点/声音/光”写回散文里。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceneCamera {
+    /// detail / close / medium / wide；保留字符串，兼容模型自造的细分景别。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shot: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub focus: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sound: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub light: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub movement: String,
+}
+
+impl SceneCamera {
+    pub fn is_empty(&self) -> bool {
+        self.shot.is_empty()
+            && self.focus.is_empty()
+            && self.sound.is_empty()
+            && self.light.is_empty()
+            && self.movement.is_empty()
+    }
+}
+
 /// SSE 事件。`type` 字段用于前端分派，避免前端解析裸文本。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -125,6 +154,9 @@ pub enum StreamEvent {
     /// 旁白在演员生成期间才写好；前端把它插到本轮用户消息之前。
     SceneNarration {
         text: String,
+        /// 这一拍的镜头卡；旧版/纯文本旁白没有。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        camera: Option<SceneCamera>,
     },
     /// 某位演员开始生成；前端建立这一条草稿消息，不显示呼吸点动画。
     ActorStart {

@@ -5,7 +5,32 @@ import { $, $$ } from "./dom.ts";
 import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.ts";
 import { emotionForMessage, expressionUrl } from "./expressions.ts";
 import { renderNovelMessages } from "./novel.ts";
-import type { CharacterCard, ChatMessage } from "./types.ts";
+import type { CharacterCard, ChatMessage, SceneCamera } from "./types.ts";
+
+const SHOT_LABELS: Record<string, string> = {
+  close: "特写",
+  medium: "中景",
+  wide: "全景",
+  detail: "细节",
+};
+
+/** 旁白镜头条：只在有镜头卡时出现，不抢正文。 */
+export function cameraHtml(camera?: SceneCamera | null): string {
+  if (!camera) return "";
+  const fields: string[] = [];
+  const shot = String(camera.shot || "").trim();
+  if (shot) fields.push(`<span class="nc-shot">${escapeHtml(SHOT_LABELS[shot] || shot)}</span>`);
+  const focus = String(camera.focus || "").trim();
+  if (focus) fields.push(`<span class="nc-focus">${escapeHtml(focus)}</span>`);
+  const sound = String(camera.sound || "").trim();
+  if (sound) fields.push(`<span class="nc-sound">声 · ${escapeHtml(sound)}</span>`);
+  const light = String(camera.light || "").trim();
+  if (light) fields.push(`<span class="nc-light">光 · ${escapeHtml(light)}</span>`);
+  const movement = String(camera.movement || "").trim();
+  if (movement) fields.push(`<span class="nc-move">镜 · ${escapeHtml(movement)}</span>`);
+  if (!fields.length) return "";
+  return `<div class="narrator-camera">${fields.join('<span class="nc-sep">/</span>')}</div>`;
+}
 
 function assistantAvatar(character: CharacterCard | null, msg: ChatMessage) {
   const emotionUrl = character?.has_custom_avatar
@@ -180,6 +205,7 @@ export function renderGroupMessages() {
           <div class="msg-body">
             <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${msg.extra?.dimworld_aside_to ? relationLabel("低声给", msg.extra.dimworld_aside_to) : (msg.extra?.dimworld_reply_to ? relationLabel("回", msg.extra.dimworld_reply_to) : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
             ${quoteHtml}
+            ${isNarrator ? cameraHtml(msg.extra?.dimworld_camera) : ""}
             ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
           </div>

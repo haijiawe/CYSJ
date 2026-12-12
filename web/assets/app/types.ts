@@ -166,12 +166,21 @@ export interface NovelStory {
   choices: string[];
 }
 
+export interface SceneCamera {
+  shot?: string;
+  focus?: string;
+  sound?: string;
+  light?: string;
+  movement?: string;
+}
+
 export interface MessageExtra {
   story_day?: number;
   narrator?: boolean;
   speaker_id?: string;
   scene?: string;
   dimworld_hidden?: boolean;
+  dimworld_camera?: SceneCamera;
   dimworld_emotion?: string;
   dimworld_usage?: Usage;
   dimworld_reasoning?: string;
