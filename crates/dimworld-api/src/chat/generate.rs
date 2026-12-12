@@ -121,7 +121,7 @@ pub(crate) async fn generate(
         regex_rules: &regex_rules,
         card: &card,
     };
-    let (director_note, director_changed) = if request.mode == GenerateMode::Normal {
+    let (director_note, mut director_changed) = if request.mode == GenerateMode::Normal {
         let director_input = sanitize_user_input(&base_round, request.user_input.trim());
         if director_input.is_empty() {
             (None, false)
@@ -145,6 +145,24 @@ pub(crate) async fn generate(
         combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&goal));
     }
     combined_author_note = director::merge_offscreen_note(combined_author_note, &chat, &card.name);
+    // 单聊也维护一份软账本：事实、未结问题、因果和角色计划都留下来，
+    // 但渲染时不要求“必须正面回答”。它补的是连续性和后果，不是自由度。
+    if request.mode == GenerateMode::Normal
+        && !request.novel
+        && !request.user_input.trim().is_empty()
+    {
+        let ledger_turn = director::current_turn(&chat).saturating_add(1) as usize;
+        if let Some(note) = director::prepare_single_ledger(
+            &mut chat,
+            &card,
+            &chat_id,
+            request.user_input.trim(),
+            ledger_turn,
+        ) {
+            combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&note));
+            director_changed = true;
+        }
+    }
     // 小说模式的道具/承诺/公开事实是硬账，不靠提示词自觉。放在最后注入，
     // 让角色先看到本轮舞台，再被上一轮已经发生的事约束。
     if request.novel

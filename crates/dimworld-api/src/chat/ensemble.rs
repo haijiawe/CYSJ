@@ -2896,6 +2896,13 @@ fn actor_voice_note(
     } else if !is_baton {
         prefix.push_str(" 你是插话，最多两句。");
     }
+    // 群聊主发言者也要守同一套人声规则：短句、少解释、别把潜台词说破。
+    // 之前只有单聊有这套规则，群聊容易写成“这不合规矩，我知道不合规矩”
+    // 这种自我解释。接话位不塞，避免 60 字预算被规则吃光。
+    if !reaction_only {
+        prefix.push_str("\n\n");
+        prefix.push_str(performance::HUMAN_VOICE_RULES);
+    }
     if let Some(repetition) = performance::actor_repetition_note(&chat.messages, speaker_id, 8) {
         prefix.push_str("\n");
         prefix.push_str(&repetition);

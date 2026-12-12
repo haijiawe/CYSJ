@@ -1229,6 +1229,117 @@ impl SceneLedger {
         clip(&lines.join("\n"), 2_400)
     }
 
+    /// 单聊软账本：保留事实、因果、计划和未结问题，但不把“必须正面回答”
+    /// 压给角色。单聊的强项是自由接话，账本只负责“别忘了、别改口”，
+    /// 具体挡、拖、骗、走由角色自己选。
+    pub(crate) fn render_for_single_actor(&self, actor_id: &str, actor_name: &str) -> String {
+        if self.is_empty() {
+            return String::new();
+        }
+        let mut lines = vec!["【剧情软账本｜记得住，不必逐条回答】".to_string()];
+        if !self.premise.trim().is_empty() {
+            lines.push(format!("这一场的原始冲突：{}", clip(&self.premise, 220)));
+        }
+        let when = [self.time.trim(), self.location.trim()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if !when.is_empty() {
+            lines.push(format!("时间/地点：{when}"));
+        }
+        if !self.facts.is_empty() {
+            lines.push("已经发生、不能改口的事：".into());
+            for fact in self.facts.iter().rev().take(5) {
+                lines.push(format!("- {}", clip(fact, 90)));
+            }
+        }
+        let known_private = self
+            .private_facts
+            .iter()
+            .filter(|fact| {
+                fact.owners
+                    .iter()
+                    .any(|owner| owner == actor_id || owner == actor_name)
+            })
+            .rev()
+            .take(3)
+            .collect::<Vec<_>>();
+        if !known_private.is_empty() {
+            lines.push("你私下知道、别人未必知道的事：".into());
+            for fact in known_private {
+                lines.push(format!("- {}", clip(&fact.text, 110)));
+            }
+        }
+        if let Some(plan) = self
+            .plans
+            .iter()
+            .find(|plan| plan.name == actor_name || plan.name == actor_id)
+        {
+            let mut plan_line = format!(
+                "你的长期目标：{}；这一拍在做：{}",
+                clip(&plan.goal, 80),
+                clip(&plan.current_step, 100)
+            );
+            if !plan.blocker.trim().is_empty() {
+                plan_line.push_str(&format!("；卡在：{}", clip(&plan.blocker, 60)));
+            }
+            lines.push(plan_line);
+        }
+        let visible_causal = self
+            .causal
+            .iter()
+            .filter(|beat| causal_visible_to(beat, actor_id, actor_name))
+            .filter(|beat| beat.status == "open")
+            .collect::<Vec<_>>();
+        if !visible_causal.is_empty() {
+            lines.push("还没落地的因果（至少让其中一条在这一拍有可见后果）：".into());
+            for beat in visible_causal.iter().rev().take(3) {
+                let rel = if beat.kind == "reaction" && !beat.from.is_empty() {
+                    format!("（{} → {}）", beat.from, beat.to)
+                } else {
+                    String::new()
+                };
+                lines.push(format!(
+                    "- 第{}拍{}｜因：{} → 果：{}",
+                    beat.turn,
+                    rel,
+                    clip(&beat.cause, 70),
+                    if beat.effect.trim().is_empty() {
+                        "还没落地"
+                    } else {
+                        beat.effect.as_str()
+                    }
+                ));
+            }
+        }
+        let open = self
+            .open_questions
+            .iter()
+            .filter(|question| question.status == "open")
+            .collect::<Vec<_>>();
+        if !open.is_empty() {
+            lines.push("还没结的问题（可以回避、撒谎、拖延；被追问时不能装作没听过）：".into());
+            for question in open.iter().rev().take(4) {
+                lines.push(format!(
+                    "- [第{}轮] {}",
+                    question.asked_turn,
+                    clip(&question.text, 100)
+                ));
+            }
+        }
+        if !self.issues.is_empty() {
+            lines.push("连续性提醒（不用解释，别把已发生的事说反）：".into());
+            for issue in self.issues.iter().take(2) {
+                lines.push(format!("- {}", clip(issue, 130)));
+            }
+        }
+        lines.push(
+            "规则：账本只保证已经发生的事不改口；不要求逐条回答。你可以挡、拖、骗、走、动手、付代价，也可以先做自己的事；但被逼到门口的事不能当没发生。".into(),
+        );
+        clip(&lines.join("\n"), 2_200)
+    }
+
     /// 旁白只拿舞台事实，不拿未结问题的答案，避免旁白替角色回答。
     pub(crate) fn render_for_narrator(&self) -> String {
         if self.is_empty() {
@@ -2776,6 +2887,44 @@ mod tests {
         // 写回 header 后仍然能读出来。
         ledger.save(&mut chat);
         assert!(SceneLedger::load(&chat).is_some_and(|saved| !saved.plans.is_empty()));
+    }
+
+    #[test]
+    fn single_soft_ledger_allows_evasion_but_keeps_consequences() {
+        let ledger = SceneLedger {
+            premise: "巡夜人已经到门外，炉火和脚印还没处理。".into(),
+            facts: vec!["门闩被铁片撬开一道缝。".into()],
+            open_questions: vec![OpenQuestion {
+                text: "你到底是来抢丹，还是来灭口？".into(),
+                asked_turn: 2,
+                status: "open".into(),
+                answer: String::new(),
+            }],
+            causal: vec![CausalBeat {
+                turn: 3,
+                source: "player".into(),
+                cause: "玩家让沈照微决定先灭炉还是先走".into(),
+                effect: String::new(),
+                actors: vec!["沈照微".into()],
+                status: "open".into(),
+                ..Default::default()
+            }],
+            plans: vec![ActorPlan {
+                name: "沈照微".into(),
+                goal: "拿到压住魔脉的药，同时保住大师姐身份".into(),
+                current_step: "先把炉火和脚印处理掉".into(),
+                blocker: "巡夜人已经到门外".into(),
+                status: "active".into(),
+                updated_turn: 3,
+            }],
+            ..Default::default()
+        };
+        let text = ledger.render_for_single_actor("xiuxian_shen", "沈照微");
+        assert!(text.contains("可以回避、撒谎、拖延"));
+        assert!(!text.contains("必须有人正面回答"));
+        assert!(text.contains("还没落地的因果"));
+        assert!(text.contains("你的长期目标"));
+        assert!(text.contains("门闩被铁片撬开"));
     }
 
     #[test]

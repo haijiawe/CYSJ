@@ -95,6 +95,10 @@ struct DirectorState {
     /// active / done / idle。旧状态没有这个字段时按 active 处理。
     #[serde(default = "default_task_status")]
     task_status: String,
+    /// 这一拍不处理会失去什么。来自导演 advance_clock 的 consequence 或
+    /// state_patch.stakes；只给演员一句具体代价，不把整条时钟倒过去。
+    #[serde(default)]
+    stakes: String,
     /// 下一次允许自动巡场的用户轮次；economy 模式用。
     #[serde(default)]
     next_check_turn: u32,
@@ -634,6 +638,9 @@ pub(crate) fn story_pressure_note(chat: &ChatFile) -> Option<String> {
     if let Some(clue) = state.clues.last().filter(|clue| !clue.trim().is_empty()) {
         lines.push(format!("未说破的线索：{}", clip(clue, 90)));
     }
+    if !state.stakes.trim().is_empty() && task_status_of(&state) != "done" {
+        lines.push(format!("这一拍不处理的代价：{}", clip(&state.stakes, 110)));
+    }
     if lines.is_empty() {
         return None;
     }
@@ -641,6 +648,45 @@ pub(crate) fn story_pressure_note(chat: &ChatFile) -> Option<String> {
         "【这一拍的剧情压力】\n{}\n用角色自己的方式处理至少一项：挡、拖、骗、走、动手、付代价。可以拒绝、误导、拖延；不能当没发生，也不能把压力改写成设定解释。",
         lines.join("\n")
     ))
+}
+
+/// 单聊复用群导演状态机时用的临时 Group。单聊只有一个演员，场景名和
+/// 原始冲突都从聊天本身取，不能回落到角色卡自带的旧 scenario。
+fn single_group(card: &CharacterCard, chat: &ChatFile, chat_id: &str) -> Group {
+    let location = single_scene_name(chat);
+    let premise = single_premise(chat, card);
+    Group {
+        id: format!("single:{}:{}", card.id, chat_id),
+        name: "单聊".into(),
+        members: vec![card.id.clone()],
+        scene_name: Some(location),
+        scenario: Some(premise).filter(|value| !value.trim().is_empty()),
+        ..Default::default()
+    }
+}
+
+/// 单聊的软账本：复用群聊的事实/因果/计划，但渲染时去掉“必须正面回答”
+/// 这类硬约束。单聊要的是“记得住、能选择”，不是把角色变成任务机器。
+pub(crate) fn prepare_single_ledger(
+    chat: &mut ChatFile,
+    card: &CharacterCard,
+    chat_id: &str,
+    user_input: &str,
+    turn: usize,
+) -> Option<String> {
+    let group = single_group(card, chat, chat_id);
+    let cards = vec![(card.id.clone(), card.clone())];
+    let present = vec![card.name.clone()];
+    let ledger = super::continuity::SceneLedger::prepare(
+        &group, chat, &cards, &present, user_input, turn, false,
+    );
+    let note = ledger.render_for_single_actor(&card.id, &card.name);
+    ledger.apply_to_chat(chat);
+    if note.trim().is_empty() {
+        None
+    } else {
+        Some(note)
+    }
 }
 
 /// 单聊导演：没有群 cast，只允许改舞台状态，不允许落地新角色。
@@ -661,21 +707,12 @@ pub(crate) async fn run_single(
         .load_actor(&card.id)
         .ok()
         .and_then(|actor| actor.world_id);
-    // 单聊没有群场景名。优先沿用聊天 header 里已有的场景状态，避免把角色名
-    // 当成地点写进导演状态；没有场景时用“未标注”，把时间留给场景状态或模型。
-    let scene_state = chat.scene_state().unwrap_or_default();
-    let location = single_scene_name(chat);
-    let premise = single_premise(chat, card);
-    let time_of_day = scene_state.time_of_day.trim().to_string();
-    let group = Group {
-        id: format!("single:{}:{}", card.id, chat_id),
-        name: "单聊".into(),
-        members: vec![card.id.clone()],
-        world_id,
-        scene_name: Some(location),
-        scenario: Some(premise).filter(|value| !value.trim().is_empty()),
-        ..Default::default()
-    };
+    let mut group = single_group(card, chat, chat_id);
+    group.world_id = world_id;
+    let time_of_day = chat
+        .scene_state()
+        .map(|scene| scene.time_of_day.trim().to_string())
+        .unwrap_or_default();
     run_with_options(
         api,
         &group,
@@ -1197,10 +1234,10 @@ fn should_refresh_goal(input: &str) -> bool {
         return false;
     }
     const ACTION_CUES: &[&str] = &[
-        "去", "来", "找", "查", "拿", "取", "走", "回", "留", "开", "关", "闩", "锁", "藏",
-        "搬", "推", "拉", "踩", "挡", "拖", "骗", "跑", "逃", "救", "帮", "处理", "办", "动手",
-        "灭", "烧", "毁", "换", "等", "守", "引开", "钥匙", "门", "窗", "炉", "瓶", "脚印",
-        "时间", "天亮", "天黑", "任务", "条件", "代价",
+        "去", "来", "找", "查", "拿", "取", "走", "回", "留", "开", "关", "闩", "锁", "藏", "搬",
+        "推", "拉", "踩", "挡", "拖", "骗", "跑", "逃", "救", "帮", "处理", "办", "动手", "灭",
+        "烧", "毁", "换", "等", "守", "引开", "钥匙", "门", "窗", "炉", "瓶", "脚印", "时间",
+        "天亮", "天黑", "任务", "条件", "代价",
     ];
     ACTION_CUES.iter().any(|cue| text.contains(cue))
 }
@@ -1404,7 +1441,7 @@ fn director_system_prompt() -> &'static str {
 9. 玩家说“如果/假如/要不要/会不会”时，是在假设，不是已经拖延；不要因为假设推进时钟。只有玩家明确选择留下、不走、继续等，才推进。
 10. 同一场景最多新增 1 个有名字的角色；只有玩家明确点名要找第二个，才允许例外。
 11. 只要动作改变了时间、在场人物或场景，就必须在 state_patch 里写清楚；advance_clock 必须把 time 往前推。角色只能看到更新后的世界状态。
-12. 写具体动作、声音、物件、代价，不写“气氛凝固”“仿佛时间静止”“命运的齿轮”这类套话。每条变化都要有因，有可验证的后果。
+12. 写具体动作、声音、物件、代价，不写“气氛凝固”“仿佛时间静止”“命运的齿轮”这类套话。每条变化都要有因，有可验证的后果。如果这一拍不处理会失去什么，在 state_patch.stakes 写一句具体代价（例如“钥匙到手，门闩撑不过两下”“巡夜人记下你的脸”）。
 13. 只输出 JSON，不要 markdown，不要解释 JSON 之外的内容。
 14. 当前 goal 是滚动目标。玩家提出新目标时，在 state_patch.task_goal 写一句短目标；不要把第一句寒暄永远当成目标。
 15. add_scene 会真正创建一个可进入场景；只有玩家愿意走过去、或当前空间已经用尽时才用。不要连续两轮 add_scene。
@@ -1425,6 +1462,7 @@ fn director_system_prompt() -> &'static str {
     "time": "可选，新的时间描述",
     "scene": "可选，新的当前场景名；add_scene 不要用它搬当前聊天",
     "task_goal": "可选，玩家目标变化时更新当前目标",
+    "stakes": "可选，这一拍不处理会失去什么；写具体代价，不写抽象气氛",
     "present_add": ["可选，新进场人物"],
     "present_remove": ["可选，离场人物"]
   }
@@ -1996,6 +2034,7 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
             clock.value = (clock.value + step).min(3);
             let value = clock.value;
             state.events.push(omen.clone());
+            state.stakes = clip(&consequence, 120);
             Some(format!(
                 "[暗场] 时钟「{name}」推进到 {value}/3。征兆：{omen}。后果：{consequence}。"
             ))
@@ -2032,6 +2071,11 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
         && !goal.trim().is_empty()
     {
         state.task_goal = clip(goal, 120);
+    }
+    if let Some(stakes) = patch.get("stakes").and_then(Value::as_str)
+        && !stakes.trim().is_empty()
+    {
+        state.stakes = clip(stakes, 120);
     }
     if let Some(add) = patch.get("present_add").and_then(Value::as_array) {
         for name in add.iter().filter_map(Value::as_str) {
@@ -2101,6 +2145,7 @@ fn text_field(value: &Value, key: &str, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::continuity::SceneLedger;
 
     #[test]
     fn parse_json_accepts_code_fence() {
@@ -2173,6 +2218,33 @@ mod tests {
     }
 
     #[test]
+    fn single_ledger_uses_chat_scene_and_persists() {
+        let card = CharacterCard {
+            id: "xiuxian_shen".into(),
+            name: "沈照微".into(),
+            scenario: "【丹房炸炉】旧卡片场景".into(),
+            ..Default::default()
+        };
+        let mut chat = ChatFile::default();
+        chat.messages.push(ChatMessage::system(
+            "场景",
+            "[场景] 夜，灯楼后·旧丹房。炉盖错开一寸。",
+        ));
+        chat.messages.push(ChatMessage::user("玩家", "门外有人。"));
+        let note = prepare_single_ledger(&mut chat, &card, "single-ledger-test", "门外有人。", 2)
+            .expect("单聊应生成软账本");
+        assert!(
+            note.contains("旧丹房"),
+            "账本应读到聊天场景，而不是卡片旧场景"
+        );
+        assert!(note.contains("不要求逐条回答"));
+        assert!(
+            SceneLedger::load(&chat).is_some(),
+            "软账本必须写回聊天 header，下一轮还能读到"
+        );
+    }
+
+    #[test]
     fn story_pressure_note_carries_goal_clock_and_clue() {
         let mut state = DirectorState {
             task_goal: "巡夜人已到门外，半盏茶内要决定开不开门".into(),
@@ -2182,6 +2254,7 @@ mod tests {
                 steps: vec![],
             }],
             clues: vec!["有人比玩家先一步进过丹房".into()],
+            stakes: "门闩撑不过两下，钥匙一到就能进来".into(),
             ..Default::default()
         };
         let mut chat = ChatFile::default();
@@ -2190,10 +2263,13 @@ mod tests {
         assert!(note.contains("巡夜人已到门外"));
         assert!(note.contains("巡夜搜查 3/3"));
         assert!(note.contains("有人比玩家先一步进过丹房"));
+        assert!(note.contains("这一拍不处理的代价"));
+        assert!(note.contains("门闩撑不过两下"));
         assert!(note.contains("不能当没发生"));
         state.task_goal.clear();
         state.clocks.clear();
         state.clues.clear();
+        state.stakes.clear();
         save_state(&mut chat, &state);
         assert!(story_pressure_note(&chat).is_none());
     }
@@ -2210,13 +2286,18 @@ mod tests {
     #[test]
     fn single_premise_prefers_scene_system_over_card_scenario() {
         let mut chat = ChatFile::default();
-        chat.messages
-            .push(ChatMessage::system("场景", "[场景] 夜，灯楼后·旧丹房。炉盖错开一寸。"));
+        chat.messages.push(ChatMessage::system(
+            "场景",
+            "[场景] 夜，灯楼后·旧丹房。炉盖错开一寸。",
+        ));
         let card = CharacterCard {
             scenario: "【丹房炸炉】旧的卡片场景".into(),
             ..Default::default()
         };
-        assert_eq!(single_premise(&chat, &card), "[场景] 夜，灯楼后·旧丹房。炉盖错开一寸。");
+        assert_eq!(
+            single_premise(&chat, &card),
+            "[场景] 夜，灯楼后·旧丹房。炉盖错开一寸。"
+        );
         assert_eq!(single_scene_name(&chat), "未标注");
         chat.header = json!({"scene": "灯楼后·旧丹房"});
         assert_eq!(single_scene_name(&chat), "灯楼后·旧丹房");
