@@ -847,7 +847,11 @@ pub(crate) async fn generate_group_scene(
             format!("{actor_ledger}\n\n{actor_note}")
         };
         // 导演的时钟/线索/目标要变成这一拍的压力，不能只留在导演状态里。
-        let actor_note = if let Some(pressure) = director::story_pressure_note(&chat) {
+        // 接话位只给账本事实，不再塞整套压力，否则 60 字的即时反应会被
+        // 目标、时钟、代价挤满，变成第二个主发言者。
+        let actor_note = if reaction_only {
+            actor_note
+        } else if let Some(pressure) = director::story_pressure_note(&chat) {
             format!("{pressure}\n\n{actor_note}")
         } else {
             actor_note
