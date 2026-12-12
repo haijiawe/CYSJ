@@ -167,7 +167,9 @@ mod platform {
     }
 
     // 句柄只在本结构 Drop 时关闭一次，不跨线程读写。
+    // SAFETY: HANDLE 是裸指针大小的值类型，本结构独占 job 字段，只在 Drop 里关闭一次，不跨线程解引用。
     unsafe impl Send for ProcessSandbox {}
+    // SAFETY: 同上；Sync 只放行 &ProcessSandbox，本结构没有可变内部状态。
     unsafe impl Sync for ProcessSandbox {}
 
     impl ProcessSandbox {
@@ -181,12 +183,14 @@ mod platform {
         }
 
         fn create(config: &ProcessSandboxConfig) -> io::Result<Self> {
+            // SAFETY: 两个参数都允许 NULL（默认安全属性、匿名作业），返回 NULL 时下面已判空并返回错误。
             let job = unsafe { CreateJobObjectW(null(), null()) };
             if job.is_null() {
                 return Err(io::Error::last_os_error());
             }
             let sandbox = Self { job };
 
+            // SAFETY: JOBOBJECT_EXTENDED_LIMIT_INFORMATION 是 POD，全零即系统默认值，随后按配置逐字段覆盖。
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             if let Some(bytes) = config.memory_bytes.filter(|bytes| *bytes > 0) {
@@ -199,6 +203,7 @@ mod platform {
                 limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
                 limits.BasicLimitInformation.ActiveProcessLimit = count;
             }
+            // SAFETY: job 是刚创建且非空的句柄，limits 是栈上有效对象，长度用 size_of 精确给出。
             let configured = unsafe {
                 SetInformationJobObject(
                     job,
@@ -214,6 +219,7 @@ mod platform {
         }
 
         fn assign(&self, process: HANDLE) -> io::Result<()> {
+            // SAFETY: process 来自调用方传入的 tokio Child 裸句柄，job 由 self 持有，两者都活到调用结束。
             let assigned = unsafe { AssignProcessToJobObject(self.job, process) };
             if assigned == 0 {
                 return Err(io::Error::last_os_error());
@@ -225,6 +231,7 @@ mod platform {
     impl Drop for ProcessSandbox {
         fn drop(&mut self) {
             // KILL_ON_JOB_CLOSE：最后一个作业句柄关闭时整棵进程树被终止。
+            // SAFETY: self.job 是 create() 成功返回的唯一句柄，Drop 只执行一次，不存在重复关闭。
             unsafe {
                 CloseHandle(self.job);
             }
@@ -259,6 +266,7 @@ mod platform {
     }
 
     // 进程句柄只在 Drop 和 start_kill 中使用，生命周期由 Mutex 串行化。
+    // SAFETY: 进程句柄只在 &mut self 的 terminate/start_kill 与 Drop 中使用，不共享可变状态。
     unsafe impl Send for SandboxedChild {}
 
     impl SandboxedChild {
@@ -315,6 +323,7 @@ mod platform {
 
             let job = ProcessSandbox::create(config)?;
             let mut attribute_size = 0usize;
+            // SAFETY: 首次调用传空指针是文档允许的探测用法，只写出所需字节数，不解引用缓冲区。
             unsafe {
                 InitializeProcThreadAttributeList(null_mut(), 2, 0, &mut attribute_size);
             }
@@ -323,6 +332,7 @@ mod platform {
             }
             let mut attribute_buffer = vec![0usize; attribute_size.div_ceil(size_of::<usize>())];
             let attribute_list = attribute_buffer.as_mut_ptr() as *mut c_void;
+            // SAFETY: attribute_buffer 按探测出的字节数分配，指针按 usize 对齐，容量足够。
             let initialized = unsafe {
                 InitializeProcThreadAttributeList(attribute_list, 2, 0, &mut attribute_size)
             };
@@ -361,6 +371,7 @@ mod platform {
                 .enumerate()
                 {
                     let mut capability_len = capability_storage[index].len() as u32;
+                    // SAFETY: capability_storage 每格 256 字节足以容纳 well-known SID，长度参数按容量传入。
                     let created = unsafe {
                         CreateWellKnownSid(
                             sid_type,
@@ -377,6 +388,7 @@ mod platform {
                 capabilities.Capabilities = capabilities_list.as_mut_ptr();
                 capabilities.CapabilityCount = capabilities_list.len() as u32;
             }
+            // SAFETY: 属性表已初始化成功，capabilities 及其指向的 capabilities_list、capability_storage 都活到 CreateProcessW 之后。
             let updated = unsafe {
                 UpdateProcThreadAttribute(
                     attribute_list,
@@ -396,6 +408,7 @@ mod platform {
             // 句柄；把继承列表收窄到三条 stdio 管道，避免把宿主的文件、socket
             // 等句柄泄漏给不受信任的 MCP 子进程。
             let inherited: [HANDLE; 3] = [stdin_read, stdout_write, stderr_write];
+            // SAFETY: inherited 是三个有效管道句柄的数组，长度按 size_of::<HANDLE>() 计算，与元素数一致。
             let handle_list = unsafe {
                 UpdateProcThreadAttribute(
                     attribute_list,
@@ -411,6 +424,7 @@ mod platform {
                 return Err(io::Error::last_os_error());
             }
 
+            // SAFETY: STARTUPINFOEXW 是 POD，零初始化后立即补齐 cb、dwFlags、三个标准句柄和属性表指针。
             let mut startup: STARTUPINFOEXW = unsafe { zeroed() };
             startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
             startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -426,7 +440,9 @@ mod platform {
                 .as_ref()
                 .map(|block| block.as_ptr() as *const c_void)
                 .unwrap_or(null());
+            // SAFETY: PROCESS_INFORMATION 是纯输出 POD，CreateProcessW 成功时会把每个字段写满。
             let mut process_info: PROCESS_INFORMATION = unsafe { zeroed() };
+            // SAFETY: 应用名、命令行、工作目录都是 NUL 结尾宽字符串；startup 已填好；environment 为有效块或 NULL；继承句柄已由 HANDLE_LIST 限定为三条管道。
             let created = unsafe {
                 CreateProcessW(
                     application.as_ptr(),
@@ -449,12 +465,14 @@ mod platform {
                 )));
             }
             drop(attribute_guard);
+            // SAFETY: 子进程已创建，父侧不再使用这三个管道端，每个句柄在本函数里只关一次。
             unsafe {
                 CloseHandle(stdin_read);
                 CloseHandle(stdout_write);
                 CloseHandle(stderr_write);
             }
             if let Err(error) = job.assign(process_info.hProcess) {
+                // SAFETY: 加入作业失败时自行收尾，两个句柄来自刚返回的 process_info，尚未交给其他所有者。
                 unsafe {
                     TerminateProcess(process_info.hProcess, 1);
                     CloseHandle(process_info.hThread);
@@ -462,11 +480,14 @@ mod platform {
                 }
                 return Err(error);
             }
+            // SAFETY: hThread 有效且创建时带 CREATE_SUSPENDED，返回 u32::MAX 表示失败，下面已判。
             let resumed = unsafe { ResumeThread(process_info.hThread) };
+            // SAFETY: 线程句柄在恢复后不再需要，且只在这里关闭一次。
             unsafe {
                 CloseHandle(process_info.hThread);
             }
             if resumed == u32::MAX {
+                // SAFETY: 恢复失败时终止挂起的进程并关闭进程句柄，此时句柄尚未被其他结构持有。
                 unsafe {
                     TerminateProcess(process_info.hProcess, 1);
                     CloseHandle(process_info.hProcess);
@@ -474,8 +495,11 @@ mod platform {
                 return Err(io::Error::last_os_error());
             }
 
+            // SAFETY: stdin_write 是新管道的写端，所有权在此转交给 File，之后由 File 负责关闭。
             let stdin = unsafe { std::fs::File::from_raw_handle(stdin_write as RawHandle) };
+            // SAFETY: stdout_read 同理，转交后 PipePair 用 forget 放弃所有权，不会二次关闭。
             let stdout = unsafe { std::fs::File::from_raw_handle(stdout_read as RawHandle) };
+            // SAFETY: stderr_read 同理，与上面两个句柄互不相同。
             let stderr = unsafe { std::fs::File::from_raw_handle(stderr_read as RawHandle) };
             // 父进程侧句柄已转交给 std::fs::File；PipePair 不能再关一遍。
             std::mem::forget(stdin_pipe);
@@ -501,6 +525,7 @@ mod platform {
         }
 
         fn terminate(&self) {
+            // SAFETY: self.process 是 spawn 成功时保存的进程句柄；TerminateProcess 与 Wait 都接受已终止进程，可重复调用。
             unsafe {
                 TerminateProcess(self.process, 1);
                 // 等进程真正退出再让 AppContainer profile / ACE 清理，
@@ -513,6 +538,7 @@ mod platform {
     impl Drop for SandboxedChild {
         fn drop(&mut self) {
             self.terminate();
+            // SAFETY: 进程句柄由本结构独占，Drop 是唯一关闭点。
             unsafe {
                 CloseHandle(self.process);
             }
@@ -525,6 +551,7 @@ mod platform {
 
     impl Drop for ProcThreadAttributeGuard {
         fn drop(&mut self) {
+            // SAFETY: list 由 InitializeProcThreadAttributeList 初始化成功后才交给 guard，guard 只 drop 一次。
             unsafe {
                 DeleteProcThreadAttributeList(self.list as *mut _);
             }
@@ -545,6 +572,7 @@ mod platform {
             };
             let mut read = null_mut();
             let mut write = null_mut();
+            // SAFETY: 两个输出指针指向本栈帧变量，SECURITY_ATTRIBUTES 有效且 nLength 正确。
             let created = unsafe { CreatePipe(&mut read, &mut write, &attributes, 0) };
             if created == 0 {
                 return Err(io::Error::last_os_error());
@@ -553,6 +581,7 @@ mod platform {
         }
 
         fn make_parent_read_non_inheritable(&self) -> io::Result<()> {
+            // SAFETY: self.read 是 CreatePipe 成功返回的有效句柄。
             let ok = unsafe { SetHandleInformation(self.read, HANDLE_FLAG_INHERIT, 0) };
             if ok == 0 {
                 return Err(io::Error::last_os_error());
@@ -561,6 +590,7 @@ mod platform {
         }
 
         fn make_parent_write_non_inheritable(&self) -> io::Result<()> {
+            // SAFETY: self.write 同理。
             let ok = unsafe { SetHandleInformation(self.write, HANDLE_FLAG_INHERIT, 0) };
             if ok == 0 {
                 return Err(io::Error::last_os_error());
@@ -575,6 +605,7 @@ mod platform {
 
     impl Drop for PipePair {
         fn drop(&mut self) {
+            // SAFETY: PipePair 独占两个句柄，drop 前判空；转交给 File 的三条已在 forget 后不再归这里管。
             unsafe {
                 if !self.read.is_null() {
                     CloseHandle(self.read);
@@ -604,6 +635,7 @@ mod platform {
             let display = wide_str("Dimworld MCP sandbox");
             let description = wide_str("Dimworld MCP stdio sandbox");
             let mut sid: PSID = null_mut();
+            // SAFETY: 三个宽字符串都以 NUL 结尾，sid 输出指针指向栈变量，容量参数按文档传 0。
             let mut result = unsafe {
                 CreateAppContainerProfile(
                     name_wide.as_ptr(),
@@ -620,6 +652,7 @@ mod platform {
                         "创建 AppContainer 配置失败: HRESULT 0x{result:08X}"
                     )));
                 }
+                // SAFETY: 名称宽字符串有效；sid 由系统分配，失败时下面返回错误，成功则交给 guard 统一 FreeSid。
                 result = unsafe {
                     DeriveAppContainerSidFromAppContainerName(name_wide.as_ptr(), &mut sid)
                 };
@@ -669,6 +702,7 @@ mod platform {
                 }
             }
             let name = wide_str(&self.name);
+            // SAFETY: profile 名与创建时一致，sid 由系统分配必须 FreeSid，guard 只 drop 一次。
             unsafe {
                 DeleteAppContainerProfile(name.as_ptr());
                 FreeSid(self.sid);
@@ -710,6 +744,7 @@ mod platform {
         let path_wide = wide_os(path.as_os_str());
         let mut old_dacl: *mut ACL = null_mut();
         let mut descriptor = null_mut();
+        // SAFETY: 路径是 NUL 结尾宽字符串，只使用 old_dacl 与 descriptor 两个输出，返回 0 时两者都由系统分配。
         let result = unsafe {
             GetNamedSecurityInfoW(
                 path_wide.as_ptr(),
@@ -738,13 +773,16 @@ mod platform {
             },
         };
         let mut new_dacl: *mut ACL = null_mut();
+        // SAFETY: entry 是栈上完整初始化的 EXPLICIT_ACCESS_W，old_dacl 来自上一步，new_dacl 是有效输出指针。
         let result = unsafe { SetEntriesInAclW(1, &entry, old_dacl, &mut new_dacl) };
         if result != 0 {
+            // SAFETY: descriptor 由 GetNamedSecurityInfoW 分配，必须在任何返回路径上 LocalFree 一次。
             unsafe {
                 LocalFree(descriptor as HLOCAL);
             }
             return Err(io::Error::from_raw_os_error(result as i32));
         }
+        // SAFETY: 路径有效，new_dacl 由 SetEntriesInAclW 生成且长度自描述，信息类别与对象类型匹配。
         let result = unsafe {
             SetNamedSecurityInfoW(
                 path_wide.as_ptr(),
@@ -756,6 +794,7 @@ mod platform {
                 null_mut(),
             )
         };
+        // SAFETY: 两个指针都由系统分配且只在这里释放一次，SetNamedSecurityInfoW 已把 DACL 复制进安全描述符。
         unsafe {
             LocalFree(new_dacl as HLOCAL);
             LocalFree(descriptor as HLOCAL);

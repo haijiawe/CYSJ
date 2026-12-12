@@ -40,6 +40,8 @@ struct WinSystemTime {
 }
 
 #[cfg(windows)]
+// SAFETY: 声明与 kernel32 导出的 GetLocalTime 签名一致（单个输出指针、system 调用约定），
+// 只在这里使用，调用点保证指针指向可写的 SYSTEMTIME。
 unsafe extern "system" {
     fn GetLocalTime(time: *mut WinSystemTime);
 }
@@ -67,6 +69,8 @@ pub fn macro_time_now() -> MacroTime {
             second: 0,
             milliseconds: 0,
         };
+        // SAFETY: raw 是本栈帧里已初始化的 WinSystemTime，GetLocalTime 只写入不读取，
+        // 指针在整个调用期间有效。
         unsafe { GetLocalTime(&mut raw) };
         let weekday = WEEKDAYS
             .get(raw.day_of_week as usize)
@@ -150,8 +154,11 @@ fn weekday_from_days(days: i64) -> &'static str {
 /// 退回 UTC，宁可差几个小时也不要让宏渲染直接崩掉。
 #[cfg(all(not(windows), unix))]
 fn unix_local_parts(seconds: i64) -> (i64, u32, u32, u32, u32, &'static str) {
+    // SAFETY: libc::tm 是纯 POD，全零即合法初值，localtime_r 会覆写每个字段。
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     let stamp: libc::time_t = seconds as libc::time_t;
+    // SAFETY: stamp 与 tm 都在本栈帧，指针在调用期间有效；localtime_r 只读 stamp、
+    // 只写 tm，返回 NULL 时下方已按 UTC 回退。
     let local = unsafe { libc::localtime_r(&stamp, &mut tm) };
     if local.is_null() {
         let days = seconds.div_euclid(86_400);
