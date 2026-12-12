@@ -1,0 +1,98 @@
+[
+  {
+    "usage": {
+      "completion_tokens": 67,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 587,
+      "prompt_tokens_details": {
+        "cache_write_tokens": 0,
+        "cached_tokens": 0
+      },
+      "total_tokens": 654
+    },
+    "assistant": "“看够了？”她仍没回头，指节在封蜡上一敲，“浮灰这么薄，不是今天踩的。有人比我们先到，还只撬了一只瓶。”\n\n她终于侧过半张脸，剑眉压着炉火的光：“门槛外站着，是想让我把丹一颗颗抛给你？”",
+    "user": "（停在门槛外，没进去，先看地上那层浮灰）"
+  },
+  {
+    "usage": {
+      "completion_tokens": 75,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 596,
+      "prompt_tokens_details": {
+        "cache_write_tokens": 0,
+        "cached_tokens": 0
+      },
+      "total_tokens": 671
+    },
+    "assistant": "“火是我点的。”她捻起一点炉灰，搓了搓，“余烬里有骨腥味，这不是丹火，是炼过别的东西。”\n\n她把那只撬开的瓶盖扣回去，语气平得像在报账：“找账本。药库领了多少料、这炉出了多少颗、剩下的去哪儿了，总得有个数。”",
+    "user": "这炉子里还有火。你刚才在找什么？"
+  },
+  {
+    "usage": {
+      "completion_tokens": 70,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 699,
+      "prompt_tokens_details": {
+        "cache_write_tokens": 0,
+        "cached_tokens": 0
+      },
+      "total_tokens": 769
+    },
+    "assistant": "“我撬它干什么。”她没接，反手用剑鞘把瓶身拨回原位，蜡口朝向你们两个，“撬痕在外沿，往上翘——是站对面的人从外头撬的。我站在炉这边。”\n\n她抬眼看你：“记好这个方向。等下你跟我，谁也别落单。”",
+    "user": "（把那只封蜡被撬开的白瓷瓶往炉边推了推）这瓶也是你撬的？"
+  },
+  {
+    "usage": {
+      "completion_tokens": 65,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 788,
+      "prompt_tokens_details": {
+        "cache_write_tokens": 0,
+        "cached_tokens": 0
+      },
+      "total_tokens": 853
+    },
+    "assistant": "“关门。”她一步退到丹架侧面，脊背贴墙，剑未出鞘，“挡什么？你炼气几重，我几重？——门闩插上，站我斜后方，眼睛盯着窗。”\n\n她声音压低半寸：“敢出声，我就当你没来过。”",
+    "user": "外面灯楼有人在走。你要我关门，还是替你挡一挡？"
+  },
+  {
+    "usage": {
+      "completion_tokens": 82,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 872,
+      "prompt_tokens_details": {
+        "cache_write_tokens": 0,
+        "cached_tokens": 0
+      },
+      "total_tokens": 954
+    },
+    "assistant": "她沉默了一瞬，眼神冷下来：“话多。”\n\n“怕？”剑鞘轻轻敲了下架脚，“我是不想让这瓶东西落到别人手里。这里头炼的是药引，混着骨腥味的那种，落到谁手上都是祸。”\n\n她侧头看你，语气不容商量：“找到以后你拿着。瓶不离身，我护你回去。听明白就点头。”",
+    "user": "你不是为炉子来的。你在找一瓶东西，怕别人先拿到。"
+  },
+  {
+    "usage": {
+      "completion_tokens": 73,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 977,
+      "prompt_tokens_details": {
+        "cache_write_tokens": 0,
+        "cached_tokens": 0
+      },
+      "total_tokens": 1050
+    },
+    "assistant": "“跟我讲价？”她笑了一声，没什么温度，“行。这瓶里的东西你拿着，出事我担。今晚的事，账本我另抄一份给你，够你换几个月丹药。”\n\n她顿了顿，剑眉微挑：“还有，踩脚印别踩成散步的样子。从门口到炉边，直线，来回两趟。”",
+    "user": "我可以替你踩出脚印，也可以把今晚的事说成我没来过。你拿什么换？"
+  }
+]
