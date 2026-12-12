@@ -571,6 +571,78 @@ pub(crate) async fn run(
     .await
 }
 
+/// 单聊当前地点。`scene_state` 没有时回落到聊天 header 的 `scene`，
+/// 旧会话和前端直接写场景名的会话都能被导演看见。
+fn single_scene_name(chat: &ChatFile) -> String {
+    let from_state = chat
+        .scene_state()
+        .map(|scene| scene.location.trim().to_string())
+        .unwrap_or_default();
+    if !from_state.is_empty() {
+        return from_state;
+    }
+    chat.header
+        .get("scene")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("未标注")
+        .to_string()
+}
+
+/// 单聊导演的原始冲突。优先用聊天里的场景 system，其次场景备注，
+/// 最后才回落到角色卡 scenario；否则新场景会被卡片自带的旧场景带偏。
+fn single_premise(chat: &ChatFile, card: &CharacterCard) -> String {
+    let from_state = chat
+        .scene_state()
+        .map(|scene| scene.notes.trim().to_string())
+        .unwrap_or_default();
+    if !from_state.is_empty() {
+        return from_state;
+    }
+    if let Some(message) = chat
+        .messages
+        .iter()
+        .find(|message| message.is_system && message.mes.contains("[场景]"))
+    {
+        return message.mes.trim().to_string();
+    }
+    if let Some(message) = chat
+        .messages
+        .iter()
+        .find(|message| message.is_system && !message.mes.trim().is_empty())
+    {
+        return message.mes.trim().to_string();
+    }
+    card.scenario.trim().to_string()
+}
+
+/// 单聊导演给演员的“这一拍压力”：只传当前目标、最紧的时钟和最后一条
+/// 未说破线索，不把导演的完整状态倒给角色。角色可以拒绝、拖延、误导，
+/// 但不能把已经逼到门口的事当成没发生。
+pub(crate) fn story_pressure_note(chat: &ChatFile) -> Option<String> {
+    let state = load_state(chat);
+    let mut lines = Vec::new();
+    if !state.task_goal.trim().is_empty() && task_status_of(&state) != "done" {
+        lines.push(format!("当前目标：{}", clip(&state.task_goal, 100)));
+    }
+    if let Some(clock) = state.clocks.iter().max_by_key(|clock| clock.value)
+        && clock.value > 0
+    {
+        lines.push(format!("时钟：{} {}/3", clock.name, clock.value));
+    }
+    if let Some(clue) = state.clues.last().filter(|clue| !clue.trim().is_empty()) {
+        lines.push(format!("未说破的线索：{}", clip(clue, 90)));
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "【这一拍的剧情压力】\n{}\n用角色自己的方式处理至少一项：挡、拖、骗、走、动手、付代价。可以拒绝、误导、拖延；不能当没发生，也不能把压力改写成设定解释。",
+        lines.join("\n")
+    ))
+}
+
 /// 单聊导演：没有群 cast，只允许改舞台状态，不允许落地新角色。
 ///
 /// 用一张临时 Group 复用同一套导演状态机，但 `allow_cast=false` 会在提示词
@@ -592,20 +664,16 @@ pub(crate) async fn run_single(
     // 单聊没有群场景名。优先沿用聊天 header 里已有的场景状态，避免把角色名
     // 当成地点写进导演状态；没有场景时用“未标注”，把时间留给场景状态或模型。
     let scene_state = chat.scene_state().unwrap_or_default();
-    let location = scene_state.location.trim();
-    let scene_name = if location.is_empty() {
-        "未标注".to_string()
-    } else {
-        location.to_string()
-    };
+    let location = single_scene_name(chat);
+    let premise = single_premise(chat, card);
     let time_of_day = scene_state.time_of_day.trim().to_string();
     let group = Group {
         id: format!("single:{}:{}", card.id, chat_id),
         name: "单聊".into(),
         members: vec![card.id.clone()],
         world_id,
-        scene_name: Some(scene_name),
-        scenario: Some(card.scenario.clone()).filter(|value| !value.trim().is_empty()),
+        scene_name: Some(location),
+        scenario: Some(premise).filter(|value| !value.trim().is_empty()),
         ..Default::default()
     };
     run_with_options(
@@ -2092,6 +2160,47 @@ mod tests {
         assert!(prompt.contains("私有记忆"));
         assert!(prompt.contains("内心"));
         assert!(prompt.contains("不能直接写进场景"));
+    }
+
+    #[test]
+    fn story_pressure_note_carries_goal_clock_and_clue() {
+        let mut state = DirectorState {
+            task_goal: "巡夜人已到门外，半盏茶内要决定开不开门".into(),
+            clocks: vec![ClockState {
+                name: "巡夜搜查".into(),
+                value: 3,
+                steps: vec![],
+            }],
+            clues: vec!["有人比玩家先一步进过丹房".into()],
+            ..Default::default()
+        };
+        let mut chat = ChatFile::default();
+        save_state(&mut chat, &state);
+        let note = story_pressure_note(&chat).expect("有目标/时钟/线索时应生成压力注");
+        assert!(note.contains("巡夜人已到门外"));
+        assert!(note.contains("巡夜搜查 3/3"));
+        assert!(note.contains("有人比玩家先一步进过丹房"));
+        assert!(note.contains("不能当没发生"));
+        state.task_goal.clear();
+        state.clocks.clear();
+        state.clues.clear();
+        save_state(&mut chat, &state);
+        assert!(story_pressure_note(&chat).is_none());
+    }
+
+    #[test]
+    fn single_premise_prefers_scene_system_over_card_scenario() {
+        let mut chat = ChatFile::default();
+        chat.messages
+            .push(ChatMessage::system("场景", "[场景] 夜，灯楼后·旧丹房。炉盖错开一寸。"));
+        let card = CharacterCard {
+            scenario: "【丹房炸炉】旧的卡片场景".into(),
+            ..Default::default()
+        };
+        assert_eq!(single_premise(&chat, &card), "[场景] 夜，灯楼后·旧丹房。炉盖错开一寸。");
+        assert_eq!(single_scene_name(&chat), "未标注");
+        chat.header = json!({"scene": "灯楼后·旧丹房"});
+        assert_eq!(single_scene_name(&chat), "灯楼后·旧丹房");
     }
 
     #[test]

@@ -334,6 +334,10 @@ fn append_play_craft(request: &mut dimworld_llm::ChatRequest, chat: &ChatFile, c
     craft.push_str(performance::HUMAN_VOICE_RULES);
     craft.push_str("\n\n");
     craft.push_str(performance::SINGLE_CAMERA_RULES);
+    if let Some(note) = director::story_pressure_note(chat) {
+        craft.push_str("\n\n");
+        craft.push_str(&note);
+    }
     if let Some(note) = performance::actor_repetition_note(&chat.messages, character_id, 8) {
         craft.push_str("\n\n");
         craft.push_str(&note);
@@ -1235,6 +1239,28 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn craft_includes_director_story_pressure() {
+        let mut chat = ChatFile::default();
+        chat.header = serde_json::json!({
+            "chat_metadata": {
+                "dimworld_director": {
+                    "task_goal": "巡夜人已到门外，半盏茶内要决定开不开门",
+                    "clocks": [{"name": "巡夜搜查", "value": 3}],
+                    "clues": ["有人比玩家先一步进过丹房"]
+                }
+            }
+        });
+        let mut request = ChatRequest {
+            messages: vec![InMessage::new("system", "卡里的设定")],
+            ..Default::default()
+        };
+        append_play_craft(&mut request, &chat, "shen");
+        assert!(request.messages[0].content.contains("【这一拍的剧情压力】"));
+        assert!(request.messages[0].content.contains("巡夜搜查 3/3"));
+        assert!(request.messages[0].content.contains("不能当没发生"));
     }
 
     #[test]
