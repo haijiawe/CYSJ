@@ -1044,37 +1044,51 @@ impl Engine {
         let payload = format!(
             "上下文：{context_hint}\n\n只能从下面的 transcript 抽取；不要引用 transcript 之外的信息。\n\n{transcript}"
         );
-        let request = ChatRequest {
-            model: self.config.model.clone(),
-            messages: vec![
-                InMessage::new("system", system),
-                InMessage::new("user", payload),
-            ],
-            temperature: 0.15,
-            top_p: 0.9,
-            // 推理模型会先烧掉一大段思考再吐 JSON；900 token 的旧预算在免费模型上
-            // 经常只出思考、不出数组，抽取直接报“找不到 JSON 数组”。给足 4k。
-            max_tokens: Some(4_096),
-            frequency_penalty: 0.0,
-            presence_penalty: 0.0,
-            top_k: None,
-            min_p: 0.0,
-            repetition_penalty: 1.0,
-            dynatemp_range: 0.0,
-            dynatemp_exponent: 1.0,
-            logit_bias: std::collections::BTreeMap::new(),
-            reasoning_effort: None,
-            stop: Vec::new(),
-            tools: Vec::new(),
-        };
-        let mut stream = self.model.stream_chat(request).await?;
-        let mut text = String::new();
-        while let Some(chunk) = stream.next().await {
-            if let ChatDelta::Content(piece) = chunk? {
-                text.push_str(&piece);
+        let mut last_error = None;
+        for attempt in 0..2 {
+            let system_prompt = if attempt == 0 {
+                system.to_string()
+            } else {
+                format!(
+                    "{system}\n上一次输出没有 JSON 数组。这次只输出数组本身，第一个字符必须是 [，不要任何解释。"
+                )
+            };
+            let request = ChatRequest {
+                model: self.config.model.clone(),
+                messages: vec![
+                    InMessage::new("system", system_prompt),
+                    InMessage::new("user", payload.clone()),
+                ],
+                temperature: if attempt == 0 { 0.15 } else { 0.0 },
+                top_p: 0.9,
+                // 推理模型会先烧掉一大段思考再吐 JSON；900 token 的旧预算在免费模型上
+                // 经常只出思考、不出数组，抽取直接报“找不到 JSON 数组”。给足 4k。
+                max_tokens: Some(4_096),
+                frequency_penalty: 0.0,
+                presence_penalty: 0.0,
+                top_k: None,
+                min_p: 0.0,
+                repetition_penalty: 1.0,
+                dynatemp_range: 0.0,
+                dynatemp_exponent: 1.0,
+                logit_bias: std::collections::BTreeMap::new(),
+                reasoning_effort: None,
+                stop: Vec::new(),
+                tools: Vec::new(),
+            };
+            let mut stream = self.model.stream_chat(request).await?;
+            let mut text = String::new();
+            while let Some(chunk) = stream.next().await {
+                if let ChatDelta::Content(piece) = chunk? {
+                    text.push_str(&piece);
+                }
+            }
+            match parse_extracted_facts(&text) {
+                Ok(facts) => return Ok(facts),
+                Err(err) => last_error = Some(err),
             }
         }
-        parse_extracted_facts(&text)
+        Err(last_error.unwrap_or_else(|| EngineError::BadMemoryOutput("记忆抽取没有输出".into())))
     }
 
     /// 用当前模型翻译一段文本。它不写聊天，只返回候选译文；
