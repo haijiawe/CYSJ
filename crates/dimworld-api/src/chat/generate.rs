@@ -512,6 +512,7 @@ async fn run_generation(
     // 能留出正文空间。两次都没有正文才向客户端报错。
     let mut attempt = 0;
     let mut novel_retry = false;
+    let mut leak_retry = false;
     let (reply, text) = loop {
         attempt += 1;
         let mut stream = match tokio::time::timeout(
@@ -574,6 +575,22 @@ async fn run_generation(
             )
             .await;
             return;
+        }
+        // 上游偶发把英文 token 塞进中文正文（“卯时Cfg刻”“目光 swiftly 从…”），
+        // 落盘后整段沉浸感就毁了。重试一次并明确要求只写中文；再犯就照常
+        // 落盘留日志，不把用户卡死在重试里。
+        let leaks = latin_leak_tokens(&text, &generation.card);
+        if !leaks.is_empty() {
+            if !leak_retry {
+                leak_retry = true;
+                request.messages.push(dimworld_llm::InMessage::new(
+                    "system",
+                    "上一轮正文混进了英文单词，破坏了中文语境。本轮只写简体中文，专有名词除外。",
+                ));
+                tracing::warn!(?leaks, attempt, "正文混入英文碎片，重试一次");
+                continue;
+            }
+            tracing::warn!(?leaks, attempt, "重试后仍有英文碎片，按原文落盘");
         }
         // 小说回合被上游从中间截断时，正文看起来仍非空；但缺选项或最后一块
         // 只有半句，直接落盘会变成一页断稿。自动重试一次更完整的输出。
@@ -1028,9 +1045,105 @@ pub(crate) fn sse_event(event: &StreamEvent) -> Event {
     Event::default().data(serde_json::to_string(event).unwrap_or_else(|_| "{}".into()))
 }
 
+/// 中文正文里混进来的英文碎片。
+///
+/// 只挑“中文占主导、且这个拉丁词不在角色卡自带词汇（名字、作者、标签）里”
+/// 的情况：英文角色或双语卡不拦，卡里本来就有的专名（如 `Lyra`）也放行。
+fn latin_leak_tokens(text: &str, card: &CharacterCard) -> Vec<String> {
+    let cjk = text.chars().filter(|ch| is_cjk(*ch)).count();
+    if cjk == 0 {
+        return Vec::new();
+    }
+    let allowed = card_latin_words(card);
+    let mut leaks = Vec::new();
+    let mut word = String::new();
+    for ch in text.chars().chain(std::iter::once(' ')) {
+        if ch.is_ascii_alphabetic() {
+            word.push(ch);
+            continue;
+        }
+        if word.len() >= 2 {
+            let lowered = word.to_ascii_lowercase();
+            if !allowed.contains(&lowered) {
+                leaks.push(word.clone());
+            }
+        }
+        word.clear();
+    }
+    leaks
+}
+
+fn is_cjk(ch: char) -> bool {
+    matches!(ch as u32, 0x4E00..=0x9FFF | 0x3400..=0x4DBF)
+}
+
+/// 角色卡里本来就写着的拉丁词，正文里出现不算混入。
+fn card_latin_words(card: &CharacterCard) -> Vec<String> {
+    let mut words = Vec::new();
+    for field in [&card.name, &card.creator] {
+        let mut word = String::new();
+        for ch in field.chars().chain(std::iter::once(' ')) {
+            if ch.is_ascii_alphabetic() {
+                word.push(ch);
+                continue;
+            }
+            if word.len() >= 2 {
+                words.push(word.to_ascii_lowercase());
+            }
+            word.clear();
+        }
+    }
+    for tag in &card.tags {
+        let mut word = String::new();
+        for ch in tag.chars().chain(std::iter::once(' ')) {
+            if ch.is_ascii_alphabetic() {
+                word.push(ch);
+                continue;
+            }
+            if word.len() >= 2 {
+                words.push(word.to_ascii_lowercase());
+            }
+            word.clear();
+        }
+    }
+    for common in [
+        "ok", "okay", "npc", "hp", "mp", "ai", "cg", "app", "vpn", "gpt", "wifi", "id", "tv", "pc",
+        "url", "api",
+    ] {
+        words.push(common.to_string());
+    }
+    words
+}
+
 #[cfg(test)]
 mod tests {
-    use super::strip_think_blocks;
+    use super::{latin_leak_tokens, strip_think_blocks};
+    use dimworld_domain::CharacterCard;
+
+    #[test]
+    fn flags_english_tokens_inside_chinese_reply() {
+        let card = CharacterCard::default();
+        assert_eq!(
+            latin_leak_tokens("卯时Cfg刻前不得入丹房。", &card),
+            vec!["Cfg"]
+        );
+        assert!(
+            latin_leak_tokens("目光 swiftly 从你肩头滑落。", &card)
+                .contains(&"swiftly".to_string())
+        );
+        assert!(latin_leak_tokens("你先说。 who。", &card).contains(&"who".to_string()));
+    }
+
+    #[test]
+    fn allows_latin_names_from_card_and_english_body() {
+        let card = CharacterCard {
+            name: "Lyra".into(),
+            description: "北境旅店的老板娘".into(),
+            ..Default::default()
+        };
+        assert!(latin_leak_tokens("Lyra 把你让进屋里，炉火正旺。", &card).is_empty());
+        assert!(latin_leak_tokens("The innkeeper smiles and pours you ale.", &card).is_empty());
+    }
 
     #[test]
     fn strips_closed_think_block_before_body() {
