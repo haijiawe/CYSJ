@@ -52,7 +52,13 @@ fn config() -> &'static RwLock<Vec<HookSpec>> {
 }
 
 fn client() -> &'static reqwest::Client {
-    CLIENT.get_or_init(reqwest::Client::new)
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            // 本地监听器也可能 30x 跳到别处，不跟。
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
 }
 
 /// 启动时调用一次；数据目录只认第一次，之后 reload 都读同一份。
