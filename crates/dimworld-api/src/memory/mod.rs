@@ -1,6 +1,7 @@
 //! 记忆：抽取、去重、CRUD、按 scope 召回、上下文预览，以及后台自动维护。
 
 use super::*;
+use dimworld_contract::{MemoryGraphEdge, MemoryGraphNode};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ContextRequest {
@@ -374,6 +375,136 @@ pub(crate) fn memory_texts_near_duplicate(left: &str, right: &str) -> bool {
     union > 0 && intersection as f32 / union as f32 >= 0.8
 }
 
+fn clip_memory_text(value: &str, max_chars: usize) -> String {
+    value.trim().chars().take(max_chars).collect()
+}
+
+fn belief_trust_delta(text: &str, confidence: f32) -> i32 {
+    let positive = ["信任", "亲近", "好感", "喜欢", "盟友", "合作", "认可", "尊敬", "救"];
+    let negative = ["戒备", "敌意", "恨", "杀", "背叛", "威胁", "骗", "偷", "抢", "伤"];
+    let mut raw = 0i32;
+    for word in positive {
+        if text.contains(word) {
+            raw += 6;
+        }
+    }
+    for word in negative {
+        if text.contains(word) {
+            raw -= 8;
+        }
+    }
+    (raw as f32 * confidence.clamp(0.0, 1.0)).round() as i32
+}
+
+/// 自动抽取到“关系”类事实后，把角色对目标的信任和态度写回聊天 header。
+/// 只更新单聊；群聊的关系边容易把“谁对谁”搞混，先不静默改群认知。
+fn relationship_target_id(
+    record_text: &str,
+    subject: Option<&str>,
+    character_id: &str,
+    aliases: &[(String, String)],
+) -> String {
+    let subject = subject.unwrap_or("user");
+    let subject_id = if subject == "user" {
+        "user"
+    } else if let Some(id) = subject.strip_prefix("character:") {
+        id
+    } else {
+        subject
+    };
+    if subject_id != character_id {
+        return subject_id.to_string();
+    }
+    let self_alias = format!("character:{character_id}");
+    aliases
+        .iter()
+        .filter(|(name, id)| id != character_id && id != &self_alias && !name.trim().is_empty())
+        .find(|(name, _)| record_text.contains(name))
+        .map(|(_, id)| id.clone())
+        .unwrap_or_else(|| "user".to_string())
+}
+
+fn apply_belief_updates(
+    state: &Arc<ApiState>,
+    scope: &MemoryScope,
+    records: &[MemoryRecord],
+    aliases: &[(String, String)],
+) -> Result<(), ApiError> {
+    let MemoryScope::Chat {
+        character_id,
+        chat_id,
+    } = scope
+    else {
+        return Ok(());
+    };
+    let relationships: Vec<&MemoryRecord> = records
+        .iter()
+        .filter(|record| {
+            record.kind == MemoryKind::Relationship && record.status == MemoryStatus::Active
+        })
+        .collect();
+    if relationships.is_empty() {
+        return Ok(());
+    }
+    let mut chat = state
+        .engine
+        .store
+        .load_chat(character_id, chat_id)
+        .map_err(ApiError::from_store)?;
+    let mut beliefs = chat.actor_beliefs();
+    let mut changed = false;
+    for record in relationships {
+        // 记忆抽取的 subject 是“这条记忆属于谁”，关系事实通常属于角色自己；
+        // belief 需要的是“角色对谁”，所以关系主体是角色时从正文里找别名反推目标。
+        let target_id = relationship_target_id(
+            &record.text,
+            record.subject.as_deref(),
+            character_id,
+            aliases,
+        );
+        if target_id == *character_id {
+            continue;
+        }
+        let marker = format!("自动抽取:{}", record.id);
+        let attitude = clip_memory_text(&record.text, 400);
+        let delta = belief_trust_delta(&record.text, record.confidence);
+        if let Some(existing) = beliefs
+            .iter_mut()
+            .find(|belief| belief.actor_id == *character_id && belief.target_id == target_id)
+        {
+            if existing.notes.contains(&marker) {
+                continue;
+            }
+            existing.attitude = attitude;
+            existing.trust = (existing.trust + delta).clamp(-100, 100);
+            existing.notes = clip_memory_text(
+                &format!("{}；{} {}", existing.notes, marker, record.text),
+                1000,
+            );
+            changed = true;
+        } else {
+            beliefs.push(dimworld_domain::ActorBelief {
+                actor_id: character_id.clone(),
+                target_id: target_id.to_string(),
+                attitude,
+                trust: delta.clamp(-30, 30),
+                knows: Vec::new(),
+                notes: format!("{marker} {}", record.text),
+            });
+            changed = true;
+        }
+    }
+    if changed {
+        chat.set_actor_beliefs(&beliefs);
+        state
+            .engine
+            .store
+            .save_chat(character_id, chat_id, &chat)
+            .map_err(ApiError::from_store)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn save_extracted_facts(
     state: &Arc<ApiState>,
     scope: &MemoryScope,
@@ -486,6 +617,9 @@ pub(crate) fn save_extracted_facts(
         saved.push(saved_record);
     }
     if !saved.is_empty() {
+        if let Err(err) = apply_belief_updates(state, scope, &saved, subject_aliases) {
+            tracing::warn!(error = %err.message, "自动更新角色认知失败");
+        }
         crate::hooks::emit(
             "memory_extracted",
             serde_json::json!({
@@ -853,6 +987,200 @@ pub(crate) async fn list_memory(
         owner,
         records,
     }))
+}
+
+pub(crate) async fn memory_graph(
+    State(state): State<Arc<ApiState>>,
+    Query(query): Query<MemoryListQuery>,
+) -> Result<Json<MemoryGraphResponse>, ApiError> {
+    let scope = scope_from_query(&query)?;
+    let records = state
+        .engine
+        .store
+        .load_memory(&scope)
+        .map_err(ApiError::from_store)?;
+    let status = query.status.as_deref().unwrap_or("active");
+    let records = filter_memory_records(
+        records,
+        query.subject.as_deref(),
+        query.q.as_deref(),
+        Some(status),
+        query.limit.unwrap_or(100).min(500),
+    );
+    let root_label = match &scope {
+        MemoryScope::Character { character_id } | MemoryScope::Chat { character_id, .. } => state
+            .engine
+            .store
+            .load_character(character_id)
+            .map(|card| card.name)
+            .unwrap_or_else(|_| character_id.clone()),
+        MemoryScope::Group { group_id } => state
+            .engine
+            .store
+            .load_group(group_id)
+            .map(|group| group.name)
+            .unwrap_or_else(|_| group_id.clone()),
+        MemoryScope::GroupMember {
+            group_id,
+            character_id,
+        } => format!("{group_id} / {character_id}"),
+        MemoryScope::World { world_id } => world_id.clone(),
+        MemoryScope::Global => "全局".into(),
+    };
+    let root_subject = match &scope {
+        MemoryScope::Character { character_id } | MemoryScope::Chat { character_id, .. } => {
+            Some(format!("character:{character_id}"))
+        }
+        MemoryScope::Group { group_id } => Some(format!("group:{group_id}")),
+        _ => None,
+    };
+    Ok(Json(build_memory_graph(
+        scope,
+        root_label,
+        root_subject.as_deref(),
+        records,
+    )))
+}
+
+fn graph_kind(record: &MemoryRecord) -> &'static str {
+    match &record.kind {
+        MemoryKind::Relationship => "relationship",
+        MemoryKind::Promise => "task",
+        MemoryKind::Event => "event",
+        MemoryKind::WorldState => "state",
+        MemoryKind::Fact | MemoryKind::Preference | MemoryKind::Secret | MemoryKind::Summary => {
+            if graph_is_item(record) {
+                "item"
+            } else {
+                "fact"
+            }
+        }
+    }
+}
+
+fn graph_kind_label(kind: &str) -> &'static str {
+    match kind {
+        "relationship" => "关系",
+        "task" => "任务",
+        "item" => "物品",
+        "event" => "事件",
+        "state" => "状态",
+        _ => "事实",
+    }
+}
+
+fn graph_is_item(record: &MemoryRecord) -> bool {
+    if record
+        .tags
+        .iter()
+        .any(|tag| matches!(tag.as_str(), "物品" | "道具" | "item"))
+    {
+        return true;
+    }
+    const ITEM_WORDS: &[&str] = &[
+        "灵石", "丹药", "伤药", "药膏", "令牌", "符", "剑", "刀", "匕首", "硬币", "铜钱",
+        "银两", "地图", "钥匙", "储物袋", "法宝", "玉佩", "玉简", "书", "卷轴", "酒", "茶",
+    ];
+    ITEM_WORDS
+        .iter()
+        .any(|word| record.text.contains(word))
+}
+
+fn graph_label(value: &str, max_chars: usize) -> String {
+    let text = value.trim();
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max_chars).collect();
+    out.push('…');
+    out
+}
+
+fn graph_subject_label(subject: &str) -> String {
+    match subject {
+        "user" => "用户".into(),
+        value => value
+            .strip_prefix("character:")
+            .or_else(|| value.strip_prefix("group:"))
+            .or_else(|| value.strip_prefix("world:"))
+            .unwrap_or(value)
+            .to_string(),
+    }
+}
+
+fn build_memory_graph(
+    scope: MemoryScope,
+    root_label: String,
+    root_subject: Option<&str>,
+    records: Vec<MemoryRecord>,
+) -> MemoryGraphResponse {
+    let mut nodes = vec![MemoryGraphNode {
+        id: "root".into(),
+        label: root_label,
+        kind: "character".into(),
+        detail: scope.owner_key(),
+        importance: 100,
+        record_id: None,
+    }];
+    let mut edges = Vec::new();
+    let mut counts = std::collections::BTreeMap::new();
+    let mut seen_subjects = std::collections::BTreeSet::new();
+    for record in records {
+        let kind = graph_kind(&record);
+        *counts.entry(kind.to_string()).or_insert(0) += 1;
+        let node_id = format!("memory:{}", record.id);
+        nodes.push(MemoryGraphNode {
+            id: node_id.clone(),
+            label: graph_label(&record.text, 44),
+            kind: kind.into(),
+            detail: record.text.clone(),
+            importance: record.importance,
+            record_id: Some(record.id.clone()),
+        });
+        edges.push(MemoryGraphEdge {
+            source: "root".into(),
+            target: node_id.clone(),
+            label: graph_kind_label(kind).into(),
+            kind: kind.into(),
+        });
+        if let Some(subject) = record.subject.as_deref().filter(|value| !value.trim().is_empty())
+            && root_subject != Some(subject)
+        {
+            let subject_id = format!("subject:{subject}");
+            if seen_subjects.insert(subject_id.clone()) {
+                nodes.push(MemoryGraphNode {
+                    id: subject_id.clone(),
+                    label: graph_subject_label(subject),
+                    kind: "entity".into(),
+                    detail: subject.to_string(),
+                    importance: 60,
+                    record_id: None,
+                });
+            }
+            edges.push(MemoryGraphEdge {
+                source: subject_id.clone(),
+                target: node_id,
+                label: "关于".into(),
+                kind: "subject".into(),
+            });
+            if kind == "relationship" {
+                edges.push(MemoryGraphEdge {
+                    source: "root".into(),
+                    target: subject_id,
+                    label: graph_label(&record.text, 22),
+                    kind: "relationship".into(),
+                });
+            }
+        }
+    }
+    let owner = scope.owner_key();
+    MemoryGraphResponse {
+        scope,
+        owner,
+        nodes,
+        edges,
+        counts,
+    }
 }
 
 pub(crate) async fn create_memory(
@@ -1774,4 +2102,99 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(id: &str, kind: MemoryKind, text: &str, subject: Option<&str>) -> MemoryRecord {
+        MemoryRecord {
+            id: id.into(),
+            scope: MemoryScope::Chat {
+                character_id: "shen".into(),
+                chat_id: "c1".into(),
+            },
+            kind,
+            text: text.into(),
+            subject: subject.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn graph_groups_relationship_tasks_items_and_events() {
+        let graph = build_memory_graph(
+            MemoryScope::Chat {
+                character_id: "shen".into(),
+                chat_id: "c1".into(),
+            },
+            "沈照微".into(),
+            Some("character:shen"),
+            vec![
+                record(
+                    "m1",
+                    MemoryKind::Relationship,
+                    "沈照微对沈砚之保持戒备",
+                    Some("user"),
+                ),
+                record(
+                    "m2",
+                    MemoryKind::Promise,
+                    "腊月二十归还三枚灵石",
+                    Some("user"),
+                ),
+                record("m3", MemoryKind::Event, "丹房炸炉", None),
+                record(
+                    "m4",
+                    MemoryKind::Fact,
+                    "沈砚之随身带着一枚旧硬币",
+                    Some("user"),
+                ),
+            ],
+        );
+        assert_eq!(graph.counts.get("relationship"), Some(&1));
+        assert_eq!(graph.counts.get("task"), Some(&1));
+        assert_eq!(graph.counts.get("event"), Some(&1));
+        assert_eq!(graph.counts.get("item"), Some(&1));
+        assert_eq!(graph.nodes.len(), 6); // root + 用户 + 4 条记忆
+        assert!(
+            graph
+                .edges
+                .iter()
+                .any(|edge| edge.kind == "relationship")
+        );
+    }
+
+    #[test]
+    fn trust_delta_reads_sentiment_and_confidence() {
+        assert_eq!(belief_trust_delta("她开始信任他", 0.5), 3);
+        assert_eq!(belief_trust_delta("她仍然戒备，甚至带着敌意", 1.0), -16);
+        assert_eq!(belief_trust_delta("她记下了三枚灵石", 1.0), 0);
+    }
+
+    #[test]
+    fn relationship_target_falls_back_to_alias_in_text() {
+        let aliases = vec![
+            ("沈照微".to_string(), "character:shen".to_string()),
+            ("试炼者".to_string(), "user".to_string()),
+            ("用户".to_string(), "user".to_string()),
+        ];
+        assert_eq!(
+            relationship_target_id("沈照微欠试炼者一条命", Some("character:shen"), "shen", &aliases),
+            "user"
+        );
+        assert_eq!(
+            relationship_target_id("沈照微警惕沈砚之", Some("user"), "shen", &aliases),
+            "user"
+        );
+        assert_eq!(
+            relationship_target_id("沈照微只是记着", Some("character:shen"), "shen", &aliases),
+            "user"
+        );
+        assert_eq!(
+            relationship_target_id("沈照微警惕沈砚之", Some("character:other"), "shen", &aliases),
+            "other"
+        );
+    }
 }

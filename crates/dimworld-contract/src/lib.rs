@@ -447,6 +447,38 @@ pub struct MemoryRecordResponse {
     pub record: MemoryRecord,
 }
 
+/// 记忆图谱的节点：中心角色、实体，或一条记忆。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryGraphNode {
+    pub id: String,
+    pub label: String,
+    /// character / user / relationship / task / item / event / state / fact
+    pub kind: String,
+    pub detail: String,
+    pub importance: u8,
+    /// 对应记忆记录 id；中心角色和实体节点为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryGraphEdge {
+    pub source: String,
+    pub target: String,
+    pub label: String,
+    pub kind: String,
+}
+
+/// 按作用域聚合的关系/任务/物品/事件图。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryGraphResponse {
+    pub scope: MemoryScope,
+    pub owner: String,
+    pub nodes: Vec<MemoryGraphNode>,
+    pub edges: Vec<MemoryGraphEdge>,
+    pub counts: std::collections::BTreeMap<String, usize>,
+}
+
 /// 手动摘要的结果。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SummarizeResponse {

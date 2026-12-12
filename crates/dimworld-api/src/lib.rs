@@ -27,7 +27,7 @@ use dimworld_contract::{
     ChatWriteResponse, CountResponse, CreatedChatResponse, ExtensionInfo, ExtensionScope,
     ExtensionsResponse, ExtractMemoryResponse, GenerateMode, GenerateRequest, GroupGreetingItem,
     GroupGreetingsResponse, GroupSummarizeResponse, GroupVectorIndexResponse, Health,
-    ImageResponse, ImportResponse, MemoryListResponse, MemoryOverviewResponse,
+    ImageResponse, ImportResponse, MemoryGraphResponse, MemoryListResponse, MemoryOverviewResponse,
     MemoryRecordResponse, MemoryScopeSummary, OkResponse, PresetSavedResponse, PromptSectionInfo,
     ProviderSummary, ProvidersResponse, RecallResponse, RestoreBackupResponse, ServerInfo,
     ServiceFlags, SettingsResponse, StreamEvent, SummarizeResponse, TimelineDay, TimelineResponse,
@@ -650,6 +650,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route("/api/memory/recall", post(recall_memory_api))
         .route("/api/memory/overview", get(memory_overview))
+        .route("/api/memory/graph", get(memory_graph))
         .route("/api/memory/archive", post(archive_memory))
         .route("/api/memory/purge", post(purge_memory))
         .route("/api/memory/{id}", axum::routing::put(update_memory))
