@@ -399,7 +399,7 @@ function providerBuiltinCardHtml(provider: ProviderView) {
     <div class="provider-card-main">
       <div class="provider-card-title">
         <b>${escapeHtml(provider.name)}</b>
-        <span class="provider-builtin-pill">内置</span>
+        <span class="provider-builtin-pill">默认</span>
         <span class="provider-state is-ok">服务端密钥</span>
       </div>
       <p class="provider-card-meta"><span>默认路由，未加前缀的模型都走这里</span><span>${builtinModelCount()} 个模型</span></p>
@@ -439,14 +439,11 @@ function renderProviders() {
   const custom = data.providers;
   el.modelProviderList.innerHTML = `
     <div class="provider-group">
-      <p class="provider-group-label">服务商</p>
-      ${providerBuiltinCardHtml(data.default)}
-    </div>
-    <div class="provider-group">
       <p class="provider-group-label">自定义</p>
+      ${providerBuiltinCardHtml(data.default)}
       ${custom.length
         ? custom.map((item) => providerCardHtml(item)).join("")
-        : `<p class="provider-empty">还没有自定义服务商。点下面的“添加服务商”，填地址和密钥就能接上。</p>`}
+        : `<p class="provider-empty">还没有添加服务商。点下面的“添加服务商”，填地址和密钥就能接上。</p>`}
     </div>`;
   if (el.providerEditor) el.providerEditor.hidden = !state.providerEditing;
   if (state.providerEditing) {

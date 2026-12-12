@@ -72,7 +72,7 @@ var Uo=(()=>{let e=location.pathname.replace(/\/[^/]*$/,"");return e==="/"?"":e.
     <div class="provider-card-main">
       <div class="provider-card-title">
         <b>${p(e.name)}</b>
-        <span class="provider-builtin-pill">内置</span>
+        <span class="provider-builtin-pill">默认</span>
         <span class="provider-state is-ok">服务端密钥</span>
       </div>
       <p class="provider-card-meta"><span>默认路由，未加前缀的模型都走这里</span><span>${zs()} 个模型</span></p>
@@ -92,12 +92,9 @@ var Uo=(()=>{let e=location.pathname.replace(/\/[^/]*$/,"");return e==="/"?"":e.
     <button class="btn small" type="button" data-provider-edit="${p(e.id)}">编辑</button>
   </article>`}function U(){if(!r.modelProviderList)return;let e=w.providers;if(!e){r.modelProviderList.innerHTML='<p class="provider-empty">没有读到服务商列表。服务端可能还是旧版本。</p>',r.modelProviderAdd&&(r.modelProviderAdd.hidden=!0);return}r.modelProviderAdd&&(r.modelProviderAdd.hidden=!!w.providerEditing);let t=e.providers;r.modelProviderList.innerHTML=`
     <div class="provider-group">
-      <p class="provider-group-label">服务商</p>
-      ${Qs(e.default)}
-    </div>
-    <div class="provider-group">
       <p class="provider-group-label">自定义</p>
-      ${t.length?t.map(n=>Ys(n)).join(""):'<p class="provider-empty">还没有自定义服务商。点下面的“添加服务商”，填地址和密钥就能接上。</p>'}
+      ${Qs(e.default)}
+      ${t.length?t.map(n=>Ys(n)).join(""):'<p class="provider-empty">还没有添加服务商。点下面的“添加服务商”，填地址和密钥就能接上。</p>'}
     </div>`,r.providerEditor&&(r.providerEditor.hidden=!w.providerEditing),w.providerEditing&&(r.providerEditorTitle&&(r.providerEditorTitle.textContent=w.providerEditing.id?"编辑服务商":"添加服务商"),r.providerEditorBadge&&(r.providerEditorBadge.textContent=w.providerEditing.id?w.providerEditing.id:"新建",r.providerEditorBadge.classList.toggle("is-warn",!w.providerEditing.has_key)),r.providerDelete&&(r.providerDelete.hidden=!w.providerEditing.id),r.providerSave&&(r.providerSave.disabled=w.providerBusy,r.providerSave.textContent=w.providerBusy?"保存中…":"保存"),r.providerProbe&&(r.providerProbe.disabled=w.providerProbeBusy,r.providerProbe.textContent=w.providerProbeBusy?"探测中…":"探测模型")),r.providerError&&(r.providerError.hidden=!w.providerError),r.providerError&&w.providerError&&(r.providerError.textContent=w.providerError)}function Xs(e,t){let n=(e.reasoning_levels||[]).join(", ");return`<div class="provider-model-row" data-provider-model-row="${t}">
     <input data-provider-model-field="id" value="${p(e.id)}" placeholder="模型 id" autocomplete="off" spellcheck="false" aria-label="模型 id">
     <input data-provider-model-field="display_name" value="${p(e.display_name||"")}" placeholder="显示名" autocomplete="off" spellcheck="false" aria-label="显示名">
