@@ -3976,7 +3976,6 @@ details.observation { margin-top: 5px; }
   border-radius: 9px;
   background: rgba(var(--ink-rgb), .012);
 }
-.provider-card.is-builtin { background: rgba(var(--ink-rgb), .025); }
 .provider-card-main { min-width: 0; flex: 1; }
 .provider-card-title {
   display: flex;
@@ -3985,8 +3984,7 @@ details.observation { margin-top: 5px; }
   flex-wrap: wrap;
 }
 .provider-card-title b { color: var(--ink); font-size: 11px; font-weight: 600; }
-.provider-protocol,
-.provider-builtin-pill {
+.provider-protocol {
   padding: 1px 5px;
   border-radius: 3px;
   background: rgba(var(--ink-rgb), .055);
@@ -3994,7 +3992,6 @@ details.observation { margin-top: 5px; }
   font-size: 8.5px;
   letter-spacing: .04em;
 }
-.provider-builtin-pill { background: rgba(var(--gold-rgb, 176 138 74), .14); color: var(--gold, #8a6a24); }
 .provider-state {
   margin-left: auto;
   font-size: 8.5px;
@@ -4017,7 +4014,6 @@ details.observation { margin-top: 5px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.provider-card-lock { color: var(--faint); font-size: 9px; }
 .provider-empty {
   margin: 0;
   padding: 10px 0;
@@ -4040,71 +4036,6 @@ details.observation { margin-top: 5px; }
 }
 .provider-add:hover,
 .provider-model-add:hover { border-color: var(--ink-soft); color: var(--ink); }
-
-/* 添加服务商的两档入口：内置目录 与 自定义端点。 */
-.provider-add-choices {
-  display: grid;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.provider-add-choice {
-  display: grid;
-  gap: 3px;
-  padding: 9px 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: rgba(var(--ink-rgb), .012);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.provider-add-choice:hover { border-color: var(--accent, var(--wine)); }
-.provider-add-choice b { font-size: 11px; font-weight: 600; }
-.provider-add-choice small { color: var(--muted); font-size: 9.5px; line-height: 1.5; }
-
-.provider-catalog {
-  display: grid;
-  gap: 5px;
-  margin-top: 8px;
-  padding: 7px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: rgba(var(--ink-rgb), .008);
-}
-
-.provider-catalog-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
-  border: none;
-  border-radius: 7px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.provider-catalog-item:hover { background: rgba(var(--ink-rgb), .045); }
-.provider-catalog-mark {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  color: var(--ink-soft);
-  font-size: 10px;
-}
-.provider-catalog-copy { display: grid; gap: 1px; min-width: 0; flex: 1; }
-.provider-catalog-copy b { font-size: 10.5px; font-weight: 600; }
-.provider-catalog-copy small { color: var(--faint); font-size: 9px; }
-.provider-catalog-note { flex: none; color: var(--faint); font-size: 9px; }
 
 .provider-editor {
   margin-top: 10px;

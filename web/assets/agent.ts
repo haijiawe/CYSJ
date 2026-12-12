@@ -70,7 +70,6 @@ import {
   closeModelMenu,
   effortLabel,
   formatContext,
-  PROVIDER_TEMPLATES,
   renderModelMenu,
   structSyncProviderModels,
   deleteProvider,
@@ -124,7 +123,6 @@ const state = {
   providers: null as ProviderListResponse | null,
   settingsTab: "providers" as "providers" | "workspaces",
   providerEditing: null as ProviderDraft | null,
-  providerAddMode: "" as "" | "catalog" | "custom",
   providerBusy: false,
   providerProbeBusy: false,
   providerError: "",
@@ -3642,7 +3640,6 @@ function openRoleSettings(tab: "providers" | "workspaces" = "providers") {
   if (!el.roleSettingsDialog) return;
   state.roleSettingsTarget = state.role;
   state.providerEditing = null;
-  state.providerAddMode = "";
   state.providerError = "";
   setModelSettingsTab(tab);
   renderRoleSettings();
@@ -4226,29 +4223,10 @@ function bind() {
   for (const tab of el.modelSettingsTabs) {
     tab.addEventListener("click", () => setModelSettingsTab(tab.dataset.modelSettingsTab === "workspaces" ? "workspaces" : "providers"));
   }
-  // 添加服务商先让你选「内置目录 / 自定义端点」，跟参考实现的两档添加一致。
+  // 添加服务商不再分档：点一下直接进自定义表单，地址与密钥自己填。
   el.modelProviderAdd?.addEventListener("click", () => {
-    state.providerAddMode = "";
     state.providerError = "";
-    renderProviders();
-    el.providerAddChoices?.querySelector<HTMLElement>("[data-provider-add-mode='catalog']")?.focus();
-  });
-  el.providerAddChoices?.addEventListener("click", (event: MouseEvent) => {
-    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-add-mode]");
-    if (!button) return;
-    const mode = button.dataset.providerAddMode;
-    if (mode === "catalog") {
-      state.providerAddMode = "catalog";
-      renderProviders();
-      return;
-    }
     editProvider(null);
-  });
-  el.providerCatalog?.addEventListener("click", (event: MouseEvent) => {
-    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-template]");
-    if (!button) return;
-    const template = PROVIDER_TEMPLATES.find((item) => item.id === button.dataset.providerTemplate);
-    if (template) editProvider(null, template);
   });
   el.modelProviderList?.addEventListener("click", (event: MouseEvent) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-edit]");

@@ -32,7 +32,6 @@ type ModelsState = {
   providers: ProviderListResponse | null;
   settingsTab: "providers" | "workspaces";
   providerEditing: ProviderDraft | null;
-  providerAddMode: "" | "catalog" | "custom";
   providerBusy: boolean;
   providerProbeBusy: boolean;
   providerError: string;
@@ -382,74 +381,26 @@ function providerProtocolLabel(protocol: string) {
   return PROVIDER_PROTOCOL_LABELS[protocol] || protocol || "内置";
 }
 
-/** 内置目录：地址和协议按各家官方写法预填，选完只剩密钥要填。
- *  Anthropic 是按 `{base}/messages` 拼的，所以带 /v1；Gemini 用的是 v1beta。 */
-type ProviderTemplate = {
-  id: string;
-  name: string;
-  protocol: "openai-compatible" | "text-completion" | "anthropic" | "gemini";
-  base_url: string;
-  note: string;
-};
-
-const PROVIDER_TEMPLATES: ProviderTemplate[] = [
-  { id: "openai", name: "OpenAI", protocol: "openai-compatible", base_url: "https://api.openai.com/v1", note: "官方直连" },
-  { id: "deepseek", name: "DeepSeek", protocol: "openai-compatible", base_url: "https://api.deepseek.com/v1", note: "官方直连" },
-  { id: "moonshot", name: "Moonshot", protocol: "openai-compatible", base_url: "https://api.moonshot.cn/v1", note: "Kimi 系列" },
-  { id: "zhipu", name: "智谱 GLM", protocol: "openai-compatible", base_url: "https://open.bigmodel.cn/api/paas/v4", note: "GLM 系列" },
-  { id: "openrouter", name: "OpenRouter", protocol: "openai-compatible", base_url: "https://openrouter.ai/api/v1", note: "聚合中转" },
-  { id: "claude", name: "Anthropic Claude", protocol: "anthropic", base_url: "https://api.anthropic.com/v1", note: "Claude 系列" },
-  { id: "makersuite", name: "Google Gemini", protocol: "gemini", base_url: "https://generativelanguage.googleapis.com/v1beta", note: "Gemini 系列" },
-  { id: "custom", name: "本地端点", protocol: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", note: "Ollama / LM Studio" },
-];
-
 function providerModelPrefix(providerId: string) {
   return providerId ? `${providerId}/` : "";
 }
 
-function builtinModelCount() {
-  const custom = new Set((state.providers?.providers || []).map((item) => providerModelPrefix(item.id)));
-  return state.models.filter((item) => {
-    for (const prefix of custom) if (item.id.startsWith(prefix)) return false;
-    return true;
-  }).length;
-}
-
-function providerCardHtml(provider: ProviderView, builtin: boolean) {
-  const count = builtin ? builtinModelCount() : provider.model_count;
-  const key = builtin
-    ? `<span class="provider-state is-ok">服务端密钥</span>`
-    : provider.has_key
-      ? `<span class="provider-state is-ok">密钥已存</span>`
-      : `<span class="provider-state is-warn">缺密钥</span>`;
-  const idLine = builtin ? "默认路由，未加前缀的模型都走这里" : `${provider.id}/…`;
-  return `<article class="provider-card${builtin ? " is-builtin" : ""}" role="listitem" data-provider-card="${escapeHtml(provider.id)}">
+function providerCardHtml(provider: ProviderView) {
+  const key = provider.has_key
+    ? `<span class="provider-state is-ok">密钥已存</span>`
+    : `<span class="provider-state is-warn">缺密钥</span>`;
+  return `<article class="provider-card" role="listitem" data-provider-card="${escapeHtml(provider.id)}">
     <div class="provider-card-main">
       <div class="provider-card-title">
         <b>${escapeHtml(provider.name)}</b>
-        ${builtin ? "" : `<span class="provider-protocol">${escapeHtml(providerProtocolLabel(provider.protocol))}</span>`}
-        ${builtin ? `<span class="provider-builtin-pill">内置</span>` : ""}
+        <span class="provider-protocol">${escapeHtml(providerProtocolLabel(provider.protocol))}</span>
         ${key}
       </div>
-      <p class="provider-card-meta"><span>${escapeHtml(idLine)}</span><span>${count} 个模型</span></p>
+      <p class="provider-card-meta"><span>${escapeHtml(`${provider.id}/…`)}</span><span>${provider.model_count} 个模型</span></p>
       <p class="provider-card-base">${escapeHtml(provider.base_url || "未填 Base URL")}</p>
     </div>
-    ${
-      builtin
-        ? `<span class="provider-card-lock" title="由启动参数提供">只读</span>`
-        : `<button class="btn small" type="button" data-provider-edit="${escapeHtml(provider.id)}">编辑</button>`
-    }
+    <button class="btn small" type="button" data-provider-edit="${escapeHtml(provider.id)}">编辑</button>
   </article>`;
-}
-
-function providerCatalogHtml(): string {
-  return PROVIDER_TEMPLATES.map((item) => (
-    `<button class="provider-catalog-item" type="button" role="listitem" data-provider-template="${escapeHtml(item.id)}">`
-    + `<span class="provider-catalog-mark" aria-hidden="true">${escapeHtml(item.name.slice(0, 1))}</span>`
-    + `<span class="provider-catalog-copy"><b>${escapeHtml(item.name)}</b><small>${escapeHtml(item.base_url)}</small></span>`
-    + `<span class="provider-catalog-note">${escapeHtml(item.note)}</span>`
-    + `</button>`
-  )).join("");
 }
 
 function renderProviders() {
@@ -458,22 +409,12 @@ function renderProviders() {
   if (!data) {
     el.modelProviderList.innerHTML = `<p class="provider-empty">没有读到服务商列表。服务端可能还是旧版本。</p>`;
     if (el.modelProviderAdd) el.modelProviderAdd.hidden = true;
-    if (el.providerAddChoices) el.providerAddChoices.hidden = true;
-    if (el.providerCatalog) el.providerCatalog.hidden = true;
     return;
   }
-  const choosing = !state.providerEditing;
-  if (el.modelProviderAdd) el.modelProviderAdd.hidden = !choosing || state.providerAddMode !== "";
-  if (el.providerAddChoices) el.providerAddChoices.hidden = !choosing || state.providerAddMode !== "";
-  if (el.providerCatalog) {
-    const show = choosing && state.providerAddMode === "catalog";
-    el.providerCatalog.hidden = !show;
-    if (show) el.providerCatalog.innerHTML = providerCatalogHtml();
-  }
-  el.modelProviderList.innerHTML = [
-    providerCardHtml(data.default, true),
-    ...data.providers.map((item) => providerCardHtml(item, false)),
-  ].join("");
+  if (el.modelProviderAdd) el.modelProviderAdd.hidden = Boolean(state.providerEditing);
+  el.modelProviderList.innerHTML = data.providers.length
+    ? data.providers.map((item) => providerCardHtml(item)).join("")
+    : `<p class="provider-empty">还没有服务商。点下面的“添加服务商”，填地址和密钥就能接上。</p>`;
   if (el.providerEditor) el.providerEditor.hidden = !state.providerEditing;
   if (state.providerEditing) {
     if (el.providerEditorTitle) el.providerEditorTitle.textContent = state.providerEditing.id ? "编辑服务商" : "添加服务商";
@@ -543,10 +484,9 @@ function syncProviderInputs() {
   renderProviderModels();
 }
 
-function editProvider(provider: ProviderView | null, template?: ProviderTemplate) {
+function editProvider(provider: ProviderView | null) {
   state.providerError = "";
   state.providerDeleteArmed = "";
-  state.providerAddMode = "";
   state.providerEditing = provider
     ? {
         id: provider.id,
@@ -560,9 +500,9 @@ function editProvider(provider: ProviderView | null, template?: ProviderTemplate
     : {
         id: null,
         builtin: false,
-        name: template?.name || "",
-        protocol: template?.protocol || "openai-compatible",
-        base_url: template?.base_url || "",
+        name: "",
+        protocol: "openai-compatible",
+        base_url: "",
         has_key: false,
         models: [],
       };
@@ -764,4 +704,4 @@ function setModelSettingsTab(tab: "providers" | "workspaces") {
   }
   if (tab === "providers") renderProviders();
 }
-export { globalModelName, roleProfile, modelInfo, shortModel, formatContext, effortLabel, roleDisplayName, renderModelSeat, openModelMenu, closeModelMenu, modelMenuHeader, modelGroups, fuzzyScore, modelMatches, renderModelList, renderEffortList, renderModelMenu, saveModelSeat, reasoningOptionsFor, providerProtocolLabel, providerModelPrefix, builtinModelCount, providerCardHtml, providerCatalogHtml, renderProviders, providerModelRowHtml, renderProviderModels, syncProviderInputs, editProvider, readProviderModelRows, structSyncProviderModels, collectProviderDraft, saveProvider, probeProvider, deleteProvider, setModelSettingsTab, PROVIDER_PROTOCOL_LABELS, PROVIDER_TEMPLATES };
+export { globalModelName, roleProfile, modelInfo, shortModel, formatContext, effortLabel, roleDisplayName, renderModelSeat, openModelMenu, closeModelMenu, modelMenuHeader, modelGroups, fuzzyScore, modelMatches, renderModelList, renderEffortList, renderModelMenu, saveModelSeat, reasoningOptionsFor, providerProtocolLabel, providerModelPrefix, providerCardHtml, renderProviders, providerModelRowHtml, renderProviderModels, syncProviderInputs, editProvider, readProviderModelRows, structSyncProviderModels, collectProviderDraft, saveProvider, probeProvider, deleteProvider, setModelSettingsTab, PROVIDER_PROTOCOL_LABELS };

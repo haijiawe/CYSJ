@@ -451,17 +451,6 @@
           <p class="model-settings-intro">每个服务商保存自己的地址、密钥和模型。模型会出现在输入框右侧，选中后走对应服务商。</p>
           <div class="provider-list" id="modelProviderList" role="list"></div>
           <button class="provider-add" id="modelProviderAdd" type="button">＋ 添加服务商</button>
-          <div class="provider-add-choices" id="providerAddChoices" hidden>
-            <button class="provider-add-choice" type="button" data-provider-add-mode="catalog">
-              <b>内置目录</b>
-              <small>OpenAI、DeepSeek、Claude、Gemini 这些常用端点，地址协议都填好，你只要给密钥</small>
-            </button>
-            <button class="provider-add-choice" type="button" data-provider-add-mode="custom">
-              <b>自定义端点</b>
-              <small>中转站、本地 Ollama / LM Studio，自己填地址和协议</small>
-            </button>
-          </div>
-          <div class="provider-catalog" id="providerCatalog" role="list" hidden></div>
           <div class="provider-editor" id="modelProviderEditor" hidden>
             <div class="provider-editor-head">
               <div>

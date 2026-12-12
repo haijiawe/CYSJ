@@ -185,8 +185,6 @@ export const el = {
   roleSettingsFooterActions: $("roleSettingsFooterActions"),
   modelProviderList: $("modelProviderList"),
   modelProviderAdd: $("modelProviderAdd"),
-  providerAddChoices: $("providerAddChoices"),
-  providerCatalog: $("providerCatalog"),
   providerEditor: $("modelProviderEditor"),
   providerEditorTitle: $("providerEditorTitle"),
   providerEditorSub: $("providerEditorSub"),
