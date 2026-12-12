@@ -1,0 +1,92 @@
+data: {"type":"reasoning","text":"用户问隼，秃鹫车队会不会为这箱货追过界。隼话少、短句、低沉。他应该简短回答，带动作。他之前撕了押运单塞"}
+
+data: {"type":"reasoning","text":"内袋——他知道货名被改过，但没说破。此刻他可能不正面回答，而是反问或说半句。要克制，不解释动机。\n\n动作：他盯着公路，可能把枪托"}
+
+data: {"type":"reasoning","text":"顶进肩窝，或者调整呼吸。回答短，带点不确定或冷漠。\n\n“过界？”他吐掉嘴里一粒沙，“看这箱子里是什么。”他顿了一下，“压货单上写三袋种子。三袋种子不值一条命。”——这暗示他知道单子有问题，但不点破。短句。控制在80-150字。"}
+
+data: {"type":"delta","text":"隼"}
+
+data: {"type":"delta","text":"没"}
+
+data: {"type":"delta","text":"马上答。"}
+
+data: {"type":"delta","text":"他把"}
+
+data: {"type":"delta","text":"枪托顶进肩窝"}
+
+data: {"type":"delta","text":"，脸颊"}
+
+data: {"type":"delta","text":"贴上去"}
+
+data: {"type":"delta","text":"，那"}
+
+data: {"type":"delta","text":"根"}
+
+data: {"type":"delta","text":"独"}
+
+data: {"type":"delta","text":"眼在枪管后"}
+
+data: {"type":"delta","text":"头眯"}
+
+data: {"type":"delta","text":"细"}
+
+data: {"type":"delta","text":"了"}
+
+data: {"type":"delta","text":"。\n\n“为"}
+
+data: {"type":"delta","text":"三"}
+
+data: {"type":"delta","text":"袋种子，"}
+
+data: {"type":"delta","text":"不值"}
+
+data: {"type":"delta","text":"。”他吐"}
+
+data: {"type":"delta","text":"掉"}
+
+data: {"type":"delta","text":"嘴里"}
+
+data: {"type":"delta","text":"一粒沙，“"}
+
+data: {"type":"delta","text":"为"}
+
+data: {"type":"delta","text":"箱子"}
+
+data: {"type":"delta","text":"本身"}
+
+data: {"type":"delta","text":"，值"}
+
+data: {"type":"delta","text":"。”\n\n公路"}
+
+data: {"type":"delta","text":"尽头"}
+
+data: {"type":"delta","text":"亮"}
+
+data: {"type":"delta","text":"起第二"}
+
+data: {"type":"delta","text":"对"}
+
+data: {"type":"delta","text":"车灯。他偏"}
+
+data: {"type":"delta","text":"头看你"}
+
+data: {"type":"delta","text":"一眼"}
+
+data: {"type":"delta","text":"，很短"}
+
+data: {"type":"delta","text":"。“你"}
+
+data: {"type":"delta","text":"押"}
+
+data: {"type":"delta","text":"的单"}
+
+data: {"type":"delta","text":"子上"}
+
+data: {"type":"delta","text":"，写的"}
+
+data: {"type":"delta","text":"真是"}
+
+data: {"type":"delta","text":"种子？”"}
+
+data: {"type":"done","text":"隼没马上答。他把枪托顶进肩窝，脸颊贴上去，那根独眼在枪管后头眯细了。\n\n“为三袋种子，不值。”他吐掉嘴里一粒沙，“为箱子本身，值。”\n\n公路尽头亮起第二对车灯。他偏头看你一眼，很短。“你押的单子上，写的真是种子？”","message_count":9,"activated_world_info":[701,702]}
+

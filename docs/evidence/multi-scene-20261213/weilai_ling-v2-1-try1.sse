@@ -1,0 +1,100 @@
+data: {"type":"reasoning","text":"The yellow light is sweeping. Her left arm is exposed. Need to act: pull it in, cover, decide. Short, mechanical, food"}
+
+data: {"type":"reasoning","text":" obsession. 80-150 chars. Focus: close-up on the断口 / her arm being pulled in."}
+
+data: {"type":"delta","text":"她的"}
+
+data: {"type":"delta","text":"左臂卡"}
+
+data: {"type":"delta","text":"在铁"}
+
+data: {"type":"delta","text":"皮下面"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"你一动"}
+
+data: {"type":"delta","text":"，液压声"}
+
+data: {"type":"delta","text":"跟着"}
+
+data: {"type":"delta","text":"响，"}
+
+data: {"type":"delta","text":"她自己"}
+
+data: {"type":"delta","text":"把断"}
+
+data: {"type":"delta","text":"口翻"}
+
+data: {"type":"delta","text":"给你"}
+
+data: {"type":"delta","text":"看——"}
+
+data: {"type":"delta","text":"线"}
+
+data: {"type":"delta","text":"束"}
+
+data: {"type":"delta","text":"露"}
+
+data: {"type":"delta","text":"在外面"}
+
+data: {"type":"delta","text":"，泥"}
+
+data: {"type":"delta","text":"水"}
+
+data: {"type":"delta","text":"正"}
+
+data: {"type":"delta","text":"往里渗。\n\n"}
+
+data: {"type":"delta","text":"“别拽"}
+
+data: {"type":"delta","text":"。会"}
+
+data: {"type":"delta","text":"断。”\n\n黄"}
+
+data: {"type":"delta","text":"光扫到"}
+
+data: {"type":"delta","text":"旁边"}
+
+data: {"type":"delta","text":"那"}
+
+data: {"type":"delta","text":"堆"}
+
+data: {"type":"delta","text":"铁皮"}
+
+data: {"type":"delta","text":"上"}
+
+data: {"type":"delta","text":"。她抬头，眼睛跟"}
+
+data: {"type":"delta","text":"光走"}
+
+data: {"type":"delta","text":"了一下"}
+
+data: {"type":"delta","text":"，然后整个"}
+
+data: {"type":"delta","text":"身子"}
+
+data: {"type":"delta","text":"往"}
+
+data: {"type":"delta","text":"垃圾里"}
+
+data: {"type":"delta","text":"压，用"}
+
+data: {"type":"delta","text":"右手"}
+
+data: {"type":"delta","text":"抓住"}
+
+data: {"type":"delta","text":"你的手腕往下"}
+
+data: {"type":"delta","text":"带"}
+
+data: {"type":"delta","text":"。\n\n“你也"}
+
+data: {"type":"delta","text":"低"}
+
+data: {"type":"delta","text":"点"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"她的左臂卡在铁皮下面。你一动，液压声跟着响，她自己把断口翻给你看——线束露在外面，泥水正往里渗。\n\n“别拽。会断。”\n\n黄光扫到旁边那堆铁皮上。她抬头，眼睛跟光走了一下，然后整个身子往垃圾里压，用右手抓住你的手腕往下带。\n\n“你也低点。”","message_count":3,"activated_world_info":[401,402,404]}
+

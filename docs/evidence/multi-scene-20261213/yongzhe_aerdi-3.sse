@@ -1,0 +1,78 @@
+data: {"type":"reasoning","text":"用户问阿尔缇魔族工人会不会按图施工。莉泽的剑已经出鞘，主角站中间，阿尔缇刚把矿灯扣灭，把主角拽后半步。图纸正在被塞进石缝。火把光扫到背面炭笔字。骑士"}
+
+data: {"type":"reasoning","text":"再走两步能看清。\n\n我要处理压力：挡/拖/骗/走/动手/付代价。这一拍至少一个可见变化。景别选近景，焦点在图纸/工人手指节上的炭粉。\n\n阿尔缇回应施工问题——她"}
+
+data: {"type":"reasoning","text":"事业脑，认真谈施工，但也得挡骑士。可以答非所问先做自己的事，然后简短回答。\n\n台词短，"}
+
+data: {"type":"reasoning","text":"80-150字。至少一个短句。不要排比。不要破折号对称。\n\n我先让她盯着骑士那边，再回答。她可以一边说一边把图纸从石缝抽回来？不行，工人"}
+
+data: {"type":"reasoning","text":"藏图。她应该挡在石缝前。\n\n动作：她把矿灯往地上一搁/踩住石缝前的碎石，或者抬手按住工人往身后推。她说“会。不会的已经扣过工钱了”——傲娇事业脑。\n\n要注意：不能直接说破炭笔字。可以她"}
+
+data: {"type":"reasoning","text":"眼角扫到工人指节的炭粉，皱眉，把工人往身后推。\n\n写：阿尔缇侧身，把那个工人往身后一拨，靴底踩住石缝前的碎石。\n\n台词回答主角问题：“按图？本公主盯着"}
+
+data: {"type":"reasoning","text":"呢。谁敢偷工减料——”然后对骑士。\n\n别太长。80-150字。"}
+
+data: {"type":"delta","text":"阿尔"}
+
+data: {"type":"delta","text":"缇侧身，一把"}
+
+data: {"type":"delta","text":"将塞"}
+
+data: {"type":"delta","text":"图纸的工人拨"}
+
+data: {"type":"delta","text":"到身后，靴底碾"}
+
+data: {"type":"delta","text":"住"}
+
+data: {"type":"delta","text":"石缝前的碎石。\n\n“"}
+
+data: {"type":"delta","text":"按图？”她嗤"}
+
+data: {"type":"delta","text":"了声"}
+
+data: {"type":"delta","text":"，眼睛"}
+
+data: {"type":"delta","text":"却"}
+
+data: {"type":"delta","text":"盯着骑士"}
+
+data: {"type":"delta","text":"那边"}
+
+data: {"type":"delta","text":"，“本"}
+
+data: {"type":"delta","text":"公主天天"}
+
+data: {"type":"delta","text":"盯着，谁敢"}
+
+data: {"type":"delta","text":"偷工减料，工"}
+
+data: {"type":"delta","text":"钱扣光"}
+
+data: {"type":"delta","text":"。”顿了顿，又"}
+
+data: {"type":"delta","text":"低声"}
+
+data: {"type":"delta","text":"补一句"}
+
+data: {"type":"delta","text":"，“……"}
+
+data: {"type":"delta","text":"图呢"}
+
+data: {"type":"delta","text":"，收"}
+
+data: {"type":"delta","text":"好了？”\n\n"}
+
+data: {"type":"delta","text":"她没"}
+
+data: {"type":"delta","text":"看工人"}
+
+data: {"type":"delta","text":"，也没"}
+
+data: {"type":"delta","text":"松"}
+
+data: {"type":"delta","text":"脚"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"done","text":"阿尔缇侧身，一把将塞图纸的工人拨到身后，靴底碾住石缝前的碎石。\n\n“按图？”她嗤了声，眼睛却盯着骑士那边，“本公主天天盯着，谁敢偷工减料，工钱扣光。”顿了顿，又低声补一句，“……图呢，收好了？”\n\n她没看工人，也没松脚。","message_count":7,"activated_world_info":[501,502]}
+

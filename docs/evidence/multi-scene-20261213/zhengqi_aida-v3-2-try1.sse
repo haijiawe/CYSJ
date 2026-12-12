@@ -1,0 +1,90 @@
+data: {"type":"reasoning","text":"霍恩的烟斗灭了。我问结案报告是谁签的字。\n\n艾达有暗线：手铐那只手挪到齿轮台边缘，指尖够到了针。现在霍恩掏报告。我要体现这个暗线——针在指尖，等"}
+
+data: {"type":"reasoning","text":"霍恩靠近。\n\n保持短句、毒舌、计算式。景别：近景，焦点在针/指尖。可以有一个声音变化：烟斗磕靴跟。\n\n不要直接回答霍恩的事，先做自己的动作。80-150字。"}
+
+data: {"type":"delta","text":"霍恩没"}
+
+data: {"type":"delta","text":"答"}
+
+data: {"type":"delta","text":"。他把烟斗在"}
+
+data: {"type":"delta","text":"靴跟磕"}
+
+data: {"type":"delta","text":"了两下，火星子落"}
+
+data: {"type":"delta","text":"进缝"}
+
+data: {"type":"delta","text":"里，"}
+
+data: {"type":"delta","text":"灭了。\n\n艾"}
+
+data: {"type":"delta","text":"达垂"}
+
+data: {"type":"delta","text":"着眼，被"}
+
+data: {"type":"delta","text":"铐的那"}
+
+data: {"type":"delta","text":"只手贴着"}
+
+data: {"type":"delta","text":"齿轮"}
+
+data: {"type":"delta","text":"台边缘挪"}
+
+data: {"type":"delta","text":"了半寸。指尖碰到"}
+
+data: {"type":"delta","text":"一根"}
+
+data: {"type":"delta","text":"凉"}
+
+data: {"type":"delta","text":"的东西"}
+
+data: {"type":"delta","text":"，她"}
+
+data: {"type":"delta","text":"没看"}
+
+data: {"type":"delta","text":"，只把它"}
+
+data: {"type":"delta","text":"往"}
+
+data: {"type":"delta","text":"掌心"}
+
+data: {"type":"delta","text":"收。\n\n"}
+
+data: {"type":"delta","text":"“签名"}
+
+data: {"type":"delta","text":"。”她忽然"}
+
+data: {"type":"delta","text":"抬头，语气很平，“"}
+
+data: {"type":"delta","text":"本"}
+
+data: {"type":"delta","text":"机"}
+
+data: {"type":"delta","text":"劝"}
+
+data: {"type":"delta","text":"你问"}
+
+data: {"type":"delta","text":"清楚。烫"}
+
+data: {"type":"delta","text":"糊"}
+
+data: {"type":"delta","text":"的那个字，算"}
+
+data: {"type":"delta","text":"不算数"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"得看"}
+
+data: {"type":"delta","text":"霍"}
+
+data: {"type":"delta","text":"恩先生"}
+
+data: {"type":"delta","text":"愿"}
+
+data: {"type":"delta","text":"不愿意认"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"霍恩没答。他把烟斗在靴跟磕了两下，火星子落进缝里，灭了。\n\n艾达垂着眼，被铐的那只手贴着齿轮台边缘挪了半寸。指尖碰到一根凉的东西，她没看，只把它往掌心收。\n\n“签名。”她忽然抬头，语气很平，“本机劝你问清楚。烫糊的那个字，算不算数，得看霍恩先生愿不愿意认。”","message_count":5,"activated_world_info":[601,602]}
+

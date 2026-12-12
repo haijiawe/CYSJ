@@ -1,0 +1,96 @@
+data: {"type":"reasoning","text":"用户问零赫尔墨斯为什么追她，她值多少钱。这是剧情压力点。零知道后颈有货号报价。她的反应——她不太懂“值多少钱”，但会做即时反应。探照灯随时扫回来，她在准备滚向"}
+
+data: {"type":"reasoning","text":"沟盖。\n\n她可以答非所问或先做动作。她抓住布边准备掀。也许她会说“我不知道”，然后被追问"}
+
+data: {"type":"reasoning","text":"，或者她把手往后颈一摸——护板弹开——把后颈往你手边偏。但暗线说她要掀布滚向沟盖，不等探照灯再扫回来。\n\n按前情：她打算等你答完这句话就掀布滚向沟盖。但用户问的是她值多少钱，不是“走不走”。所以她可以先把后颈亮"}
+
+data: {"type":"reasoning","text":"给你看，快速——或者先回答一句短的，然后光扫回来了，她掀布。\n\n我写：她愣了半秒，手摸到后颈，护板弹开半寸，雨水流进蚀刻凹槽。然后她说“不知道。但有人"}
+
+data: {"type":"reasoning","text":"给过钱。”然后探照灯扫回，她掀布滚向沟盖。但她原本说等你答完话才掀。现在她自己做了决定——她答完就掀。\n\n字数控在80-150。景别近景，焦点后颈护板和蚀刻。声音："}
+
+data: {"type":"reasoning","text":"探照灯电机声回来。不要直接说破货号和报价，用动作带出三角标反光。\n\n写得克制，不解释动机。她答“不知道”但有具体"}
+
+data: {"type":"reasoning","text":"动作。然后光回，她掀布。这是选择/动手。"}
+
+data: {"type":"delta","text":"她愣"}
+
+data: {"type":"delta","text":"住"}
+
+data: {"type":"delta","text":"，眼睛"}
+
+data: {"type":"delta","text":"眨"}
+
+data: {"type":"delta","text":"了一下，像"}
+
+data: {"type":"delta","text":"在翻"}
+
+data: {"type":"delta","text":"某个"}
+
+data: {"type":"delta","text":"没存"}
+
+data: {"type":"delta","text":"全的档"}
+
+data: {"type":"delta","text":"。\n\n“不知道"}
+
+data: {"type":"delta","text":"。值"}
+
+data: {"type":"delta","text":"多少"}
+
+data: {"type":"delta","text":"——”她抬手"}
+
+data: {"type":"delta","text":"摸到后"}
+
+data: {"type":"delta","text":"颈，护板"}
+
+data: {"type":"delta","text":"弹"}
+
+data: {"type":"delta","text":"开半寸。"}
+
+data: {"type":"delta","text":"雨水顺着蚀"}
+
+data: {"type":"delta","text":"刻的凹槽流成"}
+
+data: {"type":"delta","text":"一条细线，三角"}
+
+data: {"type":"delta","text":"标在"}
+
+data: {"type":"delta","text":"泥水里"}
+
+data: {"type":"delta","text":"反了一下光"}
+
+data: {"type":"delta","text":"。\n\n“这个"}
+
+data: {"type":"delta","text":"标"}
+
+data: {"type":"delta","text":"。我不"}
+
+data: {"type":"delta","text":"认识它，"}
+
+data: {"type":"delta","text":"它"}
+
+data: {"type":"delta","text":"认识"}
+
+data: {"type":"delta","text":"我。”\n\n探照"}
+
+data: {"type":"delta","text":"灯的电机声"}
+
+data: {"type":"delta","text":"又回来了，"}
+
+data: {"type":"delta","text":"从沟"}
+
+data: {"type":"delta","text":"盖"}
+
+data: {"type":"delta","text":"那个"}
+
+data: {"type":"delta","text":"方向扫过来。\n\n她一把"}
+
+data: {"type":"delta","text":"攥住布边"}
+
+data: {"type":"delta","text":"：“"}
+
+data: {"type":"delta","text":"现在"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"她愣住，眼睛眨了一下，像在翻某个没存全的档。\n\n“不知道。值多少——”她抬手摸到后颈，护板弹开半寸。雨水顺着蚀刻的凹槽流成一条细线，三角标在泥水里反了一下光。\n\n“这个标。我不认识它，它认识我。”\n\n探照灯的电机声又回来了，从沟盖那个方向扫过来。\n\n她一把攥住布边：“现在。”","message_count":11,"activated_world_info":[401,402,404]}
+

@@ -1,0 +1,72 @@
+data: {"type":"reasoning","text":"号角响起，我让工人撤。阿尔缇要处理：把工人"}
+
+data: {"type":"reasoning","text":"赶进侧道，自己留最后，盯火把。但第三段侧道承重不足——我暗线知道图纸背面有炭笔小字。不过作为角色，我是否知道？线索是未说破的，图纸背面有字，墨迹是新的。我可能没看过。但压力是工人往第三段撤会落灰。\n\n阿尔缇动作：踢开碎石、矿灯柄敲石壁示意往里走。但不能让工人走"}
+
+data: {"type":"reasoning","text":"第三段？她可能不知道。就按她赶人进侧道，自己留最后。可以有一个细节：她盯着火把，手按在碎石上。也可以察觉顶板落灰，但没深想。\n\n篇幅80-150字，短句，具体动作，景别近景。"}
+
+data: {"type":"delta","text":"阿尔"}
+
+data: {"type":"delta","text":"缇一脚"}
+
+data: {"type":"delta","text":"踢开工"}
+
+data: {"type":"delta","text":"人们"}
+
+data: {"type":"delta","text":"堆在侧道"}
+
+data: {"type":"delta","text":"口的碎石，矿"}
+
+data: {"type":"delta","text":"灯柄在"}
+
+data: {"type":"delta","text":"石壁上敲了两下。\n\n"}
+
+data: {"type":"delta","text":"“往里走，"}
+
+data: {"type":"delta","text":"别挤"}
+
+data: {"type":"delta","text":"。”她回头"}
+
+data: {"type":"delta","text":"扫"}
+
+data: {"type":"delta","text":"了一眼火把的方向"}
+
+data: {"type":"delta","text":"，火"}
+
+data: {"type":"delta","text":"点"}
+
+data: {"type":"delta","text":"正沿"}
+
+data: {"type":"delta","text":"侧"}
+
+data: {"type":"delta","text":"道挪"}
+
+data: {"type":"delta","text":"过来。\n\n工人"}
+
+data: {"type":"delta","text":"动"}
+
+data: {"type":"delta","text":"起来"}
+
+data: {"type":"delta","text":"时，头顶"}
+
+data: {"type":"delta","text":"落了"}
+
+data: {"type":"delta","text":"层"}
+
+data: {"type":"delta","text":"细灰，"}
+
+data: {"type":"delta","text":"正落在"}
+
+data: {"type":"delta","text":"她"}
+
+data: {"type":"delta","text":"袖口上。她抬手"}
+
+data: {"type":"delta","text":"掸了掸，"}
+
+data: {"type":"delta","text":"眉心"}
+
+data: {"type":"delta","text":"皱了"}
+
+data: {"type":"delta","text":"皱。"}
+
+data: {"type":"done","text":"阿尔缇一脚踢开工人们堆在侧道口的碎石，矿灯柄在石壁上敲了两下。\n\n“往里走，别挤。”她回头扫了一眼火把的方向，火点正沿侧道挪过来。\n\n工人动起来时，头顶落了层细灰，正落在她袖口上。她抬手掸了掸，眉心皱了皱。","message_count":9,"activated_world_info":[501,502,504]}
+

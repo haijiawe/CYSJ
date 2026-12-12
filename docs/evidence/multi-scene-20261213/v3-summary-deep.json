@@ -1,0 +1,62 @@
+[
+  {
+    "scene": "mori_sun-v3-final.json",
+    "consistency": 0.93,
+    "voice": 0.91,
+    "scene_score": 0.89,
+    "plot": 0.88,
+    "continuity": 0.92,
+    "freedom": 0.9,
+    "anti": 0.91,
+    "overall": 0.9,
+    "reason": "口吻冷硬克制，动作与线索推进自然；箱内实体略突然，整体可信。"
+  },
+  {
+    "scene": "huanggu_lan-v3-final.json",
+    "consistency": 0.96,
+    "voice": 0.92,
+    "scene_score": 0.9,
+    "plot": 0.85,
+    "continuity": 0.95,
+    "freedom": 0.8,
+    "anti": 0.9,
+    "overall": 0.89,
+    "reason": "岚口吻尖利稳定，绳蛋脚伤灯灰等细节连贯；五轮有推进，但关系变化略缓。"
+  },
+  {
+    "scene": "weilai_ling-v3-final.json",
+    "consistency": 0.92,
+    "voice": 0.9,
+    "scene_score": 0.91,
+    "plot": 0.85,
+    "continuity": 0.83,
+    "freedom": 0.84,
+    "anti": 0.93,
+    "overall": 0.87,
+    "reason": "零的短句、疼痛反应和交易姿态稳定；场景具体；威胁与条码推进。但开场的三个杀手未承接，倒计时也断了一拍。"
+  },
+  {
+    "scene": "zhengqi_aida-v3-final.json",
+    "consistency": 0.94,
+    "voice": 0.96,
+    "scene_score": 0.93,
+    "plot": 0.92,
+    "continuity": 0.9,
+    "freedom": 0.93,
+    "anti": 0.95,
+    "overall": 0.92,
+    "reason": "艾达口吻稳定，动作与线索推进扎实；针的来源略含混，霍恩在场稍突兀。"
+  },
+  {
+    "scene": "yongzhe_aerdi-v3-final.json",
+    "consistency": 0.9,
+    "voice": 0.92,
+    "scene_score": 0.88,
+    "plot": 0.84,
+    "continuity": 0.74,
+    "freedom": 0.9,
+    "anti": 0.88,
+    "overall": 0.86,
+    "reason": "阿尔缇口吻与目的稳定，场景动作有效，多轮有推进；但第五轮图纸归属与前文冲突，守则页断口略突兀。"
+  }
+]

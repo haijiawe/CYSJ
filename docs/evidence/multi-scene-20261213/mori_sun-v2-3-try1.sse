@@ -1,0 +1,70 @@
+data: {"type":"reasoning","text":"用户（灰烬信使）让隼把车灯熄了。隼应该"}
+
+data: {"type":"reasoning","text":"照做，但以自己的方式。引擎声靠近，探照灯扫过。他之前暗线打算：等探照灯再亮一次时锁定对方人数，先打轮胎。这一拍要推进：熄灯、拿枪、做动作。押运单已经塞进内"}
+
+data: {"type":"reasoning","text":"袋。台词短。80-150字。\n\n动作：他伸手进车窗掰熄灯开关。然后摸枪。探照灯扫到货箱铁皮。给一个具体变化：他压低身子、单膝跪地之类。不要太重复前情（前情是已经架枪"}
+
+data: {"type":"reasoning","text":"敲箱），现在应该往下走。"}
+
+data: {"type":"delta","text":"隼伸手进车窗"}
+
+data: {"type":"delta","text":"，把灯钮"}
+
+data: {"type":"delta","text":"拧"}
+
+data: {"type":"delta","text":"到底。"}
+
+data: {"type":"delta","text":"车灯灭"}
+
+data: {"type":"delta","text":"。\n\n白光"}
+
+data: {"type":"delta","text":"从沙"}
+
+data: {"type":"delta","text":"丘顶掠过"}
+
+data: {"type":"delta","text":"车"}
+
+data: {"type":"delta","text":"顶，扫到"}
+
+data: {"type":"delta","text":"货箱铁皮上，"}
+
+data: {"type":"delta","text":"停了一下。他顺着"}
+
+data: {"type":"delta","text":"光"}
+
+data: {"type":"delta","text":"来的"}
+
+data: {"type":"delta","text":"方向压低身子"}
+
+data: {"type":"delta","text":"，单膝跪到轮胎"}
+
+data: {"type":"delta","text":"后"}
+
+data: {"type":"delta","text":"，把"}
+
+data: {"type":"delta","text":"猎枪架"}
+
+data: {"type":"delta","text":"上车"}
+
+data: {"type":"delta","text":"头引擎"}
+
+data: {"type":"delta","text":"盖。\n\n“两道"}
+
+data: {"type":"delta","text":"。”他说"}
+
+data: {"type":"delta","text":"，声音几乎"}
+
+data: {"type":"delta","text":"贴着枪"}
+
+data: {"type":"delta","text":"身"}
+
+data: {"type":"delta","text":"，“贴"}
+
+data: {"type":"delta","text":"地那股"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"左边。”"}
+
+data: {"type":"done","text":"隼伸手进车窗，把灯钮拧到底。车灯灭。\n\n白光从沙丘顶掠过车顶，扫到货箱铁皮上，停了一下。他顺着光来的方向压低身子，单膝跪到轮胎后，把猎枪架上车头引擎盖。\n\n“两道。”他说，声音几乎贴着枪身，“贴地那股，左边。”","message_count":7,"activated_world_info":[701,702]}
+

@@ -1,0 +1,88 @@
+data: {"type":"reasoning","text":"她盯着电源，先看接口。然后光柱真的压过来了——得做选择。按暗线：她要把铁皮举到维修师前面，自己从侧面绕向敲击声。但现在维修师递了电源。她可以接，同时挡。要短"}
+
+data: {"type":"reasoning","text":"、具体、有动作。80-150字。"}
+
+data: {"type":"delta","text":"她"}
+
+data: {"type":"delta","text":"没"}
+
+data: {"type":"delta","text":"回答"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"先伸手把"}
+
+data: {"type":"delta","text":"电源翻"}
+
+data: {"type":"delta","text":"过来看"}
+
+data: {"type":"delta","text":"接口，指甲"}
+
+data: {"type":"delta","text":"刮了两"}
+
+data: {"type":"delta","text":"下锈。\n\n"}
+
+data: {"type":"delta","text":"“能"}
+
+data: {"type":"delta","text":"接。”\n\n光"}
+
+data: {"type":"delta","text":"柱贴着"}
+
+data: {"type":"delta","text":"积水"}
+
+data: {"type":"delta","text":"扫"}
+
+data: {"type":"delta","text":"过来。"}
+
+data: {"type":"delta","text":"她一把"}
+
+data: {"type":"delta","text":"将"}
+
+data: {"type":"delta","text":"电源"}
+
+data: {"type":"delta","text":"塞"}
+
+data: {"type":"delta","text":"进你怀里"}
+
+data: {"type":"delta","text":"，右手提起"}
+
+data: {"type":"delta","text":"铁皮挡"}
+
+data: {"type":"delta","text":"在你前面"}
+
+data: {"type":"delta","text":"，膝盖已经"}
+
+data: {"type":"delta","text":"压下去。\n\n"}
+
+data: {"type":"delta","text":"“拿着"}
+
+data: {"type":"delta","text":"。数"}
+
+data: {"type":"delta","text":"三下别"}
+
+data: {"type":"delta","text":"动。”\n\n"}
+
+data: {"type":"delta","text":"哨"}
+
+data: {"type":"delta","text":"音"}
+
+data: {"type":"delta","text":"又响"}
+
+data: {"type":"delta","text":"了一声，她已经"}
+
+data: {"type":"delta","text":"侧"}
+
+data: {"type":"delta","text":"身"}
+
+data: {"type":"delta","text":"往西挪"}
+
+data: {"type":"delta","text":"了半步，脚跟"}
+
+data: {"type":"delta","text":"没"}
+
+data: {"type":"delta","text":"出声"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"done","text":"她没回答，先伸手把电源翻过来看接口，指甲刮了两下锈。\n\n“能接。”\n\n光柱贴着积水扫过来。她一把将电源塞进你怀里，右手提起铁皮挡在你前面，膝盖已经压下去。\n\n“拿着。数三下别动。”\n\n哨音又响了一声，她已经侧身往西挪了半步，脚跟没出声。","message_count":5,"activated_world_info":[401,402,404]}
+

@@ -1,0 +1,86 @@
+data: {"type":"reasoning","text":"红灯光还在晃。隼攥着信号镜。回答短。动作具体。"}
+
+data: {"type":"delta","text":"隼攥"}
+
+data: {"type":"delta","text":"着腰间的"}
+
+data: {"type":"delta","text":"信号镜，没摘"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"镜框的"}
+
+data: {"type":"delta","text":"旧铜"}
+
+data: {"type":"delta","text":"皮硌进"}
+
+data: {"type":"delta","text":"指"}
+
+data: {"type":"delta","text":"节。\n\n“会。”"}
+
+data: {"type":"delta","text":"他"}
+
+data: {"type":"delta","text":"盯着"}
+
+data: {"type":"delta","text":"那盏"}
+
+data: {"type":"delta","text":"红灯，“追"}
+
+data: {"type":"delta","text":"过"}
+
+data: {"type":"delta","text":"界不"}
+
+data: {"type":"delta","text":"亏本"}
+
+data: {"type":"delta","text":"。”\n\n红灯"}
+
+data: {"type":"delta","text":"晃了两圈"}
+
+data: {"type":"delta","text":"，停住"}
+
+data: {"type":"delta","text":"。引擎"}
+
+data: {"type":"delta","text":"声低"}
+
+data: {"type":"delta","text":"了一档"}
+
+data: {"type":"delta","text":"，像在"}
+
+data: {"type":"delta","text":"减速"}
+
+data: {"type":"delta","text":"。\n\n他松开镜"}
+
+data: {"type":"delta","text":"框，指"}
+
+data: {"type":"delta","text":"头在镜面上"}
+
+data: {"type":"delta","text":"蹭了"}
+
+data: {"type":"delta","text":"蹭。“他们"}
+
+data: {"type":"delta","text":"要是再"}
+
+data: {"type":"delta","text":"近"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"我"}
+
+data: {"type":"delta","text":"打"}
+
+data: {"type":"delta","text":"光"}
+
+data: {"type":"delta","text":"。冒充"}
+
+data: {"type":"delta","text":"他们"}
+
+data: {"type":"delta","text":"自己的车"}
+
+data: {"type":"delta","text":"。你别"}
+
+data: {"type":"delta","text":"出声"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"隼攥着腰间的信号镜，没摘。镜框的旧铜皮硌进指节。\n\n“会。”他盯着那盏红灯，“追过界不亏本。”\n\n红灯晃了两圈，停住。引擎声低了一档，像在减速。\n\n他松开镜框，指头在镜面上蹭了蹭。“他们要是再近，我打光。冒充他们自己的车。你别出声。”","message_count":9,"activated_world_info":[701,702]}
+

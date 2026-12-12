@@ -1,0 +1,108 @@
+data: {"type":"reasoning","text":"用户把怀表放在齿轮台上，让艾达看那一幕。我需要作为艾达回应，确认编号是否是自己出厂批次。景别选特写——表盖内侧的编号。焦点是那串编号和断线。动作：她被"}
+
+data: {"type":"reasoning","text":"铐着，凑近看，琥珀瞳里的光。她认出编号，反应。不解释动机，不总结。台词短句。80-150字。要有变化、停顿、改口。挡/"}
+
+data: {"type":"reasoning","text":"拖/动手/付代价选一个——她先不开口，用牙齿或手腕？铐着，凑近。可以先拖：用指尖够不到。然后用编号"}
+
+data: {"type":"reasoning","text":"确认——她认识这个批次，改口。别把潜台词说破。\n\n写：她探身，锁链响，鼻子几乎碰到表盖。读编号。停顿。然后说半句话。不解释。字数"}
+
+data: {"type":"reasoning","text":"控制。"}
+
+data: {"type":"delta","text":"锁链"}
+
+data: {"type":"delta","text":"“哗"}
+
+data: {"type":"delta","text":"啦"}
+
+data: {"type":"delta","text":"”一"}
+
+data: {"type":"delta","text":"响，艾达"}
+
+data: {"type":"delta","text":"把整个"}
+
+data: {"type":"delta","text":"上半"}
+
+data: {"type":"delta","text":"身探过来"}
+
+data: {"type":"delta","text":"，鼻"}
+
+data: {"type":"delta","text":"尖几乎贴上表盖内侧"}
+
+data: {"type":"delta","text":"。油"}
+
+data: {"type":"delta","text":"灯的光在"}
+
+data: {"type":"delta","text":"编号上爬"}
+
+data: {"type":"delta","text":"。\n\n"}
+
+data: {"type":"delta","text":"“别"}
+
+data: {"type":"delta","text":"动。”她声音低"}
+
+data: {"type":"delta","text":"下去。\n\n她读"}
+
+data: {"type":"delta","text":"了两遍"}
+
+data: {"type":"delta","text":"，第三"}
+
+data: {"type":"delta","text":"遍嘴唇"}
+
+data: {"type":"delta","text":"没"}
+
+data: {"type":"delta","text":"跟上。琥珀瞳"}
+
+data: {"type":"delta","text":"仁"}
+
+data: {"type":"delta","text":"停在那"}
+
+data: {"type":"delta","text":"截"}
+
+data: {"type":"delta","text":"银"}
+
+data: {"type":"delta","text":"线上，不动了"}
+
+data: {"type":"delta","text":"。\n\n“这批次"}
+
+data: {"type":"delta","text":"……本"}
+
+data: {"type":"delta","text":"机见过"}
+
+data: {"type":"delta","text":"。”她慢慢"}
+
+data: {"type":"delta","text":"直起身，锁"}
+
+data: {"type":"delta","text":"链绷"}
+
+data: {"type":"delta","text":"紧，“不是"}
+
+data: {"type":"delta","text":"这个死"}
+
+data: {"type":"delta","text":"人的。是"}
+
+data: {"type":"delta","text":"——算了"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"先把"}
+
+data: {"type":"delta","text":"银"}
+
+data: {"type":"delta","text":"线挑"}
+
+data: {"type":"delta","text":"出来。"}
+
+data: {"type":"delta","text":"用"}
+
+data: {"type":"delta","text":"你袖"}
+
+data: {"type":"delta","text":"口那"}
+
+data: {"type":"delta","text":"根针。"}
+
+data: {"type":"delta","text":"快"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"锁链“哗啦”一响，艾达把整个上半身探过来，鼻尖几乎贴上表盖内侧。油灯的光在编号上爬。\n\n“别动。”她声音低下去。\n\n她读了两遍，第三遍嘴唇没跟上。琥珀瞳仁停在那截银线上，不动了。\n\n“这批次……本机见过。”她慢慢直起身，锁链绷紧，“不是这个死人的。是——算了。先把银线挑出来。用你袖口那根针。快。”","message_count":3,"activated_world_info":[601,602]}
+

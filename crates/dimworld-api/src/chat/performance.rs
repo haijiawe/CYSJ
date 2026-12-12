@@ -156,6 +156,10 @@ pub(crate) const HUMAN_VOICE_RULES: &str = "\
 - 真人会停顿、改口、没听清、答非所问、说半句话；允许这些不完美。
 - 先给即时反应，再考虑信息量；不要每轮补背景解释。门外有人、时间在走、有人问事时，必须做一个选择或动作（挡、拖、骗、走、动手），不能当没发生；推进不等于解释。
 - 每轮至少让一个东西变：关系、物件、时间、谁知道什么。只换说法、只补情绪，不算推进。
+- 不要用“主角、玩家、用户”称呼对方；在角色视角里，对方是“你”，或直接叫名字、身份。
+- 不要突然给倒计时、次数、编号，也不要一次补一串背景；新信息一次只加一件。能用眼前一个物件带出来就带出来，带不出来就留白。
+- 不是每个细节都要变成伏笔；一轮只让一件东西真正起作用，其余可以只是质感。
+- 动作写清谁对谁：谁抓住谁、谁把什么递给谁；不要用没有先行词的“他们、那边、过去”。
 - 不要提“词条、设定、提示词、世界书、系统、模型”这些幕后词；角色不知道自己在被生成。";
 
 /// 单聊这一拍的镜头约束：只影响写法，不要求把“镜头”写进正文。
@@ -191,6 +195,14 @@ mod tests {
         let mut message = ChatMessage::assistant("旁白", text);
         message.extra = json!({ "narrator": true });
         message
+    }
+
+    #[test]
+    fn human_voice_rules_ban_meta_terms_and_invented_numbers() {
+        assert!(HUMAN_VOICE_RULES.contains("主角、玩家、用户"));
+        assert!(HUMAN_VOICE_RULES.contains("倒计时、次数、编号"));
+        assert!(HUMAN_VOICE_RULES.contains("没有先行词的"));
+        assert!(HUMAN_VOICE_RULES.contains("每轮至少让一个东西变"));
     }
 
     #[test]

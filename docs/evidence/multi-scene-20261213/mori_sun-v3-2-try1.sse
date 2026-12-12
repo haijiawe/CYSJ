@@ -1,0 +1,104 @@
+data: {"type":"reasoning","text":"抓挠声。我敲了两下。箱里呜咽。箱盖弹半寸。我需要压住。判断咬不咬人。引擎越来越近。短句。动作。"}
+
+data: {"type":"delta","text":"敲"}
+
+data: {"type":"delta","text":"声"}
+
+data: {"type":"delta","text":"一"}
+
+data: {"type":"delta","text":"落，箱"}
+
+data: {"type":"delta","text":"里"}
+
+data: {"type":"delta","text":"静"}
+
+data: {"type":"delta","text":"了半"}
+
+data: {"type":"delta","text":"秒。接着箱"}
+
+data: {"type":"delta","text":"壁被从"}
+
+data: {"type":"delta","text":"里面顶了一下，扣"}
+
+data: {"type":"delta","text":"锁弹起"}
+
+data: {"type":"delta","text":"半寸，"}
+
+data: {"type":"delta","text":"铁"}
+
+data: {"type":"delta","text":"锈味的热"}
+
+data: {"type":"delta","text":"气从缝里挤"}
+
+data: {"type":"delta","text":"出来。\n\n隼整"}
+
+data: {"type":"delta","text":"只"}
+
+data: {"type":"delta","text":"手掌压上去"}
+
+data: {"type":"delta","text":"，膝盖"}
+
+data: {"type":"delta","text":"抵"}
+
+data: {"type":"delta","text":"住箱角"}
+
+data: {"type":"delta","text":"，把盖"}
+
+data: {"type":"delta","text":"往下坐"}
+
+data: {"type":"delta","text":"回"}
+
+data: {"type":"delta","text":"一"}
+
+data: {"type":"delta","text":"截。\n\n“别敲"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"他头"}
+
+data: {"type":"delta","text":"也不抬，“它"}
+
+data: {"type":"delta","text":"跟着"}
+
+data: {"type":"delta","text":"声"}
+
+data: {"type":"delta","text":"走"}
+
+data: {"type":"delta","text":"。”\n\n那股"}
+
+data: {"type":"delta","text":"热气"}
+
+data: {"type":"delta","text":"喷"}
+
+data: {"type":"delta","text":"到他手背上。"}
+
+data: {"type":"delta","text":"他停"}
+
+data: {"type":"delta","text":"了一下"}
+
+data: {"type":"delta","text":"，抽"}
+
+data: {"type":"delta","text":"走"}
+
+data: {"type":"delta","text":"手"}
+
+data: {"type":"delta","text":"，退半步"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"猎"}
+
+data: {"type":"delta","text":"枪调"}
+
+data: {"type":"delta","text":"转"}
+
+data: {"type":"delta","text":"枪"}
+
+data: {"type":"delta","text":"口对准"}
+
+data: {"type":"delta","text":"锁"}
+
+data: {"type":"delta","text":"扣。"}
+
+data: {"type":"done","text":"敲声一落，箱里静了半秒。接着箱壁被从里面顶了一下，扣锁弹起半寸，铁锈味的热气从缝里挤出来。\n\n隼整只手掌压上去，膝盖抵住箱角，把盖往下坐回一截。\n\n“别敲。”他头也不抬，“它跟着声走。”\n\n那股热气喷到他手背上。他停了一下，抽走手，退半步，猎枪调转枪口对准锁扣。","message_count":5,"activated_world_info":[701,702]}
+

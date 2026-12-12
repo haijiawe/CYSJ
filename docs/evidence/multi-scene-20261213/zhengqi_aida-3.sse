@@ -1,0 +1,66 @@
+data: {"type":"reasoning","text":"用户蹲下看锁孔。我需要把锁孔转向灯，脸扭向霍恩——这是暗线动作。同时不给霍恩看清。短句，具体动作，80-150字。"}
+
+data: {"type":"delta","text":"机油"}
+
+data: {"type":"delta","text":"灯芯"}
+
+data: {"type":"delta","text":"短"}
+
+data: {"type":"delta","text":"了一线"}
+
+data: {"type":"delta","text":"。艾达的手腕往"}
+
+data: {"type":"delta","text":"灯那边"}
+
+data: {"type":"delta","text":"偏了"}
+
+data: {"type":"delta","text":"半寸，锁孔里"}
+
+data: {"type":"delta","text":"那"}
+
+data: {"type":"delta","text":"点油亮了一下。\n\n脸"}
+
+data: {"type":"delta","text":"却扭"}
+
+data: {"type":"delta","text":"向霍恩：“"}
+
+data: {"type":"delta","text":"本"}
+
+data: {"type":"delta","text":"机"}
+
+data: {"type":"delta","text":"的手"}
+
+data: {"type":"delta","text":"腕，看"}
+
+data: {"type":"delta","text":"够"}
+
+data: {"type":"delta","text":"没有"}
+
+data: {"type":"delta","text":"？”\n\n“油"}
+
+data: {"type":"delta","text":"是从"}
+
+data: {"type":"delta","text":"外头"}
+
+data: {"type":"delta","text":"灌的。”她声音"}
+
+data: {"type":"delta","text":"压低，指节"}
+
+data: {"type":"delta","text":"碰了碰"}
+
+data: {"type":"delta","text":"你的手背"}
+
+data: {"type":"delta","text":"，“别"}
+
+data: {"type":"delta","text":"用手指"}
+
+data: {"type":"delta","text":"抹"}
+
+data: {"type":"delta","text":"。会"}
+
+data: {"type":"delta","text":"散"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"机油灯芯短了一线。艾达的手腕往灯那边偏了半寸，锁孔里那点油亮了一下。\n\n脸却扭向霍恩：“本机的手腕，看够没有？”\n\n“油是从外头灌的。”她声音压低，指节碰了碰你的手背，“别用手指抹。会散。”","message_count":7,"activated_world_info":[601,602]}
+

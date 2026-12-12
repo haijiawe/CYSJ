@@ -1,0 +1,114 @@
+data: {"type":"reasoning","text":"我需要继续这个场景。齿轮墙在倒转，艾达被链子拽着，螺丝刀滚走了。现在主角把怀表翻过来，让艾达看背盖里的刻字。\n\n关键：斜光只在这一刻能读全刻字。齿轮再转半圈，光就移开。这是唯一窗口。\n\n艾达是第七号原型"}
+
+data: {"type":"reasoning","text":"机——她自己。她看到「V. 校准 · 第七号原型」会有什么反应？她的机械瞳停在那四个字上。这是她的身世。\n\n但她不会直接说破。她毒舌、计算式。我要写一个具体的动作回合。近景或特写，焦点是刻字凹槽或她的瞳孔。\n\n她可以：看到字，手停住，然后注意力被凹槽里的发条油吸引——"}
+
+data: {"type":"reasoning","text":"跟锁孔同色的油。这能连上链子。\n\n不解释动机。不总结。台词短。80-150字。\n\n先给即时反应——她看到字的反应，然后可能岔开，或者她催主角趁光还没移开读全。\n\n我来写：她凑近，机械瞳锁定第一行，然后意识到油，或者"}
+
+data: {"type":"reasoning","text":"她只说了半句。齿轮转动，光要移开了——这是压力。她得决定：先读全，还是先弄链子。\n\n她应该催主角读，或者自己"}
+
+data: {"type":"reasoning","text":"快速扫。但斜光在移。她可能说“别动”或者抢着看。\n\n写一个动作：她被链子拽着，踮脚凑近怀表，瞳孔对焦。手指（能动的那只）伸过去碰刻字凹槽。然后光开始移——她开口。"}
+
+data: {"type":"delta","text":"她"}
+
+data: {"type":"delta","text":"整个人"}
+
+data: {"type":"delta","text":"被链"}
+
+data: {"type":"delta","text":"子拽得"}
+
+data: {"type":"delta","text":"踮起"}
+
+data: {"type":"delta","text":"脚，凑到"}
+
+data: {"type":"delta","text":"怀"}
+
+data: {"type":"delta","text":"表上方"}
+
+data: {"type":"delta","text":"。\n\n机械"}
+
+data: {"type":"delta","text":"瞳对"}
+
+data: {"type":"delta","text":"焦，"}
+
+data: {"type":"delta","text":"第一行字"}
+
+data: {"type":"delta","text":"亮"}
+
+data: {"type":"delta","text":"在"}
+
+data: {"type":"delta","text":"光"}
+
+data: {"type":"delta","text":"里。「第七"}
+
+data: {"type":"delta","text":"号"}
+
+data: {"type":"delta","text":"原型」。她盯"}
+
+data: {"type":"delta","text":"住"}
+
+data: {"type":"delta","text":"那"}
+
+data: {"type":"delta","text":"四个字，瞳孔停"}
+
+data: {"type":"delta","text":"住不动"}
+
+data: {"type":"delta","text":"。\n\n齿轮"}
+
+data: {"type":"delta","text":"墙"}
+
+data: {"type":"delta","text":"又"}
+
+data: {"type":"delta","text":"转了一"}
+
+data: {"type":"delta","text":"格"}
+
+data: {"type":"delta","text":"，斜"}
+
+data: {"type":"delta","text":"光开始"}
+
+data: {"type":"delta","text":"爬。\n\n“别"}
+
+data: {"type":"delta","text":"抬"}
+
+data: {"type":"delta","text":"。”她压低声音，"}
+
+data: {"type":"delta","text":"能动"}
+
+data: {"type":"delta","text":"的那只"}
+
+data: {"type":"delta","text":"手指尖"}
+
+data: {"type":"delta","text":"伸过来，点在"}
+
+data: {"type":"delta","text":"第二"}
+
+data: {"type":"delta","text":"行被"}
+
+data: {"type":"delta","text":"刮花的残笔"}
+
+data: {"type":"delta","text":"上，“"}
+
+data: {"type":"delta","text":"光要走"}
+
+data: {"type":"delta","text":"。你举"}
+
+data: {"type":"delta","text":"着。”\n\n指"}
+
+data: {"type":"delta","text":"腹蹭"}
+
+data: {"type":"delta","text":"到"}
+
+data: {"type":"delta","text":"凹槽里的"}
+
+data: {"type":"delta","text":"干油"}
+
+data: {"type":"delta","text":"，她"}
+
+data: {"type":"delta","text":"捻"}
+
+data: {"type":"delta","text":"了一下，凑"}
+
+data: {"type":"delta","text":"近看。"}
+
+data: {"type":"done","text":"她整个人被链子拽得踮起脚，凑到怀表上方。\n\n机械瞳对焦，第一行字亮在光里。「第七号原型」。她盯住那四个字，瞳孔停住不动。\n\n齿轮墙又转了一格，斜光开始爬。\n\n“别抬。”她压低声音，能动的那只手指尖伸过来，点在第二行被刮花的残笔上，“光要走。你举着。”\n\n指腹蹭到凹槽里的干油，她捻了一下，凑近看。","message_count":11,"activated_world_info":[601,602]}
+

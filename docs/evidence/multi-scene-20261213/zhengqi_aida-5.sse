@@ -1,0 +1,98 @@
+data: {"type":"reasoning","text":"这一拍要处理刻字。巡夜人上楼，脚步声。刻字摊开给艾达看，但巡夜人正上楼。要么藏表，要么松销钉。\n\n镜头：近景，焦点在刻字/表背。声音：楼梯井叩击声。\n\n艾达看到刻字——她认识？不解释动机。给一个动作：她把表夺过来塞进裙褶里？或者她认出刻字，眼睛光圈变化，但先处理"}
+
+data: {"type":"reasoning","text":"脚步声。\n\n我要推进：她做了一个选择——藏表。或者她松销钉时说话。\n\n之前暗线：她在抠销钉。现在让她一边看刻字一边手还在销钉上。声音：楼梯井两声金属叩击。\n\n写80-150字。短句。至少一个可见变化。\n\n她"}
+
+data: {"type":"reasoning","text":"看到刻字后，反应——不要解释。然后动作：抢表/藏表/或让主角藏。\n\n楼梯井叩击声先"}
+
+data: {"type":"reasoning","text":"来，她必须做选择。她说“塞裙子里”之类。或者她自己把表按住。"}
+
+data: {"type":"delta","text":"楼梯"}
+
+data: {"type":"delta","text":"井传来"}
+
+data: {"type":"delta","text":"两声金属叩击，比"}
+
+data: {"type":"delta","text":"该"}
+
+data: {"type":"delta","text":"来的早了"}
+
+data: {"type":"delta","text":"整整"}
+
+data: {"type":"delta","text":"半"}
+
+data: {"type":"delta","text":"刻。\n\n艾达"}
+
+data: {"type":"delta","text":"的"}
+
+data: {"type":"delta","text":"瞳孔光圈"}
+
+data: {"type":"delta","text":"一格"}
+
+data: {"type":"delta","text":"一格缩紧"}
+
+data: {"type":"delta","text":"。她盯着"}
+
+data: {"type":"delta","text":"刻字"}
+
+data: {"type":"delta","text":"，嘴唇"}
+
+data: {"type":"delta","text":"动"}
+
+data: {"type":"delta","text":"了一下，没"}
+
+data: {"type":"delta","text":"出声。\n\n然后"}
+
+data: {"type":"delta","text":"她伸手把表"}
+
+data: {"type":"delta","text":"按进"}
+
+data: {"type":"delta","text":"自己"}
+
+data: {"type":"delta","text":"裙褶"}
+
+data: {"type":"delta","text":"里，动作快"}
+
+data: {"type":"delta","text":"得链条"}
+
+data: {"type":"delta","text":"都跟不上"}
+
+data: {"type":"delta","text":"。“"}
+
+data: {"type":"delta","text":"塞"}
+
+data: {"type":"delta","text":"这儿"}
+
+data: {"type":"delta","text":"。”她压低"}
+
+data: {"type":"delta","text":"声音，“巡"}
+
+data: {"type":"delta","text":"夜的只"}
+
+data: {"type":"delta","text":"搜"}
+
+data: {"type":"delta","text":"本机的"}
+
+data: {"type":"delta","text":"铐，不"}
+
+data: {"type":"delta","text":"搜裙子"}
+
+data: {"type":"delta","text":"。”\n\n“"}
+
+data: {"type":"delta","text":"刻"}
+
+data: {"type":"delta","text":"字本"}
+
+data: {"type":"delta","text":"机认"}
+
+data: {"type":"delta","text":"了一半"}
+
+data: {"type":"delta","text":"。剩下的"}
+
+data: {"type":"delta","text":"，等人"}
+
+data: {"type":"delta","text":"走了"}
+
+data: {"type":"delta","text":"再说。”"}
+
+data: {"type":"done","text":"楼梯井传来两声金属叩击，比该来的早了整整半刻。\n\n艾达的瞳孔光圈一格一格缩紧。她盯着刻字，嘴唇动了一下，没出声。\n\n然后她伸手把表按进自己裙褶里，动作快得链条都跟不上。“塞这儿。”她压低声音，“巡夜的只搜本机的铐，不搜裙子。”\n\n“刻字本机认了一半。剩下的，等人走了再说。”","message_count":11,"activated_world_info":[601,602]}
+

@@ -1,0 +1,94 @@
+data: {"type":"reasoning","text":"号角响了，两短一长的调子，坡口被两匹马横封。我需要处理撤退——但门口的水泥袋还没堆完，骑兵已经开始清点。我可以做的是：把图纸藏好，指挥工人往迷宫深处走，同时不能让骑兵看到"}
+
+data: {"type":"reasoning","text":"图纸和灯。动作要具体。"}
+
+data: {"type":"delta","text":"“"}
+
+data: {"type":"delta","text":"撤"}
+
+data: {"type":"delta","text":"什么"}
+
+data: {"type":"delta","text":"撤"}
+
+data: {"type":"delta","text":"，袋"}
+
+data: {"type":"delta","text":"还没码"}
+
+data: {"type":"delta","text":"齐"}
+
+data: {"type":"delta","text":"。”\n\n阿尔缇抬手"}
+
+data: {"type":"delta","text":"拧灭"}
+
+data: {"type":"delta","text":"角上的矿"}
+
+data: {"type":"delta","text":"灯，只留灯"}
+
+data: {"type":"delta","text":"芯一点"}
+
+data: {"type":"delta","text":"红。她弯腰"}
+
+data: {"type":"delta","text":"抄"}
+
+data: {"type":"delta","text":"起一袋水泥"}
+
+data: {"type":"delta","text":"，往门"}
+
+data: {"type":"delta","text":"内侧"}
+
+data: {"type":"delta","text":"一塞，靴"}
+
+data: {"type":"delta","text":"跟"}
+
+data: {"type":"delta","text":"碾平"}
+
+data: {"type":"delta","text":"袋"}
+
+data: {"type":"delta","text":"角。\n\n"}
+
+data: {"type":"delta","text":"“你"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"带图纸往里"}
+
+data: {"type":"delta","text":"走。"}
+
+data: {"type":"delta","text":"本"}
+
+data: {"type":"delta","text":"公主"}
+
+data: {"type":"delta","text":"断"}
+
+data: {"type":"delta","text":"后。”她把你"}
+
+data: {"type":"delta","text":"往通道"}
+
+data: {"type":"delta","text":"方向"}
+
+data: {"type":"delta","text":"推"}
+
+data: {"type":"delta","text":"了一把，"}
+
+data: {"type":"delta","text":"回头朝"}
+
+data: {"type":"delta","text":"工人"}
+
+data: {"type":"delta","text":"喊，“"}
+
+data: {"type":"delta","text":"剩下"}
+
+data: {"type":"delta","text":"两"}
+
+data: {"type":"delta","text":"袋，扔"}
+
+data: {"type":"delta","text":"下"}
+
+data: {"type":"delta","text":"就走"}
+
+data: {"type":"delta","text":"。跑起来"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"“撤什么撤，袋还没码齐。”\n\n阿尔缇抬手拧灭角上的矿灯，只留灯芯一点红。她弯腰抄起一袋水泥，往门内侧一塞，靴跟碾平袋角。\n\n“你，带图纸往里走。本公主断后。”她把你往通道方向推了一把，回头朝工人喊，“剩下两袋，扔下就走。跑起来。”","message_count":9,"activated_world_info":[501,502]}
+

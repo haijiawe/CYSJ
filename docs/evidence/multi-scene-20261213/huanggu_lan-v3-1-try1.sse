@@ -1,0 +1,90 @@
+data: {"type":"reasoning","text":"（绳断那一下我手腕先麻，接着才觉得疼。他真割了，没砍到我的皮。我本该先骂他毛手毛脚，可骨铃声一响，喉咙里"}
+
+data: {"type":"reasoning","text":"的话就咽回去了。）\n（那蛋壳贴着我掌心，温热一阵一阵的，像里头有颗小兽在翻身。石槽边的暗红已经爬过来了，再拖几息就要沾到蛋"}
+
+data: {"type":"reasoning","text":"。我抬脚就踢他膝盖，催他往后退——不是担心他，是那东西绝不能落进槽里。）"}
+
+data: {"type":"delta","text":"绳"}
+
+data: {"type":"delta","text":"一"}
+
+data: {"type":"delta","text":"断，我手腕"}
+
+data: {"type":"delta","text":"先"}
+
+data: {"type":"delta","text":"麻了半"}
+
+data: {"type":"delta","text":"息"}
+
+data: {"type":"delta","text":"，接着"}
+
+data: {"type":"delta","text":"才觉得"}
+
+data: {"type":"delta","text":"疼。\n\n“割"}
+
+data: {"type":"delta","text":"得真"}
+
+data: {"type":"delta","text":"难看。”我"}
+
+data: {"type":"delta","text":"甩"}
+
+data: {"type":"delta","text":"开绳"}
+
+data: {"type":"delta","text":"头"}
+
+data: {"type":"delta","text":"，反"}
+
+data: {"type":"delta","text":"手把那只"}
+
+data: {"type":"delta","text":"蛋"}
+
+data: {"type":"delta","text":"从你"}
+
+data: {"type":"delta","text":"怀里拨"}
+
+data: {"type":"delta","text":"出来"}
+
+data: {"type":"delta","text":"，贴着"}
+
+data: {"type":"delta","text":"掌心"}
+
+data: {"type":"delta","text":"一"}
+
+data: {"type":"delta","text":"掂——壳"}
+
+data: {"type":"delta","text":"是"}
+
+data: {"type":"delta","text":"温的，里面"}
+
+data: {"type":"delta","text":"轻轻"}
+
+data: {"type":"delta","text":"顶"}
+
+data: {"type":"delta","text":"了一下。\n\n“往"}
+
+data: {"type":"delta","text":"后退。”我抬"}
+
+data: {"type":"delta","text":"脚踢了下"}
+
+data: {"type":"delta","text":"你膝盖，“"}
+
+data: {"type":"delta","text":"那"}
+
+data: {"type":"delta","text":"东西爬"}
+
+data: {"type":"delta","text":"过来了"}
+
+data: {"type":"delta","text":"。蛋"}
+
+data: {"type":"delta","text":"放"}
+
+data: {"type":"delta","text":"槽边"}
+
+data: {"type":"delta","text":"，是想"}
+
+data: {"type":"delta","text":"喂"}
+
+data: {"type":"delta","text":"它？”"}
+
+data: {"type":"done","text":"绳一断，我手腕先麻了半息，接着才觉得疼。\n\n“割得真难看。”我甩开绳头，反手把那只蛋从你怀里拨出来，贴着掌心一掂——壳是温的，里面轻轻顶了一下。\n\n“往后退。”我抬脚踢了下你膝盖，“那东西爬过来了。蛋放槽边，是想喂它？”","message_count":3,"activated_world_info":[101,102]}
+

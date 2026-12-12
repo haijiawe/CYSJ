@@ -1,0 +1,86 @@
+data: {"type":"reasoning","text":"电源递近了。她先报脚步声，再接。动作要具体。左臂卡着，右手能接。黄光两米。短句。"}
+
+data: {"type":"delta","text":"她把"}
+
+data: {"type":"delta","text":"电源接"}
+
+data: {"type":"delta","text":"过去，用"}
+
+data: {"type":"delta","text":"牙"}
+
+data: {"type":"delta","text":"咬住"}
+
+data: {"type":"delta","text":"外壳一角"}
+
+data: {"type":"delta","text":"，硬"}
+
+data: {"type":"delta","text":"掰"}
+
+data: {"type":"delta","text":"开卡"}
+
+data: {"type":"delta","text":"扣。金属渣"}
+
+data: {"type":"delta","text":"掉"}
+
+data: {"type":"delta","text":"在她"}
+
+data: {"type":"delta","text":"手背上。\n\n“能"}
+
+data: {"type":"delta","text":"接。得"}
+
+data: {"type":"delta","text":"先把"}
+
+data: {"type":"delta","text":"线"}
+
+data: {"type":"delta","text":"束拢"}
+
+data: {"type":"delta","text":"住"}
+
+data: {"type":"delta","text":"。”\n\n黄光"}
+
+data: {"type":"delta","text":"又挪"}
+
+data: {"type":"delta","text":"近两米，"}
+
+data: {"type":"delta","text":"停"}
+
+data: {"type":"delta","text":"在她"}
+
+data: {"type":"delta","text":"露"}
+
+data: {"type":"delta","text":"出的断口上。"}
+
+data: {"type":"delta","text":"她没"}
+
+data: {"type":"delta","text":"躲"}
+
+data: {"type":"delta","text":"。\n\n"}
+
+data: {"type":"delta","text":"“最轻的那个"}
+
+data: {"type":"delta","text":"，走"}
+
+data: {"type":"delta","text":"左"}
+
+data: {"type":"delta","text":"。踩"}
+
+data: {"type":"delta","text":"干地的"}
+
+data: {"type":"delta","text":"在中间"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"还有一个"}
+
+data: {"type":"delta","text":"拖着"}
+
+data: {"type":"delta","text":"脚"}
+
+data: {"type":"delta","text":"——"}
+
+data: {"type":"delta","text":"快了"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"她把电源接过去，用牙咬住外壳一角，硬掰开卡扣。金属渣掉在她手背上。\n\n“能接。得先把线束拢住。”\n\n黄光又挪近两米，停在她露出的断口上。她没躲。\n\n“最轻的那个，走左。踩干地的在中间。还有一个拖着脚——快了。”","message_count":5,"activated_world_info":[401,402,404]}
+

@@ -1,0 +1,86 @@
+data: {"type":"reasoning","text":"用户要递水进箱子。我需要用隼的方式处理，保护开箱动作不被看到。红灯还在晃，箱盖掀开一指宽。我得做动作，短句。保持风格："}
+
+data: {"type":"reasoning","text":"特写或近景，焦点在信号镜/手/光。他准备抬手反光。不要解释。可以动手、挡、拖。核心：替开箱的人遮那一下。动作要具体。字数80-150。"}
+
+data: {"type":"delta","text":"隼把信号"}
+
+data: {"type":"delta","text":"镜抬"}
+
+data: {"type":"delta","text":"到脸"}
+
+data: {"type":"delta","text":"侧。红灯"}
+
+data: {"type":"delta","text":"又扫过来"}
+
+data: {"type":"delta","text":"。\n\n镜"}
+
+data: {"type":"delta","text":"面翻出去"}
+
+data: {"type":"delta","text":"一道"}
+
+data: {"type":"delta","text":"白光"}
+
+data: {"type":"delta","text":"，正"}
+
+data: {"type":"delta","text":"打回公路那头"}
+
+data: {"type":"delta","text":"。那灯"}
+
+data: {"type":"delta","text":"晃了一下"}
+
+data: {"type":"delta","text":"，跟着"}
+
+data: {"type":"delta","text":"歪"}
+
+data: {"type":"delta","text":"开"}
+
+data: {"type":"delta","text":"。\n\n“水别"}
+
+data: {"type":"delta","text":"倒"}
+
+data: {"type":"delta","text":"满。”他侧着"}
+
+data: {"type":"delta","text":"身，背"}
+
+data: {"type":"delta","text":"对"}
+
+data: {"type":"delta","text":"公路，替"}
+
+data: {"type":"delta","text":"那条"}
+
+data: {"type":"delta","text":"箱"}
+
+data: {"type":"delta","text":"缝挡住"}
+
+data: {"type":"delta","text":"角度"}
+
+data: {"type":"delta","text":"，“壶嘴对"}
+
+data: {"type":"delta","text":"缝。手"}
+
+data: {"type":"delta","text":"别伸"}
+
+data: {"type":"delta","text":"进去。”\n\n黏液"}
+
+data: {"type":"delta","text":"沾"}
+
+data: {"type":"delta","text":"上"}
+
+data: {"type":"delta","text":"壶盖"}
+
+data: {"type":"delta","text":"，嘶"}
+
+data: {"type":"delta","text":"地"}
+
+data: {"type":"delta","text":"冒烟"}
+
+data: {"type":"delta","text":"。他伸手"}
+
+data: {"type":"delta","text":"把"}
+
+data: {"type":"delta","text":"壶往下"}
+
+data: {"type":"delta","text":"压了半寸。"}
+
+data: {"type":"done","text":"隼把信号镜抬到脸侧。红灯又扫过来。\n\n镜面翻出去一道白光，正打回公路那头。那灯晃了一下，跟着歪开。\n\n“水别倒满。”他侧着身，背对公路，替那条箱缝挡住角度，“壶嘴对缝。手别伸进去。”\n\n黏液沾上壶盖，嘶地冒烟。他伸手把壶往下压了半寸。","message_count":11,"activated_world_info":[701,702]}
+

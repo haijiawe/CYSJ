@@ -1,0 +1,122 @@
+data: {"type":"reasoning","text":"镜头：近景/特写。焦点：壶沿被箱内指节扣住。\n压力：箱内拽壶，车尾两人下车朝箱盖走来，隼枪口还没对准。\n处理：至少一项动作——挡、拖、骗、走、动手、"}
+
+data: {"type":"reasoning","text":"付代价。\n暗线：隼原本数脚步、等三步内开口。现在被水壶打断。\n\n写：箱"}
+
+data: {"type":"reasoning","text":"缝一开，热气冲出。指节扣壶。"}
+
+data: {"type":"reasoning","text":"隼压低声。车尾脚步踩碎蜡，节奏。隼伸手——他可以不松手，或者换手去抓枪。付代价：他伸手按住壶，把壶往里推半寸？还是反手扣住你的手腕？\n\n动作要具体：谁抓谁。\n\n我选：隼一手扣住你的手腕把水壶往回拽半寸（防壶被抢走连手进去），另一手把枪管抬起来顶住箱"}
+
+data: {"type":"reasoning","text":"缝边。脚步近，他数着节奏，压低声说“撒手”。\n\n不解释。短句。80-150字。"}
+
+data: {"type":"delta","text":"壶"}
+
+data: {"type":"delta","text":"沿"}
+
+data: {"type":"delta","text":"刚贴住"}
+
+data: {"type":"delta","text":"缝"}
+
+data: {"type":"delta","text":"，箱"}
+
+data: {"type":"delta","text":"里伸出"}
+
+data: {"type":"delta","text":"几"}
+
+data: {"type":"delta","text":"节"}
+
+data: {"type":"delta","text":"锈指"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"扣住壶"}
+
+data: {"type":"delta","text":"身往里拽。缝"}
+
+data: {"type":"delta","text":"口"}
+
+data: {"type":"delta","text":"的热"}
+
+data: {"type":"delta","text":"气扑"}
+
+data: {"type":"delta","text":"到隼脸上"}
+
+data: {"type":"delta","text":"。\n\n他"}
+
+data: {"type":"delta","text":"反手扣"}
+
+data: {"type":"delta","text":"住你"}
+
+data: {"type":"delta","text":"手腕，往回"}
+
+data: {"type":"delta","text":"带半寸，不让"}
+
+data: {"type":"delta","text":"壶整个"}
+
+data: {"type":"delta","text":"进去"}
+
+data: {"type":"delta","text":"。“撒"}
+
+data: {"type":"delta","text":"手。”"}
+
+data: {"type":"delta","text":"声音"}
+
+data: {"type":"delta","text":"压得"}
+
+data: {"type":"delta","text":"极低。\n\n车"}
+
+data: {"type":"delta","text":"尾的碎"}
+
+data: {"type":"delta","text":"蜡被人"}
+
+data: {"type":"delta","text":"踩响"}
+
+data: {"type":"delta","text":"，一下"}
+
+data: {"type":"delta","text":"，两下。隼枪管"}
+
+data: {"type":"delta","text":"抬起来，没"}
+
+data: {"type":"delta","text":"往"}
+
+data: {"type":"delta","text":"箱上"}
+
+data: {"type":"delta","text":"瞄"}
+
+data: {"type":"delta","text":"，横"}
+
+data: {"type":"delta","text":"着"}
+
+data: {"type":"delta","text":"朝"}
+
+data: {"type":"delta","text":"后别"}
+
+data: {"type":"delta","text":"过去"}
+
+data: {"type":"delta","text":"。他背"}
+
+data: {"type":"delta","text":"贴着"}
+
+data: {"type":"delta","text":"车"}
+
+data: {"type":"delta","text":"斗，膝盖微"}
+
+data: {"type":"delta","text":"屈"}
+
+data: {"type":"delta","text":"。\n\n“两步"}
+
+data: {"type":"delta","text":"。”他"}
+
+data: {"type":"delta","text":"数着，"}
+
+data: {"type":"delta","text":"指"}
+
+data: {"type":"delta","text":"节没"}
+
+data: {"type":"delta","text":"松"}
+
+data: {"type":"delta","text":"你的"}
+
+data: {"type":"delta","text":"手。"}
+
+data: {"type":"done","text":"壶沿刚贴住缝，箱里伸出几节锈指，扣住壶身往里拽。缝口的热气扑到隼脸上。\n\n他反手扣住你手腕，往回带半寸，不让壶整个进去。“撒手。”声音压得极低。\n\n车尾的碎蜡被人踩响，一下，两下。隼枪管抬起来，没往箱上瞄，横着朝后别过去。他背贴着车斗，膝盖微屈。\n\n“两步。”他数着，指节没松你的手。","message_count":11,"activated_world_info":[701,702]}
+

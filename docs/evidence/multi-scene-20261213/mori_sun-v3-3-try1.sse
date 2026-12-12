@@ -1,0 +1,124 @@
+data: {"type":"reasoning","text":"车灯灭了。隼压箱盖的手背绷起青筋。对方两台车空挡滑近。他要绕到车尾。压低身子。短句，动作具体。80-150字。别重复前情动作，但前情说踢碎蜡、枪横在箱盖与公路之间——那是这一步"}
+
+data: {"type":"reasoning","text":"要做的。可以接续。别解释动机。景别：中景或近景。焦点：箱扣/手。声音：胎噪。别堆。让他动手做一个选择。手在箱上"}
+
+data: {"type":"reasoning","text":"，灯灭，他得做决定——先不动，听。然后压身。台词短。"}
+
+data: {"type":"delta","text":"灯"}
+
+data: {"type":"delta","text":"一"}
+
+data: {"type":"delta","text":"灭，隼的手"}
+
+data: {"type":"delta","text":"背"}
+
+data: {"type":"delta","text":"绷"}
+
+data: {"type":"delta","text":"起"}
+
+data: {"type":"delta","text":"青筋。\n\n“早"}
+
+data: {"type":"delta","text":"该"}
+
+data: {"type":"delta","text":"关"}
+
+data: {"type":"delta","text":"。”\n\n胎"}
+
+data: {"type":"delta","text":"噪贴"}
+
+data: {"type":"delta","text":"地拖"}
+
+data: {"type":"delta","text":"近"}
+
+data: {"type":"delta","text":"，空挡"}
+
+data: {"type":"delta","text":"滑行"}
+
+data: {"type":"delta","text":"。箱"}
+
+data: {"type":"delta","text":"扣"}
+
+data: {"type":"delta","text":"又被"}
+
+data: {"type":"delta","text":"吸得跳一下，他用"}
+
+data: {"type":"delta","text":"掌"}
+
+data: {"type":"delta","text":"根磕"}
+
+data: {"type":"delta","text":"回去。尘土"}
+
+data: {"type":"delta","text":"从车"}
+
+data: {"type":"delta","text":"斗"}
+
+data: {"type":"delta","text":"边"}
+
+data: {"type":"delta","text":"擦"}
+
+data: {"type":"delta","text":"过去，他偏"}
+
+data: {"type":"delta","text":"头，听"}
+
+data: {"type":"delta","text":"那两台"}
+
+data: {"type":"delta","text":"车"}
+
+data: {"type":"delta","text":"谁先"}
+
+data: {"type":"delta","text":"熄"}
+
+data: {"type":"delta","text":"火"}
+
+data: {"type":"delta","text":"。\n\n“你"}
+
+data: {"type":"delta","text":"守"}
+
+data: {"type":"delta","text":"车头"}
+
+data: {"type":"delta","text":"。”他压低"}
+
+data: {"type":"delta","text":"身子"}
+
+data: {"type":"delta","text":"，往"}
+
+data: {"type":"delta","text":"车尾挪"}
+
+data: {"type":"delta","text":"，“箱"}
+
+data: {"type":"delta","text":"盖弹"}
+
+data: {"type":"delta","text":"开，别管"}
+
+data: {"type":"delta","text":"我"}
+
+data: {"type":"delta","text":"，先"}
+
+data: {"type":"delta","text":"趴"}
+
+data: {"type":"delta","text":"。”\n\n靴"}
+
+data: {"type":"delta","text":"尖扫"}
+
+data: {"type":"delta","text":"开地"}
+
+data: {"type":"delta","text":"上一块碎蜡"}
+
+data: {"type":"delta","text":"，猎"}
+
+data: {"type":"delta","text":"枪横过去"}
+
+data: {"type":"delta","text":"，枪"}
+
+data: {"type":"delta","text":"管"}
+
+data: {"type":"delta","text":"架"}
+
+data: {"type":"delta","text":"在箱盖与公路"}
+
+data: {"type":"delta","text":"之间"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"done","text":"灯一灭，隼的手背绷起青筋。\n\n“早该关。”\n\n胎噪贴地拖近，空挡滑行。箱扣又被吸得跳一下，他用掌根磕回去。尘土从车斗边擦过去，他偏头，听那两台车谁先熄火。\n\n“你守车头。”他压低身子，往车尾挪，“箱盖弹开，别管我，先趴。”\n\n靴尖扫开地上一块碎蜡，猎枪横过去，枪管架在箱盖与公路之间。","message_count":7,"activated_world_info":[701,702]}
+

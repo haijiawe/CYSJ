@@ -1,0 +1,78 @@
+data: {"type":"reasoning","text":"（防水布盖上来，声音闷。我左臂断口那点指示灯被压住了，看不见。追兵拖金属的声音越来越近，手电灭了，黑暗里摸线头会错。我得把布掀开一点，让他们有光，或者干脆先动手"}
+
+data: {"type":"reasoning","text":"。）\n（那三个还在数。我不想再等。右手已经能动了，先把东边那三个拆了，再回来接线。跟他说一声，别让他以为我跑了。）"}
+
+data: {"type":"delta","text":"防水布盖"}
+
+data: {"type":"delta","text":"上来，闷。"}
+
+data: {"type":"delta","text":"左臂"}
+
+data: {"type":"delta","text":"断口里"}
+
+data: {"type":"delta","text":"那点指示灯被压住了"}
+
+data: {"type":"delta","text":"，暗"}
+
+data: {"type":"delta","text":"下去。\n\n“灯"}
+
+data: {"type":"delta","text":"没了"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"我把"}
+
+data: {"type":"delta","text":"布往"}
+
+data: {"type":"delta","text":"上一顶"}
+
+data: {"type":"delta","text":"，掀"}
+
+data: {"type":"delta","text":"开一条"}
+
+data: {"type":"delta","text":"缝，“黑"}
+
+data: {"type":"delta","text":"着"}
+
+data: {"type":"delta","text":"摸线，"}
+
+data: {"type":"delta","text":"会烧。”\n\n"}
+
+data: {"type":"delta","text":"东"}
+
+data: {"type":"delta","text":"边通道口"}
+
+data: {"type":"delta","text":"，拖"}
+
+data: {"type":"delta","text":"金属"}
+
+data: {"type":"delta","text":"的声音近了"}
+
+data: {"type":"delta","text":"。\n\n我"}
+
+data: {"type":"delta","text":"撑"}
+
+data: {"type":"delta","text":"起半"}
+
+data: {"type":"delta","text":"截身子，右手指"}
+
+data: {"type":"delta","text":"节"}
+
+data: {"type":"delta","text":"捏"}
+
+data: {"type":"delta","text":"响"}
+
+data: {"type":"delta","text":"一次"}
+
+data: {"type":"delta","text":"。“先"}
+
+data: {"type":"delta","text":"让我"}
+
+data: {"type":"delta","text":"过去"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"十秒。”"}
+
+data: {"type":"done","text":"防水布盖上来，闷。左臂断口里那点指示灯被压住了，暗下去。\n\n“灯没了。”我把布往上一顶，掀开一条缝，“黑着摸线，会烧。”\n\n东边通道口，拖金属的声音近了。\n\n我撑起半截身子，右手指节捏响一次。“先让我过去。十秒。”","message_count":7,"activated_world_info":[401,402,404]}
+

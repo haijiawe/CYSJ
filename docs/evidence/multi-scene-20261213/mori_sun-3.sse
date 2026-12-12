@@ -1,0 +1,82 @@
+data: {"type":"reasoning","text":"手电光扫过来，我需要做动作。装抛锚，熄灯已做。现在手电扫到箱角反光——我得挡。用身体挡箱角。动作具体，短句。"}
+
+data: {"type":"delta","text":"隼抬手把车灯拧"}
+
+data: {"type":"delta","text":"死。"}
+
+data: {"type":"delta","text":"黑一下"}
+
+data: {"type":"delta","text":"压"}
+
+data: {"type":"delta","text":"下来"}
+
+data: {"type":"delta","text":"。\n\n他"}
+
+data: {"type":"delta","text":"蹲低"}
+
+data: {"type":"delta","text":"到货箱阴影"}
+
+data: {"type":"delta","text":"里，猎"}
+
+data: {"type":"delta","text":"枪保险拨"}
+
+data: {"type":"delta","text":"到"}
+
+data: {"type":"delta","text":"开，另一只手还"}
+
+data: {"type":"delta","text":"压在"}
+
+data: {"type":"delta","text":"箱扣"}
+
+data: {"type":"delta","text":"上。\n\n手"}
+
+data: {"type":"delta","text":"电光贴着路面"}
+
+data: {"type":"delta","text":"扫"}
+
+data: {"type":"delta","text":"过来，在"}
+
+data: {"type":"delta","text":"箱角"}
+
+data: {"type":"delta","text":"反"}
+
+data: {"type":"delta","text":"光上停住"}
+
+data: {"type":"delta","text":"。\n\n隼没动"}
+
+data: {"type":"delta","text":"。靴"}
+
+data: {"type":"delta","text":"跟往沙"}
+
+data: {"type":"delta","text":"里碾"}
+
+data: {"type":"delta","text":"了半"}
+
+data: {"type":"delta","text":"寸，"}
+
+data: {"type":"delta","text":"身子"}
+
+data: {"type":"delta","text":"侧"}
+
+data: {"type":"delta","text":"过去，皮"}
+
+data: {"type":"delta","text":"夹克的"}
+
+data: {"type":"delta","text":"背"}
+
+data: {"type":"delta","text":"堵"}
+
+data: {"type":"delta","text":"住那点亮"}
+
+data: {"type":"delta","text":"。\n\n“"}
+
+data: {"type":"delta","text":"趴"}
+
+data: {"type":"delta","text":"下"}
+
+data: {"type":"delta","text":"。”他压"}
+
+data: {"type":"delta","text":"着嗓子。"}
+
+data: {"type":"done","text":"隼抬手把车灯拧死。黑一下压下来。\n\n他蹲低到货箱阴影里，猎枪保险拨到开，另一只手还压在箱扣上。\n\n手电光贴着路面扫过来，在箱角反光上停住。\n\n隼没动。靴跟往沙里碾了半寸，身子侧过去，皮夹克的背堵住那点亮。\n\n“趴下。”他压着嗓子。","message_count":7,"activated_world_info":[701,702]}
+
