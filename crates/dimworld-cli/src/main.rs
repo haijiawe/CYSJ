@@ -64,6 +64,7 @@ struct Args {
     api_base: String,
     api_key: String,
     model: String,
+    memory_model: String,
     max_context: usize,
     tokenizer: String,
     recursive_world_info: bool,
@@ -145,6 +146,7 @@ impl Default for Args {
             api_key: env_any(&["DIMWORLD_API_KEY", "OPENAI_API_KEY", "dimworld_API_KEY"])
                 .unwrap_or_default(),
             model: env_or(&["DIMWORLD_MODEL", "dimworld_MODEL"], "gpt-4o-mini"),
+            memory_model: env_or(&["DIMWORLD_MEMORY_MODEL", "dimworld_MEMORY_MODEL"], ""),
             max_context: env_parse(&["DIMWORLD_MAX_CONTEXT", "dimworld_MAX_CONTEXT"], 8192usize),
             tokenizer: env_or(&["DIMWORLD_TOKENIZER", "dimworld_TOKENIZER"], "auto"),
             recursive_world_info: env_flag(
@@ -507,6 +509,7 @@ async fn main() -> anyhow::Result<()> {
     let model: Arc<dyn dimworld_llm::ModelPort> = model_router;
     let mut config = EngineConfig {
         model: args.model.clone(),
+        memory_model: (!args.memory_model.trim().is_empty()).then(|| args.memory_model.clone()),
         api_base: resolved_base.clone(),
         max_context: args.max_context,
         tokenizer: TokenizerKind::parse(&args.tokenizer)

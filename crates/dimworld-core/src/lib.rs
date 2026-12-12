@@ -417,6 +417,9 @@ fn parse_extracted_facts(text: &str) -> Result<Vec<ExtractedFact>, EngineError> 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
     pub model: String,
+    /// 记忆抽取专用模型；空时跟主模型。推理型主模型容易把预算烧在思考上，
+    /// 抽取这类结构化任务应该给一个不思考的便宜模型。
+    pub memory_model: Option<String>,
     /// 仅用于 `/api/server` 展示；真正的网络地址在 ModelPort 实现里。
     pub api_base: String,
     pub max_context: usize,
@@ -449,6 +452,7 @@ impl Default for EngineConfig {
     fn default() -> Self {
         Self {
             model: "gpt-4o-mini".into(),
+            memory_model: None,
             api_base: String::new(),
             max_context: 8192,
             reserved_tokens: 512,
@@ -1054,7 +1058,11 @@ impl Engine {
                 )
             };
             let request = ChatRequest {
-                model: self.config.model.clone(),
+                model: self
+                    .config
+                    .memory_model
+                    .clone()
+                    .unwrap_or_else(|| self.config.model.clone()),
                 messages: vec![
                     InMessage::new("system", system_prompt),
                     InMessage::new("user", payload.clone()),
