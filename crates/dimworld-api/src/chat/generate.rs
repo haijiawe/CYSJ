@@ -692,8 +692,7 @@ async fn run_generation(
             return;
         }
     };
-    let committed = completed.is_some();
-    settle(
+    let settled = settle(
         &mut generation,
         &text,
         reasoning,
@@ -706,7 +705,7 @@ async fn run_generation(
     )
     .await;
     // 本地插件钩子：只在真正落盘成功后发，失败不阻塞、不回滚。
-    if committed {
+    if settled {
         crate::hooks::emit(
             "message_created",
             serde_json::json!({
@@ -930,7 +929,7 @@ async fn settle(
     completion_tokens: u64,
     cached_tokens: u64,
     tx: &SseSender,
-) {
+) -> bool {
     if let Some(mut done_chat) = completed {
         if !reasoning.trim().is_empty() {
             let index = match &generation.finish {
@@ -958,7 +957,7 @@ async fn settle(
                 },
             )
             .await;
-            return;
+            return false;
         }
         generation.chat = done_chat;
     }
@@ -1023,6 +1022,7 @@ async fn settle(
         },
     );
     spawn_post_generation(generation);
+    true
 }
 
 /// 生成后的后台活儿：自动摘要永远尝试，自动抽取记忆按角色策略开。
