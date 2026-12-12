@@ -1,7 +1,7 @@
 /**
  * 输入框编辑器：单个 contenteditable 滚动区，附件是文字流里的原子 chip。
  *
- * 行为对齐 DSH 的 composer：
+ * 行为对齐参考实现的 composer：
  * - Enter 发送，Shift + Enter 换行，输入法组合期间不提交；
  * - 空态用 data-placeholder 画占位，不塞占位文本进 DOM；
  * - 粘贴图片/文件交给附件 intake，粘贴纯文本走浏览器原生插入；

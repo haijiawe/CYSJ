@@ -4210,7 +4210,7 @@ details.observation { margin-top: 5px; }
   .provider-model-row [data-provider-model-field="reasoning_levels"] { display: none; }
 }
 
-/* ── 模型座位的 DSH 细节：滚动吸顶、逐行 pending、目录失败重试 ─── */
+/* ── 模型座位上的几处细节：滚动吸顶、逐行 pending、目录失败重试 ─── */
 .model-list { flex: 1 1 auto; }
 .model-group-label {
   position: sticky;
@@ -4259,7 +4259,7 @@ details.observation { margin-top: 5px; }
 
 /* ── 胶囊输入框：附件、底栏、上下文条 ─────────────────────
  *
- * 结构跟 DSH 的 composer 一致：卡片里依次是附件行、唯一的输入滚动区、
+ * 结构跟参考实现的 composer 一致：卡片里依次是附件行、唯一的输入滚动区、
  * 工具栏；卡片下面另有一条 dock 放上下文估算和键盘提示。默认配色贴合
  * 夜场；主题覆盖在 themes.css 末尾，用主题变量重画同一批部件。
  */

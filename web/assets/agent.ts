@@ -2050,7 +2050,7 @@ function setPageStatus(text: string, mode = "ok") {
 }
 
 function setStreamingUi(streaming: boolean) {
-  // 运行中在发送键旁边单独立一颗停止键（DSH 的 stop + primary 并存），
+  // 运行中在发送键旁边单独立一颗停止键（参考实现的 stop + primary 并存），
   // 主键留给「排队发送 / 继续」，不再一个人兼两种意思。
   el.cancelBtn.hidden = !(streaming || state.pendingSubmit);
   el.cancelBtn.disabled = state.cancelRequested;
@@ -5018,7 +5018,7 @@ function bind() {
     if (el.composerGhost) el.composerGhost.hidden = true;
   });
 
-  // 框内滚到边缘后把滚轮交给对话区，短草稿不把滚动手势困住（DSH 的 wheel 接力）。
+  // 框内滚到边缘后把滚轮交给对话区，短草稿不把滚动手势困住（参考实现的 wheel 接力）。
   el.composerEditor?.addEventListener("wheel", (event: WheelEvent) => {
     const editor = el.composerEditor;
     if (!editor) return;
@@ -5061,7 +5061,7 @@ function bind() {
     if (files.length) intakeComposerFiles(files);
   });
 
-  // 卡片外粘贴文件也收（DSH 的文档级 intake 路由）；编辑器自己的粘贴已经 preventDefault，这里跳过。
+  // 卡片外粘贴文件也收（参考实现的文档级 intake 路由）；编辑器自己的粘贴已经 preventDefault，这里跳过。
   document.addEventListener("paste", (event: ClipboardEvent) => {
     if (event.defaultPrevented) return;
     const files = event.clipboardData?.files ? [...event.clipboardData.files] : [];
@@ -5073,7 +5073,7 @@ function bind() {
     focusComposer();
   });
 
-  // 点工具栏按钮不该把光标从编辑器里抢走（DSH 的 keepFocus）。
+  // 点工具栏按钮不该把光标从编辑器里抢走（参考实现的 keepFocus）。
   el.composerBox?.addEventListener("mousedown", (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
     if (!target || !target.closest("button, [role='button'], a")) return;
@@ -5172,7 +5172,7 @@ function bind() {
   for (const tab of el.modelSettingsTabs) {
     tab.addEventListener("click", () => setModelSettingsTab(tab.dataset.modelSettingsTab === "workspaces" ? "workspaces" : "providers"));
   }
-  // 添加服务商先让你选「内置目录 / 自定义端点」，跟 DSH 的两档添加一致。
+  // 添加服务商先让你选「内置目录 / 自定义端点」，跟参考实现的两档添加一致。
   el.modelProviderAdd?.addEventListener("click", () => {
     state.providerAddMode = "";
     state.providerError = "";
