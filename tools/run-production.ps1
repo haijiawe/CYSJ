@@ -38,6 +38,7 @@ $arguments = @(
     '--provider', 'custom',
     '--api-base', $ApiBase,
     '--model', $Model,
+    '--wi-recursive',
     '--director',
     '--director-mode', 'full',
     '--allow-browser-local',
