@@ -319,6 +319,7 @@ fn parse_args() -> anyhow::Result<Args> {
             "--api-base" => args.api_base = value()?,
             "--api-key" => args.api_key = value()?,
             "--model" => args.model = value()?,
+            "--memory-model" => args.memory_model = value()?,
             "--max-context" => {
                 args.max_context = value()?.parse().context("--max-context 需要数字")?
             }
