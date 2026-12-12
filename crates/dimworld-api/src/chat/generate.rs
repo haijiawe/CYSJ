@@ -927,6 +927,18 @@ fn commit_reply(
                     .append_chat_line(character_id, chat_id, &message)
                     .map_err(|e| e.to_string())?;
             }
+            // 刚写进去的这一拍也要进账本。否则最后一轮的交接、钩子回收
+            // 只存在于正文，header 仍停在上一拍，终局检查会误报“没解决”。
+            if let Some(mut ledger) = super::continuity::SceneLedger::load(&generation.chat) {
+                let turn = director::current_turn(&generation.chat) as usize;
+                ledger.audit_latest_round(&generation.chat.messages, turn);
+                ledger.refresh_issues(turn);
+                ledger.apply_to_chat(&mut generation.chat);
+                engine
+                    .store
+                    .save_chat(character_id, chat_id, &generation.chat)
+                    .map_err(|e| e.to_string())?;
+            }
             Ok(None)
         }
         FinishMode::Continue => {

@@ -1,0 +1,76 @@
+data: {"type":"reasoning","text":"（马蹄声越来越近，三角旗的影子已经压到甬道口了。我本来只想让工人把木板靠墙放，腾出退路——可你倒好，直接站到中间去了。莉泽的剑都出鞘了，你还"}
+
+data: {"type":"reasoning","text":"往前凑。我得先把你拉开，不能让骑士团觉得我们这边怂了，也不能真让莉泽砍到人。）\n（我伸手扣住你的胳膊，把你往身后拽，顺带把图纸从你手里抽回来。这"}
+
+data: {"type":"reasoning","text":"图还没改完，可不能被她一剑挑成碎片。嘴上得让莉泽听清楚，这不是逃，是本公主不想在渗水的地面上"}
+
+data: {"type":"reasoning","text":"跟她打。）"}
+
+data: {"type":"delta","text":"我伸手"}
+
+data: {"type":"delta","text":"扣住你的胳膊"}
+
+data: {"type":"delta","text":"，把你往我"}
+
+data: {"type":"delta","text":"身后拽。剑尖"}
+
+data: {"type":"delta","text":"离你袖子"}
+
+data: {"type":"delta","text":"还有"}
+
+data: {"type":"delta","text":"半尺"}
+
+data: {"type":"delta","text":"，我头"}
+
+data: {"type":"delta","text":"也不回。“退"}
+
+data: {"type":"delta","text":"什么"}
+
+data: {"type":"delta","text":"退，站"}
+
+data: {"type":"delta","text":"我后面"}
+
+data: {"type":"delta","text":"。”图纸"}
+
+data: {"type":"delta","text":"从你手里抽"}
+
+data: {"type":"delta","text":"回来"}
+
+data: {"type":"delta","text":"，卷"}
+
+data: {"type":"delta","text":"成筒"}
+
+data: {"type":"delta","text":"敲"}
+
+data: {"type":"delta","text":"了敲掌心"}
+
+data: {"type":"delta","text":"。“莉泽，"}
+
+data: {"type":"delta","text":"你那"}
+
+data: {"type":"delta","text":"剑收"}
+
+data: {"type":"delta","text":"一"}
+
+data: {"type":"delta","text":"收。这"}
+
+data: {"type":"delta","text":"地"}
+
+data: {"type":"delta","text":"砖底下"}
+
+data: {"type":"delta","text":"渗水"}
+
+data: {"type":"delta","text":"，打"}
+
+data: {"type":"delta","text":"塌"}
+
+data: {"type":"delta","text":"了，你手底"}
+
+data: {"type":"delta","text":"下的兵"}
+
+data: {"type":"delta","text":"也踩泥"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"我伸手扣住你的胳膊，把你往我身后拽。剑尖离你袖子还有半尺，我头也不回。“退什么退，站我后面。”图纸从你手里抽回来，卷成筒敲了敲掌心。“莉泽，你那剑收一收。这地砖底下渗水，打塌了，你手底下的兵也踩泥。”","message_count":4,"activated_world_info":[501,502]}
+

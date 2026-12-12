@@ -13,6 +13,12 @@ use serde_json::Value;
 const LEDGER_KEY: &str = "dimworld_scene_ledger";
 const MAX_FACTS: usize = 8;
 const MAX_QUESTIONS: usize = 6;
+const MAX_THREADS: usize = 4;
+/// 开场埋下的威胁/数量/承诺连续这么多拍没人接，就提醒一次。
+/// 不要求每拍都答，只要求别当它不存在。
+const THREAD_STALE_TURNS: usize = 2;
+/// 太久没人接的线不再无限催；长聊里角色可以明确搁置。
+const THREAD_DROP_TURNS: usize = 6;
 /// 一个问题连续这么多拍没有被正面回答，就从“未结”降为“过期”。
 /// 长聊里玩家可能故意不接、角色也可能用行动带过；账本不能永远催。
 const QUESTION_EXPIRY_TURNS: usize = 3;
@@ -41,6 +47,9 @@ pub(crate) struct SceneLedger {
     /// 最近几拍已经发生、不能改口的公开事实。
     pub facts: Vec<String>,
     pub open_questions: Vec<OpenQuestion>,
+    /// 开场/首轮埋下的威胁、数量、承诺。和 open_questions 的区别是：
+    /// 问题由玩家提出，线由舞台先埋；线不需要“回答”，只需要有下文。
+    pub threads: Vec<SceneThread>,
     /// 这一拍要演员修正的连续性问题；每轮重算，不无限累积。
     pub issues: Vec<String>,
     /// 检测到的具体矛盾，保留一两轮供下一次开口修正。
@@ -55,6 +64,9 @@ pub(crate) struct SceneLedger {
     pub private_facts: Vec<PrivateFact>,
     /// 角色自己的当前计划：长期目标落到这一拍的具体步骤。
     pub plans: Vec<ActorPlan>,
+    /// 单聊的叙事视角锁：first 表示“我”说自己、“你”说玩家。
+    /// 群聊留空，由 ensemble 的场景视角契约管。
+    pub pov: String,
     /// 已经审计到哪一轮的演员回复。
     pub last_turn: usize,
 }
@@ -82,6 +94,20 @@ pub(crate) struct OpenQuestion {
     /// open / answered / dropped
     pub status: String,
     pub answer: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct SceneThread {
+    /// 开场原话的短摘录，让演员知道“是哪条线”。
+    pub text: String,
+    /// 用来判断后文有没有接住的词：数量词、动作词、对象名。
+    pub terms: Vec<String>,
+    pub opened_turn: usize,
+    pub last_seen: usize,
+    /// open / resolved / dropped
+    pub status: String,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -201,6 +227,7 @@ impl SceneLedger {
             && self.props.is_empty()
             && self.facts.is_empty()
             && self.open_questions.is_empty()
+            && self.threads.is_empty()
             && self.issues.is_empty()
             && self.contradictions.is_empty()
             && self.term_last_seen.is_empty()
@@ -230,6 +257,17 @@ impl SceneLedger {
         ledger.observe_offscreen_plans(chat);
         ledger.refresh_issues(turn);
         ledger
+    }
+
+    /// 生成结束后再审计刚写进去的这一拍，让终局账本不会停在“上一拍”。
+    /// `audit_previous_round` 的入参是“下一拍”，这里把 last_turn 回退一格，
+    /// 借同一个审计路径处理当前拍；下一拍 prepare 会因为 last_turn 已推进而跳过。
+    pub(crate) fn audit_latest_round(&mut self, messages: &[ChatMessage], turn: usize) {
+        if turn <= 1 {
+            return;
+        }
+        self.last_turn = turn.saturating_sub(2);
+        self.audit_previous_round(messages, turn + 1);
     }
 
     fn seed(
@@ -295,6 +333,11 @@ impl SceneLedger {
             present,
             roles,
             props,
+            pov: if group.id.starts_with("single:") {
+                "first".into()
+            } else {
+                String::new()
+            },
             ..Default::default()
         };
         // 旧会话第一次升级到账本时，至少把最近一条玩家消息里的问题、
@@ -323,12 +366,46 @@ impl SceneLedger {
         }
         ledger.term_last_seen = premise_terms(&ledger.premise, &ledger.present)
             .into_iter()
-            .filter(|term| !scene_anchor.contains(term))
+            .filter(|term| !scene_anchor.contains(term) && !is_meta_term(term))
             .map(|term| TermSeen { term, last_turn: 1 })
             .collect();
         ledger
             .facts
             .push(format!("开场：{}", clip(&ledger.premise, 120)));
+        // 开场不只记世界观，也要把“三个杀手”“三天后”“等我回来”这类
+        // 先埋下的线登记下来。否则演员第一拍随口抛出的威胁，第二拍就忘了。
+        let opening_text = cards
+            .iter()
+            .find_map(|(_, card)| {
+                let text = card.first_mes.trim();
+                (!text.is_empty()).then(|| text.to_string())
+            })
+            .or_else(|| {
+                chat.messages
+                    .first()
+                    .filter(|message| {
+                        !message.is_user && !message.is_hidden() && is_public_message(message)
+                    })
+                    .map(|message| message.mes.trim().to_string())
+                    .filter(|text| !text.is_empty())
+            });
+        if let Some(opening) = opening_text {
+            ledger.facts.push(format!("开场：{}", clip(&opening, 180)));
+            // 开场里“把图纸拍到你胸口/把怀表捡起来”说明这件东西已经
+            // 交到玩家手里，不能让账本继续记成角色随身携带。
+            for prop in &mut ledger.props {
+                if opening.contains(&prop.name) && opening_gives_to_player(&opening, &prop.name) {
+                    prop.owner = "你".into();
+                    prop.note = "开场交到玩家手里".into();
+                }
+            }
+            for thread in extract_scene_threads(&opening, 1) {
+                ledger.push_thread(thread);
+            }
+        }
+        for thread in extract_scene_threads(&ledger.premise, 1) {
+            ledger.push_thread(thread);
+        }
         ledger.trim();
         ledger
     }
@@ -363,6 +440,14 @@ impl SceneLedger {
                     && !is_public_message(message)
             })
             .collect();
+        // 这一拍用户和演员一起说了什么：线有没有被接住，不能只看演员，
+        // 用户主动问“那三个人呢”也算把它重新拉回舞台。
+        let round_text = messages[start..end]
+            .iter()
+            .filter(|message| !message.is_hidden())
+            .map(|message| message.mes.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         self.record_private_messages(&private_replies, target);
 
         // 先把这一拍的问题答没答看清，再用它检查有没有人改口。
@@ -392,6 +477,7 @@ impl SceneLedger {
                 }
             }
         }
+        self.audit_threads(&round_text, target);
         let mut contradictions = Vec::new();
         for question in self.open_questions.iter().filter(|question| {
             question.status == "answered"
@@ -448,12 +534,6 @@ impl SceneLedger {
         trim_vec(&mut self.facts, MAX_FACTS);
 
         // 这一拍提到过哪些原始冲突关键词；连续两拍没提就提醒。
-        let round_text = messages[start..end]
-            .iter()
-            .filter(|message| !message.is_hidden())
-            .map(|message| message.mes.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
         for term in &mut self.term_last_seen {
             if term_seen(&term.term, &round_text) {
                 term.last_turn = target;
@@ -464,6 +544,7 @@ impl SceneLedger {
         self.detect_time_drift(&replies, target);
         self.detect_stage_drift(&replies, target);
         self.detect_role_confusion(&replies, target);
+        self.detect_pov_drift(&replies, target);
         self.record_player_cause(messages, target, &replies);
         self.trim();
         self.last_turn = target;
@@ -784,7 +865,248 @@ impl SceneLedger {
                 });
             }
         }
+        self.detect_user_action_conflicts(text, turn);
         self.trim();
+    }
+
+    /// 开场埋下的线有没有下文。被重新提到就更新 last_seen；明确来人、
+    /// 解决、撤走或“不来了”才算闭合。没有下文超过两拍就进入 issues。
+    fn audit_threads(&mut self, text: &str, turn: usize) {
+        for thread in &mut self.threads {
+            if thread.status != "open" {
+                continue;
+            }
+            let seen = thread
+                .terms
+                .iter()
+                .any(|term| !term.is_empty() && text.contains(term));
+            if seen {
+                thread.last_seen = turn;
+                if thread_is_resolved(text, thread) {
+                    thread.status = "resolved".into();
+                    thread.note = "后文已接住".into();
+                }
+            } else if turn.saturating_sub(thread.last_seen) >= THREAD_DROP_TURNS {
+                thread.status = "dropped".into();
+                thread.note = "长期没有下文，已搁置".into();
+            }
+        }
+    }
+
+    /// 用户这一句自称“把图纸卷起来/拿起怀表”时，先看账本里这件东西
+    /// 最后在谁手里。若在别人手里且用户没写“从/接过/借”，这一拍要先接住，
+    /// 不能让角色当作玩家一直拿着。
+    fn detect_user_action_conflicts(&mut self, input: &str, turn: usize) {
+        for clause in input
+            .split_inclusive(['。', '！', '？', '!', '?', '；', ';', '\n', '，', ','])
+            .map(str::trim)
+            .filter(|clause| !clause.is_empty())
+        {
+            if !clause.contains('我') || allows_item_transfer(clause) {
+                continue;
+            }
+            let Some(item) = self.item_in_clause(clause) else {
+                continue;
+            };
+            let ledger_holder = self
+                .props
+                .iter()
+                .find(|prop| prop.name.trim() == item)
+                .map(|prop| prop.owner.trim().to_string())
+                .filter(|owner| !owner.is_empty());
+            let Some(holder) = ledger_holder.or_else(|| self.item_holder(&item)) else {
+                continue;
+            };
+            if holder == "你" || holder == "玩家" || holder.contains('你') {
+                continue;
+            }
+            self.push_contradiction(
+                format!(
+                    "「{item}」账本最后在{holder}手里/身上；用户这一句却直接写“{}”。这一拍先接住：写{holder}把{item}交给玩家，或写玩家从{holder}手里接过；角色不能替玩家把东西卷走/拿走。",
+                    clip(clause, 48)
+                ),
+                turn,
+            );
+        }
+    }
+
+    fn item_in_clause(&self, clause: &str) -> Option<String> {
+        let mut candidates = self
+            .props
+            .iter()
+            .map(|prop| prop.name.trim())
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>();
+        // 常用舞台物件不一定写进角色卡的“随身道具”，但用户会直接操作它们。
+        for item in [
+            "图纸",
+            "施工图",
+            "怀表",
+            "电源",
+            "骨片",
+            "守则",
+            "货箱",
+            "钥匙",
+            "地图",
+            "卷轴",
+            "绳",
+            "蛋",
+            "报告",
+            "封条",
+            "矿灯",
+        ] {
+            if !candidates.contains(&item) {
+                candidates.push(item);
+            }
+        }
+        candidates
+            .into_iter()
+            .find(|item| clause.contains(*item))
+            .map(str::to_string)
+    }
+
+    /// 从最近几条公开事实里推断物件最后在谁手里。只认“某人：……”或
+    /// “交给/递给/塞给/拍到你”这类明确归属；模糊动作返回 None，不乱判。
+    fn item_holder(&self, item: &str) -> Option<String> {
+        for fact in self.facts.iter().rev() {
+            if !fact.contains(item) {
+                continue;
+            }
+            if [
+                "给你",
+                "到你",
+                "递给你",
+                "交给你",
+                "塞给你",
+                "拍到你",
+                "还给你",
+                "塞进你",
+                "放进你",
+                "你怀里",
+                "你手里",
+                "你身上",
+            ]
+            .iter()
+            .any(|marker| fact.contains(marker))
+            {
+                return Some("你".into());
+            }
+            let Some((prefix, _)) = fact.split_once('：') else {
+                continue;
+            };
+            let speaker = prefix.trim();
+            if speaker.is_empty() || speaker == "开场" || speaker == "时间推进" {
+                continue;
+            }
+            if self
+                .present
+                .iter()
+                .any(|name| name.as_str() == speaker || speaker.contains(name.as_str()))
+            {
+                return Some(speaker.to_string());
+            }
+        }
+        None
+    }
+
+    /// 单聊视角锁：只有“我”和“你”，不能用没有名字的“他/她”指玩家或自己。
+    /// 如果文本里出现了另一个有名字的人，就认为是在写第三人，不误判。
+    fn detect_pov_drift(&mut self, replies: &[&ChatMessage], turn: usize) {
+        if self.pov != "first" {
+            return;
+        }
+        let Some(actor) = self.present.first().cloned() else {
+            return;
+        };
+        let others = self
+            .roles
+            .iter()
+            .filter(|role| role.name != actor)
+            .map(|role| role.name.clone())
+            .collect::<Vec<_>>();
+        for reply in replies {
+            let text = reply.mes.trim();
+            if text.is_empty() {
+                continue;
+            }
+            if others
+                .iter()
+                .any(|name| !name.is_empty() && text.contains(name.as_str()))
+            {
+                continue;
+            }
+            let has_third_person = [
+                "他拿",
+                "他把",
+                "他抬",
+                "他看",
+                "他问",
+                "他站",
+                "他走",
+                "他伸",
+                "他笑",
+                "他点",
+                "他低",
+                "他转",
+                "他手腕",
+                "他肩膀",
+                "他手指",
+                "他眼睛",
+                "她拿",
+                "她把",
+                "她抬",
+                "她看",
+                "她问",
+                "她站",
+                "她走",
+                "她伸",
+                "她笑",
+                "她点",
+                "她低",
+                "她转",
+                "她没",
+                "他没",
+            ]
+            .iter()
+            .any(|marker| text.contains(marker));
+            let names_self = text.starts_with(actor.as_str())
+                || text.contains(&format!("{actor}把"))
+                || text.contains(&format!("{actor}从"))
+                || text.contains(&format!("{actor}在"));
+            // 单聊里没有登记第二个角色时，裸“他/她”只可能是在写玩家或
+            // 把角色写成第三人称；“其他/他们”不算。
+            let bare_third = (text.contains('他') || text.contains('她'))
+                && !text.contains("其他")
+                && !text.contains("他们")
+                && ![
+                    "一个人",
+                    "有人",
+                    "门外",
+                    "外头",
+                    "另一",
+                    "对方",
+                    "旁人",
+                    "守卫",
+                    "士兵",
+                    "随从",
+                    "侍从",
+                    "来人",
+                    "门缝",
+                    "门槛",
+                    "脚步声",
+                    "靴声",
+                ]
+                .iter()
+                .any(|marker| text.contains(marker));
+            if has_third_person || names_self || bare_third {
+                self.push_contradiction(
+                    format!(
+                        "单聊视角摇摆：这一拍用第三人称（{actor} / 她 / 他）写自己，或者整段没有“我”。下一拍必须从“我”的动作/身体/内心写起，玩家只用“你”；真有第三人就先写名字。"
+                    ),
+                    turn,
+                );
+            }
+        }
     }
 
     fn detect_prop_handoff(&mut self, replies: &[&ChatMessage], turn: usize) {
@@ -800,13 +1122,24 @@ impl SceneLedger {
                     continue;
                 }
                 let Some(target) = handoff_target(text, &self.present) else {
+                    if actor_takes_prop(text, &prop.name)
+                        && (prop.owner == "你"
+                            || prop.owner == giver
+                            || prop.owner.trim().is_empty())
+                    {
+                        if let Some(item) = self.props.get_mut(index) {
+                            item.owner = giver.clone();
+                            item.note = format!("第{turn}轮由{giver}拿起");
+                        }
+                    }
                     continue;
                 };
                 if target == giver {
                     continue;
                 }
-                if prop.owner == giver {
-                    // 持有者明确递出，才允许转移；没有写“递给/交给”的动作不算。
+                if prop.owner == giver || prop.owner == "你" || prop.owner.trim().is_empty() {
+                    // 持有者明确递出，才允许转移；玩家手里的东西被角色顺手拿起
+                    // 也按“从玩家手里拿”处理，不再为这类自然动作额外报警。
                     if let Some(item) = self.props.get_mut(index) {
                         item.owner = target.clone();
                         item.note = format!("第{turn}轮由{giver}交给{target}");
@@ -1011,6 +1344,23 @@ impl SceneLedger {
         trim_vec(&mut self.facts, MAX_FACTS);
     }
 
+    fn push_thread(&mut self, thread: SceneThread) {
+        if thread.text.trim().is_empty() || thread.terms.is_empty() {
+            return;
+        }
+        if self.threads.iter().any(|known| {
+            known.text == thread.text
+                || known
+                    .terms
+                    .iter()
+                    .any(|term| thread.terms.iter().any(|other| other == term))
+        }) {
+            return;
+        }
+        self.threads.push(thread);
+        trim_vec(&mut self.threads, MAX_THREADS);
+    }
+
     fn push_contradiction(&mut self, text: String, turn: usize) {
         let text = text.trim().to_string();
         if text.is_empty()
@@ -1025,7 +1375,7 @@ impl SceneLedger {
         trim_vec(&mut self.contradictions, MAX_CONTRADICTIONS);
     }
 
-    fn refresh_issues(&mut self, turn: usize) {
+    pub(crate) fn refresh_issues(&mut self, turn: usize) {
         let mut issues = Vec::new();
         for question in &self.open_questions {
             if question.status == "open" && question.asked_turn < turn {
@@ -1035,11 +1385,26 @@ impl SceneLedger {
                 ));
             }
         }
+        // 开场埋的线：两拍没动静就提醒；不是要求每拍都答，而是不能消失。
+        for thread in &self.threads {
+            if thread.status != "open" {
+                continue;
+            }
+            let gap = turn.saturating_sub(thread.last_seen);
+            if gap >= THREAD_STALE_TURNS {
+                issues.push(format!(
+                    "开场埋下的线「{}」已经连续 {} 拍没有下文。这一拍至少让它有一个可见动静（人到了、数变了、有人提起），或让角色明确说明为什么还没来；不能当它不存在。",
+                    clip(&thread.text, 60),
+                    gap
+                ));
+            }
+        }
         // 连续两拍没有推进的原始冲突关键词。最多提两条，避免账本变成催稿单。
         let mut drifted = self
             .term_last_seen
             .iter()
             .filter(|term| turn.saturating_sub(term.last_turn) >= 2)
+            .filter(|term| !is_meta_term(&term.term))
             .collect::<Vec<_>>();
         drifted.sort_by_key(|term| term.last_turn);
         for term in drifted.into_iter().take(2) {
@@ -1141,6 +1506,24 @@ impl SceneLedger {
             lines.push("已发生（只作提醒，细节以聊天记录为准）：".into());
             for fact in self.facts.iter().rev().take(6) {
                 lines.push(format!("- {}", clip(fact, 90)));
+            }
+        }
+        let open_threads = self
+            .threads
+            .iter()
+            .filter(|thread| thread.status == "open")
+            .rev()
+            .take(3)
+            .collect::<Vec<_>>();
+        if !open_threads.is_empty() {
+            lines.push("开场埋下、还没接的线（不能当它不存在）：".into());
+            for thread in open_threads {
+                lines.push(format!(
+                    "- [第{}拍] {}（最近一次提到：第{}拍）",
+                    thread.opened_turn,
+                    clip(&thread.text, 96),
+                    thread.last_seen
+                ));
             }
         }
         if !actor_id.trim().is_empty() || !actor_name.trim().is_empty() {
@@ -1247,6 +1630,17 @@ impl SceneLedger {
             return String::new();
         }
         let mut lines = vec!["【剧情软账本｜记得住，不必逐条回答】".to_string()];
+        if self.pov == "first" {
+            lines.push(format!(
+                "【视角｜硬约束】这一段由{actor_name}自己讲：动作、身体、内心全部用“我”；玩家用“你”。禁止用“{actor_name}”或“她/他”指自己；玩家绝不能写成“他/她/玩家/对方”，哪怕只是“等他回话/看他一眼”也不行。每段至少有一句以“我”作主语。"
+            ));
+        }
+        if !self.issues.is_empty() {
+            lines.push("【这一拍必须先接住｜不能跳过】".into());
+            for issue in self.issues.iter().rev().take(3) {
+                lines.push(format!("- {}", clip(issue, 180)));
+            }
+        }
         if !self.premise.trim().is_empty() {
             lines.push(format!("这一场的原始冲突：{}", clip(&self.premise, 220)));
         }
@@ -1262,6 +1656,26 @@ impl SceneLedger {
             lines.push("已经发生、不能改口的事：".into());
             for fact in self.facts.iter().rev().take(5) {
                 lines.push(format!("- {}", clip(fact, 90)));
+            }
+        }
+        if self.pov == "first" {
+            let open_threads = self
+                .threads
+                .iter()
+                .filter(|thread| thread.status == "open")
+                .rev()
+                .take(3)
+                .collect::<Vec<_>>();
+            if !open_threads.is_empty() {
+                lines.push("开场埋下、还没接的线（可以挡、拖、骗，但不能消失）：".into());
+                for thread in open_threads {
+                    lines.push(format!(
+                        "- [第{}拍] {}（最近一次提到：第{}拍）",
+                        thread.opened_turn,
+                        clip(&thread.text, 96),
+                        thread.last_seen
+                    ));
+                }
             }
         }
         let known_private = self
@@ -1383,6 +1797,23 @@ impl SceneLedger {
                     .join("；")
             ));
         }
+        let open_threads = self
+            .threads
+            .iter()
+            .filter(|thread| thread.status == "open")
+            .rev()
+            .take(2)
+            .collect::<Vec<_>>();
+        if !open_threads.is_empty() {
+            parts.push(format!(
+                "开场埋线：{}",
+                open_threads
+                    .iter()
+                    .map(|thread| clip(&thread.text, 60))
+                    .collect::<Vec<_>>()
+                    .join("；")
+            ));
+        }
         if !self.causal.is_empty() {
             parts.push(format!(
                 "因果：{}",
@@ -1466,6 +1897,24 @@ impl SceneLedger {
                     clip(&plan.goal, 60),
                     clip(&plan.current_step, 80),
                     plan.status
+                ));
+            }
+        }
+        let open_threads = self
+            .threads
+            .iter()
+            .filter(|thread| thread.status == "open")
+            .rev()
+            .take(3)
+            .collect::<Vec<_>>();
+        if !open_threads.is_empty() {
+            lines.push("开场埋线（还没接）：".into());
+            for thread in open_threads {
+                lines.push(format!(
+                    "- [第{}拍] {}（最近第{}拍）",
+                    thread.opened_turn,
+                    clip(&thread.text, 80),
+                    thread.last_seen
                 ));
             }
         }
@@ -1587,6 +2036,7 @@ impl SceneLedger {
     fn trim(&mut self) {
         trim_vec(&mut self.facts, MAX_FACTS);
         trim_vec(&mut self.open_questions, MAX_QUESTIONS);
+        trim_vec(&mut self.threads, MAX_THREADS);
         trim_vec(&mut self.contradictions, MAX_CONTRADICTIONS);
         trim_vec(&mut self.term_last_seen, MAX_TERMS);
         trim_vec(&mut self.roles, MAX_ROLES);
@@ -1646,9 +2096,45 @@ fn extract_props(cards: &[(String, CharacterCard)]) -> Vec<PropFact> {
 
 fn props_in_text(text: &str) -> Vec<String> {
     const KNOWN: &[&str] = &[
-        "风灯", "令牌", "铁尺", "铜铃", "剑鞘", "药箱", "木剑", "佩剑", "长剑", "短剑", "玉扣",
-        "玉佩", "玉牌", "符纸", "丹炉", "药炉", "阵盘", "罗盘", "拂尘", "戒尺", "灯笼", "手炉",
-        "酒壶", "茶盏", "书卷", "剑谱",
+        "风灯",
+        "令牌",
+        "铁尺",
+        "铜铃",
+        "剑鞘",
+        "药箱",
+        "木剑",
+        "佩剑",
+        "长剑",
+        "短剑",
+        "玉扣",
+        "玉佩",
+        "玉牌",
+        "符纸",
+        "丹炉",
+        "药炉",
+        "阵盘",
+        "罗盘",
+        "拂尘",
+        "戒尺",
+        "灯笼",
+        "手炉",
+        "酒壶",
+        "茶盏",
+        "书卷",
+        "剑谱",
+        "图纸",
+        "施工图",
+        "怀表",
+        "电源",
+        "骨片",
+        "守则",
+        "货箱",
+        "钥匙",
+        "地图",
+        "卷轴",
+        "封条",
+        "矿灯",
+        "报告",
     ];
     let mut props = Vec::new();
     for prop in KNOWN {
@@ -1663,8 +2149,7 @@ fn premise_terms(premise: &str, present: &[String]) -> Vec<String> {
     let mut terms: Vec<String> = Vec::new();
     // 先抓“私藏魔修 / 藏着令牌 / 提着风灯”这类明确宾语；它们才是主线锚点。
     for marker in [
-        "私藏", "藏着", "藏了", "带着", "拿着", "提着", "捏着", "握着", "佩着", "偷了", "发现",
-        "追杀", "护送", "守着", "看着", "押着",
+        "私藏", "藏着", "藏了", "偷了", "发现", "追杀", "护送", "守着", "护着", "押着",
     ] {
         let Some(pos) = premise.find(marker) else {
             continue;
@@ -1683,10 +2168,10 @@ fn premise_terms(premise: &str, present: &[String]) -> Vec<String> {
     // 其次补地点/器物类锚点。只收 3~4 字词，避免“律堂”“山门”这类
     // 过短的碎片把真正的主线词挤掉。
     const SUFFIXES: &[char] = &[
-        '修', '鞘', '牌', '灯', '堂', '炉', '纹', '脉', '尺', '铃', '丹', '剑', '刀', '符', '阵',
-        '魔', '妖', '鬼', '尸', '毒', '药', '书', '卷', '匣', '珠', '玉', '扣', '环', '佩', '印',
-        '镜', '钟', '鼓', '旗', '幡', '门', '墙', '桥', '船', '车', '马', '路', '山', '崖', '洞',
-        '府', '宫', '殿', '阁', '楼', '台', '亭', '廊', '阶', '院', '房',
+        '修', '鞘', '牌', '灯', '炉', '纹', '脉', '尺', '铃', '丹', '剑', '刀', '符', '阵', '魔',
+        '妖', '鬼', '尸', '毒', '药', '书', '卷', '匣', '珠', '玉', '扣', '环', '佩', '印', '镜',
+        '钟', '鼓', '旗', '幡', '图', '纸', '册', '团', '骨', '甲', '枪', '箭', '弓', '盾', '袍',
+        '靴', '锁', '钥', '匙', '蛋',
     ];
     for run in premise.split(|ch: char| !is_han(ch)) {
         let chars: Vec<char> = run.chars().collect();
@@ -1696,6 +2181,109 @@ fn premise_terms(premise: &str, present: &[String]) -> Vec<String> {
                     continue;
                 };
                 if !SUFFIXES.contains(last) {
+                    continue;
+                }
+                if window.first().copied().is_some_and(|ch| {
+                    matches!(
+                        ch,
+                        '上' | '下'
+                            | '进'
+                            | '出'
+                            | '在'
+                            | '到'
+                            | '从'
+                            | '往'
+                            | '朝'
+                            | '把'
+                            | '被'
+                            | '让'
+                            | '给'
+                            | '对'
+                            | '为'
+                            | '和'
+                            | '跟'
+                            | '与'
+                            | '一'
+                            | '群'
+                            | '些'
+                            | '这'
+                            | '那'
+                            | '个'
+                            | '有'
+                            | '没'
+                            | '不'
+                            | '着'
+                            | '抱'
+                            | '护'
+                            | '守'
+                            | '抓'
+                            | '拿'
+                            | '提'
+                            | '握'
+                            | '捏'
+                            | '带'
+                            | '追'
+                            | '杀'
+                            | '救'
+                            | '扶'
+                            | '拽'
+                            | '拖'
+                            | '推'
+                            | '拉'
+                            | '背'
+                            | '揣'
+                            | '顶'
+                            | '举'
+                            | '捧'
+                            | '搂'
+                            | '夹'
+                            | '踩'
+                            | '踢'
+                            | '挥'
+                            | '指'
+                            | '看'
+                            | '望'
+                            | '听'
+                            | '闻'
+                            | '咬'
+                            | '吃'
+                            | '喝'
+                            | '睡'
+                            | '坐'
+                            | '站'
+                            | '蹲'
+                            | '趴'
+                            | '躺'
+                            | '跑'
+                            | '走'
+                            | '跳'
+                            | '爬'
+                            | '钻'
+                            | '翻'
+                            | '滚'
+                            | '冲'
+                            | '退'
+                            | '躲'
+                            | '塞'
+                            | '插'
+                            | '挂'
+                            | '摘'
+                            | '解'
+                            | '撬'
+                            | '拍'
+                            | '敲'
+                            | '砸'
+                            | '甩'
+                            | '抖'
+                            | '擦'
+                            | '抹'
+                            | '裹'
+                            | '缠'
+                            | '绕'
+                            | '系'
+                            | '扣'
+                    )
+                }) {
                     continue;
                 }
                 let term: String = window.iter().collect();
@@ -1856,16 +2444,74 @@ fn stage_cue(text: &str) -> Option<String> {
     None
 }
 
+fn actor_takes_prop(text: &str, item: &str) -> bool {
+    let mut markers = vec![format!("把{item}"), format!("将{item}")];
+    // “她把图纸捞起来”里的“她”不是名字，仍按说话人自己处理。
+    markers.push(format!("{item}捞"));
+    markers.push(format!("{item}拿"));
+    markers.push(format!("{item}卷"));
+    if !markers.iter().any(|marker| text.contains(marker)) {
+        return false;
+    }
+    [
+        "捞", "拿", "抓", "卷", "收", "揣", "别", "捡", "拾", "抽", "夺", "塞", "放", "按", "捏",
+        "提", "抱", "夹", "摘", "拍", "甩", "墩",
+    ]
+    .iter()
+    .any(|verb| text.contains(verb))
+}
+
 fn handoff_target(text: &str, present: &[String]) -> Option<String> {
-    let verbs = ["递给", "交给", "塞给", "抛给", "扔给", "送到"];
+    // “往你手边推/往你怀里塞”没有“递给/塞进”这种固定搭配，但语义上
+    // 已经把东西交到玩家跟前；先认这一类朝向玩家的动作。
+    if ["往你", "到你", "给你", "朝你"]
+        .iter()
+        .any(|marker| text.contains(marker))
+        && ["推", "递", "塞", "放", "送", "按", "挪", "甩", "拍", "交"]
+            .iter()
+            .any(|verb| text.contains(verb))
+    {
+        return Some("你".into());
+    }
+    let verbs = [
+        "递给", "交给", "塞给", "抛给", "扔给", "送到", "塞进", "放进", "拍到", "拍给", "甩给",
+        "推到", "推给", "放到", "按到", "按给",
+    ];
     for verb in verbs {
         let Some(pos) = text.find(verb) else {
             continue;
         };
         let after = &text[pos + verb.len()..];
+        let rest = after.trim_start();
+        // 只认这个动作后面紧跟的一小句。否则“塞进怀里……冲工人喊”
+        // 会把后面提到的工人误当成接收者。
+        let clause = rest
+            .split(['。', '，', '！', '？', '；', ';', '\n', '、'])
+            .next()
+            .unwrap_or(rest);
+        if clause.starts_with('你') {
+            return Some("你".into());
+        }
         for name in present {
-            if after.trim_start().starts_with(name) {
+            if clause.starts_with(name) {
                 return Some(name.clone());
+            }
+        }
+        // 没有名字的临时第三人（工人/守卫/侍从）也要能记账，否则道具
+        // 会一直挂在说话人身上，下一拍用户再拿就被误判。
+        for label in [
+            "魔族工人",
+            "矮个子工人",
+            "工人",
+            "守卫",
+            "士兵",
+            "侍从",
+            "护卫",
+            "随从",
+            "旁人",
+        ] {
+            if clause.contains(label) {
+                return Some(label.into());
             }
         }
     }
@@ -1900,6 +2546,8 @@ fn term_seen(term: &str, text: &str) -> bool {
             .iter()
             .any(|alias| text.contains(alias)),
         "戒律堂" => text.contains("戒律"),
+        // 施工图和图纸是同一件东西；玩家/角色常只用其中一种叫法。
+        "施工图" => text.contains("图纸"),
         _ => false,
     }
 }
@@ -1992,6 +2640,23 @@ fn answer_in_replies(
         }
         if how && !evasive && body.chars().count() >= 10 && has_action(body) {
             return Some(clip(body, 90));
+        }
+        if yes_no && !evasive {
+            let stem = ["能不能", "会不会", "想不想", "要不要", "有没有"]
+                .iter()
+                .find_map(|marker| {
+                    let pos = text.find(marker)?;
+                    let after = &text[pos + marker.len()..];
+                    after
+                        .chars()
+                        .find(|ch| is_han(*ch) && !is_stop_char(*ch))
+                        .map(|ch| ch.to_string())
+                });
+            if let Some(stem) = stem
+                && body.contains(&stem)
+            {
+                return Some(clip(body, 90));
+            }
         }
         if yes_no && !evasive && terms.iter().any(|term| body.contains(term)) {
             return Some(clip(body, 90));
@@ -2210,6 +2875,237 @@ fn trim_vec<T>(items: &mut Vec<T>, max: usize) {
         let drain = items.len() - max;
         items.drain(0..drain);
     }
+}
+
+/// 开场/首段里高置信度的“埋线”：数量 + 威胁/未来动作。只抓这种组合，
+/// 不把“一盏矿灯”“三块废铁”这种环境数量误当成剧情承诺。
+fn extract_scene_threads(text: &str, turn: usize) -> Vec<SceneThread> {
+    const MARKERS: &[&str] = &[
+        "要杀",
+        "追杀",
+        "杀了你",
+        "要你命",
+        "来找",
+        "会来",
+        "等我",
+        "三天",
+        "今晚",
+        "明天",
+        "之后",
+        "回头",
+        "别走",
+        "有人要",
+        "不来了",
+    ];
+    let mut threads = Vec::new();
+    for marker in MARKERS {
+        let Some(pos) = text.find(marker) else {
+            continue;
+        };
+        // 只认“这句话之后”的数量词。开场里常有“的一声”“一盏灯”，
+        // 它们不是剧情线；零的“要杀你。三个”才是。
+        let after = &text[pos..];
+        let Some(count) = count_phrase(after) else {
+            continue;
+        };
+        let Some(rel) = after.find(&count) else {
+            continue;
+        };
+        let snippet = text_around(text, pos + rel, 24, 30);
+        let terms = thread_terms(&snippet, &count);
+        if terms.is_empty()
+            || threads.iter().any(|known: &SceneThread| {
+                known
+                    .terms
+                    .iter()
+                    .any(|term| terms.iter().any(|other| other == term))
+            })
+        {
+            continue;
+        }
+        threads.push(SceneThread {
+            text: clip(&snippet, 120),
+            terms,
+            opened_turn: turn,
+            last_seen: turn,
+            status: "open".into(),
+            note: String::new(),
+        });
+        if threads.len() >= MAX_THREADS {
+            break;
+        }
+    }
+    threads
+}
+
+fn text_around(text: &str, pos: usize, before: usize, after: usize) -> String {
+    let start = text[..pos]
+        .char_indices()
+        .rev()
+        .nth(before.saturating_sub(1))
+        .map(|(index, _)| index)
+        .unwrap_or(0);
+    let end = text[pos..]
+        .char_indices()
+        .nth(after)
+        .map(|(index, _)| pos + index)
+        .unwrap_or(text.len());
+    text[start..end].trim().to_string()
+}
+
+fn count_phrase(text: &str) -> Option<String> {
+    const QUANTIFIERS: &[char] = &[
+        '个', '名', '位', '人', '天', '日', '年', '次', '把', '条', '只', '件', '双', '步', '层',
+        '支', '张', '块', '袋', '瓶', '颗', '枚', '盏', '声', '眼',
+    ];
+    let chars: Vec<char> = text.chars().collect();
+    for (index, ch) in chars.iter().enumerate() {
+        if !is_numeral(*ch) {
+            continue;
+        }
+        let mut end = index + 1;
+        while end < chars.len() && end <= index + 2 && is_numeral(chars[end]) {
+            end += 1;
+        }
+        if end < chars.len() && QUANTIFIERS.contains(&chars[end]) {
+            return Some(chars[index..=end].iter().collect());
+        }
+    }
+    None
+}
+
+fn is_numeral(ch: char) -> bool {
+    matches!(
+        ch,
+        '0'..='9'
+            | '一'
+            | '二'
+            | '三'
+            | '四'
+            | '五'
+            | '六'
+            | '七'
+            | '八'
+            | '九'
+            | '十'
+            | '百'
+            | '千'
+            | '万'
+            | '两'
+            | '半'
+    )
+}
+
+fn thread_terms(text: &str, count: &str) -> Vec<String> {
+    let mut terms = vec![count.to_string()];
+    let mut push = |term: &str| {
+        let term = term.trim();
+        if !term.is_empty() && !terms.iter().any(|known| known == term) {
+            terms.push(term.to_string());
+        }
+    };
+    // 数量后面的名词，例如“三个杀手”“三天后的追兵”。
+    if let Some(pos) = text.find(count) {
+        let after = &text[pos + count.len()..];
+        let noun: String = after
+            .chars()
+            .skip_while(|ch| !is_han(*ch))
+            .take_while(|ch| is_han(*ch))
+            .take(2)
+            .collect();
+        if noun.chars().count() >= 2 {
+            push(&noun);
+        }
+    }
+    push("他们");
+    // “三个”后面可能被写成“三串脚印/脚步声少一个”，数量词本身
+    // 也要能把它重新拉回舞台，不能只认原句。
+    if let Some(first) = count.chars().next()
+        && is_numeral(first)
+        && count.chars().count() > 1
+    {
+        push(&first.to_string());
+    }
+    push("少一");
+    if text.contains("杀") {
+        push("杀");
+        push("杀手");
+        push("脚步");
+    }
+    if text.contains("来") {
+        push("来");
+    }
+    if text.contains("找") {
+        push("找");
+    }
+    terms.truncate(6);
+    terms
+}
+
+fn thread_is_resolved(text: &str, thread: &SceneThread) -> bool {
+    let mentioned = thread
+        .terms
+        .iter()
+        .any(|term| !term.is_empty() && text.contains(term));
+    if !mentioned {
+        return false;
+    }
+    [
+        "来了",
+        "到了",
+        "近了",
+        "快到了",
+        "解决",
+        "处理",
+        "走了",
+        "死了",
+        "没来",
+        "不来了",
+        "撤了",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker))
+}
+
+fn allows_item_transfer(clause: &str) -> bool {
+    [
+        "从",
+        "接过",
+        "拿过",
+        "借",
+        "递给我",
+        "给我",
+        "还给我",
+        "放回",
+        "收进",
+        "塞给我",
+    ]
+    .iter()
+    .any(|marker| clause.contains(marker))
+}
+
+/// 这些词只属于“镜头外”的说法，不能当成剧情锚点去催角色。
+fn is_meta_term(term: &str) -> bool {
+    term.contains("主角") || term.contains("玩家") || term.contains("用户")
+}
+
+/// 开场里这件东西是不是明确交到玩家手里/让玩家拿起来。
+fn opening_gives_to_player(text: &str, item: &str) -> bool {
+    let Some(pos) = text.find(item) else {
+        return false;
+    };
+    let window = text_around(text, pos, 8, 24);
+    [
+        "给你",
+        "到你",
+        "塞进你",
+        "放进你",
+        "拍到你",
+        "捡起来",
+        "拿起来",
+    ]
+    .iter()
+    .any(|marker| window.contains(marker))
 }
 
 #[cfg(test)]
@@ -2960,6 +3856,270 @@ mod tests {
         assert!(ledger.open_questions[0].answer.contains("过期"));
         let text = ledger.render_for_single_actor("xiuxian_shen", "沈照微");
         assert!(!text.contains("你刚才在找什么？"));
+    }
+
+    #[test]
+    fn opening_threat_thread_is_kept_and_reminded() {
+        let mut zero = card("零", "废土维修师。").1;
+        zero.first_mes = "垃圾堆动了一下。\n\n“还有，后面有人要杀你。三个。要我拆吗？”".into();
+        let cards = vec![("zero".into(), zero)];
+        let chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![
+                user("我把零从垃圾堆里拖出来。"),
+                actor("零", "她检查断口，没接那句话。"),
+                user("酸雨更大了。"),
+                actor("零", "她往盖板下挪了半步。"),
+            ],
+            timing_len_hint: None,
+        };
+        let ledger = SceneLedger::prepare(
+            &group(),
+            &chat,
+            &cards,
+            &["零".into()],
+            "先找地方躲雨。",
+            3,
+            false,
+        );
+        let thread = ledger
+            .threads
+            .iter()
+            .find(|thread| thread.text.contains("杀你"))
+            .expect("开场威胁应进入线账本");
+        assert_eq!(thread.status, "open");
+        assert!(thread.terms.iter().any(|term| term == "三个"));
+        assert!(!thread.terms.iter().any(|term| term == "一声"));
+        assert!(
+            ledger
+                .issues
+                .iter()
+                .any(|issue| issue.contains("三个") || issue.contains("杀你"))
+        );
+    }
+
+    #[test]
+    fn user_taking_item_from_another_holder_is_caught_before_actor_speaks() {
+        let mut aerdi = card("阿尔缇", "魔王之女，工地社长。").1;
+        aerdi.first_mes = "“教会派来的替身勇者？”她把一张皱巴巴的图纸拍到你胸口。".into();
+        let cards = vec![("aerdi".into(), aerdi)];
+        let single = Group {
+            id: "single:aerdi:test".into(),
+            name: "单聊".into(),
+            members: vec!["aerdi".into()],
+            scene_name: Some("地下迷宫入口".into()),
+            scenario: Some("阿尔缇堵在门前，等一张施工图。".into()),
+            ..Default::default()
+        };
+        let chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![
+                user("我把施工图铺在石头上。"),
+                actor(
+                    "阿尔缇",
+                    "她弯腰把图纸捞起来，甩了甩灰浆，卷成筒往腰带上一别。",
+                ),
+            ],
+            timing_len_hint: None,
+        };
+        let ledger = SceneLedger::prepare(
+            &single,
+            &chat,
+            &cards,
+            &["阿尔缇".into()],
+            "我把图纸卷起来，问莉泽守则里有没有这一条。",
+            2,
+            false,
+        );
+        assert!(
+            ledger
+                .issues
+                .iter()
+                .any(|issue| issue.contains("图纸") && issue.contains("阿尔缇"))
+        );
+        assert!(
+            ledger
+                .issues
+                .iter()
+                .any(|issue| issue.contains("这一拍先接住"))
+        );
+    }
+
+    #[test]
+    fn can_go_question_accepts_short_answer() {
+        let question = OpenQuestion {
+            text: "我把兽蛋塞进她怀里，问她还能不能走？".into(),
+            asked_turn: 2,
+            status: "open".into(),
+            answer: String::new(),
+        };
+        let replies = [actor(
+            "岚",
+            "我接住蛋，低头嗅了一下。温的，不是烫。\n\n“能走。”",
+        )];
+        let refs: Vec<&ChatMessage> = replies.iter().collect();
+        assert!(answer_in_replies(&question, &refs, &["岚".into()]).is_some());
+    }
+
+    #[test]
+    fn handoff_target_does_not_pick_a_worker_mentioned_later() {
+        assert_eq!(
+            handoff_target("我把图纸塞进怀里。剑刃离你后颈不远，我冲工人喊。", &[]),
+            None
+        );
+        assert_eq!(
+            handoff_target("我把图纸塞进旁边那个矮个子魔族工人怀里。", &[]),
+            Some("魔族工人".into())
+        );
+        assert_eq!(
+            handoff_target("我把图纸往你手边推了半寸，指头才松开。", &[]),
+            Some("你".into())
+        );
+    }
+
+    #[test]
+    fn user_taking_item_from_a_nameless_worker_is_caught() {
+        let mut aerdi = card("阿尔缇", "魔王公主。").1;
+        aerdi.first_mes = "“图纸给你。本公主缺个画图的。”".into();
+        let cards = vec![("aerdi".into(), aerdi)];
+        let single = Group {
+            id: "single:aerdi:test".into(),
+            name: "单聊".into(),
+            members: vec!["aerdi".into()],
+            scene_name: Some("地下迷宫入口".into()),
+            scenario: Some("阿尔缇把施工图交给玩家。".into()),
+            ..Default::default()
+        };
+        let chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![
+                user("我把施工图铺在石头上。"),
+                actor("阿尔缇", "我把图纸一拢，塞进旁边那个矮个子魔族工人怀里。"),
+            ],
+            timing_len_hint: None,
+        };
+        let ledger = SceneLedger::prepare(
+            &single,
+            &chat,
+            &cards,
+            &["阿尔缇".into()],
+            "我把图纸卷起来。",
+            2,
+            false,
+        );
+        assert_eq!(
+            ledger
+                .props
+                .iter()
+                .find(|prop| prop.name == "图纸")
+                .map(|prop| prop.owner.as_str()),
+            Some("魔族工人")
+        );
+        assert!(
+            ledger
+                .issues
+                .iter()
+                .any(|issue| issue.contains("魔族工人") && issue.contains("角色不能替玩家"))
+        );
+    }
+
+    #[test]
+    fn single_third_person_without_i_is_flagged() {
+        let mut zero = card("零", "废土维修师。").1;
+        zero.first_mes = "“别看了。”".into();
+        let cards = vec![("zero".into(), zero)];
+        let single = Group {
+            id: "single:zero:test".into(),
+            name: "单聊".into(),
+            members: vec!["zero".into()],
+            scenario: Some("废土夜雨。".into()),
+            ..Default::default()
+        };
+        let chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![
+                user("我把零拖出来。"),
+                actor("零", "零把电源翻过来，拇指刮掉一层绿锈。"),
+            ],
+            timing_len_hint: None,
+        };
+        let ledger =
+            SceneLedger::prepare(&single, &chat, &cards, &["零".into()], "先躲雨。", 2, false);
+        assert!(
+            ledger
+                .issues
+                .iter()
+                .any(|issue| issue.contains("单聊视角") && issue.contains("没有“我”"))
+        );
+    }
+
+    #[test]
+    fn single_pov_drift_is_flagged_when_actor_calls_player_he() {
+        let mut lan = card("岚", "黑潮教巫女。").1;
+        lan.first_mes = "“别碰那只蛋。”她挡在石槽前。".into();
+        let cards = vec![("lan".into(), lan)];
+        let single = Group {
+            id: "single:lan:test".into(),
+            name: "单聊".into(),
+            members: vec!["lan".into()],
+            scene_name: Some("星坠湖祭坛".into()),
+            scenario: Some("黑潮教在献祭，岚护着兽蛋。".into()),
+            ..Default::default()
+        };
+        let chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![
+                user("我伸手去抹石槽边的灰。"),
+                actor("岚", "我从石柱后探出半张脸，看他拿手去抹。"),
+            ],
+            timing_len_hint: None,
+        };
+        let ledger =
+            SceneLedger::prepare(&single, &chat, &cards, &["岚".into()], "别动。", 2, false);
+        assert!(
+            ledger
+                .issues
+                .iter()
+                .any(|issue| issue.contains("单聊视角") && issue.contains("第三人称"))
+        );
+        assert!(
+            ledger
+                .render_for_single_actor("lan", "岚")
+                .contains("全部用“我”")
+        );
+    }
+
+    #[test]
+    fn opening_thread_is_marked_seen_when_actor_mentions_it() {
+        let mut zero = card("零", "废土维修师。").1;
+        zero.first_mes = "“还有，后面有人要杀你。三个。要我拆吗？”".into();
+        let cards = vec![("zero".into(), zero)];
+        let chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![
+                user("我把零从垃圾堆里拖出来。"),
+                actor("零", "她检查断口，没接那句话。"),
+                user("酸雨更大了。"),
+                actor("零", "“那三个，是拆，还是跑？”"),
+            ],
+            timing_len_hint: None,
+        };
+        let ledger = SceneLedger::prepare(
+            &group(),
+            &chat,
+            &cards,
+            &["零".into()],
+            "先躲雨。",
+            3,
+            false,
+        );
+        let thread = ledger
+            .threads
+            .iter()
+            .find(|thread| thread.text.contains("杀你"))
+            .expect("开场威胁应进入线账本");
+        assert_eq!(thread.last_seen, 2);
+        assert_eq!(thread.status, "open");
     }
 
     #[test]
