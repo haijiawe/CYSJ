@@ -476,6 +476,15 @@
             <div class="vector-hits" id="vectorHits"></div>
             <div class="field-text dim">索引保存在 data/vectors；生成时会自动召回最相关的 4 段，作为记忆块注入。</div>
           </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">插件钩子</span><span class="spacer"></span><span class="badge" id="hooksBadge">—</span></div>
+            <textarea class="field-input" id="hooksJson" rows="9" spellcheck="false" placeholder='{"version":1,"hooks":[{"id":"local-log","event":"message_created","url":"http://127.0.0.1:9099/dimworld","enabled":true,"timeout_ms":3000}]}'></textarea>
+            <div class="tool-row">
+              <button class="ghost-btn" id="hooksReloadBtn" type="button">重新读取</button>
+              <button class="primary" id="hooksSaveBtn" type="button">保存并生效</button>
+            </div>
+            <div class="field-text dim" id="hooksHint">只允许 127.0.0.1 / localhost / [::1]；事件：message_created、memory_extracted、prompt_compiled、*。保存后立即重载，不用重启。</div>
+          </div>
         </section>
       </div>
       <div class="right-foot">

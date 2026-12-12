@@ -56,6 +56,7 @@ import { initCreator } from "./creator.ts";
 import { initIntermission } from "./intermission.ts";
 import { initVoice } from "./voice.ts";
 import { initComposerControls } from "./composer-controls.ts";
+import { initHooks } from "./hooks.ts";
 import { initNovelMode } from "./novel.ts";
 import {
   generateSceneImage,
@@ -384,6 +385,7 @@ export function setTab(name: string) {
 export async function boot() {
   bind();
   initComposerControls();
+  initHooks();
   initNovelMode();
   initVoice();
   initShell();

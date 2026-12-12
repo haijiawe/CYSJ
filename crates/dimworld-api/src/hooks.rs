@@ -166,18 +166,28 @@ pub fn emit(event: &str, payload: Value) {
                 .clamp(200, MAX_TIMEOUT_MS),
         );
         tokio::spawn(async move {
-            match client()
-                .post(&url)
-                .timeout(timeout)
-                .json(&body)
-                .send()
-                .await
-            {
-                Ok(response) if !response.status().is_success() => {
-                    warn!(hook = %id, status = %response.status(), "钩子返回非 2xx");
+            let mut failure = None;
+            // 本地监听器偶尔会在重载/重启时漏一次，给一次 300ms 后的重试。
+            for attempt in 0..2 {
+                match client()
+                    .post(&url)
+                    .timeout(timeout)
+                    .json(&body)
+                    .send()
+                    .await
+                {
+                    Ok(response) if response.status().is_success() => return,
+                    Ok(response) => {
+                        failure = Some(format!("status {}", response.status()));
+                    }
+                    Err(err) => failure = Some(err.to_string()),
                 }
-                Ok(_) => {}
-                Err(err) => warn!(hook = %id, error = %err, "钩子请求失败"),
+                if attempt == 0 {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+            }
+            if let Some(reason) = failure {
+                warn!(hook = %id, error = %reason, "钩子重试后仍失败");
             }
         });
     }
@@ -192,6 +202,64 @@ pub(crate) async fn list_hooks() -> axum::Json<Value> {
         .map(|hooks| hooks.clone())
         .unwrap_or_default();
     axum::Json(json!({"path": path, "hooks": hooks}))
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct HooksUpdate {
+    #[serde(default)]
+    pub(crate) hooks: Vec<HookSpec>,
+}
+
+/// 写入 `hooks.json` 并立即重载。只做语法和回环校验，不替调用方改字段。
+pub(crate) async fn save_hooks(
+    axum::Json(body): axum::Json<HooksUpdate>,
+) -> Result<axum::Json<Value>, crate::ApiError> {
+    let Some(dir) = DATA_DIR.get() else {
+        return Err(crate::ApiError::new(
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            "钩子模块还没初始化",
+        ));
+    };
+    for hook in &body.hooks {
+        if hook.id.trim().is_empty() {
+            return Err(crate::ApiError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "钩子 id 不能为空",
+            ));
+        }
+        if hook.event.trim().is_empty() {
+            return Err(crate::ApiError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                format!("钩子 {} 的 event 不能为空", hook.id),
+            ));
+        }
+        if !is_loopback_url(&hook.url) {
+            return Err(crate::ApiError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                format!("钩子 {} 只允许本机回环地址", hook.id),
+            ));
+        }
+    }
+    let path = dir.join("hooks.json");
+    let file = HookFile {
+        version: 1,
+        hooks: body.hooks,
+    };
+    let raw = serde_json::to_string_pretty(&file).map_err(|err| {
+        crate::ApiError::new(axum::http::StatusCode::BAD_REQUEST, err.to_string())
+    })?;
+    if let Err(err) = std::fs::write(&path, raw) {
+        return Err(crate::ApiError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("写不了 {}: {err}", path.display()),
+        ));
+    }
+    let active = reload();
+    Ok(axum::Json(json!({
+        "ok": true,
+        "active": active,
+        "path": path.display().to_string(),
+    })))
 }
 
 pub(crate) async fn reload_hooks() -> axum::Json<Value> {

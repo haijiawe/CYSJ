@@ -212,6 +212,23 @@ pub(crate) async fn generate(
     if request.novel {
         chat_request.max_tokens = Some(chat_request.max_tokens.unwrap_or(4_096).max(4_096));
     }
+    // 提示词已经装配完、模型还没调：给插件一份可对账的尺寸快照。
+    crate::hooks::emit(
+        "prompt_compiled",
+        serde_json::json!({
+            "character": character_id,
+            "chat": chat_id,
+            "model": chat_request.model.clone(),
+            "messages": chat_request.messages.len(),
+            "budget_tokens": build.plan.budget_tokens,
+            "total_tokens": build.plan.stats.total_tokens,
+            "system_tokens": build.plan.stats.system_tokens,
+            "memory_tokens": build.plan.stats.memory_tokens,
+            "world_info_tokens": build.plan.stats.world_info_tokens,
+            "history_tokens": build.plan.stats.history_tokens,
+            "activated_world_info": build.plan.activated_world_info,
+        }),
+    );
     let memory_policy = state
         .engine
         .store

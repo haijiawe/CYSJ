@@ -626,7 +626,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/actors/{id}", get(get_actor).put(save_actor))
         .route("/api/chats/search", get(search_chats))
         .route("/api/chats/recent", get(recent_chats))
-        .route("/api/hooks", get(hooks::list_hooks))
+        .route("/api/hooks", get(hooks::list_hooks).put(hooks::save_hooks))
         .route("/api/hooks/reload", post(hooks::reload_hooks))
         .route(
             "/api/chats/{character}/{chat}/settings",
