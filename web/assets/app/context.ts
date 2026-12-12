@@ -35,6 +35,7 @@ export function renderContext() {
   const hint = $("#contextHint");
   const tokenText = $("#tokenText");
   const meterFill = $("#meterFill");
+  const dump = $("#contextDump") as HTMLElement | null;
 
   if (!data) {
     [usedEl, maxEl, remainingEl, percentEl, tokenText].forEach((el) => { if (el) el.textContent = "—"; });
@@ -48,6 +49,7 @@ export function renderContext() {
     });
     if (hint) hint.textContent = "输入消息后计算";
     if (meterFill) meterFill.style.width = "0%";
+    if (dump) dump.hidden = true;
     return;
   }
   const stats = data.stats || {};
@@ -85,6 +87,17 @@ export function renderContext() {
   $("#ctxMemoryText").textContent = (stats.memory_tokens || 0).toLocaleString();
   $("#ctxWorldText").textContent = (stats.world_info_tokens || 0).toLocaleString();
   $("#ctxHistoryText").textContent = (stats.history_tokens || 0).toLocaleString();
+
+  const messages = data.messages || [];
+  if (dump) dump.hidden = messages.length === 0;
+  const dumpMeta = $("#contextDumpMeta");
+  if (dumpMeta) dumpMeta.textContent = messages.length ? `${messages.length} 条` : "";
+  const dumpText = $("#contextDumpText");
+  if (dumpText) {
+    dumpText.textContent = messages
+      .map((message) => `【${message.role || "?"}】\n${(message.content || "").trim()}`)
+      .join("\n\n");
+  }
 }
 
 export async function refreshContext(immediate = false) {

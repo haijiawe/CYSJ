@@ -1507,6 +1507,7 @@ pub(crate) async fn context_preview(
         "stats": build.plan.stats,
         "budget_tokens": build.plan.budget_tokens,
         "activated_world_info": activated,
+        "messages": build.plan.messages,
         "memory": memory_hits_json(&state, &build.memory),
         "vector_memory": memory.chat.iter().filter(|hit| hit.reason == "向量").map(|hit| hit.record.text.clone()).collect::<Vec<_>>(),
         "settings": {

@@ -383,6 +383,7 @@ export interface ContextInfo {
   stats?: ContextStats;
   budget_tokens?: number;
   activated_world_info?: ActivatedWorldInfo[];
+  messages?: Array<{ role?: string; content?: string }>;
   memory?: MemoryHit[];
   [key: string]: unknown;
 }
