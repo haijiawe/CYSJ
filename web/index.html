@@ -483,7 +483,7 @@
               <button class="ghost-btn" id="hooksReloadBtn" type="button">重新读取</button>
               <button class="primary" id="hooksSaveBtn" type="button">保存并生效</button>
             </div>
-            <div class="field-text dim" id="hooksHint">只允许 127.0.0.1 / localhost / [::1]；事件：message_created、memory_extracted、prompt_compiled、*。保存后立即重载，不用重启。</div>
+            <div class="field-text dim" id="hooksHint">默认只允许 127.0.0.1 / localhost / [::1]；要发远端，把顶层 allow_remote 设为 true，地址必须是 https 公网域名，不支持重定向。事件：message_created、memory_extracted、prompt_compiled、*。保存后立即重载，不用重启。</div>
           </div>
         </section>
       </div>
