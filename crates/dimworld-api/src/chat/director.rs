@@ -1168,7 +1168,8 @@ fn should_run(mode: DirectorMode, state: &DirectorState, turn: u32, user_input: 
     turn >= state.next_check_turn || is_director_trigger(user_input)
 }
 
-/// 只把“有信息量”的玩家输入滚动成当前目标；寒暄、确认和单字回复不覆盖已有目标。
+/// 只把“有信息量”的玩家输入滚动成当前目标；寒暄、确认、私人情绪问句
+/// 不覆盖正在逼近的剧情目标，否则“你怕我吗”会把“巡夜人取钥匙”顶掉。
 fn should_refresh_goal(input: &str) -> bool {
     let text = input.trim();
     let normalized = text.trim_matches(|ch: char| {
@@ -1178,7 +1179,7 @@ fn should_refresh_goal(input: &str) -> bool {
     if count < 4 {
         return false;
     }
-    !matches!(
+    if matches!(
         normalized,
         "你们好"
             | "你们好呀"
@@ -1192,7 +1193,16 @@ fn should_refresh_goal(input: &str) -> bool {
             | "嗯"
             | "哈哈"
             | "不是"
-    )
+    ) {
+        return false;
+    }
+    const ACTION_CUES: &[&str] = &[
+        "去", "来", "找", "查", "拿", "取", "走", "回", "留", "开", "关", "闩", "锁", "藏",
+        "搬", "推", "拉", "踩", "挡", "拖", "骗", "跑", "逃", "救", "帮", "处理", "办", "动手",
+        "灭", "烧", "毁", "换", "等", "守", "引开", "钥匙", "门", "窗", "炉", "瓶", "脚印",
+        "时间", "天亮", "天黑", "任务", "条件", "代价",
+    ];
+    ACTION_CUES.iter().any(|cue| text.contains(cue))
 }
 
 fn is_director_trigger(input: &str) -> bool {
@@ -2186,6 +2196,15 @@ mod tests {
         state.clues.clear();
         save_state(&mut chat, &state);
         assert!(story_pressure_note(&chat).is_none());
+    }
+
+    #[test]
+    fn private_question_does_not_replace_active_goal() {
+        assert!(!should_refresh_goal("你刚才手抖了。是怕他们，还是怕我？"));
+        assert!(!should_refresh_goal("你叫什么名字？"));
+        assert!(should_refresh_goal("炉子怎么办？"));
+        assert!(should_refresh_goal("我要走了。"));
+        assert!(should_refresh_goal("外面的人在取钥匙。"));
     }
 
     #[test]
