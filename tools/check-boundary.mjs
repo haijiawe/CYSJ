@@ -38,10 +38,32 @@ if (!/^Apache License\s+Version 2\.0/.test(license.trimStart())) {
   fail("LICENSE 不是 Apache License 2.0");
 }
 
-// 2. 前端必须保持零构建、零 vendored 依赖
-for (const { rel } of files) {
+// 2. 前端零第三方依赖：web/package.json 只承载 typecheck/build 脚本，
+//    不得出现任何依赖字段；也不允许 vendored 压缩脚本或 node_modules。
+for (const { rel, abs } of files) {
+  if (rel === "web/package.json") {
+    let pkg;
+    try {
+      pkg = JSON.parse(readFileSync(abs, "utf8"));
+    } catch (err) {
+      fail(`web/package.json：不是合法 JSON（${err.message}）`);
+      continue;
+    }
+    for (const field of [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "optionalDependencies",
+    ]) {
+      const value = pkg[field];
+      if (value && Object.keys(value).length > 0) {
+        fail(`web/package.json：出现 ${field}，前端不能引入第三方依赖`);
+      }
+    }
+    continue;
+  }
   if (rel.startsWith("web/") && /(^|\/)package\.json$/.test(rel)) {
-    fail(`${rel}：web/ 下出现 package.json，说明前端引入了构建链`);
+    fail(`${rel}：web/ 下只允许根级 package.json 作为脚本清单`);
   }
   if (/\.min\.js$/i.test(rel)) {
     fail(`${rel}：出现压缩后的第三方脚本，无法审计来源`);
@@ -65,7 +87,12 @@ for (const { abs, rel } of files) {
 // 4. 顺带报一下规模，和文档里的数字对得上就行
 const count = (list) => list.reduce((sum, { abs }) => sum + statSync(abs).size, 0);
 const rust = files.filter((f) => f.rel.endsWith(".rs") && !f.rel.startsWith("tools/"));
-const webJs = files.filter((f) => f.rel.startsWith("web/") && f.rel.endsWith(".js"));
+const webSrc = files.filter(
+  (f) =>
+    f.rel.startsWith("web/assets/") &&
+    !f.rel.includes("/dist/") &&
+    (f.rel.endsWith(".ts") || f.rel.endsWith(".css")),
+);
 const linesOf = (list) =>
   list.reduce((sum, { abs }) => {
     const text = readFileSync(abs, "utf8");
@@ -75,7 +102,7 @@ const linesOf = (list) =>
 console.log(
   [
     `Rust      ${String(rust.length).padStart(3)} 文件 / ${linesOf(rust).toLocaleString("en-US")} 行 / ${(count(rust) / 1024).toFixed(0)} KB`,
-    `前端 JS   ${String(webJs.length).padStart(3)} 文件 / ${linesOf(webJs).toLocaleString("en-US")} 行 / ${(count(webJs) / 1024).toFixed(0)} KB`,
+    `前端源码  ${String(webSrc.length).padStart(3)} 文件 / ${linesOf(webSrc).toLocaleString("en-US")} 行 / ${(count(webSrc) / 1024).toFixed(0)} KB`,
   ].join("\n"),
 );
 

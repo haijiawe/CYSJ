@@ -526,6 +526,431 @@ paths:
                 type: object
                 additionalProperties: true
       x-dimworld-contract-level: core
+  /api/agent/attachments:
+    post:
+      summary: 上传一个 Agent 附件
+      description: 落到 `<agent-workspace>/_attachments/{id}/`，目录名由服务端生成；单件上限 32MB，单轮最多 12 件。
+      parameters:
+      - name: name
+        in: query
+        required: false
+        description: 原始文件名，缺省 `attachment.bin`
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: 附件已入库
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - name
+                - path
+                - size
+                - kind
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+                  path:
+                    type: string
+                    description: 相对 Agent 工作区的路径
+                  size:
+                    type: integer
+                  media_type:
+                    type: string
+                    nullable: true
+                  kind:
+                    type: string
+                    enum:
+                    - image
+                    - text
+                    - pdf
+                    - audio
+                    - video
+                    - file
+        '400':
+          description: 空文件或文件名不可用
+        '413':
+          description: 超过单件 32MB
+      x-dimworld-contract-level: core
+  /api/agent/attachments/{id}:
+    delete:
+      summary: 删除一个附件
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 已删除
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-dimworld-contract-level: core
+  /api/agent/attachments/{id}/raw:
+    get:
+      summary: 读取附件原始字节
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 原始文件，Content-Type 按附件登记的类型
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-dimworld-contract-level: core
+  /api/agent/providers:
+    get:
+      summary: 列出模型服务商
+      responses:
+        '200':
+          description: 内置网关 + 用户新增的服务商
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - default
+                - providers
+                - protocols
+                properties:
+                  default:
+                    type: object
+                    description: 内置网关视图
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      description: 用户新增的服务商，只回显 has_key，不返回密钥
+                  protocols:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                      - openai-compatible
+                      - text-completion
+                      - anthropic
+                      - gemini
+        '503':
+          description: 当前进程没有服务商注册表
+      x-dimworld-contract-level: core
+    post:
+      summary: 新增一个模型服务商
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - protocol
+              - base_url
+              properties:
+                id:
+                  type: string
+                  description: 留空自动生成
+                name:
+                  type: string
+                protocol:
+                  type: string
+                base_url:
+                  type: string
+                api_key:
+                  type: string
+                  description: 只写不读；写入后仅回显 has_key
+                clear_api_key:
+                  type: boolean
+                models:
+                  type: array
+                  items:
+                    type: object
+      responses:
+        '200':
+          description: 服务商视图
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: 参数不合法
+      x-dimworld-contract-level: core
+  /api/agent/providers/probe:
+    post:
+      summary: 探测服务商可用模型
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - protocol
+              - base_url
+              properties:
+                protocol:
+                  type: string
+                base_url:
+                  type: string
+                api_key:
+                  type: string
+                provider_id:
+                  type: string
+                  description: 编辑已有服务商时可只给 id，复用已存密钥
+      responses:
+        '200':
+          description: 探测到的模型清单
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - models
+                properties:
+                  models:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        display_name:
+                          type: string
+                          nullable: true
+                        context_length:
+                          type: integer
+                          nullable: true
+                        max_output_tokens:
+                          type: integer
+                          nullable: true
+                        reasoning:
+                          type: boolean
+        '400':
+          description: 探测失败或地址不可用
+      x-dimworld-contract-level: core
+  /api/agent/providers/{id}:
+    put:
+      summary: 修改一个模型服务商
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - protocol
+              - base_url
+              properties:
+                name:
+                  type: string
+                protocol:
+                  type: string
+                base_url:
+                  type: string
+                api_key:
+                  type: string
+                  description: 留空表示沿用已存密钥
+                clear_api_key:
+                  type: boolean
+                models:
+                  type: array
+                  items:
+                    type: object
+      responses:
+        '200':
+          description: 更新后的服务商视图
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-dimworld-contract-level: core
+    delete:
+      summary: 删除一个模型服务商
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 已删除
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-dimworld-contract-level: core
+  /api/agent/runs/{id}/steer:
+    post:
+      summary: 向正在跑的一轮插话
+      description: 插话会并入当前这一轮的下一步上下文，不是排队等它结束；最多 4000 字。
+      parameters:
+      - $ref: '#/components/parameters/RunId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - text
+              properties:
+                text:
+                  type: string
+      responses:
+        '200':
+          description: 已投递
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  step:
+                    type: integer
+        '400':
+          description: 内容为空或超过 4000 字，或这一轮不在运行
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-dimworld-contract-level: core
+  /api/agent/watch/tasks:
+    get:
+      summary: 列出项目值守任务
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: 任务摘要与计数
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tasks:
+                    type: array
+                    items:
+                      type: object
+                  active:
+                    type: integer
+                  queued:
+                    type: integer
+      x-dimworld-contract-level: core
+    post:
+      summary: 新建一个项目值守任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - goal
+              properties:
+                goal:
+                  type: string
+                mode:
+                  type: string
+                  enum:
+                  - read
+                  - write
+                  default: read
+                context:
+                  type: string
+                  description: 界面现场，只用于这一次任务，不写进角色记忆
+      responses:
+        '200':
+          description: 任务已入队
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: 目标为空或过长
+      x-dimworld-contract-level: core
+  /api/agent/watch/tasks/{id}:
+    get:
+      summary: 读取单条值守任务
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 任务详情、审批与工作区预览
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-dimworld-contract-level: core
+  /api/agent/watch/tasks/{id}/cancel:
+    post:
+      summary: 取消一条值守任务
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 已取消
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  task:
+                    type: object
+                  read_only:
+                    type: boolean
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-dimworld-contract-level: core
   /api/agent/runs:
     get:
       summary: 分页读取 Agent 运行历史

@@ -19,7 +19,8 @@ use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
     AgentRunLimits, AgentRunRequest, AgentRuntime, AgentSteer, AgentTeam, AgentToolProfile,
     ApprovalGate, ApprovalRequest, FileAgentRunStore, LayeredPlanner, RunStoreError, SandboxPolicy,
-    TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
+    TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolRegistry,
+    ToolSpec,
 };
 use dimworld_contract::OkResponse;
 use dimworld_domain::{
@@ -281,9 +282,16 @@ pub async fn run_stream(
         let runner =
             tokio::spawn(async move { runtime.run_with_events(request, Some(event_tx)).await });
 
-        let (client_gone, finished_event) =
-            forward_events(event_rx, approval_rx, &tx, &run_store, &run_id, &cancellation, &approvals)
-                .await;
+        let (client_gone, finished_event) = forward_events(
+            event_rx,
+            approval_rx,
+            &tx,
+            &run_store,
+            &run_id,
+            &cancellation,
+            &approvals,
+        )
+        .await;
 
         let run = match runner.await {
             Ok(run) => run,
@@ -555,11 +563,7 @@ impl Drop for AgentSteerGuard {
     }
 }
 
-fn register_agent_steer(
-    state: &Arc<ApiState>,
-    run_id: &str,
-    steer: AgentSteer,
-) -> AgentSteerGuard {
+fn register_agent_steer(state: &Arc<ApiState>, run_id: &str, steer: AgentSteer) -> AgentSteerGuard {
     state
         .agent_steers
         .lock()
@@ -1009,9 +1013,16 @@ pub async fn resume_run_stream(
                 .await
         });
 
-        let (client_gone, finished_event) =
-            forward_events(event_rx, approval_rx, &tx, &run_store, &run_id, &cancellation, &approvals)
-                .await;
+        let (client_gone, finished_event) = forward_events(
+            event_rx,
+            approval_rx,
+            &tx,
+            &run_store,
+            &run_id,
+            &cancellation,
+            &approvals,
+        )
+        .await;
 
         let run = match runner.await {
             Ok(run) => run,
@@ -1057,8 +1068,7 @@ pub async fn resume_run_stream(
     Ok((
         [(
             HeaderName::from_static("x-agent-run-id"),
-            HeaderValue::from_str(&id_for_header)
-                .unwrap_or_else(|_| HeaderValue::from_static("")),
+            HeaderValue::from_str(&id_for_header).unwrap_or_else(|_| HeaderValue::from_static("")),
         )],
         Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()),
     ))

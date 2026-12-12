@@ -107,12 +107,19 @@ impl ExtensionHost {
             }
         }
         let count = manifests.len();
-        *self.manifests.write().expect("扩展清单锁") = manifests;
+        // 清单锁中毒只说明上一次写入 panic 了，取回内层继续用，别让扩展列表整体失联。
+        *self
+            .manifests
+            .write()
+            .unwrap_or_else(|err| err.into_inner()) = manifests;
         count
     }
 
     pub fn list(&self) -> Vec<ExtensionManifest> {
-        self.manifests.read().expect("扩展清单锁").clone()
+        self.manifests
+            .read()
+            .unwrap_or_else(|err| err.into_inner())
+            .clone()
     }
 
     pub fn get(&self, id: &str) -> Option<ExtensionManifest> {
@@ -128,7 +135,10 @@ impl ExtensionHost {
         id: &str,
         enabled: bool,
     ) -> Result<ExtensionManifest, ExtensionError> {
-        let mut manifests = self.manifests.write().expect("扩展清单锁");
+        let mut manifests = self
+            .manifests
+            .write()
+            .unwrap_or_else(|err| err.into_inner());
         let manifest = manifests
             .iter_mut()
             .find(|m| m.id == id)

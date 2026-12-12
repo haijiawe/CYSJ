@@ -29,6 +29,12 @@ use dimworld_domain::{
 };
 pub use png_card::{read_card_json, update_card_json, write_card_png};
 use serde::{Deserialize, Serialize};
+
+/// 记忆锁只负责同一进程内「先读后写」的顺序，持锁线程 panic 会让锁中毒，
+/// 但盘上的记录本身没坏；此时取回内层继续走，比让整个 store 直接崩掉更合理。
+fn memory_guard<T>(lock: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(|err| err.into_inner())
+}
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -1583,7 +1589,7 @@ impl Store {
         if record.text.trim().is_empty() {
             return Err(StoreError::Card("记忆内容不能为空".into()));
         }
-        let _guard = self.memory_lock.lock().expect("memory lock poisoned");
+        let _guard = memory_guard(&self.memory_lock);
         let mut records = self.load_memory(&record.scope)?;
         let now = current_time_ms();
         let mut saved = record.clone();
@@ -1611,7 +1617,7 @@ impl Store {
         scope: &MemoryScope,
         records: &[MemoryRecord],
     ) -> Result<(), StoreError> {
-        let _guard = self.memory_lock.lock().expect("memory lock poisoned");
+        let _guard = memory_guard(&self.memory_lock);
         let mut normalized = Vec::with_capacity(records.len());
         let now = current_time_ms();
         for record in records {
@@ -1634,7 +1640,7 @@ impl Store {
     }
 
     pub fn delete_memory(&self, scope: &MemoryScope, id: &str) -> Result<bool, StoreError> {
-        let _guard = self.memory_lock.lock().expect("memory lock poisoned");
+        let _guard = memory_guard(&self.memory_lock);
         let records = self.load_memory(scope)?;
         if !records.iter().any(|record| record.id == id) {
             return Ok(false);
@@ -1650,7 +1656,7 @@ impl Store {
     /// 隐私删除：物理移除记录，并清掉同 scope 其它记录里对它的
     /// `supersedes` 引用，避免删除后仍能从覆盖链里看到 id。
     pub fn purge_memory(&self, scope: &MemoryScope, id: &str) -> Result<bool, StoreError> {
-        let _guard = self.memory_lock.lock().expect("memory lock poisoned");
+        let _guard = memory_guard(&self.memory_lock);
         let mut records = self.load_memory(scope)?;
         let before = records.len();
         records.retain(|record| record.id != id);
@@ -1672,7 +1678,7 @@ impl Store {
         old_chat_id: &str,
         new_chat_id: &str,
     ) -> Result<bool, StoreError> {
-        let _guard = self.memory_lock.lock().expect("memory lock poisoned");
+        let _guard = memory_guard(&self.memory_lock);
         let old_scope = MemoryScope::Chat {
             character_id: character_id.to_string(),
             chat_id: old_chat_id.to_string(),
@@ -1720,7 +1726,7 @@ impl Store {
         character_id: &str,
         chat_id: &str,
     ) -> Result<bool, StoreError> {
-        let _guard = self.memory_lock.lock().expect("memory lock poisoned");
+        let _guard = memory_guard(&self.memory_lock);
         let scope = MemoryScope::Chat {
             character_id: character_id.to_string(),
             chat_id: chat_id.to_string(),
@@ -1745,7 +1751,7 @@ impl Store {
         message_index: usize,
         include_unbounded: bool,
     ) -> Result<usize, StoreError> {
-        let _guard = self.memory_lock.lock().expect("memory lock poisoned");
+        let _guard = memory_guard(&self.memory_lock);
         let source_scope = MemoryScope::Chat {
             character_id: character_id.to_string(),
             chat_id: source_chat_id.to_string(),
@@ -1799,7 +1805,7 @@ impl Store {
 
     /// 世界书删除时清掉 world scope 记忆。
     pub fn delete_world_memory(&self, world_id: &str) -> Result<bool, StoreError> {
-        let _guard = self.memory_lock.lock().expect("memory lock poisoned");
+        let _guard = memory_guard(&self.memory_lock);
         let scope = MemoryScope::World {
             world_id: world_id.to_string(),
         };

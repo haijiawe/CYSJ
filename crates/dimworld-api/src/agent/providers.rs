@@ -11,9 +11,7 @@ use std::sync::{Arc, RwLock};
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
-use dimworld_llm::{
-    ModelCatalogEntry, ModelPort, ProviderKind, ProviderRouter, create_provider,
-};
+use dimworld_llm::{ModelCatalogEntry, ModelPort, ProviderKind, ProviderRouter, create_provider};
 use serde::{Deserialize, Serialize};
 
 use crate::{ApiError, ApiState};
@@ -23,6 +21,49 @@ const MAX_PROVIDERS: usize = 32;
 const MAX_MODELS: usize = 500;
 const MAX_NAME_CHARS: usize = 80;
 const MAX_MODEL_CHARS: usize = 200;
+
+/// 这个文件里存着明文的 API Key，落盘后立刻收紧权限：
+/// Unix 设 0600（只有运行用户可读写），Windows 去掉继承、只留给当前账户。
+/// 收紧失败不影响功能，只记一条警告——密钥已经在盘上，宁可留下可读也不写坏。
+fn restrict_key_file(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(err) = fs::set_permissions(path, fs::Permissions::from_mode(0o600)) {
+            tracing::warn!(path = %path.display(), error = %err, "服务商配置权限收紧失败");
+        }
+    }
+    #[cfg(windows)]
+    {
+        let user = std::env::var("USERNAME").unwrap_or_default();
+        if user.is_empty() {
+            tracing::warn!(path = %path.display(), "读不到当前用户名，跳过服务商配置权限收紧");
+            return;
+        }
+        let grant = format!("{user}:F");
+        let outcome = std::process::Command::new("icacls")
+            .arg(path)
+            .arg("/grant:r")
+            .arg(&grant)
+            .arg("/inheritance:r")
+            .output();
+        match outcome {
+            Ok(output) if output.status.success() => {}
+            Ok(output) => tracing::warn!(
+                path = %path.display(),
+                status = ?output.status.code(),
+                "icacls 收紧服务商配置权限失败"
+            ),
+            Err(err) => {
+                tracing::warn!(path = %path.display(), error = %err, "调用 icacls 失败")
+            }
+        }
+    }
+    #[cfg(all(not(unix), not(windows)))]
+    {
+        let _ = path;
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProviderModel {
@@ -45,10 +86,7 @@ impl ProviderModel {
     fn clean(mut self) -> Result<Self, ApiError> {
         self.id = self.id.trim().to_string();
         if self.id.is_empty() {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "模型 id 不能为空",
-            ));
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "模型 id 不能为空"));
         }
         if self.id.chars().count() > MAX_MODEL_CHARS {
             return Err(ApiError::new(
@@ -108,7 +146,10 @@ impl ProviderModel {
         Self {
             id: entry.id,
             display_name: entry.display_name,
-            context_length: entry.context_length.or(entry.context_window).or(entry.max_input_tokens),
+            context_length: entry
+                .context_length
+                .or(entry.context_window)
+                .or(entry.max_input_tokens),
             max_output_tokens: entry.max_output_tokens,
             reasoning: entry.reasoning,
             reasoning_levels: entry.reasoning_levels,
@@ -227,13 +268,19 @@ impl ProviderRegistry {
     }
 
     fn sync_all(&self) {
-        for record in self.store.read().map(|store| store.providers.clone()).unwrap_or_default() {
+        for record in self
+            .store
+            .read()
+            .map(|store| store.providers.clone())
+            .unwrap_or_default()
+        {
             self.sync_record(&record);
         }
     }
 
     fn sync_record(&self, record: &ProviderRecord) {
-        let port: Arc<dyn ModelPort> = create_provider(&record.protocol, &record.base_url, &record.api_key);
+        let port: Arc<dyn ModelPort> =
+            create_provider(&record.protocol, &record.base_url, &record.api_key);
         self.router.install(record.id.clone(), port);
         self.router.install_catalog(
             record.id.clone(),
@@ -255,6 +302,7 @@ impl ProviderRegistry {
                 format!("写入服务商配置失败：{err}"),
             )
         })?;
+        restrict_key_file(&tmp);
         fs::rename(&tmp, &self.path).map_err(|err| {
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -280,7 +328,13 @@ impl ProviderRegistry {
         let providers = self
             .store
             .read()
-            .map(|store| store.providers.iter().map(|record| self.view(record)).collect())
+            .map(|store| {
+                store
+                    .providers
+                    .iter()
+                    .map(|record| self.view(record))
+                    .collect()
+            })
             .unwrap_or_default();
         ProviderListResponse {
             default: ProviderView {
@@ -294,10 +348,15 @@ impl ProviderRegistry {
                 models: Vec::new(),
             },
             providers,
-            protocols: ["openai-compatible", "text-completion", "anthropic", "gemini"]
-                .into_iter()
-                .map(str::to_string)
-                .collect(),
+            protocols: [
+                "openai-compatible",
+                "text-completion",
+                "anthropic",
+                "gemini",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
         }
     }
 
@@ -311,7 +370,10 @@ impl ProviderRegistry {
             .cloned()
     }
 
-    fn validate(input: &ProviderInput, editing: Option<&ProviderRecord>) -> Result<ProviderRecord, ApiError> {
+    fn validate(
+        input: &ProviderInput,
+        editing: Option<&ProviderRecord>,
+    ) -> Result<ProviderRecord, ApiError> {
         let name = input.name.trim();
         if name.is_empty() {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "服务商名称不能为空"));
@@ -372,10 +434,17 @@ impl ProviderRegistry {
         }
         let api_key = if input.clear_api_key {
             String::new()
-        } else if let Some(key) = input.api_key.as_ref().map(|value| value.trim()).filter(|value| !value.is_empty()) {
+        } else if let Some(key) = input
+            .api_key
+            .as_ref()
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty())
+        {
             key.to_string()
         } else {
-            editing.map(|record| record.api_key.clone()).unwrap_or_default()
+            editing
+                .map(|record| record.api_key.clone())
+                .unwrap_or_default()
         };
         Ok(ProviderRecord {
             id,
@@ -396,10 +465,9 @@ impl ProviderRegistry {
                     .store
                     .read()
                     .map(|store| {
-                        store
-                            .providers
-                            .iter()
-                            .any(|record| record.id == candidate && Some(record.id.as_str()) != editing)
+                        store.providers.iter().any(|record| {
+                            record.id == candidate && Some(record.id.as_str()) != editing
+                        })
                     })
                     .unwrap_or(false);
             if !clash {
@@ -424,7 +492,11 @@ impl ProviderRegistry {
             ));
         }
         record.id = self.unique_id(&record.id, None);
-        let mut next = self.store.read().map(|store| store.clone()).unwrap_or_default();
+        let mut next = self
+            .store
+            .read()
+            .map(|store| store.clone())
+            .unwrap_or_default();
         next.version = 1;
         next.providers.push(record.clone());
         self.save(&next)?;
@@ -441,7 +513,11 @@ impl ProviderRegistry {
             .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "服务商不存在"))?;
         let mut record = Self::validate(&input, Some(&existing))?;
         record.id = existing.id;
-        let mut next = self.store.read().map(|store| store.clone()).unwrap_or_default();
+        let mut next = self
+            .store
+            .read()
+            .map(|store| store.clone())
+            .unwrap_or_default();
         let Some(slot) = next.providers.iter_mut().find(|item| item.id == id) else {
             return Err(ApiError::new(StatusCode::NOT_FOUND, "服务商不存在"));
         };
@@ -458,7 +534,11 @@ impl ProviderRegistry {
         if self.get_record(id).is_none() {
             return Err(ApiError::new(StatusCode::NOT_FOUND, "服务商不存在"));
         }
-        let mut next = self.store.read().map(|store| store.clone()).unwrap_or_default();
+        let mut next = self
+            .store
+            .read()
+            .map(|store| store.clone())
+            .unwrap_or_default();
         next.providers.retain(|record| record.id != id);
         self.save(&next)?;
         *self.store.write().map_err(|_| {
@@ -469,9 +549,8 @@ impl ProviderRegistry {
     }
 
     pub(crate) async fn probe(&self, input: &ProbeInput) -> Result<Vec<ProviderModel>, ApiError> {
-        let kind = ProviderKind::from_id(input.protocol.trim()).ok_or_else(|| {
-            ApiError::new(StatusCode::BAD_REQUEST, "未知的服务商协议")
-        })?;
+        let kind = ProviderKind::from_id(input.protocol.trim())
+            .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "未知的服务商协议"))?;
         let base_url = input.base_url.trim().trim_end_matches('/');
         if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "Base URL 不合法"));

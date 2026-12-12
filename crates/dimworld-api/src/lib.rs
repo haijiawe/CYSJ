@@ -241,7 +241,8 @@ impl RateLimiter {
 
     fn allow(&self, key: &str) -> bool {
         let now = Instant::now();
-        let mut windows = self.windows.lock().expect("限流窗口锁");
+        // 限流窗口是纯统计，锁中毒也照旧计数：宁可继续限流，不要因为一次 panic 把请求全放过去。
+        let mut windows = self.windows.lock().unwrap_or_else(|err| err.into_inner());
         if windows.len() > 10_000 {
             windows.retain(|_, window| now.duration_since(window.started).as_secs() < 60);
         }

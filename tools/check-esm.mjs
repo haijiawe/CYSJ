@@ -1,102 +1,117 @@
-// 前端模块图检查：每个 import 都要解析到真实文件，导入的名字要真的被导出。
-// 零依赖，只用 Node 的 vm.SourceTextModule。
+// 前端模块图检查：每个 import 都要解析到真实文件，且每个源文件都要被入口引用。
+// 零依赖，只读源码。
 //
-//   node --experimental-vm-modules tools/check-esm.mjs
+//   node tools/check-esm.mjs
 //
-// 用 `--experimental-vm-modules` 是因为这里只做「链接」不做「执行」：链接阶段
-// 就会校验说明符能否解析、导入的名字是否存在，比 node --check 的语法检查更能
-// 抓住拆模块时最常见的漏改 import。
-//
-// 旧后台分模块面板仍留在 backstage/ 作为历史参考；这里按真实入口检查活动
-// 模块图，避免把「保留但不加载」的残片当成线上断链。活动 app/ 目录仍做孤儿
-// 检查。旧的 manage/ 残片已删除，不再跳过。
+// 源码已全部迁到 TypeScript，Node 的 vm 解析不了类型注解，所以这里不再做
+// 「链接执行」，改成源码级扫描：
+//   1. 抽 `import ... from "..."` / `export ... from "..."` / `import("...")`；
+//   2. 相对说明符要能解析到 .ts / .js 或目录下的 index；
+//   3. 除入口外，任何 .ts 都要被至少一处 import 引用，防拆模块时留下死文件。
+// 导入符号是否存在由 `tsc --noEmit`（strict）负责，这里不重复。
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
-import vm from "node:vm";
+import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
+
+// 与 web/build-bundles.ps1 的打包入口一一对应。
 const ENTRIES = [
-  "web/assets/app.js",
-  "web/assets/agent.js",
-  "web/assets/agent-media-status.js",
-  "web/assets/browser-embed.js",
-  "web/assets/browser.js",
-  "web/assets/backstage/main.js",
-  "web/assets/backstage-redirect.js",
-  "web/assets/viewport.js",
-  "web/assets/shared.js",
+  "web/assets/app.ts",
+  "web/assets/agent.ts",
+  "web/assets/browser.ts",
+  "web/assets/backstage/main.ts",
+  "web/assets/viewport.ts",
+  "web/assets/theme-boot.ts",
+  "web/assets/browser-embed.ts",
+  "web/assets/backstage-redirect.ts",
+  "web/assets/shared.ts",
+  "web/assets/sse.ts",
+  "web/assets/agent-media-status.ts",
 ];
+
 const SCAN_DIRS = ["web/assets"];
-// 旧后台分模块面板已清理；backstage/ 现在和 app/ 一样做完整模块图与孤儿检查。
 const SKIP_DIRS = new Set(["dist"]);
-const context = vm.createContext({});
-const cache = new Map();
 const problems = [];
+const referenced = new Set();
 
-function toAbs(id) {
-  return resolve(id.startsWith("file:") ? new URL(id).pathname.replace(/^\/([A-Za-z]:)/, "$1") : id);
-}
+const IMPORT_RE = /(?:import|export)\s+(?:[^"'()]*?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
 
-function load(file) {
-  const abs = toAbs(file);
-  if (cache.has(abs)) return cache.get(abs);
-  const source = readFileSync(abs, "utf8");
-  const mod = new vm.SourceTextModule(source, {
-    identifier: abs.split(sep).join("/"),
-    context,
-    initializeImportMeta(meta) {
-      meta.url = `file:///${abs.split(sep).join("/")}`;
-    },
-  });
-  cache.set(abs, mod);
-  return mod;
-}
-
-function walkJs(dir, out = []) {
+function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
     if (SKIP_DIRS.has(name)) continue;
     const full = join(dir, name);
-    if (statSync(full).isDirectory()) walkJs(full, out);
-    else if (name.endsWith(".js")) out.push(full);
+    if (statSync(full).isDirectory()) walk(full, out);
+    else if (name.endsWith(".ts") && !name.endsWith(".d.ts")) out.push(full);
   }
   return out;
 }
 
-async function checkEntry(entry) {
-  const mod = load(join(ROOT, entry));
-  // 入口可能已经作为别的入口的依赖被链接过，重复链接会直接抛错
-  if (mod.status !== "unlinked") return;
-  await mod.link(async (specifier, referrer) => {
-    if (!specifier.startsWith(".")) {
-      throw new Error(`${relative(ROOT, referrer.identifier)}: 只支持相对说明符，收到 "${specifier}"`);
+/** 相对说明符 → 真实文件；找不到返回 null。`?v=` 查询串先剥掉。 */
+function resolveSpecifier(fromFile, specifier) {
+  const clean = specifier.split("?")[0];
+  const base = resolve(dirname(fromFile), clean);
+  const candidates = [base, `${base}.ts`, `${base}.js`, join(base, "index.ts"), join(base, "index.js")];
+  for (const candidate of candidates) {
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      // 不存在就试下一个候选
     }
-    const target = resolve(
-      dirname(referrer.identifier),
-      specifier.split("?")[0],
-    );
-    load(target); // 文件不存在时 readFileSync 直接抛出，错误信息里带路径
-    return cache.get(target);
-  });
+  }
+    return null;
 }
 
-for (const entry of ENTRIES) {
-  try {
-    await checkEntry(entry);
-  } catch (err) {
-    problems.push(`${entry}: ${err.message}`);
+const files = SCAN_DIRS.flatMap((dir) => walk(join(ROOT, dir)));
+
+for (const file of files) {
+  const source = readFileSync(file, "utf8");
+  for (const match of source.matchAll(IMPORT_RE)) {
+    const specifier = match[1] || match[2];
+    if (!specifier) continue;
+    if (!specifier.startsWith(".")) {
+      problems.push(`${relative(ROOT, file)}: 只支持相对说明符，收到 "${specifier}"`);
+      continue;
+    }
+    const target = resolveSpecifier(file, specifier);
+    if (!target) {
+      problems.push(`${relative(ROOT, file)}: 找不到 "${specifier}"`);
+      continue;
+    }
+    referenced.add(target);
   }
 }
 
-const linked = new Set(cache.keys());
-const all = SCAN_DIRS.flatMap((dir) => walkJs(join(ROOT, dir)));
-for (const file of all) {
-  if (!linked.has(resolve(file))) problems.push(`${relative(ROOT, file)}: 没有任何入口引用它`);
+const entrySet = new Set(ENTRIES.map((entry) => resolve(ROOT, entry)));
+for (const entry of ENTRIES) {
+  try {
+    if (!statSync(join(ROOT, entry)).isFile()) problems.push(`${entry}: 入口文件不存在`);
+  } catch {
+    problems.push(`${entry}: 入口文件不存在`);
+  }
+}
+
+for (const file of files) {
+  if (entrySet.has(file)) continue;
+  if (!referenced.has(file)) problems.push(`${relative(ROOT, file)}: 没有任何入口引用它`);
+}
+
+// HTML 里的静态资源不要手写 ?v=：服务端 versioned_html() 会按文件 mtime 追版本，
+// 手写的串会把这条路堵掉——改了 bundle 浏览器还在读旧缓存，而且每次发版都要人去改数字。
+const htmlDir = join(ROOT, "web");
+for (const name of readdirSync(htmlDir)) {
+  if (!name.endsWith(".html")) continue;
+  const text = readFileSync(join(htmlDir, name), "utf8");
+  for (const match of text.matchAll(/assets\/[^"'\s>]+\.(?:js|css)\?v=/g)) {
+    problems.push(`web/${name}: 手写了版本串 ${match[0]}，删掉 ?v= 交给服务端按 mtime 注入`);
+  }
 }
 
 if (problems.length) {
   console.error(`前端模块图检查失败（${problems.length} 条）：`);
-  for (const p of problems) console.error(`  - ${p}`);
+  for (const problem of problems) console.error(`  - ${problem}`);
   process.exit(1);
 }
-console.log(`前端模块图检查通过：${ENTRIES.length} 个入口，${linked.size} 个模块全部可解析且被引用`);
+console.log(
+  `前端模块图检查通过：${ENTRIES.length} 个入口，${files.length} 个源文件全部可解析且被引用`,
+);

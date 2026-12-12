@@ -390,13 +390,12 @@ pub(crate) async fn auto_update(
     if text.trim().is_empty() {
         return Err(last_error);
     }
-    let value = parse_json_object(&text).map_err(|error| {
+    let value = parse_json_object(&text).inspect_err(|_error| {
         tracing::warn!(
             chars = text.chars().count(),
             preview = text.chars().take(200).collect::<String>(),
             "小说账本抽取没有返回 JSON"
         );
-        error
     })?;
     let delta: LedgerDelta =
         serde_json::from_value(value).map_err(|_| "账本 JSON 字段不完整".to_string())?;

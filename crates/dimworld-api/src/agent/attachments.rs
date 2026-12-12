@@ -61,10 +61,7 @@ pub(crate) async fn upload_attachment(
     if body.len() > MAX_ATTACHMENT_BYTES {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
-            format!(
-                "单个附件最多 {}",
-                human_size(MAX_ATTACHMENT_BYTES as u64)
-            ),
+            format!("单个附件最多 {}", human_size(MAX_ATTACHMENT_BYTES as u64)),
         ));
     }
     let raw_name = query.name.unwrap_or_else(|| "attachment.bin".into());
@@ -124,7 +121,9 @@ pub(crate) async fn read_attachment(
 ) -> Result<Response, ApiError> {
     let dir = attachment_dir(&state, &id)?;
     let meta = read_meta(&dir).await?;
-    let bytes = tokio::fs::read(dir.join(&meta.name)).await.map_err(io_error)?;
+    let bytes = tokio::fs::read(dir.join(&meta.name))
+        .await
+        .map_err(io_error)?;
     let content_type = meta
         .media_type
         .clone()
@@ -189,10 +188,7 @@ fn attachment_dir(state: &ApiState, id: &str) -> Result<PathBuf, ApiError> {
     if !valid_id(id) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "附件 id 不合法"));
     }
-    Ok(state
-        .agent_workspace
-        .join(ATTACHMENT_ROOT)
-        .join(id))
+    Ok(state.agent_workspace.join(ATTACHMENT_ROOT).join(id))
 }
 
 async fn read_meta(dir: &FsPath) -> Result<AttachmentView, ApiError> {
@@ -265,7 +261,9 @@ fn guess_media_type(name: &str) -> Option<String> {
         "css" => "text/css",
         "js" | "mjs" | "cjs" => "text/javascript",
         "ts" | "tsx" => "text/plain",
-        "rs" | "py" | "go" | "java" | "c" | "h" | "cpp" | "sh" | "toml" | "yaml" | "yml" => "text/plain",
+        "rs" | "py" | "go" | "java" | "c" | "h" | "cpp" | "sh" | "toml" | "yaml" | "yml" => {
+            "text/plain"
+        }
         "mp3" => "audio/mpeg",
         "wav" => "audio/wav",
         "m4a" => "audio/mp4",
@@ -376,7 +374,10 @@ mod tests {
     fn kinds_follow_media_type_and_extension() {
         assert_eq!(attachment_kind(Some("image/png"), "x.bin"), "image");
         assert_eq!(attachment_kind(None, "报告.md"), "text");
-        assert_eq!(attachment_kind(Some("application/octet-stream"), "a.csv"), "text");
+        assert_eq!(
+            attachment_kind(Some("application/octet-stream"), "a.csv"),
+            "text"
+        );
         assert_eq!(attachment_kind(None, "a.zip"), "file");
     }
 

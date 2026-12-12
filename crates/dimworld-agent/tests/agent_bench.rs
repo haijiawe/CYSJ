@@ -1165,6 +1165,7 @@ async fn step_arrives_before_its_checkpoint() {
             AgentEvent::Progress { .. } => "progress",
             AgentEvent::Token { .. } => "token",
             AgentEvent::TokenReset { .. } => "token_reset",
+            AgentEvent::Steered { .. } => "steered",
             AgentEvent::Checkpoint { .. } => "checkpoint",
             AgentEvent::Finished { .. } => "finished",
         });
