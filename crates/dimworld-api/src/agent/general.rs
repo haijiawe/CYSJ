@@ -4,7 +4,7 @@
 //! 才能被运行层调用；写文件和执行命令还必须打开 `allow_write` 并逐次审批。
 //! 文件路径被限制在数据目录下的 `agent-workspace`，不是整块磁盘。
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, OnceLock};
@@ -30,6 +30,7 @@ const MAX_SEARCH_DEPTH: usize = 32;
 const MAX_GREP_MATCHES: usize = 500;
 const MAX_GREP_LINE_CHARS: usize = 500;
 const MAX_COMMAND_CHARS: usize = 4_000;
+const AGENT_USER_AGENT: &str = "DimWorld-Agent/0.1 (+https://github.com/haijiawe/CYSJ)";
 
 /// 命令字符串的安全边界。它不是操作系统级沙箱：子进程仍可能通过程序自身的
 /// 配置或网络访问工作区外资源；这里先挡住“命令文本里直接写绝对路径 / ..
@@ -410,20 +411,46 @@ fn optional_usize(arguments: &Value, key: &str, default: usize, max: usize) -> u
         .clamp(1, max)
 }
 
-pub fn general_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
-    let workspace = Workspace::new(root.to_path_buf())?;
-    let client = reqwest::Client::builder()
+/// 联网工具共用的客户端配置：不自动跟重定向（每一跳都要重新过公网校验），
+/// 超时和 UA 也在这里统一。
+fn agent_http_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent("DimWorld-Agent/0.1 (+https://github.com/haijiawe/CYSJ)")
+        .user_agent(AGENT_USER_AGENT)
+}
+
+/// 把域名钉死在一个已经校验过的公网地址上再发请求。
+///
+/// 只校验 DNS 不够：reqwest 请求时会自己再解析一次，攻击者可以在两次解析
+/// 之间把域名指到 127.0.0.1 或内网，也就是常说的 DNS rebinding。这里校验完
+/// 直接把地址塞进客户端，后续连接不再走系统解析，时间窗就没了。
+pub(crate) async fn pinned_client(url: &Url) -> Result<reqwest::Client, ToolError> {
+    let address = public_addresses(url)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| ToolError::Failed("域名没有解析结果".into()))?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| ToolError::InvalidArguments("URL 缺少主机名".into()))?
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| ToolError::InvalidArguments("URL 端口无效".into()))?;
+    agent_http_builder()
+        .resolve(&host, SocketAddr::new(address, port))
         .build()
-        .map_err(|err| format!("创建 HTTP 客户端失败: {err}"))?;
+        .map_err(|err| ToolError::Failed(format!("创建 HTTP 客户端失败: {err}")))
+}
+
+pub fn general_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
+    let workspace = Workspace::new(root.to_path_buf())?;
     let tools: Vec<Arc<dyn Tool>> = vec![
-        Arc::new(WebSearchTool {
-            client: client.clone(),
-        }),
-        Arc::new(WebFetchTool { client }),
+        Arc::new(WebSearchTool {}),
+        Arc::new(WebFetchTool {}),
         Arc::new(FileListTool {
             workspace: workspace.clone(),
         }),
@@ -455,9 +482,7 @@ pub fn general_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
     Ok(tools)
 }
 
-struct WebSearchTool {
-    client: reqwest::Client,
-}
+struct WebSearchTool {}
 
 #[async_trait]
 impl Tool for WebSearchTool {
@@ -557,8 +582,8 @@ impl WebSearchTool {
         headers: &[(&str, &str)],
     ) -> Result<reqwest::Response, ToolError> {
         for _ in 0..=4 {
-            ensure_public_url(&url).await?;
-            let mut request = self.client.get(url.clone());
+            let client = pinned_client(&url).await?;
+            let mut request = client.get(url.clone());
             for (name, value) in headers {
                 request = request.header(*name, *value);
             }
@@ -587,9 +612,7 @@ impl WebSearchTool {
     }
 }
 
-struct WebFetchTool {
-    client: reqwest::Client,
-}
+struct WebFetchTool {}
 
 #[async_trait]
 impl Tool for WebFetchTool {
@@ -616,9 +639,8 @@ impl Tool for WebFetchTool {
         let mut current = Url::parse(&raw)
             .map_err(|err| ToolError::InvalidArguments(format!("URL 无效: {err}")))?;
         for _ in 0..=4 {
-            ensure_public_url(&current).await?;
-            let response = self
-                .client
+            let response = pinned_client(&current)
+                .await?
                 .get(current.clone())
                 .header(
                     reqwest::header::ACCEPT,
@@ -1533,7 +1555,7 @@ async fn read_limited_response(
     Ok(output)
 }
 
-pub(crate) async fn ensure_public_url(url: &Url) -> Result<(), ToolError> {
+pub(crate) async fn public_addresses(url: &Url) -> Result<Vec<IpAddr>, ToolError> {
     if url.scheme() != "http" && url.scheme() != "https" {
         return Err(ToolError::Denied("只允许 http/https 地址".into()));
     }
@@ -1561,20 +1583,26 @@ pub(crate) async fn ensure_public_url(url: &Url) -> Result<(), ToolError> {
     .await
     .map_err(|_| ToolError::Failed("DNS 解析超时".into()))?
     .map_err(|err| ToolError::Failed(format!("DNS 解析失败: {err}")))?;
-    let mut resolved = false;
+    let mut addresses = Vec::new();
     for address in lookup {
-        resolved = true;
         if !is_public_ip(address.ip()) {
             return Err(ToolError::Denied(format!(
                 "拒绝访问本机或内网地址 {}",
                 address.ip()
             )));
         }
+        addresses.push(address.ip());
     }
-    if !resolved {
+    if addresses.is_empty() {
         return Err(ToolError::Failed("域名没有解析结果".into()));
     }
-    Ok(())
+    Ok(addresses)
+}
+
+/// 只回答「这个地址能不能去」。真正发请求的路径用 [`pinned_client`] 把地址
+/// 钉住，这里留给浏览器导航这类自己解析域名的调用方。
+pub(crate) async fn ensure_public_url(url: &Url) -> Result<(), ToolError> {
+    public_addresses(url).await.map(|_| ())
 }
 
 fn is_public_ip(ip: IpAddr) -> bool {
@@ -1993,6 +2021,10 @@ mod tests {
         ] {
             let parsed = Url::parse(url).expect("URL");
             assert!(ensure_public_url(&parsed).await.is_err(), "{url} 应被拒绝");
+            assert!(
+                pinned_client(&parsed).await.is_err(),
+                "{url} 走钉地址的客户端也必须被拒绝"
+            );
         }
     }
 
