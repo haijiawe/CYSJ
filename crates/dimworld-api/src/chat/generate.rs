@@ -181,6 +181,26 @@ pub(crate) async fn generate(
     )?;
 
     let mut chat_request = state.engine.chat_request_for(&build);
+    // 单聊也用角色自己配的模型和思路强度，没配才回落全局。之前只有群聊认
+    // 这两个字段，单聊一直吃全局模型，角色卡上的 model 形同虚设。
+    if let Ok(actor) = state.engine.store.load_actor(&character_id) {
+        if let Some(model) = actor
+            .model
+            .clone()
+            .map(|model| model.trim().to_string())
+            .filter(|model| !model.is_empty())
+        {
+            chat_request.model = model;
+        }
+        if let Some(effort) = actor
+            .reasoning_effort
+            .clone()
+            .map(|effort| effort.trim().to_string())
+            .filter(|effort| !effort.is_empty())
+        {
+            chat_request.reasoning_effort = Some(effort);
+        }
+    }
     // 台词吃的是手感，不是分析精度：温度别顶到 1.0，轻惩罚压复读和套话；
     // 再补一小段“怎么写”的正向约束。互动小说有自己的分镜格式，不动它。
     if !request.novel {
