@@ -319,6 +319,14 @@ mod tests {
     }
 
     #[test]
+    fn mind_card_records_from_goal_even_without_beat_contract() {
+        let mut chat = ChatFile::default();
+        record(&mut chat, "lu", "陆无咎", None, Some("守住山门，不让人半夜下山"));
+        let book = MindBook::load(&chat).expect("没有 BeatContract 也应落一张卡");
+        assert_eq!(book.actors["lu"].desire, "守住山门，不让人半夜下山");
+    }
+
+    #[test]
     fn mind_card_keeps_previous_secret_when_no_new_private_fact() {
         let mut chat = chat_with_ledger();
         record(&mut chat, "shen", "沈照微", None, None);

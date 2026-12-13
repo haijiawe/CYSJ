@@ -980,31 +980,28 @@ fn commit_reply(
             }
             // 刚写进去的这一拍也要进账本。否则最后一轮的交接、钩子回收
             // 只存在于正文，header 仍停在上一拍，终局检查会误报“没解决”。
-            let mut header_dirty = false;
             if let Some(contract) = generation.beat_contract.as_ref() {
                 super::beat::record(&mut generation.chat, contract, text);
-                super::mind::record(
-                    &mut generation.chat,
-                    &generation.character_id,
-                    &generation.card.name,
-                    Some(contract),
-                    generation.actor_goal.as_deref(),
-                );
-                header_dirty = true;
             }
             if let Some(mut ledger) = super::continuity::SceneLedger::load(&generation.chat) {
                 let turn = director::current_turn(&generation.chat) as usize;
                 ledger.audit_latest_round(&generation.chat.messages, turn);
                 ledger.refresh_issues(turn);
                 ledger.apply_to_chat(&mut generation.chat);
-                header_dirty = true;
             }
-            if header_dirty {
-                engine
-                    .store
-                    .save_chat(character_id, chat_id, &generation.chat)
-                    .map_err(|e| e.to_string())?;
-            }
+            // 心智卡不依赖 BeatContract：规划失败时仍可从长期目标、
+            // 账本计划、上一张卡和本轮情绪归纳，避免角色突然“没有心智”。
+            super::mind::record(
+                &mut generation.chat,
+                &generation.character_id,
+                &generation.card.name,
+                generation.beat_contract.as_ref(),
+                generation.actor_goal.as_deref(),
+            );
+            engine
+                .store
+                .save_chat(character_id, chat_id, &generation.chat)
+                .map_err(|e| e.to_string())?;
             Ok(None)
         }
         FinishMode::Continue => {
@@ -1026,14 +1023,14 @@ fn commit_reply(
                     .map(|message| message.active_text().to_string())
                     .unwrap_or_else(|| text.to_string());
                 super::beat::record(&mut done, contract, &body);
-                super::mind::record(
-                    &mut done,
-                    &generation.character_id,
-                    &generation.card.name,
-                    Some(contract),
-                    generation.actor_goal.as_deref(),
-                );
             }
+            super::mind::record(
+                &mut done,
+                &generation.character_id,
+                &generation.card.name,
+                generation.beat_contract.as_ref(),
+                generation.actor_goal.as_deref(),
+            );
             Ok(Some(done))
         }
         FinishMode::Swipe { index, previous } => {
@@ -1060,14 +1057,14 @@ fn commit_reply(
             // Swipe 同样没有新增玩家回合：用新候选覆盖同一拍的变化卡。
             if let Some(contract) = generation.beat_contract.as_ref() {
                 super::beat::record(&mut done, contract, &text);
-                super::mind::record(
-                    &mut done,
-                    &generation.character_id,
-                    &generation.card.name,
-                    Some(contract),
-                    generation.actor_goal.as_deref(),
-                );
             }
+            super::mind::record(
+                &mut done,
+                &generation.character_id,
+                &generation.card.name,
+                generation.beat_contract.as_ref(),
+                generation.actor_goal.as_deref(),
+            );
             Ok(Some(done))
         }
     }
