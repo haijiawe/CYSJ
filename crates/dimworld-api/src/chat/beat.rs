@@ -258,16 +258,23 @@ pub(crate) fn record(chat: &mut ChatFile, contract: &BeatContract, text: &str) {
     memory.turn = turn;
     memory.latest = contract.clone();
     memory.issues = issues.clone();
-    memory.history.push(BeatCard {
+    let card = BeatCard {
         turn,
         want: contract.want.clone(),
         change: contract.change.clone(),
         exit_pressure: contract.exit_pressure.clone(),
         issues,
-    });
-    if memory.history.len() > MAX_HISTORY {
-        let excess = memory.history.len() - MAX_HISTORY;
-        memory.history.drain(0..excess);
+    };
+    // Continue / Swipe / 重生成没有新增玩家回合，仍在同一拍里改词。
+    // 同一拍只保留最后落地的版本，不能把旧重生成结果也堆进历史。
+    if let Some(last) = memory.history.last_mut().filter(|card| card.turn == turn) {
+        *last = card;
+    } else {
+        memory.history.push(card);
+        if memory.history.len() > MAX_HISTORY {
+            let excess = memory.history.len() - MAX_HISTORY;
+            memory.history.drain(0..excess);
+        }
     }
     let slot = metadata_slot(chat);
     slot.insert("dimworld_beat".to_string(), json!(memory));
@@ -481,9 +488,47 @@ mod tests {
         let memory = BeatMemory::load(&chat).expect("应写入");
         assert_eq!(memory.latest.want, "挡住她的视线");
         assert_eq!(memory.history.len(), 1);
-        for _ in 0..20 {
+        for turn in 1..=20 {
+            chat.messages.push(dimworld_domain::ChatMessage::user(
+                "旅人",
+                format!("第 {turn} 次追问。"),
+            ));
+            chat.messages.push(dimworld_domain::ChatMessage::assistant(
+                "阿尔缇",
+                "我把碎石拨开，挡住她的手。",
+            ));
             record(&mut chat, &contract, "我把碎石拨开，挡住她的手。");
         }
         assert_eq!(BeatMemory::load(&chat).unwrap().history.len(), MAX_HISTORY);
+    }
+
+    #[test]
+    fn record_replaces_the_card_when_the_same_turn_rewrites() {
+        let mut chat = ChatFile {
+            header: json!({"chat_metadata": {}}),
+            messages: vec![
+                dimworld_domain::ChatMessage::user("旅人", "我把纸塞进外套。"),
+                dimworld_domain::ChatMessage::assistant("阿尔缇", "我把碎石拨开。"),
+            ],
+            timing_len_hint: None,
+        };
+        let first = BeatContract {
+            want: "先挡住".into(),
+            tactic: "用身体挡".into(),
+            change: "纸进了外套".into(),
+            ..Default::default()
+        };
+        let second = BeatContract {
+            want: "改成拖住".into(),
+            tactic: "改口拖时间".into(),
+            change: "她把话咽回去".into(),
+            ..Default::default()
+        };
+        record(&mut chat, &first, "我把碎石拨开，挡住她的手。");
+        record(&mut chat, &second, "我改口说没看见，把话题拖住。");
+        let memory = BeatMemory::load(&chat).expect("应写入");
+        assert_eq!(memory.history.len(), 1, "同一拍不该留两张卡");
+        assert_eq!(memory.latest.want, "改成拖住");
+        assert_eq!(memory.history[0].want, "改成拖住");
     }
 }

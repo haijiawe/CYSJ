@@ -987,13 +987,23 @@ fn commit_reply(
                 let raw = message.mes.clone();
                 novel_turn::apply_to_message(message, &raw);
             }
+            // 续写没有新增玩家回合：沿用同一张牌，但要用合并后的全文重写
+            // 这一拍的变化卡，否则卡还停在续写前的半句话上。
+            if let Some(contract) = generation.beat_contract.as_ref() {
+                let body = done
+                    .messages
+                    .last()
+                    .map(|message| message.active_text().to_string())
+                    .unwrap_or_else(|| text.to_string());
+                super::beat::record(&mut done, contract, &body);
+            }
             Ok(Some(done))
         }
         FinishMode::Swipe { index, previous } => {
             let index = *index;
             let previous = previous.clone();
             let text = text.to_string();
-            engine
+            let mut done = engine
                 .store
                 .update_message(character_id, chat_id, index, |message| {
                     let body = if generation.novel {
@@ -1009,8 +1019,12 @@ fn commit_reply(
                     message.mes = body;
                     message.set_emotion_from_text();
                 })
-                .map(Some)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            // Swipe 同样没有新增玩家回合：用新候选覆盖同一拍的变化卡。
+            if let Some(contract) = generation.beat_contract.as_ref() {
+                super::beat::record(&mut done, contract, &text);
+            }
+            Ok(Some(done))
         }
     }
 }
