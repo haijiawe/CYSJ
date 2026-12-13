@@ -3189,6 +3189,18 @@ fn actor_stream_speaking(raw: &str) -> Option<bool> {
     }
 }
 
+/// 解析失败或 JSON 被预算截断时，保留流式已经完整吐出的正文；
+/// 只有“最终文本确实是流式文本的前缀”才回退，避免把改口草稿当成定稿。
+fn prefer_streamed_text(saved: &str, streamed: &str) -> String {
+    if !streamed.trim().is_empty()
+        && saved.chars().count() < streamed.chars().count()
+        && streamed.starts_with(saved)
+    {
+        return streamed.to_string();
+    }
+    saved.to_string()
+}
+
 fn remember_partial(partial: Option<&Arc<Mutex<String>>>, text: &str) {
     if let Some(partial) = partial
         && let Ok(mut slot) = partial.lock()
@@ -3515,7 +3527,9 @@ async fn run_actor_plan(
                 );
                 return ActorOutcome::Passed;
             }
-            let text = finalize_text(rules, &plan.card, &decision.text);
+            let streamed = partial.lock().map(|slot| slot.clone()).unwrap_or_default();
+            let decision_text = prefer_streamed_text(&decision.text, &streamed);
+            let text = finalize_text(rules, &plan.card, &decision_text);
             let text = sanitize_actor_text(&text, &plan.name, actor_names);
             let text = clamp_actor_text(&text, 220);
             if text.trim().is_empty() {
