@@ -138,6 +138,9 @@ pub(crate) async fn server_info(State(state): State<Arc<ApiState>>) -> Json<Serv
         data_dir: state.engine.store.root().display().to_string(),
         api_base: state.engine.config.api_base.clone(),
         max_context: state.engine.config.max_context,
+        summary_trigger_ratio: state.engine.config.summary_trigger_ratio,
+        summary_keep_ratio: state.engine.config.summary_keep_ratio,
+        summary_min_new_ratio: state.engine.config.summary_min_new_ratio,
         tokenizer: state.engine.config.tokenizer.label().to_string(),
         tokenizer_exact: state.engine.config.tokenizer.is_exact(),
     })

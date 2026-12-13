@@ -1,0 +1,136 @@
+{
+  "generated_at": "2026-12-13T07:09:41.770Z",
+  "api_base": "http://127.0.0.1:3425/v1",
+  "model": "workbuddy-ai/deepseek-v4.1-flash",
+  "timeout_ms": 900000,
+  "targets": [
+    32768,
+    131072,
+    327680,
+    524288,
+    786432,
+    1000000
+  ],
+  "results": [
+    {
+      "target_tokens": 32768,
+      "prompt_tokens": 30967,
+      "completion_tokens": 57,
+      "total_tokens": 31024,
+      "ms": 2880,
+      "finish_reason": "stop",
+      "score": {
+        "key": true,
+        "code": true,
+        "vault": true,
+        "order": true,
+        "math": true,
+        "style": true,
+        "exact_lines": true,
+        "compact_length": 62,
+        "speech_length": 20
+      },
+      "answer": "钥匙=K-7319\n口令=灰隼七\n密码=7336\n闸门=先左、后右、再中\n余币=285\n台词=我矿灯还亮着，别碰闸门，都给我站着别动。"
+    },
+    {
+      "target_tokens": 131072,
+      "prompt_tokens": 122533,
+      "completion_tokens": 50,
+      "total_tokens": 122583,
+      "ms": 2812,
+      "finish_reason": "stop",
+      "score": {
+        "key": true,
+        "code": true,
+        "vault": true,
+        "order": true,
+        "math": true,
+        "style": true,
+        "exact_lines": true,
+        "compact_length": 53,
+        "speech_length": 11
+      },
+      "answer": "钥匙=K-7319\n口令=灰隼七\n密码=7336\n闸门=先左、后右、再中\n余币=285\n台词=我拎着矿灯，别碰闸门。"
+    },
+    {
+      "target_tokens": 327680,
+      "prompt_tokens": 305714,
+      "completion_tokens": 54,
+      "total_tokens": 305768,
+      "ms": 6923,
+      "finish_reason": "stop",
+      "score": {
+        "key": true,
+        "code": true,
+        "vault": true,
+        "order": true,
+        "math": true,
+        "style": true,
+        "exact_lines": true,
+        "compact_length": 59,
+        "speech_length": 17
+      },
+      "answer": "钥匙=K-7319\n口令=灰隼七\n密码=7336\n闸门=先左、后右、再中\n余币=285\n台词=我把矿灯留给你，照路用，别碰闸门。"
+    },
+    {
+      "target_tokens": 524288,
+      "prompt_tokens": 488873,
+      "completion_tokens": 52,
+      "total_tokens": 488925,
+      "ms": 7437,
+      "finish_reason": "stop",
+      "score": {
+        "key": true,
+        "code": true,
+        "vault": true,
+        "order": false,
+        "math": true,
+        "style": true,
+        "exact_lines": true,
+        "compact_length": 57,
+        "speech_length": 18
+      },
+      "answer": "钥匙=K-7319\n口令=灰隼七\n密码=7336\n闸门=左、右、中\n余币=285\n台词=我把矿灯压暗，你跟着光走，别碰闸门。"
+    },
+    {
+      "target_tokens": 786432,
+      "prompt_tokens": 733074,
+      "completion_tokens": 54,
+      "total_tokens": 733128,
+      "ms": 11434,
+      "finish_reason": "stop",
+      "score": {
+        "key": true,
+        "code": true,
+        "vault": true,
+        "order": true,
+        "math": true,
+        "style": false,
+        "exact_lines": true,
+        "compact_length": 60,
+        "speech_length": 18
+      },
+      "answer": "钥匙=K-7319\n口令=灰隼七\n密码=7336\n闸门=先左、后右、再中\n余币=285\n台词=我再说一遍，矿灯别乱碰，闸门也别碰。"
+    },
+    {
+      "target_tokens": 1000000,
+      "prompt_tokens": 932026,
+      "completion_tokens": 48,
+      "total_tokens": 932074,
+      "ms": 14228,
+      "finish_reason": "stop",
+      "score": {
+        "key": true,
+        "code": true,
+        "vault": true,
+        "order": false,
+        "math": true,
+        "style": true,
+        "exact_lines": true,
+        "compact_length": 51,
+        "speech_length": 12
+      },
+      "answer": "钥匙=K-7319\n口令=灰隼七\n密码=7336\n闸门=左、右、中\n余币=285\n台词=我举矿灯照路，别碰闸门。"
+    }
+  ]
+}

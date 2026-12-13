@@ -448,6 +448,12 @@ pub struct EngineConfig {
     pub author_note_depth: usize,
     /// 单聊生成前是否先跑一拍导演（BeatContract）。默认关闭，CLI 开启。
     pub beat_plan: bool,
+    /// 自动摘要触发点：已用 token 达到窗口的这个比例时压缩。
+    pub summary_trigger_ratio: f32,
+    /// 压缩后保留的最近原文比例；其余进摘要。
+    pub summary_keep_ratio: f32,
+    /// 上次压缩后至少新增窗口的这个比例，才允许再次压缩。
+    pub summary_min_new_ratio: f32,
 }
 
 impl Default for EngineConfig {
@@ -456,9 +462,9 @@ impl Default for EngineConfig {
             model: "gpt-4o-mini".into(),
             memory_model: None,
             api_base: String::new(),
-            // 320K：模型本身支持 1M，但 300K 出头是长文质量更稳的区间；
-            // 真正接近上限时由自动摘要把旧消息压进长期记忆。
-            max_context: 327_680,
+            // 512K：模型本身支持 1M，但 512K 是实测语义仍稳、延迟还可控的
+            // 上限；到 70% 就自动摘要，把常用工作集压在 360K 左右。
+            max_context: 524_288,
             reserved_tokens: 512,
             world_info_budget_ratio: 0.25,
             scan_depth: 2,
@@ -474,6 +480,9 @@ impl Default for EngineConfig {
             persona_description: String::new(),
             author_note_depth: 4,
             beat_plan: false,
+            summary_trigger_ratio: 0.70,
+            summary_keep_ratio: 0.15,
+            summary_min_new_ratio: 0.25,
         }
     }
 }

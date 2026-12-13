@@ -223,12 +223,33 @@ pub enum StreamEvent {
     },
 }
 
+fn default_summary_trigger_ratio() -> f32 {
+    0.70
+}
+
+fn default_summary_keep_ratio() -> f32 {
+    0.15
+}
+
+fn default_summary_min_new_ratio() -> f32 {
+    0.25
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerInfo {
     pub model: String,
     pub data_dir: String,
     pub api_base: String,
     pub max_context: usize,
+    /// 自动摘要触发比例。
+    #[serde(default = "default_summary_trigger_ratio")]
+    pub summary_trigger_ratio: f32,
+    /// 压缩后保留的最近原文比例。
+    #[serde(default = "default_summary_keep_ratio")]
+    pub summary_keep_ratio: f32,
+    /// 再次压缩所需的新增比例。
+    #[serde(default = "default_summary_min_new_ratio")]
+    pub summary_min_new_ratio: f32,
     /// `estimate` / `cl100k_base` / `o200k_base`
     pub tokenizer: String,
     pub tokenizer_exact: bool,

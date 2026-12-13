@@ -407,6 +407,10 @@ export interface GroupSession {
 
 export interface ServerInfo {
   model?: string;
+  max_context?: number;
+  summary_trigger_ratio?: number;
+  summary_keep_ratio?: number;
+  summary_min_new_ratio?: number;
   services?: {
     tts?: boolean;
     image?: boolean;

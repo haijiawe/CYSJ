@@ -1,0 +1,30 @@
+{
+  "generated_at": "2026-12-13T07:07:22.011Z",
+  "api_base": "http://127.0.0.1:3425/v1",
+  "model": "workbuddy-ai/deepseek-v4.1-flash",
+  "timeout_ms": 120000,
+  "targets": [
+    8192
+  ],
+  "results": [
+    {
+      "target_tokens": 8192,
+      "prompt_tokens": 6632,
+      "completion_tokens": 50,
+      "total_tokens": 6682,
+      "ms": 1297,
+      "finish_reason": "stop",
+      "score": {
+        "key": true,
+        "code": true,
+        "order": true,
+        "math": true,
+        "style": true,
+        "exact_lines": true,
+        "compact_length": 53,
+        "speech_length": 18
+      },
+      "answer": "钥匙=K-7319\n口令=灰隼七\n闸门=先左、后右、再中\n余币=345\n台词=我让你把矿灯捂严，别晃，耳朵都竖着。"
+    }
+  ]
+}

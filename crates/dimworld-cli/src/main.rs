@@ -125,6 +125,12 @@ struct Args {
     director_mode: Option<String>,
     /// 单聊生成前先跑一拍导演，产出 BeatContract；默认关闭。
     beat_plan: bool,
+    /// 自动摘要触发比例；到窗口的这个比例就压缩。
+    summary_trigger_ratio: f32,
+    /// 压缩后保留的最近原文比例。
+    summary_keep_ratio: f32,
+    /// 上次压缩后至少新增窗口的这个比例，才再次压缩。
+    summary_min_new_ratio: f32,
     /// 允许跨域调用 API 的前端来源，可重复。空表示只认同源页面。
     cors_origin: Vec<String>,
 }
@@ -151,7 +157,7 @@ impl Default for Args {
             memory_model: env_or(&["DIMWORLD_MEMORY_MODEL", "dimworld_MEMORY_MODEL"], ""),
             max_context: env_parse(
                 &["DIMWORLD_MAX_CONTEXT", "dimworld_MAX_CONTEXT"],
-                327_680usize,
+                524_288usize,
             ),
             tokenizer: env_or(&["DIMWORLD_TOKENIZER", "dimworld_TOKENIZER"], "auto"),
             recursive_world_info: env_flag(
@@ -296,6 +302,24 @@ impl Default for Args {
             director: env_flag(&["DIMWORLD_DIRECTOR", "dimworld_DIRECTOR"], false),
             director_mode: env_any(&["DIMWORLD_DIRECTOR_MODE", "dimworld_DIRECTOR_MODE"]),
             beat_plan: env_flag(&["DIMWORLD_BEAT_PLAN", "dimworld_BEAT_PLAN"], false),
+            summary_trigger_ratio: env_parse(
+                &[
+                    "DIMWORLD_SUMMARY_TRIGGER_RATIO",
+                    "dimworld_SUMMARY_TRIGGER_RATIO",
+                ],
+                0.70f32,
+            ),
+            summary_keep_ratio: env_parse(
+                &["DIMWORLD_SUMMARY_KEEP_RATIO", "dimworld_SUMMARY_KEEP_RATIO"],
+                0.15f32,
+            ),
+            summary_min_new_ratio: env_parse(
+                &[
+                    "DIMWORLD_SUMMARY_MIN_NEW_RATIO",
+                    "dimworld_SUMMARY_MIN_NEW_RATIO",
+                ],
+                0.25f32,
+            ),
             cors_origin: env_any(&["DIMWORLD_CORS_ORIGIN", "dimworld_CORS_ORIGIN"])
                 .map(|value| {
                     value
@@ -368,6 +392,21 @@ fn parse_args() -> anyhow::Result<Args> {
             }
             "--beat-plan" => args.beat_plan = true,
             "--no-beat-plan" => args.beat_plan = false,
+            "--summary-trigger" => {
+                args.summary_trigger_ratio = value()?
+                    .parse()
+                    .context("--summary-trigger 需要 0.1–0.95 的小数")?
+            }
+            "--summary-keep" => {
+                args.summary_keep_ratio = value()?
+                    .parse()
+                    .context("--summary-keep 需要 0.05–0.5 的小数")?
+            }
+            "--summary-min-new" => {
+                args.summary_min_new_ratio = value()?
+                    .parse()
+                    .context("--summary-min-new 需要 0.05–0.9 的小数")?
+            }
             "--cors-origin" => args.cors_origin.push(value()?),
             "--persona" => args.persona_description = value()?,
             "--author-note-depth" => {
@@ -419,7 +458,8 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--port 8000] [--provider openai|deepseek|claude|makersuite|custom]\n\
                      \x20             [--agent-workspace PATH]\n\
                      \x20             [--api-base URL] [--api-key KEY]\n\
-                     \x20             [--model NAME] [--max-context 327680]\n\
+                     \x20             [--model NAME] [--max-context 524288]\n\
+                     \x20             [--summary-trigger 0.70] [--summary-keep 0.15] [--summary-min-new 0.25]\n\
                      \x20             [--tokenizer auto|estimate|cl100k|o200k]\n\
                      \x20             [--wi-recursive] [--wi-max-recursion-steps 3]\n\
                      \x20             [--wi-min-activations 0] [--wi-min-activations-depth-max 0]\n\
@@ -441,6 +481,8 @@ fn parse_args() -> anyhow::Result<Args> {
                      环境变量（大写优先，小写 dimworld_* 兼容）:\n\
                      \x20         DIMWORLD_API_KEY / DIMWORLD_API_BASE / OPENAI_API_KEY / OPENAI_BASE_URL /\n\
                      \x20         DIMWORLD_MODEL / DIMWORLD_PROVIDER / DIMWORLD_MAX_CONTEXT /\n\
+                     \x20         DIMWORLD_SUMMARY_TRIGGER_RATIO / DIMWORLD_SUMMARY_KEEP_RATIO /\n\
+                     \x20         DIMWORLD_SUMMARY_MIN_NEW_RATIO /\n\
                      \x20         DIMWORLD_TOKENIZER / DIMWORLD_WI_* / DIMWORLD_RETRY_* /\n\
                      \x20         DIMWORLD_DAILY_TOKEN_LIMIT / DIMWORLD_RATE_LIMIT_PER_MINUTE /\n\
                      \x20         DIMWORLD_AGENT_RUN_RETENTION / DIMWORLD_TOKEN / DIMWORLD_CORS_ORIGIN /\n\
@@ -533,6 +575,12 @@ async fn main() -> anyhow::Result<()> {
         persona_description: args.persona_description.clone(),
         author_note_depth: args.author_note_depth,
         beat_plan: args.beat_plan,
+        summary_trigger_ratio: args.summary_trigger_ratio.clamp(0.30, 0.95),
+        summary_keep_ratio: args
+            .summary_keep_ratio
+            .clamp(0.05, 0.40)
+            .min(args.summary_trigger_ratio.clamp(0.30, 0.95) * 0.5),
+        summary_min_new_ratio: args.summary_min_new_ratio.clamp(0.05, 0.90),
         ..Default::default()
     };
     config.preset.max_context = args.max_context;

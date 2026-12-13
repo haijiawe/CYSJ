@@ -1976,20 +1976,17 @@ pub(crate) async fn recall_group_chat_memory(
         .unwrap_or_default()
 }
 
-/// 自动摘要的触发线：上下文用到 75% 才压缩，避免 8K 时代留下的
-/// “每 16 条摘要一次”在 320K 窗口里过早丢掉原文。
-const AUTO_SUMMARY_TRIGGER_RATIO: f64 = 0.75;
-/// 压缩后保留的最近原文预算：约占窗口 12%，最少 6 条，最多 200 条。
-const AUTO_SUMMARY_KEEP_RATIO: f64 = 0.12;
-/// 上次压缩后至少再新增窗口 25% 的原文才再次压缩，避免贴着上限
-/// 每十几条就重跑一次大摘要。
-const AUTO_SUMMARY_MIN_NEW_RATIO: f64 = 0.25;
+/// 自动摘要的默认比例在 `EngineConfig` 里：512K 窗口在 70% 触发，
+/// 保留最近 15% 原文，新增 25% 后才再次压缩；这里只做 clamp 兜底。
 
 fn plan_auto_summary(
     token_costs: &[usize],
     covered: usize,
     threshold: usize,
     max_context: usize,
+    trigger_ratio: f64,
+    keep_ratio: f64,
+    min_new_ratio: f64,
 ) -> Option<usize> {
     if threshold == 0 || max_context == 0 {
         return None;
@@ -1999,7 +1996,7 @@ fn plan_auto_summary(
         return None;
     }
     let used: usize = token_costs.iter().sum();
-    let trigger = (max_context as f64 * AUTO_SUMMARY_TRIGGER_RATIO) as usize;
+    let trigger = (max_context as f64 * trigger_ratio.clamp(0.1, 0.95)) as usize;
     if used < trigger {
         return None;
     }
@@ -2008,13 +2005,13 @@ fn plan_auto_summary(
         .unwrap_or_default()
         .iter()
         .sum();
-    let min_new = (max_context as f64 * AUTO_SUMMARY_MIN_NEW_RATIO) as usize;
+    let min_new = (max_context as f64 * min_new_ratio.clamp(0.05, 0.9)) as usize;
     if new_since_last < min_new {
         return None;
     }
     // 保留最近一段完整原文，按 token 而不是按条数算；长回复不该把
     // 预算一口气吃光，短回复也不该只留两三条。
-    let keep_budget = (max_context as f64 * AUTO_SUMMARY_KEEP_RATIO).max(600.0) as usize;
+    let keep_budget = (max_context as f64 * keep_ratio.clamp(0.05, 0.5)).max(600.0) as usize;
     let mut keep = 0usize;
     let mut kept_tokens = 0usize;
     for cost in token_costs.iter().rev() {
@@ -2058,6 +2055,9 @@ pub(crate) fn spawn_auto_memory_maintenance(
             chat.auto_summary_count(),
             threshold,
             state.engine.config.max_context,
+            state.engine.config.summary_trigger_ratio as f64,
+            state.engine.config.summary_keep_ratio as f64,
+            state.engine.config.summary_min_new_ratio as f64,
         ) {
             match state
                 .engine
@@ -2134,6 +2134,9 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
             chat.auto_summary_count(),
             threshold,
             state.engine.config.max_context,
+            state.engine.config.summary_trigger_ratio as f64,
+            state.engine.config.summary_keep_ratio as f64,
+            state.engine.config.summary_min_new_ratio as f64,
         ) {
             match state
                 .engine
@@ -2293,20 +2296,34 @@ mod tests {
     #[test]
     fn auto_summary_waits_until_the_context_is_almost_full() {
         let tokens = vec![150usize; 60];
-        assert_eq!(plan_auto_summary(&tokens, 0, 16, 327_680), None);
-        // 60 条、每条 150 token，只用了 9K，远没到 320K 的 75%；
+        assert_eq!(
+            plan_auto_summary(&tokens, 0, 16, 524_288, 0.70, 0.15, 0.25),
+            None
+        );
+        // 60 条、每条 150 token，只用了 9K，远没到 512K 的 70%；
         // 同样的历史在旧 8K 窗口里已经该压缩了。
-        assert_eq!(plan_auto_summary(&tokens, 0, 16, 8_192), Some(7));
+        // 8K 窗口的 15% 约 1.2K，按 150 token/条约留 9 条。
+        assert_eq!(
+            plan_auto_summary(&tokens, 0, 16, 8_192, 0.70, 0.15, 0.25),
+            Some(9)
+        );
     }
 
     #[test]
     fn auto_summary_keeps_a_recent_window_by_tokens() {
-        let tokens = vec![800usize; 400];
-        let keep = plan_auto_summary(&tokens, 0, 16, 327_680).expect("should compress");
-        // 320K 的 12% 约 39K，按 800 token/条约留 49 条。
-        assert!((45..=52).contains(&keep), "keep={keep}");
-        assert_eq!(plan_auto_summary(&tokens, 395, 16, 327_680), None);
-        // 压缩后只新增 50 条（40K）还不够 25% 窗口，不重复压缩。
-        assert_eq!(plan_auto_summary(&tokens, 350, 16, 327_680), None);
+        let tokens = vec![800usize; 500];
+        let keep =
+            plan_auto_summary(&tokens, 0, 16, 524_288, 0.70, 0.15, 0.25).expect("should compress");
+        // 512K 的 15% 约 78K，按 800 token/条约留 98 条。
+        assert!((92..=104).contains(&keep), "keep={keep}");
+        assert_eq!(
+            plan_auto_summary(&tokens, 395, 16, 524_288, 0.70, 0.15, 0.25),
+            None
+        );
+        // 压缩后只新增 105 条（84K）还不够 25% 窗口，不重复压缩。
+        assert_eq!(
+            plan_auto_summary(&tokens, 350, 16, 524_288, 0.70, 0.15, 0.25),
+            None
+        );
     }
 }
