@@ -233,6 +233,7 @@ export interface MindCard {
   mood?: string;
   unresolved?: string;
   knowledge_gap?: string;
+  manual?: boolean;
   [key: string]: unknown;
 }
 

@@ -45,7 +45,7 @@ pub(crate) struct SceneImageRequest {
     prompt: Option<String>,
 }
 
-fn load_chat(state: &ApiState, target: ChatTarget, chat_id: &str) -> Result<ChatFile, ApiError> {
+pub(crate) fn load_chat(state: &ApiState, target: ChatTarget, chat_id: &str) -> Result<ChatFile, ApiError> {
     match target {
         ChatTarget::Character(character) => state
             .engine
@@ -60,7 +60,7 @@ fn load_chat(state: &ApiState, target: ChatTarget, chat_id: &str) -> Result<Chat
     }
 }
 
-fn save_chat(
+pub(crate) fn save_chat(
     state: &ApiState,
     target: ChatTarget,
     chat_id: &str,

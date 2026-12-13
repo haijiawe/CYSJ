@@ -2,11 +2,16 @@
 //! 合成一张只给这个角色自己看的小卡。它不生成新的事实，只做确定性
 //! 归纳，避免每轮多跑一次模型，也避免角色把自己的秘密当公开信息说出去。
 
+use axum::{Json, extract::{Path, State}, http::StatusCode};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::Arc;
 
 use super::beat::BeatContract;
 use super::continuity::SceneLedger;
+use super::scene::{ChatTarget, load_chat, save_chat};
 use super::*;
+use crate::{ApiError, ApiState};
 
 const MIND_KEY: &str = "dimworld_mind";
 const MAX_HISTORY_ACTORS: usize = 24;
@@ -22,6 +27,26 @@ pub(crate) struct MindCard {
     pub mood: String,
     pub unresolved: String,
     pub knowledge_gap: String,
+    /// 作者手动改过这张卡。为真时自动归纳不再覆盖，直到“恢复自动”。
+    pub manual: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct MindUpdate {
+    #[serde(default)]
+    desire: Option<String>,
+    #[serde(default)]
+    fear: Option<String>,
+    #[serde(default)]
+    secret: Option<String>,
+    #[serde(default)]
+    stance: Option<String>,
+    #[serde(default)]
+    mood: Option<String>,
+    #[serde(default)]
+    unresolved: Option<String>,
+    #[serde(default)]
+    knowledge_gap: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -99,6 +124,112 @@ pub(crate) fn record(
     book.save(chat);
 }
 
+/// 作者手动改卡：整张卡进入手动模式，后续 `record` 不再自动覆盖。
+pub(crate) fn apply_manual(
+    chat: &mut ChatFile,
+    actor_id: &str,
+    patch: MindUpdate,
+) -> MindCard {
+    let mut book = MindBook::load(chat).unwrap_or_default();
+    let mut card = book.actors.get(actor_id).cloned().unwrap_or_default();
+    let turn = super::director::current_turn(chat) as usize;
+    let fields = [
+        (patch.desire, &mut card.desire, 60),
+        (patch.fear, &mut card.fear, 60),
+        (patch.secret, &mut card.secret, 70),
+        (patch.stance, &mut card.stance, 70),
+        (patch.mood, &mut card.mood, 24),
+        (patch.unresolved, &mut card.unresolved, 60),
+        (patch.knowledge_gap, &mut card.knowledge_gap, 70),
+    ];
+    for (value, slot, limit) in fields {
+        if let Some(value) = value {
+            *slot = clip(&value, limit);
+        }
+    }
+    card.turn = turn;
+    card.manual = true;
+    book.actors.insert(actor_id.to_string(), card.clone());
+    book.save(chat);
+    card
+}
+
+/// 恢复自动：删掉手动卡，下一次生成按账本重新归纳。返回是否确实删掉了。
+pub(crate) fn reset_manual(chat: &mut ChatFile, actor_id: &str) -> bool {
+    let Some(mut book) = MindBook::load(chat) else {
+        return false;
+    };
+    let removed = book.actors.remove(actor_id).is_some();
+    if removed {
+        book.save(chat);
+    }
+    removed
+}
+
+pub(crate) async fn put_character_mind(
+    State(state): State<Arc<ApiState>>,
+    Path((character, chat_id, actor_id)): Path<(String, String, String)>,
+    Json(body): Json<MindUpdate>,
+) -> Result<Json<Value>, ApiError> {
+    update_mind(state, ChatTarget::Character(character), chat_id, actor_id, body).await
+}
+
+pub(crate) async fn put_group_mind(
+    State(state): State<Arc<ApiState>>,
+    Path((group, chat_id, actor_id)): Path<(String, String, String)>,
+    Json(body): Json<MindUpdate>,
+) -> Result<Json<Value>, ApiError> {
+    update_mind(state, ChatTarget::Group(group), chat_id, actor_id, body).await
+}
+
+async fn update_mind(
+    state: Arc<ApiState>,
+    target: ChatTarget,
+    chat_id: String,
+    actor_id: String,
+    body: MindUpdate,
+) -> Result<Json<Value>, ApiError> {
+    if actor_id.trim().is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "角色 id 不能为空"));
+    }
+    let mut chat = load_chat(&state, target.clone(), &chat_id)?;
+    let card = apply_manual(&mut chat, actor_id.trim(), body);
+    save_chat(&state, target, &chat_id, &chat)?;
+    Ok(Json(serde_json::json!({ "ok": true, "card": card })))
+}
+
+pub(crate) async fn delete_character_mind(
+    State(state): State<Arc<ApiState>>,
+    Path((character, chat_id, actor_id)): Path<(String, String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    reset_mind(state, ChatTarget::Character(character), chat_id, actor_id).await
+}
+
+pub(crate) async fn delete_group_mind(
+    State(state): State<Arc<ApiState>>,
+    Path((group, chat_id, actor_id)): Path<(String, String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    reset_mind(state, ChatTarget::Group(group), chat_id, actor_id).await
+}
+
+async fn reset_mind(
+    state: Arc<ApiState>,
+    target: ChatTarget,
+    chat_id: String,
+    actor_id: String,
+) -> Result<Json<Value>, ApiError> {
+    let mut chat = load_chat(&state, target.clone(), &chat_id)?;
+    let removed = reset_manual(&mut chat, actor_id.trim());
+    if removed {
+        save_chat(&state, target, &chat_id, &chat)?;
+    }
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "reset": removed,
+        "message": if removed { "已恢复自动归纳" } else { "这张卡本来就不存在" }
+    })))
+}
+
 fn compose(
     chat: &ChatFile,
     actor_id: &str,
@@ -110,6 +241,10 @@ fn compose(
     let previous = MindBook::load(chat)
         .and_then(|book| book.actors.get(actor_id).cloned())
         .unwrap_or_default();
+    // 作者手动接管后，自动归纳让位；否则改过的欲望会被下一拍覆盖。
+    if previous.manual {
+        return previous;
+    }
     let turn = super::director::current_turn(chat) as usize;
     let contract = contract.filter(|contract| contract.is_useable());
     let plan = ledger
@@ -203,6 +338,7 @@ fn compose(
         mood: clip(&mood, 24),
         unresolved: clip(&unresolved, 60),
         knowledge_gap,
+        manual: false,
     }
 }
 
@@ -336,5 +472,38 @@ mod tests {
         chat.header["chat_metadata"]["dimworld_scene_ledger"]["private_facts"] = serde_json::json!([]);
         let after = compose(&chat, "shen", "沈照微", None, None);
         assert_eq!(after.secret, "炉灰里有半枚残丹。");
+    }
+
+    #[test]
+    fn manual_mind_card_is_not_overwritten_by_auto_record() {
+        let mut chat = chat_with_ledger();
+        let saved = apply_manual(
+            &mut chat,
+            "shen",
+            MindUpdate {
+                desire: Some("作者要她今晚就摊牌".into()),
+                fear: Some("作者要她怕那把断剑".into()),
+                ..MindUpdate::default()
+            },
+        );
+        assert!(saved.manual);
+        let contract = BeatContract {
+            want: "自动归纳会写成别的".into(),
+            ..BeatContract::default()
+        };
+        record(&mut chat, "shen", "沈照微", Some(&contract), Some("也会写成别的"));
+        let book = MindBook::load(&chat).expect("手动卡应保留");
+        assert_eq!(book.actors["shen"].desire, "作者要她今晚就摊牌");
+        assert_eq!(book.actors["shen"].fear, "作者要她怕那把断剑");
+        assert!(book.actors["shen"].manual);
+    }
+
+    #[test]
+    fn reset_manual_drops_the_card_for_next_auto_record() {
+        let mut chat = chat_with_ledger();
+        apply_manual(&mut chat, "shen", MindUpdate::default());
+        assert!(reset_manual(&mut chat, "shen"));
+        let book = MindBook::load(&chat).unwrap_or_default();
+        assert!(book.actors.is_empty());
     }
 }

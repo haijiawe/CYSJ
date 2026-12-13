@@ -1902,6 +1902,10 @@ pub(crate) fn offscreen_for(chat: &ChatFile, actor_name: &str) -> Option<String>
             "你已经独自推进了 {} 拍；回来时可以先看一眼现场有没有因此变了。",
             beat.ticks
         ));
+        lines.push(
+            "回到场上这一拍，先让一个别人看得见的痕迹落在画面里——衣角、袖口、呼吸、手里物件的位置——再开口。不要解释你离场时做了什么。"
+                .into(),
+        );
     }
     if !beat.intent.trim().is_empty() {
         lines.push(format!("下一步你打算{}。", clip(beat.intent.trim(), 120)));
@@ -2444,6 +2448,7 @@ mod tests {
         let note = offscreen_for(&chat, "赵怀灯").expect("回来时应能看到离场前情");
         assert!(note.contains("去买通守门人"));
         assert!(note.contains("离场这几拍"));
+        assert!(note.contains("别人看得见的痕迹"), "回场这一拍要先落可见痕迹：{note}");
     }
 
     #[test]

@@ -1,6 +1,15 @@
 // 工作台 · 心智页：角色心智卡、这一拍的内在调度、离场后的世界自走
-import { escapeHtml, clampText } from "./api.ts";
 import { $ } from "./dom.ts";
+import {
+  apiUrl,
+  clampText,
+  deleteJSON,
+  errorMessage,
+  escapeAttr,
+  escapeHtml,
+  putJSON,
+  toast,
+} from "./api.ts";
 import { state } from "./state.ts";
 import type { BeatCard, BeatMemory, ChatRecord, MindCard, OffscreenBeat } from "./types.ts";
 
@@ -10,6 +19,16 @@ const MIND_ROWS: Array<[keyof MindCard, string]> = [
   ["stance", "对谁什么态度"],
   ["unresolved", "还欠着"],
   ["knowledge_gap", "不知道"],
+];
+
+const MIND_EDIT_ROWS: Array<[keyof MindCard, string, number]> = [
+  ["desire", "想要", 2],
+  ["fear", "怕什么", 2],
+  ["secret", "暗牌 · 不会说出口", 3],
+  ["stance", "对谁什么态度", 2],
+  ["mood", "情绪（一个词）", 1],
+  ["unresolved", "还欠着", 2],
+  ["knowledge_gap", "不知道 / 可能误以为", 3],
 ];
 
 const BEAT_ROWS: Array<[keyof BeatCard, string]> = [
@@ -66,6 +85,27 @@ function beatDetails(beat: BeatMemory | undefined): string {
   </details>`;
 }
 
+function editDetails(id: string, card: MindCard | undefined): string {
+  const fields = MIND_EDIT_ROWS.map(([key, label, rows]) => {
+    const value = String(card?.[key] ?? "");
+    return `<label class="mind-edit-field">
+      <span>${escapeHtml(label)}</span>
+      <textarea data-mind-field="${escapeAttr(String(key))}" rows="${rows}" placeholder="留空 = 不写这一项">${escapeHtml(value)}</textarea>
+    </label>`;
+  }).join("");
+  return `<details class="mind-edit">
+    <summary>${card?.manual ? "手动卡 · 编辑" : "编辑这张卡"}</summary>
+    <div class="mind-edit-body">
+      ${fields}
+      <div class="mind-edit-actions">
+        <button type="button" class="mind-edit-save" data-mind-save="${escapeAttr(id)}">保存并接管</button>
+        ${card?.manual ? `<button type="button" class="mind-edit-reset" data-mind-reset="${escapeAttr(id)}">恢复自动</button>` : ""}
+      </div>
+      <div class="mind-edit-hint">保存后这张卡进入手动模式，不再被自动归纳覆盖；恢复自动会按账本重新生成。</div>
+    </div>
+  </details>`;
+}
+
 function mindCard(id: string, card: MindCard | undefined, beat: BeatMemory | undefined): string {
   const name = displayName(id);
   const mood = String(card?.mood || "").trim();
@@ -76,6 +116,7 @@ function mindCard(id: string, card: MindCard | undefined, beat: BeatMemory | und
     <div class="mind-card-head">
       <span class="mind-avatar" aria-hidden="true">${escapeHtml(name.slice(0, 1))}</span>
       <span class="mind-name">${escapeHtml(name)}</span>
+      ${card?.manual ? '<span class="mind-manual">手动</span>' : ""}
       ${mood ? `<span class="mind-mood">${escapeHtml(mood)}</span>` : ""}
       <span class="mind-turn">${turn > 0 ? `拍 ${turn}` : "尚未成卡"}</span>
     </div>
@@ -84,6 +125,7 @@ function mindCard(id: string, card: MindCard | undefined, beat: BeatMemory | und
     </div>
     ${secret ? `<details class="mind-secret"><summary>暗牌 · 不会说出口</summary><div class="mind-secret-text">${escapeHtml(secret)}</div></details>` : ""}
     ${beatDetails(beat)}
+    ${editDetails(id, card)}
   </article>`;
 }
 
@@ -102,8 +144,81 @@ function offscreenCard(beat: OffscreenBeat, present: Set<string>): string {
     </div>
     ${action ? `<div class="offscreen-row"><span class="mind-key">这一拍</span><span class="mind-value">${escapeHtml(action)}</span></div>` : ""}
     ${intent ? `<div class="offscreen-row"><span class="mind-key">下一步</span><span class="mind-value">${escapeHtml(intent)}</span></div>` : ""}
+    ${here && ticks > 0 ? '<div class="offscreen-echo">刚回场：下一拍先落一个可见痕迹再开口，不解释离场过程。</div>' : ""}
     ${history.length ? `<details class="offscreen-history"><summary>离场后已经做过 ${history.length} 件事</summary><ol>${history.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ol></details>` : ""}
   </article>`;
+}
+
+function mindPath(actorId: string): string | null {
+  const chatId = state.sceneMode === "group" ? state.groupChatId : state.chatId;
+  if (!chatId) return null;
+  if (state.sceneMode === "group") {
+    const groupId = state.scene?.group?.id || state.scene?.id;
+    if (!groupId) return null;
+    return apiUrl(
+      `api/groups/${encodeURIComponent(groupId)}/chats/${encodeURIComponent(chatId)}/mind/${encodeURIComponent(actorId)}`,
+    );
+  }
+  const characterId = state.character?.id;
+  if (!characterId) return null;
+  return apiUrl(
+    `api/chats/${encodeURIComponent(characterId)}/${encodeURIComponent(chatId)}/mind/${encodeURIComponent(actorId)}`,
+  );
+}
+
+function applySavedCard(actorId: string, card: MindCard): void {
+  const chat = activeChat();
+  if (!chat) return;
+  const header = (chat.header ??= {});
+  const meta = (header.chat_metadata ??= {});
+  const mind = (meta.dimworld_mind ??= {});
+  const actors = (mind.actors ??= {});
+  actors[actorId] = card;
+}
+
+async function saveMind(actorId: string, detail: HTMLElement, button: HTMLButtonElement): Promise<void> {
+  const path = mindPath(actorId);
+  if (!path) {
+    toast("还没有选中可编辑的会话", true);
+    return;
+  }
+  const payload: Record<string, string> = {};
+  detail.querySelectorAll<HTMLTextAreaElement>("textarea[data-mind-field]").forEach((field) => {
+    const key = field.dataset.mindField;
+    if (key) payload[key] = field.value.trim();
+  });
+  button.disabled = true;
+  try {
+    const result = await putJSON<{ card?: MindCard }>(path, payload);
+    if (result.card) applySavedCard(actorId, result.card);
+    renderMindPanel();
+    toast("心智卡已保存并接管");
+  } catch (error) {
+    toast(errorMessage(error), true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function resetMind(actorId: string, button: HTMLButtonElement): Promise<void> {
+  const path = mindPath(actorId);
+  if (!path) {
+    toast("还没有选中可编辑的会话", true);
+    return;
+  }
+  button.disabled = true;
+  try {
+    await deleteJSON(path);
+    const chat = activeChat();
+    const actors = chat?.header?.chat_metadata?.dimworld_mind?.actors;
+    if (actors) delete actors[actorId];
+    renderMindPanel();
+    toast("已恢复自动归纳，下一拍按账本重算");
+  } catch (error) {
+    toast(errorMessage(error), true);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 export function renderMindPanel(): void {
@@ -150,6 +265,17 @@ export function initMindPanel(): void {
   document.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
     if (target?.closest('.tab[data-tab="mind"]')) renderMindPanel();
+    const save = target?.closest<HTMLButtonElement>("[data-mind-save]");
+    if (save) {
+      const actorId = save.dataset.mindSave || "";
+      const detail = save.closest<HTMLElement>(".mind-edit");
+      if (actorId && detail) void saveMind(actorId, detail, save);
+      return;
+    }
+    const reset = target?.closest<HTMLButtonElement>("[data-mind-reset]");
+    if (reset) {
+      void resetMind(reset.dataset.mindReset || "", reset);
+    }
   });
   renderMindPanel();
 }

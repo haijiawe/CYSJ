@@ -2009,6 +2009,48 @@ pub(super) async fn expression_image_generation_saves_model_bytes() {
 }
 
 #[tokio::test]
+pub(super) async fn chat_mind_card_can_be_edited_and_reset() {
+    let app = new_lyra_app(Arc::new(EmptyModel));
+    seed_chat(&app, Vec::new());
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        "/api/chats/lyra/default/mind/lyra",
+        Some(json!({
+            "desire": "今晚必须问出那把旧剑的来历",
+            "fear": "问急了，她会连夜离开",
+            "mood": "压着火",
+            "unresolved": "她袖口里的那块布是什么"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["card"]["desire"], "今晚必须问出那把旧剑的来历");
+    assert_eq!(body["card"]["manual"], true);
+
+    let chat = app.store.load_chat("lyra", "default").unwrap();
+    let card = &chat.header["chat_metadata"]["dimworld_mind"]["actors"]["lyra"];
+    assert_eq!(card["manual"], true);
+    assert_eq!(card["fear"], "问急了，她会连夜离开");
+
+    // 编辑过的卡不能被自动归纳盖掉。
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        "/api/chats/lyra/default/mind/lyra",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["reset"], true);
+    let chat = app.store.load_chat("lyra", "default").unwrap();
+    assert!(chat.header["chat_metadata"]["dimworld_mind"]["actors"]
+        .as_object()
+        .map(|actors| actors.is_empty())
+        .unwrap_or(true));
+}
+
+#[tokio::test]
 pub(super) async fn chat_state_round_trips_through_header() {
     let app = new_lyra_app(Arc::new(EmptyModel));
     seed_chat(&app, Vec::new());
