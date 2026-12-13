@@ -20,6 +20,17 @@ pub const STEER_KIND: &str = "agent/run.steer";
 pub const CONTEXT_KIND: &str = "agent/run.context";
 pub const HOOK_KIND: &str = "agent/run.hook";
 pub const GOAL_KIND: &str = "agent/run.goal";
+pub const SUBAGENT_KIND: &str = "agent/run.subagent";
+
+/// 父日志里的 sibling 目录：哪个名字对应哪个 child run。名字只在这里
+/// 持久化，进程重启后不会再从 agent-1 重新发号。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubagentCatalog {
+    pub name: String,
+    pub child_run_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
 
 /// 一条钩子改写审计。只记相位、钩子名和结果，不记改写前后正文，
 /// 免得把被删除的隐私又写回日志。
@@ -51,6 +62,8 @@ pub struct JournalEvent {
     pub hook: Option<HookAudit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<GoalEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<SubagentCatalog>,
 }
 
 /// 一个 run 的只追加日志。目录布局：`<root>/<run-id>.jsonl`。
@@ -95,6 +108,7 @@ impl RunJournal {
             block: None,
             hook: None,
             goal: None,
+            subagent: None,
         })
     }
 
@@ -119,6 +133,7 @@ impl RunJournal {
             block: None,
             hook: None,
             goal: None,
+            subagent: None,
         })
     }
 
@@ -196,6 +211,7 @@ impl RunJournal {
                         && event.kind != CONTEXT_KIND
                         && event.kind != HOOK_KIND
                         && event.kind != GOAL_KIND
+                        && event.kind != SUBAGENT_KIND
                     {
                         continue;
                     }
@@ -334,6 +350,7 @@ impl RunJournal {
             block: None,
             hook: None,
             goal: Some(event),
+            subagent: None,
         })
     }
 
@@ -347,6 +364,45 @@ impl RunJournal {
 
     pub fn goal_state(&self) -> Result<Option<Goal>, RunStoreError> {
         Ok(fold_goal(&self.goal_events()?))
+    }
+
+    /// 记下父代理给一个 child 分配的 sibling 名。名字和 child run id 一起
+    /// 落盘，重启后不会把已经用过的 `agent-1` 再发一次。
+    pub fn append_subagent(
+        &self,
+        run_id: &str,
+        entry: SubagentCatalog,
+    ) -> Result<u64, RunStoreError> {
+        if run_id.trim().is_empty() {
+            return Err(RunStoreError::InvalidId(run_id.to_string()));
+        }
+        if entry.name.trim().is_empty() || entry.child_run_id.trim().is_empty() {
+            return Err(RunStoreError::Journal(
+                "子代理目录项缺少名字或 child id".into(),
+            ));
+        }
+        self.append_event(JournalEvent {
+            v: JOURNAL_VERSION,
+            seq: 0,
+            id: String::new(),
+            ts: 0,
+            run_id: run_id.to_string(),
+            kind: SUBAGENT_KIND.to_string(),
+            run: None,
+            text: None,
+            block: None,
+            hook: None,
+            goal: None,
+            subagent: Some(entry),
+        })
+    }
+
+    pub fn subagent_catalog(&self) -> Result<Vec<SubagentCatalog>, RunStoreError> {
+        Ok(self
+            .read_events()?
+            .into_iter()
+            .filter_map(|event| event.subagent)
+            .collect())
     }
 
     /// 从日志里重建压缩块登记簿。
@@ -391,6 +447,7 @@ impl RunJournal {
             block: Some(block.clone()),
             hook: None,
             goal: None,
+            subagent: None,
         })?;
         Ok(block)
     }
@@ -430,6 +487,7 @@ impl RunJournal {
                 outcome: outcome.to_string(),
             }),
             goal: None,
+            subagent: None,
         })
     }
 
@@ -615,6 +673,7 @@ mod tests {
             block: None,
             hook: None,
             goal: None,
+            subagent: None,
         })
         .unwrap();
         event["v"] = serde_json::json!(2);
@@ -643,6 +702,7 @@ mod tests {
             block: None,
             hook: None,
             goal: None,
+            subagent: None,
         })
         .unwrap();
         fs::write(journal.path(), format!("{line}\n{{\"v\":")).unwrap();

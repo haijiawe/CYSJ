@@ -19,8 +19,8 @@ use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
 use crate::{
-    AgentPlanner, AgentPolicy, AgentRunRequest, AgentRuntime, FileAgentRunStore, Tool, ToolContext,
-    ToolError, ToolRegistry, ToolSpec,
+    AgentPlanner, AgentPolicy, AgentRunRequest, AgentRuntime, FileAgentRunStore, SubagentCatalog,
+    Tool, ToolContext, ToolError, ToolRegistry, ToolSpec,
 };
 
 pub const TOOL_NAME: &str = "subagent";
@@ -309,6 +309,60 @@ impl SubagentTool {
         self.depth
     }
 
+    /// 先从父日志的 sibling 目录取名字；没有存储或日志读不出来时退回
+    /// 进程内计数器。resume 复用那个 child 已有的名字，不重复发号。
+    fn next_name(&self, parent_id: &str, resume: Option<&str>) -> String {
+        if let Some(store) = &self.store {
+            if let Ok(journal) = store.journal_for(parent_id) {
+                if let Ok(catalog) = journal.subagent_catalog() {
+                    if let Some(child_id) = resume {
+                        if let Some(entry) =
+                            catalog.iter().find(|entry| entry.child_run_id == child_id)
+                        {
+                            return entry.name.clone();
+                        }
+                    }
+                    for index in 1..=10_000 {
+                        let name = format!("agent-{index}");
+                        if !catalog.iter().any(|entry| entry.name == name) {
+                            return name;
+                        }
+                    }
+                }
+            }
+        }
+        self.pool.next_name(parent_id)
+    }
+
+    fn record_catalog(
+        &self,
+        parent_id: &str,
+        name: &str,
+        child_id: &str,
+        label: Option<&str>,
+    ) -> Option<String> {
+        let store = self.store.as_ref()?;
+        let journal = store.journal_for(parent_id).ok()?;
+        if journal
+            .subagent_catalog()
+            .ok()
+            .is_some_and(|catalog| catalog.iter().any(|entry| entry.child_run_id == child_id))
+        {
+            return None;
+        }
+        journal
+            .append_subagent(
+                parent_id,
+                SubagentCatalog {
+                    name: name.to_string(),
+                    child_run_id: child_id.to_string(),
+                    label: label.map(str::to_string),
+                },
+            )
+            .err()
+            .map(|error| error.to_string())
+    }
+
     fn child_registry(
         &self,
         structured_schema: Option<Value>,
@@ -410,13 +464,13 @@ impl Tool for SubagentTool {
             .map(str::trim)
             .filter(|label| !label.is_empty())
             .map(str::to_string);
-        let name = self.pool.next_name(&context.run_id);
         let resume = arguments
             .get("resume")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|id| !id.is_empty())
             .map(str::to_string);
+        let name = self.next_name(&context.run_id, resume.as_deref());
         let schema = arguments
             .get("schema")
             .filter(|value| value.is_object())
@@ -457,8 +511,15 @@ impl Tool for SubagentTool {
                     "{CODE_BAD_OUTPUT}: 跨进程 child {child_id} 没有交回 structured_output"
                 )));
             }
+            let actual_child = if outcome.child_id.is_empty() {
+                child_id
+            } else {
+                outcome.child_id.clone()
+            };
+            let catalog_error =
+                self.record_catalog(&context.run_id, &name, &actual_child, label.as_deref());
             return Ok(json!({
-                "child_run_id": if outcome.child_id.is_empty() { child_id } else { outcome.child_id },
+                "child_run_id": actual_child,
                 "parent_run_id": context.run_id,
                 "name": name,
                 "label": label,
@@ -470,6 +531,7 @@ impl Tool for SubagentTool {
                 "steps": outcome.steps,
                 "tool_calls": outcome.tool_calls,
                 "backend": "process",
+                "catalog_error": catalog_error,
             }));
         }
 
@@ -503,6 +565,7 @@ impl Tool for SubagentTool {
             None
         };
         drop(permit);
+        let catalog_error = self.record_catalog(&context.run_id, &name, &run.id, label.as_deref());
 
         let structured = structured_slot.and_then(|slot| {
             slot.lock()
@@ -529,6 +592,7 @@ impl Tool for SubagentTool {
             "steps": run.steps.len(),
             "tool_calls": run.tool_calls,
             "save_error": saved,
+            "catalog_error": catalog_error,
         }))
     }
 }
@@ -851,8 +915,42 @@ mod tests {
         assert_eq!(second["child_run_id"], child_id);
         assert_eq!(second["resumed"], true);
         assert_eq!(second["steps"], 2);
+        assert_eq!(second["name"], "agent-1");
+        let catalog = store
+            .journal_for("parent")
+            .unwrap()
+            .subagent_catalog()
+            .unwrap();
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].name, "agent-1");
+        assert_eq!(catalog[0].child_run_id, child_id);
         let stored = store.get(&child_id).unwrap().unwrap();
         assert_eq!(stored.steps.len(), 2);
+
+        // 换一个进程内句柄，仍然从父日志里已有的 agent-1 之后发号。
+        let fresh = SubagentTool::new(
+            Arc::new(ToolRegistry::new()),
+            Arc::new(DelayedPlanner {
+                active: Arc::new(AtomicUsize::new(0)),
+                peak: Arc::new(AtomicUsize::new(0)),
+                delay_ms: 0,
+            }),
+            policy(),
+            SubagentPool::new(1, 2),
+            0,
+            Some(store.clone()),
+        );
+        let third = fresh
+            .call(json!({"prompt": "另一个 sibling"}), &context)
+            .await
+            .unwrap();
+        assert_eq!(third["name"], "agent-2");
+        let catalog = store
+            .journal_for("parent")
+            .unwrap()
+            .subagent_catalog()
+            .unwrap();
+        assert_eq!(catalog.len(), 2);
         let _ = std::fs::remove_dir_all(&root);
     }
 

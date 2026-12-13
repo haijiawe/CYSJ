@@ -52,7 +52,9 @@ pub use mcp::{
 pub use mcp_config::{McpConfigError, McpLoadReport, connect_configured_server, load_mcp_config};
 pub use planner::{JsonModelPlanner, LayeredPlanner, NativeToolPlanner};
 pub use process_sandbox::{ProcessSandbox, ProcessSandboxConfig};
-pub use run_journal::{HookAudit, JournalEvent, RunJournal};
+pub use run_journal::{
+    CHECKPOINT_KIND, GOAL_KIND, HookAudit, JournalEvent, RunJournal, SUBAGENT_KIND, SubagentCatalog,
+};
 pub use run_store::{FileAgentRunStore, RunStoreError};
 pub use runtime::AgentRuntime;
 pub use subagent::{
