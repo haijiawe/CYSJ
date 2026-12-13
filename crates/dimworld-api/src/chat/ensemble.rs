@@ -4195,6 +4195,15 @@ mod tests {
     use futures_util::StreamExt;
 
     #[test]
+    fn streamed_text_wins_when_saved_actor_text_is_a_truncated_prefix() {
+        let full = "我把半瓶松节油搁在齿槽边，瓶口冲着艾达：“别看我，闻。”";
+        let cut = "我把半瓶松节油搁在齿槽边，瓶口冲着艾达";
+        assert_eq!(prefer_streamed_text(cut, full), full);
+        assert_eq!(prefer_streamed_text("完整一句。", "完整"), "完整一句。");
+        assert_eq!(prefer_streamed_text("半句", "另半句"), "半句");
+    }
+
+    #[test]
     fn perspective_defaults_to_first_person_and_round_trips() {
         let mut chat = ChatFile {
             header: json!({ "chat_metadata": {} }),
