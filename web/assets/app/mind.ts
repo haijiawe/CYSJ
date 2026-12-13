@@ -2,6 +2,7 @@
 import { $ } from "./dom.ts";
 import { clampText, escapeHtml } from "./api.ts";
 import { state } from "./state.ts";
+import { sameScenePlace } from "./messages.ts";
 import type { BeatCard, BeatMemory, ChatRecord, MindCard, OffscreenBeat } from "./types.ts";
 
 const MIND_ROWS: Array<[keyof MindCard, string]> = [
@@ -130,8 +131,27 @@ export function renderMindPanel(): void {
   const singleBeat = meta.dimworld_beat;
   const ids = actorIds(mindActors);
   const director = meta.dimworld_director || {};
-  const present = new Set((director.present || []).map((name) => String(name || "").trim()).filter(Boolean));
-  const offscreen = (director.offscreen || []).filter((beat) => beat && (beat.action || beat.intent || beat.history?.length));
+  const sceneState = meta.dimworld_scene_state || {};
+  const currentLocation = String(sceneState.location || "").trim();
+  const actorLocations = sceneState.actor_locations || {};
+  const castIds = state.scene?.castIds || [];
+  // 分场后 director.present 可能是上一地点的旧名单；有 actor_locations
+  // 时只认“钉在当前地点的人”，否则会把已经回到身边的艾达继续列为离场。
+  const fromLocations = new Set<string>();
+  if (currentLocation) {
+    for (const id of castIds) {
+      const at = String(actorLocations[id] || "").trim();
+      if (!at || sameScenePlace(at, currentLocation)) fromLocations.add(actorLabel(id));
+    }
+  }
+  const present = Object.keys(actorLocations).length
+    ? fromLocations
+    : new Set((director.present || []).map((name) => String(name || "").trim()).filter(Boolean));
+  const offscreen = (director.offscreen || []).filter((beat) => {
+    if (!beat || !(beat.action || beat.intent || beat.history?.length)) return false;
+    const name = actorLabel(String(beat.name || ""));
+    return !name || !present.has(name);
+  });
   const cards = ids.map((id) => mindCard(id, mindActors[id], state.sceneMode === "group" ? groupBeats[id] : singleBeat)).join("");
   const groupHint = state.sceneMode === "group"
     ? "每个角色自己写自己那份，不串卡；暗牌只给本人看，不进正文。"
@@ -149,7 +169,7 @@ export function renderMindPanel(): void {
     </div>
     <div class="field">
       <div class="field-head"><span class="field-label">导演在场</span><span class="spacer"></span><span class="badge">镜</span></div>
-      <div class="field-text dim">${escapeHtml(clampText((director.present || []).join(" · ") || "尚未记录在场名单", 180))}</div>
+      <div class="field-text dim">${escapeHtml(clampText([...present].join(" · ") || "尚未记录在场名单", 180))}</div>
     </div>`;
 }
 
