@@ -725,3 +725,18 @@ fn emotion_inference_is_stable_and_writes_message_extra() {
     message.set_emotion_from_text();
     assert_eq!(message.emotion(), Some("shy"));
 }
+
+#[test]
+fn scene_location_summaries_normalize_place_aliases() {
+    let mut scene = SceneState::default();
+    scene.location = "大钟楼齿轮室".into();
+    scene.set_location_summary("齿轮室", "霍恩发现后楼梯插销从外头能推开。", 7);
+    assert_eq!(
+        scene.location_summary("大钟楼齿轮室"),
+        Some("霍恩发现后楼梯插销从外头能推开。")
+    );
+    assert_eq!(scene.location_summary_count("大钟楼齿轮室"), 7);
+    assert_eq!(scene.location_summary("锅炉房"), None);
+    scene.actor_locations.insert("aida".into(), "锅炉房".into());
+    assert!(!scene.is_empty());
+}

@@ -29,20 +29,7 @@ const EXTRACT_TIMEOUT: Duration = Duration::from_secs(45);
 /// 地点别名：模型常把“大钟楼齿轮室”缩成“齿轮室”。只要一个是另一个的
 /// 子串，就按同一地点处理，避免回到旧地点时被误判成新地点。
 pub(crate) fn same_place(left: &str, right: &str) -> bool {
-    let left = left.trim();
-    let right = right.trim();
-    if left.is_empty() || right.is_empty() {
-        return false;
-    }
-    if left == right {
-        return true;
-    }
-    let (shorter, longer) = if left.chars().count() <= right.chars().count() {
-        (left, right)
-    } else {
-        (right, left)
-    };
-    shorter.chars().count() >= 2 && longer.contains(shorter)
+    dimworld_domain::same_place(left, right)
 }
 
 #[derive(Debug, Clone)]
@@ -293,6 +280,14 @@ pub(crate) fn apply_user_scene_cue(chat: &mut ChatFile, input: &str) -> bool {
 }
 
 pub(crate) fn apply_user_scene_cue_shift(chat: &mut ChatFile, input: &str) -> Option<SceneShift> {
+    // “我让霍恩去塔顶，自己留在齿轮室”不是在说玩家移动；玩家留在原地，
+    // 只把被派遣的角色挪走。否则主场景会被错误推到塔顶。
+    if ["我留在", "我留下", "我守在", "我待", "我自己留", "自己留在"]
+        .iter()
+        .any(|word| input.contains(word))
+    {
+        return None;
+    }
     let Some(destination) = detect_scene_destination(input) else {
         return None;
     };
@@ -318,6 +313,27 @@ pub(crate) fn apply_user_scene_cue_shift(chat: &mut ChatFile, input: &str) -> Op
     })
 }
 
+/// 解析“让 X 从 A 去 B”里的 B。不能直接对整句调用
+/// `detect_scene_destination`，否则会先命中“从齿轮室”把出发地当目的地。
+fn directed_destination(after: &str) -> Option<String> {
+    let text = after.trim_start_matches(|c: char| "，,：:。. ".contains(c));
+    if text.is_empty() {
+        return None;
+    }
+    const MOVE_MARKERS: &[char] = &['去', '到', '回', '往'];
+    let start = if text.starts_with('从') || text.starts_with('由') {
+        text.char_indices()
+            .skip(1)
+            .find(|(_, ch)| MOVE_MARKERS.contains(ch))
+            .map(|(index, _)| index)?
+    } else {
+        text.char_indices()
+            .find(|(_, ch)| MOVE_MARKERS.contains(ch))
+            .map(|(index, _)| index)?
+    };
+    detect_scene_destination(&text[start..])
+}
+
 /// 玩家移动时顺带说的“霍恩跟上 / 艾达留下”是硬调度，不能只靠演员
 /// 自己在 JSON 里填 `move_to`。在生成前先把被点名跟随的人挪到新地点，
 /// 被点名留守的人保持旧地点；演员之后再填 `move_to` 仍然有效。
@@ -339,8 +355,8 @@ pub(crate) fn apply_follow_cue(
         return false;
     }
     const FOLLOW: &[&str] = &[
-        "跟上", "跟来", "跟着", "一起", "随我", "过来", "也来", "带上", "带我", "带着",
-        "带著", "带同", "同行",
+        "跟上", "跟来", "跟着", "一起", "随我", "过来", "也来", "带上", "带我", "带着", "带著",
+        "带同", "同行",
     ];
     const STAY: &[&str] = &[
         "留在",
@@ -385,16 +401,32 @@ pub(crate) fn apply_follow_cue(
         let window = format!("{before}{after}");
         let explicit_follow = FOLLOW.iter().any(|word| window.contains(word));
         let handoff_before = [
-            "交给", "递给", "给", "问", "对", "叫", "让", "请", "找", "替", "帮", "通知",
-            "告诉",
+            "交给", "递给", "给", "问", "对", "叫", "让", "请", "找", "替", "帮", "通知", "告诉",
         ]
         .iter()
         .any(|word| before.ends_with(word));
+        // “让霍恩从齿轮室去塔顶夹层”“派福斯到锅炉房”是明确的派遣移动；
+        // 而“让柯拉把手轮松开”只是吩咐，不能把柯拉挪走。
+        let directed_target = if ["让", "叫", "请", "派"]
+            .iter()
+            .any(|word| before.ends_with(word))
+        {
+            directed_destination(&after)
+        } else {
+            None
+        };
+        let directed_move = directed_target.is_some();
         let wants_move = explicit_follow
+            || directed_move
             || (detect_scene_destination(&after).is_some() && !handoff_before)
             || before.ends_with("带");
         if wants_move {
-            moved_any |= move_actor(chat, actor_id, &destination);
+            let actor_target = if let Some(value) = directed_target {
+                crate::ensemble::sanitize_move_to(&value)
+            } else {
+                destination.clone()
+            };
+            moved_any |= move_actor(chat, actor_id, &actor_target);
         }
     }
     // “我们一起走”没有点名时，默认全队跟随；有明确留守指令时不触发。
@@ -571,6 +603,11 @@ pub(crate) fn message_visible_at(message: &ChatMessage, actor_id: &str, location
         }
         None => true,
     }
+}
+
+/// 摘要用：这条消息是否属于这个地点（不按某个演员的私密可见性算）。
+pub(crate) fn message_visible_at_location(message: &ChatMessage, location: &str) -> bool {
+    message_visible_at(message, "", location)
 }
 
 fn detect_scene_destination(input: &str) -> Option<String> {
@@ -1164,6 +1201,8 @@ mod tests {
                     location: " 北境旅店 ".into(),
                     present: vec!["lyra".into(), " lyra ".into(), "".into()],
                     actor_locations: BTreeMap::new(),
+                    location_summaries: BTreeMap::new(),
+                    location_summary_counts: BTreeMap::new(),
                     recent_events: vec!["雪停了".into(), "雪停了".into()],
                     notes: "炉火很旺".into(),
                     image_url: None,
@@ -1364,6 +1403,40 @@ mod tests {
     }
 
     #[test]
+    fn directed_move_sends_one_actor_while_player_stays() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            ..Default::default()
+        };
+        for id in ["horn", "fuse"] {
+            scene.pin_actor(id, "大钟楼齿轮室");
+        }
+        for id in ["cora", "aida"] {
+            scene.pin_actor(id, "锅炉房");
+        }
+        chat.set_scene_state(&scene);
+        let input =
+            "我让霍恩从齿轮室去塔顶夹层查钟声，自己留在齿轮室盯着福斯；柯拉和艾达继续守锅炉房。";
+        assert!(apply_user_scene_cue_shift(&mut chat, input).is_none());
+        apply_follow_cue(
+            &mut chat,
+            input,
+            &[
+                ("cora".into(), "柯拉".into()),
+                ("aida".into(), "艾达".into()),
+                ("fuse".into(), "福斯".into()),
+                ("horn".into(), "霍恩".into()),
+            ],
+        );
+        assert_eq!(actor_location(&chat, "horn"), "塔顶夹层");
+        assert_eq!(actor_location(&chat, "cora"), "锅炉房");
+        assert_eq!(actor_location(&chat, "aida"), "锅炉房");
+        assert_eq!(actor_location(&chat, "fuse"), "大钟楼齿轮室");
+        assert_eq!(chat.scene_state().unwrap().location, "大钟楼齿轮室");
+    }
+
+    #[test]
     fn handoff_object_does_not_follow_the_player() {
         let mut chat = ChatFile::default();
         let mut scene = SceneState {
@@ -1380,7 +1453,10 @@ mod tests {
         apply_follow_cue(
             &mut chat,
             input,
-            &[("cora".into(), "柯拉".into()), ("aida".into(), "艾达".into())],
+            &[
+                ("cora".into(), "柯拉".into()),
+                ("aida".into(), "艾达".into()),
+            ],
         );
         assert_eq!(actor_location(&chat, "cora"), "锅炉房");
         assert_eq!(actor_location(&chat, "aida"), "锅炉房");

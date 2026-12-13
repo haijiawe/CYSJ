@@ -387,6 +387,7 @@ fn scene_state_and_private_beliefs_are_injected_into_prompt() {
         notes: "炉火烧得很旺".into(),
         image_url: None,
         updated_at_ms: 1,
+        ..Default::default()
     });
     chat.set_actor_beliefs(&[
         ActorBelief {
@@ -1236,4 +1237,19 @@ fn extracted_fact_keeps_in_world_time() {
     let without = parse_extracted_facts(r#"[{"kind":"fact","text":"她叫 Seraphina。"}]"#).unwrap();
     assert_eq!(without.len(), 1);
     assert!(without[0].in_world_time.is_none());
+}
+
+#[test]
+fn location_summary_visibility_ignores_other_places() {
+    let mut message = ChatMessage::assistant("霍恩", "插销从外头能推开。");
+    message.extra = serde_json::json!({ "dimworld_scene_location": "大钟楼齿轮室" });
+    assert!(message_visible_in_location(&message, "齿轮室"));
+    assert!(!message_visible_in_location(&message, "锅炉房"));
+
+    message.extra["dimworld_scene_location_also"] = serde_json::json!(["锅炉房"]);
+    assert!(message_visible_in_location(&message, "锅炉房"));
+
+    let mut legacy = ChatMessage::assistant("福斯", "钟停了。");
+    legacy.extra = serde_json::json!({});
+    assert!(message_visible_in_location(&legacy, "锅炉房"));
 }

@@ -965,6 +965,25 @@ pub struct FloorEvent {
     pub passed: Vec<String>,
 }
 
+/// 地点别名：模型常把“大钟楼齿轮室”缩成“齿轮室”。只要一个是另一个的
+/// 子串，就按同一地点处理，避免回到旧地点时被误判成新地点。
+pub fn same_place(left: &str, right: &str) -> bool {
+    let left = left.trim();
+    let right = right.trim();
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    if left == right {
+        return true;
+    }
+    let (shorter, longer) = if left.chars().count() <= right.chars().count() {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    shorter.chars().count() >= 2 && longer.contains(shorter)
+}
+
 /// 当前场景的可编辑快照。存在 chat header 里，跟着分支/导出一起走。
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
@@ -980,6 +999,11 @@ pub struct SceneState {
     pub actor_locations: BTreeMap<String, String>,
     pub recent_events: Vec<String>,
     pub notes: String,
+    /// 按地点拆开的记忆摘要。键是地点，值只包含该地点的人能看见/听见的事；
+    /// 不能塞进全局 `memory_summary`，否则离场角色会从摘要里偷看到玩家那边。
+    pub location_summaries: BTreeMap<String, String>,
+    /// 每个地点已经压缩到第几条本地可见消息，用来避免重复摘要。
+    pub location_summary_counts: BTreeMap<String, usize>,
     /// 与本场状态绑定的场景图；由服务端生成或后台写入，不参与提示词。
     pub image_url: Option<String>,
     pub updated_at_ms: u64,
@@ -994,6 +1018,42 @@ impl SceneState {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| self.location.trim())
+    }
+
+    /// 某个地点的本地摘要；地点别名按 `same_place` 归一。
+    pub fn location_summary(&self, location: &str) -> Option<&str> {
+        let location = location.trim();
+        self.location_summaries
+            .iter()
+            .find(|(known, _)| same_place(known, location))
+            .map(|(_, summary)| summary.trim())
+            .filter(|summary| !summary.is_empty())
+    }
+
+    /// 写回某个地点的本地摘要，并记录该摘要覆盖到第几条本地消息。
+    pub fn set_location_summary(&mut self, location: &str, summary: &str, covered: usize) {
+        let location = location.trim();
+        let summary = summary.trim();
+        if location.is_empty() || summary.is_empty() {
+            return;
+        }
+        let key = self
+            .location_summaries
+            .keys()
+            .find(|known| same_place(known, location))
+            .cloned()
+            .unwrap_or_else(|| location.to_string());
+        self.location_summaries
+            .insert(key.clone(), summary.to_string());
+        self.location_summary_counts.insert(key, covered);
+    }
+
+    pub fn location_summary_count(&self, location: &str) -> usize {
+        self.location_summary_counts
+            .iter()
+            .find(|(known, _)| same_place(known, location))
+            .map(|(_, count)| *count)
+            .unwrap_or(0)
     }
 
     /// 把某个角色钉在指定地点；空地点不写，避免把“不知道”写成场景。
@@ -1013,6 +1073,8 @@ impl SceneState {
             && self.location.trim().is_empty()
             && self.present.is_empty()
             && self.actor_locations.is_empty()
+            && self.location_summaries.is_empty()
+            && self.location_summary_counts.is_empty()
             && self
                 .recent_events
                 .iter()

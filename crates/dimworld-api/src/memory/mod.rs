@@ -1,6 +1,7 @@
 //! 记忆：抽取、去重、CRUD、按 scope 召回、上下文预览，以及后台自动维护。
 
 use super::*;
+use crate::scene;
 use dimworld_contract::{MemoryGraphEdge, MemoryGraphNode};
 
 #[derive(Debug, Deserialize)]
@@ -2121,55 +2122,150 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
             Err(_) => return,
         };
         let settings = chat.settings();
-        let token_costs: Vec<usize> = chat
-            .messages
-            .iter()
-            .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
-            .map(|m| state.engine.count_tokens(m.active_text()) + 4)
-            .collect();
-        // 与单聊同一条触发线：默认 16 条只是最小间隔，上下文到 75% 才压缩。
         let threshold = settings.auto_summarize_after.unwrap_or(16);
-        if let Some(keep_recent) = plan_auto_summary(
-            &token_costs,
-            chat.auto_summary_count(),
-            threshold,
-            state.engine.config.max_context,
-            state.engine.config.summary_trigger_ratio as f64,
-            state.engine.config.summary_keep_ratio as f64,
-            state.engine.config.summary_min_new_ratio as f64,
-        ) {
-            match state
-                .engine
-                .summarize_group_memory(&group_id, &chat_id, keep_recent, None)
-                .await
-            {
-                Ok(result) => {
-                    if let Ok(mut latest) = state.engine.store.load_group_chat(&group_id, &chat_id)
+        // 有地点分线时，记忆摘要必须按地点拆开：B 地点的人不能从群摘要里
+        // 读到玩家在 A 地点做了什么。没有地点状态的老会话仍走原来的群摘要。
+        let scene_scope = chat.scene_state();
+        let mut locations: Vec<String> = Vec::new();
+        if let Some(scene) = &scene_scope {
+            for location in std::iter::once(&scene.location).chain(scene.actor_locations.values()) {
+                let location = location.trim();
+                if !location.is_empty()
+                    && !locations
+                        .iter()
+                        .any(|known| scene::same_place(known, location))
+                {
+                    locations.push(location.to_string());
+                }
+            }
+            for message in &chat.messages {
+                if let Some(location) = scene::message_location(message) {
+                    if !locations
+                        .iter()
+                        .any(|known| scene::same_place(known, location))
                     {
-                        let mut latest_settings = latest.settings();
-                        latest_settings.memory_summary = Some(result.summary);
-                        latest.set_settings(&latest_settings);
-                        latest.set_auto_summary_count(result.total_messages);
-                        if let Err(err) = state
-                            .engine
-                            .store
-                            .save_group_chat(&group_id, &chat_id, &latest)
-                        {
-                            tracing::warn!(
-                                error = %err,
-                                group = group_id,
-                                chat = chat_id,
-                                "群自动摘要写回失败"
-                            );
-                        }
+                        locations.push(location.to_string());
                     }
                 }
-                Err(err) => {
+            }
+        }
+        if locations.is_empty() {
+            let token_costs: Vec<usize> = chat
+                .messages
+                .iter()
+                .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
+                .map(|m| state.engine.count_tokens(m.active_text()) + 4)
+                .collect();
+            // 与单聊同一条触发线：默认 16 条只是最小间隔，上下文到 75% 才压缩。
+            if let Some(keep_recent) = plan_auto_summary(
+                &token_costs,
+                chat.auto_summary_count(),
+                threshold,
+                state.engine.config.max_context,
+                state.engine.config.summary_trigger_ratio as f64,
+                state.engine.config.summary_keep_ratio as f64,
+                state.engine.config.summary_min_new_ratio as f64,
+            ) {
+                match state
+                    .engine
+                    .summarize_group_memory(&group_id, &chat_id, keep_recent, None)
+                    .await
+                {
+                    Ok(result) => {
+                        if let Ok(mut latest) =
+                            state.engine.store.load_group_chat(&group_id, &chat_id)
+                        {
+                            let mut latest_settings = latest.settings();
+                            latest_settings.memory_summary = Some(result.summary);
+                            latest.set_settings(&latest_settings);
+                            latest.set_auto_summary_count(result.total_messages);
+                            if let Err(err) = state
+                                .engine
+                                .store
+                                .save_group_chat(&group_id, &chat_id, &latest)
+                            {
+                                tracing::warn!(
+                                    error = %err,
+                                    group = group_id,
+                                    chat = chat_id,
+                                    "群自动摘要写回失败"
+                                );
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            error = %err,
+                            group = group_id,
+                            chat = chat_id,
+                            "群自动摘要失败"
+                        );
+                    }
+                }
+            }
+        } else {
+            let mut latest = match state.engine.store.load_group_chat(&group_id, &chat_id) {
+                Ok(chat) => chat,
+                Err(_) => return,
+            };
+            let mut latest_scene = latest.scene_state().unwrap_or_default();
+            let mut changed = false;
+            for location in &locations {
+                let token_costs: Vec<usize> = chat
+                    .messages
+                    .iter()
+                    .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
+                    .filter(|m| scene::message_visible_at_location(m, location))
+                    .map(|m| state.engine.count_tokens(m.active_text()) + 4)
+                    .collect();
+                let covered = latest_scene.location_summary_count(location);
+                let Some(keep_recent) = plan_auto_summary(
+                    &token_costs,
+                    covered,
+                    threshold,
+                    state.engine.config.max_context,
+                    state.engine.config.summary_trigger_ratio as f64,
+                    state.engine.config.summary_keep_ratio as f64,
+                    state.engine.config.summary_min_new_ratio as f64,
+                ) else {
+                    continue;
+                };
+                match state
+                    .engine
+                    .summarize_group_memory_at(&group_id, &chat_id, keep_recent, location)
+                    .await
+                {
+                    Ok(result) => {
+                        latest_scene.set_location_summary(
+                            location,
+                            &result.summary,
+                            result.total_messages,
+                        );
+                        changed = true;
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            error = %err,
+                            group = group_id,
+                            chat = chat_id,
+                            location = %location,
+                            "分地点摘要失败"
+                        );
+                    }
+                }
+            }
+            if changed {
+                latest.set_scene_state(&latest_scene);
+                if let Err(err) = state
+                    .engine
+                    .store
+                    .save_group_chat(&group_id, &chat_id, &latest)
+                {
                     tracing::warn!(
                         error = %err,
                         group = group_id,
                         chat = chat_id,
-                        "群自动摘要失败"
+                        "分地点摘要写回失败"
                     );
                 }
             }

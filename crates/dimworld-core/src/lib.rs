@@ -925,6 +925,35 @@ impl Engine {
         keep_recent: usize,
         member: Option<&str>,
     ) -> Result<MemorySummary, EngineError> {
+        self.summarize_group_memory_scoped(group_id, chat_id, keep_recent, member, None)
+            .await
+    }
+
+    /// 只压缩一个地点内的可见消息，产出该地点的本地摘要。
+    /// 不读取全局 `memory_summary`，避免把玩家在另一地点做过的事带进来。
+    pub async fn summarize_group_memory_at(
+        &self,
+        group_id: &str,
+        chat_id: &str,
+        keep_recent: usize,
+        location: &str,
+    ) -> Result<MemorySummary, EngineError> {
+        let location = location.trim();
+        if location.is_empty() {
+            return Err(EngineError::NotEnoughHistory);
+        }
+        self.summarize_group_memory_scoped(group_id, chat_id, keep_recent, None, Some(location))
+            .await
+    }
+
+    async fn summarize_group_memory_scoped(
+        &self,
+        group_id: &str,
+        chat_id: &str,
+        keep_recent: usize,
+        member: Option<&str>,
+        location: Option<&str>,
+    ) -> Result<MemorySummary, EngineError> {
         let group = self.store.load_group(group_id)?;
         let chat = self.store.load_group_chat(group_id, chat_id)?;
         let keep_recent = keep_recent.min(200);
@@ -936,6 +965,7 @@ impl Engine {
                 Some(id) => m.is_visible_to(id),
                 None => m.is_visible_to(""),
             })
+            .filter(|m| location.map_or(true, |location| message_visible_in_location(m, location)))
             .collect();
         if visible.len() <= keep_recent {
             return Err(EngineError::NotEnoughHistory);
@@ -950,14 +980,18 @@ impl Engine {
                 group_id: group.id.clone(),
             },
         };
-        let previous = self
-            .store
-            .load_memory(&scope)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|record| record.kind == MemoryKind::Summary)
-            .max_by_key(|record| record.updated_at_ms)
-            .map(|record| record.text);
+        let previous = if let Some(location) = location {
+            chat.scene_state()
+                .and_then(|state| state.location_summary(location).map(str::to_string))
+        } else {
+            self.store
+                .load_memory(&scope)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|record| record.kind == MemoryKind::Summary)
+                .max_by_key(|record| record.updated_at_ms)
+                .map(|record| record.text)
+        };
         let user_name = chat
             .header
             .get("user_name")
@@ -990,25 +1024,44 @@ impl Engine {
 
         let mut payload = String::new();
         payload.push_str(&format!("群聊：{}\n", group.name));
+        if let Some(location) = location {
+            payload.push_str(&format!("地点：{}\n", location.trim()));
+        }
         if let Some(summary) = previous {
-            payload.push_str("已有群摘要：\n");
+            payload.push_str(if location.is_some() {
+                "已有本地点摘要：\n"
+            } else {
+                "已有群摘要：\n"
+            });
             payload.push_str(&summary);
             payload.push_str("\n\n");
         }
         payload.push_str("待压缩的消息：\n");
         payload.push_str(&selected.join("\n"));
-        payload.push_str(
-            "\n\n请输出新的摘要。只写群内共同经历的事实：谁做了什么、关系变化、承诺、冲突、地点与物品状态。不要写对白、心理描写或评价；不要编造；使用原对话的主要语言；第三人称，按时间顺序。",
-        );
+        if let Some(location) = location {
+            payload.push_str(&format!(
+                "\n\n请输出新的本地点摘要。只写发生在「{}」、这个地点的人能看见或听见的公开事实：谁做了什么、关系变化、承诺、冲突、地点与物品状态。不要写其他地点发生的事，不要写对白、心理描写或评价；不要编造；使用原对话的主要语言；第三人称，按时间顺序。",
+                location.trim()
+            ));
+        } else {
+            payload.push_str(
+                "\n\n请输出新的摘要。只写群内共同经历的事实：谁做了什么、关系变化、承诺、冲突、地点与物品状态。不要写对白、心理描写或评价；不要编造；使用原对话的主要语言；第三人称，按时间顺序。",
+            );
+        }
         let request = ChatRequest {
             model: self.config.model.clone(),
             messages: vec![
                 InMessage::new(
                     "system",
-                    if member.is_some() {
-                        "你是多人角色扮演的成员私有记忆压缩器。只记录该成员亲眼所见、亲耳所听或自己做过的事，不要把别人的悄悄话写进来。"
+                    if let Some(location) = location {
+                        format!(
+                            "你是多人角色扮演的分地点记忆压缩器。只记录发生在「{}」、这个地点的人能看见或听见的公开事实，不要写其他地点发生的事，也不要把任何悄悄话写进来。",
+                            location.trim()
+                        )
+                    } else if member.is_some() {
+                        "你是多人角色扮演的成员私有记忆压缩器。只记录该成员亲眼所见、亲耳所听或自己做过的事，不要把别人的悄悄话写进来。".to_string()
                     } else {
-                        "你是多人角色扮演群聊的共享记忆压缩器。只记录所有成员都看见的公开事实，不要包含任何悄悄话。"
+                        "你是多人角色扮演群聊的共享记忆压缩器。只记录所有成员都看见的公开事实，不要包含任何悄悄话。".to_string()
                     },
                 ),
                 InMessage::new("user", payload),
@@ -1973,6 +2026,32 @@ impl Engine {
 ///
 /// 同一段文本只出现一次：API 返回的 chat 摘要与 `ChatSettings.memory_summary`
 /// 经常会重复，提示词里不应该重复占 token。
+/// 摘要用：一条消息是否属于这个地点。没标地点的旧消息沿用“所有地点都可见”。
+fn message_visible_in_location(message: &ChatMessage, location: &str) -> bool {
+    let Some(known) = message
+        .extra
+        .get("dimworld_scene_location")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return true;
+    };
+    if dimworld_domain::same_place(known, location) {
+        return true;
+    }
+    message
+        .extra
+        .get("dimworld_scene_location_also")
+        .and_then(serde_json::Value::as_array)
+        .map(|also| {
+            also.iter()
+                .filter_map(serde_json::Value::as_str)
+                .any(|value| dimworld_domain::same_place(value, location))
+        })
+        .unwrap_or(false)
+}
+
 fn render_memory(bundle: &MemoryBundle, summary: Option<&str>, extra: &[String]) -> Option<String> {
     let mut seen = std::collections::HashSet::new();
     let mut sections: Vec<(&'static str, Vec<String>)> = Vec::new();
