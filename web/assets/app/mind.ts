@@ -25,9 +25,17 @@ function activeChat(): ChatRecord | null {
   return state.sceneMode === "group" ? state.groupChat : state.chat;
 }
 
+function actorLabel(value: string): string {
+  const key = String(value || "").trim();
+  if (!key) return "";
+  const actor = (state.actors || []).find((item) => item.id === key || item.display_name === key);
+  if (actor?.display_name) return actor.display_name;
+  const card = (state.characters || []).find((item) => item.id === key || item.name === key);
+  return card?.name || key;
+}
+
 function displayName(id: string): string {
-  const card = state.characters.find((item) => item.id === id);
-  return card?.name || id;
+  return actorLabel(id) || id;
 }
 
 function actorIds(mindActors: Record<string, MindCard>): string[] {
@@ -89,7 +97,7 @@ function mindCard(id: string, card: MindCard | undefined, beat: BeatMemory | und
 }
 
 function offscreenCard(beat: OffscreenBeat, present: Set<string>): string {
-  const name = String(beat.name || "").trim() || "未命名角色";
+  const name = actorLabel(String(beat.name || "")) || "未命名角色";
   const ticks = Number(beat.ticks || 0);
   const action = String(beat.action || "").trim();
   const intent = String(beat.intent || "").trim();

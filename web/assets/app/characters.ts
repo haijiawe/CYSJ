@@ -23,8 +23,10 @@ export function renderCharacters() {
   const sceneWorld = scene?.worldId || null;
   const castIds = new Set(
     (scene?.castIds || []).filter((id) => {
-      const world = actorWorld.get(id);
-      return world === sceneWorld || (!actorWorld.has(id) && !sceneWorld);
+      const world = actorWorld.get(id) || null;
+      // 未绑定世界的群成员跟随群世界；castIds 已经做过跨世界过滤，
+      // 这里再按 world_id 严格过滤会把柯拉、福斯这类暗场来客漏掉。
+      return !world || world === sceneWorld;
     }),
   );
   const castOrder = new Map<string, number>((scene?.castIds || []).map((id, index) => [id, index]));

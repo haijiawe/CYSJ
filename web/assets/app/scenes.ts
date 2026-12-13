@@ -166,8 +166,12 @@ function rebuildScenes() {
     });
   const groupScenes: SceneRecord[] = (state.groups || []).map((group) => {
     const worldId = group.world_id || null;
-    // 场景只能出现本世界的成员，避免把别的世界角色带进当前舞台。
-    const castIds = [...(group.members || [])].filter((id) => actorWorld.get(id) === worldId);
+    // 群成员是显式加入的；未绑定世界的演员跟随群世界，不能因为 world_id 为空
+    // 就从 cast 里消失，否则侧栏人数和“位在此”会少算实际在场的人。
+    const castIds = [...(group.members || [])].filter((id) => {
+      const memberWorld = actorWorld.get(id) || null;
+      return memberWorld === worldId || (!memberWorld && Boolean(worldId));
+    });
     return {
       id: `group:${group.id}`,
       type: "group",
