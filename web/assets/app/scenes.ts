@@ -1280,6 +1280,10 @@ export async function runFreeScene() {
       );
     }
     setStreaming(false);
+    // 流式期间为了不让分线内容闪进主画面，演员行是边收边追加的；
+    // 结束后必须按最新地点重渲染一次，否则“玩家已经换到塔顶、齿轮室和
+    // 锅炉房的分线还留在屏幕上”，要刷新页面才消失。
+    renderGroupMessages();
   } catch (err: unknown) {
     if (isAbortError(err)) {
       setStreaming(false);
