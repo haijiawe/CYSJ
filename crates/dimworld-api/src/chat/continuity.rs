@@ -1206,47 +1206,17 @@ impl SceneLedger {
             {
                 continue;
             }
-            let has_third_person = [
-                "他拿",
-                "他把",
-                "他抬",
-                "他看",
-                "他问",
-                "他站",
-                "他走",
-                "他伸",
-                "他笑",
-                "他点",
-                "他低",
-                "他转",
-                "他手腕",
-                "他肩膀",
-                "他手指",
-                "他眼睛",
-                "她拿",
-                "她把",
-                "她抬",
-                "她看",
-                "她问",
-                "她站",
-                "她走",
-                "她伸",
-                "她笑",
-                "她点",
-                "她低",
-                "她转",
-                "她没",
-                "他没",
-            ]
-            .iter()
-            .any(|marker| text.contains(marker));
+            // “他们/她们”里的“他/她”不是单数第三人称。先剥掉复数词，
+            // 否则“给他们看”“等他们下井”会被“给他/等他”误判成
+            // 把玩家写成第三人。
+            let probe = text.replace("他们", "").replace("她们", "");
             let names_self = text.starts_with(actor.as_str())
                 || text.contains(&format!("{actor}把"))
                 || text.contains(&format!("{actor}从"))
                 || text.contains(&format!("{actor}在"));
             // 单聊里玩家被写成“他/她”的典型句法：等他回话、看他一眼、
-            // 伸向他、给他。只盯这些“把玩家当第三人”的搭配，避免把
-            // 门外追兵、莉泽这类真实第三人一并误报。
+            // 伸向他、给他、他外套。只盯这些“把玩家当第三人”的搭配，
+            // 避免把门外追兵、莉泽这类真实第三人一并误报。
             let player_as_third = [
                 "等他",
                 "看他",
@@ -1287,21 +1257,59 @@ impl SceneLedger {
                 "她画",
                 "她画的",
                 "她做的",
+                "他外套",
+                "她外套",
+                "他衣",
+                "她衣",
+                "他前襟",
+                "她前襟",
+                "他袖",
+                "她袖",
+                "他手",
+                "她手",
+                "他胳膊",
+                "她胳膊",
+                "他肩",
+                "她肩",
+                "他背",
+                "她背",
+                "他腰",
+                "她腰",
+                "他腿",
+                "她腿",
+                "他脚",
+                "她脚",
             ]
             .iter()
-            .any(|marker| text.contains(marker));
+            .any(|marker| probe.contains(marker));
             let strong_player_third = ["按他画", "他画的", "他做的", "按她画", "她画的", "她做的"]
                 .iter()
-                .any(|marker| text.contains(marker));
+                .any(|marker| probe.contains(marker));
             // 单聊里“他/她”也可能是工头、骑士、莉泽这些真实第三人。
             // 只要这段同时点名了一个本地第三人，就不把裸代词当成玩家。
             let local_third = [
-                "工头", "工人", "矿工", "骑士", "守卫", "卫兵", "士兵", "手下", "莉泽", "老柯",
-                "巡道", "追兵", "魔族",
+                "工头",
+                "工人",
+                "矿工",
+                "骑士",
+                "守卫",
+                "卫兵",
+                "士兵",
+                "手下",
+                "莉泽",
+                "老柯",
+                "巡道",
+                "追兵",
+                "魔族",
+                "审查官",
+                "神父",
+                "教会",
+                "信使",
+                "差役",
             ]
             .iter()
             .any(|name| text.contains(name));
-            let third_pronoun = has_third_person || player_as_third;
+            let third_pronoun = player_as_third;
             if names_self || strong_player_third || (third_pronoun && !local_third) {
                 self.push_contradiction(
                     format!(
@@ -1354,6 +1362,12 @@ impl SceneLedger {
                         "交给你",
                         "给你",
                         "松手",
+                        "你外套",
+                        "你衣襟",
+                        "你怀里",
+                        "你身上",
+                        "你手边",
+                        "你面前",
                     ]
                     .iter()
                     .any(|marker| text.contains(marker))
@@ -1447,15 +1461,25 @@ impl SceneLedger {
             let giver = speaker_name(reply);
             for index in 0..self.props.len() {
                 let prop = self.props[index].clone();
-                if prop.owner.trim().is_empty() || !text.contains(&prop.name) {
+                if prop.owner.trim().is_empty() {
                     continue;
                 }
-                // 只从这件道具出现的位置往后找接收者，避免同一段里
-                // “图纸往你手里一塞……矿灯往洞内推”把矿灯也算成给玩家。
-                let Some(pos) = text.find(&prop.name) else {
+                // 同一件道具可能有口语别名（矿灯常被叫“灯绳/提灯”），
+                // 也可能一段里出现多次。取最后一次提及，才能让
+                // “从他手里抽过……再塞回你手里”落到正确的归属。
+                let Some((pos, len)) = prop_mention_pos(text, &prop.name) else {
                     continue;
                 };
-                let after = &text[pos + prop.name.len()..];
+                // 只从这件道具最后一次出现的位置往后找接收者，避免同一段里
+                // “图纸往你手里一塞……矿灯往洞内推”把矿灯也算成给玩家。
+                let after = &text[pos + len..];
+                // 角色没有硬把东西“递回”，而是直接承认“被你摘走了”，
+                // 这也算接住了玩家的动作；不能再把账本按旧归属压回去。
+                if actor_accepts_user_take(after) {
+                    self.set_prop_owner(&prop.name, "你", format!("第{turn}轮角色承认玩家拿走"));
+                    self.clear_prop_user_take_conflicts(&prop.name);
+                    continue;
+                }
                 let Some(target) = handoff_target(after, &self.present) else {
                     if actor_takes_prop(text, &prop.name)
                         && (prop.owner == "你"
@@ -1674,6 +1698,19 @@ impl SceneLedger {
                 || noun.chars().any(is_stop_char)
                 || looks_action_prefix(&noun)
                 || known.contains(&noun)
+                || matches!(
+                    noun.as_str(),
+                    "矿洞"
+                        | "矿道"
+                        | "坑道"
+                        | "巷道"
+                        | "斜井"
+                        | "竖井"
+                        | "井口"
+                        | "洞口"
+                        | "掌子面"
+                        | "工作面"
+                )
             {
                 continue;
             }
@@ -1984,7 +2021,7 @@ impl SceneLedger {
         let mut lines = vec!["【剧情软账本｜记得住，不必逐条回答】".to_string()];
         if self.pov == "first" {
             lines.push(format!(
-                "【视角｜硬约束】这一段由{actor_name}自己讲：动作、身体、内心全部用“我”；玩家用“你”。禁止用“{actor_name}”或“她/他”指自己；玩家绝不能写成“他/她/玩家/对方”，哪怕只是“等他回话/看他一眼/按他画的间距”也不行。莉泽、工头、骑士这些真实第三人第一次出现必须写名字，不能只写“她/他”。每段至少有一句以“我”作主语。"
+                "【视角｜硬约束】这一段由{actor_name}自己讲：动作、身体、内心全部用“我”；玩家用“你”。禁止用“{actor_name}”或“她/他”指自己；玩家绝不能写成“他/她/玩家/对方”，哪怕只是“等他回话/看他一眼/按他画的间距”也不行。莉泽、工头、骑士这些真实第三人第一次出现必须写名字，不能只写“她/他”。整段至少有一句以“我”作主语；但开场别固定用“我+动作”，优先声音、物件、环境、对方的动作或半句话。"
             ));
         }
         if self.mood.intensity > 0 && !self.mood.label.trim().is_empty() {
@@ -2014,6 +2051,10 @@ impl SceneLedger {
         lines.push("【口癖约束】“本公主”只在被戳中、撑面子或真得意时用；不要每段当标点。".into());
         lines.push(
             "【新道具】需要新道具时，先让它被看见来源；不能凭空把它当成既有道具使用。".into(),
+        );
+        lines.push(
+            "【新线索】封蜡、印戳、绳结、单据这类线索第一次出现，先写角色怎么看见、摸到或闻到；不能一上来就断言它和旧物同源、同模、同一批。"
+                .into(),
         );
         if !self.issues.is_empty() {
             lines.push("【这一拍必须先接住｜不能跳过】".into());
@@ -2840,6 +2881,19 @@ fn stage_cue(text: &str) -> Option<String> {
     None
 }
 
+/// 角色承认玩家已经把东西拿走：“矿灯被你从我角上摘走了”。
+/// 这与“递给你”一样是接住玩家的动作，只是角色没亲手交。
+fn actor_accepts_user_take(text: &str) -> bool {
+    let Some(pos) = text.find("被你") else {
+        return false;
+    };
+    [
+        "摘走", "拿走", "抢走", "夺走", "抽走", "收走", "顺走", "摸走",
+    ]
+    .iter()
+    .any(|verb| text[pos..].contains(verb))
+}
+
 fn actor_takes_prop(text: &str, item: &str) -> bool {
     let mut markers = vec![format!("把{item}"), format!("将{item}")];
     // “她把图纸捞起来”里的“她”不是名字，仍按说话人自己处理。
@@ -2858,6 +2912,17 @@ fn actor_takes_prop(text: &str, item: &str) -> bool {
 }
 
 fn handoff_target(text: &str, present: &[String]) -> Option<String> {
+    // “拍在碎石上/铺在你面前”是把东西摊到玩家可用的工作面上，
+    // 不等于还攥在自己手里；后面玩家接着画、接着拿就不该再报冲突。
+    if ["拍在", "铺在", "摊在", "放在"]
+        .iter()
+        .any(|verb| text.contains(verb))
+        && ["碎石上", "石面上", "你面前", "你手边"]
+            .iter()
+            .any(|spot| text.contains(spot))
+    {
+        return Some("你".into());
+    }
     // “往你手边推/往你怀里塞”没有“递给/塞进”这种固定搭配，但语义上
     // 已经把东西交到玩家跟前；先认这一类朝向玩家的动作。
     if ["往你", "到你", "给你", "朝你"]
@@ -2936,6 +3001,24 @@ fn noun_before(text: &str, marker: &str) -> Option<String> {
 
 fn prop_names_match(a: &str, b: &str) -> bool {
     a == b || matches!((a, b), ("施工图", "图纸") | ("图纸", "施工图"))
+}
+
+/// 道具的口语别名只用于“确认这一段在说它”，不改账本名。
+/// 返回最后一次提及的位置和实际写法的字节长度。
+fn prop_mention_pos(text: &str, name: &str) -> Option<(usize, usize)> {
+    if let Some(pos) = text.rfind(name) {
+        return Some((pos, name.len()));
+    }
+    let aliases: &[&str] = match name {
+        "矿灯" => &["灯绳", "提灯", "灯罩"],
+        _ => &[],
+    };
+    for alias in aliases {
+        if let Some(pos) = text.rfind(alias) {
+            return Some((pos, alias.len()));
+        }
+    }
+    None
 }
 
 fn term_seen(term: &str, text: &str) -> bool {
@@ -3202,7 +3285,8 @@ fn is_evasive(text: &str) -> bool {
 fn looks_mechanical(noun: &str) -> bool {
     [
         "轴", "轮", "卡", "杆", "泵", "阀", "管", "绳", "链", "钩", "锁", "钳", "锹", "镐", "锤",
-        "锯", "车", "机", "表", "轨", "枕", "架", "板", "梁", "柱", "门", "窗",
+        "锯", "车", "机", "表", "轨", "枕", "架", "板", "梁", "柱", "门", "窗", "锈", "裂", "坏",
+        "碎", "断", "漏", "堵",
     ]
     .iter()
     .any(|suffix| noun.ends_with(suffix))
@@ -4498,6 +4582,54 @@ mod tests {
     }
 
     #[test]
+    fn actor_calling_the_lamp_by_its_cord_still_hands_it_over() {
+        let reply = actor(
+            "阿尔缇",
+            "我抬手把灯绳从角上摘下来，往你手里一塞。灯晃了两晃，光圈扫过井壁。",
+        );
+        let mut ledger = SceneLedger {
+            props: vec![PropFact {
+                name: "矿灯".into(),
+                owner: "阿尔缇".into(),
+                note: String::new(),
+            }],
+            contradictions: vec![Contradiction {
+                text:
+                    "「矿灯」账本最后在阿尔缇手里/身上；用户这一句却直接写“我拿矿灯照着斜井口，”。"
+                        .into(),
+                turn: 2,
+            }],
+            ..Default::default()
+        };
+        ledger.detect_prop_handoff(&[&reply], 2);
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+        assert!(ledger.contradictions.is_empty());
+    }
+
+    #[test]
+    fn last_prop_mention_wins_when_actor_takes_and_returns() {
+        let reply = actor(
+            "阿尔缇",
+            "我从你手里抽过图纸，翻过来看了看背面。看完把图纸折好，直接塞回你手里。",
+        );
+        let mut ledger = SceneLedger {
+            props: vec![PropFact {
+                name: "图纸".into(),
+                owner: "阿尔缇".into(),
+                note: String::new(),
+            }],
+            contradictions: vec![Contradiction {
+                text: "「图纸」账本最后在阿尔缇手里/身上；用户这一句却直接写“我在图纸背面画通风路线，”。".into(),
+                turn: 23,
+            }],
+            ..Default::default()
+        };
+        ledger.detect_prop_handoff(&[&reply], 23);
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+        assert!(ledger.contradictions.is_empty());
+    }
+
+    #[test]
     fn prop_aliases_are_normalized_to_one_owner() {
         let mut ledger = SceneLedger {
             props: vec![
@@ -4618,6 +4750,23 @@ mod tests {
     }
 
     #[test]
+    fn rusted_axle_is_not_a_stage_invention() {
+        let ledger = SceneLedger::default();
+        assert!(
+            ledger
+                .invented_stage_terms("堵得住。轴锈死了，得垫碎石推。")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn mine_tunnel_is_not_a_stage_invention() {
+        let ledger = SceneLedger::default();
+        let terms = ledger.invented_stage_terms("魔王城不排污水，矿洞里全是味儿。");
+        assert!(terms.is_empty(), "{terms:?}");
+    }
+
+    #[test]
     fn blocking_the_cave_mouth_is_not_a_stage_invention() {
         let ledger = SceneLedger {
             premise: "【地下迷宫入口】阿尔缇堵在门前，等主角画第一张施工图。".into(),
@@ -4687,6 +4836,117 @@ mod tests {
     }
 
     #[test]
+    fn plural_them_in_give_and_wait_phrases_is_not_pov_drift() {
+        for text in [
+            "矿灯被你从我角上摘走了，灯绳还晃着。清砂是装给他们看的。",
+            "堵得住。但不是现在——等他们下到中段，声音盖过去再动。",
+        ] {
+            let reply = actor("阿尔缇", text);
+            let mut ledger = SceneLedger {
+                pov: "first".into(),
+                present: vec!["阿尔缇".into()],
+                roles: vec![RoleFact {
+                    name: "阿尔缇".into(),
+                    role: "魔王之女".into(),
+                }],
+                ..Default::default()
+            };
+            ledger.detect_pov_drift(&[&reply], 5);
+            assert!(ledger.contradictions.is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn actor_pressing_the_blueprint_against_the_player_coat_clears_it() {
+        let reply = actor(
+            "阿尔缇",
+            "手隔着布按到你外套外侧，摸到纸角，往里一推，推到肋下。",
+        );
+        let mut ledger = SceneLedger {
+            props: vec![PropFact {
+                name: "图纸".into(),
+                owner: "阿尔缇".into(),
+                note: String::new(),
+            }],
+            contradictions: vec![Contradiction {
+                text: "「图纸」账本最后在阿尔缇手里/身上；用户这一句却直接写“我把图纸塞进外套里侧。”。".into(),
+                turn: 13,
+            }],
+            ..Default::default()
+        };
+        ledger.resolve_implicit_take(&[&reply], 13);
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+        assert!(ledger.contradictions.is_empty());
+    }
+
+    #[test]
+    fn actor_laying_the_blueprint_on_the_rubble_clears_the_conflict() {
+        let reply = actor(
+            "阿尔缇",
+            "图纸从我外套里侧抽出来，甩开，背面朝上拍在碎石上。炭笔跟着递过去。",
+        );
+        let mut ledger = SceneLedger {
+            props: vec![PropFact {
+                name: "图纸".into(),
+                owner: "阿尔缇".into(),
+                note: String::new(),
+            }],
+            contradictions: vec![Contradiction {
+                text: "「图纸」账本最后在阿尔缇手里/身上；用户这一句却直接写“我在图纸背面画通风路线，”。".into(),
+                turn: 23,
+            }],
+            ..Default::default()
+        };
+        ledger.detect_prop_handoff(&[&reply], 23);
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+        assert!(ledger.contradictions.is_empty());
+    }
+
+    #[test]
+    fn waiting_for_a_named_reviewer_is_not_player_pov() {
+        let reply = actor(
+            "阿尔缇",
+            "“审查官午后到，料槽这半截还没浇完。”我把纸往你面前一推，“你现在是让本公主停机等他，还是抢在凝之前浇完？”",
+        );
+        let mut ledger = SceneLedger {
+            pov: "first".into(),
+            present: vec!["阿尔缇".into()],
+            roles: vec![RoleFact {
+                name: "阿尔缇".into(),
+                role: "魔王之女".into(),
+            }],
+            ..Default::default()
+        };
+        ledger.detect_pov_drift(&[&reply], 30);
+        assert!(ledger.contradictions.is_empty());
+    }
+
+    #[test]
+    fn actor_accepting_the_user_took_the_lamp_clears_it() {
+        let reply = actor(
+            "阿尔缇",
+            "矿灯被你从我角上摘走了，灯绳还晃着。我愣了一下，把手缩回来。",
+        );
+        let mut ledger = SceneLedger {
+            props: vec![PropFact {
+                name: "矿灯".into(),
+                owner: "阿尔缇".into(),
+                note: String::new(),
+            }],
+            contradictions: vec![Contradiction {
+                text:
+                    "「矿灯」账本最后在阿尔缇手里/身上；用户这一句却直接写“我拿矿灯照着斜井口，”。"
+                        .into(),
+                turn: 2,
+            }],
+            ..Default::default()
+        };
+        ledger.detect_prop_handoff(&[&reply], 2);
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+        assert!(ledger.contradictions.is_empty());
+    }
+
+    #[test]
     fn actor_handing_the_blueprint_back_clears_the_conflict() {
         let reply = actor("阿尔缇", "我把图纸折好，直接塞回你手里，没多留一秒。");
         let mut ledger = SceneLedger {
@@ -4751,6 +5011,41 @@ mod tests {
                 .iter()
                 .all(|item| !item.text.contains("视角摇摆"))
         );
+    }
+
+    #[test]
+    fn named_female_third_with_a_pronoun_is_not_player_pov() {
+        let reply = actor(
+            "阿尔缇",
+            "莉泽蹲下去，她手套按在车板边上。我往前半步，挡住她起身的视线。",
+        );
+        let mut ledger = SceneLedger {
+            pov: "first".into(),
+            present: vec!["阿尔缇".into()],
+            roles: vec![RoleFact {
+                name: "阿尔缇".into(),
+                role: "魔王之女".into(),
+            }],
+            ..Default::default()
+        };
+        ledger.detect_pov_drift(&[&reply], 12);
+        assert!(ledger.contradictions.is_empty());
+    }
+
+    #[test]
+    fn actor_calling_the_players_coat_him_is_still_pov_drift() {
+        let reply = actor("阿尔缇", "我伸手把他外套前襟拢好，遮住图纸鼓出来的那块。");
+        let mut ledger = SceneLedger {
+            pov: "first".into(),
+            present: vec!["阿尔缇".into()],
+            roles: vec![RoleFact {
+                name: "阿尔缇".into(),
+                role: "魔王之女".into(),
+            }],
+            ..Default::default()
+        };
+        ledger.detect_pov_drift(&[&reply], 14);
+        assert!(!ledger.contradictions.is_empty());
     }
 
     #[test]

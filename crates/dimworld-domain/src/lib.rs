@@ -2461,7 +2461,8 @@ impl Default for GenerationPreset {
             // 推理模型会把隐藏推理也算进 max_tokens；300 的旧默认常被推理吃光，
             // 正文还没开始就 finish。1024 留出正文空间，同时仍限制单轮长度。
             max_tokens: 1024,
-            max_context: 8192,
+            // 320K 稳定长窗口；自动摘要在接近上限时才压缩，平时保留完整原文。
+            max_context: 327_680,
             // 默认提示词用中文写，且是“怎么写”的约束而不是一句英文开工令：
             // 卡里没有 system_prompt 的角色会直接吃这一段，英文指令容易把正文带成英文。
             system_prompt:

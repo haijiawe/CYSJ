@@ -1976,6 +1976,57 @@ pub(crate) async fn recall_group_chat_memory(
         .unwrap_or_default()
 }
 
+/// 自动摘要的触发线：上下文用到 75% 才压缩，避免 8K 时代留下的
+/// “每 16 条摘要一次”在 320K 窗口里过早丢掉原文。
+const AUTO_SUMMARY_TRIGGER_RATIO: f64 = 0.75;
+/// 压缩后保留的最近原文预算：约占窗口 12%，最少 6 条，最多 200 条。
+const AUTO_SUMMARY_KEEP_RATIO: f64 = 0.12;
+/// 上次压缩后至少再新增窗口 25% 的原文才再次压缩，避免贴着上限
+/// 每十几条就重跑一次大摘要。
+const AUTO_SUMMARY_MIN_NEW_RATIO: f64 = 0.25;
+
+fn plan_auto_summary(
+    token_costs: &[usize],
+    covered: usize,
+    threshold: usize,
+    max_context: usize,
+) -> Option<usize> {
+    if threshold == 0 || max_context == 0 {
+        return None;
+    }
+    let total = token_costs.len();
+    if total < threshold + 2 || total.saturating_sub(covered) < threshold {
+        return None;
+    }
+    let used: usize = token_costs.iter().sum();
+    let trigger = (max_context as f64 * AUTO_SUMMARY_TRIGGER_RATIO) as usize;
+    if used < trigger {
+        return None;
+    }
+    let new_since_last: usize = token_costs
+        .get(covered.min(total)..)
+        .unwrap_or_default()
+        .iter()
+        .sum();
+    let min_new = (max_context as f64 * AUTO_SUMMARY_MIN_NEW_RATIO) as usize;
+    if new_since_last < min_new {
+        return None;
+    }
+    // 保留最近一段完整原文，按 token 而不是按条数算；长回复不该把
+    // 预算一口气吃光，短回复也不该只留两三条。
+    let keep_budget = (max_context as f64 * AUTO_SUMMARY_KEEP_RATIO).max(600.0) as usize;
+    let mut keep = 0usize;
+    let mut kept_tokens = 0usize;
+    for cost in token_costs.iter().rev() {
+        kept_tokens += *cost;
+        keep += 1;
+        if kept_tokens >= keep_budget {
+            break;
+        }
+    }
+    Some(keep.clamp(6, 200))
+}
+
 /// 生成完成后按会话设置做自动摘要和增量向量索引。失败只记日志，不影响回复。
 pub(crate) fn spawn_auto_memory_maintenance(
     state: Arc<ApiState>,
@@ -1993,45 +2044,53 @@ pub(crate) fn spawn_auto_memory_maintenance(
             .iter()
             .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
             .count();
-        // 0 表示用户显式关闭；未设置时按默认 16 条触发，避免长聊只靠截断。
+        let token_costs: Vec<usize> = chat
+            .messages
+            .iter()
+            .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
+            .map(|m| state.engine.count_tokens(m.active_text()) + 4)
+            .collect();
+        // 0 表示用户显式关闭；未设置时默认 16 条，但只有上下文用到
+        // 75% 才会真正压缩，平时保留完整原文。
         let threshold = settings.auto_summarize_after.unwrap_or(16);
-        let keep_recent = threshold.clamp(2, 6);
-        if threshold > 0 && total >= threshold + keep_recent {
-            let covered = chat.auto_summary_count();
-            if total.saturating_sub(covered) >= threshold {
-                match state
-                    .engine
-                    .summarize_memory(&character, &chat_id, keep_recent)
-                    .await
-                {
-                    Ok(result) => {
-                        if let Ok(mut latest) = state.engine.store.load_chat(&character, &chat_id) {
-                            let mut latest_settings = latest.settings();
-                            latest_settings.memory_summary = Some(result.summary);
-                            latest.set_settings(&latest_settings);
-                            latest.set_auto_summary_count(total);
-                            if let Err(err) =
-                                state.engine.store.save_chat(&character, &chat_id, &latest)
-                            {
-                                tracing::warn!(
-                                    error = %err,
-                                    character,
-                                    chat = chat_id,
-                                    "自动摘要写入失败"
-                                );
-                            }
-                            settings = latest_settings;
+        if let Some(keep_recent) = plan_auto_summary(
+            &token_costs,
+            chat.auto_summary_count(),
+            threshold,
+            state.engine.config.max_context,
+        ) {
+            match state
+                .engine
+                .summarize_memory(&character, &chat_id, keep_recent)
+                .await
+            {
+                Ok(result) => {
+                    if let Ok(mut latest) = state.engine.store.load_chat(&character, &chat_id) {
+                        let mut latest_settings = latest.settings();
+                        latest_settings.memory_summary = Some(result.summary);
+                        latest.set_settings(&latest_settings);
+                        latest.set_auto_summary_count(total);
+                        if let Err(err) =
+                            state.engine.store.save_chat(&character, &chat_id, &latest)
+                        {
+                            tracing::warn!(
+                                error = %err,
+                                character,
+                                chat = chat_id,
+                                "自动摘要写入失败"
+                            );
                         }
+                        settings = latest_settings;
                     }
-                    Err(dimworld_core::EngineError::NotEnoughHistory) => {}
-                    Err(err) => {
-                        tracing::warn!(
-                            error = %err,
-                            character,
-                            chat = chat_id,
-                            "自动摘要失败"
-                        );
-                    }
+                }
+                Err(dimworld_core::EngineError::NotEnoughHistory) => {}
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        character,
+                        chat = chat_id,
+                        "自动摘要失败"
+                    );
                 }
             }
         }
@@ -2062,52 +2121,53 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
             Err(_) => return,
         };
         let settings = chat.settings();
-        let total = chat
+        let token_costs: Vec<usize> = chat
             .messages
             .iter()
             .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
-            .count();
-        // 0 表示用户显式关闭；未设置时按默认 16 条触发，避免长聊只靠截断。
+            .map(|m| state.engine.count_tokens(m.active_text()) + 4)
+            .collect();
+        // 与单聊同一条触发线：默认 16 条只是最小间隔，上下文到 75% 才压缩。
         let threshold = settings.auto_summarize_after.unwrap_or(16);
-        let keep_recent = threshold.clamp(2, 6);
-        if threshold > 0 && total >= threshold + keep_recent {
-            let covered = chat.auto_summary_count();
-            if total.saturating_sub(covered) >= threshold {
-                match state
-                    .engine
-                    .summarize_group_memory(&group_id, &chat_id, keep_recent, None)
-                    .await
-                {
-                    Ok(result) => {
-                        if let Ok(mut latest) =
-                            state.engine.store.load_group_chat(&group_id, &chat_id)
+        if let Some(keep_recent) = plan_auto_summary(
+            &token_costs,
+            chat.auto_summary_count(),
+            threshold,
+            state.engine.config.max_context,
+        ) {
+            match state
+                .engine
+                .summarize_group_memory(&group_id, &chat_id, keep_recent, None)
+                .await
+            {
+                Ok(result) => {
+                    if let Ok(mut latest) = state.engine.store.load_group_chat(&group_id, &chat_id)
+                    {
+                        let mut latest_settings = latest.settings();
+                        latest_settings.memory_summary = Some(result.summary);
+                        latest.set_settings(&latest_settings);
+                        latest.set_auto_summary_count(result.total_messages);
+                        if let Err(err) = state
+                            .engine
+                            .store
+                            .save_group_chat(&group_id, &chat_id, &latest)
                         {
-                            let mut latest_settings = latest.settings();
-                            latest_settings.memory_summary = Some(result.summary);
-                            latest.set_settings(&latest_settings);
-                            latest.set_auto_summary_count(result.total_messages);
-                            if let Err(err) = state
-                                .engine
-                                .store
-                                .save_group_chat(&group_id, &chat_id, &latest)
-                            {
-                                tracing::warn!(
-                                    error = %err,
-                                    group = group_id,
-                                    chat = chat_id,
-                                    "群自动摘要写回失败"
-                                );
-                            }
+                            tracing::warn!(
+                                error = %err,
+                                group = group_id,
+                                chat = chat_id,
+                                "群自动摘要写回失败"
+                            );
                         }
                     }
-                    Err(err) => {
-                        tracing::warn!(
-                            error = %err,
-                            group = group_id,
-                            chat = chat_id,
-                            "群自动摘要失败"
-                        );
-                    }
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        group = group_id,
+                        chat = chat_id,
+                        "群自动摘要失败"
+                    );
                 }
             }
         }
@@ -2228,5 +2288,25 @@ mod tests {
             ),
             "other"
         );
+    }
+
+    #[test]
+    fn auto_summary_waits_until_the_context_is_almost_full() {
+        let tokens = vec![150usize; 60];
+        assert_eq!(plan_auto_summary(&tokens, 0, 16, 327_680), None);
+        // 60 条、每条 150 token，只用了 9K，远没到 320K 的 75%；
+        // 同样的历史在旧 8K 窗口里已经该压缩了。
+        assert_eq!(plan_auto_summary(&tokens, 0, 16, 8_192), Some(7));
+    }
+
+    #[test]
+    fn auto_summary_keeps_a_recent_window_by_tokens() {
+        let tokens = vec![800usize; 400];
+        let keep = plan_auto_summary(&tokens, 0, 16, 327_680).expect("should compress");
+        // 320K 的 12% 约 39K，按 800 token/条约留 49 条。
+        assert!((45..=52).contains(&keep), "keep={keep}");
+        assert_eq!(plan_auto_summary(&tokens, 395, 16, 327_680), None);
+        // 压缩后只新增 50 条（40K）还不够 25% 窗口，不重复压缩。
+        assert_eq!(plan_auto_summary(&tokens, 350, 16, 327_680), None);
     }
 }

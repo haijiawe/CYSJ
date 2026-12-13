@@ -454,7 +454,9 @@ impl Default for EngineConfig {
             model: "gpt-4o-mini".into(),
             memory_model: None,
             api_base: String::new(),
-            max_context: 8192,
+            // 320K：模型本身支持 1M，但 300K 出头是长文质量更稳的区间；
+            // 真正接近上限时由自动摘要把旧消息压进长期记忆。
+            max_context: 327_680,
             reserved_tokens: 512,
             world_info_budget_ratio: 0.25,
             scan_depth: 2,

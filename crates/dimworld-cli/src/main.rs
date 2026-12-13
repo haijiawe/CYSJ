@@ -147,7 +147,10 @@ impl Default for Args {
                 .unwrap_or_default(),
             model: env_or(&["DIMWORLD_MODEL", "dimworld_MODEL"], "gpt-4o-mini"),
             memory_model: env_or(&["DIMWORLD_MEMORY_MODEL", "dimworld_MEMORY_MODEL"], ""),
-            max_context: env_parse(&["DIMWORLD_MAX_CONTEXT", "dimworld_MAX_CONTEXT"], 8192usize),
+            max_context: env_parse(
+                &["DIMWORLD_MAX_CONTEXT", "dimworld_MAX_CONTEXT"],
+                327_680usize,
+            ),
             tokenizer: env_or(&["DIMWORLD_TOKENIZER", "dimworld_TOKENIZER"], "auto"),
             recursive_world_info: env_flag(
                 &["DIMWORLD_WI_RECURSIVE", "dimworld_WI_RECURSIVE"],
@@ -411,7 +414,7 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--port 8000] [--provider openai|deepseek|claude|makersuite|custom]\n\
                      \x20             [--agent-workspace PATH]\n\
                      \x20             [--api-base URL] [--api-key KEY]\n\
-                     \x20             [--model NAME] [--max-context 8192]\n\
+                     \x20             [--model NAME] [--max-context 327680]\n\
                      \x20             [--tokenizer auto|estimate|cl100k|o200k]\n\
                      \x20             [--wi-recursive] [--wi-max-recursion-steps 3]\n\
                      \x20             [--wi-min-activations 0] [--wi-min-activations-depth-max 0]\n\

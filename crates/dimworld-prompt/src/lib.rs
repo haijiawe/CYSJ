@@ -139,7 +139,7 @@ pub struct PromptSettings {
 impl Default for PromptSettings {
     fn default() -> Self {
         Self {
-            max_context: 8192,
+            max_context: 327_680,
             reserved_tokens: 512,
             world_info_budget_ratio: 0.25,
             scan_depth: 2,
