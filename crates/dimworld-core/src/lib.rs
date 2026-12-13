@@ -965,7 +965,7 @@ impl Engine {
                 Some(id) => m.is_visible_to(id),
                 None => m.is_visible_to(""),
             })
-            .filter(|m| location.map_or(true, |location| message_visible_in_location(m, location)))
+            .filter(|m| location.is_none_or(|location| message_visible_in_location(m, location)))
             .collect();
         if visible.len() <= keep_recent {
             return Err(EngineError::NotEnoughHistory);
