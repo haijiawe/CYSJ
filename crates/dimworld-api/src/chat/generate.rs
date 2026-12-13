@@ -45,6 +45,8 @@ struct Generation {
     card: CharacterCard,
     chat: ChatFile,
     finish: FinishMode,
+    /// 这一拍的导演调度；生成后写进 header 的变化卡也用它。
+    beat_contract: Option<super::beat::BeatContract>,
     timed_world_info: dimworld_domain::TimedWorldInfo,
     /// 本轮实际激活的世界书 UID；收尾时带给前端执行 automationId。
     activated_world_info: Vec<u64>,
@@ -171,6 +173,31 @@ pub(crate) async fn generate(
         let note = ledger.render_for_actor(&card.name);
         combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&note));
     }
+    // 单聊的一拍调度：先让导演定“谁先动、要什么、挡着什么、用什么手段、
+    // 哪句话不说、这一拍改变什么”，再交给演员演。重生成/续写沿用上一拍
+    // 已存的同一张牌，避免换一张牌把人物动机洗掉。
+    let beat_contract = if state.engine.config.beat_plan
+        && request.mode == GenerateMode::Normal
+        && !request.novel
+        && !request.user_input.trim().is_empty()
+    {
+        super::beat::plan(
+            &state,
+            &card,
+            &chat,
+            request.user_input.trim(),
+            combined_author_note.as_deref(),
+        )
+        .await
+    } else {
+        super::beat::latest(&chat)
+    };
+    if let Some(contract) = &beat_contract {
+        combined_author_note = append_author_note(
+            combined_author_note.as_deref(),
+            Some(&contract.render_actor_note()),
+        );
+    }
 
     let round = Round {
         character_id: &character_id,
@@ -263,6 +290,7 @@ pub(crate) async fn generate(
         prompt_tokens: build.plan.stats.total_tokens,
         chat,
         finish,
+        beat_contract,
         character_id,
         chat_id,
         regex_rules,
@@ -929,11 +957,19 @@ fn commit_reply(
             }
             // 刚写进去的这一拍也要进账本。否则最后一轮的交接、钩子回收
             // 只存在于正文，header 仍停在上一拍，终局检查会误报“没解决”。
+            let mut header_dirty = false;
+            if let Some(contract) = generation.beat_contract.as_ref() {
+                super::beat::record(&mut generation.chat, contract, text);
+                header_dirty = true;
+            }
             if let Some(mut ledger) = super::continuity::SceneLedger::load(&generation.chat) {
                 let turn = director::current_turn(&generation.chat) as usize;
                 ledger.audit_latest_round(&generation.chat.messages, turn);
                 ledger.refresh_issues(turn);
                 ledger.apply_to_chat(&mut generation.chat);
+                header_dirty = true;
+            }
+            if header_dirty {
                 engine
                     .store
                     .save_chat(character_id, chat_id, &generation.chat)

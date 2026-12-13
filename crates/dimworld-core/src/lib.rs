@@ -446,6 +446,8 @@ pub struct EngineConfig {
     pub persona_description: String,
     /// 作者注释的 depth，默认 4。
     pub author_note_depth: usize,
+    /// 单聊生成前是否先跑一拍导演（BeatContract）。默认关闭，CLI 开启。
+    pub beat_plan: bool,
 }
 
 impl Default for EngineConfig {
@@ -471,6 +473,7 @@ impl Default for EngineConfig {
             user_name: "User".into(),
             persona_description: String::new(),
             author_note_depth: 4,
+            beat_plan: false,
         }
     }
 }

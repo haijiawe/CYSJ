@@ -1670,12 +1670,22 @@ impl SceneLedger {
         }
         for marker in ["炸", "爆炸", "死了", "尸体", "灭门", "血洗", "山崩", "地震"]
         {
-            if text.contains(marker) && !self.premise.contains(marker) {
-                match noun_before(text, marker) {
-                    Some(noun) if !known.contains(&noun) && !looks_mechanical(&noun) => push(noun),
-                    Some(_) => {}
-                    None => push(marker.to_string()),
-                }
+            let Some(pos) = text.find(marker) else {
+                continue;
+            };
+            if self.premise.contains(marker) {
+                continue;
+            }
+            // “锈死了/卡死了/累死了”里的“死”是程度补语，不是死亡事件。
+            // 前面的“都/也/已经”是停用字，noun_before 会截成单字，
+            // 所以这里直接看标记前六个字里有没有机械或夸张补语。
+            if marker == "死了" && is_figurative_death(&text[..pos]) {
+                continue;
+            }
+            match noun_before(text, marker) {
+                Some(noun) if !known.contains(&noun) && !looks_mechanical(&noun) => push(noun),
+                Some(_) => {}
+                None => push(marker.to_string()),
             }
         }
         let chars: Vec<char> = text.chars().collect();
@@ -3292,6 +3302,17 @@ fn looks_mechanical(noun: &str) -> bool {
     .any(|suffix| noun.ends_with(suffix))
 }
 
+/// “X死了”是不是口语程度补语。只用于豁免“死了”这个标记，
+/// 真正的“人死了/工人死了”仍要走事实检查。
+fn is_figurative_death(prefix: &str) -> bool {
+    const COMPLEMENTS: &[&str] = &[
+        "锈", "卡", "堵", "锁", "裂", "断", "坏", "冻", "烧", "憋", "挤", "压", "累", "笑", "急",
+        "吓", "气", "忙", "吵", "烦", "困", "馋", "撑",
+    ];
+    let tail: String = prefix.chars().rev().take(6).collect();
+    COMPLEMENTS.iter().any(|word| tail.contains(word))
+}
+
 fn looks_action_prefix(noun: &str) -> bool {
     noun.contains('朝')
         || noun.contains('向')
@@ -4752,10 +4773,27 @@ mod tests {
     #[test]
     fn rusted_axle_is_not_a_stage_invention() {
         let ledger = SceneLedger::default();
+        for text in [
+            "堵得住。轴锈死了，得垫碎石推。",
+            "那车轴都锈死了，推过去得喊四个人。",
+            "推之前说一声会死。",
+            "轴卡死了就卸轮，别硬掰。",
+            "跑了一天，累死了。",
+        ] {
+            let terms = ledger.invented_stage_terms(text);
+            assert!(terms.is_empty(), "{text} 不应被当成新地点/大事: {terms:?}");
+        }
+    }
+
+    #[test]
+    fn real_death_still_counts_as_an_irreversible_event() {
+        let ledger = SceneLedger::default();
+        let terms = ledger.invented_stage_terms("矿洞塌了，底下埋着的人全死了。");
         assert!(
-            ledger
-                .invented_stage_terms("堵得住。轴锈死了，得垫碎石推。")
-                .is_empty()
+            terms
+                .iter()
+                .any(|term| term == "死了" || term.contains('人')),
+            "{terms:?}"
         );
     }
 

@@ -123,6 +123,8 @@ struct Args {
     director: bool,
     /// 导演预算模式；不设时读 `dimworld_DIRECTOR_MODE`。
     director_mode: Option<String>,
+    /// 单聊生成前先跑一拍导演，产出 BeatContract；默认关闭。
+    beat_plan: bool,
     /// 允许跨域调用 API 的前端来源，可重复。空表示只认同源页面。
     cors_origin: Vec<String>,
 }
@@ -293,6 +295,7 @@ impl Default for Args {
                 .filter(|path| !path.as_os_str().is_empty()),
             director: env_flag(&["DIMWORLD_DIRECTOR", "dimworld_DIRECTOR"], false),
             director_mode: env_any(&["DIMWORLD_DIRECTOR_MODE", "dimworld_DIRECTOR_MODE"]),
+            beat_plan: env_flag(&["DIMWORLD_BEAT_PLAN", "dimworld_BEAT_PLAN"], false),
             cors_origin: env_any(&["DIMWORLD_CORS_ORIGIN", "dimworld_CORS_ORIGIN"])
                 .map(|value| {
                     value
@@ -363,6 +366,8 @@ fn parse_args() -> anyhow::Result<Args> {
                 args.director = mode != "off" && mode != "none" && mode != "0";
                 args.director_mode = Some(mode);
             }
+            "--beat-plan" => args.beat_plan = true,
+            "--no-beat-plan" => args.beat_plan = false,
             "--cors-origin" => args.cors_origin.push(value()?),
             "--persona" => args.persona_description = value()?,
             "--author-note-depth" => {
@@ -431,6 +436,7 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--allow-browser-local] [--allow-insecure-remote]\n\
                      \x20             [--mcp-config PATH]\n\
                      \x20             [--director|--no-director] [--director-mode full|economy|off]\n\
+                     \x20             [--beat-plan|--no-beat-plan]\n\
                      \x20             [--cors-origin http://localhost:5173 ...]\n\n\
                      环境变量（大写优先，小写 dimworld_* 兼容）:\n\
                      \x20         DIMWORLD_API_KEY / DIMWORLD_API_BASE / OPENAI_API_KEY / OPENAI_BASE_URL /\n\
@@ -440,7 +446,7 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20         DIMWORLD_AGENT_RUN_RETENTION / DIMWORLD_TOKEN / DIMWORLD_CORS_ORIGIN /\n\
                      \x20         DIMWORLD_ALLOW_BROWSER_LOCAL / DIMWORLD_ALLOW_INSECURE_REMOTE /\n\
                      \x20         DIMWORLD_AGENT_WORKSPACE / DIMWORLD_MCP_CONFIG /\n\
-                     \x20         DIMWORLD_DIRECTOR / DIMWORLD_DIRECTOR_MODE /\n\
+                     \x20         DIMWORLD_DIRECTOR / DIMWORLD_DIRECTOR_MODE / DIMWORLD_BEAT_PLAN /\n\
                      \x20         DIMWORLD_TTS_* / DIMWORLD_IMAGE_* / DIMWORLD_FREE_IMAGE_* / DIMWORLD_EMBEDDING_*\n\n\
                      协议族: openai-compatible / text-completion / anthropic / gemini；\n\
                      provider 可用 openai、deepseek、moonshot、openrouter、mistralai、groq、\n\
@@ -526,6 +532,7 @@ async fn main() -> anyhow::Result<()> {
         user_name: args.user_name.clone(),
         persona_description: args.persona_description.clone(),
         author_note_depth: args.author_note_depth,
+        beat_plan: args.beat_plan,
         ..Default::default()
     };
     config.preset.max_context = args.max_context;

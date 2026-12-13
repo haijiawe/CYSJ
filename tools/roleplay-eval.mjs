@@ -276,6 +276,7 @@ async function main() {
       const metadata = snapshot?.header?.chat_metadata || {};
       const ledger = metadata.dimworld_scene_ledger || {};
       const director = metadata.dimworld_director || {};
+      const beat = metadata.dimworld_beat || {};
       const issues = Array.isArray(ledger.issues) ? ledger.issues : [];
       const contradictions = Array.isArray(ledger.contradictions) ? ledger.contradictions : [];
       rows.push({ role: 'user', text: user });
@@ -301,6 +302,11 @@ async function main() {
           scene: director.scene || '',
           time: director.time || '',
           task_goal: director.task_goal || '',
+        },
+        beat: {
+          turn: beat.turn ?? null,
+          latest: beat.latest || null,
+          issues: Array.isArray(beat.issues) ? beat.issues : [],
         },
       });
       const issueMark = issues.length || contradictions.length ? `!${issues.length + contradictions.length}` : 'ok';
@@ -356,6 +362,11 @@ async function main() {
   const score100 = values.length === 5
     ? Math.round((values.reduce((sum, value) => sum + value, 0) / 25) * 100)
     : null;
+  const beatSummary = {
+    planned_turns: turnRows.filter((row) => row.beat.turn !== null).length,
+    issue_turns: turnRows.filter((row) => row.beat.issues.length).length,
+    issues: turnRows.flatMap((row) => row.beat.issues.map((issue) => ({ turn: row.index, issue }))),
+  };
   const report = {
     generated_at: new Date().toISOString(),
     base_url: baseUrl,
@@ -366,6 +377,7 @@ async function main() {
     retries: totalRetries,
     stats,
     stability,
+    beat: beatSummary,
     judge: judgeResult,
     judge_error: judgeError,
     score_100: score100,
