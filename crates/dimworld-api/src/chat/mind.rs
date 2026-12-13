@@ -118,12 +118,40 @@ pub(crate) async fn self_edit(
     text: &str,
     goal: Option<&str>,
 ) -> bool {
-    if std::env::var("DIMWORLD_MIND_SELF_EDIT").ok().as_deref() == Some("0") {
+    let Some(card) = self_edit_card(
+        model,
+        model_name,
+        chat,
+        actor_id,
+        actor_name,
+        text,
+        goal,
+    )
+    .await
+    else {
         return false;
+    };
+    put_card(chat, actor_id, card);
+    true
+}
+
+/// 只跑模型、返回新卡，不写 chat。分线可以把多个角色的复盘并发跑完，
+/// 再由主流程把卡逐张合并到最后一份 chat 里，避免并发写 header。
+pub(crate) async fn self_edit_card(
+    model: Arc<dyn ModelPort>,
+    model_name: &str,
+    chat: &ChatFile,
+    actor_id: &str,
+    actor_name: &str,
+    text: &str,
+    goal: Option<&str>,
+) -> Option<MindCard> {
+    if std::env::var("DIMWORLD_MIND_SELF_EDIT").ok().as_deref() == Some("0") {
+        return None;
     }
     let Some(previous) = MindBook::load(chat).and_then(|book| book.actors.get(actor_id).cloned())
     else {
-        return false;
+        return None;
     };
     let history = recent_history(chat, actor_id, 7);
     let mut request = self_edit_request(model_name, actor_name, &previous, &history, text, goal);
@@ -146,7 +174,8 @@ pub(crate) async fn self_edit(
                     "角色自写心智卡没有完整 JSON，加预算重试"
                 );
                 if attempt == 0 {
-                    request.max_tokens = Some(1200);
+                    request.max_tokens = Some(900);
+                    request.reasoning_effort = Some("none".to_string());
                 }
             }
             Err(err) => {
@@ -157,7 +186,8 @@ pub(crate) async fn self_edit(
                     "角色自写心智卡失败"
                 );
                 if attempt == 0 {
-                    request.max_tokens = Some(1200);
+                    request.max_tokens = Some(900);
+                    request.reasoning_effort = Some("none".to_string());
                 }
             }
         }
@@ -167,19 +197,35 @@ pub(crate) async fn self_edit(
             actor = actor_name,
             "角色自写心智卡两次都没有完整 JSON，保留账本归纳"
         );
-        return false;
+        return None;
     };
     let Some(mut card) = MindBook::load(chat).and_then(|book| book.actors.get(actor_id).cloned())
     else {
-        return false;
+        return None;
     };
     apply_self_update(&mut card, &value);
     card.turn = super::director::current_turn(chat) as usize;
     card.self_authored = true;
+    Some(card)
+}
+
+/// 把一张已经生成好的心智卡写回 chat header；不触发模型。
+pub(crate) fn put_card(chat: &mut ChatFile, actor_id: &str, card: MindCard) {
     let mut book = MindBook::load(chat).unwrap_or_default();
+    if let Some(existing) = book.actors.get(actor_id) {
+        // 后置复盘可能比下一拍晚回来；旧拍的卡不能盖掉新拍的卡。
+        if existing.turn > card.turn {
+            tracing::info!(
+                actor_id,
+                existing_turn = existing.turn,
+                card_turn = card.turn,
+                "心智卡比现有卡旧，跳过"
+            );
+            return;
+        }
+    }
     book.actors.insert(actor_id.to_string(), card);
     book.save(chat);
-    true
 }
 
 fn self_edit_request(
@@ -237,21 +283,31 @@ fn self_edit_request(
         ],
         temperature: 0.7,
         top_p: 0.9,
-        max_tokens: Some(1000),
+        max_tokens: Some(1200),
         // 自写卡是短复盘，但仍需要一次轻量思考：none 会把秘密写成“没有”，
-        // high 又会在上游长思考里超时。low 在 700 token 预算内能稳定出 JSON。
+        // high 又会在上游长思考里超时。low 配 1200 token 能稳定出 JSON；
+        // 万一被 reasoning 吃空，第二次才降为 none 保证有卡。
         reasoning_effort: Some("low".to_string()),
         ..Default::default()
     }
 }
 
 fn recent_history(chat: &ChatFile, actor_id: &str, limit: usize) -> String {
+    // 心智复盘也不该全知：角色只看见自己所在地点发生过的公开消息，
+    // 别的分线地点写了什么，不能进它的私密复盘。
+    let location = chat
+        .scene_state()
+        .map(|scene| scene.actor_location(actor_id).trim().to_string())
+        .unwrap_or_default();
     let mut rows = Vec::new();
     for message in chat.messages.iter().rev() {
         if message.is_system {
             continue;
         }
         if !message.is_user && !message.is_visible_to(actor_id) {
+            continue;
+        }
+        if !location.is_empty() && !super::scene::message_visible_at(message, actor_id, &location) {
             continue;
         }
         let body = message.active_text().trim();
@@ -538,6 +594,32 @@ mod tests {
     }
 
     #[test]
+    fn put_card_does_not_overwrite_a_newer_card() {
+        let mut chat = ChatFile::default();
+        put_card(
+            &mut chat,
+            "shen",
+            MindCard {
+                turn: 5,
+                desire: "新的".into(),
+                ..MindCard::default()
+            },
+        );
+        put_card(
+            &mut chat,
+            "shen",
+            MindCard {
+                turn: 3,
+                desire: "旧的后置卡".into(),
+                ..MindCard::default()
+            },
+        );
+        let book = MindBook::load(&chat).expect("心智卡应落盘");
+        assert_eq!(book.actors["shen"].turn, 5);
+        assert_eq!(book.actors["shen"].desire, "新的");
+    }
+
+    #[test]
     fn mind_card_keeps_previous_secret_when_no_new_private_fact() {
         let mut chat = chat_with_ledger();
         record(&mut chat, "shen", "沈照微", None, None);
@@ -595,6 +677,27 @@ mod tests {
         assert!(system.contains("secret 不是长期状态"));
         assert!(system.contains("公开握在手里的工具不算秘密"));
         assert!(system.contains("公开动作"));
+    }
+
+    #[test]
+    fn recent_history_does_not_leak_other_locations() {
+        let mut chat = ChatFile::default();
+        let mut here = ChatMessage::assistant("甲", "甲在齿轮室说的话。");
+        here.set_speaker_id("a");
+        here.extra["dimworld_scene_location"] = serde_json::json!("齿轮室");
+        let mut there = ChatMessage::assistant("乙", "乙在锅炉房说的话。");
+        there.set_speaker_id("b");
+        there.extra["dimworld_scene_location"] = serde_json::json!("锅炉房");
+        chat.messages.push(here);
+        chat.messages.push(there);
+        chat.header["chat_metadata"]["dimworld_scene_state"] = serde_json::json!({
+            "location": "齿轮室",
+            "present": ["a"],
+            "actor_locations": { "a": "齿轮室", "b": "锅炉房" }
+        });
+        let history = recent_history(&chat, "b", 4);
+        assert!(history.contains("乙在锅炉房说的话"));
+        assert!(!history.contains("甲在齿轮室说的话"));
     }
 
     #[test]

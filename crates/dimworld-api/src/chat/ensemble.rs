@@ -37,6 +37,9 @@ const ACTOR_MAX_TOKENS: u32 = 1600;
 const REACTION_MAX_TOKENS: u32 = 700;
 /// 旁听反应超过这个时间就放弃，不能让一个慢演员拖住整拍。
 const REACTION_TIMEOUT_SECS: u64 = 5;
+/// 心智复盘不产生正文，只更新角色底色；单个角色超过这个时间就放弃，
+/// 保留确定性归纳的旧卡，绝不把整拍拖到二十秒以上。
+const MIND_JOB_BUDGET: Duration = Duration::from_secs(12);
 /// 群聊演员必须尽快出正文；主模型如果是 high reasoning，单句要等十几秒。
 /// 默认给演员换低延迟模型，部署时可用 DIMWORLD_ACTOR_MODEL 覆盖。
 const DEFAULT_ACTOR_MODEL: &str = "workbuddy-ai/deepseek-v4.1-flash";
@@ -1751,6 +1754,7 @@ pub(crate) async fn generate_group_scene(
         let mut failed = 0usize;
         let mut baton_spoke = false;
         let mut reaction_lines = 0usize;
+        let mut mind_jobs: Vec<MindJob> = Vec::new();
 
         for (index, plan) in attempts.into_iter().enumerate() {
             if tx.is_closed() {
@@ -1978,12 +1982,19 @@ pub(crate) async fn generate_group_scene(
                         &present_ids_for_task,
                         draft.move_to.as_deref(),
                         false,
+                        true,
                     )
                     .await
                     {
                         Ok(chat) => {
                             message_count = chat.messages.len();
                             spoke += 1;
+                            mind_jobs.push(mind_job_for_reply(
+                                &state_for_task,
+                                &speaker_id,
+                                &speaker_name,
+                                &text,
+                            ));
                             if is_baton {
                                 baton_spoke = true;
                             }
@@ -2147,12 +2158,19 @@ pub(crate) async fn generate_group_scene(
                     &present_ids_for_task,
                     None,
                     false,
+                    true,
                 )
                 .await
                 {
                     Ok(chat) => {
                         message_count = chat.messages.len();
                         spoke += 1;
+                        mind_jobs.push(mind_job_for_reply(
+                            &state_for_task,
+                            &id,
+                            &name,
+                            &text,
+                        ));
                         spoke_ids.push(id.clone());
                         said.push(SaidLine {
                             speaker_id: id.clone(),
@@ -2480,6 +2498,7 @@ pub(crate) async fn generate_group_scene(
                 );
                 continue;
             };
+            let mind_job = offscreen_mind_job(&state_for_task, &prepared);
             let commit_started = Instant::now();
             if let Some(chat) = commit_offscreen_reply(
                 &state_for_task,
@@ -2491,6 +2510,7 @@ pub(crate) async fn generate_group_scene(
             {
                 message_count = chat.messages.len();
                 spoke += 1;
+                mind_jobs.push(mind_job);
                 tracing::info!(
                     location = location.as_str(),
                     actor = actor_id.as_str(),
@@ -2507,6 +2527,14 @@ pub(crate) async fn generate_group_scene(
         }
         quota.settle().await;
         drop(_generation_lease);
+        // 心智复盘不产生正文，也不影响下一拍能否开始；放到响应关闭后
+        // 再跑。它自己重新抢同一把会话锁，拿不到就保留确定性旧卡。
+        spawn_offscreen_mind_jobs(
+            &state_for_task,
+            &group_id_for_task,
+            &chat_id_for_task,
+            mind_jobs,
+        );
 
         spawn_scene_memory(
             &state_for_task,
@@ -4372,6 +4400,17 @@ struct PreparedOffscreen {
     present_ids: Vec<String>,
 }
 
+/// 分线心智复盘只带“这个角色自己的最后一句话”，模型调用可以并发；
+/// 结果最后由主流程合并进同一份 chat，避免多个 header 写回互相覆盖。
+#[derive(Debug, Clone)]
+struct MindJob {
+    actor_id: String,
+    actor_name: String,
+    text: String,
+    model: String,
+    goal: Option<String>,
+}
+
 /// 演员的 `move_to` 只该是地点名，不该带“检查阀门”“找福斯”“守着”这类动作。
 /// 模型经常把“我到了锅炉房检查阀门”整句塞进来；不清理会让同一个地点在
 /// `actor_locations` 里裂成“锅炉房”和“锅炉房检查阀门”两个场景。
@@ -4707,6 +4746,42 @@ async fn prepare_offscreen_tick(
     })
 }
 
+fn mind_job_for_reply(
+    state: &ApiState,
+    actor_id: &str,
+    actor_name: &str,
+    text: &str,
+) -> MindJob {
+    let actor = state.engine.store.load_actor(actor_id).ok();
+    let model = actor
+        .as_ref()
+        .and_then(|actor| actor.model.as_deref())
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(actor_model);
+    let goal = actor
+        .as_ref()
+        .map(|actor| actor.goal.trim().to_string())
+        .filter(|goal| !goal.is_empty());
+    MindJob {
+        actor_id: actor_id.to_string(),
+        actor_name: actor_name.to_string(),
+        text: text.to_string(),
+        model,
+        goal,
+    }
+}
+
+fn offscreen_mind_job(state: &ApiState, prepared: &PreparedOffscreen) -> MindJob {
+    mind_job_for_reply(
+        state,
+        &prepared.actor_id,
+        &prepared.actor_name,
+        &prepared.text,
+    )
+}
+
 /// 分线落盘只允许串行：每个地点拿自己的草稿重新读盘、追加一条消息、
 /// 再保存。这样两个地点同一拍生成时不会互相覆盖 chat 文件。
 async fn commit_offscreen_reply(
@@ -4744,9 +4819,124 @@ async fn commit_offscreen_reply(
         &present_ids,
         None,
         true,
+        true,
     )
     .await
     .ok()
+}
+
+/// 把心智复盘放到响应之后跑。模型调用阶段不占会话锁，避免用户
+/// 紧接着发下一拍时被“正在生成”挡住；只有最后合并落盘的一小段
+/// 才抢锁，抢不到就放弃，旧卡保留。
+fn spawn_offscreen_mind_jobs(
+    state: &Arc<ApiState>,
+    group_id: &str,
+    chat_id: &str,
+    jobs: Vec<MindJob>,
+) {
+    if jobs.is_empty() {
+        return;
+    }
+    let state = state.clone();
+    let group_id = group_id.to_owned();
+    let chat_id = chat_id.to_owned();
+    tokio::spawn(async move {
+        run_offscreen_mind_jobs(&state, &group_id, &chat_id, jobs).await;
+    });
+}
+
+/// 分线台词已经按地点顺序落盘；心智复盘只读生成时那份 chat，可以多个
+/// 角色同时跑。模型阶段不占锁；全部算完后重新抢锁、重新读最新 chat，
+/// 再合并写一次。这样既不会阻塞下一拍，也不会用旧快照覆盖新消息。
+async fn run_offscreen_mind_jobs(
+    state: &Arc<ApiState>,
+    group_id: &str,
+    chat_id: &str,
+    jobs: Vec<MindJob>,
+) {
+    if jobs.is_empty() {
+        return;
+    }
+    let started = Instant::now();
+    let Some(base) = state
+        .engine
+        .store
+        .load_group_chat(group_id, chat_id)
+        .ok()
+    else {
+        tracing::warn!("分线：心智复盘读取最终 chat 失败");
+        return;
+    };
+    let model = state.engine.model.clone();
+    let futures = jobs.into_iter().map(|job| {
+        let model = model.clone();
+        let chat = base.clone();
+        async move {
+            let card = tokio::time::timeout(
+                MIND_JOB_BUDGET,
+                super::mind::self_edit_card(
+                    model,
+                    &job.model,
+                    &chat,
+                    &job.actor_id,
+                    &job.actor_name,
+                    &job.text,
+                    job.goal.as_deref(),
+                ),
+            )
+            .await
+            .ok()
+            .flatten();
+            (job, card)
+        }
+    });
+    let results = join_all(futures).await;
+
+    let lease_group = group_id.to_owned();
+    let lease_chat = chat_id.to_owned();
+    let lease = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .try_lock_generation("group", &lease_group, &lease_chat)
+                .map_err(ApiError::from_store)
+        })
+        .await;
+    let Ok(Some(_lease)) = lease else {
+        tracing::info!("分线：下一拍已开始，跳过后置心智落盘");
+        return;
+    };
+    let Some(mut latest) = state
+        .engine
+        .store
+        .load_group_chat(group_id, chat_id)
+        .ok()
+    else {
+        tracing::warn!("分线：心智复盘读取最新 chat 失败");
+        return;
+    };
+    let mut updated = 0usize;
+    for (job, card) in results {
+        if let Some(card) = card {
+            super::mind::put_card(&mut latest, &job.actor_id, card);
+            updated += 1;
+        }
+    }
+    if updated > 0 {
+        if let Err(err) = state
+            .engine
+            .store
+            .save_group_chat(group_id, chat_id, &latest)
+        {
+            tracing::warn!(error = %err, "分线：心智卡合并落盘失败");
+        }
+    }
+    tracing::info!(
+        count = updated,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "分线：心智并发完成"
+    );
 }
 
 fn spawn_scene_memory(
@@ -4847,6 +5037,7 @@ async fn commit_actor_reply(
     present_ids: &[String],
     move_to: Option<&str>,
     offscreen: bool,
+    defer_mind: bool,
 ) -> Result<ChatFile, String> {
     let mut chat = engine
         .store
@@ -4928,16 +5119,18 @@ async fn commit_actor_reply(
         beat_contract,
         actor_goal.as_deref(),
     );
-    super::mind::self_edit(
-        engine.model.clone(),
-        &mind_model,
-        &mut chat,
-        speaker_id,
-        &display_name,
-        text,
-        actor_goal.as_deref(),
-    )
-    .await;
+    if !defer_mind {
+        super::mind::self_edit(
+            engine.model.clone(),
+            &mind_model,
+            &mut chat,
+            speaker_id,
+            &display_name,
+            text,
+            actor_goal.as_deref(),
+        )
+        .await;
+    }
     chat.set_timed_world_info(timed_world_info);
     engine
         .store
