@@ -13,9 +13,10 @@ use serde::{Deserialize, Serialize};
 use crate::{AgentRun, now_ms, run_store::RunStoreError};
 
 const JOURNAL_VERSION: u32 = 1;
-const JOURNAL_KIND: &str = "agent/run.checkpoint";
+pub const CHECKPOINT_KIND: &str = "agent/run.checkpoint";
+pub const STEER_KIND: &str = "agent/run.steer";
 
-/// 一行运行日志。`run` 是当时完整的轨迹快照，投影时取最后一条。
+/// 一行运行日志。checkpoint 带完整轨迹；steer 只带一条插话文本。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JournalEvent {
     pub v: u32,
@@ -24,7 +25,10 @@ pub struct JournalEvent {
     pub ts: u64,
     pub run_id: String,
     pub kind: String,
-    pub run: AgentRun,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<AgentRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 /// 一个 run 的只追加日志。目录布局：`<root>/<run-id>.jsonl`。
@@ -57,20 +61,49 @@ impl RunJournal {
         if run.id.trim().is_empty() {
             return Err(RunStoreError::InvalidId(run.id.clone()));
         }
+        self.append_event(JournalEvent {
+            v: JOURNAL_VERSION,
+            seq: 0,
+            id: String::new(),
+            ts: 0,
+            run_id: run.id.clone(),
+            kind: CHECKPOINT_KIND.to_string(),
+            run: Some(run.clone()),
+            text: None,
+        })
+    }
+
+    /// 追加一条运行中插话。它不携带轨迹，只进入待投递队列；
+    /// 下一次 checkpoint 之前没有被消费的插话会在恢复时重新投递。
+    pub fn append_steer(&self, run_id: &str, text: &str) -> Result<u64, RunStoreError> {
+        if run_id.trim().is_empty() {
+            return Err(RunStoreError::InvalidId(run_id.to_string()));
+        }
+        if text.trim().is_empty() {
+            return Err(RunStoreError::Journal("插话内容不能为空".into()));
+        }
+        self.append_event(JournalEvent {
+            v: JOURNAL_VERSION,
+            seq: 0,
+            id: String::new(),
+            ts: 0,
+            run_id: run_id.to_string(),
+            kind: STEER_KIND.to_string(),
+            run: None,
+            text: Some(text.to_string()),
+        })
+    }
+
+    fn append_event(&self, mut event: JournalEvent) -> Result<u64, RunStoreError> {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
         self.repair_partial_tail()?;
         let seq = self.last_seq()?.map_or(1, |seq| seq.saturating_add(1));
-        let event = JournalEvent {
-            v: JOURNAL_VERSION,
-            seq,
-            id: uuid::Uuid::new_v4().to_string(),
-            ts: now_ms(),
-            run_id: run.id.clone(),
-            kind: JOURNAL_KIND.to_string(),
-            run: run.clone(),
-        };
+        event.v = JOURNAL_VERSION;
+        event.seq = seq;
+        event.id = uuid::Uuid::new_v4().to_string();
+        event.ts = now_ms();
         let mut line = serde_json::to_vec(&event)?;
         line.push(b'\n');
         let mut file = OpenOptions::new()
@@ -130,7 +163,7 @@ impl RunJournal {
                     if event.v != JOURNAL_VERSION {
                         return Err(RunStoreError::JournalVersion(event.v));
                     }
-                    if event.kind != JOURNAL_KIND {
+                    if event.kind != CHECKPOINT_KIND && event.kind != STEER_KIND {
                         continue;
                     }
                     events.push(event);
@@ -188,9 +221,6 @@ impl RunJournal {
                 if event.v != JOURNAL_VERSION {
                     return Err(RunStoreError::JournalVersion(event.v));
                 }
-                if event.kind != JOURNAL_KIND {
-                    return self.last_event_from_full_scan();
-                }
                 Ok(Some(event))
             }
             Err(_err) if start > 0 => self.last_event_from_full_scan(),
@@ -204,7 +234,11 @@ impl RunJournal {
 
     /// 投影出最新一次 checkpoint 的轨迹。
     pub fn last(&self) -> Result<Option<AgentRun>, RunStoreError> {
-        Ok(self.last_event()?.map(|event| event.run))
+        Ok(self
+            .read_events()?
+            .into_iter()
+            .rev()
+            .find_map(|event| event.run))
     }
 
     /// 按事件顺序投影出每个 checkpoint 的轨迹。用于审计和分支选择。
@@ -212,7 +246,7 @@ impl RunJournal {
         Ok(self
             .read_events()?
             .into_iter()
-            .map(|event| event.run)
+            .filter_map(|event| event.run)
             .collect())
     }
 
@@ -223,8 +257,21 @@ impl RunJournal {
         Ok(events
             .into_iter()
             .rev()
-            .find(|event| at_seq.is_none_or(|seq| event.seq <= seq))
-            .map(|event| event.run))
+            .filter(|event| at_seq.is_none_or(|seq| event.seq <= seq))
+            .find_map(|event| event.run))
+    }
+
+    /// 最后一份 checkpoint 之后还没有被消费的插话。恢复时重新注入，
+    /// 已经跨过 checkpoint 的插话视为已投递，避免重复说两遍。
+    pub fn pending_steers(&self) -> Result<Vec<String>, RunStoreError> {
+        let events = self.read_events()?;
+        let last_checkpoint = events.iter().rposition(|event| event.run.is_some());
+        let start = last_checkpoint.map_or(0, |index| index + 1);
+        Ok(events[start..]
+            .iter()
+            .filter(|event| event.kind == STEER_KIND)
+            .filter_map(|event| event.text.clone())
+            .collect())
     }
 }
 
@@ -281,6 +328,26 @@ mod tests {
     }
 
     #[test]
+    fn keeps_steers_until_the_next_checkpoint() {
+        let root = root();
+        let journal = RunJournal::new(&root, "run-1").unwrap();
+        assert_eq!(journal.append(&run("run-1", "first", 10)).unwrap(), 1);
+        assert_eq!(journal.append_steer("run-1", "先查北门").unwrap(), 2);
+        assert_eq!(journal.append_steer("run-1", "别动南门").unwrap(), 3);
+        assert_eq!(
+            journal.pending_steers().unwrap(),
+            vec!["先查北门".to_string(), "别动南门".to_string()]
+        );
+        assert_eq!(journal.append(&run("run-1", "second", 20)).unwrap(), 4);
+        assert!(journal.pending_steers().unwrap().is_empty());
+        assert_eq!(
+            journal.last().unwrap().unwrap().answer.as_deref(),
+            Some("second")
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn rejects_an_unknown_event_version() {
         let root = root();
         let journal = RunJournal::new(&root, "run-1").unwrap();
@@ -291,8 +358,9 @@ mod tests {
             id: "event-1".into(),
             ts: 1,
             run_id: "run-1".into(),
-            kind: JOURNAL_KIND.into(),
-            run: run("run-1", "x", 1),
+            kind: CHECKPOINT_KIND.into(),
+            run: Some(run("run-1", "x", 1)),
+            text: None,
         })
         .unwrap();
         event["v"] = serde_json::json!(2);
@@ -315,8 +383,9 @@ mod tests {
             id: "event-1".into(),
             ts: 1,
             run_id: "run-1".into(),
-            kind: JOURNAL_KIND.into(),
-            run: run("run-1", "x", 1),
+            kind: CHECKPOINT_KIND.into(),
+            run: Some(run("run-1", "x", 1)),
+            text: None,
         })
         .unwrap();
         fs::write(journal.path(), format!("{line}\n{{\"v\":")).unwrap();

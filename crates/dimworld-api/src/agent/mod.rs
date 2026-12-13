@@ -925,6 +925,27 @@ async fn prepare_resume(
         runtime
     };
     let system = agent_system_with_image_facts(&state.services, body.system);
+    // 进程重启会丢掉内存里的插话队列；从日志补回最后 checkpoint 之后的部分。
+    let pending_steers = {
+        let store = agent_run_store(state);
+        let run_id = id.to_string();
+        tokio::task::spawn_blocking(move || {
+            let journal = store.journal_for(&run_id)?;
+            journal.pending_steers()
+        })
+        .await
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("读取待投递插话失败: {err}"),
+            )
+        })?
+        .map_err(run_store_error)?
+    };
+    let steer = AgentSteer::default();
+    for text in pending_steers {
+        steer.push(text);
+    }
     let request = AgentRunRequest {
         goal: prior.goal.clone(),
         system,
@@ -932,7 +953,7 @@ async fn prepare_resume(
         actor_id: body.actor_id,
         chat_id: body.chat_id,
         run_id: None,
-        steer: Some(AgentSteer::default()),
+        steer: Some(steer),
     };
     Ok(PreparedResume {
         runtime,
@@ -1258,6 +1279,23 @@ pub async fn steer_run(
             "这一轮已经结束了，插话没送进去；想继续就发一条新的",
         ));
     };
+    // 先落日志再进内存队列：进程在下一步之前崩溃，恢复时还能把这条插话补投。
+    let store = agent_run_store(&state);
+    let run_id = id.clone();
+    let text = text.to_string();
+    let persisted = text.clone();
+    tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&run_id)?;
+        journal.append_steer(&run_id, &persisted)
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("插话落盘失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
     let pending = steer.push(text);
     Ok(Json(json!({"id": id, "steered": true, "pending": pending})))
 }
