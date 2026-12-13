@@ -1729,6 +1729,111 @@ impl Tool for ObservationReadTool {
     }
 }
 
+struct ContextSearchTool {
+    store: FileAgentRunStore,
+}
+
+#[async_trait]
+impl Tool for ContextSearchTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "context.search",
+            "搜索当前运行已登记的上下文压缩块摘要；命中的 id 可用 context.restore 取回原文。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "摘要关键词；空表示列出全部块"}
+                }
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
+        if context.run_id.trim().is_empty() {
+            return Err(ToolError::Failed("当前运行没有 run_id，无法检索上下文".into()));
+        }
+        let query = arguments
+            .get("query")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let store = self.store.clone();
+        let run_id = context.run_id.clone();
+        let search_query = query.clone();
+        let hits = tokio::task::spawn_blocking(move || {
+            let journal = store.journal_for(&run_id)?;
+            journal
+                .context_ledger()
+                .map(|ledger| ledger.search(&search_query))
+        })
+        .await
+        .map_err(|err| ToolError::Failed(format!("检索上下文任务失败: {err}")))?
+        .map_err(|err| ToolError::Failed(err.to_string()))?;
+        Ok(json!({"query": query, "count": hits.len(), "hits": hits}))
+    }
+}
+
+struct ContextRestoreTool {
+    store: FileAgentRunStore,
+}
+
+#[async_trait]
+impl Tool for ContextRestoreTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::new(
+            "context.restore",
+            "按块 id 取回被压缩区间的 checkpoint 与插话原文；原文来自只追加日志，不是摘要。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "block_id": {"type": "string", "description": "context.search 返回的块 id"}
+                },
+                "required": ["block_id"]
+            }),
+            ToolPermission::Read,
+        )
+    }
+
+    async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
+        if context.run_id.trim().is_empty() {
+            return Err(ToolError::Failed("当前运行没有 run_id，无法恢复上下文".into()));
+        }
+        let block_id = arguments
+            .get("block_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| ToolError::InvalidArguments("block_id 不能为空".into()))?
+            .to_string();
+        let store = self.store.clone();
+        let run_id = context.run_id.clone();
+        let lookup_id = block_id.clone();
+        let restored = tokio::task::spawn_blocking(move || {
+            let journal = store.journal_for(&run_id)?;
+            let block = journal.context_block(&lookup_id)?;
+            let Some(block) = block else {
+                return Ok::<Option<Value>, RunStoreError>(None);
+            };
+            let events = journal.read_events()?;
+            let runs = events
+                .iter()
+                .filter(|event| block.covers(event.seq))
+                .filter_map(|event| event.run.clone())
+                .collect::<Vec<_>>();
+            let steers = events
+                .iter()
+                .filter(|event| block.covers(event.seq))
+                .filter_map(|event| event.text.clone())
+                .collect::<Vec<_>>();
+            Ok(Some(json!({"block": block, "runs": runs, "steers": steers})))
+        })
+        .await
+        .map_err(|err| ToolError::Failed(format!("恢复上下文任务失败: {err}")))?
+        .map_err(|err| ToolError::Failed(err.to_string()))?;
+        restored.ok_or_else(|| ToolError::Failed(format!("上下文块不存在: {block_id}")))
+    }
+}
+
 struct DiceRollTool;
 #[async_trait]
 impl Tool for DiceRollTool {
@@ -2374,6 +2479,12 @@ fn build_registry(state: &Arc<ApiState>) -> Result<ToolRegistry, ApiError> {
         .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err))?;
     let mut builtins: Vec<Arc<dyn Tool>> = vec![
         Arc::new(ObservationReadTool {
+            store: agent_run_store(state),
+        }),
+        Arc::new(ContextSearchTool {
+            store: agent_run_store(state),
+        }),
+        Arc::new(ContextRestoreTool {
             store: agent_run_store(state),
         }),
         Arc::new(ChatSearchTool {
