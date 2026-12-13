@@ -20,8 +20,8 @@ use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
     AgentRunLimits, AgentRunRequest, AgentRuntime, AgentSteer, AgentTeam, AgentToolProfile,
     ApprovalGate, ApprovalRequest, FileAgentRunStore, LayeredPlanner, RunStoreError, SandboxPolicy,
-    TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolRegistry,
-    ToolSpec,
+    SubagentPool, TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission,
+    ToolRegistry, ToolSpec, install_subagent,
 };
 use dimworld_contract::OkResponse;
 use dimworld_domain::{
@@ -724,16 +724,37 @@ async fn prepare_run(
     let run_id = uuid::Uuid::new_v4().to_string();
     let cancellation = AgentCancellation::new();
 
-    let registry = filter_registry_by_profile(build_registry(state)?, tool_profile)?;
+    let mut registry = filter_registry_by_profile(build_registry(state)?, tool_profile)?;
     let role_profile = resolve_agent_role_profile(state, body.role.as_deref())?;
     let model_name = role_profile
         .model
         .clone()
         .unwrap_or_else(|| state.engine.config.model.clone());
-    let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
+    let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name.clone())
         .with_limits(max_output_tokens, 0.2)
         .with_reasoning_effort(role_profile.reasoning_effort.clone())
         .with_context_budget(role_profile.max_context);
+    if tool_profile == AgentToolProfile::All {
+        // 只有全量画像装配子代理；角色扮演、值守等窄画像不把递归委托
+        // 放进模型手里，避免一个日常对话突然开出一棵收费子树。
+        let child_planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
+            .with_limits(max_output_tokens, 0.2)
+            .with_reasoning_effort(role_profile.reasoning_effort.clone())
+            .with_context_budget(role_profile.max_context);
+        install_subagent(
+            &mut registry,
+            Arc::new(child_planner),
+            policy.clone(),
+            SubagentPool::new(2, 2),
+            Some(agent_run_store(state)),
+        )
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("装配子代理失败: {err}"),
+            )
+        })?;
+    }
     let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
         .with_cancellation(cancellation.clone());
     // 流式运行把写工具审批交给浏览器；非流式运行没有承接方，不挂 gate。
@@ -977,7 +998,7 @@ async fn prepare_resume(
         max_repair_attempts,
         tool_profile,
     };
-    let registry = match filter_registry_by_profile(build_registry(state)?, tool_profile) {
+    let mut registry = match filter_registry_by_profile(build_registry(state)?, tool_profile) {
         Ok(registry) => registry,
         Err(err) => {
             quota.settle_agent().await;
@@ -989,10 +1010,29 @@ async fn prepare_resume(
         .model
         .clone()
         .unwrap_or_else(|| state.engine.config.model.clone());
-    let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
+    let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name.clone())
         .with_limits(900, 0.2)
-        .with_reasoning_effort(role_profile.reasoning_effort)
+        .with_reasoning_effort(role_profile.reasoning_effort.clone())
         .with_context_budget(role_profile.max_context);
+    if tool_profile == AgentToolProfile::All {
+        let child_planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
+            .with_limits(900, 0.2)
+            .with_reasoning_effort(role_profile.reasoning_effort)
+            .with_context_budget(role_profile.max_context);
+        if let Err(err) = install_subagent(
+            &mut registry,
+            Arc::new(child_planner),
+            policy.clone(),
+            SubagentPool::new(2, 2),
+            Some(agent_run_store(state)),
+        ) {
+            quota.settle_agent().await;
+            return Err(ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("装配子代理失败: {err}"),
+            ));
+        }
+    }
     let cancellation = AgentCancellation::new();
     let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
         .with_cancellation(cancellation.clone());

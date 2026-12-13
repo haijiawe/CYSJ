@@ -30,6 +30,7 @@ pub mod run_journal;
 mod run_store;
 #[path = "run/runtime.rs"]
 mod runtime;
+pub mod subagent;
 pub mod team;
 
 #[cfg(test)]
@@ -49,6 +50,10 @@ pub use process_sandbox::{ProcessSandbox, ProcessSandboxConfig};
 pub use run_journal::{HookAudit, JournalEvent, RunJournal};
 pub use run_store::{FileAgentRunStore, RunStoreError};
 pub use runtime::AgentRuntime;
+pub use subagent::{
+    CODE_DEPTH_EXCEEDED, DEFAULT_MAX_ACTIVE, DEFAULT_MAX_DEPTH, SubagentPool, SubagentTool,
+    TOOL_NAME as SUBAGENT_TOOL_NAME, install_subagent,
+};
 pub use team::{AgentTeam, TeamMember, TeamMemberRun, TeamRun};
 
 /// 工具对运行层的权限声明。运行层不执行未声明的副作用。
@@ -295,6 +300,16 @@ impl ToolRegistry {
 
     pub fn specs(&self) -> Vec<ToolSpec> {
         self.tools.values().map(|tool| tool.spec()).collect()
+    }
+
+    /// 复制一份注册表并去掉指定工具。子代理用它在每层移除旧的
+    /// `subagent`，再按新的深度装一份新的，避免无限递归。
+    pub fn without(&self, names: &[&str]) -> Self {
+        let mut tools = self.tools.clone();
+        for name in names {
+            tools.remove(*name);
+        }
+        Self { tools }
     }
 
     pub async fn call(
