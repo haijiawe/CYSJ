@@ -56,6 +56,7 @@ import { initCreator } from "./creator.ts";
 import { initIntermission } from "./intermission.ts";
 import { initVoice } from "./voice.ts";
 import { initComposerControls } from "./composer-controls.ts";
+import { initMindPanel } from "./mind.ts";
 import { initHooks } from "./hooks.ts";
 import { initNovelMode } from "./novel.ts";
 import {
@@ -385,6 +386,7 @@ export function setTab(name: string) {
 export async function boot() {
   bind();
   initComposerControls();
+  initMindPanel();
   initHooks();
   initNovelMode();
   initVoice();
@@ -433,7 +435,7 @@ export async function boot() {
     await initScenes();
     renderServiceBadges();
     const requestedTab = new URLSearchParams(location.search).get("tab");
-    if (requestedTab && ["character", "world", "memory", "preset", "tools"].includes(requestedTab)) setTab(requestedTab);
+    if (requestedTab && ["character", "world", "memory", "mind", "preset", "tools"].includes(requestedTab)) setTab(requestedTab);
   } catch (err: unknown) {
     setStatus("连接失败", true);
     showEmptyChat("后端没有响应", "确认 dimworld-cli 正在运行，并且页面和 API 同源。");

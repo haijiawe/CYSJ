@@ -961,3 +961,48 @@ textarea.field-input{resize:vertical;min-height:60px}
   color:var(--ink);font-family:var(--ui);font-size:15.5px;line-height:2.02;
 }
 .messages.novel-mode .novel-live .bubble-content{display:block}
+
+/* 心智页：角色心智卡、这一拍调度与离场自走 */
+.mind-list,.offscreen-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.mind-card,.offscreen-card{
+  padding:13px 14px;border:1px solid var(--line);border-radius:10px;
+  background:rgba(236,227,212,.018);
+}
+.mind-card-head,.offscreen-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mind-avatar{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
+  width:26px;height:26px;border:1px solid var(--line-strong);border-radius:50%;
+  color:var(--brass);font-family:var(--ui);font-size:12px;line-height:1;
+}
+.mind-name,.offscreen-name{color:var(--ink);font-family:var(--ui);font-size:14px;font-weight:600}
+.mind-mood{
+  padding:1px 7px;border:1px solid rgba(194,100,69,.35);border-radius:999px;
+  color:var(--rust);font-family:var(--ui);font-size:10px;letter-spacing:.06em;
+}
+.mind-turn{margin-left:auto;color:var(--faint);font-family:var(--ui);font-size:10px;font-variant-numeric:tabular-nums}
+.mind-rows{margin-top:9px;display:flex;flex-direction:column;gap:6px}
+.mind-row,.offscreen-row{display:flex;align-items:flex-start;gap:9px;font-family:var(--ui);font-size:12.5px;line-height:1.65}
+.mind-key{
+  flex:0 0 58px;color:var(--faint);font-size:10px;font-weight:700;letter-spacing:.08em;
+  padding-top:2px;
+}
+.mind-value{flex:1;min-width:0;color:var(--muted);word-break:break-word}
+.mind-value.dim{color:var(--faint)}
+.mind-subtext .mind-value{color:var(--brass)}
+.mind-beat,.mind-secret,.offscreen-history{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+.mind-beat summary,.mind-secret summary,.offscreen-history summary{
+  cursor:pointer;color:var(--faint);font-family:var(--ui);font-size:10.5px;letter-spacing:.04em;
+  list-style:none;
+}
+.mind-beat summary::-webkit-details-marker,.mind-secret summary::-webkit-details-marker,.offscreen-history summary::-webkit-details-marker{display:none}
+.mind-beat summary::before,.mind-secret summary::before,.offscreen-history summary::before{content:"▸ ";color:var(--brass)}
+.mind-beat[open] summary::before,.mind-secret[open] summary::before,.offscreen-history[open] summary::before{content:"▾ "}
+.mind-beat-body{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.mind-secret-text{
+  margin-top:8px;padding:9px 11px;border-left:2px solid var(--rust);border-radius:0 6px 6px 0;
+  background:rgba(194,100,69,.05);color:var(--ink);font-family:var(--ui);font-size:12.5px;line-height:1.75;
+}
+.offscreen-card{border-left:2px solid var(--line-strong)}
+.offscreen-row{margin-top:8px}
+.offscreen-history ol{margin:8px 0 0;padding-left:18px;color:var(--muted);font-family:var(--ui);font-size:12px;line-height:1.8}
+.offscreen-history li{margin:2px 0}

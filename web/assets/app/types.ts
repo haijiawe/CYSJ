@@ -206,14 +206,59 @@ export interface ChatMessage {
   [key: string]: unknown;
 }
 
+export interface BeatCard {
+  driver?: string;
+  want?: string;
+  obstacle?: string;
+  tactic?: string;
+  subtext?: string;
+  knowledge_gap?: string;
+  change?: string;
+  exit_pressure?: string;
+  [key: string]: unknown;
+}
+
+export interface BeatMemory {
+  turn?: number;
+  latest?: BeatCard;
+  [key: string]: unknown;
+}
+
+export interface MindCard {
+  turn?: number;
+  desire?: string;
+  fear?: string;
+  secret?: string;
+  stance?: string;
+  mood?: string;
+  unresolved?: string;
+  knowledge_gap?: string;
+  [key: string]: unknown;
+}
+
+export interface OffscreenBeat {
+  name?: string;
+  action?: string;
+  intent?: string;
+  turn?: number;
+  ticks?: number;
+  history?: string[];
+  [key: string]: unknown;
+}
+
 export interface ChatHeader {
   chat_metadata?: {
     greeting_index?: number;
     dimworld_perspective?: string;
     dimworld_director?: {
       turns_in_scene?: number;
+      present?: string[];
+      offscreen?: OffscreenBeat[];
       [key: string]: unknown;
     };
+    dimworld_beat?: BeatMemory;
+    dimworld_group_beat?: { actors?: Record<string, BeatMemory> };
+    dimworld_mind?: { actors?: Record<string, MindCard> };
     [key: string]: unknown;
   };
   user_name?: string;
