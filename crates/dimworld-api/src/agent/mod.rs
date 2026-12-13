@@ -2614,6 +2614,8 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "summary.create"
                 | "dice.roll"
                 | "observation.read"
+                | "context.search"
+                | "context.restore"
                 | "rag.search"
         ),
         AgentToolProfile::Creator => matches!(
@@ -2635,6 +2637,8 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "summary.create"
                 | "dice.roll"
                 | "observation.read"
+                | "context.search"
+                | "context.restore"
                 | "image.generate"
                 | "image.edit"
                 | "tts.speak"
@@ -2670,6 +2674,8 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "browser.screenshot"
                 | "browser.close"
                 | "observation.read"
+                | "context.search"
+                | "context.restore"
         ),
         AgentToolProfile::General => matches!(
             name,
@@ -2683,6 +2689,8 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "summary.create"
                 | "dice.roll"
                 | "observation.read"
+                | "context.search"
+                | "context.restore"
                 | "web.search"
                 | "web.fetch"
                 | "file.list"
@@ -2717,6 +2725,8 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "web.search"
                 | "web.fetch"
                 | "observation.read"
+                | "context.search"
+                | "context.restore"
         ),
         AgentToolProfile::WatchWrite => matches!(
             name,
@@ -2741,6 +2751,8 @@ fn profile_allows(profile: AgentToolProfile, name: &str) -> bool {
                 | "web.search"
                 | "web.fetch"
                 | "observation.read"
+                | "context.search"
+                | "context.restore"
         ),
     }
 }
@@ -3251,6 +3263,8 @@ fn is_builtin_tool(name: &str) -> bool {
             | "git.diff"
             | "git.log"
             | "shell.run"
+            | "context.search"
+            | "context.restore"
     )
 }
 
