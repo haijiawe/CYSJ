@@ -1993,7 +1993,8 @@ pub(crate) fn spawn_auto_memory_maintenance(
             .iter()
             .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
             .count();
-        let threshold = settings.auto_summarize_after.unwrap_or(0);
+        // 0 表示用户显式关闭；未设置时按默认 16 条触发，避免长聊只靠截断。
+        let threshold = settings.auto_summarize_after.unwrap_or(16);
         let keep_recent = threshold.clamp(2, 6);
         if threshold > 0 && total >= threshold + keep_recent {
             let covered = chat.auto_summary_count();
@@ -2066,7 +2067,8 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
             .iter()
             .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
             .count();
-        let threshold = settings.auto_summarize_after.unwrap_or(0);
+        // 0 表示用户显式关闭；未设置时按默认 16 条触发，避免长聊只靠截断。
+        let threshold = settings.auto_summarize_after.unwrap_or(16);
         let keep_recent = threshold.clamp(2, 6);
         if threshold > 0 && total >= threshold + keep_recent {
             let covered = chat.auto_summary_count();

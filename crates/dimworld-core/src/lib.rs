@@ -1775,7 +1775,9 @@ impl Engine {
             custom_prompts: Vec::new(),
             instruct: Some(InstructSettings::default()),
             vector_memory_enabled: Some(true),
-            auto_summarize_after: Some(0),
+            // 16 条消息（约 8 个来回）触发一次摘要，保留最近 6 条原文；
+            // 更旧的进入 memory_summary，再由向量记忆按需召回。
+            auto_summarize_after: Some(16),
             auto_vector_index: Some(true),
         }
     }

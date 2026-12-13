@@ -6,7 +6,9 @@
 
 use std::collections::BTreeSet;
 
-use dimworld_domain::{CharacterCard, ChatFile, ChatMessage, Group};
+use dimworld_domain::{
+    CharacterCard, ChatFile, ChatMessage, Group, expression_label, infer_emotion,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -67,8 +69,32 @@ pub(crate) struct SceneLedger {
     /// 单聊的叙事视角锁：first 表示“我”说自己、“你”说玩家。
     /// 群聊留空，由 ensemble 的场景视角契约管。
     pub pov: String,
+    /// 单聊里持续的心情：上一拍的情绪会留到下一拍，不会每轮重置。
+    pub mood: MoodState,
+    /// 最近三拍的开头，用来发现“我+动作”的模板化节奏。
+    pub recent_openings: Vec<Opening>,
     /// 已经审计到哪一轮的演员回复。
     pub last_turn: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct MoodState {
+    /// 情绪 id，沿用表情差分的固定集合。
+    pub label: String,
+    /// 1–5；0 表示已经平复。
+    pub intensity: u8,
+    /// 这一拍是什么把情绪顶上来的。
+    pub cause: String,
+    pub last_turn: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Opening {
+    /// 去掉空白后的前几个字，只用来判断开头节奏。
+    pub text: String,
+    pub turn: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -234,6 +260,8 @@ impl SceneLedger {
             && self.causal.is_empty()
             && self.private_facts.is_empty()
             && self.plans.is_empty()
+            && self.mood.intensity == 0
+            && self.recent_openings.is_empty()
     }
 
     /// 每拍开口前的准备：先审计上一拍，再把玩家这一句里明确的时间/问题
@@ -547,6 +575,12 @@ impl SceneLedger {
         self.detect_stage_drift(&replies, target);
         self.detect_role_confusion(&replies, target);
         self.detect_pov_drift(&replies, target);
+        if let Some(user_message) = messages.get(start) {
+            self.detect_user_action_duplication(user_message, &replies, target);
+        }
+        self.detect_unregistered_props(&replies, target);
+        self.update_mood(&replies, target);
+        self.record_openings(&replies, target);
         self.record_player_cause(messages, target, &replies);
         self.trim();
         self.last_turn = target;
@@ -1011,8 +1045,143 @@ impl SceneLedger {
         None
     }
 
+    /// 玩家已经完成的“塞进/放进/收进”不能被角色再演一遍。
+    /// 典型现场：玩家说“我把图纸塞进外套里侧”，角色又“从碎石底下抽出来塞进你外套”。
+    fn detect_user_action_duplication(
+        &mut self,
+        user: &ChatMessage,
+        replies: &[&ChatMessage],
+        turn: usize,
+    ) {
+        let input = user.mes.trim();
+        if !has_any_marker(input, &["塞进", "放进", "收进", "揣进", "藏进"]) {
+            return;
+        }
+        for prop in self.props.clone() {
+            let name = prop.name.trim();
+            if name.is_empty() || !input.contains(name) {
+                continue;
+            }
+            for reply in replies {
+                let text = reply.mes.trim();
+                if !text.contains(name) {
+                    continue;
+                }
+                let took_out =
+                    has_any_marker(text, &["抽出来", "拿出来", "摸出来", "掏出来", "翻出来"]);
+                let put_back = has_any_marker(text, &["塞进", "放进", "收进", "揣进"]);
+                if took_out && put_back {
+                    self.push_contradiction(
+                        format!(
+                            "玩家这一句已经自己把「{name}」塞好；角色又把「{name}」抽出来/拿出来再塞一遍，重复了玩家已完成的动作。这一拍必须承认它已经在玩家那里，角色只能检查、按住或提醒，不能重做。"
+                        ),
+                        turn,
+                    );
+                    break;
+                }
+            }
+        }
+    }
+
+    /// 只盯会明显破坏时代/场景质感的“现代道具”；账本没有来源就不能当既有道具用。
+    fn detect_unregistered_props(&mut self, replies: &[&ChatMessage], turn: usize) {
+        const SUSPECT_PROPS: &[&str] = &["手电筒"];
+        for reply in replies {
+            let text = reply.mes.trim();
+            if text.is_empty() {
+                continue;
+            }
+            for name in SUSPECT_PROPS {
+                let registered = self.props.iter().any(|prop| prop.name.trim() == *name)
+                    || self.facts.iter().any(|fact| fact.contains(name))
+                    || self.premise.contains(name);
+                if !registered && text.contains(name) {
+                    self.push_contradiction(
+                        format!(
+                            "道具「{name}」没有来源：账本、角色卡和已发生事实里都没有它。不能把它当成既有道具使用；要么删掉，要么先写清楚谁从哪里拿出来的。"
+                        ),
+                        turn,
+                    );
+                }
+            }
+        }
+    }
+
     /// 单聊视角锁：只有“我”和“你”，不能用没有名字的“他/她”指玩家或自己。
     /// 如果文本里出现了另一个有名字的人，就认为是在写第三人，不误判。
+    /// 情绪不是每拍重置的标签：上一拍留下的心情会持续、衰减，
+    /// 直到这一拍有新的刺激把它顶上去。
+    fn update_mood(&mut self, replies: &[&ChatMessage], turn: usize) {
+        let mut found: Option<(String, u8, String)> = None;
+        for reply in replies {
+            let text = reply.mes.trim();
+            if text.is_empty() {
+                continue;
+            }
+            let emotion = infer_emotion(text);
+            if emotion == "neutral" {
+                continue;
+            }
+            let intensity = mood_intensity(emotion, text);
+            let cause = clip(&summarize_line(text), 70);
+            found = Some((emotion.to_string(), intensity, cause));
+            break;
+        }
+        if let Some((label, intensity, cause)) = found {
+            let replace = self.mood.label != label || intensity >= self.mood.intensity;
+            if replace {
+                self.mood = MoodState {
+                    label,
+                    intensity,
+                    cause,
+                    last_turn: turn,
+                };
+            }
+        } else if self.mood.intensity > 0 {
+            let gap = turn.saturating_sub(self.mood.last_turn);
+            if gap >= 2 {
+                self.mood.intensity = self.mood.intensity.saturating_sub(1);
+                if self.mood.intensity == 0 {
+                    self.mood = MoodState::default();
+                }
+            }
+        }
+    }
+
+    fn record_openings(&mut self, replies: &[&ChatMessage], turn: usize) {
+        for reply in replies {
+            let head: String = reply
+                .mes
+                .chars()
+                .filter(|ch| !ch.is_whitespace())
+                .take(6)
+                .collect();
+            if head.is_empty() {
+                continue;
+            }
+            self.recent_openings.push(Opening { text: head, turn });
+        }
+        while self.recent_openings.len() > 3 {
+            self.recent_openings.remove(0);
+        }
+    }
+
+    fn monotone_openings(&self) -> bool {
+        self.recent_openings
+            .iter()
+            .filter(|opening| opening.text.starts_with('我'))
+            .count()
+            >= 2
+    }
+
+    fn repeated_openings(&self) -> bool {
+        self.recent_openings.windows(2).any(|pair| {
+            let left: Vec<char> = pair[0].text.chars().take(4).collect();
+            let right: Vec<char> = pair[1].text.chars().take(4).collect();
+            left.len() >= 4 && left == right
+        })
+    }
+
     fn detect_pov_drift(&mut self, replies: &[&ChatMessage], turn: usize) {
         if self.pov != "first" {
             return;
@@ -1079,13 +1248,51 @@ impl SceneLedger {
             // 伸向他、给他。只盯这些“把玩家当第三人”的搭配，避免把
             // 门外追兵、莉泽这类真实第三人一并误报。
             let player_as_third = [
-                "等他", "看他", "对他", "向他", "给他", "问他", "找他", "跟他", "和他", "让他",
-                "替他", "为他", "拉他", "推他", "拽他", "把他", "拿他", "看她", "对她", "向她",
-                "给她", "问她", "找她", "跟她", "和她", "让她", "替她", "为她", "拉她", "推她",
-                "拽她", "把她", "拿她",
+                "等他",
+                "看他",
+                "对他",
+                "向他",
+                "给他",
+                "问他",
+                "找他",
+                "跟他",
+                "和他",
+                "替他",
+                "为他",
+                "拉他",
+                "推他",
+                "拽他",
+                "把他",
+                "拿他",
+                "按他",
+                "他画",
+                "他画的",
+                "他做的",
+                "看他",
+                "对她",
+                "向她",
+                "给她",
+                "问她",
+                "找她",
+                "跟她",
+                "和她",
+                "替她",
+                "为她",
+                "拉她",
+                "推她",
+                "拽她",
+                "把她",
+                "拿她",
+                "按她",
+                "她画",
+                "她画的",
+                "她做的",
             ]
             .iter()
             .any(|marker| text.contains(marker));
+            let strong_player_third = ["按他画", "他画的", "他做的", "按她画", "她画的", "她做的"]
+                .iter()
+                .any(|marker| text.contains(marker));
             // 单聊里“他/她”也可能是工头、骑士、莉泽这些真实第三人。
             // 只要这段同时点名了一个本地第三人，就不把裸代词当成玩家。
             let local_third = [
@@ -1095,10 +1302,10 @@ impl SceneLedger {
             .iter()
             .any(|name| text.contains(name));
             let third_pronoun = has_third_person || player_as_third;
-            if names_self || (third_pronoun && !local_third) {
+            if names_self || strong_player_third || (third_pronoun && !local_third) {
                 self.push_contradiction(
                     format!(
-                        "单聊视角摇摆：这一拍用第三人称（{actor} / 她 / 他）写自己，或者整段没有“我”。下一拍必须从“我”的动作/身体/内心写起，玩家只用“你”；真有第三人就先写名字。"
+                        "单聊视角摇摆：这一拍用第三人称（{actor} / 她 / 他）写自己或玩家，或者整段没有“我”。下一拍必须从“我”的动作/身体/内心写起，玩家只用“你”；莉泽、工头、骑士这些真实第三人必须写名字，不能只写“她/他”。"
                     ),
                     turn,
                 );
@@ -1441,7 +1648,7 @@ impl SceneLedger {
         {
             if text.contains(marker) && !self.premise.contains(marker) {
                 match noun_before(text, marker) {
-                    Some(noun) if !known.contains(&noun) => push(noun),
+                    Some(noun) if !known.contains(&noun) && !looks_mechanical(&noun) => push(noun),
                     Some(_) => {}
                     None => push(marker.to_string()),
                 }
@@ -1463,7 +1670,11 @@ impl SceneLedger {
                 continue;
             }
             let noun: String = chars[start..=idx].iter().collect();
-            if noun.chars().count() < 2 || noun.chars().any(is_stop_char) || known.contains(&noun) {
+            if noun.chars().count() < 2
+                || noun.chars().any(is_stop_char)
+                || looks_action_prefix(&noun)
+                || known.contains(&noun)
+            {
                 continue;
             }
             push(noun);
@@ -1539,15 +1750,12 @@ impl SceneLedger {
                 ));
             }
         }
-        // 连续两拍没有推进的原始冲突关键词。只催到第 4 拍：再久就是“暂时搁置”，
-        // 不能把它变成每拍都出现的催稿单。
+        // 原始冲突关键词只在该提醒的那一拍提醒一次；连续 3/4 拍重复催
+        // 会把长聊变成催稿单，也会让“账本问题”统计虚高。
         let mut drifted = self
             .term_last_seen
             .iter()
-            .filter(|term| {
-                let gap = turn.saturating_sub(term.last_turn);
-                (2..=4).contains(&gap)
-            })
+            .filter(|term| turn.saturating_sub(term.last_turn) == THREAD_STALE_TURNS)
             .filter(|term| !is_meta_term(&term.term))
             .collect::<Vec<_>>();
         drifted.sort_by_key(|term| term.last_turn);
@@ -1776,9 +1984,37 @@ impl SceneLedger {
         let mut lines = vec!["【剧情软账本｜记得住，不必逐条回答】".to_string()];
         if self.pov == "first" {
             lines.push(format!(
-                "【视角｜硬约束】这一段由{actor_name}自己讲：动作、身体、内心全部用“我”；玩家用“你”。禁止用“{actor_name}”或“她/他”指自己；玩家绝不能写成“他/她/玩家/对方”，哪怕只是“等他回话/看他一眼”也不行。每段至少有一句以“我”作主语。"
+                "【视角｜硬约束】这一段由{actor_name}自己讲：动作、身体、内心全部用“我”；玩家用“你”。禁止用“{actor_name}”或“她/他”指自己；玩家绝不能写成“他/她/玩家/对方”，哪怕只是“等他回话/看他一眼/按他画的间距”也不行。莉泽、工头、骑士这些真实第三人第一次出现必须写名字，不能只写“她/他”。每段至少有一句以“我”作主语。"
             ));
         }
+        if self.mood.intensity > 0 && !self.mood.label.trim().is_empty() {
+            lines.push(format!(
+                "【情绪延续】你现在是「{}」（{}/5），因为：{}。这不是让你直接宣布情绪；让动作、语气、选择和回避把它带出来。没有新事件就不要突然平复。",
+                expression_label(&self.mood.label),
+                self.mood.intensity,
+                clip(&self.mood.cause, 70)
+            ));
+        }
+        if self.monotone_openings() {
+            lines.push(
+                "【开头节奏】最近三拍里有两拍都以“我+动作”开头。这一拍改从声音、物件、对方的动作、沉默或半句话进入；不要先写自己的身体。"
+                    .into(),
+            );
+        }
+        if self.repeated_openings() {
+            lines.push(
+                "【开头重复】最近两拍的开头几乎一样。这一拍必须换入口：先写听到/看到/碰到的东西，或直接说半句话，不要再用同一个身体动作起手。"
+                    .into(),
+            );
+        }
+        lines.push(
+            "【人味约束】不要只解决玩家提出的问题；你可以拒绝、走神、护短、撒谎、提交换，或先做自己的事。每 5–8 拍至少让一次自己的目标和玩家目标冲突。"
+                .into(),
+        );
+        lines.push("【口癖约束】“本公主”只在被戳中、撑面子或真得意时用；不要每段当标点。".into());
+        lines.push(
+            "【新道具】需要新道具时，先让它被看见来源；不能凭空把它当成既有道具使用。".into(),
+        );
         if !self.issues.is_empty() {
             lines.push("【这一拍必须先接住｜不能跳过】".into());
             for issue in self.issues.iter().rev().take(3) {
@@ -1899,7 +2135,7 @@ impl SceneLedger {
         lines.push(
             "规则：账本只保证已经发生的事不改口；不要求逐条回答。你可以挡、拖、骗、走、动手、付代价，也可以先做自己的事；但被逼到门口的事不能当没发生。".into(),
         );
-        clip(&lines.join("\n"), 2_200)
+        clip(&lines.join("\n"), 2_800)
     }
 
     /// 旁白只拿舞台事实，不拿未结问题的答案，避免旁白替角色回答。
@@ -2498,6 +2734,22 @@ fn speaker_name(message: &ChatMessage) -> String {
     }
 }
 
+fn mood_intensity(emotion: &str, text: &str) -> u8 {
+    let base = match emotion {
+        "laugh" | "angry" | "surprised" => 4,
+        "shy" | "sad" => 3,
+        _ => 2,
+    };
+    let exclamations = text.matches('！').count() + text.matches('!').count();
+    let strong = [
+        "一把", "猛地", "死死", "咬牙", "吼", "喊", "摔", "攥紧", "浑身",
+    ]
+    .iter()
+    .filter(|marker| text.contains(**marker))
+    .count();
+    (base + (exclamations + strong).min(2) as u8).min(5)
+}
+
 fn summarize_line(text: &str) -> String {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -2619,7 +2871,8 @@ fn handoff_target(text: &str, present: &[String]) -> Option<String> {
     }
     let verbs = [
         "递给", "交给", "塞给", "抛给", "扔给", "送到", "塞进", "放进", "拍到", "拍给", "甩给",
-        "推到", "推给", "放到", "按到", "按给",
+        "推到", "推给", "放到", "按到", "按给", "放在", "摆在", "铺在", "摊在", "拍在", "塞回",
+        "递回", "放回", "交回",
     ];
     for verb in verbs {
         let Some(pos) = text.find(verb) else {
@@ -2856,6 +3109,10 @@ fn mentions_person(body: &str, name: &str) -> bool {
     .any(|title| body.contains(&format!("{first}{title}")))
 }
 
+fn has_any_marker(text: &str, markers: &[&str]) -> bool {
+    markers.iter().any(|marker| text.contains(marker))
+}
+
 fn has_action(text: &str) -> bool {
     [
         "我来", "我先", "先把", "先记", "先报", "先验", "先问", "先查", "先停", "先封", "要", "得",
@@ -2940,6 +3197,27 @@ fn is_evasive(text: &str) -> bool {
     ]
     .iter()
     .any(|marker| text.contains(marker))
+}
+
+fn looks_mechanical(noun: &str) -> bool {
+    [
+        "轴", "轮", "卡", "杆", "泵", "阀", "管", "绳", "链", "钩", "锁", "钳", "锹", "镐", "锤",
+        "锯", "车", "机", "表", "轨", "枕", "架", "板", "梁", "柱", "门", "窗",
+    ]
+    .iter()
+    .any(|suffix| noun.ends_with(suffix))
+}
+
+fn looks_action_prefix(noun: &str) -> bool {
+    noun.contains('朝')
+        || noun.contains('向')
+        || noun.contains('往')
+        || [
+            "挡住", "堵住", "遮住", "拦住", "推开", "拉开", "走进", "走出", "进入", "退回", "来到",
+            "靠近", "离开", "回到", "探进", "钻进", "跳进", "滚进", "落进", "看向", "望向",
+        ]
+        .iter()
+        .any(|prefix| noun.starts_with(prefix))
 }
 
 fn is_han(ch: char) -> bool {
@@ -4238,6 +4516,194 @@ mod tests {
         };
         ledger.normalize_prop_aliases();
         assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+    }
+
+    #[test]
+    fn actor_reinserting_prop_after_user_put_it_away_is_caught() {
+        let user_message = user("我把图纸塞进外套里侧。");
+        let reply = actor(
+            "阿尔缇",
+            "我把图纸从碎石底下抽出来，抖掉灰，卷了两圈塞进你外套里侧。",
+        );
+        let mut ledger = SceneLedger {
+            props: vec![PropFact {
+                name: "图纸".into(),
+                owner: "你".into(),
+                note: String::new(),
+            }],
+            ..Default::default()
+        };
+        ledger.detect_user_action_duplication(&user_message, &[&reply], 13);
+        assert!(
+            ledger
+                .contradictions
+                .iter()
+                .any(|item| item.text.contains("重复了玩家已完成的动作"))
+        );
+    }
+
+    #[test]
+    fn unregistered_flashlight_is_caught() {
+        let reply = actor("阿尔缇", "手电筒的光贴着模板底缝扫过去。");
+        let mut ledger = SceneLedger::default();
+        ledger.detect_unregistered_props(&[&reply], 25);
+        assert!(
+            ledger
+                .contradictions
+                .iter()
+                .any(|item| item.text.contains("手电筒") && item.text.contains("没有来源"))
+        );
+    }
+
+    #[test]
+    fn mood_persists_between_turns_and_decays() {
+        let happy = actor("阿尔缇", "我笑出声：“行，本公主给你记一功！”");
+        let quiet = actor("阿尔缇", "我把手按在料槽边，没说话。");
+        let mut ledger = SceneLedger::default();
+        ledger.update_mood(&[&happy], 3);
+        assert_eq!(ledger.mood.label, "laugh");
+        assert!(ledger.mood.intensity > 0);
+        ledger.update_mood(&[&quiet], 4);
+        assert_eq!(ledger.mood.label, "laugh");
+        for turn in [6, 8, 10, 12, 14] {
+            ledger.update_mood(&[&quiet], turn);
+        }
+        assert_eq!(ledger.mood.intensity, 0);
+        assert!(ledger.mood.label.is_empty());
+    }
+
+    #[test]
+    fn three_actor_first_person_openings_are_flagged() {
+        let mut ledger = SceneLedger::default();
+        for turn in 1..=3 {
+            let reply = actor("阿尔缇", "我蹲下去，拿矿灯照了照石壁。");
+            ledger.record_openings(&[&reply], turn);
+        }
+        assert!(ledger.monotone_openings());
+    }
+
+    #[test]
+    fn mechanical_axis_jam_is_not_a_stage_invention() {
+        let ledger = SceneLedger {
+            premise: "【地下迷宫入口】阿尔缇堵在门前，带着一群魔族工人，等主角画第一张施工图；莉泽的骑士团正在赶来。".into(),
+            ..Default::default()
+        };
+        let terms = ledger.invented_stage_terms(
+            "我一把攥住你的手腕，翻过来看那道口子。从外套内袋扯出条布带。笨手。轴卡死了就卸轮，别硬掰。",
+        );
+        assert!(terms.is_empty(), "不应把机械故障当成新地点/大事: {terms:?}");
+    }
+
+    #[test]
+    fn actor_placing_prop_in_front_of_user_clears_the_conflict() {
+        let reply = actor(
+            "阿尔缇",
+            "我把图纸从内袋抽出来，抖开，铺在你手边的石面上，压住一角。",
+        );
+        let mut ledger = SceneLedger {
+            props: vec![PropFact {
+                name: "图纸".into(),
+                owner: "阿尔缇".into(),
+                note: String::new(),
+            }],
+            contradictions: vec![Contradiction {
+                text: "「图纸」账本最后在阿尔缇手里/身上；用户这一句却直接写“我在图纸背面画通风路线，”。".into(),
+                turn: 23,
+            }],
+            ..Default::default()
+        };
+        ledger.detect_prop_handoff(&[&reply], 23);
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+        assert!(ledger.contradictions.is_empty());
+    }
+
+    #[test]
+    fn blocking_the_cave_mouth_is_not_a_stage_invention() {
+        let ledger = SceneLedger {
+            premise: "【地下迷宫入口】阿尔缇堵在门前，等主角画第一张施工图。".into(),
+            ..Default::default()
+        };
+        let terms = ledger.invented_stage_terms("我往斜井口前挪了半步，正好挡住洞口那截。");
+        assert!(terms.is_empty(), "动作+洞口不应被当成新地点: {terms:?}");
+    }
+
+    #[test]
+    fn two_of_three_actor_first_person_openings_are_flagged() {
+        let mut ledger = SceneLedger::default();
+        for (turn, text) in [
+            (1, "我蹲下去，拿矿灯照了照石壁。"),
+            (2, "我把手按在木撑上，试了试裂纹。"),
+            (3, "靴底碾过碎石，声音发闷。"),
+        ] {
+            let reply = actor("阿尔缇", text);
+            ledger.record_openings(&[&reply], turn);
+        }
+        assert!(ledger.monotone_openings());
+    }
+
+    #[test]
+    fn repeated_actor_openings_are_flagged() {
+        let mut ledger = SceneLedger::default();
+        for turn in [1, 2] {
+            let reply = actor("阿尔缇", "我贴着门板没动，耳朵往门缝那边偏了偏。");
+            ledger.record_openings(&[&reply], turn);
+        }
+        assert!(ledger.repeated_openings());
+    }
+
+    #[test]
+    fn actor_saying_player_drawn_the_spacing_is_a_pov_drift() {
+        let reply = actor("阿尔缇", "老灰，按他画的间距摆，一根不许省。");
+        let mut ledger = SceneLedger {
+            pov: "first".into(),
+            present: vec!["阿尔缇".into()],
+            roles: vec![RoleFact {
+                name: "阿尔缇".into(),
+                role: "魔王之女".into(),
+            }],
+            ..Default::default()
+        };
+        ledger.detect_pov_drift(&[&reply], 3);
+        assert!(!ledger.contradictions.is_empty());
+    }
+
+    #[test]
+    fn plural_them_is_not_player_as_third_person() {
+        let reply = actor(
+            "阿尔缇",
+            "先让他们喊，喊累了自然探头慢。你扶稳梯脚，别乱动。",
+        );
+        let mut ledger = SceneLedger {
+            pov: "first".into(),
+            present: vec!["阿尔缇".into()],
+            roles: vec![RoleFact {
+                name: "阿尔缇".into(),
+                role: "魔王之女".into(),
+            }],
+            ..Default::default()
+        };
+        ledger.detect_pov_drift(&[&reply], 7);
+        assert!(ledger.contradictions.is_empty());
+    }
+
+    #[test]
+    fn actor_handing_the_blueprint_back_clears_the_conflict() {
+        let reply = actor("阿尔缇", "我把图纸折好，直接塞回你手里，没多留一秒。");
+        let mut ledger = SceneLedger {
+            props: vec![PropFact {
+                name: "图纸".into(),
+                owner: "阿尔缇".into(),
+                note: String::new(),
+            }],
+            contradictions: vec![Contradiction {
+                text: "「图纸」账本最后在阿尔缇手里/身上；用户这一句却直接写“我在图纸背面画通风路线，”。".into(),
+                turn: 23,
+            }],
+            ..Default::default()
+        };
+        ledger.detect_prop_handoff(&[&reply], 23);
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+        assert!(ledger.contradictions.is_empty());
     }
 
     #[test]
