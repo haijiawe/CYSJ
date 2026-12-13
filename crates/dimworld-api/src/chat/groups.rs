@@ -340,10 +340,34 @@ pub(crate) async fn create_group_chat(
         }),
         ..Default::default()
     };
+    // 开场发生在这个群的初始场景。旧数据没有地点标签，会被所有分线地点
+    // 当成公共历史读走；新会话从第一条消息起就钉住地点，旁白和角色都不
+    // 会跑到别的地点去“全知”。
+    let opening_location = group
+        .scene_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| group.name.trim().to_string());
+    if !opening_location.is_empty() {
+        let mut scene = dimworld_domain::SceneState {
+            location: opening_location.clone(),
+            ..Default::default()
+        };
+        scene.present = group.members.iter().cloned().collect();
+        for member_id in &group.members {
+            scene.pin_actor(member_id, &opening_location);
+        }
+        file.set_scene_state(&scene);
+    }
     if let Some(text) = narrator_opening {
         let mut message = ChatMessage::assistant("旁白", text.clone());
         message.send_date = json!(current_time_ms());
-        message.extra = json!({ "narrator": true });
+        message.extra = json!({
+            "narrator": true,
+            "dimworld_scene_location": opening_location,
+        });
         message.swipes = vec![text];
         message.swipe_id = 0;
         file.messages.push(message);
@@ -354,7 +378,10 @@ pub(crate) async fn create_group_chat(
             .replace("{{user}}", "User");
         let mut message = ChatMessage::assistant(name.clone(), text.clone());
         message.send_date = json!(current_time_ms());
-        message.extra = json!({ "speaker_id": member_id });
+        message.extra = json!({
+            "speaker_id": member_id,
+            "dimworld_scene_location": opening_location,
+        });
         message.set_emotion_from_text();
         message.swipes = vec![text];
         message.swipe_id = 0;

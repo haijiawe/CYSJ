@@ -415,13 +415,18 @@ pub(crate) fn apply_follow_cue(
         } else {
             None
         };
-        let directed_move = directed_target.is_some();
+        // “霍恩去塔顶夹层”“柯拉去锅炉房看阀门”即使没有“让/派”，
+        // 句首的“去/到/回”也是这个角色自己的移动目的地。不能退回
+        // 玩家当前地点，否则角色只会被钉在原地。
+        let after_target = directed_destination(&after);
+        let directed_move = directed_target.is_some()
+            || (after_target.is_some() && !handoff_before);
         let wants_move = explicit_follow
             || directed_move
             || (detect_scene_destination(&after).is_some() && !handoff_before)
             || before.ends_with("带");
         if wants_move {
-            let actor_target = if let Some(value) = directed_target {
+            let actor_target = if let Some(value) = directed_target.or(after_target) {
                 crate::ensemble::sanitize_move_to(&value)
             } else {
                 destination.clone()
@@ -434,6 +439,12 @@ pub(crate) fn apply_follow_cue(
         for (actor_id, _) in actors {
             moved_any |= move_actor(chat, actor_id, &destination);
         }
+    }
+    // 旧数据里 `present` 可能还留着已经分出去的人；即便这一拍没人移动，
+    // 也要按 actor_locations 校正一次，避免玩家消息带上全群成员。
+    if let Some(mut latest) = chat.scene_state() {
+        latest.normalize_present();
+        chat.set_scene_state(&latest);
     }
     moved_any
 }
@@ -1437,6 +1448,36 @@ mod tests {
     }
 
     #[test]
+    fn bare_move_cue_sends_each_actor_to_their_own_destination() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            ..Default::default()
+        };
+        for id in ["horn", "fuse", "cora", "aida"] {
+            scene.pin_actor(id, "大钟楼齿轮室");
+        }
+        chat.set_scene_state(&scene);
+        let input = "我留在齿轮室；霍恩去塔顶夹层查钟绳，艾达去钟摆回廊查齿轮印，柯拉去锅炉房看阀门。";
+        assert!(apply_user_scene_cue_shift(&mut chat, input).is_none());
+        apply_follow_cue(
+            &mut chat,
+            input,
+            &[
+                ("cora".into(), "柯拉".into()),
+                ("aida".into(), "艾达".into()),
+                ("fuse".into(), "福斯".into()),
+                ("horn".into(), "霍恩".into()),
+            ],
+        );
+        assert_eq!(actor_location(&chat, "horn"), "塔顶夹层");
+        assert_eq!(actor_location(&chat, "aida"), "钟摆回廊");
+        assert_eq!(actor_location(&chat, "cora"), "锅炉房");
+        assert_eq!(actor_location(&chat, "fuse"), "大钟楼齿轮室");
+        assert_eq!(chat.scene_state().unwrap().location, "大钟楼齿轮室");
+    }
+
+    #[test]
     fn handoff_object_does_not_follow_the_player() {
         let mut chat = ChatFile::default();
         let mut scene = SceneState {
@@ -1460,6 +1501,43 @@ mod tests {
         );
         assert_eq!(actor_location(&chat, "cora"), "锅炉房");
         assert_eq!(actor_location(&chat, "aida"), "锅炉房");
+    }
+
+    #[test]
+    fn pinning_actor_offscreen_removes_it_from_present() {
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            present: vec!["aida".into(), "horn".into()],
+            ..Default::default()
+        };
+        scene.pin_actor("aida", "大钟楼齿轮室");
+        scene.pin_actor("horn", "塔顶夹层");
+        assert!(scene.present.iter().any(|id| id == "aida"));
+        assert!(!scene.present.iter().any(|id| id == "horn"));
+        assert_eq!(scene.actor_location("horn"), "塔顶夹层");
+    }
+
+    #[test]
+    fn normalize_present_drops_offscreen_actors() {
+        let mut locations = BTreeMap::new();
+        locations.insert("aida".to_string(), "钟摆回廊".to_string());
+        locations.insert("horn".to_string(), "塔顶夹层".to_string());
+        locations.insert("fuse".to_string(), "齿轮室门口".to_string());
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            present: vec!["aida".into(), "horn".into(), "fuse".into()],
+            actor_locations: locations,
+            ..Default::default()
+        };
+        scene.normalize_present();
+        assert_eq!(scene.present, vec!["fuse".to_string()]);
+    }
+
+    #[test]
+    fn same_place_treats_a_room_door_as_the_same_room() {
+        assert!(same_place("大钟楼齿轮室", "齿轮室门口"));
+        assert!(same_place("塔顶夹层入口", "塔顶夹层"));
+        assert!(!same_place("塔顶夹层", "锅炉房"));
     }
 
     #[test]

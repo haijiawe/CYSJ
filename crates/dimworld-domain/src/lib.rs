@@ -967,9 +967,27 @@ pub struct FloorEvent {
 
 /// 地点别名：模型常把“大钟楼齿轮室”缩成“齿轮室”。只要一个是另一个的
 /// 子串，就按同一地点处理，避免回到旧地点时被误判成新地点。
+/// “门口/入口/里/外”这类方向后缀不构成新地点：玩家说“退到齿轮室门口”
+/// 时仍在同一间屋子的视野里，不能因此把原本在场的人全部踢出主镜头。
 pub fn same_place(left: &str, right: &str) -> bool {
-    let left = left.trim();
-    let right = right.trim();
+    fn place_core(place: &str) -> &str {
+        let mut core = place.trim();
+        for suffix in [
+            "门口", "门外", "门内", "入口", "出口", "里面", "外面", "外", "内", "里",
+        ] {
+            if let Some(stripped) = core.strip_suffix(suffix) {
+                let stripped = stripped.trim();
+                if stripped.chars().count() >= 2 {
+                    core = stripped;
+                    break;
+                }
+            }
+        }
+        core
+    }
+
+    let left = place_core(left);
+    let right = place_core(right);
     if left.is_empty() || right.is_empty() {
         return false;
     }
@@ -1065,6 +1083,31 @@ impl SceneState {
         }
         self.actor_locations
             .insert(actor_id.to_string(), location.to_string());
+        // `present` 是玩家当前镜头里的名单，不是“全群成员”。角色被钉到
+        // 别处时必须同步移出，否则玩家这一拍的消息会带上所有离场角色，
+        // 分线角色也会被误判成“在场”。主地点为空时保留旧行为。
+        if self.location.trim().is_empty() || same_place(location, &self.location) {
+            if !self.present.iter().any(|id| id == actor_id) {
+                self.present.push(actor_id.to_string());
+            }
+        } else {
+            self.present.retain(|id| id != actor_id);
+        }
+    }
+
+    /// 校正旧数据或分线后的 `present`：只保留仍和玩家在同一地点的人。
+    /// 没有 `actor_locations` 的旧会话不做处理，避免把全员误删。
+    pub fn normalize_present(&mut self) {
+        if self.location.trim().is_empty() || self.actor_locations.is_empty() {
+            return;
+        }
+        let main = self.location.trim().to_string();
+        self.present.retain(|id| {
+            self.actor_locations
+                .get(id)
+                .map(|location| location.trim().is_empty() || same_place(location, &main))
+                .unwrap_or(true)
+        });
     }
 
     pub fn is_empty(&self) -> bool {

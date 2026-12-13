@@ -12,10 +12,11 @@ use dimworld_contract::SceneCastMember;
 use dimworld_domain::{FloorEvent, GroupGenerationMode, TimedWorldInfo};
 use dimworld_llm::{ChatDelta, ChatRequest, ChatUsage, InMessage, ModelPort};
 use futures_util::FutureExt;
+use futures_util::future::join_all;
 use futures_util::stream::FuturesUnordered;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::time::sleep;
 
 const DEFAULT_MAX_MESSAGES: usize = 4;
@@ -596,7 +597,6 @@ pub(crate) async fn generate_group_scene(
     // 把正文补成 scene_narration；落盘在演员结束后统一做。
     let narrator_requested = request.narrate_before;
     let narrator_group = group.clone();
-    let narrator_chat = chat.clone();
     let narrator_scene_key = group
         .scene_name
         .as_deref()
@@ -630,7 +630,7 @@ pub(crate) async fn generate_group_scene(
     let mut scene_shift = scene::apply_user_scene_cue_shift(&mut chat, &user_input);
     if let Some(shift) = scene_shift.as_mut() {
         if shift.from.trim().is_empty() {
-            shift.from = previous_scene;
+            shift.from = previous_scene.clone();
         }
     }
     if let Some(shift) = &scene_shift {
@@ -650,6 +650,16 @@ pub(crate) async fn generate_group_scene(
                 .map(|card| (id.clone(), card.name))
         })
         .collect();
+    // 新会话第一次生成时 header 里还没有 scene_state；如果这时玩家一开口
+    // 就“霍恩去塔顶、艾达去回廊”，apply_follow_cue 会因为拿不到场景直接
+    // 放弃，导致第一拍的派遣全部丢失。先用群场景名补一个最小场景。
+    if chat.scene_state().is_none() && !previous_scene.is_empty() {
+        let scene = dimworld_domain::SceneState {
+            location: previous_scene.clone(),
+            ..Default::default()
+        };
+        chat.set_scene_state(&scene);
+    }
     scene::apply_follow_cue(&mut chat, &user_input, &actors);
 
     let private_to = request
@@ -761,7 +771,26 @@ pub(crate) async fn generate_group_scene(
         turn_index,
         private_to.is_some(),
     );
-    let ledger_narrator_text = ledger.render_for_narrator();
+    let narrator_location = chat
+        .scene_state()
+        .map(|state| state.location.trim().to_string())
+        .unwrap_or_default();
+    let narrator_is_split = chat
+        .scene_state()
+        .map(|state| {
+            state
+                .actor_locations
+                .values()
+                .any(|location| !dimworld_domain::same_place(location, &state.location))
+        })
+        .unwrap_or(false);
+    let mut ledger_narrator_text = ledger.render_for_narrator();
+    if narrator_is_split && !narrator_location.is_empty() {
+        ledger_narrator_text.push_str(&format!(
+            "\n[分地点·硬约束] 玩家当前在「{}」。其他角色各自在别的地点，你看不到他们做了什么。旁白只能写玩家所在地点的可见、可听事实；不得写其他地点的动作、道具、对话或结果，也不得写“与此同时/另一边”。远处只能写玩家能听到的模糊声响。",
+            narrator_location
+        ));
+    }
     let ledger_blocking = private_to.is_none() && ledger.has_blocking_issue(turn_index);
     ledger.apply_to_chat(&mut chat);
     let last_actor_name = last_speaker.as_ref().and_then(|id| {
@@ -1253,6 +1282,7 @@ pub(crate) async fn generate_group_scene(
         let narrator_chat_id = chat_id.clone();
         let narrator_tx = tx.clone();
         let narrator_ledger = ledger_narrator_text.clone();
+        let narrator_local_chat = chat_for_location(&saved, &user_location);
         let (gate_tx, gate_rx) = tokio::sync::oneshot::channel::<()>();
         let handle = tokio::spawn(async move {
             match tokio::time::timeout(
@@ -1260,7 +1290,7 @@ pub(crate) async fn generate_group_scene(
                 super::narrator::generate_scene_narrator_text(
                     &narrator_state,
                     &narrator_group,
-                    &narrator_chat,
+                    &narrator_local_chat,
                     &narrator_focus_for_task,
                     Some(&narrator_ledger),
                     Some(perspective),
@@ -2407,17 +2437,55 @@ pub(crate) async fn generate_group_scene(
                 .collect::<Vec<_>>(),
             "分线：本拍离场地点"
         );
-        for target in offscreen_targets {
-            let location = target.location.clone();
-            let actor_id = target.actor_id.clone();
-            if let Some(chat) = generate_offscreen_tick(
+        // 并发只跑模型和提示词构建；两个地点同时开工，谁先完成都先拿着
+        // 自己的草稿等落盘。落盘在下面按地点顺序串行执行，因为多个分线
+        // 写的是同一个 chat 文件，必须避免丢更新。
+        // 分线分隔条每拍只发一次：三个地点同时开工时若各自发一条，
+        // 前端会连出三条“另一条线”，读者会误以为剧情跳了三次。
+        if !offscreen_targets.is_empty() {
+            let locations = offscreen_targets
+                .iter()
+                .map(|target| target.location.as_str())
+                .collect::<Vec<_>>()
+                .join(" / ");
+            send_event(&tx, StreamEvent::SceneSideStart { location: locations }).await;
+        }
+        let generation_started = Instant::now();
+        let mut generations = Vec::with_capacity(offscreen_targets.len());
+        for target in &offscreen_targets {
+            generations.push(prepare_offscreen_tick(
                 &state_for_task,
                 &offscreen_group_for_task,
                 &group_id_for_task,
                 &chat_id_for_task,
                 &rules_for_tasks,
                 &tx,
-                target,
+                target.clone(),
+            ));
+        }
+        let prepared = join_all(generations).await;
+        tracing::info!(
+            count = offscreen_targets.len(),
+            elapsed_ms = generation_started.elapsed().as_millis() as u64,
+            "分线：并发生成完成"
+        );
+        for (target, prepared) in offscreen_targets.into_iter().zip(prepared) {
+            let location = target.location.clone();
+            let actor_id = target.actor_id.clone();
+            let Some(prepared) = prepared else {
+                tracing::warn!(
+                    location = location.as_str(),
+                    actor = actor_id.as_str(),
+                    "分线：未生成"
+                );
+                continue;
+            };
+            let commit_started = Instant::now();
+            if let Some(chat) = commit_offscreen_reply(
+                &state_for_task,
+                &group_id_for_task,
+                &chat_id_for_task,
+                prepared,
             )
             .await
             {
@@ -2426,13 +2494,14 @@ pub(crate) async fn generate_group_scene(
                 tracing::info!(
                     location = location.as_str(),
                     actor = actor_id.as_str(),
-                    "分线：已生成"
+                    elapsed_ms = commit_started.elapsed().as_millis() as u64,
+                    "分线：已落盘"
                 );
             } else {
                 tracing::warn!(
                     location = location.as_str(),
                     actor = actor_id.as_str(),
-                    "分线：未生成"
+                    "分线：落盘失败"
                 );
             }
         }
@@ -4259,6 +4328,19 @@ fn chat_for_listener(chat: &ChatFile, listener_id: &str) -> ChatFile {
     heard
 }
 
+/// 旁白的“镜头”只跟玩家当前地点：其他地点的分线消息不能进入旁白上下文，
+/// 否则旁白会写出玩家根本看不见的别人动作。
+fn chat_for_location(chat: &ChatFile, location: &str) -> ChatFile {
+    let mut local = chat.clone();
+    let location = location.trim();
+    if !location.is_empty() {
+        local
+            .messages
+            .retain(|message| scene::message_visible_at(message, "user", location));
+    }
+    local
+}
+
 fn set_message_present(message: &mut ChatMessage, present_ids: &[String]) {
     if present_ids.is_empty() {
         return;
@@ -4275,6 +4357,19 @@ struct OffscreenTarget {
     location: String,
     actor_id: String,
     actor_name: String,
+}
+
+/// 并发阶段只生成、不落盘。落盘阶段按固定顺序串行写同一个 chat 文件，
+/// 避免多个地点同时 `save_group_chat` 互相覆盖。
+struct PreparedOffscreen {
+    actor_id: String,
+    actor_name: String,
+    text: String,
+    reasoning: String,
+    timed_world_info: TimedWorldInfo,
+    reply_to: Option<String>,
+    turn_type: TurnType,
+    present_ids: Vec<String>,
 }
 
 /// 演员的 `move_to` 只该是地点名，不该带“检查阀门”“找福斯”“守着”这类动作。
@@ -4429,7 +4524,10 @@ fn choose_offscreen_target(chat: &ChatFile, group: &Group) -> Option<OffscreenTa
 /// 玩家这一拍结束后，让另一地点自己走一拍。它不是给玩家看的旁白，
 /// 而是一条带 `dimworld_offscreen` 标记的真实消息：只有那个地点的人
 /// 之后会把它读进上下文，玩家切回去时才会看到。
-async fn generate_offscreen_tick(
+///
+/// 这里只生成草稿，不落盘。多个离场地点会并发调用本函数，再由主流程
+/// 按地点顺序串行 commit，避免同一 chat 文件被并发覆盖。
+async fn prepare_offscreen_tick(
     state: &Arc<ApiState>,
     group: &Group,
     group_id: &str,
@@ -4437,20 +4535,70 @@ async fn generate_offscreen_tick(
     rules: &[RegexRule],
     tx: &SseSender,
     target: OffscreenTarget,
-) -> Option<ChatFile> {
+) -> Option<PreparedOffscreen> {
     let chat = state.engine.store.load_group_chat(group_id, chat_id).ok()?;
     let card = state.engine.store.load_character(&target.actor_id).ok()?;
     let mut target = target;
     target.actor_name = card.name.clone();
+    // 角色卡的“场景”写的是主场景（例如齿轮室、怀表、死者），分线角色
+    // 不能把它当成自己此刻所在地，否则人已经在塔顶，嘴里还在讲齿轮室
+    // 的怀表。场景卡只保留人格/描述，场景替换为本地最小状态。
+    let mut local_card = card.clone();
+    local_card.scenario = format!(
+        "你现在在{}。玩家不在这个地点；只按这个地点已经发生的事行动。",
+        target.location
+    );
     let mut local_chat = chat_for_listener(&chat, &target.actor_id);
     scene::localize_scene_for_actor(&mut local_chat, &target.actor_id);
     let local_memory = local_memory_notes(&local_chat);
     let local_present =
         scene::actors_at_same_location(&chat, &group.members, &target.actor_id, &[]);
+    let companion_names: Vec<String> = local_present
+        .iter()
+        .filter(|id| id.as_str() != target.actor_id)
+        .filter_map(|id| {
+            state
+                .engine
+                .store
+                .load_character(id)
+                .ok()
+                .map(|card| card.name)
+        })
+        .collect();
+    let absent_names: Vec<String> = group
+        .members
+        .iter()
+        .filter(|id| id.as_str() != target.actor_id && !local_present.contains(id))
+        .filter_map(|id| {
+            state
+                .engine
+                .store
+                .load_character(id)
+                .ok()
+                .map(|card| card.name)
+        })
+        .collect();
+    let company_note = if companion_names.is_empty() {
+        "此刻你身边没有其他角色。".to_string()
+    } else {
+        format!("此刻你身边只有：{}。", companion_names.join("、"))
+    };
+    let absent_note = if absent_names.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "不在你这里的有：{}。他们听不见你，你也听不见他们。",
+            absent_names.join("、")
+        )
+    };
     let mut actor_group = group.clone();
     actor_group.scene_name = Some(target.location.clone());
+    actor_group.scenario = Some(format!(
+        "地点：{}。玩家不在这个地点。这里只有本地点的人；只写这个地点此刻发生的事。",
+        target.location
+    ));
     let mut note = format!(
-        "[分线场景] 你现在在「{}」。玩家不在这个地点，你看不到玩家那边发生的任何事；也不要提到玩家当前所在地。玩家不在场时，不能对玩家说话、不能问“你上来做什么”“你在哪”这类问题；只能对同地点的人或物说话，或写自己的动作/独白。按你自己的目标和这个地点已经发生的事，主动做一件此地看得见的小事：可以说一句短话，或写一个具体动作。必须开口，不能 pass。只写你本人，不替别人行动，不写旁白。",
+        "[分线场景] 你现在在「{}」。玩家不在这个地点，你看不到玩家那边发生的任何事；也不要提到玩家当前所在地。玩家不在场时，不能对玩家说话、不能问“你上来做什么”“你在哪”这类问题；这一拍禁止出现“你/您/玩家”这类称呼，也不要把任何人写成在等玩家回应。{company_note}{absent_note}名单外的人都不在这个地点，不能对他们说话、不能叫他们的名字，也不能假设他们听得见你；可以回忆过去，但不能把过去的人写成现在的对话。只能对同地点的人或物说话，或写自己的动作/独白。按你自己的目标和这个地点已经发生的事，主动做一件此地看得见的小事：可以说一句短话，或写一个具体动作。必须开口，不能 pass。只写你本人，不替别人行动，不写旁白。",
         target.location
     );
     if let Some(goal) = super::generate::actor_goal_note(state, &target.actor_id) {
@@ -4501,7 +4649,7 @@ async fn generate_offscreen_tick(
     let plan = SceneActorPlan {
         id: target.actor_id.clone(),
         name: card.name.clone(),
-        card,
+        card: local_card,
         request,
         timed_world_info: build.plan.timed_world_info.clone(),
         variables: build.chat.variables(),
@@ -4516,13 +4664,6 @@ async fn generate_offscreen_tick(
     };
     let estimate = plan.prompt_tokens as u64 + 500;
     let quota = reserve_token_quota_for(state, estimate).await.ok()?;
-    send_event(
-        tx,
-        StreamEvent::SceneSideStart {
-            location: target.location.clone(),
-        },
-    )
-    .await;
     let outcome = run_actor_plan(
         &state.engine,
         state.engine.model.clone(),
@@ -4554,29 +4695,58 @@ async fn generate_offscreen_tick(
     if text.is_empty() {
         return None;
     }
-    let latest = commit_actor_reply(
+    Some(PreparedOffscreen {
+        actor_id: target.actor_id,
+        actor_name: target.actor_name,
+        text,
+        reasoning: draft.reasoning,
+        timed_world_info: draft.timed_world_info,
+        reply_to: draft.reply_to,
+        turn_type: draft.turn_type,
+        present_ids: local_present,
+    })
+}
+
+/// 分线落盘只允许串行：每个地点拿自己的草稿重新读盘、追加一条消息、
+/// 再保存。这样两个地点同一拍生成时不会互相覆盖 chat 文件。
+async fn commit_offscreen_reply(
+    state: &Arc<ApiState>,
+    group_id: &str,
+    chat_id: &str,
+    prepared: PreparedOffscreen,
+) -> Option<ChatFile> {
+    let PreparedOffscreen {
+        actor_id,
+        actor_name,
+        text,
+        reasoning,
+        timed_world_info,
+        reply_to,
+        turn_type,
+        present_ids,
+    } = prepared;
+    commit_actor_reply(
         &state.engine,
         group_id,
         chat_id,
-        &target.actor_id,
-        &target.actor_name,
+        &actor_id,
+        &actor_name,
         None,
-        &draft.timed_world_info,
+        &timed_world_info,
         &text,
         None,
-        draft.reasoning,
-        draft.reply_to,
+        reasoning,
+        reply_to,
         None,
         None,
-        draft.turn_type,
+        turn_type,
         None,
-        &local_present,
+        &present_ids,
         None,
         true,
     )
     .await
-    .ok()?;
-    Some(latest)
+    .ok()
 }
 
 fn spawn_scene_memory(
