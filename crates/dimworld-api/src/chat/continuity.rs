@@ -249,6 +249,7 @@ impl SceneLedger {
     ) -> Self {
         let mut ledger =
             Self::load(chat).unwrap_or_else(|| Self::seed(group, chat, cards, present));
+        ledger.normalize_prop_aliases();
         ledger.audit_previous_round(&chat.messages, turn);
         if !private {
             ledger.observe_user_input(user_input, turn);
@@ -1085,7 +1086,16 @@ impl SceneLedger {
             ]
             .iter()
             .any(|marker| text.contains(marker));
-            if has_third_person || names_self || player_as_third {
+            // 单聊里“他/她”也可能是工头、骑士、莉泽这些真实第三人。
+            // 只要这段同时点名了一个本地第三人，就不把裸代词当成玩家。
+            let local_third = [
+                "工头", "工人", "矿工", "骑士", "守卫", "卫兵", "士兵", "手下", "莉泽", "老柯",
+                "巡道", "追兵", "魔族",
+            ]
+            .iter()
+            .any(|name| text.contains(name));
+            let third_pronoun = has_third_person || player_as_third;
+            if names_self || (third_pronoun && !local_third) {
                 self.push_contradiction(
                     format!(
                         "单聊视角摇摆：这一拍用第三人称（{actor} / 她 / 他）写自己，或者整段没有“我”。下一拍必须从“我”的动作/身体/内心写起，玩家只用“你”；真有第三人就先写名字。"
@@ -1162,6 +1172,65 @@ impl SceneLedger {
         }
     }
 
+    /// 旧账本可能把“图纸/施工图”分别记成不同归属；同一件东西不能有两个主人。
+    /// 只要其中一个叫法已经归玩家，就统一归玩家，否则取第一个非空归属。
+    fn normalize_prop_aliases(&mut self) {
+        let names: Vec<String> = self.props.iter().map(|prop| prop.name.clone()).collect();
+        for name in names {
+            let matching: Vec<usize> = self
+                .props
+                .iter()
+                .enumerate()
+                .filter(|(_, prop)| prop_names_match(&prop.name, &name))
+                .map(|(index, _)| index)
+                .collect();
+            if matching.len() < 2 {
+                continue;
+            }
+            let owner = matching
+                .iter()
+                .map(|index| self.props[*index].owner.trim().to_string())
+                .find(|owner| owner == "你")
+                .or_else(|| {
+                    matching
+                        .iter()
+                        .map(|index| self.props[*index].owner.trim().to_string())
+                        .find(|owner| !owner.is_empty())
+                });
+            let Some(owner) = owner else {
+                continue;
+            };
+            if matching
+                .iter()
+                .all(|index| self.props[*index].owner.trim() == owner)
+            {
+                continue;
+            }
+            for index in matching {
+                self.props[index].owner = owner.clone();
+                self.props[index].note = "别名同步".to_string();
+            }
+        }
+    }
+
+    /// 角色把道具明确递到玩家手里后，上一轮“用户直接拿走”的冲突已经解决，
+    /// 不能让它继续挂在账本上拖到下一拍。
+    fn clear_prop_user_take_conflicts(&mut self, name: &str) {
+        let aliases: Vec<String> = self
+            .props
+            .iter()
+            .filter(|prop| prop_names_match(&prop.name, name))
+            .map(|prop| prop.name.clone())
+            .collect();
+        self.contradictions.retain(|conflict| {
+            !(conflict.text.contains("账本最后在")
+                && conflict.text.contains("用户这一句")
+                && aliases
+                    .iter()
+                    .any(|alias| conflict.text.contains(&format!("「{alias}」"))))
+        });
+    }
+
     fn detect_prop_handoff(&mut self, replies: &[&ChatMessage], turn: usize) {
         for reply in replies {
             let text = reply.mes.trim();
@@ -1201,6 +1270,9 @@ impl SceneLedger {
                         &target,
                         format!("第{turn}轮由{giver}交给{target}"),
                     );
+                    if target == "你" {
+                        self.clear_prop_user_take_conflicts(&prop.name);
+                    }
                     self.push_fact(format!("{giver}把{}交给{target}", prop.name));
                 } else if target != prop.owner {
                     self.push_contradiction(
@@ -1440,6 +1512,10 @@ impl SceneLedger {
     }
 
     pub(crate) fn refresh_issues(&mut self, turn: usize) {
+        // 账本只把最近三拍的硬冲突继续压给演员；更老的已经不可能再靠一句提示纠正，
+        // 留着只会让每拍都背着一条旧账。
+        self.contradictions
+            .retain(|contradiction| contradiction.turn + 3 >= turn);
         let mut issues = Vec::new();
         for question in &self.open_questions {
             if question.status == "open" && question.asked_turn < turn {
@@ -1463,11 +1539,15 @@ impl SceneLedger {
                 ));
             }
         }
-        // 连续两拍没有推进的原始冲突关键词。最多提两条，避免账本变成催稿单。
+        // 连续两拍没有推进的原始冲突关键词。只催到第 4 拍：再久就是“暂时搁置”，
+        // 不能把它变成每拍都出现的催稿单。
         let mut drifted = self
             .term_last_seen
             .iter()
-            .filter(|term| turn.saturating_sub(term.last_turn) >= 2)
+            .filter(|term| {
+                let gap = turn.saturating_sub(term.last_turn);
+                (2..=4).contains(&gap)
+            })
             .filter(|term| !is_meta_term(&term.term))
             .collect::<Vec<_>>();
         drifted.sort_by_key(|term| term.last_turn);
@@ -2616,8 +2696,26 @@ fn term_seen(term: &str, text: &str) -> bool {
         "戒律堂" => text.contains("戒律"),
         // 施工图和图纸是同一件东西；玩家/角色常只用其中一种叫法。
         "施工图" => text.contains("图纸"),
+        // 骑士团这条线在场景里常被说成“骑士”“莉泽”“巡道队”，不能只认全称。
+        "骑士团" => ["骑士", "莉泽", "巡道", "教会", "守卫"]
+            .iter()
+            .any(|alias| text.contains(alias)),
         _ => false,
     }
+}
+
+/// “能不能堵住”经常只回答一个“堵”；去掉趋向/结果补语后再匹配，
+/// 避免把明确答复当成没回答。
+fn soft_term_match(term: &str, body: &str) -> bool {
+    if body.contains(term) {
+        return true;
+    }
+    [
+        "住", "上", "下", "开", "掉", "死", "紧", "走", "进", "出", "回", "起", "过",
+    ]
+    .iter()
+    .filter_map(|suffix| term.strip_suffix(suffix))
+    .any(|base| !base.is_empty() && body.contains(base))
 }
 
 fn answer_in_replies(
@@ -2726,11 +2824,11 @@ fn answer_in_replies(
                 return Some(clip(body, 90));
             }
         }
-        if yes_no && !evasive && terms.iter().any(|term| body.contains(term)) {
+        if yes_no && !evasive && terms.iter().any(|term| soft_term_match(term, body)) {
             return Some(clip(body, 90));
         }
         if !evasive
-            && terms.iter().any(|term| body.contains(term))
+            && terms.iter().any(|term| soft_term_match(term, body))
             && (body.contains("是")
                 || body.contains("不是")
                 || body.contains("没有")
@@ -2771,7 +2869,7 @@ fn has_action(text: &str) -> bool {
 fn shares_question_term(question: &str, body: &str) -> bool {
     question_terms(question)
         .iter()
-        .any(|term| body.contains(term))
+        .any(|term| soft_term_match(term, body))
 }
 
 fn question_terms(question: &str) -> Vec<String> {
@@ -4099,6 +4197,50 @@ mod tests {
     }
 
     #[test]
+    fn actor_handoff_clears_the_user_take_conflict() {
+        let reply = actor(
+            "阿尔缇",
+            "我把矿灯往你手里一按，灯绳还绕在我指头上，拽了一下才松。",
+        );
+        let mut ledger = SceneLedger {
+            props: vec![PropFact {
+                name: "矿灯".into(),
+                owner: "阿尔缇".into(),
+                note: String::new(),
+            }],
+            contradictions: vec![Contradiction {
+                text: "「矿灯」账本最后在阿尔缇手里/身上；用户这一句却直接写“我拿矿灯照着斜井口，”。这一拍先接住：写阿尔缇把矿灯交给玩家，或写玩家从阿尔缇手里接过；角色不能替玩家把东西卷走/拿走。".into(),
+                turn: 2,
+            }],
+            ..Default::default()
+        };
+        ledger.detect_prop_handoff(&[&reply], 2);
+        assert!(ledger.contradictions.is_empty());
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+    }
+
+    #[test]
+    fn prop_aliases_are_normalized_to_one_owner() {
+        let mut ledger = SceneLedger {
+            props: vec![
+                PropFact {
+                    name: "图纸".into(),
+                    owner: "你".into(),
+                    note: "开场交到玩家手里".into(),
+                },
+                PropFact {
+                    name: "施工图".into(),
+                    owner: "阿尔缇".into(),
+                    note: String::new(),
+                },
+            ],
+            ..Default::default()
+        };
+        ledger.normalize_prop_aliases();
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+    }
+
+    #[test]
     fn actor_acknowledging_an_implicit_take_clears_the_conflict() {
         let reply = actor("阿尔缇", "我外套内衬空了一块，手在边上按了按，没按到纸。");
         let mut ledger = SceneLedger {
@@ -4123,6 +4265,32 @@ mod tests {
         ledger.resolve_implicit_take(&[&reply], 5);
         assert!(ledger.contradictions.is_empty());
         assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
+    }
+
+    #[test]
+    fn third_party_pronoun_with_named_worker_is_not_pov() {
+        let reply = actor(
+            "阿尔缇",
+            "工头应声往上跑。我伸手把他拦在台阶半腰：“你上去，别站井口，从侧坡绕。”",
+        );
+        let mut ledger = SceneLedger {
+            pov: "first".into(),
+            present: vec!["阿尔缇".into()],
+            ..Default::default()
+        };
+        ledger.detect_pov_drift(&[&reply], 3);
+        assert!(
+            ledger
+                .contradictions
+                .iter()
+                .all(|item| !item.text.contains("视角摇摆"))
+        );
+    }
+
+    #[test]
+    fn knight_term_matches_named_third_party_and_soft_answer() {
+        assert!(term_seen("骑士团", "莉泽带人走了，门口留下两个骑士。"));
+        assert!(soft_term_match("堵住", "堵。堵直道。"));
     }
 
     #[test]

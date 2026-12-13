@@ -35,6 +35,13 @@ const timeoutMs = Number(arg('--timeout-ms', '240000')) || 240000;
 // 上游偶尔只吐推理、不吐正文；服务端不会落盘这种空回合。评测按轮重试，
 // 避免整份报告被一次模型抖动打断，同时把尝试次数记进报告。
 const retries = Math.max(0, Math.min(5, Number(arg('--retries', '1')) || 0));
+const scriptFile = arg('--script-file', '');
+const customScenarios = scriptFile
+  ? JSON.parse(fs.readFileSync(path.resolve(scriptFile), 'utf8'))
+  : null;
+if (customScenarios && (!Array.isArray(customScenarios) || !customScenarios.length)) {
+  throw new Error('--script-file 必须是非空 JSON 数组');
+}
 
 const scenarios = [
   '我推开门，抖掉肩上的雪，朝你走过来。',
@@ -257,9 +264,20 @@ async function main() {
     created = true;
     console.log(`评测角色：${character.name} (${character.id})，${turns} 轮，chat=${chatId}`);
     for (let index = 0; index < turns; index += 1) {
-      const user = scenarios[index % scenarios.length].replace('{n}', String(index + 1));
+      const user = customScenarios
+        ? customScenarios[index]
+        : scenarios[index % scenarios.length].replace('{n}', String(index + 1));
       const answer = await generateWithRetry(character.id, chatId, user);
       totalRetries += Math.max(0, answer.attempts - 1);
+      const snapshot = await request(
+        'GET',
+        `/api/chats/${encodeURIComponent(character.id)}/${encodeURIComponent(chatId)}`,
+      );
+      const metadata = snapshot?.header?.chat_metadata || {};
+      const ledger = metadata.dimworld_scene_ledger || {};
+      const director = metadata.dimworld_director || {};
+      const issues = Array.isArray(ledger.issues) ? ledger.issues : [];
+      const contradictions = Array.isArray(ledger.contradictions) ? ledger.contradictions : [];
       rows.push({ role: 'user', text: user });
       rows.push({ role: 'assistant', text: answer.text });
       turnRows.push({
@@ -269,8 +287,26 @@ async function main() {
         ms: answer.ms,
         attempts: answer.attempts,
         message_count: answer.messageCount,
+        ledger: {
+          issues,
+          contradictions,
+          props: ledger.props || [],
+          threads: ledger.threads || [],
+          facts: ledger.facts || [],
+          location: ledger.location || '',
+          last_turn: ledger.last_turn ?? null,
+        },
+        director: {
+          turn: director.turn ?? null,
+          scene: director.scene || '',
+          time: director.time || '',
+          task_goal: director.task_goal || '',
+        },
       });
-      console.log(`  ${String(index + 1).padStart(3, ' ')}/${turns} ${answer.ms}ms ${answer.text.length}字 ${answer.text.slice(0, 42).replace(/\n/g, ' ')}`);
+      const issueMark = issues.length || contradictions.length ? `!${issues.length + contradictions.length}` : 'ok';
+      console.log(
+        `  ${String(index + 1).padStart(3, ' ')}/${turns} ${answer.ms}ms ${answer.text.length}字 ${issueMark} ${answer.text.slice(0, 38).replace(/\n/g, ' ')}`,
+      );
     }
   } finally {
     if (created && !keep) {
@@ -283,6 +319,31 @@ async function main() {
   }
 
   const stats = heuristic(rows);
+  const stability = {
+    clean_turns: turnRows.filter(
+      (row) => !row.ledger.issues.length && !row.ledger.contradictions.length,
+    ).length,
+    issue_turns: turnRows.filter(
+      (row) => row.ledger.issues.length || row.ledger.contradictions.length,
+    ).map((row) => ({
+      index: row.index,
+      issues: row.ledger.issues,
+      contradictions: row.ledger.contradictions,
+    })),
+    first_issue_turn:
+      turnRows.find((row) => row.ledger.issues.length || row.ledger.contradictions.length)
+        ?.index ?? null,
+    longest_clean_streak: 0,
+  };
+  let currentClean = 0;
+  for (const row of turnRows) {
+    if (!row.ledger.issues.length && !row.ledger.contradictions.length) {
+      currentClean += 1;
+      stability.longest_clean_streak = Math.max(stability.longest_clean_streak, currentClean);
+    } else {
+      currentClean = 0;
+    }
+  }
   let judgeResult = null;
   let judgeError = null;
   try {
@@ -304,6 +365,7 @@ async function main() {
     kept: keep,
     retries: totalRetries,
     stats,
+    stability,
     judge: judgeResult,
     judge_error: judgeError,
     score_100: score100,
@@ -316,6 +378,9 @@ async function main() {
     console.log(`报告：${absolute}`);
   }
   console.log(`统计：${JSON.stringify(stats)}`);
+  console.log(
+    `稳定：${stability.clean_turns}/${turnRows.length} 轮无账本问题，最长连续 ${stability.longest_clean_streak} 轮，首次问题在第 ${stability.first_issue_turn ?? '无'} 轮`,
+  );
   if (judgeError) {
     console.log(`裁判失败：${judgeError}`);
     process.exitCode = 2;
