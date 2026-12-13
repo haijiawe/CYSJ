@@ -154,16 +154,27 @@ pub(crate) fn apply_manual(
     card
 }
 
-/// 恢复自动：删掉手动卡，下一次生成按账本重新归纳。返回是否确实删掉了。
-pub(crate) fn reset_manual(chat: &mut ChatFile, actor_id: &str) -> bool {
+/// 恢复自动：删掉手动卡，立刻按当前账本重算一张。返回 `(是否删过, 新卡)`。
+pub(crate) fn reset_manual(chat: &mut ChatFile, actor_id: &str) -> (bool, Option<MindCard>) {
     let Some(mut book) = MindBook::load(chat) else {
-        return false;
+        return (false, None);
     };
-    let removed = book.actors.remove(actor_id).is_some();
-    if removed {
-        book.save(chat);
+    if book.actors.remove(actor_id).is_none() {
+        return (false, None);
     }
-    removed
+    book.save(chat);
+    // 按账本重算时要用角色名匹配计划；actor_id 和显示名经常不同。
+    let actor_name = chat
+        .messages
+        .iter()
+        .rev()
+        .find(|message| message.speaker_id() == Some(actor_id))
+        .map(|message| message.name.clone())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| actor_id.to_string());
+    record(chat, actor_id, &actor_name, None, None);
+    let card = MindBook::load(chat).and_then(|book| book.actors.get(actor_id).cloned());
+    (true, card)
 }
 
 pub(crate) async fn put_character_mind(
@@ -219,13 +230,14 @@ async fn reset_mind(
     actor_id: String,
 ) -> Result<Json<Value>, ApiError> {
     let mut chat = load_chat(&state, target.clone(), &chat_id)?;
-    let removed = reset_manual(&mut chat, actor_id.trim());
+    let (removed, card) = reset_manual(&mut chat, actor_id.trim());
     if removed {
         save_chat(&state, target, &chat_id, &chat)?;
     }
     Ok(Json(serde_json::json!({
         "ok": true,
         "reset": removed,
+        "card": card,
         "message": if removed { "已恢复自动归纳" } else { "这张卡本来就不存在" }
     })))
 }
@@ -424,6 +436,10 @@ mod tests {
             }
         });
         chat.messages.push(ChatMessage::assistant("沈照微", "别出声。"));
+        chat.messages
+            .last_mut()
+            .expect("刚加入的消息")
+            .set_speaker_id("shen");
         chat.set_actor_beliefs(&[ActorBelief {
             actor_id: "shen".into(),
             target_id: "lu".into(),
@@ -502,8 +518,11 @@ mod tests {
     fn reset_manual_drops_the_card_for_next_auto_record() {
         let mut chat = chat_with_ledger();
         apply_manual(&mut chat, "shen", MindUpdate::default());
-        assert!(reset_manual(&mut chat, "shen"));
-        let book = MindBook::load(&chat).unwrap_or_default();
-        assert!(book.actors.is_empty());
+        let (removed, card) = reset_manual(&mut chat, "shen");
+        assert!(removed);
+        let card = card.expect("账本里还有信息，应立即重算一张自动卡");
+        assert!(!card.manual);
+        assert_eq!(card.desire, "压住魔脉");
+        assert!(MindBook::load(&chat).unwrap().actors.contains_key("shen"));
     }
 }

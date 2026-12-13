@@ -208,12 +208,15 @@ async function resetMind(actorId: string, button: HTMLButtonElement): Promise<vo
   }
   button.disabled = true;
   try {
-    await deleteJSON(path);
+    const result = await deleteJSON<{ card?: MindCard | null }>(path);
     const chat = activeChat();
     const actors = chat?.header?.chat_metadata?.dimworld_mind?.actors;
-    if (actors) delete actors[actorId];
+    if (actors) {
+      if (result.card) actors[actorId] = result.card;
+      else delete actors[actorId];
+    }
     renderMindPanel();
-    toast("已恢复自动归纳，下一拍按账本重算");
+    toast(result.card ? "已恢复自动归纳" : "已恢复自动，暂无足够信息重算");
   } catch (error) {
     toast(errorMessage(error), true);
   } finally {
