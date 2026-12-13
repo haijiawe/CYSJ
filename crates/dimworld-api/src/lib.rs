@@ -20,8 +20,8 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, Request, State},
     middleware::{self, Next},
 };
-use dimworld_agent::{AgentCancellation, AgentSteer, Hooks, Tool};
 pub use dimworld_agent::Hooks as AgentHooks;
+use dimworld_agent::{AgentCancellation, AgentSteer, Hooks, Tool};
 use dimworld_contract::{
     AsrResponse, BackupListResponse, BackupResponse, BackupSummary, BookmarksResponse,
     BranchChatResponse, CharacterImportResponse, CharacterSummary, ChatIdResponse,
@@ -568,6 +568,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/api/agent/runs/{id}/context/{block_id}",
             get(agent::get_context_block),
         )
+        .route("/api/agent/hooks", get(agent::get_agent_hooks))
         .route("/api/agent/runs/{id}/hooks", get(agent::list_hooks))
         .route(
             "/api/agent/runs/{id}/goal",

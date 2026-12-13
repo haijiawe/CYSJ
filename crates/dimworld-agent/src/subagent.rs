@@ -355,6 +355,22 @@ pub fn install_subagent(
     )))
 }
 
+/// 和 `install_subagent` 相同，但把新 child 交给外部进程。父进程仍负责
+/// 并发池、深度上限和 sibling 命名；嵌套 child 不继承这个后端。
+pub fn install_subagent_with_backend(
+    registry: &mut ToolRegistry,
+    planner: Arc<dyn AgentPlanner>,
+    policy: AgentPolicy,
+    pool: SubagentPool,
+    store: Option<FileAgentRunStore>,
+    backend: Arc<dyn SubagentBackend>,
+) -> Result<(), crate::AgentError> {
+    let base = Arc::new(registry.without(&[TOOL_NAME]));
+    registry.register(Arc::new(
+        SubagentTool::new(base, planner, policy, pool, 0, store).with_backend(backend),
+    ))
+}
+
 #[async_trait]
 impl Tool for SubagentTool {
     fn spec(&self) -> ToolSpec {

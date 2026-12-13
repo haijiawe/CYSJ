@@ -59,7 +59,7 @@ pub use subagent::{
     BACKEND_PROTOCOL_VERSION, BackendOutcome, BackendRequest, CODE_BAD_OUTPUT, CODE_DEPTH_EXCEEDED,
     CODE_TERMINATED, DEFAULT_BACKEND_TIMEOUT, DEFAULT_MAX_ACTIVE, DEFAULT_MAX_DEPTH,
     ProcessBackend, STRUCTURED_OUTPUT_TOOL, SubagentBackend, SubagentPool, SubagentTool,
-    TOOL_NAME as SUBAGENT_TOOL_NAME, install_subagent,
+    TOOL_NAME as SUBAGENT_TOOL_NAME, install_subagent, install_subagent_with_backend,
 };
 pub use team::{AgentTeam, TeamBoardRun, TeamBoardTaskRun, TeamMember, TeamMemberRun, TeamRun};
 pub use team_board::{

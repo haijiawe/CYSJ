@@ -20,9 +20,9 @@ use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
     AgentRunLimits, AgentRunRequest, AgentRuntime, AgentSteer, AgentTeam, AgentToolProfile,
     ApprovalGate, ApprovalRequest, FileAgentRunStore, Goal, GoalAction, GoalEvent, GoalStatus,
-    Hooks, LayeredPlanner, RunStoreError, SandboxPolicy, SubagentPool, TeamMember, Tool,
-    ToolCapability, ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
-    install_subagent,
+    Hooks, LayeredPlanner, ProcessBackend, RunStoreError, SandboxPolicy, SubagentBackend,
+    SubagentPool, TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission,
+    ToolRegistry, ToolSpec, install_subagent, install_subagent_with_backend,
 };
 use dimworld_contract::OkResponse;
 use dimworld_domain::{
@@ -742,13 +742,44 @@ async fn prepare_run(
             .with_limits(max_output_tokens, 0.2)
             .with_reasoning_effort(role_profile.reasoning_effort.clone())
             .with_context_budget(role_profile.max_context);
-        install_subagent(
-            &mut registry,
-            Arc::new(child_planner),
-            policy.clone(),
-            SubagentPool::new(2, 2),
-            Some(agent_run_store(state)),
-        )
+        let pool = SubagentPool::new(2, 2);
+        let store = agent_run_store(state);
+        let backend_program = std::env::var("DIMWORLD_SUBAGENT_BACKEND")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let backend_args = std::env::var("DIMWORLD_SUBAGENT_BACKEND_ARGS")
+            .ok()
+            .map(|value| {
+                value
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|arg| !arg.is_empty())
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        match backend_program {
+            Some(program) => {
+                let backend: Arc<dyn SubagentBackend> =
+                    Arc::new(ProcessBackend::new(program, backend_args));
+                install_subagent_with_backend(
+                    &mut registry,
+                    Arc::new(child_planner),
+                    policy.clone(),
+                    pool,
+                    Some(store),
+                    backend,
+                )
+            }
+            None => install_subagent(
+                &mut registry,
+                Arc::new(child_planner),
+                policy.clone(),
+                pool,
+                Some(store),
+            ),
+        }
         .map_err(|err| {
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -1503,6 +1534,21 @@ fn goal_view(goal: Option<Goal>) -> GoalView {
         next_action: goal.as_ref().map(Goal::next_action),
         goal,
     }
+}
+
+/// 当前进程装配的 Agent 钩子。只返回名字和相位，不含参数与闭包。
+pub async fn get_agent_hooks(State(state): State<Arc<ApiState>>) -> Json<serde_json::Value> {
+    let hooks = state
+        .agent_hooks
+        .read()
+        .map(|hooks| hooks.clone())
+        .unwrap_or_else(|_| Hooks::none());
+    Json(json!({
+        "count": hooks.len(),
+        "names": hooks.names(),
+        "phases": dimworld_agent::HOOK_PHASES,
+        "kinds": dimworld_agent::HOOK_KINDS,
+    }))
 }
 
 /// 列出这条运行的钩子审计。只返回相位、钩子名和结果，不含改写前后正文。

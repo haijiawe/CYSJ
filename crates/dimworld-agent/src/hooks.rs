@@ -136,6 +136,14 @@ impl Hooks {
         self.installed.len()
     }
 
+    /// 已安装钩子的名字，按安装顺序。只用于诊断，不暴露闭包参数。
+    pub fn names(&self) -> Vec<String> {
+        self.installed
+            .iter()
+            .map(|hook| hook.name.clone())
+            .collect()
+    }
+
     /// `pre-step`：逐钩子替换历史。返回最终历史和真正改过它的钩子名。
     pub fn run_pre_step(
         &self,
