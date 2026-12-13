@@ -541,6 +541,7 @@ impl SceneLedger {
         }
 
         self.detect_prop_handoff(&replies, target);
+        self.resolve_implicit_take(&replies, target);
         self.detect_time_drift(&replies, target);
         self.detect_stage_drift(&replies, target);
         self.detect_role_confusion(&replies, target);
@@ -1092,6 +1093,61 @@ impl SceneLedger {
                     turn,
                 );
             }
+        }
+    }
+
+    /// 玩家有时不写“从她手里接过”，直接写“我把图纸卷起来”；
+    /// 只要角色这一拍承认纸已经不在自己身上（“内衬空了一块”“没按到纸”），
+    /// 就把这条硬冲突消掉，并把归属改成玩家。不能把角色的“承认”继续当成没接住。
+    fn resolve_implicit_take(&mut self, replies: &[&ChatMessage], turn: usize) {
+        let mut resolved: Vec<(usize, String)> = Vec::new();
+        for (index, contradiction) in self.contradictions.iter().enumerate() {
+            if contradiction.turn != turn || !contradiction.text.contains("用户这一句却直接写")
+            {
+                continue;
+            }
+            let Some(item) = contradiction
+                .text
+                .split('「')
+                .nth(1)
+                .and_then(|rest| rest.split('」').next())
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+            else {
+                continue;
+            };
+            let acknowledged = replies.iter().any(|reply| {
+                let text = reply.mes.trim();
+                let mentions = text.contains(item)
+                    || (item == "图纸" && text.contains("纸"))
+                    || (item == "施工图" && text.contains("图"));
+                mentions
+                    && [
+                        "空了一块",
+                        "空着",
+                        "没按到",
+                        "不在",
+                        "被你拿走",
+                        "你拿走",
+                        "拿走",
+                        "接过",
+                        "递给你",
+                        "塞进你",
+                        "放进你",
+                        "交给你",
+                        "给你",
+                        "松手",
+                    ]
+                    .iter()
+                    .any(|marker| text.contains(marker))
+            });
+            if acknowledged {
+                resolved.push((index, item.to_string()));
+            }
+        }
+        for (index, item) in resolved.into_iter().rev() {
+            self.set_prop_owner(&item, "你", format!("第{turn}轮玩家取走"));
+            self.contradictions.remove(index);
         }
     }
 
@@ -4040,6 +4096,33 @@ mod tests {
                 .iter()
                 .any(|issue| issue.contains("魔族工人") && issue.contains("角色不能替玩家"))
         );
+    }
+
+    #[test]
+    fn actor_acknowledging_an_implicit_take_clears_the_conflict() {
+        let reply = actor("阿尔缇", "我外套内衬空了一块，手在边上按了按，没按到纸。");
+        let mut ledger = SceneLedger {
+            props: vec![
+                PropFact {
+                    name: "图纸".into(),
+                    owner: "阿尔缇".into(),
+                    note: String::new(),
+                },
+                PropFact {
+                    name: "施工图".into(),
+                    owner: "阿尔缇".into(),
+                    note: String::new(),
+                },
+            ],
+            contradictions: vec![Contradiction {
+                text: "「图纸」账本最后在阿尔缇手里/身上；用户这一句却直接写“我把图纸卷起来，”。这一拍先接住：写阿尔缇把图纸交给玩家，或写玩家从阿尔缇手里接过；角色不能替玩家把东西卷走/拿走。".into(),
+                turn: 5,
+            }],
+            ..Default::default()
+        };
+        ledger.resolve_implicit_take(&[&reply], 5);
+        assert!(ledger.contradictions.is_empty());
+        assert!(ledger.props.iter().all(|prop| prop.owner == "你"));
     }
 
     #[test]
