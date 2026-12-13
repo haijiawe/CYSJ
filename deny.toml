@@ -22,6 +22,12 @@ allow = [
   "MPL-2.0",
 ]
 
+# 本项目自己的 workspace crate 全部 `publish = false`，不属于需要对外
+# 授权检查的依赖树；它们统一的 PolyForm 非商业许可由
+# `tools/check-boundary.mjs` 逐个校验。这里只检查第三方依赖的许可。
+[licenses.private]
+ignore = true
+
 [bans]
 multiple-versions = "warn"
 wildcards = "allow"

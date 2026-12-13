@@ -171,4 +171,4 @@ cargo run -p prompt-only-example  # 只构建提示词，不起服务
 
 ## 10. 许可
 
-Apache-2.0。代码与素材由本项目自行编写；不包含 vendored 前端框架或上游源码版权头。分发时保留版权、许可声明与 NOTICE（如有）。第三方依赖许可见 `Cargo.lock` 与 [`docs/许可与来源说明.md`](docs/许可与来源说明.md)。
+PolyForm Noncommercial License 1.0.0（SPDX：`PolyForm-Noncommercial-1.0.0`，见根目录 `LICENSE` 与 `NOTICE`）。**仅允许非商业用途；未经版权方另行书面授权，禁止任何商业使用**，包括收费产品/服务、商业 SaaS 或托管、商业分发，以及以商业获利为目的的使用。非商业的研究、学习、实验、个人娱乐和爱好项目按许可证允许。分发时必须附带本许可证文本或官方 URL，以及 `Required Notice` 与 `NOTICE`。代码与素材由本项目自行编写；不包含 vendored 前端框架或上游源码版权头。第三方依赖仍适用其各自许可证（如 MIT、Apache-2.0 等），本项目许可证不会改变依赖的许可；详见 `Cargo.lock` 与 [`docs/许可与来源说明.md`](docs/许可与来源说明.md)。商业授权请联系仓库版权方。

@@ -1,9 +1,10 @@
 [package]
 name = "dimworld-domain"
 version = "0.1.0"
+publish = false
 edition = "2024"
 rust-version = "1.100"
-license = "Apache-2.0"
+license = "PolyForm-Noncommercial-1.0.0"
 description = "领域类型：角色卡、消息、世界书、预设。零 IO，供 prompt/store/api 共用。"
 
 [dependencies]

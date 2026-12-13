@@ -1,9 +1,10 @@
 [package]
 name = "dimworld-core"
 version = "0.1.0"
+publish = false
 edition = "2024"
 rust-version = "1.100"
-license = "Apache-2.0"
+license = "PolyForm-Noncommercial-1.0.0"
 description = "组合根/门面：Store + Prompt + ModelPort 装成一个 Engine，别的项目拿这一层就能用。"
 
 [dependencies]

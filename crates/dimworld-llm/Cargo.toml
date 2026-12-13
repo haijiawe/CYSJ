@@ -1,9 +1,10 @@
 [package]
 name = "dimworld-llm"
 version = "0.1.0"
+publish = false
 edition = "2024"
 rust-version = "1.100"
-license = "Apache-2.0"
+license = "PolyForm-Noncommercial-1.0.0"
 description = "模型端口：ModelPort trait + OpenAI 兼容 SSE 流式实现。换 provider 只换实现，不动上层。"
 
 [dependencies]

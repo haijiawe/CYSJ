@@ -1,9 +1,10 @@
 [package]
 name = "dimworld-ext"
 version = "0.1.0"
+publish = false
 edition = "2024"
 rust-version = "1.100"
-license = "Apache-2.0"
+license = "PolyForm-Noncommercial-1.0.0"
 description = "内置扩展清单与开关；前端/后端能力共用一份 manifest。"
 
 [dependencies]

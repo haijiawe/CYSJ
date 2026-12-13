@@ -1,6 +1,7 @@
 {
   "name": "dimworld-web",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
     "typecheck": "npx --yes -p typescript@5.6.3 tsc -p tsconfig.json",

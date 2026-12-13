@@ -1,7 +1,7 @@
 // 许可与依赖边界检查。
 //
-// 目的：让「Apache-2.0、代码自研、没有 vendored 外部前端、没有 copyleft 依赖」这句
-// 话可以被机器复核，而不是靠人记得。
+// 目的：让「PolyForm-Noncommercial-1.0.0、代码自研、没有 vendored 外部前端、
+// 没有 copyleft 依赖」这句话可以被机器复核，而不是靠人记得。
 //
 //   node tools/check-boundary.mjs
 //
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const SKIP_DIRS = new Set([".git", "target", "data", "node_modules"]);
-const DENY_LICENSE = /\b(?:A?GPL|LGPL|SSPL|BUSL|BSL|Commons Clause|CC-BY-NC)\b/i;
+const PROJECT_LICENSE = "PolyForm-Noncommercial-1.0.0";
 
 const problems = [];
 const fail = (message) => problems.push(message);
@@ -32,10 +32,20 @@ function walk(dir, out = []) {
 
 const files = walk(ROOT).map((abs) => ({ abs, rel: relative(ROOT, abs).split(sep).join("/") }));
 
-// 1. 仓库许可必须是 Apache-2.0
+// 1. 仓库许可必须是 PolyForm Noncommercial 1.0.0
 const license = readFileSync(join(ROOT, "LICENSE"), "utf8");
-if (!/^Apache License\s+Version 2\.0/.test(license.trimStart())) {
-  fail("LICENSE 不是 Apache License 2.0");
+if (!/^#?\s*PolyForm Noncommercial License 1\.0\.0/m.test(license.trimStart())) {
+  fail("LICENSE 不是 PolyForm Noncommercial License 1.0.0");
+}
+if (!license.includes("Noncommercial Purposes")) {
+  fail("LICENSE 缺少 Noncommercial Purposes 条款，可能不是完整正文");
+}
+if (/Apache License|Apache-2\.0/.test(license)) {
+  fail("LICENSE 仍含 Apache 许可文本");
+}
+const notice = readFileSync(join(ROOT, "NOTICE"), "utf8");
+if (!notice.includes("Required Notice:") || !notice.includes("PolyForm Noncommercial")) {
+  fail("NOTICE 缺少 Required Notice 或 PolyForm 许可说明");
 }
 
 // 2. 前端零第三方依赖：web/package.json 只承载 typecheck/build 脚本，
@@ -48,6 +58,9 @@ for (const { rel, abs } of files) {
     } catch (err) {
       fail(`web/package.json：不是合法 JSON（${err.message}）`);
       continue;
+    }
+    if (pkg.license !== PROJECT_LICENSE) {
+      fail(`web/package.json：license 必须是 "${PROJECT_LICENSE}"`);
     }
     for (const field of [
       "dependencies",
@@ -73,13 +86,19 @@ for (const { rel, abs } of files) {
   }
 }
 
-// 3. 清单里不能出现 copyleft 许可
+// 3. 所有本地 Cargo 包必须声明同一个项目许可
 for (const { abs, rel } of files) {
   if (!rel.endsWith("Cargo.toml")) continue;
   const text = readFileSync(abs, "utf8");
-  for (const m of text.matchAll(/^\s*license\s*=\s*"([^"]+)"/gm)) {
-    if (DENY_LICENSE.test(m[1])) {
-      fail(`${rel}：license = "${m[1]}" 属于 copyleft，需要单独评估`);
+  if (!/^\s*\[package\]/m.test(text)) continue;
+  const matches = [...text.matchAll(/^\s*license\s*=\s*"([^"]+)"/gm)];
+  if (matches.length === 0) {
+    fail(`${rel}：[package] 缺少 license 字段`);
+    continue;
+  }
+  for (const m of matches) {
+    if (m[1] !== PROJECT_LICENSE) {
+      fail(`${rel}：license = "${m[1]}"，必须是 "${PROJECT_LICENSE}"`);
     }
   }
 }
@@ -111,4 +130,4 @@ if (problems.length) {
   for (const p of problems) console.error("  - " + p);
   process.exit(1);
 }
-console.log("边界检查通过：Apache-2.0、无 vendored 前端、无 copyleft 依赖");
+console.log("边界检查通过：PolyForm-Noncommercial-1.0.0、无 vendored 前端、无 copyleft 依赖");

@@ -1,9 +1,10 @@
 [package]
 name = "dimworld-agent"
 version = "0.1.0"
+publish = false
 edition = "2024"
 rust-version = "1.100.1"
-license = "Apache-2.0"
+license = "PolyForm-Noncommercial-1.0.0"
 description = "通用 Agent 运行层：工具协议、权限策略与 Plan-Act-Observe-Reflect 循环。"
 
 [[bin]]
