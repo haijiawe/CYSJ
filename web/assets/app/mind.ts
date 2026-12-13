@@ -87,15 +87,17 @@ function mindCard(id: string, card: MindCard | undefined, beat: BeatMemory | und
   </article>`;
 }
 
-function offscreenCard(beat: OffscreenBeat): string {
+function offscreenCard(beat: OffscreenBeat, present: Set<string>): string {
   const name = String(beat.name || "").trim() || "未命名角色";
   const ticks = Number(beat.ticks || 0);
   const action = String(beat.action || "").trim();
   const intent = String(beat.intent || "").trim();
   const history = (beat.history || []).map((item) => String(item || "").trim()).filter(Boolean);
-  return `<article class="offscreen-card">
+  const here = present.has(name);
+  return `<article class="offscreen-card${here ? " is-present" : ""}">
     <div class="offscreen-head">
       <span class="offscreen-name">${escapeHtml(name)}</span>
+      <span class="offscreen-state">${here ? "在场 · 未开口" : "已离场"}</span>
       <span class="mind-turn">${ticks > 0 ? `已自走 ${ticks} 拍` : `第 ${Number(beat.turn || 0) || "—"} 拍`}</span>
     </div>
     ${action ? `<div class="offscreen-row"><span class="mind-key">这一拍</span><span class="mind-value">${escapeHtml(action)}</span></div>` : ""}
@@ -118,6 +120,7 @@ export function renderMindPanel(): void {
   const singleBeat = meta.dimworld_beat;
   const ids = actorIds(mindActors);
   const director = meta.dimworld_director || {};
+  const present = new Set((director.present || []).map((name) => String(name || "").trim()).filter(Boolean));
   const offscreen = (director.offscreen || []).filter((beat) => beat && (beat.action || beat.intent || beat.history?.length));
   const cards = ids.map((id) => mindCard(id, mindActors[id], state.sceneMode === "group" ? groupBeats[id] : singleBeat)).join("");
   const groupHint = state.sceneMode === "group"
@@ -131,8 +134,8 @@ export function renderMindPanel(): void {
     </div>
     <div class="field">
       <div class="field-head"><span class="field-label">离场自走</span><span class="spacer"></span><span class="badge">${offscreen.length} 人</span></div>
-      <div class="field-text dim">不在场的角色不会冻结：上一拍的计划在这一拍变成已发生的动作，历史会累积。</div>
-      <div class="offscreen-list">${offscreen.map(offscreenCard).join("") || '<div class="empty-state small"><span>当前没有离场角色。</span></div>'}</div>
+      <div class="field-text dim">没开口的角色也有自己的暗线；真正离场时，上一拍的计划会在下一拍变成已发生的动作，历史只在离场期间累积。</div>
+      <div class="offscreen-list">${offscreen.map((beat) => offscreenCard(beat, present)).join("") || '<div class="empty-state small"><span>当前没有暗场角色。</span></div>'}</div>
     </div>
     <div class="field">
       <div class="field-head"><span class="field-label">导演在场</span><span class="spacer"></span><span class="badge">镜</span></div>

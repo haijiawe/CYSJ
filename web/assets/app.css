@@ -1009,3 +1009,10 @@ textarea.field-input{resize:vertical;min-height:60px}
 
 /* 右栏现有 6 个页签，单行排布，避免第二行留空 */
 .right .tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
+
+.offscreen-state{
+  padding:1px 6px;border:1px solid var(--line);border-radius:999px;
+  color:var(--faint);font-family:var(--ui);font-size:9.5px;letter-spacing:.04em;
+}
+.offscreen-card.is-present .offscreen-state{color:var(--moss);border-color:rgba(143,169,143,.4)}
+.offscreen-card.is-present{border-left-color:rgba(143,169,143,.45)}
