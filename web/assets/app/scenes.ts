@@ -37,6 +37,7 @@ import { setStreaming } from "./generate.ts";
 import { composerInstruction, composerPerspective } from "./composer-controls.ts";
 import { closeModal, openModal } from "./actions.ts";
 import { renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom, cameraHtml } from "./messages.ts";
+import { renderMindPanel } from "./mind.ts";
 
 const SCENE_KEY = "Dimworld.scene";
 const WORLD_KEY = "Dimworld.world";
@@ -552,6 +553,40 @@ export async function loadGroupChat(groupId: string, chatId: string, { render = 
     toast(`对话加载失败：${errorMessage(err)}`, true);
     state.groupChat = null;
     if (render) renderAll();
+  }
+}
+
+let mindRefreshSeq = 0;
+
+/**
+ * 自写心智卡在回复结束后才由后台并发写回。前端如果只等正文请求结束，
+ * 会先看到账本骨架里的“平静”，直到手动刷新才变成角色真正写下的那句。
+ * 这里轻量轮询 header，只重画心智页，不重载消息，也不打断正在输入的用户。
+ */
+function scheduleMindRefresh(groupId: string, chatId: string) {
+  const seq = ++mindRefreshSeq;
+  for (const delay of [2200, 6000, 12000]) {
+    window.setTimeout(() => {
+      void refreshMindSnapshot(groupId, chatId, seq);
+    }, delay);
+  }
+}
+
+async function refreshMindSnapshot(groupId: string, chatId: string, seq: number) {
+  if (seq !== mindRefreshSeq || state.sceneMode !== "group" || state.streaming) return;
+  const scene = state.scene;
+  if (!scene?.group || scene.group.id !== groupId || state.groupChatId !== chatId || !state.groupChat) {
+    return;
+  }
+  try {
+    const data = await getJSON<ChatRecord>(
+      `api/groups/${encodeURIComponent(groupId)}/chats/${encodeURIComponent(chatId)}`,
+    );
+    if (seq !== mindRefreshSeq || state.streaming || state.groupChatId !== chatId) return;
+    state.groupChat.header = data.header;
+    renderMindPanel();
+  } catch {
+    // 后置卡可能还在写；下一次定时会再试，不打扰用户。
   }
 }
 
@@ -1118,6 +1153,7 @@ export async function sendSceneMessage(mode: string = "normal", speakerId: strin
     });
     setStreaming(false);
     await loadGroupChat(group.id, state.groupChatId);
+    scheduleMindRefresh(group.id, state.groupChatId);
   } catch (err: unknown) {
     if (isAbortError(err)) {
       setStreaming(false);
@@ -1288,6 +1324,7 @@ export async function runFreeScene() {
     // 结束后必须按最新地点重渲染一次，否则“玩家已经换到塔顶、齿轮室和
     // 锅炉房的分线还留在屏幕上”，要刷新页面才消失。
     renderGroupMessages();
+    scheduleMindRefresh(group.id, state.groupChatId);
   } catch (err: unknown) {
     if (isAbortError(err)) {
       setStreaming(false);

@@ -118,16 +118,8 @@ pub(crate) async fn self_edit(
     text: &str,
     goal: Option<&str>,
 ) -> bool {
-    let Some(card) = self_edit_card(
-        model,
-        model_name,
-        chat,
-        actor_id,
-        actor_name,
-        text,
-        goal,
-    )
-    .await
+    let Some(card) =
+        self_edit_card(model, model_name, chat, actor_id, actor_name, text, goal).await
     else {
         return false;
     };
@@ -264,10 +256,10 @@ fn self_edit_request(
          请根据上一拍刚刚发生的事，更新你私密的心智卡。\n\
          规则：\n\
          1. 只写{actor_name}此刻真实的心事，不写剧情梗概，不写旁白，不写给玩家看的话。\n\
-         2. 只能使用已经发生、你已经知道的信息；不知道的不要补。不许新造身份、道具、记号、字条、信物，也不许给旧道具加前文没有的秘密。\n\
-         3. 保留仍然成立的旧内容；只有这一拍真的改变了它才改写。某项已经放下，就写“已放下”，不要留空。\n\
+         2. 只能使用已经发生、你已经知道的信息；不知道的不要补。不许新造身份、道具、记号、字条、信物，也不许给旧道具加前文没有的秘密。如果你这一拍在离场或别处，只按你那边发生的事更新；不要写主线你不可能知道的事。\n\
+         3. 保留仍然成立的旧内容；只有这一拍真的改变了它才改写。mood 尤其不要为了填字段而重置：上一张卡是什么状态，这一拍没有被逼问、失去东西、计划被撞破、危险解除这类强刺激，就原样保留，不要改写成“平静”。某项已经放下，就写“已放下”，不要留空。\n\
          4. secret 只写你前文或这一拍确实做过、但别人没看见的具体动作、物件，或一句没说出口的念头；确实没有才写“没有”，不要把“没有”当默认答案。公开握在手里的工具不算秘密。\n\
-         5. 每条不超过三十字，写具体的人、动作或物件，不写抽象情绪词。\n\
+         5. 每条不超过三十字，写具体的人、动作或物件，不写抽象情绪词。mood 例外：写一个能演出来的状态，最好带身体细节（如“外松内紧，拇指压着表盖”），不要只写“平静”“紧张”这类空标签。\n\
          6. secret 不是长期状态。上一拍已经写过的同一件旧物/旧动作，这一拍不要再原样抄一遍；最多保留一拍，下一拍必须换成新的私密细节，或写“没有”。\n\
          7. 写卡时先删掉这一拍已经公开发生、别人看见的动作；只留你藏起来的、没说出口的、或别人没注意的细节。不要写“我帮/替/让某人做某事”这类公开动作；那只是场上的动作，不是秘密。\n\
          只输出一个 JSON 对象，不要解释：{{\"desire\":\"…\",\"fear\":\"…\",\"secret\":\"…\",\"stance\":\"…\",\"mood\":\"…\",\"unresolved\":\"…\",\"knowledge_gap\":\"…\"}}"
@@ -343,9 +335,26 @@ fn apply_self_update(card: &mut MindCard, value: &Value) {
             continue;
         };
         // 空字段通常意味着模型偷懒，不是角色真的“什么都不想”；保留旧值。
-        if !text.is_empty() {
-            *slot = clip(text, limit);
+        if text.is_empty() {
+            continue;
         }
+        // mood 是表演状态，不是每拍都要重填的分类标签。旧卡有具体状态时，
+        // 不允许模型用“平静/冷静”这类空标签把它冲掉；真的平静下来，
+        // 交给下一拍带动作的文本重新写。
+        if key == "mood"
+            && matches!(
+                text,
+                "平静" | "冷静" | "淡定" | "正常" | "平淡" | "neutral" | "calm"
+            )
+            && !slot.trim().is_empty()
+            && !matches!(
+                slot.trim(),
+                "平静" | "冷静" | "淡定" | "正常" | "平淡" | "neutral" | "calm"
+            )
+        {
+            continue;
+        }
+        *slot = clip(text, limit);
     }
 }
 
@@ -415,7 +424,10 @@ fn compose(
             }
         })
         .unwrap_or_else(|| previous.stance.clone());
-    let mood = chat
+    // 上一拍留下的具体状态，不能被一句没有情绪标记的台词冲成“平静”。
+    // 群聊里角色常常只写动作、不写“他很难过”，语义情绪会被判成 neutral；
+    // 这时保留旧卡，比每拍都重置成同一个空标签更接近人。
+    let observed_mood = chat
         .messages
         .iter()
         .rev()
@@ -427,12 +439,27 @@ fn compose(
         })
         .and_then(|message| message.emotion())
         .map(|emotion| dimworld_domain::expression_label(emotion).to_string())
-        .filter(|label| !label.trim().is_empty())
-        .or_else(|| {
-            let label = ledger.mood.label.trim();
-            (!label.is_empty()).then(|| label.to_string())
-        })
-        .unwrap_or_else(|| previous.mood.clone());
+        .filter(|label| !label.trim().is_empty());
+    let ledger_mood = {
+        let label = ledger.mood.label.trim();
+        (!label.is_empty()).then(|| label.to_string())
+    };
+    let previous_mood = previous.mood.trim();
+    let is_flat = |label: &str| {
+        matches!(
+            label.trim(),
+            "平静" | "冷静" | "淡定" | "正常" | "平淡" | "neutral" | "calm"
+        )
+    };
+    let mood = match observed_mood {
+        Some(label) if !is_flat(&label) || previous_mood.is_empty() => label,
+        Some(_) => previous.mood.clone(),
+        None => match ledger_mood {
+            Some(label) if !is_flat(&label) || previous_mood.is_empty() => label,
+            Some(_) => previous.mood.clone(),
+            None => previous.mood.clone(),
+        },
+    };
     let unresolved = first_nonempty([
         ledger
             .open_questions
@@ -655,6 +682,44 @@ mod tests {
         assert_eq!(card.secret, "残丹已经不在炉灰里，在我袖中");
         assert_eq!(card.mood, "绷着");
         assert!(card.knowledge_gap.is_empty());
+    }
+
+    #[test]
+    fn self_update_keeps_a_specific_mood_against_a_flat_label() {
+        let mut card = MindCard {
+            mood: "外松内紧，拇指压着表盖".into(),
+            ..MindCard::default()
+        };
+        apply_self_update(
+            &mut card,
+            &serde_json::json!({
+                "mood": "平静"
+            }),
+        );
+        assert_eq!(
+            card.mood, "外松内紧，拇指压着表盖",
+            "空标签不能把上一拍的具体表演状态冲掉"
+        );
+    }
+
+    #[test]
+    fn compose_keeps_a_specific_mood_when_the_latest_line_has_no_emotion_marker() {
+        let mut chat = chat_with_ledger();
+        put_card(
+            &mut chat,
+            "shen",
+            MindCard {
+                turn: 3,
+                mood: "绷着，指节抵着炉沿".into(),
+                ..MindCard::default()
+            },
+        );
+        chat.messages
+            .last_mut()
+            .expect("刚加入的消息")
+            .set_emotion_from_text();
+        let after = compose(&chat, "shen", "沈照微", None, None);
+        assert_eq!(after.mood, "绷着，指节抵着炉沿");
     }
 
     #[test]
