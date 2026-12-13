@@ -564,6 +564,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/api/agent/runs/{id}/context/{block_id}",
             get(agent::get_context_block),
         )
+        .route("/api/agent/runs/{id}/hooks", get(agent::list_hooks))
         .route("/api/creator/draft", post(creator::draft))
         .route("/api/creator/novel/adopt", post(novel::adopt))
         .route("/api/creator/novel/remix", post(novel::remix))

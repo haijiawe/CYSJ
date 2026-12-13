@@ -13,8 +13,8 @@ use tokio::time::timeout;
 use crate::{
     AgentAction, AgentCancellation, AgentDecision, AgentError, AgentEvent, AgentPlanner,
     AgentPolicy, AgentRun, AgentRunLimits, AgentRunRequest, AgentStatus, AgentStep, AgentUsage,
-    ApprovalGate, ApprovalRequest, PlannerRequest, ToolCapability, ToolContext, ToolRegistry,
-    now_ms,
+    ApprovalGate, ApprovalRequest, Hooks, PlannerRequest, ToolCall, ToolCapability, ToolContext,
+    ToolRegistry, hook_failed_result, now_ms,
 };
 
 pub struct AgentRuntime {
@@ -24,6 +24,7 @@ pub struct AgentRuntime {
     cancellation: Option<AgentCancellation>,
     approval_gate: Option<Arc<dyn ApprovalGate>>,
     stop_on_denied: bool,
+    hooks: Hooks,
 }
 
 struct RunSeed {
@@ -48,6 +49,7 @@ impl AgentRuntime {
             cancellation: None,
             approval_gate: None,
             stop_on_denied: false,
+            hooks: Hooks::none(),
         }
     }
 
@@ -62,6 +64,12 @@ impl AgentRuntime {
     /// 项目值守的可写任务用这个模式，避免模型在用户拒绝后反复请求同一动作。
     pub fn with_stop_on_denied(mut self, stop: bool) -> Self {
         self.stop_on_denied = stop;
+        self
+    }
+
+    /// 绑定钩子集合。未绑定时所有钩子相位完全跳过，循环行为与未实现钩子前一致。
+    pub fn with_hooks(mut self, hooks: Hooks) -> Self {
+        self.hooks = hooks;
         self
     }
 
@@ -272,14 +280,62 @@ impl AgentRuntime {
                 );
             }
 
-            let planner_request = PlannerRequest {
+            let mut history = request.history.clone();
+            if !self.hooks.is_empty() {
+                match self.hooks.run_pre_step(index, &history) {
+                    Ok((next, changed)) => {
+                        history = next;
+                        if !changed.is_empty() {
+                            emit(
+                                &events,
+                                AgentEvent::HookRewrite {
+                                    run_id: run_id.clone(),
+                                    step: index,
+                                    phase: "pre-step".into(),
+                                    hooks: changed,
+                                },
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        status = Some(AgentStatus::Failed);
+                        error = Some(err.to_string());
+                        break;
+                    }
+                }
+            }
+
+            let mut planner_request = PlannerRequest {
                 goal: request.goal.clone(),
                 system: request.system.clone(),
-                history: request.history.clone(),
+                history,
                 tools: self.registry.specs(),
                 steps: steps.clone(),
                 step: index,
             };
+            if !self.hooks.is_empty() {
+                match self.hooks.run_request(index, &planner_request) {
+                    Ok((next, changed)) => {
+                        planner_request = next;
+                        if !changed.is_empty() {
+                            emit(
+                                &events,
+                                AgentEvent::HookRewrite {
+                                    run_id: run_id.clone(),
+                                    step: index,
+                                    phase: "request".into(),
+                                    hooks: changed,
+                                },
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        status = Some(AgentStatus::Failed);
+                        error = Some(err.to_string());
+                        break;
+                    }
+                }
+            }
             emit(
                 &events,
                 AgentEvent::Progress {
@@ -290,18 +346,49 @@ impl AgentRuntime {
                 },
             );
             let step_started = Instant::now();
-            let remaining = deadline.saturating_sub(started.elapsed());
-            let decided = timeout(remaining, async {
-                tokio::select! {
-                    result = self.planner.decide_with_events(
-                        &planner_request,
-                        &run_id,
-                        events.as_ref(),
-                    ) => Some(result),
-                    _ = self.wait_cancelled() => None,
+            let mut hook_retry = 0u32;
+            let decided: Result<
+                Option<Result<crate::PlannerOutput, AgentError>>,
+                tokio::time::error::Elapsed,
+            > = loop {
+                let remaining = deadline.saturating_sub(started.elapsed());
+                let attempt = timeout(remaining, async {
+                    tokio::select! {
+                        result = self.planner.decide_with_events(
+                            &planner_request,
+                            &run_id,
+                            events.as_ref(),
+                        ) => Some(result),
+                        _ = self.wait_cancelled() => None,
+                    }
+                })
+                .await;
+                let retry = match &attempt {
+                    Ok(Some(Err(err))) if !self.hooks.is_empty() && hook_retry < 1 => {
+                        match self
+                            .hooks
+                            .run_request_error(index, hook_retry, &err.to_string())
+                        {
+                            Ok(true) => Some(true),
+                            Ok(false) => None,
+                            Err(hook_err) => break Ok(Some(Err(hook_err))),
+                        }
+                    }
+                    _ => None,
+                };
+                if retry == Some(true) {
+                    hook_retry += 1;
+                    emit(
+                        &events,
+                        AgentEvent::TokenReset {
+                            run_id: run_id.clone(),
+                            step: index,
+                        },
+                    );
+                    continue;
                 }
-            })
-            .await;
+                break attempt;
+            };
 
             let output = match decided {
                 Err(_) => {
@@ -637,6 +724,55 @@ impl AgentRuntime {
                             continue;
                         }
                     }
+                    let hook_call = ToolCall {
+                        name: tool.clone(),
+                        arguments: arguments.clone(),
+                    };
+                    if !self.hooks.is_empty() {
+                        let denied = match self.hooks.run_pre_tool(index, &hook_call) {
+                            Ok(Some(result)) => Some(result),
+                            Ok(None) => None,
+                            Err(err) => {
+                                Some(hook_failed_result(&tool, "pre-tool", &err.to_string()))
+                            }
+                        };
+                        if let Some(result) = denied {
+                            if !result.hook_rewrites.is_empty() {
+                                emit(
+                                    &events,
+                                    AgentEvent::HookRewrite {
+                                        run_id: run_id.clone(),
+                                        step: index,
+                                        phase: "pre-tool".into(),
+                                        hooks: result.hook_rewrites.clone(),
+                                    },
+                                );
+                            }
+                            tool_calls += 1;
+                            push_step(
+                                &mut steps,
+                                &events,
+                                AgentStep {
+                                    index,
+                                    thought,
+                                    action: AgentAction::Tool {
+                                        name: tool,
+                                        arguments,
+                                    },
+                                    observation: Some(result.output.clone()),
+                                    error: result.error,
+                                    duration_ms: step_started.elapsed().as_millis() as u64,
+                                },
+                                &run_id,
+                                &request.goal,
+                                started_at_ms,
+                                &limits,
+                                &usage,
+                                tool_calls,
+                            );
+                            continue;
+                        }
+                    }
                     let remaining = deadline.saturating_sub(started.elapsed());
                     emit(
                         &events,
@@ -669,6 +805,43 @@ impl AgentRuntime {
                         }
                         Ok(Some(Ok(result))) => {
                             tool_calls += 1;
+                            let result = if self.hooks.is_empty() {
+                                result
+                            } else {
+                                match self.hooks.run_post_tool(index, &hook_call, result) {
+                                    Ok((next, changed)) => {
+                                        if !changed.is_empty() {
+                                            emit(
+                                                &events,
+                                                AgentEvent::HookRewrite {
+                                                    run_id: run_id.clone(),
+                                                    step: index,
+                                                    phase: "post-tool".into(),
+                                                    hooks: changed,
+                                                },
+                                            );
+                                        }
+                                        next
+                                    }
+                                    Err(err) => {
+                                        let failed = hook_failed_result(
+                                            &tool,
+                                            "post-tool",
+                                            &err.to_string(),
+                                        );
+                                        emit(
+                                            &events,
+                                            AgentEvent::HookRewrite {
+                                                run_id: run_id.clone(),
+                                                step: index,
+                                                phase: "post-tool".into(),
+                                                hooks: failed.hook_rewrites.clone(),
+                                            },
+                                        );
+                                        failed
+                                    }
+                                }
+                            };
                             verification.record(
                                 &tool,
                                 Some(&result.output),

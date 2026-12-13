@@ -12,10 +12,11 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use dimworld_agent::mcp::{McpClient, McpHttpConfig};
 use dimworld_agent::{
-    AgentAction, AgentCancellation, AgentDecision, AgentError, AgentEvent, AgentPlanner,
-    AgentPolicy, AgentRun, AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentStep,
-    AgentToolProfile, AgentUsage, ApprovalGate, ApprovalRequest, PlannerOutput, PlannerRequest,
-    SandboxPolicy, Tool, ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
+    AgentAction, AgentCancellation, AgentDecision, AgentError, AgentEvent, AgentHistoryMessage,
+    AgentPlanner, AgentPolicy, AgentRun, AgentRunLimits, AgentRunRequest, AgentRuntime,
+    AgentStatus, AgentStep, AgentToolProfile, AgentUsage, ApprovalGate, ApprovalRequest, Hook,
+    HookCall, HookOutcome, Hooks, PlannerOutput, PlannerRequest, SandboxPolicy, Tool, ToolContext,
+    ToolError, ToolPermission, ToolRegistry, ToolSpec,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -31,6 +32,7 @@ use axum::{
 enum ScriptItem {
     Decision(AgentDecision),
     Invalid(&'static str),
+    Failure(&'static str),
 }
 
 struct ScriptedPlanner {
@@ -65,8 +67,25 @@ impl AgentPlanner for ScriptedPlanner {
             Some(ScriptItem::Invalid(message)) => {
                 Err(AgentError::InvalidDecision(message.to_string()))
             }
+            Some(ScriptItem::Failure(message)) => Err(AgentError::Config(message.to_string())),
             None => Err(AgentError::InvalidDecision("脚本已耗尽".into())),
         }
+    }
+}
+
+struct RecordingPlanner {
+    inner: ScriptedPlanner,
+    seen: Arc<Mutex<Vec<PlannerRequest>>>,
+}
+
+#[async_trait]
+impl AgentPlanner for RecordingPlanner {
+    async fn decide(&self, request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+        self.seen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(request.clone());
+        self.inner.decide(request).await
     }
 }
 
@@ -87,6 +106,10 @@ fn finish(answer: &str) -> ScriptItem {
 
 fn invalid(message: &'static str) -> ScriptItem {
     ScriptItem::Invalid(message)
+}
+
+fn failure(message: &'static str) -> ScriptItem {
+    ScriptItem::Failure(message)
 }
 
 /// 评测里模拟浏览器审批通道：只在任务显式允许写工具时自动批准。
@@ -1166,6 +1189,7 @@ async fn step_arrives_before_its_checkpoint() {
             AgentEvent::Token { .. } => "token",
             AgentEvent::TokenReset { .. } => "token_reset",
             AgentEvent::Steered { .. } => "steered",
+            AgentEvent::HookRewrite { .. } => "hook_rewrite",
             AgentEvent::Checkpoint { .. } => "checkpoint",
             AgentEvent::Finished { .. } => "finished",
         });
@@ -1342,4 +1366,143 @@ async fn mcp_tool_participates_in_agent_runtime() {
         Some("mcp:你好")
     );
     server.abort();
+}
+
+#[tokio::test]
+async fn hooks_rewrite_pre_step_and_request_before_planner() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let planner = Arc::new(RecordingPlanner {
+        inner: ScriptedPlanner::new(vec![finish("完成")]),
+        seen: Arc::clone(&seen),
+    });
+    let mut hooks = Hooks::none();
+    hooks.push(Hook::new("pre-step-marker", |call| match call {
+        HookCall::PreStep { .. } => Ok(HookOutcome::History(vec![AgentHistoryMessage {
+            role: "user".into(),
+            content: "pre-step".into(),
+        }])),
+        _ => Ok(HookOutcome::Unchanged),
+    }));
+    hooks.push(Hook::new("request-marker", |call| match call {
+        HookCall::Request { request, .. } => {
+            let mut history = request.history.clone();
+            history.push(AgentHistoryMessage {
+                role: "user".into(),
+                content: "request".into(),
+            });
+            Ok(HookOutcome::Request {
+                history,
+                tools: vec![request.tools[0].clone()],
+            })
+        }
+        _ => Ok(HookOutcome::Unchanged),
+    }));
+    let runtime = AgentRuntime::new(planner, registry(&World::default()), policy(2, 2, false))
+        .with_hooks(hooks);
+    let run = runtime.run(AgentRunRequest::new("钩子改写")).await;
+    assert_eq!(run.status, AgentStatus::Completed);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].history[0].content, "pre-step");
+    assert_eq!(seen[0].history[1].content, "request");
+    assert_eq!(seen[0].tools.len(), 1);
+}
+
+#[tokio::test]
+async fn pre_tool_hook_denies_without_running_the_tool() {
+    let mut hooks = Hooks::none();
+    hooks.push(Hook::new("guard", |call| match call {
+        HookCall::PreTool { call, .. } if call.name == "echo" => Ok(HookOutcome::DenyTool {
+            code: String::new(),
+            message: "echo 被审查拦下".into(),
+        }),
+        _ => Ok(HookOutcome::Unchanged),
+    }));
+    let runtime = AgentRuntime::new(
+        Arc::new(ScriptedPlanner::new(vec![
+            tool("echo", json!({"text": "secret"})),
+            finish("结束"),
+        ])),
+        registry(&World::default()),
+        policy(3, 2, false),
+    )
+    .with_hooks(hooks);
+    let run = runtime.run(AgentRunRequest::new("拦截工具")).await;
+    assert_eq!(run.status, AgentStatus::Completed);
+    assert_eq!(run.tool_calls, 1);
+    assert_eq!(run.steps.len(), 2);
+    let observation = run.steps[0].observation.as_ref().unwrap();
+    assert_eq!(observation["code"], "hook_denied");
+    assert_eq!(observation["hook"], "guard");
+    assert_eq!(observation["error"], "echo 被审查拦下");
+}
+
+#[tokio::test]
+async fn post_tool_hook_rewrites_the_observation_and_emits_audit_event() {
+    let mut hooks = Hooks::none();
+    hooks.push(Hook::new("redactor", |call| match call {
+        HookCall::PostTool { result, .. } => {
+            let mut next = (*result).clone();
+            if let Some(text) = next
+                .output
+                .get("text")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+            {
+                next.output = json!({"text": text.replace("secret", "[redacted]")});
+                return Ok(HookOutcome::ToolResult(next));
+            }
+            Ok(HookOutcome::Unchanged)
+        }
+        _ => Ok(HookOutcome::Unchanged),
+    }));
+    let runtime = AgentRuntime::new(
+        Arc::new(ScriptedPlanner::new(vec![
+            tool("echo", json!({"text": "secret"})),
+            finish("结束"),
+        ])),
+        registry(&World::default()),
+        policy(3, 2, false),
+    )
+    .with_hooks(hooks);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let run = runtime
+        .run_with_events(AgentRunRequest::new("脱敏"), Some(tx))
+        .await;
+    assert_eq!(run.status, AgentStatus::Completed);
+    assert_eq!(
+        run.steps[0].observation.as_ref().unwrap()["text"],
+        "[redacted]"
+    );
+    let mut saw_rewrite = false;
+    while let Ok(event) = rx.try_recv() {
+        if let AgentEvent::HookRewrite { phase, hooks, .. } = event {
+            assert_eq!(phase, "post-tool");
+            assert_eq!(hooks, vec!["redactor".to_string()]);
+            saw_rewrite = true;
+        }
+    }
+    assert!(saw_rewrite, "必须留下 post-tool 改写事件");
+}
+
+#[tokio::test]
+async fn request_error_hook_can_retry_a_failed_planner_call() {
+    let mut hooks = Hooks::none();
+    hooks.push(Hook::new("retry-once", |call| match call {
+        HookCall::RequestError { attempt, .. } if *attempt == 0 => Ok(HookOutcome::Retry),
+        _ => Ok(HookOutcome::Unchanged),
+    }));
+    let runtime = AgentRuntime::new(
+        Arc::new(ScriptedPlanner::new(vec![
+            failure("临时模型故障"),
+            finish("重试成功"),
+        ])),
+        registry(&World::default()),
+        policy(3, 2, false),
+    )
+    .with_hooks(hooks);
+    let run = runtime.run(AgentRunRequest::new("请求重试")).await;
+    assert_eq!(run.status, AgentStatus::Completed);
+    assert_eq!(run.answer.as_deref(), Some("重试成功"));
+    assert_eq!(run.steps.len(), 1);
 }

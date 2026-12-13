@@ -17,9 +17,20 @@ const JOURNAL_VERSION: u32 = 1;
 pub const CHECKPOINT_KIND: &str = "agent/run.checkpoint";
 pub const STEER_KIND: &str = "agent/run.steer";
 pub const CONTEXT_KIND: &str = "agent/run.context";
+pub const HOOK_KIND: &str = "agent/run.hook";
+
+/// 一条钩子改写审计。只记相位、钩子名和结果，不记改写前后正文，
+/// 免得把被删除的隐私又写回日志。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HookAudit {
+    pub step: usize,
+    pub phase: String,
+    pub hooks: Vec<String>,
+    pub outcome: String,
+}
 
 /// 一行运行日志。checkpoint 带完整轨迹；steer 只带一条插话文本；
-/// context 只带一个可寻址压缩块。
+/// context 只带一个可寻址压缩块；hook 只带一次改写审计。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JournalEvent {
     pub v: u32,
@@ -34,6 +45,8 @@ pub struct JournalEvent {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block: Option<Block>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<HookAudit>,
 }
 
 /// 一个 run 的只追加日志。目录布局：`<root>/<run-id>.jsonl`。
@@ -76,6 +89,7 @@ impl RunJournal {
             run: Some(run.clone()),
             text: None,
             block: None,
+            hook: None,
         })
     }
 
@@ -98,6 +112,7 @@ impl RunJournal {
             run: None,
             text: Some(text.to_string()),
             block: None,
+            hook: None,
         })
     }
 
@@ -173,6 +188,7 @@ impl RunJournal {
                     if event.kind != CHECKPOINT_KIND
                         && event.kind != STEER_KIND
                         && event.kind != CONTEXT_KIND
+                        && event.kind != HOOK_KIND
                     {
                         continue;
                     }
@@ -324,8 +340,55 @@ impl RunJournal {
             run: None,
             text: None,
             block: Some(block.clone()),
+            hook: None,
         })?;
         Ok(block)
+    }
+
+    /// 追加一条钩子审计。钩子只记录名字和相位；改写正文不进日志。
+    pub fn append_hook(
+        &self,
+        run_id: &str,
+        step: usize,
+        phase: &str,
+        hooks: &[String],
+        outcome: &str,
+    ) -> Result<u64, RunStoreError> {
+        if run_id.trim().is_empty() {
+            return Err(RunStoreError::InvalidId(run_id.to_string()));
+        }
+        if phase.trim().is_empty() {
+            return Err(RunStoreError::Journal("钩子相位不能为空".into()));
+        }
+        if hooks.is_empty() {
+            return Err(RunStoreError::Journal("钩子名不能为空".into()));
+        }
+        self.append_event(JournalEvent {
+            v: JOURNAL_VERSION,
+            seq: 0,
+            id: String::new(),
+            ts: 0,
+            run_id: run_id.to_string(),
+            kind: HOOK_KIND.to_string(),
+            run: None,
+            text: None,
+            block: None,
+            hook: Some(HookAudit {
+                step,
+                phase: phase.to_string(),
+                hooks: hooks.to_vec(),
+                outcome: outcome.to_string(),
+            }),
+        })
+    }
+
+    /// 读出全部钩子审计，按日志顺序。运行详情和排障都从这里看。
+    pub fn hook_audits(&self) -> Result<Vec<HookAudit>, RunStoreError> {
+        Ok(self
+            .read_events()?
+            .into_iter()
+            .filter_map(|event| event.hook)
+            .collect())
     }
 
     pub fn context_block(&self, id: &str) -> Result<Option<Block>, RunStoreError> {
@@ -438,6 +501,33 @@ mod tests {
     }
 
     #[test]
+    fn hooks_are_audited_without_bodies() {
+        let root = root();
+        let journal = RunJournal::new(&root, "run-1").unwrap();
+        journal.append(&run("run-1", "first", 10)).unwrap();
+        assert_eq!(
+            journal
+                .append_hook("run-1", 0, "post-tool", &["redactor".into()], "rewritten")
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            journal
+                .append_hook("run-1", 1, "pre-tool", &["guard".into()], "denied")
+                .unwrap(),
+            3
+        );
+        let audits = journal.hook_audits().unwrap();
+        assert_eq!(audits.len(), 2);
+        assert_eq!(audits[0].phase, "post-tool");
+        assert_eq!(audits[0].hooks, vec!["redactor".to_string()]);
+        assert_eq!(audits[1].outcome, "denied");
+        // 钩子事件不参与 checkpoint 投影。
+        assert_eq!(journal.project().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn rejects_an_unknown_event_version() {
         let root = root();
         let journal = RunJournal::new(&root, "run-1").unwrap();
@@ -452,6 +542,7 @@ mod tests {
             run: Some(run("run-1", "x", 1)),
             text: None,
             block: None,
+            hook: None,
         })
         .unwrap();
         event["v"] = serde_json::json!(2);
@@ -478,6 +569,7 @@ mod tests {
             run: Some(run("run-1", "x", 1)),
             text: None,
             block: None,
+            hook: None,
         })
         .unwrap();
         fs::write(journal.path(), format!("{line}\n{{\"v\":")).unwrap();

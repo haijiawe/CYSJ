@@ -17,6 +17,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub mod context;
+pub mod hooks;
 pub mod mcp;
 #[path = "mcp/config.rs"]
 pub mod mcp_config;
@@ -34,6 +35,10 @@ pub mod team;
 #[cfg(test)]
 mod tests;
 
+pub use hooks::{
+    CODE_HOOK_DENIED, CODE_HOOK_FAILED, HOOK_PHASES, Hook, HookCall, HookOutcome, Hooks,
+    hook_failed_result, is_hook_phase,
+};
 pub use mcp::{
     McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpOAuthTokens, McpServerConfig,
     exchange_mcp_authorization_code, mcp_oauth_token_is_fresh, refresh_mcp_oauth_token,
@@ -41,7 +46,7 @@ pub use mcp::{
 pub use mcp_config::{McpConfigError, McpLoadReport, connect_configured_server, load_mcp_config};
 pub use planner::{JsonModelPlanner, LayeredPlanner, NativeToolPlanner};
 pub use process_sandbox::{ProcessSandbox, ProcessSandboxConfig};
-pub use run_journal::{JournalEvent, RunJournal};
+pub use run_journal::{HookAudit, JournalEvent, RunJournal};
 pub use run_store::{FileAgentRunStore, RunStoreError};
 pub use runtime::AgentRuntime;
 pub use team::{AgentTeam, TeamMember, TeamMemberRun, TeamRun};
@@ -178,6 +183,12 @@ pub struct ToolResult {
     pub output: Value,
     pub error: Option<String>,
     pub duration_ms: u64,
+    /// 失败分类码。`hook_denied` 表示钩子否决，`hook_failed` 表示钩子崩溃或结果被扣下。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// 真正改写这条结果的钩子名，按安装顺序。只读消费者也能看见输出被装饰过。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hook_rewrites: Vec<String>,
 }
 
 impl ToolResult {
@@ -188,6 +199,8 @@ impl ToolResult {
             output,
             error: None,
             duration_ms,
+            code: None,
+            hook_rewrites: Vec::new(),
         }
     }
 
@@ -203,7 +216,19 @@ impl ToolResult {
             output,
             error: Some(error.into()),
             duration_ms,
+            code: None,
+            hook_rewrites: Vec::new(),
         }
+    }
+
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = Some(code.into());
+        self
+    }
+
+    pub fn with_hook_rewrites(mut self, rewrites: Vec<String>) -> Self {
+        self.hook_rewrites = rewrites;
+        self
     }
 }
 
@@ -341,7 +366,7 @@ impl AgentDecision {
 }
 
 /// 一段已完成的多轮对话。只允许 user / assistant 两种角色；工具轨迹不跨运行复用。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentHistoryMessage {
     pub role: String,
     pub content: String,
@@ -573,6 +598,14 @@ pub enum AgentEvent {
         step: usize,
         text: String,
     },
+    /// 钩子确实改写了一次请求或结果。只记录阶段和钩子名，不记录改写前后的正文，
+    /// 避免把刚脱敏的字节又写回事件流。
+    HookRewrite {
+        run_id: String,
+        step: usize,
+        phase: String,
+        hooks: Vec<String>,
+    },
     /// 内部持久化事件：每步后带一份 `running` 轨迹，HTTP SSE 不转发。
     Checkpoint {
         run: AgentRun,
@@ -748,6 +781,8 @@ pub enum AgentError {
     Tool(#[from] ToolError),
     #[error("模型没有返回合法决策: {0}")]
     InvalidDecision(String),
+    #[error("Agent 钩子失败: {0}")]
+    HookFailed(String),
     #[error("Agent 运行超时")]
     Timeout,
     #[error("Agent 配置错误: {0}")]

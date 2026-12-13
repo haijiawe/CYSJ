@@ -181,6 +181,34 @@ async fn forward_events(
                         save_agent_run_owned(run_store, run).await;
                         continue;
                     }
+                    AgentEvent::HookRewrite {
+                        run_id,
+                        step,
+                        phase,
+                        hooks,
+                    } => {
+                        if let Ok(journal) = run_store.journal_for(&run_id) {
+                            if let Err(err) = journal.append_hook(
+                                &run_id,
+                                step,
+                                &phase,
+                                &hooks,
+                                "rewritten",
+                            ) {
+                                tracing::warn!(
+                                    run_id = %run_id,
+                                    error = %err,
+                                    "钩子审计落盘失败"
+                                );
+                            }
+                        }
+                        AgentEvent::HookRewrite {
+                            run_id,
+                            step,
+                            phase,
+                            hooks,
+                        }
+                    }
                     other => other,
                 };
                 if matches!(&event, AgentEvent::Finished { .. }) {
@@ -357,8 +385,22 @@ async fn drive_run(
     let runner =
         tokio::spawn(async move { runtime.run_with_events(request, Some(event_tx)).await });
     while let Some(event) = event_rx.recv().await {
-        if let AgentEvent::Checkpoint { run } = event {
-            save_agent_run_owned(&run_store, run).await;
+        match event {
+            AgentEvent::Checkpoint { run } => save_agent_run_owned(&run_store, run).await,
+            AgentEvent::HookRewrite {
+                run_id,
+                step,
+                phase,
+                hooks,
+            } => {
+                if let Ok(journal) = run_store.journal_for(&run_id)
+                    && let Err(err) =
+                        journal.append_hook(&run_id, step, &phase, &hooks, "rewritten")
+                {
+                    tracing::warn!(run_id = %run_id, error = %err, "钩子审计落盘失败");
+                }
+            }
+            _ => {}
         }
     }
     runner.await.map_err(|err| {
@@ -382,8 +424,22 @@ async fn drive_resume(
             .await
     });
     while let Some(event) = event_rx.recv().await {
-        if let AgentEvent::Checkpoint { run } = event {
-            save_agent_run_owned(&run_store, run).await;
+        match event {
+            AgentEvent::Checkpoint { run } => save_agent_run_owned(&run_store, run).await,
+            AgentEvent::HookRewrite {
+                run_id,
+                step,
+                phase,
+                hooks,
+            } => {
+                if let Ok(journal) = run_store.journal_for(&run_id)
+                    && let Err(err) =
+                        journal.append_hook(&run_id, step, &phase, &hooks, "rewritten")
+                {
+                    tracing::warn!(run_id = %run_id, error = %err, "钩子审计落盘失败");
+                }
+            }
+            _ => {}
         }
     }
     runner
@@ -1245,7 +1301,9 @@ pub async fn list_context(
     let store = agent_run_store(&state);
     let blocks = tokio::task::spawn_blocking(move || {
         let journal = store.journal_for(&id)?;
-        journal.context_ledger().map(|ledger| ledger.blocks().to_vec())
+        journal
+            .context_ledger()
+            .map(|ledger| ledger.blocks().to_vec())
     })
     .await
     .map_err(|err| {
@@ -1256,6 +1314,27 @@ pub async fn list_context(
     })?
     .map_err(run_store_error)?;
     Ok(Json(blocks))
+}
+
+/// 列出这条运行的钩子审计。只返回相位、钩子名和结果，不含改写前后正文。
+pub async fn list_hooks(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<dimworld_agent::HookAudit>>, ApiError> {
+    let store = agent_run_store(&state);
+    let audits = tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&id)?;
+        journal.hook_audits()
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("读取钩子审计失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    Ok(Json(audits))
 }
 
 /// 把一段已经闭合的日志区间压成可寻址块。`to_seq` 不能超过当前日志末尾。
@@ -1301,7 +1380,9 @@ pub async fn search_context(
     let store = agent_run_store(&state);
     let hits = tokio::task::spawn_blocking(move || {
         let journal = store.journal_for(&id)?;
-        journal.context_ledger().map(|ledger| ledger.search(&query.q))
+        journal
+            .context_ledger()
+            .map(|ledger| ledger.search(&query.q))
     })
     .await
     .map_err(|err| {
@@ -1751,7 +1832,9 @@ impl Tool for ContextSearchTool {
 
     async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
         if context.run_id.trim().is_empty() {
-            return Err(ToolError::Failed("当前运行没有 run_id，无法检索上下文".into()));
+            return Err(ToolError::Failed(
+                "当前运行没有 run_id，无法检索上下文".into(),
+            ));
         }
         let query = arguments
             .get("query")
@@ -1797,7 +1880,9 @@ impl Tool for ContextRestoreTool {
 
     async fn call(&self, arguments: Value, context: &ToolContext) -> Result<Value, ToolError> {
         if context.run_id.trim().is_empty() {
-            return Err(ToolError::Failed("当前运行没有 run_id，无法恢复上下文".into()));
+            return Err(ToolError::Failed(
+                "当前运行没有 run_id，无法恢复上下文".into(),
+            ));
         }
         let block_id = arguments
             .get("block_id")
@@ -1825,7 +1910,9 @@ impl Tool for ContextRestoreTool {
                 .filter(|event| block.covers(event.seq))
                 .filter_map(|event| event.text.clone())
                 .collect::<Vec<_>>();
-            Ok(Some(json!({"block": block, "runs": runs, "steers": steers})))
+            Ok(Some(
+                json!({"block": block, "runs": runs, "steers": steers}),
+            ))
         })
         .await
         .map_err(|err| ToolError::Failed(format!("恢复上下文任务失败: {err}")))?
