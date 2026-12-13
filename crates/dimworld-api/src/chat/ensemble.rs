@@ -4450,7 +4450,7 @@ async fn generate_offscreen_tick(
     let mut actor_group = group.clone();
     actor_group.scene_name = Some(target.location.clone());
     let mut note = format!(
-        "[分线场景] 你现在在「{}」。玩家不在这个地点，你看不到玩家那边发生的任何事；也不要提到玩家当前所在地。按你自己的目标和这个地点已经发生的事，主动做一件此地看得见的小事：可以说一句短话，或写一个具体动作。必须开口，不能 pass。只写你本人，不替别人行动，不写旁白。",
+        "[分线场景] 你现在在「{}」。玩家不在这个地点，你看不到玩家那边发生的任何事；也不要提到玩家当前所在地。玩家不在场时，不能对玩家说话、不能问“你上来做什么”“你在哪”这类问题；只能对同地点的人或物说话，或写自己的动作/独白。按你自己的目标和这个地点已经发生的事，主动做一件此地看得见的小事：可以说一句短话，或写一个具体动作。必须开口，不能 pass。只写你本人，不替别人行动，不写旁白。",
         target.location
     );
     if let Some(goal) = super::generate::actor_goal_note(state, &target.actor_id) {
