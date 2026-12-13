@@ -191,9 +191,10 @@ fn self_edit_request(
          请根据上一拍刚刚发生的事，更新你私密的心智卡。\n\
          规则：\n\
          1. 只写{actor_name}此刻真实的心事，不写剧情梗概，不写旁白，不写给玩家看的话。\n\
-         2. 只能使用已经发生、你已经知道的信息；不知道的不要补，不要编新秘密、新身份、新道具。\n\
+         2. 只能使用已经发生、你已经知道的信息；不知道的不要补。不许新造身份、道具、记号、字条、信物，也不许给旧道具加前文没有的秘密。\n\
          3. 保留仍然成立的旧内容；只有这一拍真的改变了它才改写。某项已经放下，就写“已放下”，不要留空。\n\
-         4. 每条不超过三十字，写具体的人、动作或物件，不写抽象情绪词。\n\
+         4. secret 只写你前文或这一拍确实做过、但别人没看见的具体动作或物件；没有就写“没有”，不要为了卡好看编一个。\n\
+         5. 每条不超过三十字，写具体的人、动作或物件，不写抽象情绪词。\n\
          只输出一个 JSON 对象，不要解释：{{\"desire\":\"…\",\"fear\":\"…\",\"secret\":\"…\",\"stance\":\"…\",\"mood\":\"…\",\"unresolved\":\"…\",\"knowledge_gap\":\"…\"}}"
     );
     let user = format!(
@@ -543,6 +544,25 @@ mod tests {
         assert_eq!(card.secret, "残丹已经不在炉灰里，在我袖中");
         assert_eq!(card.mood, "绷着");
         assert!(card.knowledge_gap.is_empty());
+    }
+
+    #[test]
+    fn self_edit_prompt_forbids_inventing_new_props_or_secrets() {
+        let card = MindCard {
+            desire: "让笔先落下".into(),
+            ..MindCard::default()
+        };
+        let request = self_edit_request(
+            "test-model",
+            "赵怀灯",
+            &card,
+            "何守拙：笔在你手里。",
+            "我按住匣盖。",
+            Some("把名字记全"),
+        );
+        let system = &request.messages[0].content;
+        assert!(system.contains("不许新造身份、道具、记号、字条、信物"));
+        assert!(system.contains("secret 只写你前文或这一拍确实做过"));
     }
 
     #[test]
