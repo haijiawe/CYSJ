@@ -552,6 +552,18 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(agent::resume_run_stream),
         )
         .route("/api/agent/runs/{id}/fork", post(agent::fork_run))
+        .route(
+            "/api/agent/runs/{id}/context",
+            get(agent::list_context).post(agent::compress_context),
+        )
+        .route(
+            "/api/agent/runs/{id}/context/search",
+            get(agent::search_context),
+        )
+        .route(
+            "/api/agent/runs/{id}/context/{block_id}",
+            get(agent::get_context_block),
+        )
         .route("/api/creator/draft", post(creator::draft))
         .route("/api/creator/novel/adopt", post(novel::adopt))
         .route("/api/creator/novel/remix", post(novel::remix))

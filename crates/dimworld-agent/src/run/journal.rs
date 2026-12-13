@@ -10,13 +10,16 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::context::{Block, ContextError, Ledger};
 use crate::{AgentRun, now_ms, run_store::RunStoreError};
 
 const JOURNAL_VERSION: u32 = 1;
 pub const CHECKPOINT_KIND: &str = "agent/run.checkpoint";
 pub const STEER_KIND: &str = "agent/run.steer";
+pub const CONTEXT_KIND: &str = "agent/run.context";
 
-/// 一行运行日志。checkpoint 带完整轨迹；steer 只带一条插话文本。
+/// 一行运行日志。checkpoint 带完整轨迹；steer 只带一条插话文本；
+/// context 只带一个可寻址压缩块。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JournalEvent {
     pub v: u32,
@@ -29,6 +32,8 @@ pub struct JournalEvent {
     pub run: Option<AgentRun>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<Block>,
 }
 
 /// 一个 run 的只追加日志。目录布局：`<root>/<run-id>.jsonl`。
@@ -70,6 +75,7 @@ impl RunJournal {
             kind: CHECKPOINT_KIND.to_string(),
             run: Some(run.clone()),
             text: None,
+            block: None,
         })
     }
 
@@ -91,6 +97,7 @@ impl RunJournal {
             kind: STEER_KIND.to_string(),
             run: None,
             text: Some(text.to_string()),
+            block: None,
         })
     }
 
@@ -163,7 +170,10 @@ impl RunJournal {
                     if event.v != JOURNAL_VERSION {
                         return Err(RunStoreError::JournalVersion(event.v));
                     }
-                    if event.kind != CHECKPOINT_KIND && event.kind != STEER_KIND {
+                    if event.kind != CHECKPOINT_KIND
+                        && event.kind != STEER_KIND
+                        && event.kind != CONTEXT_KIND
+                    {
                         continue;
                     }
                     events.push(event);
@@ -273,6 +283,54 @@ impl RunJournal {
             .filter_map(|event| event.text.clone())
             .collect())
     }
+
+    /// 从日志里重建压缩块登记簿。
+    pub fn context_ledger(&self) -> Result<Ledger, RunStoreError> {
+        let blocks = self
+            .read_events()?
+            .into_iter()
+            .filter_map(|event| event.block)
+            .collect::<Vec<_>>();
+        Ok(Ledger::from_blocks(blocks)?)
+    }
+
+    /// 建立一个闭区间压缩块。`to` 必须已经落在日志末尾，不能把还没闭合的
+    /// 未来记录先藏起来；块之间也不能重叠。
+    pub fn append_context(
+        &self,
+        run_id: &str,
+        from: u64,
+        to: u64,
+        summary: &str,
+        messages: usize,
+    ) -> Result<Block, RunStoreError> {
+        if run_id.trim().is_empty() {
+            return Err(RunStoreError::InvalidId(run_id.to_string()));
+        }
+        let last = self.last_seq()?.unwrap_or(0);
+        if from == 0 || to < from || to > last {
+            return Err(ContextError::BadRange(from, to).into());
+        }
+        let block = Block::new(from, to, summary, messages)?;
+        let mut ledger = self.context_ledger()?;
+        ledger.insert(block.clone())?;
+        self.append_event(JournalEvent {
+            v: JOURNAL_VERSION,
+            seq: 0,
+            id: String::new(),
+            ts: 0,
+            run_id: run_id.to_string(),
+            kind: CONTEXT_KIND.to_string(),
+            run: None,
+            text: None,
+            block: Some(block.clone()),
+        })?;
+        Ok(block)
+    }
+
+    pub fn context_block(&self, id: &str) -> Result<Option<Block>, RunStoreError> {
+        Ok(self.context_ledger()?.get(id).cloned())
+    }
 }
 
 #[cfg(test)]
@@ -348,6 +406,38 @@ mod tests {
     }
 
     #[test]
+    fn context_blocks_need_a_closed_non_overlapping_range() {
+        let root = root();
+        let journal = RunJournal::new(&root, "run-1").unwrap();
+        journal.append(&run("run-1", "first", 10)).unwrap();
+        journal.append(&run("run-1", "second", 20)).unwrap();
+        let block = journal
+            .append_context("run-1", 1, 2, "两拍：先掷骰再汇总", 2)
+            .unwrap();
+        assert_eq!(block.from, 1);
+        assert_eq!(block.to, 2);
+        let ledger = journal.context_ledger().unwrap();
+        assert_eq!(ledger.len(), 1);
+        assert_eq!(
+            journal.context_block(&block.id).unwrap().unwrap().summary,
+            "两拍：先掷骰再汇总"
+        );
+        assert_eq!(ledger.search("汇总").len(), 1);
+        // 重叠区间和还没闭合的未来区间都拒绝。
+        assert!(
+            journal
+                .append_context("run-1", 1, 2, "重复覆盖", 2)
+                .is_err()
+        );
+        assert!(
+            journal
+                .append_context("run-1", 1, 9, "未来区间", 2)
+                .is_err()
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn rejects_an_unknown_event_version() {
         let root = root();
         let journal = RunJournal::new(&root, "run-1").unwrap();
@@ -361,6 +451,7 @@ mod tests {
             kind: CHECKPOINT_KIND.into(),
             run: Some(run("run-1", "x", 1)),
             text: None,
+            block: None,
         })
         .unwrap();
         event["v"] = serde_json::json!(2);
@@ -386,6 +477,7 @@ mod tests {
             kind: CHECKPOINT_KIND.into(),
             run: Some(run("run-1", "x", 1)),
             text: None,
+            block: None,
         })
         .unwrap();
         fs::write(journal.path(), format!("{line}\n{{\"v\":")).unwrap();

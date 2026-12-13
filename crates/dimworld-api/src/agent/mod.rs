@@ -15,6 +15,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
+use dimworld_agent::context::{ContextError, MAX_SUMMARY_BYTES};
 use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
     AgentRunLimits, AgentRunRequest, AgentRuntime, AgentSteer, AgentTeam, AgentToolProfile,
@@ -31,7 +32,7 @@ use dimworld_services::{
     ImageEditRequest, ImageRequest, OcrRequest, TranscriptionRequest, TtsRequest,
 };
 use dimworld_store::Store;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
@@ -762,6 +763,30 @@ pub struct ForkAgentRunRequest {
     pub at_seq: Option<u64>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CompressContextRequest {
+    /// 闭区间起点（含），对应运行日志里的 `seq`。
+    pub from_seq: u64,
+    /// 闭区间终点（含），且不能超过日志当前末尾。
+    pub to_seq: u64,
+    pub summary: String,
+    #[serde(default)]
+    pub messages: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ContextSearchQuery {
+    #[serde(default)]
+    pub q: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ContextRestore {
+    block: dimworld_agent::context::Block,
+    runs: Vec<AgentRun>,
+    steers: Vec<String>,
+}
+
 struct PreparedResume {
     runtime: AgentRuntime,
     request: AgentRunRequest,
@@ -1212,11 +1237,134 @@ pub async fn fork_run(
     Ok(Json(forked))
 }
 
+/// 列出这条运行已经登记的压缩块。摘要可以进模型，块 id 用来取回原文。
+pub async fn list_context(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<dimworld_agent::context::Block>>, ApiError> {
+    let store = agent_run_store(&state);
+    let blocks = tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&id)?;
+        journal.context_ledger().map(|ledger| ledger.blocks().to_vec())
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("读取上下文块失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    Ok(Json(blocks))
+}
+
+/// 把一段已经闭合的日志区间压成可寻址块。`to_seq` 不能超过当前日志末尾。
+pub async fn compress_context(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Json(body): Json<CompressContextRequest>,
+) -> Result<Json<dimworld_agent::context::Block>, ApiError> {
+    if body.summary.trim().is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "摘要不能为空"));
+    }
+    if body.summary.len() > MAX_SUMMARY_BYTES {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!("摘要超过 {MAX_SUMMARY_BYTES} 字节"),
+        ));
+    }
+    let store = agent_run_store(&state);
+    let from = body.from_seq;
+    let to = body.to_seq;
+    let summary = body.summary;
+    let messages = body.messages;
+    let block = tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&id)?;
+        journal.append_context(&id, from, to, &summary, messages)
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("写入上下文块失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    Ok(Json(block))
+}
+
+pub async fn search_context(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Query(query): Query<ContextSearchQuery>,
+) -> Result<Json<Vec<dimworld_agent::context::Hit>>, ApiError> {
+    let store = agent_run_store(&state);
+    let hits = tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&id)?;
+        journal.context_ledger().map(|ledger| ledger.search(&query.q))
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("检索上下文块失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    Ok(Json(hits))
+}
+
+/// 按块 id 取回原文。返回块覆盖范围内的 checkpoint 和插话，而不是让模型
+/// 相信一段被压缩过的摘要；原文仍在 journal 里。
+pub async fn get_context_block(
+    State(state): State<Arc<ApiState>>,
+    Path((id, block_id)): Path<(String, String)>,
+) -> Result<Json<ContextRestore>, ApiError> {
+    let store = agent_run_store(&state);
+    let restored = tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&id)?;
+        let block = journal.context_block(&block_id)?;
+        let Some(block) = block else {
+            return Ok::<Option<ContextRestore>, RunStoreError>(None);
+        };
+        let events = journal.read_events()?;
+        let runs = events
+            .iter()
+            .filter(|event| block.covers(event.seq))
+            .filter_map(|event| event.run.clone())
+            .collect();
+        let steers = events
+            .iter()
+            .filter(|event| block.covers(event.seq))
+            .filter_map(|event| event.text.clone())
+            .collect();
+        Ok(Some(ContextRestore {
+            block,
+            runs,
+            steers,
+        }))
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("恢复上下文块失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    match restored {
+        Some(restored) => Ok(Json(restored)),
+        None => Err(ApiError::new(StatusCode::NOT_FOUND, "上下文块不存在")),
+    }
+}
+
 fn run_store_error(err: RunStoreError) -> ApiError {
     let status = match err {
         RunStoreError::InvalidId(_) => StatusCode::BAD_REQUEST,
         RunStoreError::AlreadyExists(_) => StatusCode::CONFLICT,
         RunStoreError::NoCheckpoint(_) => StatusCode::NOT_FOUND,
+        RunStoreError::Context(ContextError::Overlap { .. }) => StatusCode::CONFLICT,
+        RunStoreError::Context(_) => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     ApiError::new(status, err.to_string())

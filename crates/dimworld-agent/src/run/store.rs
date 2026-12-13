@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use crate::context::ContextError;
 use crate::run_journal::RunJournal;
 use crate::{AgentRun, AgentStatus, now_ms};
 
@@ -28,6 +29,8 @@ pub enum RunStoreError {
     AlreadyExists(String),
     #[error("run {0} 没有可用的 checkpoint")]
     NoCheckpoint(String),
+    #[error("上下文块非法: {0}")]
+    Context(#[from] ContextError),
 }
 
 /// 文件型运行轨迹存储。

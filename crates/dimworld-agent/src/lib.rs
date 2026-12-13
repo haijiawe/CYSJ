@@ -16,6 +16,7 @@ use thiserror::Error;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 
+pub mod context;
 pub mod mcp;
 #[path = "mcp/config.rs"]
 pub mod mcp_config;
