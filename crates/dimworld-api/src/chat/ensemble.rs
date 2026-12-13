@@ -606,6 +606,8 @@ pub(crate) async fn generate_group_scene(
         .load_regex_rules()
         .map_err(ApiError::from_store)?;
     let user_input = apply_regex_rules(&rules, raw_input, RegexTarget::UserInput);
+    // 群聊也按玩家明确的移动推进场景；单聊和群聊共用同一套地点规则。
+    scene::apply_user_scene_cue(&mut chat, &user_input);
 
     let private_to = request
         .private_to

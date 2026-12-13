@@ -231,10 +231,10 @@ impl SceneLedger {
     /// “当前场景状态：夜里”和“账本：天亮”两份互相打架的事实。
     pub(crate) fn apply_to_chat(&self, chat: &mut ChatFile) {
         let mut scene = chat.scene_state().unwrap_or_default();
-        if !self.time.trim().is_empty() {
+        if !self.time.trim().is_empty() && self.time.trim() != "未标注" {
             scene.time_of_day = self.time.clone();
         }
-        if !self.location.trim().is_empty() {
+        if !self.location.trim().is_empty() && self.location.trim() != "未标注" {
             scene.location = self.location.clone();
         }
         if !self.time.trim().is_empty() || !self.location.trim().is_empty() {
@@ -242,6 +242,22 @@ impl SceneLedger {
             chat.set_scene_state(&scene);
         }
         self.save(chat);
+    }
+
+    /// 场景快照是用户可直接编辑的权威入口；账本只在它缺失时兜底。
+    /// 这样手动把地点改到“旧巷道”后，下一拍不会被账本里的旧地点覆盖。
+    fn sync_scene_from_chat(&mut self, chat: &ChatFile) {
+        let Some(scene) = chat.scene_state() else {
+            return;
+        };
+        let location = scene.location.trim();
+        if !location.is_empty() && location != "未标注" {
+            self.location = location.to_string();
+        }
+        let time = scene.time_of_day.trim();
+        if !time.is_empty() && time != "未标注" {
+            self.time = time.to_string();
+        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -277,6 +293,9 @@ impl SceneLedger {
     ) -> Self {
         let mut ledger =
             Self::load(chat).unwrap_or_else(|| Self::seed(group, chat, cards, present));
+        // 用户在场景面板里手动改了地点/时间时，场景快照是权威的；账本不能
+        // 拿旧的“未标注”或上一处地点把它盖回去。
+        ledger.sync_scene_from_chat(chat);
         ledger.normalize_prop_aliases();
         ledger.audit_previous_round(&chat.messages, turn);
         if !private {
@@ -5216,5 +5235,40 @@ mod tests {
         ledger.save(&mut chat);
         assert_eq!(ledger.time, "天亮");
         assert!(SceneLedger::load(&chat).is_some());
+    }
+
+    #[test]
+    fn user_scene_edit_is_not_overwritten_by_stale_ledger() {
+        let cards = vec![card("陆无咎", "太玄剑宗内门首席。")];
+        let mut chat = ChatFile {
+            header: serde_json::json!({ "chat_metadata": {} }),
+            messages: vec![user("我们进了旧巷道。")],
+            timing_len_hint: None,
+        };
+        // 账本停在旧地点，用户在场景面板里把地点改成旧巷道。
+        let mut stale = SceneLedger::default();
+        stale.location = "未标注".into();
+        stale.save(&mut chat);
+        chat.set_scene_state(&SceneState {
+            time_of_day: "夜里".into(),
+            location: "旧巷道·塌方段".into(),
+            ..Default::default()
+        });
+        let ledger = SceneLedger::prepare(
+            &group(),
+            &chat,
+            &cards,
+            &["陆无咎".into()],
+            "继续往前。",
+            1,
+            false,
+        );
+        assert_eq!(ledger.location, "旧巷道·塌方段");
+        ledger.apply_to_chat(&mut chat);
+        assert_eq!(
+            chat.scene_state().unwrap().location,
+            "旧巷道·塌方段",
+            "账本不能把手动场景改回去"
+        );
     }
 }
