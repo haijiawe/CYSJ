@@ -2441,18 +2441,26 @@ mod tests {
         });
         advance_offscreen(&mut chat, &[], 5);
         let state = load_state(&chat);
-        let beat = state.offscreen.iter().find(|beat| beat.name == "赵怀灯").expect("暗线应还在");
+        let beat = state
+            .offscreen
+            .iter()
+            .find(|beat| beat.name == "赵怀灯")
+            .expect("暗线应还在");
         assert_eq!(beat.action, "去买通守门人");
         assert_eq!(beat.ticks, 1);
         assert!(beat.history.iter().any(|line| line == "在门外等到换岗"));
         let note = offscreen_for(&chat, "赵怀灯").expect("回来时应能看到离场前情");
         assert!(note.contains("去买通守门人"));
         assert!(note.contains("离场这几拍"));
-        assert!(note.contains("别人看得见的痕迹"), "回场这一拍要先落可见痕迹：{note}");
+        assert!(
+            note.contains("别人看得见的痕迹"),
+            "回场这一拍要先落可见痕迹：{note}"
+        );
     }
 
     #[test]
-    fn director_prompt_and_state_carry_offscreen_beats() {        let prompt = director_system_prompt();
+    fn director_prompt_and_state_carry_offscreen_beats() {
+        let prompt = director_system_prompt();
         assert!(prompt.contains("offscreen"));
         assert!(prompt.contains("没开口"));
         let mut state = DirectorState {

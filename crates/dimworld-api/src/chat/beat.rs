@@ -222,7 +222,8 @@ pub(crate) async fn plan_group(
     actor_id: &str,
     roster_note: &str,
 ) -> Option<BeatContract> {
-    let memory = GroupBeatMemory::load(chat).and_then(|memory| memory.actors.get(actor_id).cloned());
+    let memory =
+        GroupBeatMemory::load(chat).and_then(|memory| memory.actors.get(actor_id).cloned());
     let recent = recent_transcript(chat, 6);
     let stage = truncate_chars(stage_note.unwrap_or(""), MAX_NOTE_CHARS);
     let memory_note = memory
@@ -377,7 +378,12 @@ pub(crate) fn group_actor_note(chat: &ChatFile, actor_id: &str) -> Option<String
 /// 群聊导演排这一拍时，看同场每个角色上一拍想要什么。
 pub(crate) fn group_latest(chat: &ChatFile, actor_id: &str) -> Option<BeatContract> {
     GroupBeatMemory::load(chat)
-        .and_then(|memory| memory.actors.get(actor_id).map(|entry| entry.latest.clone()))
+        .and_then(|memory| {
+            memory
+                .actors
+                .get(actor_id)
+                .map(|entry| entry.latest.clone())
+        })
         .filter(BeatContract::is_useable)
 }
 
@@ -671,7 +677,10 @@ mod tests {
     fn group_records_are_per_actor_and_idempotent_within_a_turn() {
         let mut chat = ChatFile {
             header: json!({"chat_metadata": {}}),
-            messages: vec![dimworld_domain::ChatMessage::user("旅人", "你们谁去过丹房？")],
+            messages: vec![dimworld_domain::ChatMessage::user(
+                "旅人",
+                "你们谁去过丹房？",
+            )],
             timing_len_hint: None,
         };
         let shen = BeatContract {
@@ -711,8 +720,10 @@ mod tests {
         assert_eq!(memory.actors["shen"].history.len(), 1);
         assert_eq!(memory.actors["shen"].latest.want, "把残丹踩进灰里");
         assert_eq!(memory.actors["lu"].latest.want, "逼她先开口");
-        assert!(group_actor_note(&chat, "shen")
-            .expect("应渲染自己的卡")
-            .contains("把残丹踩进灰里"));
+        assert!(
+            group_actor_note(&chat, "shen")
+                .expect("应渲染自己的卡")
+                .contains("把残丹踩进灰里")
+        );
     }
 }

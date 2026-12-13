@@ -30,10 +30,10 @@ const MEDIUM_CAST_FOCUS: usize = 4;
 /// 一条侧对话线程最多四句（A→B→A→B）；超过就不再自动续。
 const MAX_THREAD_TURNS: usize = 4;
 const FOCUS_KEY: &str = "dimworld_focus";
-const ACTOR_MAX_TOKENS: u32 = 900;
+const ACTOR_MAX_TOKENS: u32 = 1600;
 /// 接话位写一句 60 字以内的短话或一个动作，不需要完整回答的预算；
 /// 思考模型会先吃掉一部分 token，预算给足才不会把正文截断。
-const REACTION_MAX_TOKENS: u32 = 420;
+const REACTION_MAX_TOKENS: u32 = 700;
 /// 旁听反应超过这个时间就放弃，不能让一个慢演员拖住整拍。
 const REACTION_TIMEOUT_SECS: u64 = 5;
 /// 群聊演员必须尽快出正文；主模型如果是 high reasoning，单句要等十几秒。
@@ -84,6 +84,8 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 32. 账本没有的地点、物件和大事，不能当成既成事实。尤其是爆炸、死亡、灭门、大军这类不可逆事件，只有玩家明确说发生、或账本已经记录，才能写；否则只能作为猜测、传闻或提议，并马上回到本场主线。
 33. 先看上一句是谁对谁说的。若是另一个角色对另一个角色说，你可以回那个人；不要一律把话头抢回玩家。没有你要接的线就 pass。
 34. 你可以拒绝回答、岔开话题、起身走开或先做自己的事；但只能用正文表达，不要宣称场景切换、不要替别人决定、不要凭空改在场名单。
+35. 不要借用其他角色的自称、口癖、方言或句式；只能使用你自己角色卡里的说话方式。别人独特的自称和口头禅不能变成你的口癖。
+36. 不要每拍都用同一个身体动作开场。上一拍已经写过的姿态不要复述；直接接话，或换一个感官入口（听到、看到、碰到、闻到）。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
 {"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"turn_type":"full"}
@@ -4417,6 +4419,8 @@ mod tests {
         assert!(ENSEMBLE_RULES.contains("默认 pass"));
         assert!(ENSEMBLE_RULES.contains("短反应"));
         assert!(ENSEMBLE_RULES.contains("[本轮已说]"));
+        assert!(ENSEMBLE_RULES.contains("不要借用其他角色的自称"));
+        assert!(ENSEMBLE_RULES.contains("不要每拍都用同一个身体动作开场"));
     }
 
     #[test]

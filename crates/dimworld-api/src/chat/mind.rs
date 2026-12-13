@@ -195,6 +195,8 @@ fn self_edit_request(
          3. 保留仍然成立的旧内容；只有这一拍真的改变了它才改写。某项已经放下，就写“已放下”，不要留空。\n\
          4. secret 只写你前文或这一拍确实做过、但别人没看见的具体动作或物件；没有就写“没有”，不要为了卡好看编一个。\n\
          5. 每条不超过三十字，写具体的人、动作或物件，不写抽象情绪词。\n\
+         6. secret 不是长期状态。同一件旧物/旧动作最多连续保留两拍；第三拍仍没有新的、别人没看见的动作，就写“没有”。公开握在手里的工具不算秘密。\n\
+         7. 写卡时先删掉这一拍已经公开发生、别人看见的动作；只留你藏起来的、没说出口的、或别人没注意的细节。不要写“我帮/替/让某人做某事”这类公开动作；那只是场上的动作，不是秘密。\n\
          只输出一个 JSON 对象，不要解释：{{\"desire\":\"…\",\"fear\":\"…\",\"secret\":\"…\",\"stance\":\"…\",\"mood\":\"…\",\"unresolved\":\"…\",\"knowledge_gap\":\"…\"}}"
     );
     let user = format!(
@@ -563,6 +565,9 @@ mod tests {
         let system = &request.messages[0].content;
         assert!(system.contains("不许新造身份、道具、记号、字条、信物"));
         assert!(system.contains("secret 只写你前文或这一拍确实做过"));
+        assert!(system.contains("secret 不是长期状态"));
+        assert!(system.contains("公开握在手里的工具不算秘密"));
+        assert!(system.contains("公开动作"));
     }
 
     #[test]
