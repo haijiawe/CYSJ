@@ -14,6 +14,13 @@ test = false
 bench = false
 doc = false
 
+[[bin]]
+name = "subagent_test_worker"
+path = "tests/fixtures/subagent_worker.rs"
+test = false
+bench = false
+doc = false
+
 [dependencies]
 dimworld-llm = { path = "../dimworld-llm" }
 async-trait = "0.1"

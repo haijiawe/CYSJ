@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
-use dimworld_agent::FileAgentRunStore;
+use dimworld_agent::{FileAgentRunStore, Hooks};
 use dimworld_api::{
     ApiLimits, ApiState, McpRuntimeStatus, MediaServices, parse_cors_origins, router,
 };
@@ -894,6 +894,13 @@ async fn main() -> anyhow::Result<()> {
         }
         None => (Vec::new(), McpRuntimeStatus::default()),
     };
+    let agent_hooks = match Hooks::from_config_path(&args.data_dir.join("agent-hooks.json")) {
+        Ok(hooks) => hooks,
+        Err(error) => {
+            tracing::error!("Agent 钩子配置加载失败，按空钩子启动: {error}");
+            Hooks::none()
+        }
+    };
     let state = Arc::new(ApiState {
         engine: Arc::new(engine),
         web_dir: args.web_dir.clone(),
@@ -918,6 +925,7 @@ async fn main() -> anyhow::Result<()> {
         agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_steers: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
+        agent_hooks: Arc::new(std::sync::RwLock::new(agent_hooks)),
         watch: Arc::new(dimworld_api::WatchService::new(&args.data_dir)),
         director_enabled: args.director,
         director_mode: args.director_mode.clone().unwrap_or_default(),

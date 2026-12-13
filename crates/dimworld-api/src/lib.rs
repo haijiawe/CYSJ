@@ -20,7 +20,8 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, Request, State},
     middleware::{self, Next},
 };
-use dimworld_agent::{AgentCancellation, AgentSteer, Tool};
+use dimworld_agent::{AgentCancellation, AgentSteer, Hooks, Tool};
+pub use dimworld_agent::Hooks as AgentHooks;
 use dimworld_contract::{
     AsrResponse, BackupListResponse, BackupResponse, BackupSummary, BookmarksResponse,
     BranchChatResponse, CharacterImportResponse, CharacterSummary, ChatIdResponse,
@@ -164,6 +165,9 @@ pub struct ApiState {
     pub agent_steers: Arc<Mutex<HashMap<String, AgentSteer>>>,
     /// 写工具审批信箱；仅流式运行会挂 gate。
     pub agent_approvals: Arc<AgentApprovalHub>,
+    /// 生产装配的五相位 Agent 钩子。默认空；CLI 从
+    /// `<data-dir>/agent-hooks.json` 装载，测试和 SDK 可直接为空。
+    pub agent_hooks: Arc<RwLock<Hooks>>,
     /// 项目值守任务队列。独立于角色 Agent，只读调查任务落在这里。
     pub watch: Arc<WatchService>,
     /// 是否启用暗场导演。CLI `--director` 或 `dimworld_DIRECTOR=1`。
@@ -565,6 +569,15 @@ pub fn router(state: Arc<ApiState>) -> Router {
             get(agent::get_context_block),
         )
         .route("/api/agent/runs/{id}/hooks", get(agent::list_hooks))
+        .route(
+            "/api/agent/runs/{id}/goal",
+            get(agent::get_goal).post(agent::create_goal),
+        )
+        .route(
+            "/api/agent/runs/{id}/goal/continue",
+            post(agent::continue_goal),
+        )
+        .route("/api/agent/runs/{id}/goal/end", post(agent::end_goal))
         .route("/api/creator/draft", post(creator::draft))
         .route("/api/creator/novel/adopt", post(novel::adopt))
         .route("/api/creator/novel/remix", post(novel::remix))

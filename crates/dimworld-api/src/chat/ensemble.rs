@@ -2165,12 +2165,7 @@ pub(crate) async fn generate_group_scene(
                     Ok(chat) => {
                         message_count = chat.messages.len();
                         spoke += 1;
-                        mind_jobs.push(mind_job_for_reply(
-                            &state_for_task,
-                            &id,
-                            &name,
-                            &text,
-                        ));
+                        mind_jobs.push(mind_job_for_reply(&state_for_task, &id, &name, &text));
                         spoke_ids.push(id.clone());
                         said.push(SaidLine {
                             speaker_id: id.clone(),
@@ -2466,7 +2461,13 @@ pub(crate) async fn generate_group_scene(
                 .map(|target| target.location.as_str())
                 .collect::<Vec<_>>()
                 .join(" / ");
-            send_event(&tx, StreamEvent::SceneSideStart { location: locations }).await;
+            send_event(
+                &tx,
+                StreamEvent::SceneSideStart {
+                    location: locations,
+                },
+            )
+            .await;
         }
         let generation_started = Instant::now();
         let mut generations = Vec::with_capacity(offscreen_targets.len());
@@ -4746,12 +4747,7 @@ async fn prepare_offscreen_tick(
     })
 }
 
-fn mind_job_for_reply(
-    state: &ApiState,
-    actor_id: &str,
-    actor_name: &str,
-    text: &str,
-) -> MindJob {
+fn mind_job_for_reply(state: &ApiState, actor_id: &str, actor_name: &str, text: &str) -> MindJob {
     let actor = state.engine.store.load_actor(actor_id).ok();
     let model = actor
         .as_ref()
@@ -4858,12 +4854,7 @@ async fn run_offscreen_mind_jobs(
         return;
     }
     let started = Instant::now();
-    let Some(base) = state
-        .engine
-        .store
-        .load_group_chat(group_id, chat_id)
-        .ok()
-    else {
+    let Some(base) = state.engine.store.load_group_chat(group_id, chat_id).ok() else {
         tracing::warn!("分线：心智复盘读取最终 chat 失败");
         return;
     };
@@ -4907,12 +4898,7 @@ async fn run_offscreen_mind_jobs(
         tracing::info!("分线：下一拍已开始，跳过后置心智落盘");
         return;
     };
-    let Some(mut latest) = state
-        .engine
-        .store
-        .load_group_chat(group_id, chat_id)
-        .ok()
-    else {
+    let Some(mut latest) = state.engine.store.load_group_chat(group_id, chat_id).ok() else {
         tracing::warn!("分线：心智复盘读取最新 chat 失败");
         return;
     };

@@ -5,11 +5,18 @@
 //! 单独落盘、父侧只读回最后答复。它刻意不把父历史塞给 child，也不默认
 //! 给 child 审批通道；写工具在 child 里仍按同一策略执行。
 
+use std::collections::HashMap;
+use std::process::Stdio;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
 
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
+use tokio::time::timeout;
 
 use crate::{
     AgentPlanner, AgentPolicy, AgentRunRequest, AgentRuntime, FileAgentRunStore, Tool, ToolContext,
@@ -17,9 +24,183 @@ use crate::{
 };
 
 pub const TOOL_NAME: &str = "subagent";
+pub const STRUCTURED_OUTPUT_TOOL: &str = "structured_output";
 pub const CODE_DEPTH_EXCEEDED: &str = "depth_exceeded";
+pub const CODE_BAD_OUTPUT: &str = "bad_output";
+pub const CODE_TERMINATED: &str = "already_terminated";
 pub const DEFAULT_MAX_ACTIVE: usize = 1;
 pub const DEFAULT_MAX_DEPTH: usize = 2;
+pub const BACKEND_PROTOCOL_VERSION: u32 = 1;
+pub const DEFAULT_BACKEND_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// 跨进程后端的请求。一行 JSON 进、一行 JSON 出；child 的记忆和工具面
+/// 由 worker 自己决定，父进程只负责并发、深度和结果校验。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BackendRequest {
+    pub v: u32,
+    /// `run` 或 `resume`。
+    pub op: String,
+    pub prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_id: Option<String>,
+}
+
+impl BackendRequest {
+    pub fn run(prompt: impl Into<String>) -> Self {
+        Self {
+            v: BACKEND_PROTOCOL_VERSION,
+            op: "run".into(),
+            prompt: prompt.into(),
+            system: None,
+            model: None,
+            schema: None,
+            label: None,
+            child_id: None,
+        }
+    }
+
+    pub fn resume(child_id: impl Into<String>, prompt: impl Into<String>) -> Self {
+        Self {
+            op: "resume".into(),
+            child_id: Some(child_id.into()),
+            ..Self::run(prompt)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BackendOutcome {
+    pub v: u32,
+    pub ok: bool,
+    #[serde(default)]
+    pub child_id: String,
+    #[serde(default)]
+    pub answer: String,
+    #[serde(default)]
+    pub steps: usize,
+    #[serde(default)]
+    pub tool_calls: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured: Option<Value>,
+}
+
+/// child 在哪跑。`None` 是进程内；`Some(ProcessBackend)` 把 child 交给
+/// 另一个进程。并发池与深度上限仍在这一侧生效。
+#[async_trait]
+pub trait SubagentBackend: Send + Sync {
+    async fn run(&self, request: BackendRequest) -> Result<BackendOutcome, String>;
+}
+
+/// 用一行请求 / 一行响应协议起一个独立进程。超时会 kill 子进程并返回
+/// 失败，不会让父 agent 永久挂起。
+pub struct ProcessBackend {
+    program: String,
+    args: Vec<String>,
+    timeout: Duration,
+}
+
+impl ProcessBackend {
+    pub fn new(program: impl Into<String>, args: Vec<String>) -> Self {
+        Self {
+            program: program.into(),
+            args,
+            timeout: DEFAULT_BACKEND_TIMEOUT,
+        }
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+}
+
+#[async_trait]
+impl SubagentBackend for ProcessBackend {
+    async fn run(&self, request: BackendRequest) -> Result<BackendOutcome, String> {
+        let mut child = tokio::process::Command::new(&self.program)
+            .args(&self.args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|error| format!("启动子代理后端失败: {error}"))?;
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| "子代理后端没有 stdin".to_string())?;
+        let line = serde_json::to_string(&request)
+            .map_err(|error| format!("序列化后端请求失败: {error}"))?;
+        stdin
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .map_err(|error| format!("写后端请求失败: {error}"))?;
+        let _ = stdin.shutdown().await;
+        drop(stdin);
+
+        let mut stdout = child.stdout.take();
+        let mut stderr = child.stderr.take();
+        let stdout_task = tokio::spawn(async move {
+            let mut bytes = Vec::new();
+            if let Some(stream) = stdout.as_mut() {
+                let _ = stream.read_to_end(&mut bytes).await;
+            }
+            bytes
+        });
+        let stderr_task = tokio::spawn(async move {
+            let mut bytes = Vec::new();
+            if let Some(stream) = stderr.as_mut() {
+                let _ = stream.read_to_end(&mut bytes).await;
+            }
+            bytes
+        });
+
+        let status = match timeout(self.timeout, child.wait()).await {
+            Ok(Ok(status)) => status,
+            Ok(Err(error)) => return Err(format!("等待后端进程失败: {error}")),
+            Err(_) => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                return Err(format!("子代理后端超时（{} 秒）", self.timeout.as_secs()));
+            }
+        };
+        let stdout = stdout_task.await.unwrap_or_default();
+        let stderr = stderr_task.await.unwrap_or_default();
+        let stderr = String::from_utf8_lossy(&stderr);
+        if !status.success() {
+            return Err(format!(
+                "子代理后端退出码 {:?}: {}",
+                status.code(),
+                stderr.trim()
+            ));
+        }
+        let text = String::from_utf8_lossy(&stdout);
+        let line = text
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .ok_or_else(|| format!("子代理后端没有返回 JSON: {}", stderr.trim()))?;
+        let outcome: BackendOutcome =
+            serde_json::from_str(line).map_err(|error| format!("解析后端响应失败: {error}"))?;
+        if outcome.v != BACKEND_PROTOCOL_VERSION {
+            return Err(format!(
+                "后端协议版本 {} 不受支持，期望 {BACKEND_PROTOCOL_VERSION}",
+                outcome.v
+            ));
+        }
+        Ok(outcome)
+    }
+}
 
 /// child 并发池与深度上限。同一个池被同一棵代理树共享，所以并发上限
 /// 统计的是整棵树，而不是每个父代理各自一份。
@@ -28,6 +209,7 @@ pub struct SubagentPool {
     permits: Arc<Semaphore>,
     max_active: usize,
     max_depth: usize,
+    names: Arc<Mutex<HashMap<String, usize>>>,
 }
 
 impl SubagentPool {
@@ -42,7 +224,20 @@ impl SubagentPool {
             permits: Arc::new(Semaphore::new(max_active)),
             max_active,
             max_depth,
+            names: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// 给同一个父 run 分配稳定的 sibling 名 `agent-1`、`agent-2`……
+    /// 名字只在这个进程内可见；跨重启的持久目录还没有做。
+    pub fn next_name(&self, parent_id: &str) -> String {
+        let mut names = self
+            .names
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = names.entry(parent_id.to_string()).or_insert(0);
+        *next += 1;
+        format!("agent-{next}")
     }
 
     pub fn max_active(&self) -> usize {
@@ -74,6 +269,7 @@ pub struct SubagentTool {
     depth: usize,
     store: Option<FileAgentRunStore>,
     system: Option<String>,
+    backend: Option<Arc<dyn SubagentBackend>>,
 }
 
 impl SubagentTool {
@@ -93,7 +289,14 @@ impl SubagentTool {
             depth,
             store,
             system: None,
+            backend: None,
         }
+    }
+
+    /// child 交给另一个进程跑。嵌套 child 不再继承这个后端，避免自我递归。
+    pub fn with_backend(mut self, backend: Arc<dyn SubagentBackend>) -> Self {
+        self.backend = Some(backend);
+        self
     }
 
     /// 给 child 用的可覆盖 system；不设时 child 只看到自己的 prompt。
@@ -106,8 +309,21 @@ impl SubagentTool {
         self.depth
     }
 
-    fn child_registry(&self) -> Arc<ToolRegistry> {
+    fn child_registry(
+        &self,
+        structured_schema: Option<Value>,
+    ) -> (Arc<ToolRegistry>, Option<Arc<Mutex<Option<Value>>>>) {
         let mut registry = (*self.base).clone();
+        let structured = structured_schema.map(|schema| {
+            let slot = Arc::new(Mutex::new(None));
+            registry
+                .register(Arc::new(StructuredOutputTool {
+                    schema,
+                    slot: Arc::clone(&slot),
+                }))
+                .ok();
+            slot
+        });
         if self.depth + 1 <= self.pool.max_depth {
             let child = SubagentTool::new(
                 Arc::clone(&self.base),
@@ -120,7 +336,7 @@ impl SubagentTool {
             // `base` 里没有 subagent，所以这里不会撞重复注册。
             registry.register(Arc::new(child)).ok();
         }
-        Arc::new(registry)
+        (Arc::new(registry), structured)
     }
 }
 
@@ -144,12 +360,14 @@ impl Tool for SubagentTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec::read(
             TOOL_NAME,
-            "把一个自包含的子任务交给独立子代理执行；子代理看不到父对话，只返回最后答复和子运行 id。",
+            "把一个自包含的子任务交给独立子代理执行；子代理看不到父对话，只返回最后答复、子运行 id 和可选结构化结果。传 resume 可冷续跑同一个 child。",
             json!({
                 "type": "object",
                 "properties": {
-                    "prompt": {"type": "string", "description": "自包含的子任务描述"},
-                    "label": {"type": "string", "description": "可选短标签，只用于结果标识"}
+                    "prompt": {"type": "string", "description": "自包含的子任务描述；resume 时是追加的新一轮"},
+                    "label": {"type": "string", "description": "可选短标签，只用于结果标识"},
+                    "resume": {"type": "string", "description": "可选：已有 child run id，冷续跑同一份轨迹"},
+                    "schema": {"type": "object", "description": "可选：child 必须调用 structured_output 交回符合此 schema 的对象"}
                 },
                 "required": ["prompt"]
             }),
@@ -176,6 +394,22 @@ impl Tool for SubagentTool {
             .map(str::trim)
             .filter(|label| !label.is_empty())
             .map(str::to_string);
+        let name = self.pool.next_name(&context.run_id);
+        let resume = arguments
+            .get("resume")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string);
+        let schema = arguments
+            .get("schema")
+            .filter(|value| value.is_object())
+            .cloned();
+        if resume.is_some() && schema.is_some() {
+            return Err(ToolError::InvalidArguments(
+                "resume 不能重新设置 schema；schema 在创建 child 时已经固定".into(),
+            ));
+        }
 
         let permit = self
             .pool
@@ -185,7 +419,45 @@ impl Tool for SubagentTool {
             .await
             .map_err(|_| ToolError::Failed("子代理并发池已关闭".into()))?;
         let run_id = uuid::Uuid::new_v4().to_string();
-        let registry = self.child_registry();
+
+        if let Some(backend) = self.backend.clone() {
+            let child_id = resume.clone().unwrap_or_else(|| run_id.clone());
+            let mut request = if resume.is_some() {
+                BackendRequest::resume(child_id.clone(), prompt)
+            } else {
+                BackendRequest::run(prompt)
+            };
+            request.system = self.system.clone();
+            request.schema = schema.clone();
+            request.label = label.clone();
+            request.child_id = Some(child_id.clone());
+            let outcome = backend
+                .run(request)
+                .await
+                .map_err(|error| ToolError::Failed(format!("跨进程子代理失败: {error}")))?;
+            drop(permit);
+            if schema.is_some() && outcome.ok && outcome.structured.is_none() {
+                return Err(ToolError::Failed(format!(
+                    "{CODE_BAD_OUTPUT}: 跨进程 child {child_id} 没有交回 structured_output"
+                )));
+            }
+            return Ok(json!({
+                "child_run_id": if outcome.child_id.is_empty() { child_id } else { outcome.child_id },
+                "parent_run_id": context.run_id,
+                "name": name,
+                "label": label,
+                "resumed": resume.is_some(),
+                "status": if outcome.ok { "completed" } else { "failed" },
+                "answer": outcome.answer,
+                "structured": outcome.structured,
+                "error": outcome.error,
+                "steps": outcome.steps,
+                "tool_calls": outcome.tool_calls,
+                "backend": "process",
+            }));
+        }
+
+        let (registry, structured_slot) = self.child_registry(schema.clone());
         let runtime = AgentRuntime::new(Arc::clone(&self.planner), registry, self.policy.clone());
         let mut request = AgentRunRequest::new(prompt);
         request.run_id = Some(run_id.clone());
@@ -193,7 +465,22 @@ impl Tool for SubagentTool {
         request.actor_id = context.actor_id.clone();
         request.chat_id = context.chat_id.clone();
 
-        let run = runtime.run(request).await;
+        let run = if let Some(child_id) = resume.as_deref() {
+            let store = self
+                .store
+                .as_ref()
+                .ok_or_else(|| ToolError::Failed("没有运行存储，不能冷续跑子代理".into()))?;
+            let prior = store
+                .get(child_id)
+                .map_err(|err| ToolError::Failed(format!("读取子代理轨迹失败: {err}")))?
+                .ok_or_else(|| ToolError::NotFound(child_id.to_string()))?;
+            runtime
+                .continue_run(request, prior)
+                .await
+                .map_err(|err| ToolError::Failed(format!("冷续跑子代理失败: {err}")))?
+        } else {
+            runtime.run(request).await
+        };
         let saved = if let Some(store) = &self.store {
             store.save(&run).map_err(|err| err.to_string()).err()
         } else {
@@ -201,18 +488,112 @@ impl Tool for SubagentTool {
         };
         drop(permit);
 
+        let structured = structured_slot.and_then(|slot| {
+            slot.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+        });
+        if schema.is_some() && structured.is_none() {
+            return Err(ToolError::Failed(format!(
+                "{CODE_BAD_OUTPUT}: child {} 结束时没有调用 structured_output",
+                run.id
+            )));
+        }
+
         Ok(json!({
             "child_run_id": run.id,
             "parent_run_id": context.run_id,
+            "name": name,
             "label": label,
+            "resumed": resume.is_some(),
             "status": run.status,
             "answer": run.answer,
+            "structured": structured,
             "error": run.error,
             "steps": run.steps.len(),
             "tool_calls": run.tool_calls,
             "save_error": saved,
         }))
     }
+}
+
+/// child 的结构化终结工具。模型必须主动调用它交回对象；调用后再调
+/// 同一个工具会得到 `already_terminated`，不会悄悄覆盖第一次结果。
+struct StructuredOutputTool {
+    schema: Value,
+    slot: Arc<Mutex<Option<Value>>>,
+}
+
+#[async_trait]
+impl Tool for StructuredOutputTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::read(
+            STRUCTURED_OUTPUT_TOOL,
+            "交回本次子任务的最终结构化结果；调用即视为完成，之后不能再改。",
+            self.schema.clone(),
+        )
+    }
+
+    async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        let mut slot = self
+            .slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.is_some() {
+            return Err(ToolError::Failed(format!(
+                "{CODE_TERMINATED}: structured_output 已经交回过结果"
+            )));
+        }
+        validate_schema(&self.schema, &arguments)?;
+        *slot = Some(arguments.clone());
+        Ok(json!({"ok": true, "value": arguments}))
+    }
+}
+
+fn validate_schema(schema: &Value, value: &Value) -> Result<(), ToolError> {
+    if let Some(kind) = schema.get("type").and_then(Value::as_str) {
+        let matches = match kind {
+            "object" => value.is_object(),
+            "array" => value.is_array(),
+            "string" => value.is_string(),
+            "number" => value.is_number(),
+            "integer" => value.as_i64().is_some() || value.as_u64().is_some(),
+            "boolean" => value.is_boolean(),
+            "null" => value.is_null(),
+            _ => true,
+        };
+        if !matches {
+            return Err(ToolError::InvalidArguments(format!(
+                "structured_output 类型应为 {kind}"
+            )));
+        }
+    }
+    if let Some(object) = value.as_object() {
+        if let Some(required) = schema.get("required").and_then(Value::as_array) {
+            for name in required.iter().filter_map(Value::as_str) {
+                if !object.contains_key(name) {
+                    return Err(ToolError::InvalidArguments(format!(
+                        "structured_output 缺少必填字段 {name}"
+                    )));
+                }
+            }
+        }
+        if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
+            for (name, child_schema) in properties {
+                if let Some(child) = object.get(name) {
+                    validate_schema(child_schema, child)?;
+                }
+            }
+        }
+    }
+    if let Some(items) = schema.get("items") {
+        if let Some(array) = value.as_array() {
+            for item in array {
+                validate_schema(items, item)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -247,6 +628,33 @@ mod tests {
                     answer: "子代理完成".into(),
                     thought: None,
                 },
+                usage: AgentUsage::default(),
+            })
+        }
+    }
+
+    struct StructuredPlanner {
+        calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl AgentPlanner for StructuredPlanner {
+        async fn decide(&self, _request: &PlannerRequest) -> Result<PlannerOutput, AgentError> {
+            let call = self.calls.fetch_add(1, Ordering::SeqCst);
+            let decision = if call == 0 {
+                AgentDecision::Tool {
+                    tool: STRUCTURED_OUTPUT_TOOL.into(),
+                    arguments: json!({"city": "宿州", "ok": true}),
+                    thought: None,
+                }
+            } else {
+                AgentDecision::Finish {
+                    answer: "已交回结构化结果".into(),
+                    thought: None,
+                }
+            };
+            Ok(PlannerOutput {
+                decision,
                 usage: AgentUsage::default(),
             })
         }
@@ -388,5 +796,89 @@ mod tests {
             handle.await.unwrap();
         }
         assert_eq!(peak.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn resume_continues_the_same_child_run() {
+        let root = std::env::temp_dir().join(format!("dimworld-subagent-{}", uuid::Uuid::new_v4()));
+        let store = FileAgentRunStore::new(&root);
+        let mut registry = ToolRegistry::new();
+        registry.register(Arc::new(EchoTool)).unwrap();
+        let planner = Arc::new(DelayedPlanner {
+            active: Arc::new(AtomicUsize::new(0)),
+            peak: Arc::new(AtomicUsize::new(0)),
+            delay_ms: 0,
+        });
+        let tool = SubagentTool::new(
+            Arc::new(registry),
+            planner,
+            policy(),
+            SubagentPool::new(1, 2),
+            0,
+            Some(store.clone()),
+        );
+        let context = ToolContext {
+            run_id: "parent".into(),
+            step: 0,
+            actor_id: None,
+            chat_id: None,
+        };
+        let first = tool
+            .call(json!({"prompt": "第一轮"}), &context)
+            .await
+            .unwrap();
+        let child_id = first["child_run_id"].as_str().unwrap().to_string();
+        let second = tool
+            .call(json!({"prompt": "第二轮", "resume": child_id}), &context)
+            .await
+            .unwrap();
+        assert_eq!(second["child_run_id"], child_id);
+        assert_eq!(second["resumed"], true);
+        assert_eq!(second["steps"], 2);
+        let stored = store.get(&child_id).unwrap().unwrap();
+        assert_eq!(stored.steps.len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn structured_output_requires_a_valid_object() {
+        let mut registry = ToolRegistry::new();
+        registry.register(Arc::new(EchoTool)).unwrap();
+        let planner = Arc::new(StructuredPlanner {
+            calls: AtomicUsize::new(0),
+        });
+        let tool = SubagentTool::new(
+            Arc::new(registry),
+            planner,
+            policy(),
+            SubagentPool::new(1, 2),
+            0,
+            None,
+        );
+        let context = ToolContext {
+            run_id: "parent".into(),
+            step: 0,
+            actor_id: None,
+            chat_id: None,
+        };
+        let output = tool
+            .call(
+                json!({
+                    "prompt": "交回城市和状态",
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "city": {"type": "string"},
+                            "ok": {"type": "boolean"}
+                        },
+                        "required": ["city", "ok"]
+                    }
+                }),
+                &context,
+            )
+            .await
+            .unwrap();
+        assert_eq!(output["structured"]["city"], "宿州");
+        assert_eq!(output["structured"]["ok"], true);
     }
 }

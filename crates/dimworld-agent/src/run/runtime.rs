@@ -121,6 +121,61 @@ impl AgentRuntime {
         self.resume_with_events(request, prior, None).await
     }
 
+    /// 冷续跑：允许一份**已完成**的轨迹在同一个 run id 上追加一轮。
+    /// 子代理用它做 continuable child；父轨迹的终止状态不是“不可再说话”，
+    /// 旧答复会作为 assistant 历史交给下一轮，步骤与用量继续累计。
+    pub async fn continue_run(
+        &self,
+        mut request: AgentRunRequest,
+        prior: AgentRun,
+    ) -> Result<AgentRun, AgentError> {
+        if prior.status != crate::AgentStatus::Completed {
+            return Err(AgentError::NotResumable(format!(
+                "轨迹状态是 {:?}，只有 completed 轨迹可以冷续跑",
+                prior.status
+            )));
+        }
+        request.goal = request.goal.trim().to_string();
+        if request.goal.is_empty() {
+            return Err(AgentError::Config("冷续跑需要新的 goal".into()));
+        }
+        if let Some(answer) = prior
+            .answer
+            .as_deref()
+            .filter(|answer| !answer.trim().is_empty())
+        {
+            request.history.push(crate::AgentHistoryMessage {
+                role: "assistant".into(),
+                content: answer.to_string(),
+            });
+        }
+        let mut limits = prior.limits.unwrap_or(AgentRunLimits {
+            max_steps: self.policy.max_steps,
+            max_tool_calls: self.policy.max_tool_calls,
+            allow_write: self.policy.allow_write,
+            allow_network: self.policy.sandbox.allow_network,
+            allow_process: self.policy.sandbox.allow_process,
+            allow_filesystem: self.policy.sandbox.allow_filesystem,
+            auto_repair: self.policy.auto_repair,
+            max_repair_attempts: self.policy.max_repair_attempts,
+            tool_profile: self.policy.tool_profile,
+        });
+        // 续跑是新的一轮，不能因为父轮已经用掉步数就立刻撞墙；把上限
+        // 往上留出本次策略的完整预算。
+        limits.max_steps = limits
+            .max_steps
+            .max(prior.steps.len().saturating_add(self.policy.max_steps));
+        let seed = RunSeed {
+            id: prior.id,
+            started_at_ms: prior.started_at_ms,
+            steps: prior.steps,
+            usage: prior.usage,
+            tool_calls: prior.tool_calls,
+            limits,
+        };
+        Ok(self.execute(request, Some(seed), None).await)
+    }
+
     pub async fn resume_with_events(
         &self,
         mut request: AgentRunRequest,

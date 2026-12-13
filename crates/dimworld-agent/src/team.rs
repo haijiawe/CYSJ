@@ -8,6 +8,7 @@ use std::sync::Arc;
 use futures_util::stream::{self, StreamExt};
 use serde::Serialize;
 
+use crate::team_board::{Board, BoardError, TeamBoardReport};
 use crate::{
     AgentError, AgentPlanner, AgentPolicy, AgentRun, AgentRunRequest, AgentRuntime, ToolRegistry,
 };
@@ -63,6 +64,21 @@ impl TeamRun {
             .filter(|member| member.run.status == crate::AgentStatus::Completed)
             .count()
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TeamBoardTaskRun {
+    pub task_id: String,
+    pub worker: String,
+    pub run: AgentRun,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TeamBoardRun {
+    pub goal: String,
+    pub answer: String,
+    pub tasks: Vec<TeamBoardTaskRun>,
+    pub report: TeamBoardReport,
 }
 
 pub struct AgentTeam {
@@ -146,6 +162,147 @@ impl AgentTeam {
             members: results,
         }
     }
+
+    /// 在工作板上认领任务再并发跑。认领发生在起跑之前，所以同一个成员
+    /// 每次拿到哪件任务是确定的；没抢到任务的成员空闲，不会被塞一件假的活。
+    pub async fn run_board(
+        &self,
+        board: Board,
+        goal: impl Into<String>,
+    ) -> Result<TeamBoardRun, AgentError> {
+        let goal = goal.into();
+        let mut assignments: Vec<(usize, TeamMember, crate::Task)> = Vec::new();
+        let mut revision = board
+            .revision()
+            .map_err(|error| AgentError::Config(format!("读取工作板失败: {error}")))?;
+        for (index, member) in self.members.iter().enumerate() {
+            let mut attempts = 0;
+            loop {
+                let ready = board
+                    .ready()
+                    .map_err(|error| AgentError::Config(format!("读取待办任务失败: {error}")))?;
+                let Some(task) = ready
+                    .into_iter()
+                    .find(|task| !assignments.iter().any(|(_, _, taken)| taken.id == task.id))
+                else {
+                    break;
+                };
+                match board.claim(&task.id, &member.name, revision) {
+                    Ok(claimed) => {
+                        revision = board.revision().map_err(|error| {
+                            AgentError::Config(format!("读取工作板版本失败: {error}"))
+                        })?;
+                        assignments.push((index, member.clone(), claimed));
+                        break;
+                    }
+                    Err(BoardError::Conflict { actual, .. }) if attempts < 6 => {
+                        revision = actual;
+                        attempts += 1;
+                    }
+                    Err(BoardError::Conflict { actual, .. }) => {
+                        revision = actual;
+                        break;
+                    }
+                    Err(BoardError::Invalid(_)) => break,
+                    Err(error) => {
+                        return Err(AgentError::Config(format!("认领任务失败: {error}")));
+                    }
+                }
+            }
+        }
+
+        let concurrency = self.concurrency.max(1);
+        let results = stream::iter(assignments.into_iter().map(|(index, member, task)| {
+            let board = board.clone();
+            let goal = goal.clone();
+            async move {
+                let runtime = AgentRuntime::new(member.planner, member.registry, member.policy);
+                let mut request = AgentRunRequest::new(format!(
+                    "团队任务 {}：{}\n{}\n\n总目标：{goal}\n只完成这件任务，完成后直接给出结果。",
+                    task.id.clone(),
+                    task.title,
+                    task.detail
+                ));
+                request.system = member.system;
+                let run = runtime.run(request).await;
+                let mut completed = false;
+                let mut completion_error = None;
+                if run.status == crate::AgentStatus::Completed {
+                    if let Some(answer) = run.answer.clone() {
+                        let mut revision = board.revision().map(|value| value).unwrap_or(0);
+                        for _ in 0..8 {
+                            match board.complete(&task.id, &member.name, answer.clone(), revision) {
+                                Ok(_) => {
+                                    completed = true;
+                                    break;
+                                }
+                                Err(BoardError::Conflict { actual, .. }) => revision = actual,
+                                Err(error) => {
+                                    completion_error = Some(error.to_string());
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                (
+                    index,
+                    task.id.clone(),
+                    TeamBoardTaskRun {
+                        task_id: task.id,
+                        worker: member.name,
+                        run,
+                    },
+                    completed,
+                    completion_error,
+                )
+            }
+        }))
+        .buffer_unordered(concurrency)
+        .collect::<Vec<_>>()
+        .await;
+        let mut results = results;
+        results.sort_by_key(|(index, ..)| *index);
+        let mut claimed = Vec::new();
+        let mut completed = Vec::new();
+        let mut failed = Vec::new();
+        let mut workers = std::collections::BTreeMap::new();
+        let mut tasks = Vec::new();
+        let mut answer = String::new();
+        for (_, task_id, task_run, done, error) in results {
+            claimed.push(task_id.clone());
+            if done {
+                completed.push(task_id.clone());
+            } else {
+                failed.push(task_id.clone());
+            }
+            let text = task_run
+                .run
+                .answer
+                .clone()
+                .or(task_run.run.error.clone())
+                .or(error)
+                .unwrap_or_else(|| "没有返回结果".into());
+            workers.insert(task_run.worker.clone(), text.clone());
+            answer.push_str(&format!(
+                "【{} / {}】\n{}\n\n",
+                task_id, task_run.worker, text
+            ));
+            tasks.push(task_run);
+        }
+        Ok(TeamBoardRun {
+            goal,
+            tasks,
+            report: TeamBoardReport {
+                claimed,
+                completed,
+                failed,
+                answer: answer.clone(),
+                workers,
+            },
+            answer,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -207,5 +364,50 @@ mod tests {
             .err()
             .expect("重名应被拒绝");
         assert!(error.to_string().contains("成员名重复"));
+    }
+
+    #[tokio::test]
+    async fn board_tasks_are_claimed_before_workers_start() {
+        let root = std::env::temp_dir().join(format!(
+            "cysj-team-run-{}-{}",
+            std::process::id(),
+            crate::now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let board = Board::open(&root).unwrap();
+        board
+            .add_task(crate::team_board::NewTask {
+                id: "t1".into(),
+                title: "第一件".into(),
+                detail: "做第一件".into(),
+                depends_on: Vec::new(),
+                scopes: Vec::new(),
+            })
+            .unwrap();
+        board
+            .add_task(crate::team_board::NewTask {
+                id: "t2".into(),
+                title: "第二件".into(),
+                detail: "做第二件".into(),
+                depends_on: Vec::new(),
+                scopes: Vec::new(),
+            })
+            .unwrap();
+        let team = AgentTeam::new(vec![member("甲", "答案甲"), member("乙", "答案乙")])
+            .unwrap()
+            .with_concurrency(2);
+        let run = team.run_board(board.clone(), "总目标").await.unwrap();
+        assert_eq!(run.tasks.len(), 2);
+        assert!(run.answer.contains("答案甲"));
+        assert!(run.answer.contains("答案乙"));
+        assert_eq!(run.report.completed.len(), 2);
+        assert!(run.report.ok());
+        let tasks = board.tasks().unwrap();
+        assert!(
+            tasks
+                .iter()
+                .all(|task| task.status == crate::team_board::Status::Completed)
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

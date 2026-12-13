@@ -7,7 +7,8 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::{AgentError, AgentHistoryMessage, PlannerRequest, ToolCall, ToolResult, ToolSpec};
 
@@ -407,6 +408,228 @@ fn hook_wrong_phase(name: &str, ran_as: &str, returned: &str) -> AgentError {
     ))
 }
 
+/// 插件装配配置。生产默认读 `<data-dir>/agent-hooks.json`；没有文件就是
+/// 空钩子，行为与之前完全一致。只接受封闭的内置插件名，不接受任意命令，
+/// 避免把配置文件变成第二个 shell。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HookConfig {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub hooks: Vec<HookSpec>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HookSpec {
+    pub id: String,
+    /// `pre-step` / `request` / `request-error` / `pre-tool` / `post-tool`
+    pub phase: String,
+    /// `tool-allowlist` / `deny-args` / `redact-output` / `retry-on-error` / `tool-limit`
+    pub kind: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub params: Value,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+pub const HOOK_KINDS: &[&str] = &[
+    "tool-allowlist",
+    "deny-args",
+    "redact-output",
+    "retry-on-error",
+    "tool-limit",
+];
+
+fn expected_phase(kind: &str) -> Option<&'static str> {
+    match kind {
+        "tool-allowlist" | "deny-args" => Some("pre-tool"),
+        "redact-output" => Some("post-tool"),
+        "retry-on-error" => Some("request-error"),
+        "tool-limit" => Some("request"),
+        _ => None,
+    }
+}
+
+fn param_str(params: &Value, key: &str) -> Option<String> {
+    params
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+impl Hooks {
+    /// 从配置文件装配。文件不存在返回空钩子；格式错误或未知插件名返回 Err，
+    /// 让运维在启动日志里看到，而不是悄悄跑成“没有钩子”。
+    pub fn from_config_path(path: &std::path::Path) -> Result<Self, String> {
+        match std::fs::read_to_string(path) {
+            Ok(raw) => {
+                let config: HookConfig = serde_json::from_str(&raw)
+                    .map_err(|error| format!("解析 {} 失败: {error}", path.display()))?;
+                Self::from_config(&config)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::none()),
+            Err(error) => Err(format!("读取 {} 失败: {error}", path.display())),
+        }
+    }
+
+    pub fn from_config(config: &HookConfig) -> Result<Self, String> {
+        let mut hooks = Self::none();
+        let mut ids = std::collections::BTreeSet::new();
+        for spec in &config.hooks {
+            if !spec.enabled {
+                continue;
+            }
+            if spec.id.trim().is_empty() {
+                return Err("钩子 id 不能为空".into());
+            }
+            if !ids.insert(spec.id.clone()) {
+                return Err(format!("钩子 id 重复: {}", spec.id));
+            }
+            if !is_hook_phase(&spec.phase) {
+                return Err(format!("未知钩子相位: {}", spec.phase));
+            }
+            let Some(phase) = expected_phase(&spec.kind) else {
+                return Err(format!("未知钩子插件: {}", spec.kind));
+            };
+            if phase != spec.phase {
+                return Err(format!(
+                    "插件 {} 只能装在 {phase}，配置写的是 {}",
+                    spec.kind, spec.phase
+                ));
+            }
+            hooks.push(build_hook(spec)?);
+        }
+        Ok(hooks)
+    }
+}
+
+fn build_hook(spec: &HookSpec) -> Result<Hook, String> {
+    let id = spec.id.clone();
+    match spec.kind.as_str() {
+        "tool-allowlist" => {
+            let allowed = spec
+                .params
+                .get("allowed")
+                .and_then(Value::as_array)
+                .ok_or_else(|| format!("{}: allowed 必须是数组", spec.id))?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<std::collections::BTreeSet<_>>();
+            if allowed.is_empty() {
+                return Err(format!("{}: allowed 不能为空", spec.id));
+            }
+            Ok(Hook::new(id, move |call| match call {
+                HookCall::PreTool { call, .. } => {
+                    if allowed.contains(&call.name) {
+                        Ok(HookOutcome::Unchanged)
+                    } else {
+                        Ok(HookOutcome::DenyTool {
+                            code: CODE_HOOK_DENIED.into(),
+                            message: format!("工具 {} 不在允许清单内", call.name),
+                        })
+                    }
+                }
+                _ => Err("tool-allowlist 只能装在 pre-tool".into()),
+            }))
+        }
+        "deny-args" => {
+            let needle = param_str(&spec.params, "needle")
+                .ok_or_else(|| format!("{}: needle 不能为空", spec.id))?
+                .to_ascii_lowercase();
+            let message =
+                param_str(&spec.params, "message").unwrap_or_else(|| "参数命中禁用词".into());
+            Ok(Hook::new(id, move |call| match call {
+                HookCall::PreTool { call, .. } => {
+                    if call
+                        .arguments
+                        .to_string()
+                        .to_ascii_lowercase()
+                        .contains(&needle)
+                    {
+                        Ok(HookOutcome::DenyTool {
+                            code: CODE_HOOK_DENIED.into(),
+                            message: message.clone(),
+                        })
+                    } else {
+                        Ok(HookOutcome::Unchanged)
+                    }
+                }
+                _ => Err("deny-args 只能装在 pre-tool".into()),
+            }))
+        }
+        "redact-output" => {
+            let needle = param_str(&spec.params, "needle")
+                .ok_or_else(|| format!("{}: needle 不能为空", spec.id))?;
+            let replacement =
+                param_str(&spec.params, "replacement").unwrap_or_else(|| "[已隐藏]".into());
+            Ok(Hook::new(id, move |call| match call {
+                HookCall::PostTool { result, .. } => {
+                    let Some(text) = result.output.as_str() else {
+                        return Ok(HookOutcome::Unchanged);
+                    };
+                    if !text.contains(&needle) {
+                        return Ok(HookOutcome::Unchanged);
+                    }
+                    let mut next = (*result).clone();
+                    next.output = Value::String(text.replace(&needle, &replacement));
+                    Ok(HookOutcome::ToolResult(next))
+                }
+                _ => Err("redact-output 只能装在 post-tool".into()),
+            }))
+        }
+        "retry-on-error" => {
+            let max_attempts = spec
+                .params
+                .get("max_attempts")
+                .and_then(Value::as_u64)
+                .unwrap_or(1);
+            if max_attempts == 0 {
+                return Err(format!("{}: max_attempts 必须大于 0", spec.id));
+            }
+            Ok(Hook::new(id, move |call| match call {
+                HookCall::RequestError { attempt, .. } => {
+                    if u64::from(*attempt) < max_attempts {
+                        Ok(HookOutcome::Retry)
+                    } else {
+                        Ok(HookOutcome::Unchanged)
+                    }
+                }
+                _ => Err("retry-on-error 只能装在 request-error".into()),
+            }))
+        }
+        "tool-limit" => {
+            let max_tools = spec
+                .params
+                .get("max_tools")
+                .and_then(Value::as_u64)
+                .unwrap_or(64) as usize;
+            if max_tools == 0 {
+                return Err(format!("{}: max_tools 必须大于 0", spec.id));
+            }
+            Ok(Hook::new(id, move |call| match call {
+                HookCall::Request { request, .. } => {
+                    if request.tools.len() <= max_tools {
+                        return Ok(HookOutcome::Unchanged);
+                    }
+                    Ok(HookOutcome::Request {
+                        history: request.history.clone(),
+                        tools: request.tools[..max_tools].to_vec(),
+                    })
+                }
+                _ => Err("tool-limit 只能装在 request".into()),
+            }))
+        }
+        other => Err(format!("未知钩子插件: {other}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,6 +668,62 @@ mod tests {
         assert!(is_hook_phase("post-tool"));
         assert!(!is_hook_phase("during-breakfast"));
         assert_eq!(HOOK_PHASES.len(), 5);
+    }
+
+    #[test]
+    fn config_plugins_are_closed_and_phase_checked() {
+        let config = HookConfig {
+            version: 1,
+            hooks: vec![HookSpec {
+                id: "deny-rm".into(),
+                phase: "pre-tool".into(),
+                kind: "deny-args".into(),
+                enabled: true,
+                params: json!({"needle": "rm -rf", "message": "危险命令"}),
+            }],
+        };
+        let hooks = Hooks::from_config(&config).unwrap();
+        let call = ToolCall {
+            name: "exec".into(),
+            arguments: json!({"command": "rm -rf /tmp/x"}),
+        };
+        let denied = hooks.run_pre_tool(0, &call).unwrap().unwrap();
+        assert_eq!(denied.code.as_deref(), Some(CODE_HOOK_DENIED));
+        assert!(denied.error.as_deref().unwrap().contains("危险命令"));
+        let wrong = HookConfig {
+            version: 1,
+            hooks: vec![HookSpec {
+                id: "bad".into(),
+                phase: "post-tool".into(),
+                kind: "deny-args".into(),
+                enabled: true,
+                params: json!({"needle": "x"}),
+            }],
+        };
+        assert!(Hooks::from_config(&wrong).is_err());
+    }
+
+    #[test]
+    fn config_redact_output_rewrites_only_matching_text() {
+        let config = HookConfig {
+            version: 1,
+            hooks: vec![HookSpec {
+                id: "redact-key".into(),
+                phase: "post-tool".into(),
+                kind: "redact-output".into(),
+                enabled: true,
+                params: json!({"needle": "sk-abc", "replacement": "[key]"}),
+            }],
+        };
+        let hooks = Hooks::from_config(&config).unwrap();
+        let call = ToolCall {
+            name: "read_file".into(),
+            arguments: json!({}),
+        };
+        let result = ToolResult::success("read_file", json!("token=sk-abc"), 0);
+        let (next, changed) = hooks.run_post_tool(0, &call, result).unwrap();
+        assert_eq!(next.output, json!("token=[key]"));
+        assert_eq!(changed, vec!["redact-key".to_string()]);
     }
 
     #[test]

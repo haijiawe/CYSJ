@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::context::{Block, ContextError, Ledger};
+use crate::goal::{GOAL_KINDS, Goal, GoalEvent, fold_goal};
 use crate::{AgentRun, now_ms, run_store::RunStoreError};
 
 const JOURNAL_VERSION: u32 = 1;
@@ -18,6 +19,7 @@ pub const CHECKPOINT_KIND: &str = "agent/run.checkpoint";
 pub const STEER_KIND: &str = "agent/run.steer";
 pub const CONTEXT_KIND: &str = "agent/run.context";
 pub const HOOK_KIND: &str = "agent/run.hook";
+pub const GOAL_KIND: &str = "agent/run.goal";
 
 /// 一条钩子改写审计。只记相位、钩子名和结果，不记改写前后正文，
 /// 免得把被删除的隐私又写回日志。
@@ -47,6 +49,8 @@ pub struct JournalEvent {
     pub block: Option<Block>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook: Option<HookAudit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<GoalEvent>,
 }
 
 /// 一个 run 的只追加日志。目录布局：`<root>/<run-id>.jsonl`。
@@ -90,6 +94,7 @@ impl RunJournal {
             text: None,
             block: None,
             hook: None,
+            goal: None,
         })
     }
 
@@ -113,6 +118,7 @@ impl RunJournal {
             text: Some(text.to_string()),
             block: None,
             hook: None,
+            goal: None,
         })
     }
 
@@ -189,6 +195,7 @@ impl RunJournal {
                         && event.kind != STEER_KIND
                         && event.kind != CONTEXT_KIND
                         && event.kind != HOOK_KIND
+                        && event.kind != GOAL_KIND
                     {
                         continue;
                     }
@@ -300,6 +307,48 @@ impl RunJournal {
             .collect())
     }
 
+    /// 追加一条目标状态事件。`GoalEvent` 本身带完整快照，读取时不需要
+    /// 按 rounds 逐条重放；`fold_goal` 只负责最后一条 created 胜出。
+    pub fn append_goal(&self, run_id: &str, event: GoalEvent) -> Result<u64, RunStoreError> {
+        if run_id.trim().is_empty() {
+            return Err(RunStoreError::InvalidId(run_id.to_string()));
+        }
+        if !GOAL_KINDS.contains(&event.kind.as_str()) {
+            return Err(RunStoreError::Journal(format!(
+                "未知目标事件: {}",
+                event.kind
+            )));
+        }
+        if event.goal.id.trim().is_empty() {
+            return Err(RunStoreError::Journal("目标 id 不能为空".into()));
+        }
+        self.append_event(JournalEvent {
+            v: JOURNAL_VERSION,
+            seq: 0,
+            id: String::new(),
+            ts: 0,
+            run_id: run_id.to_string(),
+            kind: GOAL_KIND.to_string(),
+            run: None,
+            text: None,
+            block: None,
+            hook: None,
+            goal: Some(event),
+        })
+    }
+
+    pub fn goal_events(&self) -> Result<Vec<GoalEvent>, RunStoreError> {
+        Ok(self
+            .read_events()?
+            .into_iter()
+            .filter_map(|event| event.goal)
+            .collect())
+    }
+
+    pub fn goal_state(&self) -> Result<Option<Goal>, RunStoreError> {
+        Ok(fold_goal(&self.goal_events()?))
+    }
+
     /// 从日志里重建压缩块登记簿。
     pub fn context_ledger(&self) -> Result<Ledger, RunStoreError> {
         let blocks = self
@@ -341,6 +390,7 @@ impl RunJournal {
             text: None,
             block: Some(block.clone()),
             hook: None,
+            goal: None,
         })?;
         Ok(block)
     }
@@ -379,6 +429,7 @@ impl RunJournal {
                 hooks: hooks.to_vec(),
                 outcome: outcome.to_string(),
             }),
+            goal: None,
         })
     }
 
@@ -399,6 +450,7 @@ impl RunJournal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::goal::GoalStatus;
     use crate::{AgentStatus, AgentUsage};
 
     fn run(id: &str, answer: &str, started_at_ms: u64) -> AgentRun {
@@ -501,6 +553,25 @@ mod tests {
     }
 
     #[test]
+    fn goals_fold_from_append_only_events() {
+        let root = root();
+        let journal = RunJournal::new(&root, "run-1").unwrap();
+        journal.append(&run("run-1", "first", 10)).unwrap();
+        let goal = Goal::new("goal-1", "把报告写完", 2).unwrap();
+        journal
+            .append_goal("run-1", GoalEvent::created(goal.clone()))
+            .unwrap();
+        journal
+            .append_goal("run-1", GoalEvent::continued(goal.continued().unwrap()))
+            .unwrap();
+        let folded = journal.goal_state().unwrap().unwrap();
+        assert_eq!(folded.rounds, 1);
+        assert_eq!(folded.status, GoalStatus::Active);
+        assert_eq!(journal.goal_events().unwrap().len(), 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn hooks_are_audited_without_bodies() {
         let root = root();
         let journal = RunJournal::new(&root, "run-1").unwrap();
@@ -543,6 +614,7 @@ mod tests {
             text: None,
             block: None,
             hook: None,
+            goal: None,
         })
         .unwrap();
         event["v"] = serde_json::json!(2);
@@ -570,6 +642,7 @@ mod tests {
             text: None,
             block: None,
             hook: None,
+            goal: None,
         })
         .unwrap();
         fs::write(journal.path(), format!("{line}\n{{\"v\":")).unwrap();

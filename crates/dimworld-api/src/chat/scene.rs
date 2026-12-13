@@ -419,8 +419,8 @@ pub(crate) fn apply_follow_cue(
         // 句首的“去/到/回”也是这个角色自己的移动目的地。不能退回
         // 玩家当前地点，否则角色只会被钉在原地。
         let after_target = directed_destination(&after);
-        let directed_move = directed_target.is_some()
-            || (after_target.is_some() && !handoff_before);
+        let directed_move =
+            directed_target.is_some() || (after_target.is_some() && !handoff_before);
         let wants_move = explicit_follow
             || directed_move
             || (detect_scene_destination(&after).is_some() && !handoff_before)
@@ -1458,7 +1458,8 @@ mod tests {
             scene.pin_actor(id, "大钟楼齿轮室");
         }
         chat.set_scene_state(&scene);
-        let input = "我留在齿轮室；霍恩去塔顶夹层查钟绳，艾达去钟摆回廊查齿轮印，柯拉去锅炉房看阀门。";
+        let input =
+            "我留在齿轮室；霍恩去塔顶夹层查钟绳，艾达去钟摆回廊查齿轮印，柯拉去锅炉房看阀门。";
         assert!(apply_user_scene_cue_shift(&mut chat, input).is_none());
         apply_follow_cue(
             &mut chat,

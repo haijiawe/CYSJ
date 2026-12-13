@@ -19,9 +19,10 @@ use dimworld_agent::context::{ContextError, MAX_SUMMARY_BYTES};
 use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
     AgentRunLimits, AgentRunRequest, AgentRuntime, AgentSteer, AgentTeam, AgentToolProfile,
-    ApprovalGate, ApprovalRequest, FileAgentRunStore, LayeredPlanner, RunStoreError, SandboxPolicy,
-    SubagentPool, TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission,
-    ToolRegistry, ToolSpec, install_subagent,
+    ApprovalGate, ApprovalRequest, FileAgentRunStore, Goal, GoalAction, GoalEvent, GoalStatus,
+    Hooks, LayeredPlanner, RunStoreError, SandboxPolicy, SubagentPool, TeamMember, Tool,
+    ToolCapability, ToolContext, ToolError, ToolPermission, ToolRegistry, ToolSpec,
+    install_subagent,
 };
 use dimworld_contract::OkResponse;
 use dimworld_domain::{
@@ -755,7 +756,13 @@ async fn prepare_run(
             )
         })?;
     }
+    let agent_hooks = state
+        .agent_hooks
+        .read()
+        .map(|hooks| hooks.clone())
+        .unwrap_or_else(|_| Hooks::none());
     let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
+        .with_hooks(agent_hooks)
         .with_cancellation(cancellation.clone());
     // 流式运行把写工具审批交给浏览器；非流式运行没有承接方，不挂 gate。
     let runtime = if interactive_approval {
@@ -1034,7 +1041,13 @@ async fn prepare_resume(
         }
     }
     let cancellation = AgentCancellation::new();
+    let agent_hooks = state
+        .agent_hooks
+        .read()
+        .map(|hooks| hooks.clone())
+        .unwrap_or_else(|_| Hooks::none());
     let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
+        .with_hooks(agent_hooks)
         .with_cancellation(cancellation.clone());
     let runtime = if interactive_approval {
         runtime
@@ -1333,6 +1346,111 @@ pub async fn fork_run(
     Ok(Json(forked))
 }
 
+async fn read_goal(store: FileAgentRunStore, id: String) -> Result<Option<Goal>, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&id)?;
+        journal.goal_state()
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("读取目标失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)
+}
+
+pub async fn get_goal(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<GoalView>, ApiError> {
+    let goal = read_goal(agent_run_store(&state), id).await?;
+    Ok(Json(goal_view(goal)))
+}
+
+pub async fn create_goal(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Json(body): Json<CreateGoalRequest>,
+) -> Result<Json<GoalView>, ApiError> {
+    let goal = Goal::new(uuid::Uuid::new_v4().to_string(), body.text, body.max_rounds)
+        .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, err))?;
+    let store = agent_run_store(&state);
+    let event = GoalEvent::created(goal.clone());
+    let run_id = id.clone();
+    tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&run_id)?;
+        journal.append_goal(&run_id, event)
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("写入目标失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    Ok(Json(goal_view(Some(goal))))
+}
+
+pub async fn continue_goal(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<GoalView>, ApiError> {
+    let store = agent_run_store(&state);
+    let current = read_goal(store.clone(), id.clone())
+        .await?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "这条运行还没有目标"))?;
+    let next = current
+        .continued()
+        .map_err(|err| ApiError::new(StatusCode::CONFLICT, err))?;
+    let event = GoalEvent::continued(next.clone());
+    let run_id = id.clone();
+    tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&run_id)?;
+        journal.append_goal(&run_id, event)
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("写入目标继续失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    Ok(Json(goal_view(Some(next))))
+}
+
+pub async fn end_goal(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Json(body): Json<EndGoalRequest>,
+) -> Result<Json<GoalView>, ApiError> {
+    let store = agent_run_store(&state);
+    let current = read_goal(store.clone(), id.clone())
+        .await?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "这条运行还没有目标"))?;
+    let ended = current
+        .ended(body.status, body.reason.clone())
+        .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, err))?;
+    let event = GoalEvent::ended(ended.clone(), body.reason);
+    let run_id = id.clone();
+    tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&run_id)?;
+        journal.append_goal(&run_id, event)
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("写入目标结束失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    Ok(Json(goal_view(Some(ended))))
+}
+
 /// 列出这条运行已经登记的压缩块。摘要可以进模型，块 id 用来取回原文。
 pub async fn list_context(
     State(state): State<Arc<ApiState>>,
@@ -1354,6 +1472,37 @@ pub async fn list_context(
     })?
     .map_err(run_store_error)?;
     Ok(Json(blocks))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateGoalRequest {
+    pub text: String,
+    #[serde(default = "default_goal_rounds")]
+    pub max_rounds: usize,
+}
+
+fn default_goal_rounds() -> usize {
+    4
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EndGoalRequest {
+    pub status: GoalStatus,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GoalView {
+    pub goal: Option<Goal>,
+    pub next_action: Option<GoalAction>,
+}
+
+fn goal_view(goal: Option<Goal>) -> GoalView {
+    GoalView {
+        next_action: goal.as_ref().map(Goal::next_action),
+        goal,
+    }
 }
 
 /// 列出这条运行的钩子审计。只返回相位、钩子名和结果，不含改写前后正文。

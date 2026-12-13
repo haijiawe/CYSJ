@@ -17,6 +17,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub mod context;
+pub mod goal;
 pub mod hooks;
 pub mod mcp;
 #[path = "mcp/config.rs"]
@@ -32,13 +33,17 @@ mod run_store;
 mod runtime;
 pub mod subagent;
 pub mod team;
+pub mod team_board;
 
 #[cfg(test)]
 mod tests;
 
+pub use goal::{
+    GOAL_CONTINUED, GOAL_CREATED, GOAL_ENDED, Goal, GoalAction, GoalEvent, GoalStatus, fold_goal,
+};
 pub use hooks::{
-    CODE_HOOK_DENIED, CODE_HOOK_FAILED, HOOK_PHASES, Hook, HookCall, HookOutcome, Hooks,
-    hook_failed_result, is_hook_phase,
+    CODE_HOOK_DENIED, CODE_HOOK_FAILED, HOOK_KINDS, HOOK_PHASES, Hook, HookCall, HookConfig,
+    HookOutcome, HookSpec, Hooks, hook_failed_result, is_hook_phase,
 };
 pub use mcp::{
     McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpOAuthTokens, McpServerConfig,
@@ -51,10 +56,17 @@ pub use run_journal::{HookAudit, JournalEvent, RunJournal};
 pub use run_store::{FileAgentRunStore, RunStoreError};
 pub use runtime::AgentRuntime;
 pub use subagent::{
-    CODE_DEPTH_EXCEEDED, DEFAULT_MAX_ACTIVE, DEFAULT_MAX_DEPTH, SubagentPool, SubagentTool,
+    BACKEND_PROTOCOL_VERSION, BackendOutcome, BackendRequest, CODE_BAD_OUTPUT, CODE_DEPTH_EXCEEDED,
+    CODE_TERMINATED, DEFAULT_BACKEND_TIMEOUT, DEFAULT_MAX_ACTIVE, DEFAULT_MAX_DEPTH,
+    ProcessBackend, STRUCTURED_OUTPUT_TOOL, SubagentBackend, SubagentPool, SubagentTool,
     TOOL_NAME as SUBAGENT_TOOL_NAME, install_subagent,
 };
-pub use team::{AgentTeam, TeamMember, TeamMemberRun, TeamRun};
+pub use team::{AgentTeam, TeamBoardRun, TeamBoardTaskRun, TeamMember, TeamMemberRun, TeamRun};
+pub use team_board::{
+    BOARD_FILE, Board, BoardError, DEFAULT_MAX_PARALLEL, Drain, INBOX_DIR, JOURNAL_DIR, Journal,
+    Mailbox, Message, NewTask, Problem, ProblemKind, Status, Task, TaskPatch, TeamBoardReport,
+    board_problems, valid_name,
+};
 
 /// 工具对运行层的权限声明。运行层不执行未声明的副作用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

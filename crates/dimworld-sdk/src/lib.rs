@@ -218,6 +218,7 @@ impl DimworldBuilder {
             agent_cancellations: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             agent_steers: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             agent_approvals: Arc::new(dimworld_api::AgentApprovalHub::new()),
+            agent_hooks: Arc::new(std::sync::RwLock::new(dimworld_api::AgentHooks::none())),
             watch: Arc::new(dimworld_api::WatchService::new(&data_dir)),
             director_enabled: false,
             director_mode: String::new(),
