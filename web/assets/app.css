@@ -1006,3 +1006,6 @@ textarea.field-input{resize:vertical;min-height:60px}
 .offscreen-row{margin-top:8px}
 .offscreen-history ol{margin:8px 0 0;padding-left:18px;color:var(--muted);font-family:var(--ui);font-size:12px;line-height:1.8}
 .offscreen-history li{margin:2px 0}
+
+/* 右栏现有 6 个页签，单行排布，避免第二行留空 */
+.right .tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
