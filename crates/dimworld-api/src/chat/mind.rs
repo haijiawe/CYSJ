@@ -15,7 +15,7 @@ use super::*;
 
 const MIND_KEY: &str = "dimworld_mind";
 const MAX_HISTORY_ACTORS: usize = 24;
-const SELF_EDIT_TIMEOUT: Duration = Duration::from_secs(15);
+const SELF_EDIT_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -126,19 +126,46 @@ pub(crate) async fn self_edit(
         return false;
     };
     let history = recent_history(chat, actor_id, 7);
-    let request = self_edit_request(model_name, actor_name, &previous, &history, text, goal);
-    let output = match crate::aux_stream::collect_stream(model, request, SELF_EDIT_TIMEOUT).await {
-        Ok((output, _)) => output,
-        Err(err) => {
-            tracing::warn!(actor = actor_name, ?err, "角色自写心智卡失败，保留账本归纳");
-            return false;
+    let mut request = self_edit_request(model_name, actor_name, &previous, &history, text, goal);
+    // 一次只吐 reasoning 或 JSON 被 700 token 截断，都会让这张卡停在旧值。
+    // 空输出/截断时把预算加宽再复盘一次；这不是换模型，只是给同一角色补一次呼吸。
+    let mut parsed = None;
+    for attempt in 0..2 {
+        match crate::aux_stream::collect_stream(model.clone(), request.clone(), SELF_EDIT_TIMEOUT)
+            .await
+        {
+            Ok((output, _)) => {
+                parsed = super::director::parse_json(&output);
+                if parsed.is_some() {
+                    break;
+                }
+                tracing::warn!(
+                    actor = actor_name,
+                    attempt = attempt + 1,
+                    output = output.chars().take(120).collect::<String>(),
+                    "角色自写心智卡没有完整 JSON，加预算重试"
+                );
+                if attempt == 0 {
+                    request.max_tokens = Some(1200);
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    actor = actor_name,
+                    attempt = attempt + 1,
+                    ?err,
+                    "角色自写心智卡失败"
+                );
+                if attempt == 0 {
+                    request.max_tokens = Some(1200);
+                }
+            }
         }
-    };
-    let Some(value) = super::director::parse_json(&output) else {
+    }
+    let Some(value) = parsed else {
         tracing::warn!(
             actor = actor_name,
-            output = output.chars().take(200).collect::<String>(),
-            "角色自写心智卡返回的不是 JSON，保留账本归纳"
+            "角色自写心智卡两次都没有完整 JSON，保留账本归纳"
         );
         return false;
     };
@@ -193,9 +220,9 @@ fn self_edit_request(
          1. 只写{actor_name}此刻真实的心事，不写剧情梗概，不写旁白，不写给玩家看的话。\n\
          2. 只能使用已经发生、你已经知道的信息；不知道的不要补。不许新造身份、道具、记号、字条、信物，也不许给旧道具加前文没有的秘密。\n\
          3. 保留仍然成立的旧内容；只有这一拍真的改变了它才改写。某项已经放下，就写“已放下”，不要留空。\n\
-         4. secret 只写你前文或这一拍确实做过、但别人没看见的具体动作或物件；没有就写“没有”，不要为了卡好看编一个。\n\
+         4. secret 只写你前文或这一拍确实做过、但别人没看见的具体动作、物件，或一句没说出口的念头；确实没有才写“没有”，不要把“没有”当默认答案。公开握在手里的工具不算秘密。\n\
          5. 每条不超过三十字，写具体的人、动作或物件，不写抽象情绪词。\n\
-         6. secret 不是长期状态。同一件旧物/旧动作最多连续保留两拍；第三拍仍没有新的、别人没看见的动作，就写“没有”。公开握在手里的工具不算秘密。\n\
+         6. secret 不是长期状态。上一拍已经写过的同一件旧物/旧动作，这一拍不要再原样抄一遍；最多保留一拍，下一拍必须换成新的私密细节，或写“没有”。\n\
          7. 写卡时先删掉这一拍已经公开发生、别人看见的动作；只留你藏起来的、没说出口的、或别人没注意的细节。不要写“我帮/替/让某人做某事”这类公开动作；那只是场上的动作，不是秘密。\n\
          只输出一个 JSON 对象，不要解释：{{\"desire\":\"…\",\"fear\":\"…\",\"secret\":\"…\",\"stance\":\"…\",\"mood\":\"…\",\"unresolved\":\"…\",\"knowledge_gap\":\"…\"}}"
     );
@@ -210,10 +237,10 @@ fn self_edit_request(
         ],
         temperature: 0.7,
         top_p: 0.9,
-        max_tokens: Some(700),
-        // 自写卡是短复盘，不走角色主戏的 high/medium 思考预算；否则
-        // 15 秒内可能只返回推理、拿不到 JSON。模型本身仍是这个角色的。
-        reasoning_effort: Some("none".to_string()),
+        max_tokens: Some(1000),
+        // 自写卡是短复盘，但仍需要一次轻量思考：none 会把秘密写成“没有”，
+        // high 又会在上游长思考里超时。low 在 700 token 预算内能稳定出 JSON。
+        reasoning_effort: Some("low".to_string()),
         ..Default::default()
     }
 }

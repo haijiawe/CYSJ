@@ -38,7 +38,7 @@ const REACTION_MAX_TOKENS: u32 = 700;
 const REACTION_TIMEOUT_SECS: u64 = 5;
 /// 群聊演员必须尽快出正文；主模型如果是 high reasoning，单句要等十几秒。
 /// 默认给演员换低延迟模型，部署时可用 DIMWORLD_ACTOR_MODEL 覆盖。
-const DEFAULT_ACTOR_MODEL: &str = "workbuddy/deepseek-v4.1-flash";
+const DEFAULT_ACTOR_MODEL: &str = "workbuddy-ai/deepseek-v4.1-flash";
 
 pub(super) fn actor_model() -> String {
     std::env::var("DIMWORLD_ACTOR_MODEL")
@@ -3201,6 +3201,21 @@ fn prefer_streamed_text(saved: &str, streamed: &str) -> String {
     saved.to_string()
 }
 
+fn is_transient_actor_error(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    [
+        "502",
+        "429",
+        "econnreset",
+        "connection",
+        "超时",
+        "timed out",
+        "temporarily",
+    ]
+    .iter()
+    .any(|needle| error.contains(needle))
+}
+
 fn remember_partial(partial: Option<&Arc<Mutex<String>>>, text: &str) {
     if let Some(partial) = partial
         && let Ok(mut slot) = partial.lock()
@@ -3405,8 +3420,16 @@ async fn run_actor_plan(
     tx: &SseSender,
 ) -> ActorOutcome {
     let progress = plan.progress.clone();
-    let base_request = plan.request.clone();
     let mut request = plan.request;
+    // 演员是延迟敏感的短回合；上游 high 思考容易 502/超时。需要时可用
+    // DIMWORLD_ACTOR_REASONING=low 统一压低，不动角色卡本身。
+    if let Ok(effort) = std::env::var("DIMWORLD_ACTOR_REASONING") {
+        let effort = effort.trim();
+        if !effort.is_empty() {
+            request.reasoning_effort = Some(effort.to_string());
+        }
+    }
+    let base_request = request.clone();
     let used_model = request.model.clone();
     if let Some(context) = round_context {
         // 放在最后一条 user 前，演员会把它当“这一拍已经发生的事”读。
@@ -3474,6 +3497,39 @@ async fn run_actor_plan(
                 &plan.name,
                 !plan.reaction_only,
                 true,
+                progress.as_ref(),
+                Some(&partial),
+                tx,
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| Err("演员响应超时".into()));
+    }
+    // 上游偶发 502/ECONNRESET/超时，不是角色决定 pass。把同一拍重放两次，
+    // 否则一次网络抖动就会在时间线里留下一个没有台词的洞。
+    for attempt in 0..2 {
+        let transient = matches!(
+            &result,
+            Err(error) if is_transient_actor_error(error)
+        );
+        if !transient {
+            break;
+        }
+        tracing::warn!(
+            speaker = %plan.name,
+            attempt = attempt + 1,
+            "群聊演员上游抖动，重放这一拍"
+        );
+        tokio::time::sleep(Duration::from_secs(2 + attempt as u64 * 2)).await;
+        result = tokio::time::timeout(
+            Duration::from_secs(45),
+            collect_actor_reply(
+                model.clone(),
+                request.clone(),
+                &plan.id,
+                &plan.name,
+                !plan.reaction_only,
+                interrupted,
                 progress.as_ref(),
                 Some(&partial),
                 tx,
