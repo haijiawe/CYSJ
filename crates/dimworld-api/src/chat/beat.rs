@@ -46,7 +46,7 @@ impl BeatContract {
     }
 
     /// 至少要有“想要什么、用什么手段、改变了什么”，否则这张牌只会污染提示词。
-    fn is_useable(&self) -> bool {
+    pub(crate) fn is_useable(&self) -> bool {
         !self.want.is_empty() && !self.tactic.is_empty() && !self.change.is_empty()
     }
 
@@ -91,6 +91,30 @@ pub(crate) struct BeatMemory {
     pub latest: BeatContract,
     pub issues: Vec<String>,
     pub history: Vec<BeatCard>,
+}
+
+/// 群聊里每个角色一份独立的变化卡历史，按角色 id 存。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct GroupBeatMemory {
+    pub actors: std::collections::BTreeMap<String, BeatMemory>,
+}
+
+impl GroupBeatMemory {
+    pub(crate) fn load(chat: &ChatFile) -> Option<Self> {
+        let value = chat
+            .header
+            .get("chat_metadata")?
+            .get("dimworld_group_beat")?
+            .clone();
+        serde_json::from_value(value).ok()
+    }
+
+    fn render_for_actor(&self, actor_id: &str) -> Option<String> {
+        self.actors
+            .get(actor_id)
+            .and_then(BeatMemory::render_memory_note)
+    }
 }
 
 impl BeatMemory {
@@ -178,13 +202,76 @@ pub(crate) async fn plan(
         memory_note,
         truncate_chars(user_input, 240)
     );
+    run_planner(
+        api,
+        prompt,
+        "你是角色扮演的导演，只做场景调度，不给演员写台词。输出严格 JSON。",
+    )
+    .await
+}
+
+/// 群聊里每个演员各有一张牌。除了自己的卡和账本，还把同场角色的
+/// 最新“想要什么”放进去，避免三个人同时抢同一件事。
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn plan_group(
+    api: &ApiState,
+    card: &CharacterCard,
+    chat: &ChatFile,
+    user_input: &str,
+    stage_note: Option<&str>,
+    actor_id: &str,
+    roster_note: &str,
+) -> Option<BeatContract> {
+    let memory = GroupBeatMemory::load(chat).and_then(|memory| memory.actors.get(actor_id).cloned());
+    let recent = recent_transcript(chat, 6);
+    let stage = truncate_chars(stage_note.unwrap_or(""), MAX_NOTE_CHARS);
+    let memory_note = memory
+        .as_ref()
+        .and_then(BeatMemory::render_memory_note)
+        .unwrap_or_default();
+    let personality = truncate_chars(
+        [card.description.as_str(), card.personality.as_str()]
+            .iter()
+            .filter(|part| !part.trim().is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join("；")
+            .as_str(),
+        240,
+    );
+    let prompt = format!(
+        "你是这场多人戏的导演。只给「{}」排这一拍，不写任何台词。\n\
+         【角色】{}：{}\n\
+         【同场角色与本拍欲望】\n{}\n\
+         【最近几拍】\n{}\n\
+         【当前舞台与账本】\n{}\n\
+         【这个角色上一拍的变化卡】\n{}\n\
+         【玩家这一句】\n{}\n\
+         只输出一个 JSON 对象，不要解释，不要 markdown。字段：\n\
+         {{\"driver\":\"这一拍谁先动\",\"want\":\"这个角色此刻具体要什么\",\"obstacle\":\"挡着他的具体人事/物\",\"tactic\":\"试探/躲闪/威胁/交换/示弱/拖时间/离开，选一个具体的\",\"subtext\":\"他不会说出口的那句话\",\"knowledge_gap\":\"这个角色知道什么、误以为什么\",\"change\":\"这一拍必须改变的一个事实/关系/位置/代价/承诺\",\"exit_pressure\":\"留下的新压力或新问题\"}}\n\
+         每条不超过 24 个汉字；必须具体到在场的人、物、动作；不要写玩家没说出口的心理；不要替玩家做决定；不要写台词；不要写“暗牌、潜台词、导演”这些词。",
+        truncate_chars(&card.name, 20),
+        truncate_chars(&card.name, 20),
+        personality,
+        roster_note,
+        recent,
+        stage,
+        memory_note,
+        truncate_chars(user_input, 240)
+    );
+    run_planner(
+        api,
+        prompt,
+        "你是多人角色扮演的导演，只给指定角色做这一拍的调度，不给演员写台词。输出严格 JSON。",
+    )
+    .await
+}
+
+async fn run_planner(api: &ApiState, prompt: String, system: &str) -> Option<BeatContract> {
     let request = ChatRequest {
         model: super::ensemble::actor_model(),
         messages: vec![
-            InMessage::new(
-                "system",
-                "你是角色扮演的导演，只做场景调度，不给演员写台词。输出严格 JSON。",
-            ),
+            InMessage::new("system", system),
             InMessage::new("user", prompt),
         ],
         temperature: 0.45,
@@ -253,8 +340,58 @@ pub(crate) fn record(chat: &mut ChatFile, contract: &BeatContract, text: &str) {
         return;
     }
     let turn = super::director::current_turn(chat) as usize;
-    let issues = audit(contract, text);
     let mut memory = BeatMemory::load(chat).unwrap_or_default();
+    apply_record(&mut memory, turn, contract, text);
+    let slot = metadata_slot(chat);
+    slot.insert("dimworld_beat".to_string(), json!(memory));
+}
+
+/// 群聊：每个角色的牌分开记，同拍重写覆盖而不是追加，
+/// 否则一个角色重生成一次就会把历史堆成两遍。
+pub(crate) fn record_group(
+    chat: &mut ChatFile,
+    actor_id: &str,
+    contract: &BeatContract,
+    text: &str,
+) {
+    if !contract.is_useable() {
+        return;
+    }
+    let turn = super::director::current_turn(chat) as usize;
+    let mut memory = GroupBeatMemory::load(chat).unwrap_or_default();
+    let entry = memory.actors.entry(actor_id.to_string()).or_default();
+    let issues = audit(contract, text)
+        .into_iter()
+        .filter(|issue| !issue.starts_with("这一拍太短"))
+        .collect();
+    apply_record_issues(entry, turn, contract, issues);
+    let slot = metadata_slot(chat);
+    slot.insert("dimworld_group_beat".to_string(), json!(memory));
+}
+
+/// 给群聊演员注入他自己前几拍的牌，不泄漏别人的牌。
+pub(crate) fn group_actor_note(chat: &ChatFile, actor_id: &str) -> Option<String> {
+    GroupBeatMemory::load(chat).and_then(|memory| memory.render_for_actor(actor_id))
+}
+
+/// 群聊导演排这一拍时，看同场每个角色上一拍想要什么。
+pub(crate) fn group_latest(chat: &ChatFile, actor_id: &str) -> Option<BeatContract> {
+    GroupBeatMemory::load(chat)
+        .and_then(|memory| memory.actors.get(actor_id).map(|entry| entry.latest.clone()))
+        .filter(BeatContract::is_useable)
+}
+
+fn apply_record(memory: &mut BeatMemory, turn: usize, contract: &BeatContract, text: &str) {
+    let issues = audit(contract, text);
+    apply_record_issues(memory, turn, contract, issues);
+}
+
+fn apply_record_issues(
+    memory: &mut BeatMemory,
+    turn: usize,
+    contract: &BeatContract,
+    issues: Vec<String>,
+) {
     memory.turn = turn;
     memory.latest = contract.clone();
     memory.issues = issues.clone();
@@ -276,8 +413,6 @@ pub(crate) fn record(chat: &mut ChatFile, contract: &BeatContract, text: &str) {
             memory.history.drain(0..excess);
         }
     }
-    let slot = metadata_slot(chat);
-    slot.insert("dimworld_beat".to_string(), json!(memory));
 }
 
 /// 确定性编辑审查：只抓“把戏演成说明书”的硬信号，不做主观润色。
@@ -530,5 +665,54 @@ mod tests {
         assert_eq!(memory.history.len(), 1, "同一拍不该留两张卡");
         assert_eq!(memory.latest.want, "改成拖住");
         assert_eq!(memory.history[0].want, "改成拖住");
+    }
+
+    #[test]
+    fn group_records_are_per_actor_and_idempotent_within_a_turn() {
+        let mut chat = ChatFile {
+            header: json!({"chat_metadata": {}}),
+            messages: vec![dimworld_domain::ChatMessage::user("旅人", "你们谁去过丹房？")],
+            timing_len_hint: None,
+        };
+        let shen = BeatContract {
+            want: "把残丹藏起来".into(),
+            tactic: "整理袖口".into(),
+            change: "残丹进了她的袖中".into(),
+            ..Default::default()
+        };
+        let lu = BeatContract {
+            want: "逼她先开口".into(),
+            tactic: "把灯往前递".into(),
+            change: "灯照到她袖口".into(),
+            ..Default::default()
+        };
+        record_group(&mut chat, "shen", &shen, "她低头整理袖口。");
+        record_group(&mut chat, "lu", &lu, "他把灯往前递了半寸。");
+        let memory = GroupBeatMemory::load(&chat).expect("群聊应写入 per-actor 账本");
+        assert_eq!(memory.actors.len(), 2);
+        assert!(
+            memory.actors["shen"]
+                .issues
+                .iter()
+                .all(|issue| !issue.contains("太短")),
+            "群聊的短反应不该被按单聊长度标准打回"
+        );
+        assert_eq!(memory.actors["shen"].latest.want, "把残丹藏起来");
+        assert_eq!(memory.actors["lu"].latest.want, "逼她先开口");
+        // 同一个角色在同一拍重生成：只覆盖自己的卡，不串到别人。
+        let rewritten = BeatContract {
+            want: "把残丹踩进灰里".into(),
+            tactic: "用鞋底碾".into(),
+            change: "残丹变成了灰".into(),
+            ..Default::default()
+        };
+        record_group(&mut chat, "shen", &rewritten, "她鞋底一碾。");
+        let memory = GroupBeatMemory::load(&chat).expect("群聊应保留账本");
+        assert_eq!(memory.actors["shen"].history.len(), 1);
+        assert_eq!(memory.actors["shen"].latest.want, "把残丹踩进灰里");
+        assert_eq!(memory.actors["lu"].latest.want, "逼她先开口");
+        assert!(group_actor_note(&chat, "shen")
+            .expect("应渲染自己的卡")
+            .contains("把残丹踩进灰里"));
     }
 }

@@ -157,6 +157,12 @@ pub(crate) struct OffscreenBeat {
     /// 下一步打算；下次开口时作为自己的前情，不是公开事实。
     pub intent: String,
     pub turn: u32,
+    /// 离场这几拍已经做过的动作。新的覆盖旧的，只留最近几条。
+    #[serde(default)]
+    pub history: Vec<String>,
+    /// 世界自走结算了几拍；角色回来后能感觉到时间过去了。
+    #[serde(default)]
+    pub ticks: u32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1809,6 +1815,49 @@ fn last_public_speaker_turn(chat: &ChatFile, actor_name: &str) -> Option<u32> {
     last
 }
 
+/// 这一拍结束后的确定性世界结算：导演没有覆盖到的暗线，不能停在原地。
+/// 离场角色把上一拍写下的“下一步”变成这一拍已经发生的动作，并记下
+/// 已经过去几拍。只在没有新拍前快照覆盖时推进，避免和导演抢同一条线。
+pub(crate) fn advance_offscreen(chat: &mut ChatFile, present_names: &[String], turn: u32) {
+    let mut state = load_state(chat);
+    if state.offscreen.is_empty() {
+        return;
+    }
+    let present = present_names
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .collect::<std::collections::HashSet<_>>();
+    let mut changed = false;
+    for beat in state.offscreen.iter_mut() {
+        if present.contains(beat.name.trim()) {
+            continue;
+        }
+        if beat.turn >= turn {
+            continue;
+        }
+        let intent = beat.intent.trim().to_string();
+        if intent.is_empty() || intent == beat.action.trim() {
+            continue;
+        }
+        if !beat.action.trim().is_empty() && !beat.history.iter().any(|line| line == &beat.action) {
+            beat.history.push(beat.action.clone());
+            if beat.history.len() > 4 {
+                let excess = beat.history.len() - 4;
+                beat.history.drain(0..excess);
+            }
+        }
+        beat.action = clip(&intent, 160);
+        beat.intent.clear();
+        beat.turn = turn;
+        beat.ticks = beat.ticks.saturating_add(1);
+        changed = true;
+    }
+    if changed {
+        save_state(chat, &state);
+    }
+}
+
 /// 该角色最近一条暗线。只在角色自己下次开口时注入；没有就返回空。
 pub(crate) fn offscreen_for(chat: &ChatFile, actor_name: &str) -> Option<String> {
     let name = actor_name.trim();
@@ -1834,6 +1883,26 @@ pub(crate) fn offscreen_for(chat: &ChatFile, actor_name: &str) -> Option<String>
         beat.turn,
         clip(beat.action.trim(), 160)
     )];
+    if !beat.history.is_empty() {
+        let trail = beat
+            .history
+            .iter()
+            .rev()
+            .take(3)
+            .rev()
+            .map(|action| clip(action.trim(), 80))
+            .collect::<Vec<_>>()
+            .join(" → ");
+        lines.push(format!(
+            "你离场这几拍已经做过：{trail}。时间没有停，别人也在动。"
+        ));
+    }
+    if beat.ticks > 0 {
+        lines.push(format!(
+            "你已经独自推进了 {} 拍；回来时可以先看一眼现场有没有因此变了。",
+            beat.ticks
+        ));
+    }
     if !beat.intent.trim().is_empty() {
         lines.push(format!("下一步你打算{}。", clip(beat.intent.trim(), 120)));
     }
@@ -2118,12 +2187,40 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
             if name.is_empty() || (action_text.is_empty() && intent.is_empty()) {
                 continue;
             }
+            // 覆盖前先把上一条存进历史：角色离场几拍，世界不是停在
+            // 同一条计划上，而是留下“他做过什么”的连续痕迹。
+            let previous = state
+                .offscreen
+                .iter()
+                .find(|beat| beat.name == name)
+                .cloned();
+            let mut history = previous
+                .as_ref()
+                .map(|beat| beat.history.clone())
+                .unwrap_or_default();
+            if let Some(old) = previous.as_ref()
+                && !old.action.trim().is_empty()
+            {
+                if !history.iter().any(|line| line == &old.action) {
+                    history.push(old.action.clone());
+                }
+                if history.len() > 4 {
+                    let excess = history.len() - 4;
+                    history.drain(0..excess);
+                }
+            }
+            let ticks = previous
+                .as_ref()
+                .map(|beat| beat.ticks + u32::from(beat.turn < state.turn))
+                .unwrap_or(0);
             state.offscreen.retain(|beat| beat.name != name);
             state.offscreen.push(OffscreenBeat {
                 name,
                 action: clip(&action_text, 160),
                 intent: clip(&intent, 120),
                 turn: state.turn,
+                history,
+                ticks,
             });
         }
         keep_last(&mut state.offscreen, MAX_OFFSCREEN_BEATS);
@@ -2322,8 +2419,35 @@ mod tests {
     }
 
     #[test]
-    fn director_prompt_and_state_carry_offscreen_beats() {
-        let prompt = director_system_prompt();
+    fn offscreen_world_tick_turns_intent_into_action_when_director_skips_a_turn() {
+        let mut chat = ChatFile::default();
+        chat.header = json!({
+            "chat_metadata": {
+                "dimworld_director": {
+                    "turn": 3,
+                    "offscreen": [{
+                        "name": "赵怀灯",
+                        "action": "在门外等到换岗",
+                        "intent": "去买通守门人",
+                        "turn": 3,
+                        "history": []
+                    }]
+                }
+            }
+        });
+        advance_offscreen(&mut chat, &[], 5);
+        let state = load_state(&chat);
+        let beat = state.offscreen.iter().find(|beat| beat.name == "赵怀灯").expect("暗线应还在");
+        assert_eq!(beat.action, "去买通守门人");
+        assert_eq!(beat.ticks, 1);
+        assert!(beat.history.iter().any(|line| line == "在门外等到换岗"));
+        let note = offscreen_for(&chat, "赵怀灯").expect("回来时应能看到离场前情");
+        assert!(note.contains("去买通守门人"));
+        assert!(note.contains("离场这几拍"));
+    }
+
+    #[test]
+    fn director_prompt_and_state_carry_offscreen_beats() {        let prompt = director_system_prompt();
         assert!(prompt.contains("offscreen"));
         assert!(prompt.contains("没开口"));
         let mut state = DirectorState {

@@ -455,6 +455,8 @@ struct SceneActorPlan {
     reaction_required: bool,
     /// 主接话人专用：把已经流出的正文前缀广播给同拍后续演员。
     progress: Option<tokio::sync::watch::Sender<String>>,
+    /// 这个演员这一拍的调度卡；落盘后要记进群聊的 per-actor 账本。
+    beat_contract: Option<super::beat::BeatContract>,
 }
 
 /// 这一拍玩家在跟谁说话。`names` 为空且 `group` 为真，表示对着全场说。
@@ -485,6 +487,8 @@ struct ActorDraft {
     aside_to: Option<String>,
     turn_type: TurnType,
     timed_world_info: TimedWorldInfo,
+    /// 群聊这一拍给这个演员排的牌；落盘时记进 per-actor 账本。
+    beat_contract: Option<super::beat::BeatContract>,
 }
 
 #[derive(Debug, Default)]
@@ -810,6 +814,21 @@ pub(crate) async fn generate_group_scene(
         .group_nudge_prompt
         .trim()
         .to_string();
+    // 群聊导演排每个角色时，要知道同场其他人这一拍想要什么，
+    // 否则三个人会同时去抢同一件事。这里只给名字和一句欲望，不给别人的秘密。
+    let roster_note = cast_cards
+        .iter()
+        .filter(|(id, _)| focus_ids.iter().any(|focus_id| focus_id == id))
+        .map(|(id, card)| {
+            match super::beat::group_latest(&chat, id) {
+                Some(contract) if !contract.want.trim().is_empty() => {
+                    format!("- {}：{}", card.name.trim(), contract.want.trim())
+                }
+                _ => format!("- {}：这一拍还没有明确的欲望", card.name.trim()),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     for (order, (speaker_id, card)) in cast_cards.into_iter().enumerate() {
         if !focus_ids.iter().any(|id| id == &speaker_id) {
             continue;
@@ -889,6 +908,50 @@ pub(crate) async fn generate_group_scene(
             is_baton,
             reaction_only,
         );
+        // 群聊里每个角色也有一张自己的牌：先给他看自己前几拍的调度，
+        // 再让导演为这一拍排一张新的。接话位只做短反应，不值得多跑一次规划。
+        let mut actor_note = actor_note;
+        if let Some(memory) = super::beat::group_actor_note(&chat, &speaker_id) {
+            actor_note = format!("{actor_note}\n\n{memory}");
+        }
+        // 群聊也要有“心里”：秘密、怕的东西、对这个人的态度。
+        // 心智卡只用已经通过的账本，不预支本拍还没发生的变化。
+        let actor_goal = state
+            .engine
+            .store
+            .load_actor(&speaker_id)
+            .ok()
+            .map(|actor| actor.goal.trim().to_string())
+            .filter(|goal| !goal.is_empty());
+        if let Some(mind) = super::mind::actor_note(
+            &chat,
+            &speaker_id,
+            &card.name,
+            None,
+            actor_goal.as_deref(),
+        ) {
+            actor_note = format!("{actor_note}\n\n{mind}");
+        }
+        let beat_contract = if state.engine.config.beat_plan
+            && !reaction_only
+            && !user_input.trim().is_empty()
+        {
+            super::beat::plan_group(
+                &state,
+                &card,
+                &chat,
+                &user_input,
+                Some(&actor_note),
+                &speaker_id,
+                &roster_note,
+            )
+            .await
+        } else {
+            None
+        };
+        if let Some(contract) = beat_contract.as_ref() {
+            actor_note = format!("{actor_note}\n\n{}", contract.render_actor_note());
+        }
         // 旁听者只做一个即时反应，不需要拉整套长期记忆；少一次检索、
         // 少几千 token 的上下文，首字和落盘都会更快。
         let memory = if reaction_only {
@@ -961,6 +1024,7 @@ pub(crate) async fn generate_group_scene(
             reaction_only,
             reaction_required,
             progress: None,
+            beat_contract,
         });
     }
 
@@ -1082,6 +1146,7 @@ pub(crate) async fn generate_group_scene(
     let director_group_for_task = group.clone();
     let director_input_for_task = user_input.clone();
     let present_ids_for_task = present_ids.clone();
+    let present_names_for_tick = present_names.clone();
     let actor_ids_for_task = present_ids_by_name.clone();
     let stage_aside_for_task = stage_aside.clone();
     let baton_id_for_task = baton_id.clone();
@@ -1786,6 +1851,7 @@ pub(crate) async fn generate_group_scene(
                         private_for_task.as_deref(),
                         &draft.timed_world_info,
                         &text,
+                        draft.beat_contract.as_ref(),
                         draft.reasoning,
                         reply_display.clone(),
                         aside_display.as_deref(),
@@ -1950,6 +2016,7 @@ pub(crate) async fn generate_group_scene(
                     None,
                     &timed_world_info,
                     &text,
+                    None,
                     reasoning,
                     Some(target.clone()),
                     Some(target.as_str()),
@@ -2078,6 +2145,7 @@ pub(crate) async fn generate_group_scene(
             let merge_group = group_id_for_task.clone();
             let merge_chat = chat_id_for_task.clone();
             let merge_turn = turn_index_for_task;
+            let merge_present = present_names_for_tick.clone();
             tokio::spawn(async move {
                 let (director_chat, result) = match handle.await {
                     Ok(value) => value,
@@ -2146,6 +2214,9 @@ pub(crate) async fn generate_group_scene(
                 // 导演跑在拍前快照上；只把它的世界状态和下一拍舞台注
                 // 合并回来，演员刚写进去的台词不会被旧快照覆盖。
                 director::copy_state_from(&mut latest, &director_chat);
+                // 导演没覆盖到的离场角色，按回合结算他们上一拍写下的
+                // “下一步”。世界不能只停留在一条静态计划上。
+                director::advance_offscreen(&mut latest, &merge_present, merge_turn as u32);
                 director::set_pending_note(&mut latest, turn.note);
                 if let Err(err) =
                     merge_state
@@ -3493,6 +3564,7 @@ async fn run_actor_plan(
                 aside_to,
                 turn_type,
                 timed_world_info: plan.timed_world_info,
+                beat_contract: plan.beat_contract,
             })
         }
         Err(err) => ActorOutcome::Failed(err),
@@ -4030,6 +4102,7 @@ fn commit_actor_reply(
     private_to: Option<&str>,
     timed_world_info: &TimedWorldInfo,
     text: &str,
+    beat_contract: Option<&super::beat::BeatContract>,
     reasoning: String,
     reply_to: Option<String>,
     aside_to: Option<&str>,
@@ -4042,16 +4115,20 @@ fn commit_actor_reply(
         .store
         .load_group_chat(group_id, chat_id)
         .map_err(|err| err.to_string())?;
-    let mut assistant = ChatMessage::assistant(
-        engine
-            .store
-            .load_actor(speaker_id)
-            .ok()
-            .map(|actor| actor.display_name.trim().to_string())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| speaker_name.to_string()),
-        text,
-    );
+    let display_name = engine
+        .store
+        .load_actor(speaker_id)
+        .ok()
+        .map(|actor| actor.display_name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| speaker_name.to_string());
+    let actor_goal = engine
+        .store
+        .load_actor(speaker_id)
+        .ok()
+        .map(|actor| actor.goal.trim().to_string())
+        .filter(|goal| !goal.is_empty());
+    let mut assistant = ChatMessage::assistant(display_name.clone(), text);
     assistant.set_speaker_id(speaker_id);
     assistant.set_emotion_from_text();
     if !reasoning.trim().is_empty() {
@@ -4067,6 +4144,16 @@ fn commit_actor_reply(
     set_message_present(&mut assistant, present_ids);
     dimworld_core::story_time::stamp_next(&chat.messages, &mut assistant);
     chat.messages.push(assistant);
+    if let Some(contract) = beat_contract {
+        super::beat::record_group(&mut chat, speaker_id, contract, text);
+    }
+    super::mind::record(
+        &mut chat,
+        speaker_id,
+        &display_name,
+        beat_contract,
+        actor_goal.as_deref(),
+    );
     chat.set_timed_world_info(timed_world_info);
     engine
         .store
@@ -4998,6 +5085,7 @@ mod tests {
             reaction_only: false,
             reaction_required: false,
             progress: None,
+            beat_contract: None,
         };
         let (baton_tx, baton_rx) = tokio::sync::watch::channel(String::new());
         let (tx, mut rx) = tokio::sync::mpsc::channel(128);

@@ -1609,6 +1609,8 @@ async fn asset_version(web_dir: &std::path::Path, asset: &str) -> Option<String>
 #[path = "chat/beat.rs"]
 mod beat;
 mod characters;
+#[path = "chat/mind.rs"]
+mod mind;
 #[path = "chat/dedupe.rs"]
 mod dedupe;
 #[path = "chat/director.rs"]

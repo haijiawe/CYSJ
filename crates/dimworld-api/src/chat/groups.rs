@@ -1026,6 +1026,27 @@ pub(crate) async fn generate_group(
     let speaker_id = resolved.speaker_id;
     let speaker = resolved.speaker;
     let private_to = resolved.private_to;
+    // 普通群聊虽然只让一个人回，但导演仍要知道同场每个人这一拍想要
+    // 什么，否则每轮都会由同一个欲望最强的人抢话。
+    let roster_note = group
+        .members
+        .iter()
+        .filter_map(|member| state.engine.store.load_character(member).ok())
+        .map(|card| match super::beat::group_latest(&chat, &card.id) {
+            Some(contract) if !contract.want.trim().is_empty() => {
+                format!("- {}：{}", card.name.trim(), contract.want.trim())
+            }
+            _ => format!("- {}：这一拍还没有明确的欲望", card.name.trim()),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let actor_goal = state
+        .engine
+        .store
+        .load_actor(&speaker_id)
+        .ok()
+        .map(|actor| actor.goal.trim().to_string())
+        .filter(|goal| !goal.is_empty());
     if let Some(goal) = super::generate::actor_goal_note(&state, &speaker_id) {
         author_note = super::generate::append_author_note(author_note.as_deref(), Some(&goal));
     }
@@ -1077,6 +1098,45 @@ pub(crate) async fn generate_group(
             });
         }
     }
+    // 群聊的每个角色都有一份自己的变化卡：先看自己前几拍，再看心智卡，
+    // 然后导演只为这一拍排一张新卡。悄悄话也照样排，防止低声时动机漂移。
+    let mut beat_note = author_note.clone();
+    if let Some(memory) = super::beat::group_actor_note(&chat, &speaker_id) {
+        beat_note = super::generate::append_author_note(beat_note.as_deref(), Some(&memory));
+    }
+    if let Some(mind) = super::mind::actor_note(
+        &chat,
+        &speaker_id,
+        &speaker.name,
+        None,
+        actor_goal.as_deref(),
+    ) {
+        beat_note = super::generate::append_author_note(beat_note.as_deref(), Some(&mind));
+    }
+    let beat_contract = if state.engine.config.beat_plan
+        && !is_continue
+        && !user_input.trim().is_empty()
+    {
+        super::beat::plan_group(
+            &state,
+            &speaker,
+            &chat,
+            &user_input,
+            beat_note.as_deref(),
+            &speaker_id,
+            &roster_note,
+        )
+        .await
+    } else {
+        None
+    };
+    if let Some(contract) = beat_contract.as_ref() {
+        beat_note = super::generate::append_author_note(
+            beat_note.as_deref(),
+            Some(&contract.render_actor_note()),
+        );
+    }
+    author_note = beat_note;
     let card_regex = speaker.clone();
     let user_input = apply_character_regex_scripts(&speaker, &user_input, RegexTarget::UserInput);
     let memory =
@@ -1226,6 +1286,7 @@ pub(crate) async fn generate_group(
             speaker_name: &speaker_name,
             private_to: private_target.as_deref(),
             timed_world_info: &timed_world_info,
+            beat_contract,
         };
         let chat = match commit_group_reply(&engine, &turn, &text, reasoning) {
             Ok(chat) => chat,
@@ -1312,6 +1373,7 @@ struct GroupTurn<'a> {
     speaker_name: &'a str,
     private_to: Option<&'a str>,
     timed_world_info: &'a dimworld_domain::TimedWorldInfo,
+    beat_contract: Option<super::beat::BeatContract>,
 }
 
 /// 流结束后重新读一遍群聊再追加：生成要几秒，期间可能有别的回合写进来。
@@ -1334,6 +1396,27 @@ fn commit_group_reply(
     }
     dimworld_core::story_time::stamp_next(&chat.messages, &mut assistant);
     chat.messages.push(assistant);
+    if let Some(contract) = turn.beat_contract.as_ref() {
+        super::beat::record_group(&mut chat, turn.speaker_id, contract, text);
+    }
+    let actor_goal = engine
+        .store
+        .load_actor(turn.speaker_id)
+        .ok()
+        .map(|actor| actor.goal.trim().to_string())
+        .filter(|goal| !goal.is_empty());
+    super::mind::record(
+        &mut chat,
+        turn.speaker_id,
+        turn.speaker_name,
+        turn.beat_contract.as_ref(),
+        actor_goal.as_deref(),
+    );
+    // 普通群聊也做回合结算：导演没覆盖到的离场角色，把上一拍的
+    // “下一步”变成已经发生的动作；回来时能看到世界动过。
+    let present = super::director::present_names(&chat);
+    let turn_now = super::director::current_turn(&chat) as u32;
+    super::director::advance_offscreen(&mut chat, &present, turn_now);
     chat.set_timed_world_info(turn.timed_world_info);
     engine
         .store

@@ -47,6 +47,8 @@ struct Generation {
     finish: FinishMode,
     /// 这一拍的导演调度；生成后写进 header 的变化卡也用它。
     beat_contract: Option<super::beat::BeatContract>,
+    /// 角色的长期目标，心智卡和收尾归档共用这一个来源。
+    actor_goal: Option<String>,
     timed_world_info: dimworld_domain::TimedWorldInfo,
     /// 本轮实际激活的世界书 UID；收尾时带给前端执行 automationId。
     activated_world_info: Vec<u64>,
@@ -173,6 +175,15 @@ pub(crate) async fn generate(
         let note = ledger.render_for_actor(&card.name);
         combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&note));
     }
+    // 心智卡和生成前的导演小调用都需要同一个长期目标；只读一次，
+    // 避免两边拿到不同版本的角色设置。
+    let actor_goal = state
+        .engine
+        .store
+        .load_actor(&character_id)
+        .ok()
+        .map(|actor| actor.goal.trim().to_string())
+        .filter(|goal| !goal.is_empty());
     // 单聊的一拍调度：先让导演定“谁先动、要什么、挡着什么、用什么手段、
     // 哪句话不说、这一拍改变什么”，再交给演员演。重生成/续写沿用上一拍
     // 已存的同一张牌，避免换一张牌把人物动机洗掉。
@@ -197,6 +208,17 @@ pub(crate) async fn generate(
             combined_author_note.as_deref(),
             Some(&contract.render_actor_note()),
         );
+    }
+    // 心智卡把账本里散着的信息变成“这个角色此刻怕什么、藏着什么、
+    // 对谁是什么态度”。它只给角色本人，不进世界书，也不进旁白。
+    if let Some(mind) = super::mind::actor_note(
+        &chat,
+        &character_id,
+        &card.name,
+        beat_contract.as_ref(),
+        actor_goal.as_deref(),
+    ) {
+        combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&mind));
     }
 
     let round = Round {
@@ -291,6 +313,7 @@ pub(crate) async fn generate(
         chat,
         finish,
         beat_contract,
+        actor_goal,
         character_id,
         chat_id,
         regex_rules,
@@ -960,6 +983,13 @@ fn commit_reply(
             let mut header_dirty = false;
             if let Some(contract) = generation.beat_contract.as_ref() {
                 super::beat::record(&mut generation.chat, contract, text);
+                super::mind::record(
+                    &mut generation.chat,
+                    &generation.character_id,
+                    &generation.card.name,
+                    Some(contract),
+                    generation.actor_goal.as_deref(),
+                );
                 header_dirty = true;
             }
             if let Some(mut ledger) = super::continuity::SceneLedger::load(&generation.chat) {
@@ -996,6 +1026,13 @@ fn commit_reply(
                     .map(|message| message.active_text().to_string())
                     .unwrap_or_else(|| text.to_string());
                 super::beat::record(&mut done, contract, &body);
+                super::mind::record(
+                    &mut done,
+                    &generation.character_id,
+                    &generation.card.name,
+                    Some(contract),
+                    generation.actor_goal.as_deref(),
+                );
             }
             Ok(Some(done))
         }
@@ -1023,6 +1060,13 @@ fn commit_reply(
             // Swipe 同样没有新增玩家回合：用新候选覆盖同一拍的变化卡。
             if let Some(contract) = generation.beat_contract.as_ref() {
                 super::beat::record(&mut done, contract, &text);
+                super::mind::record(
+                    &mut done,
+                    &generation.character_id,
+                    &generation.card.name,
+                    Some(contract),
+                    generation.actor_goal.as_deref(),
+                );
             }
             Ok(Some(done))
         }
