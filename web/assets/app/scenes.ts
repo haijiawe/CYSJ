@@ -972,6 +972,15 @@ function speakerAvatar(speaker: CharacterCard | null, fallback: string) {
   return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
 }
 
+function appendSideSceneHeader(location: string) {
+  const row = document.createElement("div");
+  row.className = "scene-side-divider";
+  row.innerHTML = `<span>另一条线 · ${escapeHtml(location || "别处")} · 回去才看得到</span>`;
+  $("#messages").appendChild(row);
+  scrollMessagesToBottom();
+  return row;
+}
+
 function appendSpeakerStreaming(speaker: CharacterCard) {
   const row = document.createElement("div");
   row.className = "msg streaming";
@@ -1144,6 +1153,9 @@ export async function runFreeScene() {
   input.value = "";
   const drafts = new Map();
   let actorDone = 0;
+  // 主镜头只画玩家当前地点。`scene_side_start` 之后的事件属于另一条线，
+  // 不能直接灌进主画面；玩家回到那里时由服务端历史补上。
+  let sideMode = false;
   const actorErrors: Array<{ name: string; message: string }> = [];
   try {
     const response = await groupRequest(
@@ -1169,17 +1181,23 @@ export async function runFreeScene() {
         // 不再插入“正在输入…”面板；每位演员的第一段思考或正文直接落成消息行。
       } else if (event.type === "scene_narration") {
         if (event.text) appendNarratorRow(event.text, userRow, event.camera as SceneCamera | undefined);
+      } else if (event.type === "scene_side_start") {
+        sideMode = true;
+        appendSideSceneHeader(event.location || "");
       } else if (event.type === "actor_start") {
+        if (sideMode) return;
         const row = appendSpeakerStreaming({
           id: event.speaker_id,
           name: event.speaker_name,
         });
         drafts.set(event.speaker_id || event.speaker_name, row);
       } else if (event.type === "actor_reasoning") {
+        if (sideMode) return;
         const key = event.speaker_id || event.speaker_name;
         const row = drafts.get(key);
         if (row) renderReasoning(row, event.text || "");
       } else if (event.type === "actor_delta") {
+        if (sideMode) return;
         const key = event.speaker_id || event.speaker_name;
         const row = drafts.get(key);
         if (row) {
@@ -1189,6 +1207,7 @@ export async function runFreeScene() {
           scrollMessagesToBottom();
         }
       } else if (event.type === "actor_replace") {
+        if (sideMode) return;
         // 同拍改口：用新文本替换这一行草稿，避免把旧半句和新半句拼在一起。
         const key = event.speaker_id || event.speaker_name;
         const row = drafts.get(key);
@@ -1199,6 +1218,7 @@ export async function runFreeScene() {
           scrollMessagesToBottom();
         }
       } else if (event.type === "actor_done") {
+        if (sideMode) return;
         const key = event.speaker_id || event.speaker_name;
         const row = drafts.get(key);
         if (row) {
@@ -1212,6 +1232,7 @@ export async function runFreeScene() {
           scrollMessagesToBottom();
         }
       } else if (event.type === "actor_pass") {
+        if (sideMode) return;
         const key = event.speaker_id || event.speaker_name;
         const row = drafts.get(key);
         if (row) {
@@ -1219,6 +1240,7 @@ export async function runFreeScene() {
           drafts.delete(key);
         }
       } else if (event.type === "actor_error") {
+        if (sideMode) return;
         // 上游失败不是“角色不想说话”：撤掉草稿，并把原因留给本轮结束统一提示。
         const key = event.speaker_id || event.speaker_name;
         const row = drafts.get(key);

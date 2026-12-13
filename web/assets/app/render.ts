@@ -11,7 +11,7 @@ import {
 } from "./format.ts";
 import { renderPreset } from "./presets.ts";
 import { renderPersona } from "./settings.ts";
-import { renderMessages } from "./messages.ts";
+import { renderMessages, sameScenePlace } from "./messages.ts";
 import { renderCharacterInspector, renderWorld } from "./inspector.ts";
 import { renderMemory } from "./memory.ts";
 import { renderRailContext } from "./context.ts";
@@ -118,6 +118,19 @@ function renderGroupChatHeader(group: GroupRecord) {
   const cast = (state.characters || []).filter((card) => (scene?.castIds || []).includes(card.id));
   const title = scene?.title || group.scene_name || group.name || "多人场景";
   const place = group.scene_name || group.name || "未命名场景";
+  const sceneMeta = state.groupChat?.header?.chat_metadata?.dimworld_scene_state;
+  const currentLocation = String(sceneMeta?.location || "").trim();
+  const actorLocations = sceneMeta?.actor_locations || {};
+  // 玩家换地点后，头部只报当前位置和“就在这儿”的人数，别让人误以为整组人还跟着。
+  const hereCast = currentLocation
+    ? cast.filter((card) => {
+        const at = String(actorLocations[card.id] || "").trim();
+        return !at || sameScenePlace(at, currentLocation);
+      })
+    : cast;
+  const presentLabel = currentLocation
+    ? `${hereCast.length} 位在此`
+    : `${cast.length} 位在场`;
   $("#chatTitle").textContent = title;
   const sceneTitle = $("#sceneTitle");
   if (sceneTitle) sceneTitle.textContent = title;
@@ -127,14 +140,15 @@ function renderGroupChatHeader(group: GroupRecord) {
     ? (({ manual: "手动点名", round_robin: "轮转", mention: "点名/轮转", random: "随机", smart: "语义" } as Record<string, string>)[group.speaker_strategy || "manual"] || "手动点名")
     : "单人场景";
   $("#chatSub").innerHTML = [
-    `${cast.length} 位在场`,
+    currentLocation ? `当前位置 · ${currentLocation}` : "",
+    presentLabel,
     strategy,
     group.scenario ? clampText(group.scenario, 36) : "",
   ].filter(Boolean).map((b) => `<span>${escapeHtml(b)}</span>`).join('<i class="sep"></i>');
 
   const avatar = $("#chatAvatar");
   const avatarFallback = $("#chatAvatarFallback");
-  const first = cast[0];
+  const first = hereCast[0] || cast[0];
   const url = first ? avatarUrl(first) : "";
   if (url) {
     avatar.src = url;
@@ -150,9 +164,9 @@ function renderGroupChatHeader(group: GroupRecord) {
     }
   }
 
-  $("#scenePlace").textContent = place;
+  $("#scenePlace").textContent = currentLocation || place;
   $("#sceneChat").textContent = state.groupChatId ? groupChatLabel(state.groupChatId) : "—";
-  $("#sceneWorld").textContent = `世界 ${group.world_id || "未绑定"} · ${cast.length} 位在场`;
+  $("#sceneWorld").textContent = `世界 ${group.world_id || "未绑定"} · ${presentLabel}`;
   $("#sceneModel").textContent = `${state.globalSettings?.model || "—"} · T ${effective("temperature") ?? "—"}`;
 }
 

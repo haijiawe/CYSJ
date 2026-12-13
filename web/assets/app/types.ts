@@ -260,6 +260,12 @@ export interface ChatHeader {
     dimworld_beat?: BeatMemory;
     dimworld_group_beat?: { actors?: Record<string, BeatMemory> };
     dimworld_mind?: { actors?: Record<string, MindCard> };
+    dimworld_scene_state?: {
+      location?: string;
+      actor_locations?: Record<string, string>;
+      present?: string[];
+      [key: string]: unknown;
+    };
     [key: string]: unknown;
   };
   user_name?: string;

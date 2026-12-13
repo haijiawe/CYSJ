@@ -140,6 +140,26 @@ function groupMessageActions(index: number, msg: ChatMessage) {
     </div>`;
 }
 
+export function sameScenePlace(left: string, right: string) {
+  const a = left.trim();
+  const b = right.trim();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  return shorter.length >= 2 && longer.includes(shorter);
+}
+
+/** 分场后的消息只属于它发生的地点；玩家没回来之前不剧透另一条线。 */
+function messageVisibleHere(msg: ChatMessage, currentLocation: string) {
+  if (!currentLocation) return true;
+  const at = String(msg.extra?.dimworld_scene_location || "").trim();
+  if (!at) return true;
+  if (sameScenePlace(at, currentLocation)) return true;
+  const also = msg.extra?.dimworld_scene_location_also;
+  return Array.isArray(also)
+    && also.some((value) => sameScenePlace(String(value || ""), currentLocation));
+}
+
 export function renderGroupMessages() {
   const container = $("#messages");
   if (!container) return;
@@ -163,7 +183,11 @@ export function renderGroupMessages() {
     return `<span class="msg-reply">${prefix}${gap}${escapeHtml(name)}</span>`;
   };
   const lastByName = new Map<string, ChatMessage>();
+  const currentLocation = String(
+    state.groupChat?.header?.chat_metadata?.dimworld_scene_state?.location || "",
+  ).trim();
   const rows = messages.map((msg, index) => {
+    if (!messageVisibleHere(msg, currentLocation)) return "";
     if (msg.is_system) {
       // [场景] 是导演落盘的舞台元数据，不是角色台词；它既不该由角色说，
       // 也不该在群聊里以 system 字体插在旁白前面。开场由旁白负责。
@@ -179,6 +203,9 @@ export function renderGroupMessages() {
     const threadId = msg.extra?.dimworld_thread || "";
     const turnClass = turnType === "reaction" ? " turn-reaction" : (turnType === "nonverbal" ? " turn-nonverbal" : "");
     const threadClass = threadId.startsWith("aside-") ? " aside-thread" : "";
+    const sideTag = msg.extra?.dimworld_offscreen
+      ? `<span class="msg-side-tag">分线 · ${escapeHtml(String(msg.extra.dimworld_scene_location || "别处"))}</span>`
+      : "";
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
       : assistantGroupAvatar(speaker, name, msg);
@@ -203,7 +230,7 @@ export function renderGroupMessages() {
         <div class="msg${isUser ? " user" : ""}${isNarrator ? " narrator" : ""}${hidden ? " hidden-msg" : ""}${turnClass}${threadClass}" data-index="${index}" data-turn-type="${escapeAttr(turnType)}" data-thread="${escapeAttr(threadId)}">
           ${avatar}
           <div class="msg-body">
-            <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${msg.extra?.dimworld_aside_to ? relationLabel("低声给", msg.extra.dimworld_aside_to) : (msg.extra?.dimworld_reply_to ? relationLabel("回", msg.extra.dimworld_reply_to) : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${sideTag}${msg.extra?.dimworld_aside_to ? relationLabel("低声给", msg.extra.dimworld_aside_to) : (msg.extra?.dimworld_reply_to ? relationLabel("回", msg.extra.dimworld_reply_to) : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
             ${quoteHtml}
             ${isNarrator ? cameraHtml(msg.extra?.dimworld_camera) : ""}
             ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}

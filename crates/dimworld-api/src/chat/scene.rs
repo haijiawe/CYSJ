@@ -339,7 +339,8 @@ pub(crate) fn apply_follow_cue(
         return false;
     }
     const FOLLOW: &[&str] = &[
-        "跟上", "跟来", "跟着", "一起", "随我", "过来", "也来", "带上", "带我", "同行",
+        "跟上", "跟来", "跟着", "一起", "随我", "过来", "也来", "带上", "带我", "带着",
+        "带著", "带同", "同行",
     ];
     const STAY: &[&str] = &[
         "留在",
@@ -363,7 +364,7 @@ pub(crate) fn apply_follow_cue(
         let before = input[..offset]
             .chars()
             .rev()
-            .take(4)
+            .take(8)
             .collect::<String>()
             .chars()
             .rev()
@@ -374,14 +375,24 @@ pub(crate) fn apply_follow_cue(
             .next()
             .unwrap_or("")
             .chars()
-            .take(16)
+            .take(24)
             .collect::<String>();
         if STAY.iter().any(|word| after.contains(word)) {
             continue;
         }
-        let wants_move = FOLLOW.iter().any(|word| after.contains(word))
-            || before.ends_with("带")
-            || detect_scene_destination(&after).is_some();
+        // “我把手轮交给柯拉，自己回齿轮室”里，柯拉是交接对象，不是移动的人。
+        // 只有明确的跟随词（带着/带上/跟上/一起…）才允许越过交接、吩咐类动词。
+        let window = format!("{before}{after}");
+        let explicit_follow = FOLLOW.iter().any(|word| window.contains(word));
+        let handoff_before = [
+            "交给", "递给", "给", "问", "对", "叫", "让", "请", "找", "替", "帮", "通知",
+            "告诉",
+        ]
+        .iter()
+        .any(|word| before.ends_with(word));
+        let wants_move = explicit_follow
+            || (detect_scene_destination(&after).is_some() && !handoff_before)
+            || before.ends_with("带");
         if wants_move {
             moved_any |= move_actor(chat, actor_id, &destination);
         }
@@ -665,6 +676,7 @@ fn detect_scene_destination(input: &str) -> Option<String> {
             // “去锅炉房等我们”“回齿轮室找福斯”这类句子，地点后面还粘着
             // 目的动作；在第一个动作词处截断，避免把整句当成地名。
             for stop in [
+                "检查", "查看", "巡查", "巡视", "搜查", "调查", "探查", "观察", "盯着", "守着",
                 "等", "找", "对", "看", "问", "说", "然后", "再", "继续", "把", "将", "并",
             ] {
                 if let Some(index) = destination.find(stop) {
@@ -820,7 +832,8 @@ pub(crate) async fn auto_update_state(
     .await
     .map_err(|error| error.message)?;
     let update = normalize_update(update).map_err(|error| error.message)?;
-    let latest_turn = transcript(&chat, &names, 4);
+    let latest_location = chat.scene_state().map(|scene| scene.location);
+    let latest_turn = transcript(&chat, &names, 4, latest_location.as_deref());
     // 推断期间用户可能已经发了下一轮；落盘前抢一次生成租约，抢不到就放弃这次
     // 后台更新，避免把刚追加的消息整份覆盖掉。
     let (lease_kind, lease_id) = match &target {
@@ -901,7 +914,12 @@ async fn extract_state(
     current_scene: Option<&SceneState>,
 ) -> Result<ChatStateUpdate, ApiError> {
     let limit = limit.unwrap_or(20).clamp(4, 40);
-    let transcript = transcript(chat, names, limit);
+    let transcript = transcript(
+        chat,
+        names,
+        limit,
+        current_scene.map(|scene| scene.location.as_str()),
+    );
     if transcript.trim().is_empty() {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -959,7 +977,12 @@ async fn extract_state(
     Ok(update)
 }
 
-fn transcript(chat: &ChatFile, names: &BTreeMap<String, String>, limit: usize) -> String {
+fn transcript(
+    chat: &ChatFile,
+    names: &BTreeMap<String, String>,
+    limit: usize,
+    location: Option<&str>,
+) -> String {
     let start = chat.messages.len().saturating_sub(limit);
     let latest_from = chat.messages.len().saturating_sub(4);
     chat.messages[start..]
@@ -967,6 +990,14 @@ fn transcript(chat: &ChatFile, names: &BTreeMap<String, String>, limit: usize) -
         .enumerate()
         // 低声话只属于说话人和目标，不能变成所有人都能读到的场景事件。
         .filter(|(_, message)| message.extra.get("dimworld_earshot").is_none())
+        // 分线场景只把玩家当前地点的消息交给状态提取器；否则 B 地点的
+        // 暗线会把全局地点/在场名单写回玩家所在的 A 地点。
+        .filter(|(_, message)| match location {
+            Some(location) if !location.trim().is_empty() => {
+                message_visible_at(message, "", location)
+            }
+            _ => true,
+        })
         .filter_map(|(offset, message)| {
             let text = clip(message.active_text().trim(), 500);
             if text.is_empty() {
@@ -1212,6 +1243,10 @@ mod tests {
             Some("锅炉房")
         );
         assert_eq!(
+            detect_scene_destination("我带着柯拉和艾达去锅炉房检查阀门。").as_deref(),
+            Some("锅炉房")
+        );
+        assert_eq!(
             detect_scene_destination("我和霍恩回齿轮室找福斯对时间。").as_deref(),
             Some("齿轮室")
         );
@@ -1295,6 +1330,60 @@ mod tests {
         ));
         assert_eq!(actor_location(&chat, "aida"), "锅炉房");
         assert_eq!(actor_location(&chat, "horn"), "锅炉房");
+    }
+
+    #[test]
+    fn carry_cue_moves_every_named_companion() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            ..Default::default()
+        };
+        scene.pin_actor("cora", "大钟楼齿轮室");
+        scene.pin_actor("aida", "大钟楼齿轮室");
+        scene.pin_actor("horn", "大钟楼齿轮室");
+        scene.pin_actor("fuse", "大钟楼齿轮室");
+        chat.set_scene_state(&scene);
+        let input = "我带着柯拉和艾达去锅炉房检查阀门。福斯、霍恩留在齿轮室守住现场。";
+        let shift = apply_user_scene_cue_shift(&mut chat, input).unwrap();
+        apply_follow_cue(
+            &mut chat,
+            input,
+            &[
+                ("cora".into(), "柯拉".into()),
+                ("aida".into(), "艾达".into()),
+                ("fuse".into(), "福斯".into()),
+                ("horn".into(), "霍恩".into()),
+            ],
+        );
+        assert_eq!(actor_location(&chat, "cora"), "锅炉房");
+        assert_eq!(actor_location(&chat, "aida"), "锅炉房");
+        assert_eq!(actor_location(&chat, "fuse"), "大钟楼齿轮室");
+        assert_eq!(actor_location(&chat, "horn"), "大钟楼齿轮室");
+        assert_eq!(shift.to, "锅炉房");
+    }
+
+    #[test]
+    fn handoff_object_does_not_follow_the_player() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "锅炉房".into(),
+            ..Default::default()
+        };
+        scene.pin_actor("cora", "锅炉房");
+        scene.pin_actor("aida", "锅炉房");
+        scene.pin_actor("horn", "大钟楼齿轮室");
+        chat.set_scene_state(&scene);
+        let input = "我把手轮交给柯拉，沿检修梯回到齿轮室，推门问霍恩：后楼梯的插销到底怎么回事？艾达留在锅炉房盯表。";
+        let shift = apply_user_scene_cue_shift(&mut chat, input).unwrap();
+        assert_eq!(shift.to, "大钟楼齿轮室");
+        apply_follow_cue(
+            &mut chat,
+            input,
+            &[("cora".into(), "柯拉".into()), ("aida".into(), "艾达".into())],
+        );
+        assert_eq!(actor_location(&chat, "cora"), "锅炉房");
+        assert_eq!(actor_location(&chat, "aida"), "锅炉房");
     }
 
     #[test]

@@ -158,6 +158,10 @@ pub enum StreamEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         camera: Option<SceneCamera>,
     },
+    /// 另一条分线开始自行推进；前端在这里插一个地点分隔。
+    SceneSideStart {
+        location: String,
+    },
     /// 某位演员开始生成；前端建立这一条草稿消息，不显示呼吸点动画。
     ActorStart {
         speaker_id: String,

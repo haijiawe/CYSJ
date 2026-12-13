@@ -674,18 +674,14 @@ pub(crate) async fn generate_group_scene(
     // 上一轮导演的舞台注在下一轮开场时交给演员；取走后 header 会变，
     // 后面保存用户消息时一起落盘。
     let pending_note = director::take_pending_note(&mut chat);
-    // 普通拍只允许玩家当前地点的人接话；玩家刚移动的这一拍额外允许
-    // 旧地点的人做“目送/追赶/留下”的反应。下一拍旧地点就被关掉。
+    // 主拍只允许玩家当前地点的人接话。刚离开的旧地点不再塞进主上下文：
+    // 那里的人走离场分线，由 `generate_offscreen_tick` 单独推进。否则玩家
+    // 已经站在齿轮室，锅炉房的人还会在主镜头里回答，两个地点就串线了。
     let allowed_locations: Vec<String> = {
         let mut locations = Vec::new();
         if let Some(state) = chat.scene_state() {
             if !state.location.trim().is_empty() {
                 locations.push(state.location.trim().to_string());
-            }
-        }
-        if let Some(shift) = scene_shift.as_ref() {
-            if !shift.from.trim().is_empty() {
-                locations.push(shift.from.trim().to_string());
             }
         }
         locations
@@ -1227,6 +1223,7 @@ pub(crate) async fn generate_group_scene(
         user_input.clone()
     };
     let director_group_for_task = group.clone();
+    let offscreen_group_for_task = group.clone();
     let director_input_for_task = user_input.clone();
     let present_ids_for_task = present_ids.clone();
     let present_names_for_tick = present_names.clone();
@@ -1943,6 +1940,7 @@ pub(crate) async fn generate_group_scene(
                         Some(&thread_id),
                         &present_ids_for_task,
                         draft.move_to.as_deref(),
+                        false,
                     )
                     .await
                     {
@@ -2111,6 +2109,7 @@ pub(crate) async fn generate_group_scene(
                     Some(thread.id.as_str()),
                     &present_ids_for_task,
                     None,
+                    false,
                 )
                 .await
                 {
@@ -2382,6 +2381,23 @@ pub(crate) async fn generate_group_scene(
 
         // 旁白已经插回用户消息前面；现在放开租约，让场景记忆和
         // 后台导演合并能写回。
+        let offscreen_chat = if is_private_scene {
+            None
+        } else {
+            generate_offscreen_tick(
+                &state_for_task,
+                &offscreen_group_for_task,
+                &group_id_for_task,
+                &chat_id_for_task,
+                &rules_for_tasks,
+                &tx,
+            )
+            .await
+        };
+        if let Some(chat) = offscreen_chat {
+            message_count = chat.messages.len();
+            spoke += 1;
+        }
         quota.settle().await;
         drop(_generation_lease);
 
@@ -2521,11 +2537,18 @@ fn scene_present_ids(
     allowed_locations: &[String],
 ) -> Vec<String> {
     let present = director::present_names(chat);
+    // 分场之后，`director.present` 只记录玩家当前地点的人，不能拿它当
+    // 全员名单：玩家回到齿轮室时，霍恩/福斯会被这份旧名单筛掉。只要
+    // `actor_locations` 已经建立，在场的唯一依据就是“谁被钉在这个地点”。
+    let has_actor_locations = chat
+        .scene_state()
+        .map(|scene| !scene.actor_locations.is_empty())
+        .unwrap_or(false);
     group
         .members
         .iter()
         .filter(|id| {
-            if present.is_empty() {
+            if present.is_empty() || has_actor_locations {
                 return true;
             }
             state
@@ -3131,9 +3154,8 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
             move_to: value
                 .get("move_to")
                 .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty() && value.chars().count() <= 24)
-                .map(ToOwned::to_owned),
+                .map(sanitize_move_to)
+                .filter(|value| !value.is_empty() && value.chars().count() <= 24),
         };
     }
 
@@ -3914,7 +3936,15 @@ fn addressed_speakers(input: &str, actor_names: &[String]) -> Vec<String> {
                 .iter()
                 .rev()
                 .find(|ch| !ch.is_whitespace())
-                .map(|ch| delimiter(*ch))
+                .map(|ch| {
+                    delimiter(*ch)
+                        // “问霍恩：”“对艾达说”“跟福斯走”都是点名；
+                        // 中文里动词和名字之间通常没有逗号。
+                        || matches!(
+                            *ch,
+                            '问' | '对' | '跟' | '与' | '给' | '叫' | '让' | '请' | '找'
+                        )
+                })
                 .unwrap_or(true);
             // “巴伦爷爷，……”这种称呼也算点名；但“巴伦爷爷说……”不算。
             let honorific_ok = honorifics.iter().any(|honorific| {
@@ -4202,6 +4232,276 @@ fn set_message_present(message: &mut ChatMessage, present_ids: &[String]) {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OffscreenTarget {
+    location: String,
+    actor_id: String,
+    actor_name: String,
+}
+
+/// 演员的 `move_to` 只该是地点名，不该带“检查阀门”“找福斯”“守着”这类动作。
+/// 模型经常把“我到了锅炉房检查阀门”整句塞进来；不清理会让同一个地点在
+/// `actor_locations` 里裂成“锅炉房”和“锅炉房检查阀门”两个场景。
+fn sanitize_move_to(raw: &str) -> String {
+    let mut text = raw
+        .trim()
+        .trim_matches(|ch: char| {
+            ch.is_whitespace()
+                || matches!(ch, '“' | '”' | '"' | '\'' | '「' | '」' | '，' | ',' | '。' | '；' | ';' | '：' | ':')
+        })
+        .to_string();
+    // 先掐掉地点后面的从句/补充说明。
+    if let Some(pos) = text
+        .char_indices()
+        .find(|(_, ch)| matches!(ch, '，' | ',' | '。' | '；' | ';' | '：' | ':' | '（' | '(' | '—' | '…'))
+        .map(|(pos, _)| pos)
+    {
+        text = text[..pos].trim().to_string();
+    }
+    // 再掐掉地点后的动作。只在动作词不位于开头时截断，
+    // 避免把“检修口”这种本身带动词的地点名砍没。
+    const ACTIONS: &[&str] = &[
+        "检查", "查看", "巡查", "巡视", "搜查", "搜索", "寻找", "调查", "探查",
+        "找", "守着", "守", "盯着", "盯", "等着", "等", "看看",
+    ];
+    let mut cut = text.chars().count();
+    for action in ACTIONS {
+        if let Some(pos) = text.find(action) {
+            let before = text[..pos].chars().count();
+            if before >= 2 {
+                cut = cut.min(text[..pos].trim_end().chars().count());
+            }
+        }
+    }
+    if cut < text.chars().count() {
+        text = text.chars().take(cut).collect::<String>();
+    }
+    text.trim().to_string()
+}
+
+fn offscreen_ticks_at(chat: &ChatFile, location: &str) -> usize {
+    chat.messages
+        .iter()
+        .filter(|message| {
+            message
+                .extra
+                .get("dimworld_offscreen")
+                .and_then(Value::as_bool)
+                == Some(true)
+        })
+        .filter(|message| {
+            scene::message_location(message)
+                .is_some_and(|known| scene::same_place(known, location))
+        })
+        .count()
+}
+
+/// 选一条真正的“分线”：玩家不在、但还有角色停留的地点。每拍只推进
+/// 一个地点、一个角色，避免分线变成另一场全员圆桌，也控制额外模型成本。
+fn choose_offscreen_target(chat: &ChatFile, group: &Group) -> Option<OffscreenTarget> {
+    let scene = chat.scene_state()?;
+    let player_location = scene.location.trim();
+    if player_location.is_empty() {
+        return None;
+    }
+    let mut locations: Vec<(String, Vec<String>)> = Vec::new();
+    for actor_id in &group.members {
+        if group.is_member_disabled(actor_id) {
+            continue;
+        }
+        let location = scene.actor_location(actor_id).trim();
+        if location.is_empty() || scene::same_place(location, player_location) {
+            continue;
+        }
+        if let Some((_known, ids)) = locations
+            .iter_mut()
+            .find(|(known, _)| scene::same_place(known, location))
+        {
+            ids.push(actor_id.clone());
+        } else {
+            locations.push((location.to_string(), vec![actor_id.clone()]));
+        }
+    }
+    if locations.is_empty() {
+        return None;
+    }
+    locations.sort_by(|(left, left_ids), (right, right_ids)| {
+        offscreen_ticks_at(chat, left)
+            .cmp(&offscreen_ticks_at(chat, right))
+            .then(right_ids.len().cmp(&left_ids.len()))
+            .then(left.cmp(right))
+    });
+    let (location, actor_ids) = locations.remove(0);
+    let actor_id = actor_ids
+        .into_iter()
+        .min_by_key(|id| {
+            let last = chat
+                .messages
+                .iter()
+                .rposition(|message| message.speaker_id().as_deref() == Some(id.as_str()))
+                .unwrap_or(0);
+            (last, id.clone())
+        })?;
+    Some(OffscreenTarget {
+        location,
+        actor_id,
+        actor_name: String::new(),
+    })
+}
+
+/// 玩家这一拍结束后，让另一地点自己走一拍。它不是给玩家看的旁白，
+/// 而是一条带 `dimworld_offscreen` 标记的真实消息：只有那个地点的人
+/// 之后会把它读进上下文，玩家切回去时才会看到。
+async fn generate_offscreen_tick(
+    state: &Arc<ApiState>,
+    group: &Group,
+    group_id: &str,
+    chat_id: &str,
+    rules: &[RegexRule],
+    tx: &SseSender,
+) -> Option<ChatFile> {
+    let chat = state
+        .engine
+        .store
+        .load_group_chat(group_id, chat_id)
+        .ok()?;
+    let target = choose_offscreen_target(&chat, group)?;
+    let card = state
+        .engine
+        .store
+        .load_character(&target.actor_id)
+        .ok()?;
+    let mut target = target;
+    target.actor_name = card.name.clone();
+    let mut local_chat = chat_for_listener(&chat, &target.actor_id);
+    scene::localize_scene_for_actor(&mut local_chat, &target.actor_id);
+    let local_present =
+        scene::actors_at_same_location(&chat, &group.members, &target.actor_id, &[]);
+    let mut actor_group = group.clone();
+    actor_group.scene_name = Some(target.location.clone());
+    let mut note = format!(
+        "[分线场景] 你现在在「{}」。玩家不在这个地点，你看不到玩家那边发生的任何事；也不要提到玩家当前所在地。按你自己的目标和这个地点已经发生的事，主动做一件此地看得见的小事：可以说一句短话，或写一个具体动作。必须开口，不能 pass。只写你本人，不替别人行动，不写旁白。",
+        target.location
+    );
+    if let Some(goal) = super::generate::actor_goal_note(state, &target.actor_id) {
+        note = format!("{note}\n\n{goal}");
+    }
+    if let Some(offscreen) = director::offscreen_for(&chat, &card.name) {
+        note = format!("{note}\n\n{offscreen}");
+    }
+    if let Some(mind) =
+        super::mind::actor_note(&local_chat, &target.actor_id, &card.name, None, None)
+    {
+        note = format!("{note}\n\n{mind}");
+    }
+    let note = actor_voice_note(&note, &local_chat, &target.actor_id, false, false);
+    let build = state
+        .engine
+        .build_group_context_with_memory(GroupContextInput {
+            group: &actor_group,
+            speaker_id: &target.actor_id,
+            chat: &local_chat,
+            user_input: "",
+            author_note: Some(&note),
+            continue_mode: true,
+            extra_memory: &[],
+            vectorized_world_info: &[],
+            memory: None,
+            present_ids: Some(&local_present),
+        })
+        .ok()?;
+    let actor_profile = state.engine.store.load_actor(&target.actor_id).ok();
+    let selected_model = actor_profile
+        .as_ref()
+        .and_then(|actor| actor.model.clone())
+        .map(|model| model.trim().to_string())
+        .filter(|model| !model.is_empty())
+        .unwrap_or_else(actor_model);
+    let selected_effort = actor_profile
+        .as_ref()
+        .and_then(|actor| actor.reasoning_effort.clone())
+        .map(|effort| effort.trim().to_string())
+        .filter(|effort| !effort.is_empty());
+    let mut request = state.engine.chat_request_for(&build);
+    request.max_tokens = Some(500);
+    request.model = selected_model;
+    if let Some(effort) = selected_effort {
+        request.reasoning_effort = Some(effort);
+    }
+    let plan = SceneActorPlan {
+        id: target.actor_id.clone(),
+        name: card.name.clone(),
+        card,
+        request,
+        timed_world_info: build.plan.timed_world_info.clone(),
+        variables: build.chat.variables(),
+        user_name: build.settings.user_name.clone(),
+        prompt_tokens: build.plan.stats.total_tokens,
+        order: 0,
+        priority: 0,
+        reaction_only: false,
+        reaction_required: false,
+        progress: None,
+        beat_contract: None,
+    };
+    let estimate = plan.prompt_tokens as u64 + 500;
+    let quota = reserve_token_quota_for(state, estimate).await.ok()?;
+    send_event(
+        tx,
+        StreamEvent::SceneSideStart {
+            location: target.location.clone(),
+        },
+    )
+    .await;
+    let outcome = run_actor_plan(
+        &state.engine,
+        state.engine.model.clone(),
+        rules,
+        &group
+            .members
+            .iter()
+            .filter_map(|id| state.engine.store.load_character(id).ok().map(|card| card.name))
+            .collect::<Vec<_>>(),
+        chat_id,
+        plan,
+        None,
+        None,
+        tx,
+    )
+    .await;
+    quota.settle().await;
+    let ActorOutcome::Draft(draft) = outcome else {
+        return None;
+    };
+    let text = draft.text.trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+    let latest = commit_actor_reply(
+        &state.engine,
+        group_id,
+        chat_id,
+        &target.actor_id,
+        &target.actor_name,
+        None,
+        &draft.timed_world_info,
+        &text,
+        None,
+        draft.reasoning,
+        draft.reply_to,
+        None,
+        None,
+        draft.turn_type,
+        None,
+        &local_present,
+        None,
+        true,
+    )
+    .await
+    .ok()?;
+    Some(latest)
+}
+
 fn spawn_scene_memory(
     state: &Arc<ApiState>,
     group_id: &str,
@@ -4299,6 +4599,7 @@ async fn commit_actor_reply(
     thread_id: Option<&str>,
     present_ids: &[String],
     move_to: Option<&str>,
+    offscreen: bool,
 ) -> Result<ChatFile, String> {
     let mut chat = engine
         .store
@@ -4342,6 +4643,14 @@ async fn commit_actor_reply(
     set_message_earshot(&mut assistant, aside_to, earshot);
     set_message_turn_type(&mut assistant, turn_type);
     set_message_thread(&mut assistant, thread_id);
+    if offscreen {
+        if !assistant.extra.is_object() {
+            assistant.extra = json!({});
+        }
+        if let Some(object) = assistant.extra.as_object_mut() {
+            object.insert("dimworld_offscreen".into(), Value::Bool(true));
+        }
+    }
     if let Some(destination) = move_to.map(str::trim).filter(|value| !value.is_empty()) {
         scene::move_actor(&mut chat, speaker_id, destination);
     }
@@ -4394,6 +4703,52 @@ async fn commit_actor_reply(
 mod tests {
     use super::*;
     use futures_util::StreamExt;
+
+    #[test]
+    fn sanitize_move_to_keeps_place_name_only() {
+        assert_eq!(sanitize_move_to("锅炉房检查阀门"), "锅炉房");
+        assert_eq!(sanitize_move_to("塔顶夹层找福斯"), "塔顶夹层");
+        assert_eq!(sanitize_move_to("大钟楼齿轮室，守着血迹"), "大钟楼齿轮室");
+        assert_eq!(sanitize_move_to("检修口"), "检修口");
+        assert_eq!(sanitize_move_to("锅炉房"), "锅炉房");
+    }
+
+    #[test]
+    fn split_scene_offscreen_target_rotates_between_locations() {
+        use dimworld_domain::SceneState;
+
+        let mut chat = ChatFile {
+            header: json!({ "chat_metadata": {} }),
+            messages: Vec::new(),
+            timing_len_hint: None,
+        };
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            ..Default::default()
+        };
+        scene.pin_actor("aida", "锅炉房");
+        scene.pin_actor("horn", "塔顶夹层");
+        chat.set_scene_state(&scene);
+        let group = Group {
+            members: vec!["aida".into(), "horn".into(), "fuse".into()],
+            ..Default::default()
+        };
+        let first = choose_offscreen_target(&chat, &group).expect("应选出一条分线");
+        assert_eq!(first.location, "塔顶夹层");
+        assert_eq!(first.actor_id, "horn");
+
+        let mut beat = ChatMessage::assistant("霍恩", "我把烟斗磕了磕。");
+        beat.set_speaker_id("horn");
+        scene::set_message_location(&mut beat, "塔顶夹层");
+        if !beat.extra.is_object() {
+            beat.extra = json!({});
+        }
+        beat.extra["dimworld_offscreen"] = Value::Bool(true);
+        chat.messages.push(beat);
+        let second = choose_offscreen_target(&chat, &group).expect("另一条分线仍应可选");
+        assert_eq!(second.location, "锅炉房");
+        assert_eq!(second.actor_id, "aida");
+    }
 
     #[test]
     fn streamed_text_wins_when_saved_actor_text_is_a_truncated_prefix() {
@@ -4694,6 +5049,15 @@ mod tests {
         assert_eq!(
             addressed_speakers("再见，艾琳。再见，巴伦。", &names),
             vec!["艾琳", "巴伦"]
+        );
+        let split_names = vec!["艾达".to_string(), "霍恩".to_string(), "柯拉".to_string()];
+        assert_eq!(
+            addressed_speakers("我问霍恩：刚才你们这边问出什么了？", &split_names),
+            vec!["霍恩"]
+        );
+        assert_eq!(
+            addressed_speakers("艾达，别碰手轮。", &split_names),
+            vec!["艾达"]
         );
     }
 
