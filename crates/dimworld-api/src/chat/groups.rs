@@ -1113,23 +1113,21 @@ pub(crate) async fn generate_group(
     ) {
         beat_note = super::generate::append_author_note(beat_note.as_deref(), Some(&mind));
     }
-    let beat_contract = if state.engine.config.beat_plan
-        && !is_continue
-        && !user_input.trim().is_empty()
-    {
-        super::beat::plan_group(
-            &state,
-            &speaker,
-            &chat,
-            &user_input,
-            beat_note.as_deref(),
-            &speaker_id,
-            &roster_note,
-        )
-        .await
-    } else {
-        None
-    };
+    let beat_contract =
+        if state.engine.config.beat_plan && !is_continue && !user_input.trim().is_empty() {
+            super::beat::plan_group(
+                &state,
+                &speaker,
+                &chat,
+                &user_input,
+                beat_note.as_deref(),
+                &speaker_id,
+                &roster_note,
+            )
+            .await
+        } else {
+            None
+        };
     if let Some(contract) = beat_contract.as_ref() {
         beat_note = super::generate::append_author_note(
             beat_note.as_deref(),
@@ -1288,7 +1286,7 @@ pub(crate) async fn generate_group(
             timed_world_info: &timed_world_info,
             beat_contract,
         };
-        let chat = match commit_group_reply(&engine, &turn, &text, reasoning) {
+        let chat = match commit_group_reply(&engine, &turn, &text, reasoning).await {
             Ok(chat) => chat,
             Err(err) => {
                 send_event(&tx, StreamEvent::Error { message: err }).await;
@@ -1377,7 +1375,7 @@ struct GroupTurn<'a> {
 }
 
 /// 流结束后重新读一遍群聊再追加：生成要几秒，期间可能有别的回合写进来。
-fn commit_group_reply(
+async fn commit_group_reply(
     engine: &Engine,
     turn: &GroupTurn<'_>,
     text: &str,
@@ -1399,12 +1397,18 @@ fn commit_group_reply(
     if let Some(contract) = turn.beat_contract.as_ref() {
         super::beat::record_group(&mut chat, turn.speaker_id, contract, text);
     }
-    let actor_goal = engine
-        .store
-        .load_actor(turn.speaker_id)
-        .ok()
+    let actor_profile = engine.store.load_actor(turn.speaker_id).ok();
+    let actor_goal = actor_profile
+        .as_ref()
         .map(|actor| actor.goal.trim().to_string())
         .filter(|goal| !goal.is_empty());
+    let mind_model = actor_profile
+        .as_ref()
+        .and_then(|actor| actor.model.as_deref())
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(super::ensemble::actor_model);
     super::mind::record(
         &mut chat,
         turn.speaker_id,
@@ -1412,6 +1416,16 @@ fn commit_group_reply(
         turn.beat_contract.as_ref(),
         actor_goal.as_deref(),
     );
+    super::mind::self_edit(
+        engine.model.clone(),
+        &mind_model,
+        &mut chat,
+        turn.speaker_id,
+        turn.speaker_name,
+        text,
+        actor_goal.as_deref(),
+    )
+    .await;
     // 普通群聊也做回合结算：导演没覆盖到的离场角色，把上一拍的
     // “下一步”变成已经发生的动作；回来时能看到世界动过。
     let present = super::director::present_names(&chat);

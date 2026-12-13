@@ -720,10 +720,6 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(scene::generate_character_scene_image),
         )
         .route(
-            "/api/chats/{character}/{chat}/mind/{actor}",
-            put(mind::put_character_mind).delete(mind::delete_character_mind),
-        )
-        .route(
             "/api/chats/{character}/{chat}",
             get(get_chat).post(save_chat).delete(delete_chat),
         )
@@ -770,10 +766,6 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/groups/{id}/chats/{chat}/state/image",
             post(scene::generate_group_scene_image),
-        )
-        .route(
-            "/api/groups/{id}/chats/{chat}/mind/{actor}",
-            put(mind::put_group_mind).delete(mind::delete_group_mind),
         )
         .route(
             "/api/groups/{id}/chats/{chat}/export",
@@ -1617,8 +1609,6 @@ async fn asset_version(web_dir: &std::path::Path, asset: &str) -> Option<String>
 #[path = "chat/beat.rs"]
 mod beat;
 mod characters;
-#[path = "chat/mind.rs"]
-mod mind;
 #[path = "chat/dedupe.rs"]
 mod dedupe;
 #[path = "chat/director.rs"]
@@ -1633,6 +1623,8 @@ mod media;
 mod memory;
 #[path = "chat/messages.rs"]
 mod messages;
+#[path = "chat/mind.rs"]
+mod mind;
 #[path = "chat/novel_ledger.rs"]
 mod novel_ledger;
 #[path = "chat/novel_turn.rs"]

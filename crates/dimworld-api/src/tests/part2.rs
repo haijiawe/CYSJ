@@ -490,7 +490,10 @@ struct CountingModel {
 
 #[async_trait::async_trait]
 impl ModelPort for CountingModel {
-    async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
             ChatDelta::Content(self.output.clone()),
@@ -514,7 +517,10 @@ struct DripModel {
 
 #[async_trait::async_trait]
 impl ModelPort for DripModel {
-    async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         let guard = DropFlag(self.dropped.clone());
         let stream = futures_util::stream::unfold((guard, 0usize), |(guard, i)| async move {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -1793,6 +1799,14 @@ async fn generate_group_scene_uses_each_actors_own_model() {
             .all(|effort| effort.is_none()),
         "没给角色设思路强度时不应再补默认 high，应保持未发送"
     );
+
+    // 每个开口的角色都要用自己的模型跑完复盘，并把卡标记成“自写”。
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    for id in ["lyra", "rowan"] {
+        let card = &chat.header["chat_metadata"]["dimworld_mind"]["actors"][id];
+        assert_eq!(card["self_authored"], true, "{id} 的心智卡没有经过自写");
+        assert_eq!(card["desire"], "把门闩好", "{id} 的自写内容没有落盘");
+    }
 }
 
 #[tokio::test]

@@ -10,6 +10,24 @@ use http_body_util::BodyExt;
 use std::time::Duration;
 use tower::ServiceExt;
 
+/// 单聊/群聊落盘后，角色会用自己的模型跑一次“私密复盘”。
+/// 测试里把它和演员/导演请求分开，免得复盘调用消费剧本队列、污染调用次数。
+pub(super) const MIND_SELF_EDIT_MARKER: &str = "现在没有读者，只有你自己";
+
+pub(super) fn is_mind_self_edit(request: &ChatRequest) -> bool {
+    request
+        .messages
+        .iter()
+        .any(|message| message.role == "system" && message.content.contains(MIND_SELF_EDIT_MARKER))
+}
+
+pub(super) fn mind_self_edit_stream() -> ChatStream {
+    ChatStream::new(futures_util::stream::iter(vec![Ok(ChatDelta::Content(
+        r#"{"desire":"把门闩好","fear":"有人看见袖口","secret":"炉灰里还有半枚残丹","stance":"防着对方","mood":"绷着","unresolved":"还没答那句问话","knowledge_gap":"不知道门外是谁"}"#
+            .to_string(),
+    ))]))
+}
+
 struct EmptyModel;
 
 #[async_trait::async_trait]
@@ -72,6 +90,9 @@ struct JsonModel {
 #[async_trait::async_trait]
 impl ModelPort for JsonModel {
     async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         if let Some(user) = request.messages.last() {
             *self.seen.lock().unwrap() = user.content.clone();
         }
@@ -88,6 +109,9 @@ struct SequenceModel {
 #[async_trait::async_trait]
 impl ModelPort for SequenceModel {
     async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         let index = {
             let mut seen = self.seen.lock().unwrap();
             let index = seen.len();
@@ -117,6 +141,9 @@ struct ModelRecordingModel {
 #[async_trait::async_trait]
 impl ModelPort for ModelRecordingModel {
     async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         self.models.lock().unwrap().push(request.model.clone());
         self.efforts
             .lock()
@@ -137,6 +164,9 @@ struct PromptRecordingModel {
 #[async_trait::async_trait]
 impl ModelPort for PromptRecordingModel {
     async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         let system = request
             .messages
             .iter()
@@ -178,6 +208,9 @@ struct SceneAuditModel {
 #[async_trait::async_trait]
 impl ModelPort for SceneAuditModel {
     async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         let joined = request
             .messages
             .iter()
@@ -208,6 +241,9 @@ struct DirectorRouteModel;
 #[async_trait::async_trait]
 impl ModelPort for DirectorRouteModel {
     async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         let system = request
             .messages
             .iter()
@@ -240,6 +276,9 @@ struct NarratorRouteModel;
 #[async_trait::async_trait]
 impl ModelPort for NarratorRouteModel {
     async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         let system = request
             .messages
             .iter()

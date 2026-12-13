@@ -787,13 +787,14 @@ async fn run_generation(
         ),
     };
 
-    let completed = match commit_reply(&mut generation, &text, &mut reasoning, advance_world_info) {
-        Ok(completed) => completed,
-        Err(err) => {
-            send_event(&tx, StreamEvent::Error { message: err }).await;
-            return;
-        }
-    };
+    let completed =
+        match commit_reply(&mut generation, &text, &mut reasoning, advance_world_info).await {
+            Ok(completed) => completed,
+            Err(err) => {
+                send_event(&tx, StreamEvent::Error { message: err }).await;
+                return;
+            }
+        };
     let settled = settle(
         &mut generation,
         &text,
@@ -939,7 +940,7 @@ pub(crate) fn strip_think_blocks(text: &str) -> String {
 
 /// 按收尾方式落盘，返回整份聊天——只有 continue / swipe 会走整文件保存；
 /// append 已经在里面追加过一行，返回 `None`。
-fn commit_reply(
+async fn commit_reply(
     generation: &mut Generation,
     text: &str,
     reasoning: &mut String,
@@ -948,6 +949,14 @@ fn commit_reply(
     let engine = generation.engine.clone();
     let character_id = generation.character_id.as_str();
     let chat_id = generation.chat_id.as_str();
+    // 复盘用这个角色自己的模型；单聊没有角色档案时退回全局模型。
+    let mind_model = generation
+        .engine
+        .store
+        .load_actor(&generation.character_id)
+        .ok()
+        .and_then(|actor| actor.model.filter(|model| !model.trim().is_empty()))
+        .unwrap_or_else(|| engine.config.model.clone());
 
     match &generation.finish {
         FinishMode::Append => {
@@ -998,6 +1007,18 @@ fn commit_reply(
                 generation.beat_contract.as_ref(),
                 generation.actor_goal.as_deref(),
             );
+            // 账本先给出骨架，再让角色自己的模型把它改写成“我心里的话”。
+            // 失败只会保留骨架，不影响这一拍正文。
+            super::mind::self_edit(
+                engine.model.clone(),
+                &mind_model,
+                &mut generation.chat,
+                &generation.character_id,
+                &generation.card.name,
+                text,
+                generation.actor_goal.as_deref(),
+            )
+            .await;
             engine
                 .store
                 .save_chat(character_id, chat_id, &generation.chat)
@@ -1016,12 +1037,12 @@ fn commit_reply(
             }
             // 续写没有新增玩家回合：沿用同一张牌，但要用合并后的全文重写
             // 这一拍的变化卡，否则卡还停在续写前的半句话上。
+            let body = done
+                .messages
+                .last()
+                .map(|message| message.active_text().to_string())
+                .unwrap_or_else(|| text.to_string());
             if let Some(contract) = generation.beat_contract.as_ref() {
-                let body = done
-                    .messages
-                    .last()
-                    .map(|message| message.active_text().to_string())
-                    .unwrap_or_else(|| text.to_string());
                 super::beat::record(&mut done, contract, &body);
             }
             super::mind::record(
@@ -1031,6 +1052,17 @@ fn commit_reply(
                 generation.beat_contract.as_ref(),
                 generation.actor_goal.as_deref(),
             );
+            // 续写后按合并全文复盘，否则角色会以为这一拍只说半句。
+            super::mind::self_edit(
+                engine.model.clone(),
+                &mind_model,
+                &mut done,
+                &generation.character_id,
+                &generation.card.name,
+                &body,
+                generation.actor_goal.as_deref(),
+            )
+            .await;
             Ok(Some(done))
         }
         FinishMode::Swipe { index, previous } => {
@@ -1065,6 +1097,16 @@ fn commit_reply(
                 generation.beat_contract.as_ref(),
                 generation.actor_goal.as_deref(),
             );
+            super::mind::self_edit(
+                engine.model.clone(),
+                &mind_model,
+                &mut done,
+                &generation.character_id,
+                &generation.card.name,
+                &text,
+                generation.actor_goal.as_deref(),
+            )
+            .await;
             Ok(Some(done))
         }
     }

@@ -819,13 +819,11 @@ pub(crate) async fn generate_group_scene(
     let roster_note = cast_cards
         .iter()
         .filter(|(id, _)| focus_ids.iter().any(|focus_id| focus_id == id))
-        .map(|(id, card)| {
-            match super::beat::group_latest(&chat, id) {
-                Some(contract) if !contract.want.trim().is_empty() => {
-                    format!("- {}：{}", card.name.trim(), contract.want.trim())
-                }
-                _ => format!("- {}：这一拍还没有明确的欲望", card.name.trim()),
+        .map(|(id, card)| match super::beat::group_latest(&chat, id) {
+            Some(contract) if !contract.want.trim().is_empty() => {
+                format!("- {}：{}", card.name.trim(), contract.want.trim())
             }
+            _ => format!("- {}：这一拍还没有明确的欲望", card.name.trim()),
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -923,32 +921,26 @@ pub(crate) async fn generate_group_scene(
             .ok()
             .map(|actor| actor.goal.trim().to_string())
             .filter(|goal| !goal.is_empty());
-        if let Some(mind) = super::mind::actor_note(
-            &chat,
-            &speaker_id,
-            &card.name,
-            None,
-            actor_goal.as_deref(),
-        ) {
+        if let Some(mind) =
+            super::mind::actor_note(&chat, &speaker_id, &card.name, None, actor_goal.as_deref())
+        {
             actor_note = format!("{actor_note}\n\n{mind}");
         }
-        let beat_contract = if state.engine.config.beat_plan
-            && !reaction_only
-            && !user_input.trim().is_empty()
-        {
-            super::beat::plan_group(
-                &state,
-                &card,
-                &chat,
-                &user_input,
-                Some(&actor_note),
-                &speaker_id,
-                &roster_note,
-            )
-            .await
-        } else {
-            None
-        };
+        let beat_contract =
+            if state.engine.config.beat_plan && !reaction_only && !user_input.trim().is_empty() {
+                super::beat::plan_group(
+                    &state,
+                    &card,
+                    &chat,
+                    &user_input,
+                    Some(&actor_note),
+                    &speaker_id,
+                    &roster_note,
+                )
+                .await
+            } else {
+                None
+            };
         if let Some(contract) = beat_contract.as_ref() {
             actor_note = format!("{actor_note}\n\n{}", contract.render_actor_note());
         }
@@ -1859,7 +1851,9 @@ pub(crate) async fn generate_group_scene(
                         draft.turn_type,
                         Some(&thread_id),
                         &present_ids_for_task,
-                    ) {
+                    )
+                    .await
+                    {
                         Ok(chat) => {
                             message_count = chat.messages.len();
                             spoke += 1;
@@ -2024,7 +2018,9 @@ pub(crate) async fn generate_group_scene(
                     turn_type,
                     Some(thread.id.as_str()),
                     &present_ids_for_task,
-                ) {
+                )
+                .await
+                {
                     Ok(chat) => {
                         message_count = chat.messages.len();
                         spoke += 1;
@@ -4093,7 +4089,7 @@ fn spawn_scene_memory(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn commit_actor_reply(
+async fn commit_actor_reply(
     engine: &Engine,
     group_id: &str,
     chat_id: &str,
@@ -4115,19 +4111,24 @@ fn commit_actor_reply(
         .store
         .load_group_chat(group_id, chat_id)
         .map_err(|err| err.to_string())?;
-    let display_name = engine
-        .store
-        .load_actor(speaker_id)
-        .ok()
+    let actor_profile = engine.store.load_actor(speaker_id).ok();
+    let display_name = actor_profile
+        .as_ref()
         .map(|actor| actor.display_name.trim().to_string())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| speaker_name.to_string());
-    let actor_goal = engine
-        .store
-        .load_actor(speaker_id)
-        .ok()
+    let actor_goal = actor_profile
+        .as_ref()
         .map(|actor| actor.goal.trim().to_string())
         .filter(|goal| !goal.is_empty());
+    // 复盘也走这个角色自己的模型，不再借全局默认。
+    let mind_model = actor_profile
+        .as_ref()
+        .and_then(|actor| actor.model.as_deref())
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(super::ensemble::actor_model);
     let mut assistant = ChatMessage::assistant(display_name.clone(), text);
     assistant.set_speaker_id(speaker_id);
     assistant.set_emotion_from_text();
@@ -4154,6 +4155,16 @@ fn commit_actor_reply(
         beat_contract,
         actor_goal.as_deref(),
     );
+    super::mind::self_edit(
+        engine.model.clone(),
+        &mind_model,
+        &mut chat,
+        speaker_id,
+        &display_name,
+        text,
+        actor_goal.as_deref(),
+    )
+    .await;
     chat.set_timed_world_info(timed_world_info);
     engine
         .store

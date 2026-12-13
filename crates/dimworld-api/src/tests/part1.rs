@@ -1669,7 +1669,10 @@ pub(super) struct SeqModel {
 
 #[async_trait::async_trait]
 impl ModelPort for SeqModel {
-    async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         let text = self
             .outputs
             .lock()
@@ -1751,7 +1754,10 @@ pub(super) struct ReasoningModel;
 
 #[async_trait::async_trait]
 impl ModelPort for ReasoningModel {
-    async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         Ok(ChatStream::new(futures_util::stream::iter(vec![
             Ok(ChatDelta::Reasoning("先想想".into())),
             Ok(ChatDelta::Content("那就这样。".into())),
@@ -1764,7 +1770,10 @@ pub(super) struct ReasoningOnlyModel;
 
 #[async_trait::async_trait]
 impl ModelPort for ReasoningOnlyModel {
-    async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
             ChatDelta::Reasoning("我先想想怎么回答。".into()),
         )])))
@@ -1779,7 +1788,10 @@ pub(super) struct ReasoningThenContentModel {
 
 #[async_trait::async_trait]
 impl ModelPort for ReasoningThenContentModel {
-    async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if call == 0 {
             Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
@@ -2006,48 +2018,6 @@ pub(super) async fn expression_image_generation_saves_model_bytes() {
     let seen = prompt.lock().unwrap().clone();
     assert!(seen.contains("Lyra"));
     assert!(seen.contains("smile"));
-}
-
-#[tokio::test]
-pub(super) async fn chat_mind_card_can_be_edited_and_reset() {
-    let app = new_lyra_app(Arc::new(EmptyModel));
-    seed_chat(&app, Vec::new());
-    let (status, body) = call(
-        &app,
-        Method::PUT,
-        "/api/chats/lyra/default/mind/lyra",
-        Some(json!({
-            "desire": "今晚必须问出那把旧剑的来历",
-            "fear": "问急了，她会连夜离开",
-            "mood": "压着火",
-            "unresolved": "她袖口里的那块布是什么"
-        })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["card"]["desire"], "今晚必须问出那把旧剑的来历");
-    assert_eq!(body["card"]["manual"], true);
-
-    let chat = app.store.load_chat("lyra", "default").unwrap();
-    let card = &chat.header["chat_metadata"]["dimworld_mind"]["actors"]["lyra"];
-    assert_eq!(card["manual"], true);
-    assert_eq!(card["fear"], "问急了，她会连夜离开");
-
-    // 编辑过的卡不能被自动归纳盖掉。
-    let (status, body) = call(
-        &app,
-        Method::DELETE,
-        "/api/chats/lyra/default/mind/lyra",
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["reset"], true);
-    let chat = app.store.load_chat("lyra", "default").unwrap();
-    assert!(chat.header["chat_metadata"]["dimworld_mind"]["actors"]
-        .as_object()
-        .map(|actors| actors.is_empty())
-        .unwrap_or(true));
 }
 
 #[tokio::test]
