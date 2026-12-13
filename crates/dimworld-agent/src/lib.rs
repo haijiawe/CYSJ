@@ -22,6 +22,8 @@ pub mod mcp_config;
 pub mod planner;
 #[path = "sandbox/process.rs"]
 pub mod process_sandbox;
+#[path = "run/journal.rs"]
+pub mod run_journal;
 #[path = "run/store.rs"]
 mod run_store;
 #[path = "run/runtime.rs"]
@@ -38,6 +40,7 @@ pub use mcp::{
 pub use mcp_config::{McpConfigError, McpLoadReport, connect_configured_server, load_mcp_config};
 pub use planner::{JsonModelPlanner, LayeredPlanner, NativeToolPlanner};
 pub use process_sandbox::{ProcessSandbox, ProcessSandboxConfig};
+pub use run_journal::{JournalEvent, RunJournal};
 pub use run_store::{FileAgentRunStore, RunStoreError};
 pub use runtime::AgentRuntime;
 pub use team::{AgentTeam, TeamMember, TeamMemberRun, TeamRun};

@@ -2,6 +2,7 @@
 //!
 //! 这一层只依赖 `AgentRun` 和标准库，不把存储路径、HTTP 或角色扮演业务带进来。
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::AgentRun;
+use crate::run_journal::RunJournal;
 
 #[derive(Debug, Error)]
 pub enum RunStoreError {
@@ -16,6 +18,10 @@ pub enum RunStoreError {
     Io(#[from] std::io::Error),
     #[error("运行轨迹 JSON 无效: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("运行日志版本不支持: {0}")]
+    JournalVersion(u32),
+    #[error("运行日志损坏: {0}")]
+    Journal(String),
     #[error("非法 run id: {0}")]
     InvalidId(String),
 }
@@ -51,6 +57,11 @@ impl FileAgentRunStore {
         Ok(self.root.join(format!("{id}.json")))
     }
 
+    /// 取得同一 run 的只追加日志；它和 JSON 快照共享同一个 id 空间。
+    pub fn journal_for(&self, id: &str) -> Result<RunJournal, RunStoreError> {
+        RunJournal::new(&self.root, id)
+    }
+
     pub fn save(&self, run: &AgentRun) -> Result<(), RunStoreError> {
         fs::create_dir_all(&self.root)?;
         let path = self.path_for(&run.id)?;
@@ -61,16 +72,36 @@ impl FileAgentRunStore {
         file.sync_all()?;
         drop(file);
         fs::rename(&temp, &path)?;
+        // JSON 是快照，JSONL 是审计与恢复日志；两边的最后一份 checkpoint
+        // 必须同时存在，不能只留下一个读得懂、另一个丢失的 run。
+        self.journal_for(&run.id)?.append(run)?;
         Ok(())
     }
 
     pub fn get(&self, id: &str) -> Result<Option<AgentRun>, RunStoreError> {
         let path = self.path_for(id)?;
-        match fs::read(&path) {
-            Ok(data) => Ok(Some(serde_json::from_slice(&data)?)),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(err) => Err(err.into()),
+        let snapshot = match fs::read(&path) {
+            Ok(data) => match serde_json::from_slice::<AgentRun>(&data) {
+                Ok(run) => Some(run),
+                Err(err) => {
+                    // 快照坏了，日志里还有最后一份 checkpoint；先恢复，再报告
+                    // 日志自己的错误，不要用一个旧 JSON 把整次运行判死。
+                    tracing::warn!(id, error = %err, "运行轨迹 JSON 损坏，尝试从日志恢复");
+                    match self.journal_for(id)?.last() {
+                        Ok(Some(run)) => return Ok(Some(run)),
+                        Ok(None) => return Err(err.into()),
+                        Err(journal_err) => return Err(journal_err),
+                    }
+                }
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => return Err(err.into()),
+        };
+        if snapshot.is_some() {
+            return Ok(snapshot);
         }
+        // JSON 丢了，但日志还在：从最后一条 checkpoint 恢复。
+        self.journal_for(id)?.last()
     }
 
     /// 按开始时间倒序返回；坏文件跳过并告警，不让一条脏数据拖垮列表。
@@ -95,18 +126,26 @@ impl FileAgentRunStore {
         Ok(self.read_all()?.len())
     }
 
-    /// 删除一份运行轨迹；返回是否真的存在并删除。
+    /// 删除一份运行轨迹；JSON 快照和 JSONL 日志一起删。返回是否真的存在并删除。
     pub fn delete(&self, id: &str) -> Result<bool, RunStoreError> {
         let path = self.path_for(id)?;
+        let journal_path = self.journal_for(id)?.path().to_path_buf();
         let temp = self.root.join(format!("{}.json.tmp", id));
         if temp.exists() {
             fs::remove_file(temp)?;
         }
+        let mut removed = false;
         match fs::remove_file(path) {
-            Ok(()) => Ok(true),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(err) => Err(err.into()),
+            Ok(()) => removed = true,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
         }
+        match fs::remove_file(journal_path) {
+            Ok(()) => removed = true,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+        Ok(removed)
     }
 
     /// 只保留最近 `keep` 条已结束运行；运行中的文件不删。
@@ -141,6 +180,8 @@ impl FileAgentRunStore {
             Err(err) => return Err(err.into()),
         };
         let mut runs = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut journal_ids = BTreeSet::new();
         for entry in entries {
             let entry = match entry {
                 Ok(entry) => entry,
@@ -150,21 +191,52 @@ impl FileAgentRunStore {
                 }
             };
             let path = entry.path();
-            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            if ext != "json" && ext != "jsonl" {
+                continue;
+            }
+            let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            if ext == "jsonl" {
+                journal_ids.insert(id.to_string());
                 continue;
             }
             let data = match fs::read(&path) {
                 Ok(data) => data,
                 Err(err) => {
                     tracing::warn!(path = %path.display(), error = %err, "跳过无法读取的 agent run");
+                    journal_ids.insert(id.to_string());
                     continue;
                 }
             };
             match serde_json::from_slice::<AgentRun>(&data) {
-                Ok(run) => runs.push(run),
-                Err(err) => {
-                    tracing::warn!(path = %path.display(), error = %err, "跳过损坏的 agent run");
+                Ok(run) => {
+                    if seen.insert(run.id.clone()) {
+                        runs.push(run);
+                    }
                 }
+                Err(err) => {
+                    tracing::warn!(path = %path.display(), error = %err, "跳过损坏的 agent run，尝试从日志恢复");
+                    journal_ids.insert(id.to_string());
+                }
+            }
+        }
+        // 只有 JSON 丢失/损坏、但有 JSONL 日志的 run，仍然要出现在列表里。
+        for id in journal_ids {
+            if seen.contains(&id) {
+                continue;
+            }
+            match self.get(&id) {
+                Ok(Some(run)) => {
+                    if seen.insert(run.id.clone()) {
+                        runs.push(run);
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => tracing::warn!(id = %id, error = %err, "跳过无法恢复的 agent run 日志"),
             }
         }
         Ok(runs)
@@ -216,6 +288,29 @@ mod tests {
         assert_eq!(store.count().unwrap(), 2);
         assert!(store.get("newer").unwrap().is_some());
         assert!(store.get("active").unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn journal_recovers_a_missing_or_corrupt_snapshot() {
+        let root =
+            std::env::temp_dir().join(format!("dimworld-journal-store-{}", uuid::Uuid::new_v4()));
+        let store = FileAgentRunStore::new(&root);
+        let run = run("recover", 10, AgentStatus::Completed);
+        store.save(&run).unwrap();
+        let json = root.join("recover.json");
+        let journal = store.journal_for("recover").unwrap();
+        assert_eq!(journal.read_events().unwrap().len(), 1);
+
+        std::fs::remove_file(&json).unwrap();
+        assert_eq!(store.get("recover").unwrap().unwrap().id, "recover");
+        assert_eq!(store.list(10).unwrap().len(), 1);
+
+        std::fs::write(&json, b"{broken").unwrap();
+        assert_eq!(store.get("recover").unwrap().unwrap().id, "recover");
+
+        assert!(store.delete("recover").unwrap());
+        assert!(!journal.path().exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }
