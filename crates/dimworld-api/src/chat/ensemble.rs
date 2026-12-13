@@ -86,9 +86,10 @@ const ENSEMBLE_RULES: &str = r#"[群聊接话规则]
 34. 你可以拒绝回答、岔开话题、起身走开或先做自己的事；但只能用正文表达，不要宣称场景切换、不要替别人决定、不要凭空改在场名单。
 35. 不要借用其他角色的自称、口癖、方言或句式；只能使用你自己角色卡里的说话方式。别人独特的自称和口头禅不能变成你的口癖。
 36. 不要每拍都用同一个身体动作开场。上一拍已经写过的姿态不要复述；直接接话，或换一个感官入口（听到、看到、碰到、闻到）。
+37. 只有你这一拍真的移动到另一个地点，才填 `move_to`（例如“塔顶夹层”“锅炉房”）；留在原地、只是探头/看方向/挪半步，一律填空字符串。不要为了跟随玩家强行移动；你留在原地也可以继续回应，但不要写别处看见的事。
 
 只输出 JSON，不要 markdown，不要在 JSON 外面解释：
-{"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"turn_type":"full"}
+{"speak":true,"text":"...","delay_ms":600,"to":"","aside":false,"turn_type":"full","move_to":""}
 不想说就只输出：
 {"speak":false}"#;
 
@@ -491,6 +492,8 @@ struct ActorDraft {
     timed_world_info: TimedWorldInfo,
     /// 群聊这一拍给这个演员排的牌；落盘时记进 per-actor 账本。
     beat_contract: Option<super::beat::BeatContract>,
+    /// 演员本拍声明自己移动到的地点；空表示留在原地。
+    move_to: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -501,6 +504,7 @@ struct ActorDecision {
     reply_to: Option<String>,
     aside: bool,
     turn_type: Option<String>,
+    move_to: Option<String>,
 }
 
 /// 同一轮里已经落盘的一句，用来给后面的演员接话。
@@ -607,7 +611,44 @@ pub(crate) async fn generate_group_scene(
         .map_err(ApiError::from_store)?;
     let user_input = apply_regex_rules(&rules, raw_input, RegexTarget::UserInput);
     // 群聊也按玩家明确的移动推进场景；单聊和群聊共用同一套地点规则。
-    scene::apply_user_scene_cue(&mut chat, &user_input);
+    // 玩家离开旧地点时，先把还没单独定位的成员钉在旧地点；谁在本拍
+    // 回复里声明 move_to，谁才跟过去，这样才可能出现“艾达留齿轮室、
+    // 霍恩跟去塔顶”的分头行动。
+    let previous_scene = chat
+        .scene_state()
+        .map(|state| state.location.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            group
+                .scene_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned)
+        })
+        .unwrap_or_default();
+    let mut scene_shift = scene::apply_user_scene_cue_shift(&mut chat, &user_input);
+    if let Some(shift) = scene_shift.as_mut() {
+        if shift.from.trim().is_empty() {
+            shift.from = previous_scene;
+        }
+    }
+    if let Some(shift) = &scene_shift {
+        scene::pin_actors_to_location(&mut chat, &group.members, &shift.from);
+        let actors: Vec<(String, String)> = group
+            .members
+            .iter()
+            .filter_map(|id| {
+                state
+                    .engine
+                    .store
+                    .load_character(id)
+                    .ok()
+                    .map(|card| (id.clone(), card.name))
+            })
+            .collect();
+        scene::apply_follow_cue(&mut chat, &user_input, &actors);
+    }
 
     let private_to = request
         .private_to
@@ -633,12 +674,29 @@ pub(crate) async fn generate_group_scene(
     // 上一轮导演的舞台注在下一轮开场时交给演员；取走后 header 会变，
     // 后面保存用户消息时一起落盘。
     let pending_note = director::take_pending_note(&mut chat);
+    // 普通拍只允许玩家当前地点的人接话；玩家刚移动的这一拍额外允许
+    // 旧地点的人做“目送/追赶/留下”的反应。下一拍旧地点就被关掉。
+    let allowed_locations: Vec<String> = {
+        let mut locations = Vec::new();
+        if let Some(state) = chat.scene_state() {
+            if !state.location.trim().is_empty() {
+                locations.push(state.location.trim().to_string());
+            }
+        }
+        if let Some(shift) = scene_shift.as_ref() {
+            if !shift.from.trim().is_empty() {
+                locations.push(shift.from.trim().to_string());
+            }
+        }
+        locations
+    };
     let scene_cast = resolve_scene_cast(
         &state,
         &group,
         &chat,
         &request.speaker_ids,
         private_to.as_deref(),
+        &allowed_locations,
     )?;
     let cast = scene_cast.cast;
     let present_ids = scene_cast.present;
@@ -902,7 +960,23 @@ pub(crate) async fn generate_group_scene(
             actor_note
         };
         // 每个演员只看自己听得见的历史；低声话不会进入旁听者的上下文。
-        let heard_chat = chat_for_listener(&chat, &speaker_id);
+        // 同时按地点过滤：分头行动后，别的地点的消息不进入他的提示词。
+        let mut heard_chat = chat_for_listener(&chat, &speaker_id);
+        scene::localize_scene_for_actor(&mut heard_chat, &speaker_id);
+        let actor_location = scene::actor_location(&chat, &speaker_id);
+        let actor_present_ids =
+            scene::actors_at_same_location(&chat, &group.members, &speaker_id, &present_ids);
+        let mut actor_group = scene_group.clone();
+        if !actor_location.trim().is_empty() {
+            actor_group.scene_name = Some(actor_location.clone());
+        }
+        let actor_note = if actor_location.trim().is_empty() {
+            actor_note
+        } else {
+            format!(
+                "{actor_note}\n\n[你此刻所在地点] {actor_location}。你只知道这个地点里发生的事；别的地点的人说了什么、做了什么，你不能引用，也不能当成自己看见的。"
+            )
+        };
         let actor_note = actor_voice_note(
             &actor_note,
             &heard_chat,
@@ -959,7 +1033,7 @@ pub(crate) async fn generate_group_scene(
         let build = state
             .engine
             .build_group_context_with_memory(GroupContextInput {
-                group: &scene_group,
+                group: &actor_group,
                 speaker_id: &speaker_id,
                 chat: &heard_chat,
                 user_input: &actor_input,
@@ -968,7 +1042,7 @@ pub(crate) async fn generate_group_scene(
                 extra_memory: &[],
                 vectorized_world_info: &[],
                 memory: if reaction_only { None } else { Some(&memory) },
-                present_ids: Some(&present_ids),
+                present_ids: Some(&actor_present_ids),
             })
             .map_err(ApiError::from_engine)?;
         let mut chat_request = state.engine.chat_request_for(&build);
@@ -1103,6 +1177,19 @@ pub(crate) async fn generate_group_scene(
         }
     }
     set_message_present(&mut user_message, &present_ids);
+    let user_location = saved
+        .scene_state()
+        .map(|state| state.location.trim().to_string())
+        .unwrap_or_default();
+    if let Some(shift) = scene_shift.as_ref() {
+        scene::set_message_location_with_also(
+            &mut user_message,
+            &user_location,
+            std::slice::from_ref(&shift.from),
+        );
+    } else {
+        scene::set_message_location(&mut user_message, &user_location);
+    }
     dimworld_core::story_time::stamp_story_days(&mut saved.messages);
     dimworld_core::story_time::stamp_next(&saved.messages, &mut user_message);
     saved.messages.push(user_message);
@@ -1855,6 +1942,7 @@ pub(crate) async fn generate_group_scene(
                         draft.turn_type,
                         Some(&thread_id),
                         &present_ids_for_task,
+                        draft.move_to.as_deref(),
                     )
                     .await
                     {
@@ -2022,6 +2110,7 @@ pub(crate) async fn generate_group_scene(
                     turn_type,
                     Some(thread.id.as_str()),
                     &present_ids_for_task,
+                    None,
                 )
                 .await
                 {
@@ -2256,6 +2345,10 @@ pub(crate) async fn generate_group_scene(
                             "narrator": true,
                             "scene": narrator_scene_key,
                             "perspective": perspective.as_str(),
+                            "dimworld_scene_location": latest
+                                .scene_state()
+                                .map(|state| state.location.trim().to_string())
+                                .unwrap_or_default(),
                         });
                         if let Some(camera) = &camera
                             && !camera.is_empty()
@@ -2421,7 +2514,12 @@ fn actor_baton_note(
     }
 }
 
-fn scene_present_ids(state: &ApiState, group: &Group, chat: &ChatFile) -> Vec<String> {
+fn scene_present_ids(
+    state: &ApiState,
+    group: &Group,
+    chat: &ChatFile,
+    allowed_locations: &[String],
+) -> Vec<String> {
     let present = director::present_names(chat);
     group
         .members
@@ -2437,6 +2535,13 @@ fn scene_present_ids(state: &ApiState, group: &Group, chat: &ChatFile) -> Vec<St
                 .map(|card| present.iter().any(|name| name == &card.name))
                 .unwrap_or(false)
         })
+        .filter(|id| {
+            allowed_locations.is_empty()
+                || scene::actor_location(chat, id).trim().is_empty()
+                || allowed_locations
+                    .iter()
+                    .any(|location| scene::same_place(&scene::actor_location(chat, id), location))
+        })
         .cloned()
         .collect()
 }
@@ -2447,8 +2552,9 @@ fn resolve_scene_cast(
     chat: &ChatFile,
     requested: &[String],
     private_to: Option<&str>,
+    allowed_locations: &[String],
 ) -> Result<SceneCast, ApiError> {
-    let present = scene_present_ids(state, group, chat);
+    let present = scene_present_ids(state, group, chat, allowed_locations);
     if let Some(target) = private_to {
         if !present.is_empty() && !present.iter().any(|id| id == target) {
             return Err(ApiError::new(
@@ -3022,6 +3128,12 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(ToOwned::to_owned),
+            move_to: value
+                .get("move_to")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty() && value.chars().count() <= 24)
+                .map(ToOwned::to_owned),
         };
     }
 
@@ -3046,6 +3158,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
                 reply_to: None,
                 aside: false,
                 turn_type: None,
+                move_to: None,
             };
         }
     }
@@ -3061,6 +3174,7 @@ fn parse_actor_decision(raw: &str) -> ActorDecision {
         reply_to: None,
         aside: false,
         turn_type: None,
+        move_to: None,
     }
 }
 
@@ -3635,6 +3749,7 @@ async fn run_actor_plan(
                 turn_type,
                 timed_world_info: plan.timed_world_info,
                 beat_contract: plan.beat_contract,
+                move_to: decision.move_to,
             })
         }
         Err(err) => ActorOutcome::Failed(err),
@@ -4066,10 +4181,13 @@ fn message_heard_by(message: &ChatMessage, listener_id: &str) -> bool {
 /// 给某个演员看的历史：公开消息 + 明确包含他的低声话。
 /// 不改原 chat，避免影响本轮后续落盘和别的演员。
 fn chat_for_listener(chat: &ChatFile, listener_id: &str) -> ChatFile {
+    let actor_location = scene::actor_location(chat, listener_id);
     let mut heard = chat.clone();
-    heard
-        .messages
-        .retain(|message| message_heard_by(message, listener_id));
+    heard.messages.retain(|message| {
+        message_heard_by(message, listener_id)
+            && (actor_location.trim().is_empty()
+                || scene::message_visible_at(message, listener_id, &actor_location))
+    });
     heard
 }
 
@@ -4180,11 +4298,19 @@ async fn commit_actor_reply(
     turn_type: TurnType,
     thread_id: Option<&str>,
     present_ids: &[String],
+    move_to: Option<&str>,
 ) -> Result<ChatFile, String> {
     let mut chat = engine
         .store
         .load_group_chat(group_id, chat_id)
         .map_err(|err| err.to_string())?;
+    let scene_before = chat.scene_state().unwrap_or_default();
+    let actor_location = scene_before.actor_location(speaker_id).trim().to_string();
+    let message_location = move_to
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(actor_location.as_str())
+        .to_string();
     let actor_profile = engine.store.load_actor(speaker_id).ok();
     let display_name = actor_profile
         .as_ref()
@@ -4216,7 +4342,24 @@ async fn commit_actor_reply(
     set_message_earshot(&mut assistant, aside_to, earshot);
     set_message_turn_type(&mut assistant, turn_type);
     set_message_thread(&mut assistant, thread_id);
-    set_message_present(&mut assistant, present_ids);
+    if let Some(destination) = move_to.map(str::trim).filter(|value| !value.is_empty()) {
+        scene::move_actor(&mut chat, speaker_id, destination);
+    }
+    let local_present_ids = engine
+        .store
+        .load_group(group_id)
+        .map(|group| scene::actors_at_same_location(&chat, &group.members, speaker_id, present_ids))
+        .unwrap_or_else(|_| present_ids.to_vec());
+    set_message_present(&mut assistant, &local_present_ids);
+    if let Some(destination) = move_to.map(str::trim).filter(|value| !value.is_empty()) {
+        scene::set_message_location_with_also(
+            &mut assistant,
+            destination,
+            std::slice::from_ref(&actor_location),
+        );
+    } else {
+        scene::set_message_location(&mut assistant, &message_location);
+    }
     dimworld_core::story_time::stamp_next(&chat.messages, &mut assistant);
     chat.messages.push(assistant);
     if let Some(contract) = beat_contract {

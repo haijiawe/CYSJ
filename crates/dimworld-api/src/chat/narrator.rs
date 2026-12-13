@@ -262,6 +262,10 @@ pub(crate) async fn generate_scene_narrator_locked(
         "narrator": true,
         "scene": scene,
         "perspective": perspective.as_str(),
+        "dimworld_scene_location": chat
+            .scene_state()
+            .map(|state| state.location.trim().to_string())
+            .unwrap_or_default(),
     });
     if let Some(camera) = &camera
         && !camera.is_empty()

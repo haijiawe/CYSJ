@@ -101,6 +101,7 @@ pub(crate) fn repeated_phrases(
             .count()
             .cmp(&a.0.chars().count())
             .then(b.1.cmp(&a.1))
+            .then(a.0.cmp(&b.0))
     });
     let mut selected: Vec<String> = Vec::new();
     for (phrase, _) in candidates {

@@ -975,6 +975,9 @@ pub struct SceneState {
     pub location: String,
     /// 在场角色 id；群聊里用来对照导演 present。
     pub present: Vec<String>,
+    /// 分头行动时每个角色自己的地点；键是 actor id。没有条目的角色
+    /// 跟随 `location`。空表表示全员在同一场景，兼容旧数据。
+    pub actor_locations: BTreeMap<String, String>,
     pub recent_events: Vec<String>,
     pub notes: String,
     /// 与本场状态绑定的场景图；由服务端生成或后台写入，不参与提示词。
@@ -983,11 +986,33 @@ pub struct SceneState {
 }
 
 impl SceneState {
+    /// 某个角色此刻的位置；没有单独记录时跟随全局地点。
+    pub fn actor_location(&self, actor_id: &str) -> &str {
+        self.actor_locations
+            .get(actor_id)
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| self.location.trim())
+    }
+
+    /// 把某个角色钉在指定地点；空地点不写，避免把“不知道”写成场景。
+    pub fn pin_actor(&mut self, actor_id: &str, location: &str) {
+        let actor_id = actor_id.trim();
+        let location = location.trim();
+        if actor_id.is_empty() || location.is_empty() {
+            return;
+        }
+        self.actor_locations
+            .insert(actor_id.to_string(), location.to_string());
+    }
+
     pub fn is_empty(&self) -> bool {
         self.day.is_none()
             && self.time_of_day.trim().is_empty()
             && self.location.trim().is_empty()
             && self.present.is_empty()
+            && self.actor_locations.is_empty()
             && self
                 .recent_events
                 .iter()

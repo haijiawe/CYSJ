@@ -14,7 +14,7 @@ use axum::{
     http::StatusCode,
 };
 use dimworld_contract::{ChatStateResponse, ChatStateUpdate};
-use dimworld_domain::{ActorBelief, ChatFile, SceneState};
+use dimworld_domain::{ActorBelief, ChatFile, ChatMessage, SceneState};
 use dimworld_llm::{ChatRequest, InMessage};
 use dimworld_services::ImageRequest;
 use serde::Deserialize;
@@ -25,6 +25,25 @@ use crate::ApiState;
 use crate::aux_stream::{AuxStreamError, collect_stream};
 
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// 地点别名：模型常把“大钟楼齿轮室”缩成“齿轮室”。只要一个是另一个的
+/// 子串，就按同一地点处理，避免回到旧地点时被误判成新地点。
+pub(crate) fn same_place(left: &str, right: &str) -> bool {
+    let left = left.trim();
+    let right = right.trim();
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    if left == right {
+        return true;
+    }
+    let (shorter, longer) = if left.chars().count() <= right.chars().count() {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    shorter.chars().count() >= 2 && longer.contains(shorter)
+}
 
 #[derive(Debug, Clone)]
 pub(crate) enum ChatTarget {
@@ -260,35 +279,369 @@ fn apply_update(chat: &mut ChatFile, body: ChatStateUpdate) -> Result<(), ApiErr
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SceneShift {
+    pub from: String,
+    pub to: String,
+}
+
 /// 玩家这句话如果明确“走进/钻进/穿过/回到”某个地点，就在生成前把
 /// 场景地点推进到那里。不能等回复生成完再更新——否则角色会站在旧地点
 /// 回应一个已经进新地点的玩家，场景会永远慢一拍。
 pub(crate) fn apply_user_scene_cue(chat: &mut ChatFile, input: &str) -> bool {
+    apply_user_scene_cue_shift(chat, input).is_some()
+}
+
+pub(crate) fn apply_user_scene_cue_shift(chat: &mut ChatFile, input: &str) -> Option<SceneShift> {
     let Some(destination) = detect_scene_destination(input) else {
-        return false;
+        return None;
     };
     let mut scene = chat.scene_state().unwrap_or_default();
-    if destination == scene.location.trim() {
+    // 如果已知角色地点里有一个更完整的写法（“大钟楼齿轮室”），优先沿用，
+    // 不要让“齿轮室”把同一个地点拆成两个场景。
+    let destination = scene
+        .actor_locations
+        .values()
+        .find(|known| same_place(known, &destination))
+        .map(|known| known.trim().to_string())
+        .unwrap_or(destination);
+    let from = scene.location.trim().to_string();
+    if same_place(&destination, &from) {
+        return None;
+    }
+    scene.location = destination.clone();
+    scene.updated_at_ms = dimworld_store::current_time_ms();
+    chat.set_scene_state(&scene);
+    Some(SceneShift {
+        from,
+        to: destination,
+    })
+}
+
+/// 玩家移动时顺带说的“霍恩跟上 / 艾达留下”是硬调度，不能只靠演员
+/// 自己在 JSON 里填 `move_to`。在生成前先把被点名跟随的人挪到新地点，
+/// 被点名留守的人保持旧地点；演员之后再填 `move_to` 仍然有效。
+pub(crate) fn apply_follow_cue(
+    chat: &mut ChatFile,
+    input: &str,
+    actors: &[(String, String)],
+) -> bool {
+    let Some(scene) = chat.scene_state() else {
+        return false;
+    };
+    let destination = scene
+        .actor_locations
+        .values()
+        .find(|known| same_place(known, &scene.location))
+        .map(|known| known.trim().to_string())
+        .unwrap_or_else(|| scene.location.trim().to_string());
+    if destination.is_empty() {
         return false;
     }
-    scene.location = destination;
+    const FOLLOW: &[&str] = &[
+        "跟上", "跟来", "跟着", "一起", "随我", "过来", "也来", "带上", "带我", "同行",
+    ];
+    const STAY: &[&str] = &[
+        "留在",
+        "留下",
+        "守着",
+        "别动",
+        "待在这",
+        "留在这",
+        "看住",
+        "原地",
+    ];
+    let mut moved_any = false;
+    let mut named = false;
+    for (actor_id, actor_name) in actors {
+        let name = actor_name.trim();
+        if name.is_empty() || !input.contains(name) {
+            continue;
+        }
+        named = true;
+        let offset = input.find(name).unwrap_or(0);
+        let before = input[..offset]
+            .chars()
+            .rev()
+            .take(4)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect::<String>();
+        let after = input[offset + name.len()..]
+            .trim_start_matches(|c: char| "，,：:。. ".contains(c))
+            .split(['；', ';', '。', '，', ','])
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(16)
+            .collect::<String>();
+        if STAY.iter().any(|word| after.contains(word)) {
+            continue;
+        }
+        let wants_move = FOLLOW.iter().any(|word| after.contains(word))
+            || before.ends_with("带")
+            || detect_scene_destination(&after).is_some();
+        if wants_move {
+            moved_any |= move_actor(chat, actor_id, &destination);
+        }
+    }
+    // “我们一起走”没有点名时，默认全队跟随；有明确留守指令时不触发。
+    if !named && input.contains("一起") && !STAY.iter().any(|word| input.contains(word)) {
+        for (actor_id, _) in actors {
+            moved_any |= move_actor(chat, actor_id, &destination);
+        }
+    }
+    moved_any
+}
+
+/// 玩家离开旧地点时，把还没单独定位的群成员钉在旧地点。
+/// 之后谁在回复里声明 `move_to`，谁才真正跟过去；没声明的就留在原地。
+pub(crate) fn pin_actors_to_location(chat: &mut ChatFile, actor_ids: &[String], location: &str) {
+    let location = location.trim();
+    if location.is_empty() || actor_ids.is_empty() {
+        return;
+    }
+    let mut scene = chat.scene_state().unwrap_or_default();
+    for actor_id in actor_ids {
+        if scene
+            .actor_locations
+            .get(actor_id)
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        scene.pin_actor(actor_id, location);
+    }
+    chat.set_scene_state(&scene);
+}
+
+/// 角色在回复里声明自己移动到了新地点。只认短地点名，防止把整句解释
+/// 写进场景字段。
+pub(crate) fn move_actor(chat: &mut ChatFile, actor_id: &str, location: &str) -> bool {
+    let location = location.trim();
+    if location.is_empty() || location.chars().count() > 24 {
+        return false;
+    }
+    let mut scene = chat.scene_state().unwrap_or_default();
+    if scene
+        .actor_locations
+        .get(actor_id)
+        .map(|value| value.trim() == location)
+        .unwrap_or(false)
+    {
+        return false;
+    }
+    scene.pin_actor(actor_id, location);
     scene.updated_at_ms = dimworld_store::current_time_ms();
     chat.set_scene_state(&scene);
     true
 }
 
+/// 角色现在在哪个地点；旧数据没有分区时回落到全局地点。
+pub(crate) fn actor_location(chat: &ChatFile, actor_id: &str) -> String {
+    chat.scene_state()
+        .map(|scene| scene.actor_location(actor_id).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// 同一地点里的角色 id。`fallback` 用于旧数据：没有 actor_locations 时
+/// 沿用调用方原来的在场名单，不突然把所有人拆散。
+pub(crate) fn actors_at_same_location(
+    chat: &ChatFile,
+    members: &[String],
+    actor_id: &str,
+    fallback: &[String],
+) -> Vec<String> {
+    let Some(scene) = chat.scene_state() else {
+        return fallback.to_vec();
+    };
+    if scene.actor_locations.is_empty() {
+        return fallback.to_vec();
+    }
+    let location = scene.actor_location(actor_id).trim();
+    let mut ids: Vec<String> = members
+        .iter()
+        .filter(|id| same_place(scene.actor_location(id), location))
+        .cloned()
+        .collect();
+    if !ids.iter().any(|id| id == actor_id) {
+        ids.push(actor_id.to_string());
+    }
+    ids
+}
+
+/// 把演员副本里的全局场景改成他自己的地点；清掉全场景的 recent_events，
+/// 防止把别处的“刚发生的事”塞进他的提示词。聊天历史里的地点标签会做
+/// 第二层隔离。
+pub(crate) fn localize_scene_for_actor(chat: &mut ChatFile, actor_id: &str) {
+    let Some(mut scene) = chat.scene_state() else {
+        return;
+    };
+    let location = scene.actor_location(actor_id).trim().to_string();
+    if location.is_empty() {
+        return;
+    }
+    if !same_place(&location, &scene.location) {
+        scene.location = location;
+        scene.recent_events.clear();
+        scene.notes.clear();
+        scene.present.clear();
+    }
+    chat.set_scene_state(&scene);
+}
+
+/// 消息落盘时记下它发生在哪个地点。旧消息没有这个字段时按公开历史处理。
+pub(crate) fn set_message_location(message: &mut ChatMessage, location: &str) {
+    set_message_location_with_also(message, location, &[]);
+}
+
+/// 移动中的一条消息同时属于新旧两个地点：新地点的人看到“玩家到了”，
+/// 旧地点的人看到“玩家走了”。这样旧场景的角色能对离开有反应，但不会
+/// 看到之后新场景里发生的事。
+pub(crate) fn set_message_location_with_also(
+    message: &mut ChatMessage,
+    location: &str,
+    also: &[String],
+) {
+    let location = location.trim();
+    if location.is_empty() {
+        return;
+    }
+    if !message.extra.is_object() {
+        message.extra = json!({});
+    }
+    if let Some(object) = message.extra.as_object_mut() {
+        object.insert(
+            "dimworld_scene_location".into(),
+            json!(location.to_string()),
+        );
+        let also: Vec<&str> = also
+            .iter()
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty() && *value != location)
+            .collect();
+        if !also.is_empty() {
+            object.insert("dimworld_scene_location_also".into(), json!(also));
+        }
+    }
+}
+
+pub(crate) fn message_location(message: &ChatMessage) -> Option<&str> {
+    message
+        .extra
+        .get("dimworld_scene_location")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+/// 演员能不能看到这条消息：同地点，或这条消息是自己的，或旧数据没标地点。
+pub(crate) fn message_visible_at(message: &ChatMessage, actor_id: &str, location: &str) -> bool {
+    if message.speaker_id().as_deref() == Some(actor_id) {
+        return true;
+    }
+    match message_location(message) {
+        Some(message_location) => {
+            if same_place(message_location, location) {
+                return true;
+            }
+            message
+                .extra
+                .get("dimworld_scene_location_also")
+                .and_then(Value::as_array)
+                .map(|also| {
+                    also.iter()
+                        .filter_map(Value::as_str)
+                        .any(|value| same_place(value, location))
+                })
+                .unwrap_or(false)
+        }
+        None => true,
+    }
+}
+
 fn detect_scene_destination(input: &str) -> Option<String> {
     const VERBS: &[&str] = &[
-        "进入", "走进", "钻进", "穿过", "爬进", "爬上", "回到", "返回", "前往", "赶往",
-        "奔向", "去往", "抵达", "到了", "赶到", "逃进", "退到", "撤到", "转移到", "上到",
-        "下到", "推门进", "踏进", "迈入", "开进", "驶入",
+        "进入",
+        "走进",
+        "钻进",
+        "穿过",
+        "爬进",
+        "爬上",
+        "回到",
+        "返回",
+        "前往",
+        "赶往",
+        "奔向",
+        "去往",
+        "抵达",
+        "到了",
+        "赶到",
+        "逃进",
+        "退到",
+        "撤到",
+        "转移到",
+        "上到",
+        "下到",
+        "推门进",
+        "踏进",
+        "迈入",
+        "开进",
+        "驶入",
+        "去",
+        "回",
+        "到",
     ];
     const PLACE_SUFFIXES: &[&str] = &[
-        "巷道", "泵房", "风井", "工地", "营地", "房间", "大厅", "走廊", "门口", "塔顶",
-        "地下", "地面", "仓库", "洞穴", "矿井", "矿洞", "村庄", "城镇", "街道", "广场",
-        "码头", "车站", "宫殿", "教堂", "学院", "医院", "商店", "旅店", "酒馆", "花园",
-        "庭院", "王都", "城门", "钟楼", "齿轮室", "检修口", "锅炉房", "塔楼", "档案廊",
-        "回廊", "夹层", "丹房", "山门", "营地", "公路", "便利店", "楼梯间",
+        "巷道",
+        "泵房",
+        "风井",
+        "工地",
+        "营地",
+        "房间",
+        "大厅",
+        "走廊",
+        "门口",
+        "塔顶",
+        "地下",
+        "地面",
+        "仓库",
+        "洞穴",
+        "矿井",
+        "矿洞",
+        "村庄",
+        "城镇",
+        "街道",
+        "广场",
+        "码头",
+        "车站",
+        "宫殿",
+        "教堂",
+        "学院",
+        "医院",
+        "商店",
+        "旅店",
+        "酒馆",
+        "花园",
+        "庭院",
+        "王都",
+        "城门",
+        "钟楼",
+        "齿轮室",
+        "检修口",
+        "锅炉房",
+        "塔楼",
+        "档案廊",
+        "回廊",
+        "夹层",
+        "丹房",
+        "山门",
+        "营地",
+        "公路",
+        "便利店",
+        "楼梯间",
     ];
     let mut found = None;
     for verb in VERBS {
@@ -307,6 +660,17 @@ fn detect_scene_destination(input: &str) -> Option<String> {
             for prefix in ["那座", "这座", "那个", "这个", "前面的", "后面的"] {
                 if let Some(stripped) = destination.strip_prefix(prefix) {
                     destination = stripped.trim();
+                }
+            }
+            // “去锅炉房等我们”“回齿轮室找福斯”这类句子，地点后面还粘着
+            // 目的动作；在第一个动作词处截断，避免把整句当成地名。
+            for stop in [
+                "等", "找", "对", "看", "问", "说", "然后", "再", "继续", "把", "将", "并",
+            ] {
+                if let Some(index) = destination.find(stop) {
+                    if index > 0 {
+                        destination = destination[..index].trim();
+                    }
                 }
             }
             if destination.chars().count() <= 24
@@ -487,10 +851,7 @@ pub(crate) async fn auto_update_state(
         let current = scene.location.trim();
         // 提取器偶尔会把旧地点再抄回来。只有最新一轮对话真的提到新地点，
         // 或者它和当前地点一致时，才允许改 location；否则保留当前地点。
-        if current.is_empty()
-            || next == current
-            || location_mentioned(next, &latest_turn)
-        {
+        if current.is_empty() || next == current || location_mentioned(next, &latest_turn) {
             scene.location = update.scene.location;
         } else {
             tracing::debug!(
@@ -684,6 +1045,19 @@ fn parse_json_object(text: &str) -> Result<serde_json::Value, ApiError> {
 fn normalize_scene(mut scene: SceneState) -> SceneState {
     scene.time_of_day = clip(scene.time_of_day.trim(), 80);
     scene.location = clip(scene.location.trim(), 200);
+    let mut locations = BTreeMap::new();
+    for (actor_id, location) in std::mem::take(&mut scene.actor_locations) {
+        let actor_id = clip(actor_id.trim(), 120);
+        let location = clip(location.trim(), 200);
+        if actor_id.is_empty() || location.is_empty() {
+            continue;
+        }
+        locations.insert(actor_id, location);
+        if locations.len() >= 200 {
+            break;
+        }
+    }
+    scene.actor_locations = locations;
     scene.notes = clip(scene.notes.trim(), 2000);
     scene.present = dedupe_trimmed(scene.present, 40, 80);
     scene.recent_events = dedupe_trimmed(scene.recent_events, 30, 500);
@@ -758,6 +1132,7 @@ mod tests {
                     time_of_day: " 傍晚 ".into(),
                     location: " 北境旅店 ".into(),
                     present: vec!["lyra".into(), " lyra ".into(), "".into()],
+                    actor_locations: BTreeMap::new(),
                     recent_events: vec!["雪停了".into(), "雪停了".into()],
                     notes: "炉火很旺".into(),
                     image_url: None,
@@ -801,11 +1176,18 @@ mod tests {
 
     #[test]
     fn location_guard_uses_latest_turn_not_old_scene() {
-        let latest = "[用户(user)] 我拎起矿灯，带阿尔缇钻进旧巷道。\n[阿尔缇(yongzhe_aerdi)] 跟紧。";
+        let latest =
+            "[用户(user)] 我拎起矿灯，带阿尔缇钻进旧巷道。\n[阿尔缇(yongzhe_aerdi)] 跟紧。";
         assert!(location_mentioned("旧巷道·塌方段", latest));
         assert!(!location_mentioned("地下迷宫入口·斜井", latest));
-        assert!(location_mentioned("废弃泵房·风井", "我们从风井爬进废弃泵房。"));
-        assert!(!location_mentioned("地面工地·审查营地", "我们从风井爬进废弃泵房。"));
+        assert!(location_mentioned(
+            "废弃泵房·风井",
+            "我们从风井爬进废弃泵房。"
+        ));
+        assert!(!location_mentioned(
+            "地面工地·审查营地",
+            "我们从风井爬进废弃泵房。"
+        ));
     }
 
     #[test]
@@ -822,11 +1204,148 @@ mod tests {
             detect_scene_destination("我们从检修梯爬出泵房，回到地面工地。").as_deref(),
             Some("地面工地")
         );
+        assert_eq!(
+            detect_scene_destination(
+                "我让艾达解开锁扣，带她一起去锅炉房；霍恩，你从夹层直接去锅炉房等我们。"
+            )
+            .as_deref(),
+            Some("锅炉房")
+        );
+        assert_eq!(
+            detect_scene_destination("我和霍恩回齿轮室找福斯对时间。").as_deref(),
+            Some("齿轮室")
+        );
         assert_eq!(detect_scene_destination("我抬手示意工人把灯压暗。"), None);
 
         let mut chat = ChatFile::default();
         assert!(apply_user_scene_cue(&mut chat, "我钻进旧巷道。"));
         assert_eq!(chat.scene_state().unwrap().location, "旧巷道");
         assert!(!apply_user_scene_cue(&mut chat, "我钻进旧巷道。"));
+    }
+
+    #[test]
+    fn place_alias_keeps_the_full_location_name() {
+        assert!(same_place("大钟楼齿轮室", "齿轮室"));
+        assert!(same_place("旧巷道·塌方段", "旧巷道"));
+        assert!(!same_place("塔顶夹层", "锅炉房"));
+
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "塔顶夹层".into(),
+            ..Default::default()
+        };
+        scene.pin_actor("aida", "大钟楼齿轮室");
+        chat.set_scene_state(&scene);
+        let shift = apply_user_scene_cue_shift(&mut chat, "我顺着检修梯回到齿轮室。").unwrap();
+        assert_eq!(shift.from, "塔顶夹层");
+        assert_eq!(shift.to, "大钟楼齿轮室");
+        assert_eq!(chat.scene_state().unwrap().location, "大钟楼齿轮室");
+    }
+
+    #[test]
+    fn follow_and_stay_cues_split_the_party_before_generation() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            ..Default::default()
+        };
+        scene.pin_actor("aida", "大钟楼齿轮室");
+        scene.pin_actor("horn", "大钟楼齿轮室");
+        chat.set_scene_state(&scene);
+
+        let shift = apply_user_scene_cue_shift(
+            &mut chat,
+            "我钻进塔顶夹层。霍恩，你跟上来；艾达，你留在齿轮室看着锁链。",
+        )
+        .unwrap();
+        pin_actors_to_location(&mut chat, &["aida".into(), "horn".into()], &shift.from);
+        assert!(apply_follow_cue(
+            &mut chat,
+            "我钻进塔顶夹层。霍恩，你跟上来；艾达，你留在齿轮室看着锁链。",
+            &[
+                ("aida".into(), "艾达".into()),
+                ("horn".into(), "霍恩".into()),
+            ],
+        ));
+        assert_eq!(actor_location(&chat, "aida"), "大钟楼齿轮室");
+        assert_eq!(actor_location(&chat, "horn"), "塔顶夹层");
+    }
+
+    #[test]
+    fn named_actors_follow_a_move_cue_without_a_follow_word() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            ..Default::default()
+        };
+        scene.pin_actor("aida", "大钟楼齿轮室");
+        scene.pin_actor("horn", "大钟楼齿轮室");
+        chat.set_scene_state(&scene);
+        let input = "我敲掉锁扣铆钉，带艾达一起去锅炉房；霍恩，你从夹层直接去锅炉房等我们。";
+        let shift = apply_user_scene_cue_shift(&mut chat, input).unwrap();
+        assert_eq!(shift.to, "锅炉房");
+        pin_actors_to_location(&mut chat, &["aida".into(), "horn".into()], &shift.from);
+        assert!(apply_follow_cue(
+            &mut chat,
+            input,
+            &[
+                ("aida".into(), "艾达".into()),
+                ("horn".into(), "霍恩".into()),
+            ],
+        ));
+        assert_eq!(actor_location(&chat, "aida"), "锅炉房");
+        assert_eq!(actor_location(&chat, "horn"), "锅炉房");
+    }
+
+    #[test]
+    fn split_scene_messages_are_only_visible_at_their_location() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "塔顶夹层".into(),
+            ..Default::default()
+        };
+        scene.pin_actor("aida", "齿轮室");
+        scene.pin_actor("horn", "塔顶夹层");
+        chat.set_scene_state(&scene);
+
+        let mut user_at_tower = ChatMessage::user("User", "我钻进塔顶夹层。");
+        set_message_location(&mut user_at_tower, "塔顶夹层");
+        let mut aida_at_gear = ChatMessage::assistant("艾达", "本机还留在齿轮室。");
+        aida_at_gear.set_speaker_id("aida");
+        set_message_location(&mut aida_at_gear, "齿轮室");
+        let mut horn_at_tower = ChatMessage::assistant("霍恩", "我跟上来。");
+        horn_at_tower.set_speaker_id("horn");
+        set_message_location(&mut horn_at_tower, "塔顶夹层");
+        let legacy = ChatMessage::assistant("艾达", "这是没有地点标签的旧消息。");
+
+        assert!(message_visible_at(&user_at_tower, "horn", "塔顶夹层"));
+        assert!(!message_visible_at(&user_at_tower, "aida", "齿轮室"));
+        assert!(message_visible_at(&aida_at_gear, "aida", "齿轮室"));
+        assert!(!message_visible_at(&aida_at_gear, "horn", "塔顶夹层"));
+        assert!(message_visible_at(&horn_at_tower, "horn", "塔顶夹层"));
+        assert!(message_visible_at(&legacy, "aida", "齿轮室"));
+    }
+
+    #[test]
+    fn actor_move_and_pin_keep_split_locations_stable() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "塔顶夹层".into(),
+            ..Default::default()
+        };
+        scene.pin_actor("aida", "齿轮室");
+        chat.set_scene_state(&scene);
+
+        assert!(!move_actor(&mut chat, "aida", "齿轮室"));
+        assert!(move_actor(&mut chat, "horn", "塔顶夹层"));
+        assert_eq!(actor_location(&chat, "aida"), "齿轮室");
+        assert_eq!(actor_location(&chat, "horn"), "塔顶夹层");
+        let ids = actors_at_same_location(
+            &chat,
+            &["aida".into(), "horn".into()],
+            "aida",
+            &["aida".into(), "horn".into()],
+        );
+        assert_eq!(ids, vec!["aida".to_string()]);
     }
 }
