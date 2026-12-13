@@ -755,6 +755,13 @@ pub struct ResumeAgentRequest {
     pub role: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ForkAgentRunRequest {
+    /// 从哪个 checkpoint 分叉；空表示最新。分支只落在 checkpoint 上。
+    #[serde(default)]
+    pub at_seq: Option<u64>,
+}
+
 struct PreparedResume {
     runtime: AgentRuntime,
     request: AgentRunRequest,
@@ -1162,9 +1169,33 @@ pub async fn get_run(
     }
 }
 
+/// 从已有运行的分叉点复制一条新的 running 轨迹。新 run 还没真正跑，
+/// 客户端可以随后调用 `/resume` 从这里继续，或只在分支上做只读对比。
+pub async fn fork_run(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Json(body): Json<ForkAgentRunRequest>,
+) -> Result<Json<AgentRun>, ApiError> {
+    let store = agent_run_store(&state);
+    let new_id = uuid::Uuid::new_v4().to_string();
+    let at_seq = body.at_seq;
+    let forked = tokio::task::spawn_blocking(move || store.fork(&id, &new_id, at_seq))
+        .await
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("分叉运行轨迹失败: {err}"),
+            )
+        })?
+        .map_err(run_store_error)?;
+    Ok(Json(forked))
+}
+
 fn run_store_error(err: RunStoreError) -> ApiError {
     let status = match err {
         RunStoreError::InvalidId(_) => StatusCode::BAD_REQUEST,
+        RunStoreError::AlreadyExists(_) => StatusCode::CONFLICT,
+        RunStoreError::NoCheckpoint(_) => StatusCode::NOT_FOUND,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     ApiError::new(status, err.to_string())

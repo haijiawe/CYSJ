@@ -551,6 +551,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/api/agent/runs/{id}/resume/stream",
             post(agent::resume_run_stream),
         )
+        .route("/api/agent/runs/{id}/fork", post(agent::fork_run))
         .route("/api/creator/draft", post(creator::draft))
         .route("/api/creator/novel/adopt", post(novel::adopt))
         .route("/api/creator/novel/remix", post(novel::remix))

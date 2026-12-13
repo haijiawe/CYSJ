@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::AgentRun;
 use crate::run_journal::RunJournal;
+use crate::{AgentRun, AgentStatus, now_ms};
 
 #[derive(Debug, Error)]
 pub enum RunStoreError {
@@ -24,6 +24,10 @@ pub enum RunStoreError {
     Journal(String),
     #[error("非法 run id: {0}")]
     InvalidId(String),
+    #[error("目标 run 已存在: {0}")]
+    AlreadyExists(String),
+    #[error("run {0} 没有可用的 checkpoint")]
+    NoCheckpoint(String),
 }
 
 /// 文件型运行轨迹存储。
@@ -102,6 +106,34 @@ impl FileAgentRunStore {
         }
         // JSON 丢了，但日志还在：从最后一条 checkpoint 恢复。
         self.journal_for(id)?.last()
+    }
+
+    /// 从已有 run 的某个 checkpoint 分叉出一条新的 running 轨迹。
+    ///
+    /// `at_seq` 为空取最新；分支保留到该 checkpoint 为止的步骤、用量和预算，
+    /// 但换新 id、清掉最终答案，变成可以从这里继续跑的新 run。
+    pub fn fork(
+        &self,
+        source_id: &str,
+        new_id: &str,
+        at_seq: Option<u64>,
+    ) -> Result<AgentRun, RunStoreError> {
+        self.path_for(new_id)?;
+        if source_id == new_id || self.get(new_id)?.is_some() {
+            return Err(RunStoreError::AlreadyExists(new_id.to_string()));
+        }
+        let source = self.journal_for(source_id)?;
+        let Some(mut run) = source.checkpoint_at(at_seq)? else {
+            return Err(RunStoreError::NoCheckpoint(source_id.to_string()));
+        };
+        run.id = new_id.to_string();
+        run.status = AgentStatus::Running;
+        run.answer = None;
+        run.error = None;
+        run.started_at_ms = now_ms();
+        run.finished_at_ms = 0;
+        self.save(&run)?;
+        Ok(run)
     }
 
     /// 按开始时间倒序返回；坏文件跳过并告警，不让一条脏数据拖垮列表。
@@ -311,6 +343,39 @@ mod tests {
 
         assert!(store.delete("recover").unwrap());
         assert!(!journal.path().exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn forks_a_run_at_its_last_checkpoint() {
+        let root = std::env::temp_dir().join(format!("dimworld-fork-{}", uuid::Uuid::new_v4()));
+        let store = FileAgentRunStore::new(&root);
+        let source = run("source", 10, AgentStatus::Completed);
+        store.save(&source).unwrap();
+
+        let branch = store.fork("source", "branch", None).unwrap();
+        assert_eq!(branch.id, "branch");
+        assert_eq!(branch.status, AgentStatus::Running);
+        assert!(branch.answer.is_none());
+        assert_eq!(branch.steps.len(), source.steps.len());
+        assert_eq!(
+            store.get("branch").unwrap().unwrap().status,
+            AgentStatus::Running
+        );
+        assert_eq!(
+            store
+                .journal_for("branch")
+                .unwrap()
+                .read_events()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(matches!(
+            store.fork("source", "branch", None),
+            Err(RunStoreError::AlreadyExists(id)) if id == "branch"
+        ));
+        assert!(store.delete("branch").unwrap());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

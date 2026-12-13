@@ -85,11 +85,7 @@ impl RunJournal {
     /// 上次写到一半就崩溃时，文件尾部会留下没有换行的半行。继续追加之前
     /// 必须把它截掉，否则新事件会粘在坏行后面，变成一条永远读不出的中间坏行。
     fn repair_partial_tail(&self) -> Result<(), RunStoreError> {
-        let mut file = match OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&self.path)
-        {
+        let mut file = match OpenOptions::new().read(true).write(true).open(&self.path) {
             Ok(file) => file,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(err) => return Err(err.into()),
@@ -210,6 +206,26 @@ impl RunJournal {
     pub fn last(&self) -> Result<Option<AgentRun>, RunStoreError> {
         Ok(self.last_event()?.map(|event| event.run))
     }
+
+    /// 按事件顺序投影出每个 checkpoint 的轨迹。用于审计和分支选择。
+    pub fn project(&self) -> Result<Vec<AgentRun>, RunStoreError> {
+        Ok(self
+            .read_events()?
+            .into_iter()
+            .map(|event| event.run)
+            .collect())
+    }
+
+    /// 取 `seq <= at_seq` 的最后一份 checkpoint；`None` 表示取最新。
+    /// 分支/回放只落在 checkpoint 上，不能切到半条事件里。
+    pub fn checkpoint_at(&self, at_seq: Option<u64>) -> Result<Option<AgentRun>, RunStoreError> {
+        let events = self.read_events()?;
+        Ok(events
+            .into_iter()
+            .rev()
+            .find(|event| at_seq.is_none_or(|seq| event.seq <= seq))
+            .map(|event| event.run))
+    }
 }
 
 #[cfg(test)]
@@ -248,6 +264,19 @@ mod tests {
             journal.last().unwrap().unwrap().answer.as_deref(),
             Some("second")
         );
+        let projected = journal.project().unwrap();
+        assert_eq!(projected.len(), 2);
+        assert_eq!(projected[1].answer.as_deref(), Some("second"));
+        assert_eq!(
+            journal
+                .checkpoint_at(Some(1))
+                .unwrap()
+                .unwrap()
+                .answer
+                .as_deref(),
+            Some("first")
+        );
+        assert!(journal.checkpoint_at(Some(0)).unwrap().is_none());
         let _ = fs::remove_dir_all(&root);
     }
 
