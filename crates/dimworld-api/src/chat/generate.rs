@@ -116,6 +116,10 @@ pub(crate) async fn generate(
     // 玩家明确说“走进/钻进/穿过/回到某地”时，生成前就把地点推进过去；
     // 这样这一拍的提示词和演员站位都在新场景，而不是慢一拍。
     let scene_changed = scene::apply_user_scene_cue(&mut chat, request.user_input.trim());
+    if scene_changed {
+        // 换场推进了故事时钟：到点的世界节拍要当场落地，写进场景“最近发生”。
+        director::drain_due_beats(&mut chat);
+    }
 
     // 单聊导演只在新用户回合前跑。先把这个回合的用户消息临时放进历史，
     // 让导演按“玩家先说、导演再动舞台、角色最后回应”的真实顺序判断；

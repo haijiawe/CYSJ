@@ -3172,7 +3172,7 @@ impl Tool for SceneReadTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec::new(
             "scene.read",
-            "读取当前会话的场景状态（故事日、时段、地点、在场角色、近期事件、备注）；只读。",
+            "读取当前会话的场景状态（故事日、时段、地点、在场角色、近期事件、备注、已排期的世界节拍）；只读。",
             json!({"type": "object", "properties": {}}),
             ToolPermission::Read,
         )
@@ -3191,6 +3191,7 @@ impl Tool for SceneReadTool {
             "exists": self.store.chat_exists(&character, &chat_id),
             "scene": scene,
             "story_time": scene.story_time_label(),
+            "pending_beats": crate::director::pending_beats_view(&chat),
             "rendered": scene.render(),
             "empty": scene.is_empty()
         }))
@@ -3306,6 +3307,9 @@ impl Tool for SceneUpdateTool {
             .map(|value| value.as_millis() as u64)
             .unwrap_or_default();
         chat.set_scene_state(&scene);
+        // 时间被推过某个世界节拍时当场触发；触发文本已写进 scene.recent_events。
+        let fired_beats = crate::director::drain_due_beats(&mut chat);
+        let scene = chat.scene_state().unwrap_or(scene);
         self.store
             .save_chat(&character, &chat_id, &chat)
             .map_err(|err| ToolError::Failed(err.to_string()))?;
@@ -3316,6 +3320,7 @@ impl Tool for SceneUpdateTool {
             "scene": scene,
             "story_time": scene.story_time_label(),
             "clock_shift": clock_shift,
+            "fired_beats": fired_beats,
             "rendered": scene.render(),
             "empty": scene.is_empty()
         }))

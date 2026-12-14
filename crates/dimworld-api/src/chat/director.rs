@@ -117,6 +117,17 @@ struct DirectorState {
     /// 只在该角色下次拿到发言权时注入，其他角色不可见。
     #[serde(default)]
     offscreen: Vec<OffscreenBeat>,
+    /// 到点必然发生的世界节拍。按故事时钟排期，由代码在时间推进时触发；
+    /// 文本是导演排期时写好的，触发时不再调用模型，省额度。
+    #[serde(default)]
+    pending_beats: Vec<TimedBeat>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct TimedBeat {
+    /// 绝对故事分钟数（从第 1 天 00:00 起算）。
+    at_minutes: u64,
+    text: String,
 }
 
 fn default_task_status() -> String {
@@ -1010,6 +1021,14 @@ async fn run_with_options(
         );
     }
     mirror_clock_label(chat, &mut state);
+    // 排“到点必发生”的世界节拍：只有已经建立故事时钟的会话才排，
+    // 否则没有时间基准，节拍会被立刻触发或永远不触发。
+    if let Some(scene) = chat.scene_state()
+        && scene.clock_minutes > 0
+    {
+        let now_minutes = scene.story_clock();
+        schedule_beats(&mut state, &value, now_minutes);
+    }
     // 导演可能编出不在 cast 里的名字；暗线只能落在本场真实角色身上。
     let mut known_names: Vec<String> = state
         .runtime_characters
@@ -1471,7 +1490,116 @@ fn sync_story_clock(
     scene.updated_at_ms = dimworld_store::current_time_ms();
     chat.set_scene_state(&scene);
     state.time = scene.story_time_label();
+    // 导演自己把时间推过了节拍点，也要当场触发，不能等下一次换场。
+    fire_due_beats_into(chat, state);
     Some(shift)
+}
+
+const MAX_PENDING_BEATS: usize = 6;
+/// 排期最多看七天；再远的世界事件，到那一步再说，记忆也留不住。
+const MAX_BEAT_AHEAD_MINUTES: u64 = 7 * 24 * 60;
+
+/// 导演排“到点必然发生”的世界节拍。只认相对分钟数，绝对时刻由代码算，
+/// 免得模型算错日期。文本在排期时一次写好，触发时零调用。
+fn schedule_beats(state: &mut DirectorState, value: &Value, now_minutes: u64) {
+    let Some(items) = value.get("timed_beats").and_then(Value::as_array) else {
+        return;
+    };
+    for item in items.iter().take(3) {
+        let offset = item
+            .get("in_minutes")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let text = item
+            .get("text")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if offset == 0 || text.is_empty() {
+            continue;
+        }
+        let at_minutes = now_minutes.saturating_add(offset.min(MAX_BEAT_AHEAD_MINUTES));
+        if state
+            .pending_beats
+            .iter()
+            .any(|beat| beat.at_minutes == at_minutes && beat.text == text)
+        {
+            continue;
+        }
+        state.pending_beats.push(TimedBeat {
+            at_minutes,
+            text: clip(text, 120),
+        });
+    }
+    state.pending_beats.sort_by_key(|beat| beat.at_minutes);
+    state.pending_beats.truncate(MAX_PENDING_BEATS);
+}
+
+fn take_due_beats(state: &mut DirectorState, now_minutes: u64) -> Vec<String> {
+    let (due, rest): (Vec<TimedBeat>, Vec<TimedBeat>) = state
+        .pending_beats
+        .drain(..)
+        .partition(|beat| beat.at_minutes <= now_minutes);
+    state.pending_beats = rest;
+    let texts: Vec<String> = due.into_iter().map(|beat| beat.text).collect();
+    for text in &texts {
+        state.events.push(text.clone());
+    }
+    texts
+}
+
+/// 把已经到点的节拍写进场景“最近发生”，演员下一拍就能看到。
+fn fire_due_beats_into(chat: &mut ChatFile, state: &mut DirectorState) -> Vec<String> {
+    let Some(mut scene) = chat.scene_state() else {
+        return Vec::new();
+    };
+    if scene.clock_minutes == 0 {
+        return Vec::new();
+    }
+    let due = take_due_beats(state, scene.clock_minutes);
+    if due.is_empty() {
+        return due;
+    }
+    for text in &due {
+        scene.recent_events.push(clip(text, 120));
+    }
+    if scene.recent_events.len() > 20 {
+        let drop = scene.recent_events.len() - 20;
+        scene.recent_events.drain(..drop);
+    }
+    scene.updated_at_ms = dimworld_store::current_time_ms();
+    chat.set_scene_state(&scene);
+    due
+}
+
+/// 任何时间推进之后调用：到点的世界节拍立即落地。返回本轮触发的文本。
+pub(crate) fn drain_due_beats(chat: &mut ChatFile) -> Vec<String> {
+    let mut state = load_state(chat);
+    if state.pending_beats.is_empty() {
+        return Vec::new();
+    }
+    let fired = fire_due_beats_into(chat, &mut state);
+    if !fired.is_empty() {
+        save_state(chat, &state);
+    }
+    fired
+}
+
+/// 只读的“世界时刻表”：给 scene.read 和调试看，不改状态。
+pub(crate) fn pending_beats_view(chat: &ChatFile) -> Vec<Value> {
+    load_state(chat)
+        .pending_beats
+        .into_iter()
+        .map(|beat| {
+            let day = beat.at_minutes / 1440 + 1;
+            let minute_of_day = beat.at_minutes % 1440;
+            json!({
+                "at_minutes": beat.at_minutes,
+                "at": format!("第 {day} 天 {:02}:{:02}", minute_of_day / 60, minute_of_day % 60),
+                "text": beat.text,
+            })
+        })
+        .collect()
 }
 
 /// 有时钟时，导演状态里的 `time` 永远是时钟标签的镜像；没有时钟的旧会话保持原样。
@@ -1517,6 +1645,7 @@ fn director_system_prompt() -> &'static str {
 16. 你的“全局”只能是舞台事实的全局：在场、地点、时间、公开发生的事、可见物件。不得读取、引用或推断任何角色的私有记忆、内心、秘密或未说出口的反应；add_character 的 secret 只作为幕后约束，不能直接写进场景。
 17. 世界不能只围着玩家转。每轮在 offscreen 里给 0–3 个“这一拍没开口、也没被点名”的角色写暗线：他做了什么、下一步打算什么。只写可观察动作、选择或准备，不写内心独白；不改变时间、地点、在场和公开账本；不替玩家做决定。没有合适人选就输出空数组。
 18. offscreen 的 name 必须与 members 里的名字完全一致；同一角色每轮最多一条，不要重复上一轮已经写过的动作。这些内容只有该角色自己下次开口时知道，其他角色和玩家都不知道。
+19. timed_beats 只排“到点必然发生、和玩家此刻是否行动无关”的世界事件：换岗、宵禁、潮汐、钟声、巡逻队经过。文本必须写成可观察的具体事件，不写内心、不写玩家反应。in_minutes 用相对分钟（1 到 10080），最多一次排 3 条，也不要重复已经排过的。玩家能改变结果的事不要排成节拍，交给 add_event。
 
 输出格式：
 {
@@ -1524,6 +1653,9 @@ fn director_system_prompt() -> &'static str {
   "reason": "一句话，为什么现在动/不动",
   "visibility": "player_senses|character_line|environment",
   "time_advance_minutes": 0,
+  "timed_beats": [
+    {"in_minutes": 90, "text": "九十个自然分钟后必然发生的可观察事件"}
+  ],
   "payload": {},
   "offscreen": [
     {"name": "没开口的角色名", "action": "他这一拍做了什么", "intent": "下一步打算"}
@@ -2642,6 +2774,200 @@ mod tests {
         );
         mirror_clock_label(&legacy, &mut legacy_state);
         assert_eq!(legacy_state.time, "雾夜");
+    }
+
+    fn clocked_chat(minutes: u64) -> ChatFile {
+        let mut chat = ChatFile::default();
+        let mut scene = dimworld_domain::SceneState::default();
+        scene.set_story_clock(minutes);
+        scene.location = "码头".into();
+        chat.set_scene_state(&scene);
+        chat
+    }
+
+    #[test]
+    fn schedule_beats_turns_relative_minutes_into_absolute_clock() {
+        let mut state = DirectorState::default();
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [
+                {"in_minutes": 90, "text": "钟楼敲了九下。"},
+                {"in_minutes": 10, "text": "巡逻队从门口过。"},
+                {"in_minutes": 0, "text": "零分钟应该被丢掉。"},
+                {"in_minutes": 30, "text": "   "}
+            ]}),
+            600,
+        );
+        let texts: Vec<&str> = state
+            .pending_beats
+            .iter()
+            .map(|beat| beat.text.as_str())
+            .collect();
+        assert_eq!(texts, vec!["巡逻队从门口过。", "钟楼敲了九下。"]);
+        assert_eq!(state.pending_beats[0].at_minutes, 610);
+        assert_eq!(state.pending_beats[1].at_minutes, 690);
+
+        // 同一条重复排同一时刻时不再收一遍。
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [{"in_minutes": 90, "text": "钟楼敲了九下。"}]}),
+            600,
+        );
+        assert_eq!(state.pending_beats.len(), 2);
+    }
+
+    #[test]
+    fn schedule_beats_caps_horizon_count_and_batch() {
+        let mut state = DirectorState::default();
+        // 一次最多收三条，超过七天的 clamp 到七天。
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [
+                {"in_minutes": 5, "text": "甲"},
+                {"in_minutes": 6, "text": "乙"},
+                {"in_minutes": 999_999, "text": "丙"},
+                {"in_minutes": 7, "text": "丁"}
+            ]}),
+            0,
+        );
+        assert_eq!(state.pending_beats.len(), 3);
+        assert_eq!(
+            state.pending_beats[2].at_minutes,
+            MAX_BEAT_AHEAD_MINUTES,
+            "超出七天的排期要夹住，不能无限往后排"
+        );
+        assert_eq!(state.pending_beats[2].text, "丙");
+
+        // 预算上限：排到 6 条就不再增长，保留最近的。
+        for index in 0..8u64 {
+            schedule_beats(
+                &mut state,
+                &json!({"timed_beats": [{"in_minutes": 100 + index, "text": format!("事件{index}")}]}),
+                0,
+            );
+        }
+        assert_eq!(state.pending_beats.len(), MAX_PENDING_BEATS);
+        assert!(
+            state.pending_beats.iter().all(|beat| beat.text != "丙"),
+            "超出预算时应丢掉最远的，保留最近要发生的"
+        );
+        assert!(
+            state
+                .pending_beats
+                .iter()
+                .any(|beat| beat.at_minutes == 100 && beat.text == "事件0")
+        );
+    }
+
+    #[test]
+    fn take_due_beats_only_fires_reached_ones() {
+        let mut state = DirectorState::default();
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [
+                {"in_minutes": 10, "text": "涨潮了。"},
+                {"in_minutes": 60, "text": "渡船靠岸。"}
+            ]}),
+            100,
+        );
+        let fired = take_due_beats(&mut state, 110);
+        assert_eq!(fired, vec!["涨潮了。"]);
+        assert_eq!(state.pending_beats.len(), 1);
+        assert_eq!(state.events, vec!["涨潮了。"]);
+
+        // 没到点的不会提前触发，也不会被丢掉。
+        assert!(take_due_beats(&mut state, 120).is_empty());
+        assert_eq!(state.pending_beats.len(), 1);
+    }
+
+    #[test]
+    fn fired_beats_land_in_scene_recent_events() {
+        let mut chat = clocked_chat(500);
+        let mut state = DirectorState::default();
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [{"in_minutes": 5, "text": "钟声从水面上传过来。"}]}),
+            500,
+        );
+        assert!(fire_due_beats_into(&mut chat, &mut state).is_empty());
+
+        let mut scene = chat.scene_state().unwrap();
+        scene.advance_story_clock(5);
+        chat.set_scene_state(&scene);
+        let fired = fire_due_beats_into(&mut chat, &mut state);
+        assert_eq!(fired, vec!["钟声从水面上传过来。"]);
+        let scene = chat.scene_state().unwrap();
+        assert!(
+            scene
+                .recent_events
+                .iter()
+                .any(|event| event == "钟声从水面上传过来。")
+        );
+        assert!(state.pending_beats.is_empty());
+    }
+
+    #[test]
+    fn beats_never_fire_without_a_story_clock() {
+        // 旧会话没有分钟时钟：不能凭“现在”触发，否则节拍会瞬间全放。
+        let mut chat = ChatFile::default();
+        let mut scene = dimworld_domain::SceneState::default();
+        scene.location = "旧客栈".into();
+        chat.set_scene_state(&scene);
+        let mut state = DirectorState::default();
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [{"in_minutes": 1, "text": "门被推开。"}]}),
+            0,
+        );
+        assert!(fire_due_beats_into(&mut chat, &mut state).is_empty());
+        assert_eq!(state.pending_beats.len(), 1);
+        assert!(drain_due_beats(&mut chat).is_empty());
+    }
+
+    #[test]
+    fn director_time_advance_fires_the_beat_in_the_same_turn() {
+        let mut chat = clocked_chat(600);
+        let mut state = DirectorState::default();
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [{"in_minutes": 30, "text": "潮水漫上石阶。"}]}),
+            600,
+        );
+        sync_story_clock(&mut chat, &mut state, &json!({"time_advance_minutes": 45}))
+            .expect("给了分钟数就要推进");
+        assert!(state.pending_beats.is_empty(), "推过节点要当场触发");
+        assert_eq!(state.events, vec!["潮水漫上石阶。"]);
+        assert!(
+            chat.scene_state()
+                .unwrap()
+                .recent_events
+                .contains(&"潮水漫上石阶。".to_string())
+        );
+    }
+
+    #[test]
+    fn drain_due_beats_persists_state_across_reload() {
+        let mut chat = clocked_chat(200);
+        let mut state = DirectorState::default();
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [
+                {"in_minutes": 1, "text": "灯灭了。"},
+                {"in_minutes": 300, "text": "天亮前起雾。"}
+            ]}),
+            200,
+        );
+        save_state(&mut chat, &state);
+        let mut scene = chat.scene_state().unwrap();
+        scene.advance_story_clock(5);
+        chat.set_scene_state(&scene);
+
+        assert_eq!(drain_due_beats(&mut chat), vec!["灯灭了。"]);
+        // 重新从会话头读状态：剩下的节拍还在，触发过的不再重复。
+        let reloaded = load_state(&chat);
+        assert_eq!(reloaded.pending_beats.len(), 1);
+        assert_eq!(reloaded.pending_beats[0].text, "天亮前起雾。");
+        assert!(drain_due_beats(&mut chat).is_empty());
     }
 
     #[test]

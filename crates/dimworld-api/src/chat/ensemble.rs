@@ -638,6 +638,8 @@ pub(crate) async fn generate_group_scene(
     }
     if let Some(shift) = &scene_shift {
         scene::pin_actors_to_location(&mut chat, &group.members, &shift.from);
+        // 换场推进了故事时钟：到点的世界节拍当场落地，演员这一拍就能看见。
+        director::drain_due_beats(&mut chat);
     }
     // 玩家自己不移动、只派遣别人时 `scene_shift` 是 None；这时仍然要
     // 执行跟随/留守调度，否则“让霍恩去塔顶，我留在齿轮室”会被漏掉。
