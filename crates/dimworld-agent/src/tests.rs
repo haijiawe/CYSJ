@@ -86,6 +86,7 @@ fn planner_request() -> PlannerRequest {
         steps: Vec::new(),
         step: 0,
         context_note: None,
+            todos: None,
     }
 }
 
@@ -289,7 +290,7 @@ async fn native_planner_replays_tool_call_and_result_messages() {
 }
 
 #[tokio::test]
-async fn native_planner_rejects_multiple_tool_calls() {
+async fn native_planner_turns_multiple_tool_calls_into_a_batch() {
     let model = ScriptedModel::new(
         vec![Ok(vec![
             tool_call(0, "call_1", "dice.roll", "{\"sides\":20}"),
@@ -298,8 +299,15 @@ async fn native_planner_rejects_multiple_tool_calls() {
         true,
     );
     let planner = NativeToolPlanner::new(Arc::clone(&model) as Arc<dyn ModelPort>, "test-model");
-    let err = planner.decide(&planner_request()).await.unwrap_err();
-    assert!(matches!(err, AgentError::InvalidDecision(_)));
+    let output = planner.decide(&planner_request()).await.unwrap();
+    match output.decision {
+        AgentDecision::ToolBatch { calls, .. } => {
+            assert_eq!(calls.len(), 2);
+            assert_eq!(calls[0].name, "dice.roll");
+            assert_eq!(calls[1].arguments["sides"], 6);
+        }
+        other => panic!("应转成并行只读批次，实际 {other:?}"),
+    }
 }
 
 #[tokio::test]

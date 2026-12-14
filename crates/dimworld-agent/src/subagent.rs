@@ -858,6 +858,8 @@ mod tests {
             repeat_warn_at: 3,
             repeat_refuse_at: 12,
             spill_threshold_bytes: 32 * 1024,
+            dynamic_tools: false,
+            plan_first: false,
         }
     }
 

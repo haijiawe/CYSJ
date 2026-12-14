@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::timeout;
 
@@ -330,6 +330,10 @@ impl AgentRuntime {
         let mut error = None;
         let mut status = None;
         let mut repeat_counts = RepeatCounts::new();
+        // 动态工具发现：模型用 tool.search 捞出来的工具名，只活在本次运行里。
+        let mut discovered: Vec<String> = Vec::new();
+        // 待办从已有步骤里恢复，恢复/续跑不必额外存字段。
+        let mut todos: Vec<String> = crate::kernel::todos_from_steps(&steps);
         // 压缩失败后先冷却几步再试，避免每一步都花一次模型调用去撞同一个墙。
         let mut compaction_failed_at: Option<usize> = None;
 
@@ -514,10 +518,15 @@ impl AgentRuntime {
                 goal: request.goal.clone(),
                 system: request.system.clone(),
                 history,
-                tools: self.registry.specs(),
+                tools: if self.policy.dynamic_tools {
+                    crate::kernel::visible_specs(&self.registry.specs(), &discovered)
+                } else {
+                    self.registry.specs()
+                },
                 steps: steps[compacted_steps..].to_vec(),
                 step: index,
                 context_note: context_note.clone(),
+                todos: crate::kernel::render_todos(&todos),
             };
             if !self.hooks.is_empty() {
                 match self.hooks.run_request(index, &planner_request) {
@@ -726,6 +735,109 @@ impl AgentRuntime {
                         break;
                     }
 
+                    // 内置：工具发现。不碰 registry，直接把匹配项加进可见清单。
+                    if tool == crate::kernel::TOOL_SEARCH {
+                        tool_calls += 1;
+                        let query = arguments
+                            .get("query")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        let limit = arguments
+                            .get("limit")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(6) as usize;
+                        let matches = crate::kernel::search_specs(
+                            &self.registry.specs(),
+                            &query,
+                            limit,
+                        );
+                        for spec in &matches {
+                            if !discovered.iter().any(|name| name == &spec.name) {
+                                discovered.push(spec.name.clone());
+                            }
+                        }
+                        let output = json!({
+                            "query": query,
+                            "count": matches.len(),
+                            "matches": matches
+                                .iter()
+                                .map(|spec| json!({
+                                    "name": spec.name,
+                                    "description": spec.description,
+                                    "input_schema": spec.input_schema,
+                                }))
+                                .collect::<Vec<_>>(),
+                            "note": if matches.is_empty() {
+                                "没有匹配的工具；换个关键词，或直接用核心工具"
+                            } else {
+                                "已加入本次运行的可见清单，可以直接调用"
+                            },
+                        });
+                        push_step(
+                            &mut steps,
+                            &events,
+                            AgentStep {
+                                index,
+                                thought,
+                                action: AgentAction::Tool {
+                                    name: tool.clone(),
+                                    arguments: arguments.clone(),
+                                },
+                                observation: Some(output),
+                                error: None,
+                                duration_ms: step_started.elapsed().as_millis() as u64,
+                            },
+                            &run_id,
+                            &request.goal,
+                            started_at_ms,
+                            &limits,
+                            &usage,
+                            tool_calls,
+                        );
+                        continue;
+                    }
+                    // 内置：待办。整份覆盖，写进 observation 供恢复时重建。
+                    if tool == crate::kernel::TODO_WRITE {
+                        tool_calls += 1;
+                        let (output, error) = match crate::kernel::parse_todos(&arguments) {
+                            Ok(items) => {
+                                todos = items.clone();
+                                (
+                                    json!({"ok": true, "count": items.len(), "items": items}),
+                                    None,
+                                )
+                            }
+                            Err(message) => (
+                                json!({"ok": false, "error": message.clone()}),
+                                Some(message),
+                            ),
+                        };
+                        push_step(
+                            &mut steps,
+                            &events,
+                            AgentStep {
+                                index,
+                                thought,
+                                action: AgentAction::Tool {
+                                    name: tool.clone(),
+                                    arguments: arguments.clone(),
+                                },
+                                observation: Some(output),
+                                error,
+                                duration_ms: step_started.elapsed().as_millis() as u64,
+                            },
+                            &run_id,
+                            &request.goal,
+                            started_at_ms,
+                            &limits,
+                            &usage,
+                            tool_calls,
+                        );
+                        continue;
+                    }
+
                     let Some(tool_impl) = self.registry.get(&tool) else {
                         push_step(
                             &mut steps,
@@ -752,6 +864,70 @@ impl AgentRuntime {
                     };
 
                     let spec = tool_impl.spec();
+                    // 动态发现模式：没被发现的工具不让调，逼模型先搜一次，
+                    // 而不是凭记忆猜一个名字。
+                    if self.policy.dynamic_tools
+                        && !crate::kernel::CORE_TOOLS.contains(&tool.as_str())
+                        && !discovered.iter().any(|name| name == &tool)
+                    {
+                        push_step(
+                            &mut steps,
+                            &events,
+                            AgentStep {
+                                index,
+                                thought,
+                                action: AgentAction::Denied {
+                                    name: tool.clone(),
+                                    reason: "该工具尚未被发现".into(),
+                                },
+                                observation: Some(json!({
+                                    "error": format!("工具 {tool} 不在当前可见清单里"),
+                                    "hint": "先用 tool.search 搜关键词，把要用的工具捞出来再调用",
+                                })),
+                                error: Some(format!(
+                                    "工具 {tool} 未发现；先调用 tool.search"
+                                )),
+                                duration_ms: step_started.elapsed().as_millis() as u64,
+                            },
+                            &run_id,
+                            &request.goal,
+                            started_at_ms,
+                            &limits,
+                            &usage,
+                            tool_calls,
+                        );
+                        continue;
+                    }
+                    // 计划先行：写之前必须有一份待办。只要求“想过”，不要求写得漂亮。
+                    if self.policy.plan_first && spec.permission.is_write() && todos.is_empty() {
+                        push_step(
+                            &mut steps,
+                            &events,
+                            AgentStep {
+                                index,
+                                thought,
+                                action: AgentAction::Denied {
+                                    name: tool.clone(),
+                                    reason: "还没有计划".into(),
+                                },
+                                observation: Some(json!({
+                                    "error": "计划先行：第一次动手写之前需要先写待办",
+                                    "hint": "调用 todo.write，把这次要改的几件事按顺序写下来",
+                                })),
+                                error: Some(format!(
+                                    "计划先行：工具 {tool} 是写操作，但还没有 todo.write 计划"
+                                )),
+                                duration_ms: step_started.elapsed().as_millis() as u64,
+                            },
+                            &run_id,
+                            &request.goal,
+                            started_at_ms,
+                            &limits,
+                            &usage,
+                            tool_calls,
+                        );
+                        continue;
+                    }
                     if let Some(reason) = self.policy.tool_block_reason(&tool) {
                         push_step(
                             &mut steps,
@@ -1214,6 +1390,268 @@ impl AgentRuntime {
                             );
                         }
                     }
+                }
+                // 并行只读批次。写屏障：批次里只要出现写工具就整条拒掉，
+                // 让模型下一步单独走审批；只读工具按调用顺序返回结果。
+                AgentDecision::ToolBatch { calls, thought } => {
+                    if tool_calls + calls.len() > limits.max_tool_calls {
+                        status = Some(AgentStatus::MaxToolCalls);
+                        error = Some(format!(
+                            "工具调用次数达到上限 {}，停止",
+                            limits.max_tool_calls
+                        ));
+                        break;
+                    }
+                    emit(
+                        &events,
+                        AgentEvent::Progress {
+                            run_id: run_id.clone(),
+                            step: index,
+                            phase: "tool_batch".into(),
+                            tool: None,
+                        },
+                    );
+                    let batch_started = Instant::now();
+                    let total = calls.len();
+                    let mut slots: Vec<Option<(Value, Option<String>)>> =
+                        (0..total).map(|_| None).collect();
+                    let mut ready: Vec<(usize, ToolCall, crate::ToolSpec)> = Vec::new();
+                    for (slot, call) in calls.iter().enumerate() {
+                        let name = call.name.as_str();
+                        let spec = self.registry.get(name).map(|tool| tool.spec());
+                        let refusal = if let Some(reason) = self.policy.tool_block_reason(name) {
+                            Some(reason.to_string())
+                        } else if spec.is_none() {
+                            Some(format!("工具不存在: {name}"))
+                        } else if spec
+                            .as_ref()
+                            .is_some_and(|spec| spec.permission.is_write())
+                        {
+                            Some(
+                                "写工具不能进并行批次：写屏障要求单独下一步调用".to_string(),
+                            )
+                        } else if self.policy.dynamic_tools
+                            && !crate::kernel::CORE_TOOLS.contains(&name)
+                            && !discovered.iter().any(|item| item == name)
+                        {
+                            Some(format!("工具 {name} 尚未发现；先 tool.search"))
+                        } else {
+                            spec.as_ref()
+                                .and_then(|spec| {
+                                    spec.capabilities.iter().find(|capability| {
+                                        !self.policy.sandbox.allows(**capability)
+                                    })
+                                })
+                                .map(|capability| match capability {
+                                    ToolCapability::Network => {
+                                        "运行策略未允许网络能力".to_string()
+                                    }
+                                    ToolCapability::Process => {
+                                        "运行策略未允许子进程能力".to_string()
+                                    }
+                                    ToolCapability::Filesystem => {
+                                        "运行策略未允许文件系统能力".to_string()
+                                    }
+                                })
+                        };
+                        if let Some(reason) = refusal {
+                            slots[slot] = Some((
+                                json!({"refused": "batch", "tool": name, "reason": reason}),
+                                Some(reason),
+                            ));
+                            continue;
+                        }
+                        if let Some(spec) = spec {
+                            ready.push((slot, call.clone(), spec));
+                        }
+                    }
+                    // 重复守卫是顺序的：同一参数在一批里出现两次也要算两次。
+                    let mut runnable = Vec::new();
+                    for (slot, call, spec) in ready {
+                        let key = repeat_key(&call.name, &call.arguments);
+                        let attempt = {
+                            let count = repeat_counts.entry(key).or_insert(0);
+                            *count += 1;
+                            *count
+                        };
+                        if attempt >= self.policy.repeat_refuse_at.max(2) {
+                            slots[slot] = Some((
+                                json!({
+                                    "refused": "repeat_call",
+                                    "attempt": attempt,
+                                    "hint": "同一工具与同一参数重复太多次；换参数或换路径",
+                                }),
+                                Some(format!("{} 重复调用被拒", call.name)),
+                            ));
+                            continue;
+                        }
+                        runnable.push((slot, call, spec, attempt));
+                    }
+                    let remaining = deadline.saturating_sub(started.elapsed());
+                    let policy = self.policy.clone();
+                    let outcomes = futures_util::future::join_all(runnable.into_iter().map(
+                        |(slot, call, spec, attempt)| {
+                            let context = ToolContext {
+                                run_id: run_id.clone(),
+                                step: index,
+                                actor_id: request.actor_id.clone(),
+                                chat_id: request.chat_id.clone(),
+                            };
+                            let registry = Arc::clone(&self.registry);
+                            let hooks = self.hooks.clone();
+                            let cancellation = self.cancellation.clone();
+                            async move {
+                                let budget = Duration::from_millis(
+                                    spec.timeout_ms.unwrap_or(policy.tool_timeout_ms).max(1),
+                                );
+                                let deadline = remaining.min(budget);
+                                let started = Instant::now();
+                                let outcome = timeout(deadline, async {
+                                    match cancellation {
+                                        Some(cancellation) => {
+                                            tokio::select! {
+                                                result = registry.call(&call.name, call.arguments.clone(), &context) => Some(result),
+                                                _ = cancellation.cancelled() => None,
+                                            }
+                                        }
+                                        None => Some(
+                                            registry
+                                                .call(&call.name, call.arguments.clone(), &context)
+                                                .await,
+                                        ),
+                                    }
+                                })
+                                .await;
+                                (
+                                    slot,
+                                    call,
+                                    attempt,
+                                    started.elapsed().as_millis() as u64,
+                                    deadline,
+                                    outcome,
+                                    hooks,
+                                )
+                            }
+                        },
+                    ))
+                    .await;
+                    let mut failed = 0usize;
+                    for (slot, call, attempt, elapsed, deadline, outcome, hooks) in outcomes {
+                        tool_calls += 1;
+                        let entry = match outcome {
+                            Err(_) => {
+                                failed += 1;
+                                (
+                                    json!({
+                                        "error": format!("工具 {} 超时（{}ms）", call.name, deadline.as_millis()),
+                                        "timeout_ms": deadline.as_millis() as u64,
+                                    }),
+                                    Some(format!("工具 {} 超时", call.name)),
+                                )
+                            }
+                            Ok(Some(Err(err))) => {
+                                failed += 1;
+                                (
+                                    json!({"error": err.to_string()}),
+                                    Some(err.to_string()),
+                                )
+                            }
+                            Ok(None) => {
+                                failed += 1;
+                                (
+                                    json!({"error": "调用被取消"}),
+                                    Some("调用被取消".into()),
+                                )
+                            }
+                            Ok(Some(Ok(mut result))) => {
+                                if !hooks.is_empty() {
+                                    let hook_call = ToolCall {
+                                        name: call.name.clone(),
+                                        arguments: call.arguments.clone(),
+                                    };
+                                    match hooks.run_post_tool(index, &hook_call, result) {
+                                        Ok((next, _)) => result = next,
+                                        Err(err) => {
+                                            result = hook_failed_result(
+                                                &call.name,
+                                                "post-tool",
+                                                &err.to_string(),
+                                            );
+                                        }
+                                    }
+                                }
+                                if result.error.is_some() {
+                                    failed += 1;
+                                }
+                                verification.record(
+                                    &call.name,
+                                    Some(&result.output),
+                                    result.error.as_deref(),
+                                );
+                                let output = result.output.clone();
+                                (output, result.error.clone())
+                            }
+                        };
+                        // 大输出照样落盘，批次也不例外。
+                        let (mut output, mut error) = entry;
+                        {
+                            let mut probe = crate::ToolResult {
+                                tool: call.name.clone(),
+                                ok: error.is_none(),
+                                output: output.clone(),
+                                error: error.clone(),
+                                duration_ms: elapsed,
+                                code: None,
+                                hook_rewrites: Vec::new(),
+                            };
+                            self.decorate_tool_result(&run_id, index, &call.name, attempt, &mut probe)
+                                .await;
+                            output = probe.output;
+                            error = probe.error;
+                        }
+                        slots[slot] = Some((output, error));
+                    }
+                    if verification.is_clear() {
+                        repair_attempts = 0;
+                    }
+                    let results: Vec<Value> = calls
+                        .iter()
+                        .zip(slots.into_iter())
+                        .map(|(call, slot)| {
+                            let (output, error) =
+                                slot.unwrap_or((json!({"error": "未执行"}), Some("未执行".into())));
+                            json!({
+                                "tool": call.name,
+                                "ok": error.is_none(),
+                                "observation": output,
+                                "error": error,
+                            })
+                        })
+                        .collect();
+                    push_step(
+                        &mut steps,
+                        &events,
+                        AgentStep {
+                            index,
+                            thought,
+                            action: AgentAction::ToolBatch {
+                                calls: calls.clone(),
+                            },
+                            observation: Some(json!({
+                                "parallel": true,
+                                "count": results.len(),
+                                "results": results,
+                            })),
+                            error: (failed > 0).then(|| format!("{failed} 个调用失败")),
+                            duration_ms: batch_started.elapsed().as_millis() as u64,
+                        },
+                        &run_id,
+                        &request.goal,
+                        started_at_ms,
+                        &limits,
+                        &usage,
+                        tool_calls,
+                    );
                 }
             }
         }

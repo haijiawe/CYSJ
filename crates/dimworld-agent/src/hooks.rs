@@ -739,6 +739,7 @@ mod tests {
             steps: vec![],
             step: 1,
             context_note: None,
+            todos: None,
         }
     }
 

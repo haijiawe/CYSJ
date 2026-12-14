@@ -758,6 +758,13 @@ async fn prepare_run(
         auto_repair,
         max_repair_attempts,
         tool_profile,
+        // 工具多的时候只把核心工具和搜索结果给模型，省提示词也省走神。
+        dynamic_tools: matches!(
+            tool_profile,
+            AgentToolProfile::All | AgentToolProfile::General | AgentToolProfile::Engineering
+        ),
+        // 能写就先落计划：先 todo.write，再动文件。
+        plan_first: body.allow_write.unwrap_or(false),
         ..AgentPolicy::default()
     };
     let estimated = (max_output_tokens as u64).saturating_mul(max_steps as u64);
@@ -771,6 +778,27 @@ async fn prepare_run(
         .model
         .clone()
         .unwrap_or_else(|| state.engine.config.model.clone());
+    // D01：把这次运行所处的机器、工具链、提交和工具数量落一份环境快照。
+    {
+        let data_root = state.engine.store.root().to_path_buf();
+        let workspace = state.agent_workspace.clone();
+        let run_id_for_env = run_id.clone();
+        let model_for_env = model_name.clone();
+        let profile_label = tool_profile.as_str().to_string();
+        let tool_count = registry.specs().len();
+        tokio::task::spawn_blocking(move || {
+            let snapshot = env::EnvironmentSnapshot {
+                run_id: &run_id_for_env,
+                workspace: &workspace,
+                model: &model_for_env,
+                tool_profile: &profile_label,
+                tool_count,
+            };
+            if let Some(path) = env::write(&data_root, snapshot) {
+                tracing::debug!(path = %path.display(), "environment.json 已写入");
+            }
+        });
+    }
     let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name.clone())
         .with_limits(max_output_tokens, 0.2)
         .with_reasoning_effort(role_profile.reasoning_effort.clone())
@@ -1093,6 +1121,13 @@ async fn prepare_resume(
         auto_repair,
         max_repair_attempts,
         tool_profile,
+        // 工具多的时候只把核心工具和搜索结果给模型，省提示词也省走神。
+        dynamic_tools: matches!(
+            tool_profile,
+            AgentToolProfile::All | AgentToolProfile::General | AgentToolProfile::Engineering
+        ),
+        // 能写就先落计划：先 todo.write，再动文件。
+        plan_first: body.allow_write.unwrap_or(false),
         ..AgentPolicy::default()
     };
     let mut registry = match filter_registry_by_profile(build_registry(state)?, tool_profile) {
@@ -1286,6 +1321,13 @@ async fn prepare_continue(
         auto_repair,
         max_repair_attempts,
         tool_profile,
+        // 工具多的时候只把核心工具和搜索结果给模型，省提示词也省走神。
+        dynamic_tools: matches!(
+            tool_profile,
+            AgentToolProfile::All | AgentToolProfile::General | AgentToolProfile::Engineering
+        ),
+        // 能写就先落计划：先 todo.write，再动文件。
+        plan_first: body.allow_write.unwrap_or(false),
         ..AgentPolicy::default()
     };
     let mut registry = match filter_registry_by_profile(build_registry(state)?, tool_profile) {
@@ -2856,6 +2898,14 @@ impl ContextCompactor for LlmContextCompactor {
                 dimworld_agent::AgentAction::Denied { name, reason } => {
                     transcript.push_str(&format!("被拒绝 {name}：{}\n", clip_text(reason, 200)));
                 }
+                dimworld_agent::AgentAction::ToolBatch { calls } => {
+                    let names = calls
+                        .iter()
+                        .map(|call| call.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join("、");
+                    transcript.push_str(&format!("并行调用 {names}\n"));
+                }
             }
             if let Some(observation) = step.observation.as_ref() {
                 transcript.push_str(&format!(
@@ -3294,6 +3344,8 @@ impl Tool for SummaryCreateTool {
     }
 }
 
+mod env;
+pub(crate) mod jobs;
 mod media;
 pub(crate) use media::*;
 

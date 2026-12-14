@@ -448,6 +448,8 @@ pub(crate) async fn pinned_client(url: &Url) -> Result<reqwest::Client, ToolErro
 
 pub fn general_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
     let workspace = Workspace::new(root.to_path_buf())?;
+    // 作业记录和日志放系统临时目录：不污染用户项目，也不跨机器同步。
+    let jobs_root = std::env::temp_dir().join("dimworld-agent-jobs");
     let tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(WebSearchTool {}),
         Arc::new(WebFetchTool {}),
@@ -476,6 +478,22 @@ pub fn general_tools(root: &Path) -> Result<Vec<Arc<dyn Tool>>, String> {
             workspace: workspace.clone(),
         }),
         Arc::new(ShellRunTool {
+            workspace: workspace.clone(),
+        }),
+        Arc::new(crate::agent::jobs::JobStartTool {
+            root: jobs_root.clone(),
+            workspace: workspace.clone(),
+        }),
+        Arc::new(crate::agent::jobs::JobStatusTool {
+            root: jobs_root.clone(),
+            workspace: workspace.clone(),
+        }),
+        Arc::new(crate::agent::jobs::JobLogsTool {
+            root: jobs_root.clone(),
+            workspace: workspace.clone(),
+        }),
+        Arc::new(crate::agent::jobs::JobStopTool {
+            root: jobs_root,
             workspace: workspace.clone(),
         }),
     ];

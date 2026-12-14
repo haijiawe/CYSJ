@@ -343,6 +343,8 @@ fn policy(max_steps: usize, max_tool_calls: usize, allow_write: bool) -> AgentPo
         repeat_warn_at: 3,
         repeat_refuse_at: 12,
         spill_threshold_bytes: 32 * 1024,
+        dynamic_tools: false,
+        plan_first: false,
     }
 }
 
@@ -799,6 +801,9 @@ async fn run_case_with_planner(task: EvalTask, planner: Arc<dyn AgentPlanner>) -
     for step in &run.steps {
         match &step.action {
             AgentAction::Tool { name, .. } => actual_tools.push(name.clone()),
+            AgentAction::ToolBatch { calls } => {
+                actual_tools.extend(calls.iter().map(|call| call.name.clone()));
+            }
             AgentAction::Denied { .. } => denied += 1,
             AgentAction::Invalid { .. } => invalid_steps += 1,
             AgentAction::Finish { .. } => {}

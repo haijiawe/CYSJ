@@ -468,24 +468,42 @@ pub async fn start_oauth(
         .get("oauth")
         .and_then(Value::as_object)
         .ok_or_else(|| bad_request("该 MCP server 没有 oauth 配置"))?;
-    let authorization_url = oauth
-        .get("authorization_url")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|url| !url.is_empty())
-        .ok_or_else(|| bad_request("MCP OAuth 缺少 authorization_url"))?;
-    let client_id = oauth
-        .get("client_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
+    let read_text = |key: &str| {
+        oauth
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    };
+    let client_id = read_text("client_id")
         .ok_or_else(|| bad_request("MCP OAuth 缺少 client_id"))?;
-    if oauth
-        .get("token_url")
-        .and_then(Value::as_str)
-        .is_none_or(|url| url.trim().is_empty())
-    {
-        return Err(bad_request("MCP OAuth 缺少 token_url"));
+    let mut authorization_url = read_text("authorization_url");
+    let mut token_url = read_text("token_url");
+    // RFC 9728：配置里没写端点时，从 server 的 URL 反查受保护资源元数据，
+    // 再顺着 authorization_servers 拿到授权服务器元数据。发现的端点会写回
+    // 配置，因为回调阶段只读配置、拿不到这次请求里的内存值。
+    if authorization_url.is_none() || token_url.is_none() {
+        let resource = server
+            .get("url")
+            .or_else(|| server.get("endpoint"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .ok_or_else(|| {
+                bad_request("MCP OAuth 缺少端点，且该 server 没有 url 可供自动发现")
+            })?;
+        let endpoints = discover_oauth_endpoints(resource)
+            .await
+            .map_err(|err| bad_request(format!("OAuth 端点发现失败: {err}")))?;
+        authorization_url = authorization_url.or_else(|| Some(endpoints.authorization_url.clone()));
+        token_url = token_url.or_else(|| Some(endpoints.token_url.clone()));
+        persist_oauth_endpoints(&state, &effective, &endpoints).await?;
+    }
+    let authorization_url = authorization_url
+        .ok_or_else(|| bad_request("MCP OAuth 缺少 authorization_url，自动发现也没有结果"))?;
+    if token_url.is_none() {
+        return Err(bad_request("MCP OAuth 缺少 token_url，自动发现也没有结果"));
     }
     let redirect_uri = body
         .redirect_uri
@@ -529,11 +547,11 @@ pub async fn start_oauth(
         );
     }
 
-    let mut url = Url::parse(authorization_url)
+    let mut url = Url::parse(&authorization_url)
         .map_err(|err| bad_request(format!("MCP authorization_url 无效: {err}")))?;
     url.query_pairs_mut()
         .append_pair("response_type", "code")
-        .append_pair("client_id", client_id)
+        .append_pair("client_id", &client_id)
         .append_pair("redirect_uri", &redirect_uri)
         .append_pair("state", &state_token)
         .append_pair("code_challenge", &code_challenge)
@@ -555,6 +573,134 @@ pub async fn start_oauth(
         "state": state_token,
         "pkce": "S256",
     })))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OAuthEndpoints {
+    pub authorization_url: String,
+    pub token_url: String,
+}
+
+/// RFC 9728 的资源元数据 → RFC 8414 的授权服务器元数据，两跳都只认官方路径。
+///
+/// 路径变体两种写法都要试：`/.well-known/oauth-protected-resource/mcp` 是
+/// RFC 9728 对带路径资源的写法，而根路径就是不带后缀的那个。
+pub async fn discover_oauth_endpoints(resource: &str) -> Result<OAuthEndpoints, String> {
+    let resource_url =
+        Url::parse(resource).map_err(|err| format!("MCP server url 无效: {err}"))?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|err| format!("创建 HTTP 客户端失败: {err}"))?;
+    let resource_meta = fetch_json_first(
+        &client,
+        well_known_urls(&resource_url, "oauth-protected-resource"),
+    )
+    .await?;
+    let issuer = resource_issuer(&resource_meta)?;
+    let issuer_url = Url::parse(issuer).map_err(|err| format!("authorization_servers 无效: {err}"))?;
+    let auth_meta = fetch_json_first(
+        &client,
+        well_known_urls(&issuer_url, "oauth-authorization-server"),
+    )
+    .await?;
+    let authorization_url = auth_meta
+        .get("authorization_endpoint")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .ok_or_else(|| "授权服务器元数据缺少 authorization_endpoint".to_string())?;
+    let token_url = auth_meta
+        .get("token_endpoint")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .ok_or_else(|| "授权服务器元数据缺少 token_endpoint".to_string())?;
+    Ok(OAuthEndpoints {
+        authorization_url: authorization_url.to_string(),
+        token_url: token_url.to_string(),
+    })
+}
+
+fn resource_issuer(metadata: &Value) -> Result<&str, String> {
+    metadata
+        .get("authorization_servers")
+        .and_then(Value::as_array)
+        .and_then(|servers| servers.first())
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|issuer| !issuer.is_empty())
+        .ok_or_else(|| "资源元数据缺少 authorization_servers".to_string())
+}
+
+pub(crate) fn well_known_urls(base: &Url, name: &str) -> Vec<Url> {
+    let mut candidates = Vec::new();
+    let path = base.path().trim_end_matches('/');
+    if let Ok(mut url) = base.join(&format!("/.well-known/{name}{path}")) {
+        url.set_query(None);
+        url.set_fragment(None);
+        candidates.push(url);
+    }
+    if !path.is_empty() {
+        if let Ok(mut url) = base.join(&format!("/.well-known/{name}")) {
+            url.set_query(None);
+            url.set_fragment(None);
+            if !candidates.contains(&url) {
+                candidates.push(url);
+            }
+        }
+    }
+    candidates
+}
+
+async fn fetch_json_first(client: &reqwest::Client, urls: Vec<Url>) -> Result<Value, String> {
+    let mut errors = Vec::new();
+    for url in urls {
+        match client
+            .get(url.clone())
+            .header(reqwest::header::ACCEPT, "application/json")
+            .send()
+            .await
+        {
+            Ok(response) if response.status().is_success() => {
+                return response
+                    .json::<Value>()
+                    .await
+                    .map_err(|err| format!("{url} 返回的不是合法 JSON: {err}"));
+            }
+            Ok(response) => errors.push(format!("{url} 返回 {}", response.status())),
+            Err(err) => errors.push(format!("{url} 请求失败: {err}")),
+        }
+    }
+    Err(errors.join("；"))
+}
+
+async fn persist_oauth_endpoints(
+    state: &Arc<ApiState>,
+    name: &str,
+    endpoints: &OAuthEndpoints,
+) -> Result<(), ApiError> {
+    let _guard = CONFIG_LOCK.lock().await;
+    let path = config_path(state)?;
+    let _file_lock = acquire_config_write_lock(&path).await?;
+    let mut root = read_config(&path)?;
+    let Some((effective, mut server)) = find_server_value(&root, name)? else {
+        return Ok(());
+    };
+    let Some(oauth) = server.get_mut("oauth").and_then(Value::as_object_mut) else {
+        return Ok(());
+    };
+    oauth.insert(
+        "authorization_url".into(),
+        Value::String(endpoints.authorization_url.clone()),
+    );
+    oauth.insert(
+        "token_url".into(),
+        Value::String(endpoints.token_url.clone()),
+    );
+    upsert_server_value(&mut root, &effective, server)?;
+    write_config_atomic(&path, &root)?;
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -1907,6 +2053,35 @@ fn bad_request(message: impl Into<String>) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn well_known_urls_try_path_variant_then_root() {
+        let base = Url::parse("https://mcp.example.com/mcp/v1").unwrap();
+        let urls = well_known_urls(&base, "oauth-protected-resource");
+        assert_eq!(
+            urls.iter().map(|url| url.as_str()).collect::<Vec<_>>(),
+            vec![
+                "https://mcp.example.com/.well-known/oauth-protected-resource/mcp/v1",
+                "https://mcp.example.com/.well-known/oauth-protected-resource",
+            ]
+        );
+        let root = Url::parse("https://mcp.example.com/").unwrap();
+        let urls = well_known_urls(&root, "oauth-authorization-server");
+        assert_eq!(urls.len(), 1);
+        assert_eq!(
+            urls[0].as_str(),
+            "https://mcp.example.com/.well-known/oauth-authorization-server"
+        );
+    }
+
+    #[test]
+    fn resource_metadata_issuer_is_the_first_authorization_server() {
+        let meta = json!({"resource": "https://mcp.example.com/mcp",
+            "authorization_servers": ["https://auth.example.com", "https://backup.example.com"]});
+        assert_eq!(resource_issuer(&meta).unwrap(), "https://auth.example.com");
+        assert!(resource_issuer(&json!({"authorization_servers": []})).is_err());
+        assert!(resource_issuer(&json!({})).is_err());
+    }
 
     #[test]
     fn upsert_updates_existing_server_and_appends_new_one() {

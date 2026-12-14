@@ -14,7 +14,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
     AgentAction, AgentDecision, AgentError, AgentEvent, AgentHistoryMessage, AgentPlanner,
-    AgentStep, AgentUsage, PlannerOutput, PlannerRequest,
+    AgentStep, AgentUsage, PlannerOutput, PlannerRequest, ToolCall,
 };
 
 /// 原生规划提示词里 observation 的总预算。正常任务不截断；只有历史工具输出
@@ -241,15 +241,25 @@ impl NativeToolPlanner {
             .filter(|call| !call.name.trim().is_empty())
             .collect();
         if calls.len() > 1 {
-            let names = calls
-                .iter()
-                .map(|call| call.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(AgentError::InvalidDecision(format!(
-                "原生工具调用一次只能返回一个工具，模型返回了 {} 个: {names}",
-                calls.len()
-            )));
+            // 多家提供商会一次返回多个 tool call。以前这是硬错误，
+            // 现在当成并行只读批次交给运行层：只读并发，写会被写屏障挡回去。
+            let calls = calls
+                .into_iter()
+                .filter(|call| !call.name.trim().is_empty())
+                .map(|call| {
+                    Ok(ToolCall {
+                        name: call.name.trim().to_string(),
+                        arguments: parse_tool_arguments(&call.arguments)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, AgentError>>()?;
+            return Ok(PlannerOutput {
+                decision: AgentDecision::ToolBatch {
+                    calls,
+                    thought: non_empty(&content),
+                },
+                usage,
+            });
         }
         if let Some(call) = calls.pop() {
             let name = call.name.trim().to_string();
@@ -590,6 +600,17 @@ fn build_native_messages_with_budget(
         "user",
         format!("目标：\n{}", request.goal.trim()),
     ));
+    if let Some(todos) = request
+        .todos
+        .as_deref()
+        .map(str::trim)
+        .filter(|todos| !todos.is_empty())
+    {
+        messages.push(InMessage::new(
+            "user",
+            format!("当前待办（你自己写的，按顺序做；做完一项就更新）：\n{todos}"),
+        ));
+    }
     let observation_limit = prompt_observation_budget_with_context(request, context_chars);
     // 把上一轮 assistant tool_call 和工具返回按原生协议回喂，模型才能看到
     // “我调用过什么、工具真实返回了什么”，而不是只看到一段文字摘要。
@@ -624,6 +645,35 @@ fn build_native_messages_with_budget(
             ));
             messages.push(InMessage::tool_result(call_id, name.clone(), payload));
         }
+        if let AgentAction::ToolBatch { calls } = &step.action {
+            let results = step
+                .observation
+                .as_ref()
+                .and_then(|value| value.get("results"))
+                .and_then(Value::as_array);
+            for (slot, call) in calls.iter().enumerate() {
+                let payload = results
+                    .and_then(|results| results.get(slot))
+                    .map(|entry| {
+                        entry
+                            .get("observation")
+                            .cloned()
+                            .unwrap_or_else(|| entry.clone())
+                    })
+                    .unwrap_or_else(|| json!({"error": "未执行"}));
+                let call_id = format!("call_{}_{}", step.index, slot);
+                messages.push(InMessage::tool_call(
+                    call_id.clone(),
+                    call.name.clone(),
+                    call.arguments.to_string(),
+                ));
+                messages.push(InMessage::tool_result(
+                    call_id,
+                    call.name.clone(),
+                    payload.to_string(),
+                ));
+            }
+        }
     }
     messages.push(InMessage::new(
         "user",
@@ -651,6 +701,7 @@ fn build_messages_with_budget(
         "你是 Agent 运行层的决策器。你每一步只能输出一个 JSON 对象，不要 Markdown，不要解释 JSON 之外的文字。\n\
          你只能使用下面列出的工具；不要虚构工具，不要伪造 observation。\n\
          工具调用格式：{\"action\":\"tool\",\"tool\":\"工具名\",\"arguments\":{...},\"thought\":\"可选\"}\n\
+         并行只读格式：{\"action\":\"tool_batch\",\"calls\":[{\"name\":\"工具名\",\"arguments\":{...}}],\"thought\":\"可选\"}（只放互不依赖的读取；写操作必须单独下一步）\n\
          完成格式：{\"action\":\"finish\",\"answer\":\"给用户的最终答复\",\"thought\":\"可选\"}\n\
          规则：\n\
          1. 需要外部信息或副作用时调用工具；能直接回答时 finish。\n\
@@ -674,8 +725,15 @@ fn build_messages_with_budget(
         .filter(|note| !note.is_empty())
         .map(|note| format!("更早的上下文笔记（已压缩；当作已经发生的事实）：\n{note}\n\n"))
         .unwrap_or_default();
+    let todos = request
+        .todos
+        .as_deref()
+        .map(str::trim)
+        .filter(|todos| !todos.is_empty())
+        .map(|todos| format!("当前待办（你自己写的）：\n{todos}\n\n"))
+        .unwrap_or_default();
     let user = format!(
-        "{note}目标：\n{}\n\n已完成步骤：\n{}\n\n现在是第 {} 步。只输出下一步 JSON。",
+        "{note}{todos}目标：\n{}\n\n已完成步骤：\n{}\n\n现在是第 {} 步。只输出下一步 JSON。",
         request.goal.trim(),
         render_steps(
             &request.steps,
@@ -785,6 +843,14 @@ fn render_steps(steps: &[AgentStep], observation_limit: Option<usize>) -> String
             crate::AgentAction::Denied { name, reason } => {
                 out.push_str(&format!("{} 被拒绝：{}", name, truncate_chars(reason, 300)));
             }
+            crate::AgentAction::ToolBatch { calls } => {
+                let names = calls
+                    .iter()
+                    .map(|call| call.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("、");
+                out.push_str(&format!("并行调用 {names}"));
+            }
         }
         if let Some(observation) = &step.observation {
             let text = observation.to_string();
@@ -878,6 +944,7 @@ mod tests {
             steps: Vec::new(),
             step: 0,
             context_note: None,
+            todos: None,
         };
         let messages = build_native_messages(&request);
         assert_eq!(messages[0].role, "system");
@@ -908,6 +975,7 @@ mod tests {
             steps: Vec::new(),
             step: 0,
             context_note: None,
+            todos: None,
         };
         let without_image = PlannerRequest {
             goal: "总结".into(),
@@ -917,6 +985,7 @@ mod tests {
             steps: Vec::new(),
             step: 0,
             context_note: None,
+            todos: None,
         };
         for messages in [
             build_native_messages(&with_image),
@@ -980,6 +1049,7 @@ mod tests {
             steps,
             step: 1,
             context_note: None,
+            todos: None,
         };
         assert_eq!(prompt_observation_budget(&request), None);
         for prompt in [build_native_messages(&request), build_messages(&request)] {
@@ -1024,6 +1094,7 @@ mod tests {
             steps,
             step: 10,
             context_note: None,
+            todos: None,
         };
 
         let native_chars: usize = build_native_messages(&request)

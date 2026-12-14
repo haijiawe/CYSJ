@@ -20,6 +20,7 @@ pub mod compaction;
 pub mod context;
 pub mod goal;
 pub mod hooks;
+pub mod kernel;
 pub mod mcp;
 #[path = "mcp/config.rs"]
 pub mod mcp_config;
@@ -381,6 +382,15 @@ pub enum AgentDecision {
         #[serde(default)]
         thought: Option<String>,
     },
+    /// 并行只读批次：模型一次给多个互不依赖的读取动作。
+    /// 运行层只并发执行只读工具；批次里出现写工具会被拒绝，逼迫它单独下一步写。
+    #[serde(alias = "tools", alias = "batch")]
+    ToolBatch {
+        #[serde(default)]
+        calls: Vec<ToolCall>,
+        #[serde(default)]
+        thought: Option<String>,
+    },
     Finish {
         answer: String,
         #[serde(default)]
@@ -408,6 +418,28 @@ impl AgentDecision {
                     return Err(AgentError::InvalidDecision("finish.answer 不能为空".into()));
                 }
             }
+            Self::ToolBatch { calls, .. } => {
+                if calls.is_empty() {
+                    return Err(AgentError::InvalidDecision("tool_batch.calls 不能为空".into()));
+                }
+                if calls.len() > 8 {
+                    return Err(AgentError::InvalidDecision(
+                        "tool_batch.calls 一次最多 8 个".into(),
+                    ));
+                }
+                for call in calls {
+                    if call.name.trim().is_empty() {
+                        return Err(AgentError::InvalidDecision(
+                            "tool_batch 里的工具名不能为空".into(),
+                        ));
+                    }
+                    if !call.arguments.is_object() {
+                        return Err(AgentError::InvalidDecision(
+                            "tool_batch 每个 arguments 必须是 JSON 对象".into(),
+                        ));
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -432,6 +464,9 @@ pub struct PlannerRequest {
     /// 已经压缩出的上下文笔记。规划器要把它放在“更早发生的事”位置，
     /// 不能当成用户刚说的话。
     pub context_note: Option<String>,
+    /// 模型自己用 `todo.write` 维护的待办。每步原样带回提示词，
+    /// 让长任务不必靠翻历史记住计划。
+    pub todos: Option<String>,
 }
 
 /// 规划器输出：决策 + 本轮模型 usage。
@@ -574,6 +609,9 @@ fn default_repair_attempts() -> usize {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentAction {
     Tool { name: String, arguments: Value },
+    /// 一次并行执行多个只读工具。运行层保证：只读并发、遇写即拒，
+    /// 写操作必须单独下一步调用，形成写屏障。
+    ToolBatch { calls: Vec<ToolCall> },
     Finish { answer: String },
     Invalid { message: String },
     Denied { name: String, reason: String },
@@ -814,6 +852,11 @@ pub struct AgentPolicy {
     pub repeat_refuse_at: usize,
     /// 单条工具输出超过这个字节数就落盘，只把预览和前缀路径喂回模型。
     pub spill_threshold_bytes: usize,
+    /// 动态工具发现：规划器只看核心工具 + 已发现工具，另给一个 `tool.search`
+    /// 让模型自己把需要的工具捞出来。工具多时能显著缩短提示词。
+    pub dynamic_tools: bool,
+    /// 计划先行：在第一次写工具之前必须先落一份待办（`todo.write`）。
+    pub plan_first: bool,
 }
 
 impl AgentPolicy {
@@ -847,6 +890,8 @@ impl Default for AgentPolicy {
             repeat_warn_at: 3,
             repeat_refuse_at: 12,
             spill_threshold_bytes: 32 * 1024,
+            dynamic_tools: false,
+            plan_first: false,
         }
     }
 }
