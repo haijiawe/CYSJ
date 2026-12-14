@@ -633,6 +633,8 @@ fn detect_scene_destination(input: &str) -> Option<String> {
     const VERBS: &[&str] = &[
         "进入",
         "走进",
+        "走向",
+        "往",
         "钻进",
         "穿过",
         "爬进",
@@ -733,7 +735,7 @@ fn detect_scene_destination(input: &str) -> Option<String> {
             // 目的动作；在第一个动作词处截断，避免把整句当成地名。
             for stop in [
                 "检查", "查看", "巡查", "巡视", "搜查", "调查", "探查", "观察", "盯着", "守着",
-                "等", "找", "对", "看", "问", "说", "然后", "再", "继续", "把", "将", "并",
+                "等", "找", "对", "看", "问", "说", "然后", "再", "继续", "把", "将", "并", "走",
             ] {
                 if let Some(index) = destination.find(stop) {
                     if index > 0 {
@@ -1308,6 +1310,15 @@ mod tests {
         assert_eq!(
             detect_scene_destination("我和霍恩回齿轮室找福斯对时间。").as_deref(),
             Some("齿轮室")
+        );
+        // 小说里最常见的两种写法：「往码头走去」「走向码头」。
+        assert_eq!(
+            detect_scene_destination("我起身推开木门，沿着石阶往码头走去。").as_deref(),
+            Some("码头")
+        );
+        assert_eq!(
+            detect_scene_destination("我把刀收回鞘里，走向钟楼。").as_deref(),
+            Some("钟楼")
         );
         assert_eq!(detect_scene_destination("我抬手示意工人把灯压暗。"), None);
 
