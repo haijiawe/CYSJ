@@ -379,6 +379,8 @@ mod performance;
 mod recall;
 #[path = "creation/research.rs"]
 mod research;
+#[path = "tokenizer.rs"]
+pub mod tokenizer;
 
 pub use agent::{ProviderRegistry, WatchService, spawn_watch_worker};
 pub use agent_approval::AgentApprovalHub;

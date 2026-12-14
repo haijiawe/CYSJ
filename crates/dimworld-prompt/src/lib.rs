@@ -99,6 +99,8 @@ pub struct PromptSettings {
     pub world_info_budget_ratio: f32,
     pub scan_depth: usize,
     pub tokenizer: TokenizerKind,
+    /// 估算乘子（见 `TokenizerCalibration`）；1.0 表示未校准。
+    pub estimate_scale: f32,
     pub recursive_world_info: bool,
     pub max_recursion_steps: usize,
     /// 大于 0 时，首次扫描激活数不足就逐步加深聊天窗口重扫，直到达到该数量或深度上限。
@@ -144,6 +146,7 @@ impl Default for PromptSettings {
             world_info_budget_ratio: 0.25,
             scan_depth: 2,
             tokenizer: TokenizerKind::O200k,
+            estimate_scale: 1.0,
             recursive_world_info: false,
             max_recursion_steps: 3,
             min_activations: 0,
@@ -322,6 +325,135 @@ pub fn count_tokens(text: &str, tokenizer: TokenizerKind) -> usize {
         }
         TokenizerKind::O200k => tiktoken_rs::o200k_base_singleton().count_with_special_tokens(text),
     }
+}
+
+/// `estimate_tokens` 的校准版本：`scale` 是"实测 tokens / 估算 tokens"的乘子。
+/// `scale = 1.0` 与 `estimate_tokens` 逐位一致，所以没校准过的模型行为不变。
+pub fn estimate_tokens_scaled(text: &str, scale: f32) -> usize {
+    let base = estimate_tokens(text);
+    if !scale.is_finite() || (scale - 1.0).abs() < f32::EPSILON {
+        return base;
+    }
+    ((base as f32) * scale).round().max(1.0) as usize
+}
+
+/// 统一计数入口：精确编码不看 `scale`（它本来就是准的），估算按 `scale` 纠偏。
+pub fn count_tokens_scaled(text: &str, tokenizer: TokenizerKind, scale: f32) -> usize {
+    match tokenizer {
+        TokenizerKind::Estimate => estimate_tokens_scaled(text, scale),
+        exact => count_tokens(text, exact),
+    }
+}
+
+/// 校准结果的落盘文件名（相对数据目录）；CLI 与 API 共用同一份。
+pub const CALIBRATION_FILE: &str = "tokenizer-calibration.json";
+
+/// 认不出模型族时的保守窗口。宁可提前摘要，也不要让预算永不触发。
+pub const FALLBACK_CONTEXT_WINDOW: usize = 131_072;
+
+/// 估算比例的在线校准。
+/// 上游返回的 `usage.prompt_tokens` 是这一轮 prompt 的真实 token 数，除以我们自己
+/// 的估算值就是这台模型的偏差；EWMA 收住抖动，落盘后下次启动生效。
+/// 只对同名模型生效——换模型等于换分词器，历史样本没有参考价值。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TokenizerCalibration {
+    pub model: String,
+    pub scale: f32,
+    pub samples: u64,
+}
+
+impl Default for TokenizerCalibration {
+    fn default() -> Self {
+        Self {
+            model: String::new(),
+            scale: 1.0,
+            samples: 0,
+        }
+    }
+}
+
+impl TokenizerCalibration {
+    /// 单次样本区间：超出多半是缓存命中或上游塞了额外内容，别让它带偏乘子。
+    const SAMPLE_MIN: f32 = 0.5;
+    const SAMPLE_MAX: f32 = 2.0;
+    const MIN_SCALE: f32 = 0.25;
+    const MAX_SCALE: f32 = 6.0;
+    /// 太短的 prompt 里固定开销占比高，样本噪声大，不参与校准。
+    const MIN_ESTIMATE: usize = 64;
+    const ALPHA: f32 = 0.2;
+
+    pub fn for_model(model: &str) -> Self {
+        Self {
+            model: model.to_string(),
+            ..Self::default()
+        }
+    }
+
+    /// 可直接用的乘子；文件被改坏时回落到 1.0，不让脏数据把预算放大。
+    pub fn scale(&self) -> f32 {
+        if self.scale.is_finite() {
+            self.scale.clamp(Self::MIN_SCALE, Self::MAX_SCALE)
+        } else {
+            1.0
+        }
+    }
+
+    /// 记一次观测；返回是否真的更新（样本不合格时不更新）。
+    pub fn observe(&mut self, estimated: usize, actual: usize) -> bool {
+        if estimated < Self::MIN_ESTIMATE || actual == 0 {
+            return false;
+        }
+        let ratio = (actual as f32 / estimated as f32).clamp(Self::SAMPLE_MIN, Self::SAMPLE_MAX);
+        let next = if self.samples == 0 {
+            ratio
+        } else {
+            self.scale * (1.0 - Self::ALPHA) + ratio * Self::ALPHA
+        };
+        self.scale = next.clamp(Self::MIN_SCALE, Self::MAX_SCALE);
+        self.samples = self.samples.saturating_add(1);
+        true
+    }
+}
+
+/// 已知模型族的上下文窗口。返回 `None` 表示"不知道"，调用方必须用保守回退：
+/// 估小只是提前摘要，估大会让预算永不触发、直接撞上游 400 并丢掉整轮生成。
+pub fn context_window_hint(model: &str) -> Option<usize> {
+    let model = model.to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|needle| model.contains(needle));
+    if has(&["gemini"]) {
+        return Some(1_048_576);
+    }
+    if has(&["claude"]) {
+        return Some(200_000);
+    }
+    if model.starts_with("o1")
+        || model.starts_with("o3")
+        || model.starts_with("o4")
+        || has(&["gpt-5"])
+    {
+        return Some(200_000);
+    }
+    if has(&[
+        "gpt-4o",
+        "gpt-4.1",
+        "gpt-4-turbo",
+        "gpt-4-1106",
+        "gpt-4-0125",
+    ]) {
+        return Some(128_000);
+    }
+    if has(&["gpt-3.5"]) {
+        return Some(16_385);
+    }
+    if has(&["gpt-4"]) {
+        return Some(8_192);
+    }
+    if has(&[
+        "deepseek", "qwen", "llama", "mistral", "glm", "kimi", "moonshot",
+    ]) {
+        return Some(128_000);
+    }
+    None
 }
 
 fn apply_macros(text: &str, char_name: &str, user_name: &str) -> String {
@@ -1759,7 +1891,11 @@ impl CompileEnv<'_, '_> {
         if let Some(cached) = self.token_cache.borrow().get(text) {
             return *cached;
         }
-        let count = count_tokens(text, self.input.settings.tokenizer);
+        let count = count_tokens_scaled(
+            text,
+            self.input.settings.tokenizer,
+            self.input.settings.estimate_scale,
+        );
         self.token_cache
             .borrow_mut()
             .insert(text.to_string(), count);

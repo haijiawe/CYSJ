@@ -761,6 +761,55 @@ fn character_depth_prompt_is_injected_relative_to_history() {
 }
 
 #[test]
+fn estimate_scale_moves_only_the_guessed_tokenizer() {
+    // scale=1.0 必须与旧口径逐位一致，否则老聊天的预算会整体漂移。
+    assert_eq!(estimate_tokens_scaled("hello world", 1.0), 4);
+    assert_eq!(estimate_tokens_scaled("中文四字", 1.0), 4);
+    // 校准后按乘子放大；向上取整，永远不为 0。
+    assert_eq!(estimate_tokens_scaled("hello world", 1.5), 6);
+    assert_eq!(estimate_tokens_scaled("a", 0.1), 1);
+    // 精确编码不看乘子：它本来就是准的。
+    assert_eq!(
+        count_tokens_scaled("hello world", TokenizerKind::Cl100k, 3.0),
+        2
+    );
+    assert_eq!(
+        count_tokens_scaled("hello world", TokenizerKind::Estimate, 1.5),
+        6
+    );
+}
+
+#[test]
+fn calibration_needs_enough_samples_and_converges() {
+    let mut calibration = TokenizerCalibration::for_model("deepseek-v4.1-flash");
+    assert_eq!(calibration.scale(), 1.0);
+    // 太短的样本会把固定开销算成比例误差，直接丢弃。
+    assert!(!calibration.observe(30, 60));
+    assert_eq!(calibration.samples, 0);
+    assert!(calibration.observe(1_000, 1_300));
+    assert!((calibration.scale() - 1.3).abs() < 0.001);
+    // 换模型重新学：比例回到 1.0。
+    let mut other = TokenizerCalibration::for_model("gpt-4o-mini");
+    assert_eq!(other.scale(), 1.0);
+    assert!(!other.observe(0, 100));
+}
+
+#[test]
+fn context_window_hint_covers_known_families_and_refuses_unknown() {
+    assert_eq!(context_window_hint("gpt-4o-mini"), Some(128_000));
+    assert_eq!(context_window_hint("gpt-3.5-turbo"), Some(16_385));
+    assert_eq!(context_window_hint("o3-mini"), Some(200_000));
+    assert_eq!(context_window_hint("claude-sonnet-4"), Some(200_000));
+    assert_eq!(
+        context_window_hint("workbuddy-ai/deepseek-v4.1-flash"),
+        Some(128_000)
+    );
+    // 认不出来就必须交回 None，让调用方用保守回退，而不是瞎猜一个大窗口。
+    assert_eq!(context_window_hint("some-local-mixture-7b"), None);
+    assert!(FALLBACK_CONTEXT_WINDOW <= 131_072);
+}
+
+#[test]
 fn exact_tokenizer_counts_known_text() {
     assert_eq!(count_tokens("hello world", TokenizerKind::Cl100k), 2);
     assert_eq!(count_tokens("hello world", TokenizerKind::O200k), 2);

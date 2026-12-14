@@ -18,7 +18,7 @@ use dimworld_domain::{
 use dimworld_llm::{ChatDelta, ChatRequest, InMessage, LlmError, ModelPort};
 use dimworld_prompt::{
     MacroTime, PromptInput, PromptPlan, PromptSettings, TokenizerKind, WorldInfoTiming,
-    compile_continue_with_memory, compile_with_memory, count_tokens,
+    compile_continue_with_memory, compile_with_memory, count_tokens_scaled,
 };
 use dimworld_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
@@ -422,6 +422,9 @@ pub struct EngineConfig {
     pub scan_depth: usize,
     /// 预算计数方式；默认模型 gpt-4o-mini 对应 o200k_base。
     pub tokenizer: TokenizerKind,
+    /// 估算乘子：上游返回 usage 后学到的"实测/估算"，只作用于 `TokenizerKind::Estimate`。
+    /// 1.0 表示未校准。
+    pub estimate_scale: f32,
     /// 是否把世界书激活内容再喂给下一轮扫描。
     pub recursive_world_info: bool,
     pub max_recursion_steps: usize,
@@ -463,6 +466,7 @@ impl Default for EngineConfig {
             world_info_budget_ratio: 0.25,
             scan_depth: 2,
             tokenizer: TokenizerKind::O200k,
+            estimate_scale: 1.0,
             recursive_world_info: false,
             max_recursion_steps: 3,
             world_info_min_activations: 0,
@@ -769,7 +773,7 @@ impl Engine {
 
     /// 用引擎当前 tokenizer 计数。API 记账和上下文预览都走同一把尺子。
     pub fn count_tokens(&self, text: &str) -> usize {
-        count_tokens(text, self.config.tokenizer)
+        count_tokens_scaled(text, self.config.tokenizer, self.config.estimate_scale)
     }
 
     /// 读角色卡/聊天/世界书 → 编译本轮 prompt。
@@ -832,7 +836,9 @@ impl Engine {
         // 一次性塞给上游。单条消息过长时截断，不让一条水聊占满预算。
         let prompt_budget = self.config.max_context.saturating_sub(1600).max(600);
         let mut used_tokens = previous
-            .map(|text| count_tokens(text, self.config.tokenizer))
+            .map(|text| {
+                count_tokens_scaled(text, self.config.tokenizer, self.config.estimate_scale)
+            })
             .unwrap_or(0)
             + 48;
         let mut selected: Vec<String> = Vec::new();
@@ -844,7 +850,8 @@ impl Engine {
             };
             let text = clip_chars(message.active_text(), 1800);
             let line = format!("{speaker}：{text}");
-            let cost = count_tokens(&line, self.config.tokenizer);
+            let cost =
+                count_tokens_scaled(&line, self.config.tokenizer, self.config.estimate_scale);
             if used_tokens + cost > prompt_budget && !selected.is_empty() {
                 break;
             }
@@ -995,7 +1002,9 @@ impl Engine {
         let prompt_budget = self.config.max_context.saturating_sub(1600).max(600);
         let mut used_tokens = previous
             .as_deref()
-            .map(|text| count_tokens(text, self.config.tokenizer))
+            .map(|text| {
+                count_tokens_scaled(text, self.config.tokenizer, self.config.estimate_scale)
+            })
             .unwrap_or(0)
             + 48;
         let mut selected: Vec<String> = Vec::new();
@@ -1007,7 +1016,8 @@ impl Engine {
             };
             let text = clip_chars(message.active_text(), 1600);
             let line = format!("{speaker}：{text}");
-            let cost = count_tokens(&line, self.config.tokenizer);
+            let cost =
+                count_tokens_scaled(&line, self.config.tokenizer, self.config.estimate_scale);
             if used_tokens + cost > prompt_budget && !selected.is_empty() {
                 break;
             }
@@ -1581,6 +1591,7 @@ impl Engine {
             world_info_budget_ratio: self.config.world_info_budget_ratio,
             scan_depth: self.config.scan_depth,
             tokenizer: self.config.tokenizer,
+            estimate_scale: self.config.estimate_scale,
             recursive_world_info: self.config.recursive_world_info,
             max_recursion_steps: self.config.max_recursion_steps,
             min_activations: self.config.world_info_min_activations,

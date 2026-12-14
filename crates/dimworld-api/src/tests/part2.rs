@@ -3496,3 +3496,48 @@ async fn subagent_tree_returns_404_for_unknown_run_and_one_node_for_root() {
     assert_eq!(body["nodes"][0]["run_id"], "tree-root");
     assert_eq!(body["nodes"][0]["status"], "completed");
 }
+
+/// 上游直接报错：生成必须把错误透到 SSE，并且不留下半条 assistant 消息。
+struct UpstreamFailsModel;
+
+#[async_trait::async_trait]
+impl ModelPort for UpstreamFailsModel {
+    async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+        Err(LlmError::Upstream(502, "bad gateway".to_string()))
+    }
+}
+
+#[tokio::test]
+async fn generate_surfaces_upstream_error_and_keeps_history_clean() {
+    let app = new_lyra_app(Arc::new(UpstreamFailsModel));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/generate",
+        Some(json!({
+            "character_id": "lyra",
+            "chat_id": "default",
+            "user_input": "我推门进去。",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let raw = body["raw"].as_str().unwrap_or_default();
+    assert!(
+        raw.contains("\"type\":\"error\""),
+        "上游错误必须透给前端: {raw}"
+    );
+    assert!(
+        raw.contains("502"),
+        "错误里要带状态码，否则没法判断该重试还是改配置: {raw}"
+    );
+    assert!(
+        !raw.contains("\"type\":\"done\""),
+        "失败轮不该发 done: {raw}"
+    );
+
+    // 用户这句要保留，assistant 一条都不能落盘。
+    let chat = app.store.load_chat("lyra", "default").unwrap();
+    assert_eq!(chat.messages.len(), 1);
+    assert!(chat.messages[0].is_user);
+}

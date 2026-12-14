@@ -132,18 +132,29 @@ pub(crate) fn validate_chat_settings(settings: &ChatSettings) -> Result<(), ApiE
     Ok(())
 }
 
-pub(crate) async fn server_info(State(state): State<Arc<ApiState>>) -> Json<ServerInfo> {
-    Json(ServerInfo {
-        model: state.engine.config.model.clone(),
-        data_dir: state.engine.store.root().display().to_string(),
-        api_base: state.engine.config.api_base.clone(),
-        max_context: state.engine.config.max_context,
-        summary_trigger_ratio: state.engine.config.summary_trigger_ratio,
-        summary_keep_ratio: state.engine.config.summary_keep_ratio,
-        summary_min_new_ratio: state.engine.config.summary_min_new_ratio,
-        tokenizer: state.engine.config.tokenizer.label().to_string(),
-        tokenizer_exact: state.engine.config.tokenizer.is_exact(),
-    })
+pub(crate) async fn server_info(
+    State(state): State<Arc<ApiState>>,
+) -> Result<Json<ServerInfo>, ApiError> {
+    // 校准文件是同步读；放进 blocking 池，别在请求线程里碰磁盘。
+    let info = state
+        .blocking(|state| {
+            let calibration = crate::tokenizer::load(&state.engine);
+            Ok(ServerInfo {
+                model: state.engine.config.model.clone(),
+                data_dir: state.engine.store.root().display().to_string(),
+                api_base: state.engine.config.api_base.clone(),
+                max_context: state.engine.config.max_context,
+                summary_trigger_ratio: state.engine.config.summary_trigger_ratio,
+                summary_keep_ratio: state.engine.config.summary_keep_ratio,
+                summary_min_new_ratio: state.engine.config.summary_min_new_ratio,
+                tokenizer: state.engine.config.tokenizer.label().to_string(),
+                tokenizer_exact: state.engine.config.tokenizer.is_exact(),
+                estimate_scale: calibration.scale(),
+                tokenizer_samples: calibration.samples,
+            })
+        })
+        .await?;
+    Ok(Json(info))
 }
 
 pub(crate) async fn get_usage(
@@ -304,6 +315,7 @@ pub(crate) async fn get_settings(State(state): State<Arc<ApiState>>) -> Json<Set
         world_info_budget_ratio: config.world_info_budget_ratio,
         tokenizer: config.tokenizer.label().to_string(),
         tokenizer_exact: config.tokenizer.is_exact(),
+        estimate_scale: config.estimate_scale,
         recursive_world_info: config.recursive_world_info,
         max_recursion_steps: config.max_recursion_steps,
         world_info_min_activations: config.world_info_min_activations,

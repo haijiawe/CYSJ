@@ -239,6 +239,11 @@ fn default_summary_min_new_ratio() -> f32 {
     0.25
 }
 
+/// 未校准的估算乘子：1.0 等价于旧的字符估算口径。
+fn default_estimate_scale() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerInfo {
     pub model: String,
@@ -257,6 +262,12 @@ pub struct ServerInfo {
     /// `estimate` / `cl100k_base` / `o200k_base`
     pub tokenizer: String,
     pub tokenizer_exact: bool,
+    /// 估算乘子（`tokenizer=estimate` 时才有意义）；1.0 表示还没校准过。
+    #[serde(default = "default_estimate_scale")]
+    pub estimate_scale: f32,
+    /// 已积累的校准样本数：0 表示从未拿到过上游 usage。
+    #[serde(default)]
+    pub tokenizer_samples: u64,
 }
 
 /// `/api/health` 的响应。探活脚本只认这两个字段，别往里加必填项。
@@ -613,6 +624,9 @@ pub struct SettingsResponse {
     pub world_info_budget_ratio: f32,
     pub tokenizer: String,
     pub tokenizer_exact: bool,
+    /// 估算乘子；`tokenizer=estimate` 时表示"实测/估算"的当前取值。
+    #[serde(default = "default_estimate_scale")]
+    pub estimate_scale: f32,
     pub recursive_world_info: bool,
     pub max_recursion_steps: usize,
     pub world_info_min_activations: usize,

@@ -1047,3 +1047,89 @@ fn preset_and_variable_files_are_loadable() {
     assert_eq!(store.load_global_variables().unwrap(), global);
     let _ = fs::remove_dir_all(&root);
 }
+
+// ---------- 并发与故障注入 ----------
+
+#[test]
+fn concurrent_usage_appends_keep_every_record() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    let day = crate::current_day_index();
+    // 8 路 × 25 条：usage_lock 少一次互斥就会丢行或写出交错半行。
+    let mut handles = Vec::new();
+    for thread in 0..8u64 {
+        let store = store.clone();
+        handles.push(std::thread::spawn(move || {
+            for index in 0..25u64 {
+                store
+                    .append_usage(&UsageRecord {
+                        day_index: day,
+                        timestamp_ms: 0,
+                        kind: "chat".into(),
+                        model: "mock".into(),
+                        character: "hero".into(),
+                        chat: format!("t{thread}-{index}"),
+                        prompt_tokens: 10,
+                        completion_tokens: 1,
+                    })
+                    .unwrap();
+            }
+        }));
+    }
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    let summary = store.usage_summary(day).unwrap();
+    assert_eq!(summary.total_tokens, 8 * 25 * 11, "并发生成必须逐条记账");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn concurrent_chat_saves_never_leave_a_torn_file() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    let mut handles = Vec::new();
+    for thread in 0..6usize {
+        let store = store.clone();
+        handles.push(std::thread::spawn(move || {
+            for round in 0..10usize {
+                let mut chat = ChatFile::default();
+                for index in 0..(thread + 1) {
+                    chat.messages.push(ChatMessage::user(
+                        "Traveler",
+                        &format!("t{thread}-r{round}-{index}"),
+                    ));
+                }
+                store.save_chat("hero", "race", &chat).unwrap();
+            }
+        }));
+    }
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    // 落盘走临时文件 + rename，最后一份必须能完整解析，不能读到半截 JSON。
+    let loaded = store.load_chat("hero", "race").unwrap();
+    assert!(
+        (1..=6).contains(&loaded.messages.len()),
+        "文件被写坏：读到 {} 条",
+        loaded.messages.len()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn corrupt_chat_line_surfaces_error_instead_of_panicking() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    let mut chat = ChatFile::default();
+    chat.messages.push(ChatMessage::user("Traveler", "ok"));
+    store.save_chat("hero", "broken", &chat).unwrap();
+    // 故障注入：在合法行后面塞一条残缺记录，模拟掉电写了一半。
+    let path = store.chat_path("hero", "broken");
+    let mut body = std::fs::read_to_string(&path).unwrap();
+    body.push_str("{\"mes\":\"truncated");
+    std::fs::write(&path, body).unwrap();
+    let result = store.load_chat("hero", "broken");
+    assert!(result.is_err(), "残缺行必须报错，而不是静默返回半条历史");
+    let _ = std::fs::remove_dir_all(&root);
+}

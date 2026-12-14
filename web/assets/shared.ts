@@ -228,19 +228,8 @@ export function deleteJSON<T = any>(path: string, body: unknown = undefined) {
   });
 }
 
-export function escapeHtml(value: unknown) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-/// 属性值里还要挡反引号，否则拼进模板字符串能被提前闭合。
-export function escapeAttr(value: unknown) {
-  return escapeHtml(value).replace(/`/g, "&#96;");
-}
+// 纯转义函数独立成 html.js：不依赖 DOM，Node 里能直接跑用例。
+export { escapeAttr, escapeHtml } from "./html.js";
 
 // CSP 的 script-src 不允许内联 onerror；在捕获阶段统一收头像加载失败，
 // 隐藏破图并显示相邻的字母头像兜底。

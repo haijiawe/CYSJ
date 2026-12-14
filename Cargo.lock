@@ -275,6 +275,7 @@ dependencies = [
  "dimworld-domain",
  "dimworld-ext",
  "dimworld-llm",
+ "dimworld-prompt",
  "dimworld-services",
  "dimworld-store",
  "futures-util",

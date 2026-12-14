@@ -789,6 +789,18 @@ async fn run_generation(
         &generation.finish,
         FinishMode::Append | FinishMode::Continue
     );
+    // 上游 usage 是本轮 prompt 唯一的实测 token 数；拿它校准估算乘子。
+    // 走 blocking 池：里面是同步读改写一个 JSON 文件。
+    if let Some(usage) = reply.usage.as_ref() {
+        let estimated = generation.prompt_tokens;
+        let actual = usage.prompt_tokens as usize;
+        let engine = generation.engine.clone();
+        // 校准失败不该影响这轮生成。
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::tokenizer::observe(&engine, estimated, actual);
+        })
+        .await;
+    }
     let (prompt_tokens, completion_tokens, cached_tokens) = match reply.usage {
         Some(usage) => (
             usage.prompt_tokens,

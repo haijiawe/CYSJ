@@ -155,10 +155,8 @@ impl Default for Args {
                 .unwrap_or_default(),
             model: env_or(&["DIMWORLD_MODEL", "dimworld_MODEL"], "gpt-4o-mini"),
             memory_model: env_or(&["DIMWORLD_MEMORY_MODEL", "dimworld_MEMORY_MODEL"], ""),
-            max_context: env_parse(
-                &["DIMWORLD_MAX_CONTEXT", "dimworld_MAX_CONTEXT"],
-                524_288usize,
-            ),
+            // 0 = 没显式指定；等模型名解析完再按模型族推断窗口。
+            max_context: env_parse(&["DIMWORLD_MAX_CONTEXT", "dimworld_MAX_CONTEXT"], 0usize),
             tokenizer: env_or(&["DIMWORLD_TOKENIZER", "dimworld_TOKENIZER"], "auto"),
             recursive_world_info: env_flag(
                 &["DIMWORLD_WI_RECURSIVE", "dimworld_WI_RECURSIVE"],
@@ -458,7 +456,7 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--port 8000] [--provider openai|deepseek|claude|makersuite|custom]\n\
                      \x20             [--agent-workspace PATH]\n\
                      \x20             [--api-base URL] [--api-key KEY]\n\
-                     \x20             [--model NAME] [--max-context 524288]\n\
+                     \x20             [--model NAME] [--max-context 128000]\n\
                      \x20             [--summary-trigger 0.70] [--summary-keep 0.15] [--summary-min-new 0.25]\n\
                      \x20             [--tokenizer auto|estimate|cl100k|o200k]\n\
                      \x20             [--wi-recursive] [--wi-max-recursion-steps 3]\n\
@@ -563,11 +561,31 @@ async fn main() -> anyhow::Result<()> {
         policy,
     ));
     let model: Arc<dyn dimworld_llm::ModelPort> = model_router;
+    // 未显式指定窗口时按模型族推断；认不出的模型给保守值——窗口估大会让
+    // 摘要永不触发，最后整轮被上游 400 打回，比提前摘要糟得多。
+    let (max_context, window_source) = if args.max_context > 0 {
+        (args.max_context, "flag")
+    } else if let Some(hint) = dimworld_prompt::context_window_hint(&args.model) {
+        (hint, "model")
+    } else {
+        (dimworld_prompt::FALLBACK_CONTEXT_WINDOW, "fallback")
+    };
+    let calibration = load_calibration(&args.data_dir, &args.model);
+    let estimate_scale = calibration.scale();
+    tracing::info!(
+        model = %args.model,
+        max_context,
+        window_source,
+        estimate_scale,
+        samples = calibration.samples,
+        "上下文窗口与 token 估算口径"
+    );
     let mut config = EngineConfig {
         model: args.model.clone(),
         memory_model: (!args.memory_model.trim().is_empty()).then(|| args.memory_model.clone()),
         api_base: resolved_base.clone(),
-        max_context: args.max_context,
+        max_context,
+        estimate_scale,
         tokenizer: TokenizerKind::parse(&args.tokenizer)
             .unwrap_or_else(|| TokenizerKind::detect(&args.model)),
         recursive_world_info: args.recursive_world_info,
@@ -587,7 +605,7 @@ async fn main() -> anyhow::Result<()> {
         summary_min_new_ratio: args.summary_min_new_ratio.clamp(0.05, 0.90),
         ..Default::default()
     };
-    config.preset.max_context = args.max_context;
+    config.preset.max_context = max_context;
 
     // 媒体服务可以指向和聊天不同的 OpenAI 兼容端点；没有显式地址时，
     // 只有 OpenAI 主连接会复用主 key，避免把 Claude/Gemini key 发给 OpenAI。
@@ -980,4 +998,32 @@ fn is_loopback(host: &str) -> bool {
 async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
     tracing::info!("收到 Ctrl+C，正在退出");
+}
+
+/// 读数据目录里的校准文件；模型换了或文件坏了就从 1.0 重新学。
+fn load_calibration(
+    data_dir: &std::path::Path,
+    model: &str,
+) -> dimworld_prompt::TokenizerCalibration {
+    let path = data_dir.join(dimworld_prompt::CALIBRATION_FILE);
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return dimworld_prompt::TokenizerCalibration::for_model(model);
+    };
+    match serde_json::from_str::<dimworld_prompt::TokenizerCalibration>(&raw) {
+        Ok(mut calibration) if calibration.model == model => {
+            calibration.scale = calibration.scale();
+            calibration
+        }
+        Ok(other) => {
+            tracing::info!(
+                saved_model = %other.model,
+                "校准样本属于别的模型，按新模型重新学"
+            );
+            dimworld_prompt::TokenizerCalibration::for_model(model)
+        }
+        Err(err) => {
+            tracing::warn!(%err, "token 校准文件解析失败，按未校准处理");
+            dimworld_prompt::TokenizerCalibration::for_model(model)
+        }
+    }
 }
