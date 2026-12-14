@@ -38,6 +38,26 @@ fn check_board_name(name: &str) -> Result<(), ApiError> {
     valid_name(name).map_err(board_error)
 }
 
+async fn load_board(state: &Arc<ApiState>, name: &str) -> Result<Board, ApiError> {
+    check_board_name(name)?;
+    let root = board_root(state).join(name);
+    if !root.join("board.json").is_file() {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            format!("工作板不存在: {name}"),
+        ));
+    }
+    tokio::task::spawn_blocking(move || Board::open(root))
+        .await
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("打开工作板失败: {err}"),
+            )
+        })?
+        .map_err(board_error)
+}
+
 async fn open_board(state: &Arc<ApiState>, name: &str) -> Result<Board, ApiError> {
     check_board_name(name)?;
     let root = board_root(state).join(name);
@@ -130,7 +150,7 @@ pub async fn get_board(
     State(state): State<Arc<ApiState>>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let board = open_board(&state, &name).await?;
+    let board = load_board(&state, &name).await?;
     snapshot_board(board, &name).await
 }
 

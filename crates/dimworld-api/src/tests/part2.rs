@@ -2867,6 +2867,9 @@ async fn agent_board_rejects_stale_claim_and_completes_a_task() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["revision"], 3);
     assert!(body["problems"].as_array().unwrap().is_empty());
+
+    let (status, body) = call(&app, Method::GET, "/api/agent/boards/not-created", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
 
 #[tokio::test]
