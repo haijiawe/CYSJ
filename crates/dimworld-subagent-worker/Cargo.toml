@@ -1,0 +1,14 @@
+[package]
+name = "dimworld-subagent-worker"
+version = "0.1.0"
+publish = false
+edition = "2024"
+rust-version = "1.100"
+license = "PolyForm-Noncommercial-1.0.0"
+description = "跨进程子代理 worker：一行 JSON 请求，一行 JSON 响应。"
+
+[dependencies]
+dimworld-llm = { path = "../dimworld-llm" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

@@ -432,7 +432,8 @@ pub struct HookSpec {
     pub id: String,
     /// `pre-step` / `request` / `request-error` / `pre-tool` / `post-tool`
     pub phase: String,
-    /// `tool-allowlist` / `deny-args` / `redact-output` / `retry-on-error` / `tool-limit`
+    /// `tool-allowlist` / `deny-args` / `redact-output` / `retry-on-error` /
+    /// `tool-limit` / `history-limit` / `context-note`
     pub kind: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
@@ -450,6 +451,8 @@ pub const HOOK_KINDS: &[&str] = &[
     "redact-output",
     "retry-on-error",
     "tool-limit",
+    "history-limit",
+    "context-note",
 ];
 
 fn expected_phase(kind: &str) -> Option<&'static str> {
@@ -458,6 +461,7 @@ fn expected_phase(kind: &str) -> Option<&'static str> {
         "redact-output" => Some("post-tool"),
         "retry-on-error" => Some("request-error"),
         "tool-limit" => Some("request"),
+        "history-limit" | "context-note" => Some("pre-step"),
         _ => None,
     }
 }
@@ -634,6 +638,67 @@ fn build_hook(spec: &HookSpec) -> Result<Hook, String> {
                 _ => Err("tool-limit 只能装在 request".into()),
             }))
         }
+        "history-limit" => {
+            let max_messages = spec
+                .params
+                .get("max_messages")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| format!("{}: max_messages 必须是数字", spec.id))?;
+            if max_messages == 0 || max_messages > 1_000 {
+                return Err(format!("{}: max_messages 必须在 1..=1000", spec.id));
+            }
+            let max_messages = max_messages as usize;
+            Ok(Hook::new(id, move |call| match call {
+                HookCall::PreStep { history, .. } => {
+                    if history.len() <= max_messages {
+                        return Ok(HookOutcome::Unchanged);
+                    }
+                    Ok(HookOutcome::History(
+                        history[history.len() - max_messages..].to_vec(),
+                    ))
+                }
+                _ => Err("history-limit 只能装在 pre-step".into()),
+            }))
+        }
+        "context-note" => {
+            let text = param_str(&spec.params, "text")
+                .ok_or_else(|| format!("{}: text 不能为空", spec.id))?;
+            let role = param_str(&spec.params, "role").unwrap_or_else(|| "user".into());
+            if role != "user" && role != "assistant" {
+                return Err(format!("{}: role 只能是 user 或 assistant", spec.id));
+            }
+            let position =
+                param_str(&spec.params, "position").unwrap_or_else(|| "append".into());
+            if position != "append" && position != "prepend" {
+                return Err(format!("{}: position 只能是 append 或 prepend", spec.id));
+            }
+            Ok(Hook::new(id, move |call| match call {
+                HookCall::PreStep { history, .. } => {
+                    let anchor = if position == "prepend" {
+                        history.first()
+                    } else {
+                        history.last()
+                    };
+                    if anchor.is_some_and(|message| {
+                        message.role == role && message.content == text
+                    }) {
+                        return Ok(HookOutcome::Unchanged);
+                    }
+                    let note = AgentHistoryMessage {
+                        role: role.clone(),
+                        content: text.clone(),
+                    };
+                    let mut next = history.to_vec();
+                    if position == "prepend" {
+                        next.insert(0, note);
+                    } else {
+                        next.push(note);
+                    }
+                    Ok(HookOutcome::History(next))
+                }
+                _ => Err("context-note 只能装在 pre-step".into()),
+            }))
+        }
         other => Err(format!("未知钩子插件: {other}")),
     }
 }
@@ -747,6 +812,95 @@ mod tests {
         assert_eq!(out.history, req.history);
         assert_eq!(out.tools, req.tools);
         assert!(changed.is_empty());
+    }
+
+    #[test]
+    fn pre_step_config_plugins_trim_history_and_inject_a_note() {
+        let limit = HookConfig {
+            version: 1,
+            hooks: vec![HookSpec {
+                id: "keep-two".into(),
+                phase: "pre-step".into(),
+                kind: "history-limit".into(),
+                enabled: true,
+                params: json!({"max_messages": 2}),
+            }],
+        };
+        let input = vec![
+            AgentHistoryMessage {
+                role: "user".into(),
+                content: "第一句".into(),
+            },
+            AgentHistoryMessage {
+                role: "assistant".into(),
+                content: "第二句".into(),
+            },
+            AgentHistoryMessage {
+                role: "user".into(),
+                content: "第三句".into(),
+            },
+        ];
+        let (trimmed, changed) = Hooks::from_config(&limit).unwrap().run_pre_step(1, &input).unwrap();
+        assert_eq!(trimmed.len(), 2);
+        assert_eq!(trimmed[0].content, "第二句");
+        assert_eq!(trimmed[1].content, "第三句");
+        assert_eq!(changed, vec!["keep-two".to_string()]);
+
+        let note = HookConfig {
+            version: 1,
+            hooks: vec![HookSpec {
+                id: "stage-note".into(),
+                phase: "pre-step".into(),
+                kind: "context-note".into(),
+                enabled: true,
+                params: json!({"text": "当前只在驿站，不要提城外的事", "position": "append"}),
+            }],
+        };
+        let hooks = Hooks::from_config(&note).unwrap();
+        let (injected, changed) = hooks.run_pre_step(1, &input).unwrap();
+        assert_eq!(injected.len(), 4);
+        assert_eq!(injected[3].content, "当前只在驿站，不要提城外的事");
+        assert_eq!(changed, vec!["stage-note".to_string()]);
+        let (again, changed) = hooks.run_pre_step(1, &injected).unwrap();
+        assert_eq!(again.len(), 4);
+        assert!(changed.is_empty(), "同一段历史不应重复追加同一条提示");
+    }
+
+    #[test]
+    fn pre_step_plugins_reject_bad_params_and_phases() {
+        let bad_limit = HookConfig {
+            version: 1,
+            hooks: vec![HookSpec {
+                id: "bad-limit".into(),
+                phase: "pre-step".into(),
+                kind: "history-limit".into(),
+                enabled: true,
+                params: json!({"max_messages": 0}),
+            }],
+        };
+        assert!(Hooks::from_config(&bad_limit).is_err());
+        let bad_note = HookConfig {
+            version: 1,
+            hooks: vec![HookSpec {
+                id: "bad-note".into(),
+                phase: "request".into(),
+                kind: "context-note".into(),
+                enabled: true,
+                params: json!({"text": "x"}),
+            }],
+        };
+        assert!(Hooks::from_config(&bad_note).is_err());
+        let bad_role = HookConfig {
+            version: 1,
+            hooks: vec![HookSpec {
+                id: "bad-role".into(),
+                phase: "pre-step".into(),
+                kind: "context-note".into(),
+                enabled: true,
+                params: json!({"text": "x", "role": "system"}),
+            }],
+        };
+        assert!(Hooks::from_config(&bad_role).is_err());
     }
 
     #[test]

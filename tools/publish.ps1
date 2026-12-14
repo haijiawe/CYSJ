@@ -82,17 +82,27 @@ try {
         Copy-Item -LiteralPath $oldExe -Destination $oldExeBackup -Force
         Write-Host "已备份旧生产二进制: $oldExeBackup"
     }
+    $oldWorker = Join-Path $RuntimeDir 'dimworld-subagent-worker.exe'
+    $oldWorkerBackup = Join-Path $RuntimeDir "dimworld-subagent-worker.$stamp.exe"
+    if (Test-Path $oldWorker) {
+        Copy-Item -LiteralPath $oldWorker -Destination $oldWorkerBackup -Force
+        Write-Host "已备份旧子代理 worker: $oldWorkerBackup"
+    }
 
     if (-not $SkipBuild) {
         Write-Host "构建 release: $commit"
-        & cargo build --release -p dimworld-cli --target-dir $TargetDir --manifest-path (Join-Path $Source 'Cargo.toml')
+        & cargo build --release -p dimworld-cli -p dimworld-subagent-worker --target-dir $TargetDir --manifest-path (Join-Path $Source 'Cargo.toml')
         if ($LASTEXITCODE -ne 0) { throw "cargo build 失败" }
     }
 
     $builtExe = Join-Path $TargetDir 'release\dimworld-cli.exe'
     if (-not (Test-Path $builtExe)) { throw "找不到构建产物: $builtExe" }
+    $builtWorker = Join-Path $TargetDir 'release\dimworld-subagent-worker.exe'
+    if (-not (Test-Path $builtWorker)) { throw "找不到子代理 worker 构建产物: $builtWorker" }
     $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $builtExe).Hash
+    $workerSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $builtWorker).Hash
     $bytes = (Get-Item -LiteralPath $builtExe).Length
+    $workerBytes = (Get-Item -LiteralPath $builtWorker).Length
 
     $webSource = Join-Path $Source 'web'
     $webDeploy = Join-Path $Deploy 'web'
@@ -146,6 +156,9 @@ try {
         production_sha256 = $sha
         production_bytes = $bytes
         production_exe = $oldExe
+        subagent_worker_sha256 = $workerSha
+        subagent_worker_bytes = $workerBytes
+        subagent_worker_exe = $oldWorker
         web_files = $webFiles.Count
         web_manifest_sha256 = $webManifestHash
         comfy_base = 'http://127.0.0.1:8188'
@@ -161,6 +174,7 @@ try {
         deployed_at = (Get-Date).ToString('o')
         backups = @(
             $oldExeBackup,
+            $oldWorkerBackup,
             $webBackup
         )
     }
@@ -175,11 +189,13 @@ try {
         } else {
             Write-Host "构建产物与生产路径相同（$oldExe），跳过复制"
         }
+        Copy-Item -LiteralPath $builtWorker -Destination $oldWorker -Force
         Start-Production
         if (-not (Wait-Health $Port 60)) {
             Write-Warning "新版本健康检查失败，回滚"
             Stop-PortOwner $Port
             if (Test-Path $oldExeBackup) { Copy-Item -LiteralPath $oldExeBackup -Destination $oldExe -Force }
+            if (Test-Path $oldWorkerBackup) { Copy-Item -LiteralPath $oldWorkerBackup -Destination $oldWorker -Force }
             if (Test-Path $webBackup) {
                 & robocopy.exe $webBackup $webDeploy /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
             }
@@ -190,6 +206,7 @@ try {
         if ([IO.Path]::GetFullPath($builtExe) -ne [IO.Path]::GetFullPath($oldExe)) {
             Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
         }
+        Copy-Item -LiteralPath $builtWorker -Destination $oldWorker -Force
     } else {
         Write-Warning "NoRestart 且端口 $Port 仍在运行；保留旧 exe，不替换运行中的文件"
     }

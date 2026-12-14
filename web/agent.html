@@ -91,6 +91,7 @@
           <button class="side-link watch-entry" id="agentWatchBtn" type="button">
             项目值守<span class="watch-entry-badge">审批</span>
           </button>
+          <button class="side-link" id="agentBoardBtn" type="button">团队工作板</button>
           <button class="side-link" id="agentEventsBtn" type="button">事件 Agent</button>
           <button class="side-link" type="button" data-open-settings="run">运行设置</button>
           <button class="side-link" type="button" data-open-settings="tools">工具目录</button>
@@ -426,6 +427,68 @@
             <div class="dialog-actions">
               <button class="btn" id="watchRefresh" type="button">刷新</button>
             </div>
+          </footer>
+        </div>
+      </aside>
+
+      <aside class="watch-dialog board-dialog" id="boardDialog" hidden aria-label="团队工作板">
+        <div class="dialog-card">
+          <header class="dialog-head watch-dock-head">
+            <div>
+              <p class="eyebrow">TEAM BOARD</p>
+              <div class="watch-dock-title-row">
+                <h2 id="boardTitle">团队工作板</h2>
+                <span class="watch-dock-state" id="boardRevision">rev 0</span>
+              </div>
+              <p>认领、依赖和完成都要过 revision；两个人抢同一件任务时只有一个能成功。</p>
+            </div>
+            <button class="icon-btn dialog-close" id="boardClose" type="button" aria-label="收起">×</button>
+          </header>
+
+          <div class="board-toolbar">
+            <label class="board-select-label">工作板
+              <select id="boardSelect"></select>
+            </label>
+            <input id="boardNewName" type="text" maxlength="64" placeholder="新建/切换板名" />
+            <button class="btn" id="boardOpenBtn" type="button">打开/新建</button>
+            <label class="board-worker-label">操作人
+              <input id="boardWorker" type="text" maxlength="64" value="我" />
+            </label>
+            <button class="btn" id="boardRefresh" type="button">刷新</button>
+          </div>
+
+          <div class="dialog-body board-body">
+            <section class="board-create" aria-label="新增任务">
+              <div class="board-create-head">
+                <span id="boardCount">0 个任务</span>
+                <button class="btn primary" id="boardAddBtn" type="button">加入任务</button>
+              </div>
+              <div class="board-create-grid">
+                <input id="boardTaskId" type="text" maxlength="64" placeholder="任务 id（留空自动生成）" />
+                <input id="boardTaskTitle" type="text" maxlength="200" placeholder="标题：要交付什么" />
+              </div>
+              <textarea id="boardTaskDetail" rows="3" placeholder="详情：验收标准、证据、禁止碰的范围"></textarea>
+              <div class="board-create-grid">
+                <input id="boardTaskDepends" type="text" placeholder="依赖任务 id，逗号分隔" />
+                <input id="boardTaskScopes" type="text" placeholder="范围，逗号分隔（如 src/api, docs）" />
+              </div>
+            </section>
+
+            <section class="board-list-wrap" aria-label="任务列表">
+              <div class="board-list-head">
+                <span>任务</span>
+                <span class="board-list-hint">待认领的任务才能被认领；完成必须由认领人提交</span>
+              </div>
+              <p class="board-problems" id="boardProblems" hidden></p>
+              <div class="board-list" id="boardList" aria-live="polite">
+                <p class="board-empty">打开一个工作板后，这里会显示任务。</p>
+              </div>
+            </section>
+          </div>
+
+          <footer class="dialog-foot watch-dock-foot">
+            <span id="boardStatus">待命</span>
+            <span class="board-foot-note">文件落盘：agent_boards/&lt;板名&gt;/board.json</span>
           </footer>
         </div>
       </aside>

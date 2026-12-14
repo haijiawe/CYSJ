@@ -2805,6 +2805,192 @@ async fn mcp_runtime_tools_replace_and_list_as_host() {
 }
 
 #[tokio::test]
+async fn agent_board_rejects_stale_claim_and_completes_a_task() {
+    let app = test_app();
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/agent/boards/demo/tasks",
+        Some(json!({"id": "t1", "title": "收集证据"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["revision"], 1);
+    assert_eq!(body["tasks"][0]["status"], "pending");
+    assert_eq!(body["ready"][0], "t1");
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/agent/boards/demo/tasks/t1/claim",
+        Some(json!({"worker": "alice", "expected_revision": 0})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/agent/boards/demo/tasks/t1/claim",
+        Some(json!({"worker": "alice", "expected_revision": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["revision"], 2);
+    assert_eq!(body["tasks"][0]["status"], "in_progress");
+    assert_eq!(body["tasks"][0]["assignee"], "alice");
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/agent/boards/demo/tasks/t1/complete",
+        Some(json!({
+            "worker": "alice",
+            "result": "已核对",
+            "expected_revision": 2
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["revision"], 3);
+    assert_eq!(body["tasks"][0]["status"], "completed");
+    assert_eq!(body["tasks"][0]["result"], "已核对");
+    assert!(body["ready"].as_array().unwrap().is_empty());
+
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/api/agent/boards/demo",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["revision"], 3);
+    assert!(body["problems"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn drive_goal_stops_immediately_when_goal_is_closed() {
+    use dimworld_agent::{AgentRun, AgentStatus, AgentUsage, FileAgentRunStore};
+
+    let app = test_app();
+    let run_id = "drive-goal-closed";
+    let run = AgentRun {
+        id: run_id.into(),
+        goal: "已经跑完的目标".into(),
+        status: AgentStatus::Completed,
+        answer: Some("完成".into()),
+        steps: Vec::new(),
+        usage: AgentUsage::default(),
+        tool_calls: 0,
+        error: None,
+        started_at_ms: 0,
+        finished_at_ms: 0,
+        limits: None,
+    };
+    FileAgentRunStore::new(app.store.root().join("agent_runs"))
+        .save(&run)
+        .unwrap();
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/api/agent/runs/{run_id}/goal"),
+        Some(json!({"text": "检查已关闭目标", "max_rounds": 2})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["goal"]["status"], "active");
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/api/agent/runs/{run_id}/goal/end"),
+        Some(json!({"status": "complete", "reason": "已经完成"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["goal"]["status"], "complete");
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/api/agent/runs/{run_id}/goal/drive"),
+        Some(json!({"max_rounds": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["stopped"], "already_closed");
+    assert!(body["rounds"].as_array().unwrap().is_empty());
+    assert_eq!(body["goal"]["status"], "complete");
+}
+
+#[tokio::test]
+async fn drive_goal_runs_one_continue_round_then_marks_exhausted() {
+    use dimworld_agent::{AgentRun, AgentStatus, AgentUsage, FileAgentRunStore};
+
+    let app = test_app_with_model(
+        Arc::new(JsonModel {
+            output: json!({"action": "finish", "answer": "自动续跑完成"}).to_string(),
+            seen: Default::default(),
+        }),
+        ApiLimits::default(),
+    );
+    let run_id = "drive-goal-open";
+    let run = AgentRun {
+        id: run_id.into(),
+        goal: "先把上一轮跑完".into(),
+        status: AgentStatus::Completed,
+        answer: Some("上一轮完成".into()),
+        steps: Vec::new(),
+        usage: AgentUsage::default(),
+        tool_calls: 0,
+        error: None,
+        started_at_ms: 0,
+        finished_at_ms: 0,
+        limits: None,
+    };
+    FileAgentRunStore::new(app.store.root().join("agent_runs"))
+        .save(&run)
+        .unwrap();
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/api/agent/runs/{run_id}/goal"),
+        Some(json!({"text": "自动多轮", "max_rounds": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/api/agent/runs/{run_id}/goal/drive"),
+        Some(json!({"max_rounds": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["stopped"], "exhausted", "{body}");
+    assert_eq!(body["rounds"].as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body["rounds"][0]["status"], "completed", "{body}");
+    assert_eq!(body["rounds"][0]["answer"], "自动续跑完成", "{body}");
+    assert_eq!(body["goal"]["rounds"], 1, "{body}");
+    assert_eq!(body["goal"]["status"], "exhausted", "{body}");
+
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/api/agent/runs/{run_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "completed", "{body}");
+    assert_eq!(body["answer"], "自动续跑完成", "{body}");
+}
+
+#[tokio::test]
 async fn agent_team_rejects_empty_goal_and_empty_roles() {
     let app = test_app();
     let (status, body) = call(

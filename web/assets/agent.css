@@ -4858,3 +4858,144 @@ details.observation { margin-top: 5px; }
   .agent-composer-tool[data-desktop-only] { display: none; }
   .composer-add-menu { bottom: 44px; left: 6px; }
 }
+/* 团队工作板：沿用值守面板的右侧抽屉，但列表和表单更接近任务台账。 */
+.board-dialog .dialog-card { width: min(720px, calc(100vw - 32px)); }
+.board-toolbar {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-bottom: 1px solid rgba(var(--ink-rgb), .1);
+  background: rgba(var(--paper-rgb, 255 250 240), .55);
+}
+.board-select-label, .board-worker-label {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.board-toolbar select, .board-toolbar input,
+.board-create input, .board-create textarea {
+  border: 1px solid rgba(var(--ink-rgb), .16);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, .62);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  padding: 7px 9px;
+  min-height: 32px;
+}
+.board-toolbar select { min-width: 132px; }
+.board-toolbar input { width: 132px; }
+.board-worker-label input { width: 84px; }
+.board-body {
+  display: grid;
+  gap: 14px;
+  padding: 14px 18px 18px;
+  overflow: auto;
+}
+.board-create {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(var(--ink-rgb), .12);
+  border-radius: 10px;
+  background: rgba(var(--ink-rgb), .025);
+}
+.board-create-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.board-create-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.board-create textarea { resize: vertical; min-height: 54px; }
+.board-list-wrap { min-height: 180px; }
+.board-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.board-list-hint, .board-foot-note { color: var(--muted); font-size: 10px; font-weight: 400; }
+.board-list { display: grid; gap: 9px; }
+.board-empty {
+  margin: 0;
+  padding: 22px 14px;
+  border: 1px dashed rgba(var(--ink-rgb), .18);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.board-task {
+  display: grid;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid rgba(var(--ink-rgb), .13);
+  border-left: 3px solid rgba(var(--ink-rgb), .2);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .5);
+}
+.board-task[data-status="in_progress"] { border-left-color: #c58a37; }
+.board-task[data-status="completed"] { border-left-color: #5d8f67; opacity: .84; }
+.board-task-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.board-task-head strong { color: var(--ink); font-size: 13px; }
+.board-task-id {
+  display: inline-block;
+  margin-right: 7px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(var(--ink-rgb), .08);
+  color: var(--muted);
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.board-task-status {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.status-pending { background: rgba(var(--ink-rgb), .07); color: var(--muted); }
+.status-in_progress { background: rgba(197, 138, 55, .14); color: #8a5c1d; }
+.status-completed { background: rgba(93, 143, 103, .15); color: #3f6e49; }
+.board-task-detail, .board-task-meta {
+  margin: 0;
+  color: var(--ink-soft, var(--muted));
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.board-task-meta { font-size: 10.5px; }
+.board-task-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+.board-task-btn { min-height: 28px; padding: 4px 10px; font-size: 11px; }
+.board-problems {
+  margin: 0 0 9px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(176, 82, 67, .1);
+  color: #8f4034;
+  font-size: 11px;
+}
+#boardStatus.is-error { color: #a84f43; }
+@media (max-width: 640px) {
+  .board-create-grid { grid-template-columns: 1fr; }
+  .board-toolbar input { width: 100px; }
+  .board-toolbar { align-items: stretch; }
+}

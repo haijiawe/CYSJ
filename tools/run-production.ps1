@@ -11,7 +11,8 @@ param(
     [string]$ComfyBase = 'http://127.0.0.1:8188',
     [string]$ComfyCheckpoint = 'qwen_image_2.1_turbo_int8_convrot.safetensors',
     [string]$ComfyWorkflow = '',
-    [string]$ComfyEditWorkflow = ''
+    [string]$ComfyEditWorkflow = '',
+    [string]$SubagentWorker = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,6 +55,17 @@ $arguments = @(
 )
 
 $env:DIMWORLD_ACTOR_MODEL = $ActorModel
+if (-not $SubagentWorker) { $SubagentWorker = Join-Path $RuntimeDir 'dimworld-subagent-worker.exe' }
+if (Test-Path -LiteralPath $SubagentWorker) {
+    $env:DIMWORLD_SUBAGENT_BACKEND = $SubagentWorker
+    $env:DIMWORLD_SUBAGENT_BACKEND_ARGS = ''
+    $env:CYSJ_WORKER_API_BASE = $ApiBase
+    $env:CYSJ_WORKER_MODEL = $ActorModel
+    $env:CYSJ_WORKER_STATE_DIR = (Join-Path $DataDir 'subagent_worker')
+} else {
+    Write-Warning "找不到跨进程子代理 worker: $SubagentWorker，本次退回进程内子代理"
+    Remove-Item Env:DIMWORLD_SUBAGENT_BACKEND -ErrorAction SilentlyContinue
+}
 $process = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru `
     -RedirectStandardOutput $outLog -RedirectStandardError $errLog -WindowStyle Hidden
 Set-Content -LiteralPath (Join-Path $Deploy 'PRODUCTION-PID.txt') -Value $process.Id -Encoding ascii

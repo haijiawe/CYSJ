@@ -14,7 +14,7 @@ use axum::body::Bytes;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Query, Request, State},
@@ -579,6 +579,36 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(agent::continue_goal),
         )
         .route("/api/agent/runs/{id}/goal/end", post(agent::end_goal))
+    .route("/api/agent/runs/{id}/goal/drive", post(agent::drive_goal))
+    .route("/api/agent/boards", get(agent::board::list_boards))
+    .route(
+        "/api/agent/boards/{name}",
+        get(agent::board::get_board),
+    )
+    .route(
+        "/api/agent/boards/{name}/tasks",
+        post(agent::board::add_task),
+    )
+    .route(
+        "/api/agent/boards/{name}/tasks/{task_id}",
+        patch(agent::board::edit_task),
+    )
+    .route(
+        "/api/agent/boards/{name}/tasks/{task_id}/claim",
+        post(agent::board::claim_task),
+    )
+    .route(
+        "/api/agent/boards/{name}/tasks/{task_id}/complete",
+        post(agent::board::complete_task),
+    )
+    .route(
+        "/api/agent/boards/{name}/tasks/{task_id}/reopen",
+        post(agent::board::reopen_task),
+    )
+    .route(
+        "/api/agent/boards/{name}/tasks/{task_id}/reassign",
+        post(agent::board::reassign_task),
+    )
         .route("/api/creator/draft", post(creator::draft))
         .route("/api/creator/novel/adopt", post(novel::adopt))
         .route("/api/creator/novel/remix", post(novel::remix))

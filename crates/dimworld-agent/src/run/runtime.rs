@@ -126,8 +126,18 @@ impl AgentRuntime {
     /// 旧答复会作为 assistant 历史交给下一轮，步骤与用量继续累计。
     pub async fn continue_run(
         &self,
+        request: AgentRunRequest,
+        prior: AgentRun,
+    ) -> Result<AgentRun, AgentError> {
+        self.continue_run_with_events(request, prior, None).await
+    }
+
+    /// 冷续跑并推送每一步事件；Goal 驱动器用它把每个 checkpoint 落盘。
+    pub async fn continue_run_with_events(
+        &self,
         mut request: AgentRunRequest,
         prior: AgentRun,
+        events: Option<UnboundedSender<AgentEvent>>,
     ) -> Result<AgentRun, AgentError> {
         if prior.status != crate::AgentStatus::Completed {
             return Err(AgentError::NotResumable(format!(
@@ -173,7 +183,7 @@ impl AgentRuntime {
             tool_calls: prior.tool_calls,
             limits,
         };
-        Ok(self.execute(request, Some(seed), None).await)
+        Ok(self.execute(request, Some(seed), events).await)
     }
 
     pub async fn resume_with_events(

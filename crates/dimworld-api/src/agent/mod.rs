@@ -18,9 +18,9 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use dimworld_agent::context::{ContextError, MAX_SUMMARY_BYTES};
 use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
-    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentSteer, AgentTeam, AgentToolProfile,
-    ApprovalGate, ApprovalRequest, FileAgentRunStore, Goal, GoalAction, GoalEvent, GoalStatus,
-    Hooks, LayeredPlanner, ProcessBackend, RunStoreError, SandboxPolicy, SubagentBackend,
+    AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentSteer, AgentTeam,
+    AgentToolProfile, ApprovalGate, ApprovalRequest, FileAgentRunStore, Goal, GoalAction, GoalEvent,
+    GoalStatus, Hooks, LayeredPlanner, ProcessBackend, RunStoreError, SandboxPolicy, SubagentBackend,
     SubagentPool, TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission,
     ToolRegistry, ToolSpec, install_subagent, install_subagent_with_backend,
 };
@@ -43,6 +43,7 @@ use crate::agent_approval::{DecideApprovalError, PendingAgentApproval};
 use crate::{AgentApprovalHub, ApiError, ApiState, QuotaReservation, reserve_token_quota_for};
 
 pub(crate) mod attachments;
+pub(crate) mod board;
 pub(crate) mod events;
 pub(crate) mod providers;
 pub(crate) mod roles;
@@ -838,7 +839,7 @@ pub struct ListRunsQuery {
     pub offset: Option<usize>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Default, Clone)]
 pub struct ResumeAgentRequest {
     #[serde(default)]
     pub system: Option<String>,
@@ -1128,6 +1129,206 @@ async fn prepare_resume(
         cancellation,
         quota,
     })
+}
+
+/// 为“已完成轨迹追加一轮”准备运行时。和目标驱动器、子代理冷续跑共用
+/// `AgentRuntime::continue_run`：旧答复会作为 assistant 历史，步骤和用量继续累计。
+async fn prepare_continue(
+    state: &Arc<ApiState>,
+    id: &str,
+    body: ResumeAgentRequest,
+) -> Result<PreparedResume, ApiError> {
+    let run_store = agent_run_store(state);
+    let load_store = run_store.clone();
+    let run_id = id.to_string();
+    let mut prior = tokio::task::spawn_blocking(move || load_store.get(&run_id))
+        .await
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("读取运行轨迹失败: {err}"),
+            )
+        })?
+        .map_err(run_store_error)?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent run 不存在"))?;
+    if !prior.status.is_success() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            format!(
+                "轨迹状态是 {:?}，只有 completed 轨迹可以追加一轮",
+                prior.status
+            ),
+        ));
+    }
+    let prior_limits = prior.limits.unwrap_or(AgentRunLimits {
+        max_steps: 6,
+        max_tool_calls: 6,
+        allow_write: false,
+        allow_network: false,
+        allow_process: false,
+        allow_filesystem: false,
+        auto_repair: false,
+        max_repair_attempts: 3,
+        tool_profile: AgentToolProfile::All,
+    });
+    let max_steps = body
+        .max_steps
+        .unwrap_or(prior_limits.max_steps)
+        .clamp(1, 24);
+    let max_tool_calls = body
+        .max_tool_calls
+        .unwrap_or(prior_limits.max_tool_calls)
+        .clamp(0, 24);
+    let estimated = 900u64.saturating_mul(max_steps as u64);
+    let prior_usage = prior.usage.total();
+    let allow_write = body.allow_write.unwrap_or(prior_limits.allow_write);
+    let allow_network = body.allow_network.unwrap_or(prior_limits.allow_network);
+    let allow_process = body.allow_process.unwrap_or(prior_limits.allow_process);
+    let allow_filesystem = body
+        .allow_filesystem
+        .unwrap_or(prior_limits.allow_filesystem);
+    let auto_repair = body.auto_repair.unwrap_or(prior_limits.auto_repair);
+    let max_repair_attempts = body
+        .max_repair_attempts
+        .unwrap_or(prior_limits.max_repair_attempts)
+        .clamp(1, 8);
+    let tool_profile = body.profile.unwrap_or(prior_limits.tool_profile);
+    // 新的一轮要有完整预算，不能拿上一轮已经消耗过的步数/工具次数直接撞墙。
+    // `continue_run` 会再抬高 max_steps；这里先把工具次数按累计值抬高。
+    let max_tool_calls_total = prior.tool_calls.saturating_add(max_tool_calls);
+    prior.limits = Some(AgentRunLimits {
+        max_steps,
+        max_tool_calls: max_tool_calls_total,
+        allow_write,
+        allow_network,
+        allow_process,
+        allow_filesystem,
+        auto_repair,
+        max_repair_attempts,
+        tool_profile,
+    });
+    let quota = reserve_token_quota_for(state, estimated).await?;
+    let policy = AgentPolicy {
+        max_steps,
+        max_tool_calls,
+        max_parse_errors: 2,
+        allow_write,
+        allowed_tools: Vec::new(),
+        denied_tools: body.denied_tools,
+        sandbox: SandboxPolicy {
+            allow_network,
+            allow_process,
+            allow_filesystem,
+        },
+        timeout_ms: 300_000,
+        auto_repair,
+        max_repair_attempts,
+        tool_profile,
+    };
+    let mut registry = match filter_registry_by_profile(build_registry(state)?, tool_profile) {
+        Ok(registry) => registry,
+        Err(err) => {
+            quota.settle_agent().await;
+            return Err(err);
+        }
+    };
+    let role_profile = resolve_agent_role_profile(state, body.role.as_deref())?;
+    let model_name = role_profile
+        .model
+        .clone()
+        .unwrap_or_else(|| state.engine.config.model.clone());
+    let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name.clone())
+        .with_limits(900, 0.2)
+        .with_reasoning_effort(role_profile.reasoning_effort.clone())
+        .with_context_budget(role_profile.max_context);
+    if tool_profile == AgentToolProfile::All {
+        let child_planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
+            .with_limits(900, 0.2)
+            .with_reasoning_effort(role_profile.reasoning_effort)
+            .with_context_budget(role_profile.max_context);
+        if let Err(err) = install_subagent(
+            &mut registry,
+            Arc::new(child_planner),
+            policy.clone(),
+            SubagentPool::new(2, 2),
+            Some(agent_run_store(state)),
+        ) {
+            quota.settle_agent().await;
+            return Err(ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("装配子代理失败: {err}"),
+            ));
+        }
+    }
+    let cancellation = AgentCancellation::new();
+    let agent_hooks = state
+        .agent_hooks
+        .read()
+        .map(|hooks| hooks.clone())
+        .unwrap_or_else(|_| Hooks::none());
+    let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
+        .with_hooks(agent_hooks)
+        .with_cancellation(cancellation.clone());
+    let system = agent_system_with_image_facts(&state.services, body.system);
+    let request = AgentRunRequest {
+        goal: prior.goal.clone(),
+        system,
+        history: Vec::new(),
+        actor_id: body.actor_id,
+        chat_id: body.chat_id,
+        run_id: None,
+        steer: Some(AgentSteer::default()),
+    };
+    Ok(PreparedResume {
+        runtime,
+        request,
+        prior,
+        prior_usage,
+        cancellation,
+        quota,
+    })
+}
+
+async fn drive_continue(
+    runtime: AgentRuntime,
+    request: AgentRunRequest,
+    prior: AgentRun,
+    run_store: FileAgentRunStore,
+) -> Result<AgentRun, ApiError> {
+    let (event_tx, mut event_rx) = mpsc::unbounded_channel::<AgentEvent>();
+    let runner = tokio::spawn(async move {
+        runtime
+            .continue_run_with_events(request, prior, Some(event_tx))
+            .await
+    });
+    while let Some(event) = event_rx.recv().await {
+        match event {
+            AgentEvent::Checkpoint { run } => save_agent_run_owned(&run_store, run).await,
+            AgentEvent::HookRewrite {
+                run_id,
+                step,
+                phase,
+                hooks,
+            } => {
+                if let Ok(journal) = run_store.journal_for(&run_id)
+                    && let Err(err) =
+                        journal.append_hook(&run_id, step, &phase, &hooks, "rewritten")
+                {
+                    tracing::warn!(run_id = %run_id, error = %err, "钩子审计落盘失败");
+                }
+            }
+            _ => {}
+        }
+    }
+    runner
+        .await
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Agent 续跑任务异常: {err}"),
+            )
+        })?
+        .map_err(agent_resume_error)
 }
 
 pub async fn resume_run(
@@ -1480,6 +1681,203 @@ pub async fn end_goal(
     })?
     .map_err(run_store_error)?;
     Ok(Json(goal_view(Some(ended))))
+}
+
+async fn append_goal_event(
+    state: &Arc<ApiState>,
+    id: &str,
+    event: GoalEvent,
+) -> Result<(), ApiError> {
+    let store = agent_run_store(state);
+    let run_id = id.to_string();
+    tokio::task::spawn_blocking(move || {
+        let journal = store.journal_for(&run_id)?;
+        journal.append_goal(&run_id, event)
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("写入目标事件失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)
+    .map(|_| ())
+}
+
+async fn end_goal_with(
+    state: &Arc<ApiState>,
+    id: &str,
+    status: GoalStatus,
+    reason: Option<String>,
+) -> Result<Option<Goal>, ApiError> {
+    let store = agent_run_store(state);
+    let Some(current) = read_goal(store.clone(), id.to_string()).await? else {
+        return Ok(None);
+    };
+    if !current.is_open() {
+        return Ok(Some(current));
+    }
+    let ended = current
+        .ended(status, reason.clone())
+        .map_err(|err| ApiError::new(StatusCode::CONFLICT, err))?;
+    append_goal_event(state, id, GoalEvent::ended(ended.clone(), reason)).await?;
+    Ok(Some(ended))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct DriveGoalRequest {
+    /// 本次最多再跑几轮；默认跑到目标自己的 max_rounds。
+    #[serde(default)]
+    pub max_rounds: Option<usize>,
+    #[serde(flatten)]
+    pub run: ResumeAgentRequest,
+}
+
+#[derive(Debug, Serialize)]
+struct GoalDriveRound {
+    round: usize,
+    run_id: String,
+    status: AgentStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    answer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+/// 目标自动驱动器：每轮先写 `continued`，再在同一 run id 上冷续跑一整轮。
+/// 跑满目标上界标 exhausted；任一轮失败或没跑完就标 blocked，不把失败藏成“还在进行”。
+pub async fn drive_goal(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Json(body): Json<DriveGoalRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let store = agent_run_store(&state);
+    let goal = read_goal(store.clone(), id.clone())
+        .await?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "这条运行还没有目标"))?;
+    if !goal.is_open() {
+        return Ok(Json(json!({
+            "goal": goal,
+            "next_action": goal.next_action(),
+            "rounds": [],
+            "stopped": "already_closed",
+            "error": null
+        })));
+    }
+    let cap = body.max_rounds.unwrap_or(goal.max_rounds).clamp(1, 32);
+    // 同一 run 的恢复、续跑、目标驱动只能有一个执行者。
+    let _lease = acquire_resume_lease(&state, &id).await?;
+    let mut rounds: Vec<GoalDriveRound> = Vec::new();
+    let mut stopped = "rounds_exhausted".to_string();
+    let mut failure: Option<String> = None;
+
+    for _ in 0..cap {
+        let Some(current) = read_goal(store.clone(), id.clone()).await? else {
+            stopped = "goal_missing".into();
+            break;
+        };
+        match current.next_action() {
+            GoalAction::Stop { reason } => {
+                stopped = format!("{reason:?}").to_ascii_lowercase();
+                break;
+            }
+            GoalAction::Continue { .. } => {}
+        }
+        let Some(next) = current
+            .continued()
+            .ok()
+        else {
+            stopped = "goal_closed".into();
+            break;
+        };
+        append_goal_event(
+            &state,
+            &id,
+            GoalEvent::continued(next.clone()),
+        )
+        .await?;
+
+        let prepared = match prepare_continue(&state, &id, body.run.clone()).await {
+            Ok(prepared) => prepared,
+            Err(err) => {
+                failure = Some(err.message.clone());
+                end_goal_with(&state, &id, GoalStatus::Blocked, failure.clone()).await?;
+                stopped = "blocked".into();
+                break;
+            }
+        };
+        let PreparedResume {
+            runtime,
+            request,
+            prior,
+            prior_usage,
+            cancellation,
+            quota,
+        } = prepared;
+        let _guard = register_agent_cancellation(&state, &id, cancellation);
+        let _steer_guard = request
+            .steer
+            .clone()
+            .map(|steer| register_agent_steer(&state, &id, steer));
+        let run = match drive_continue(runtime, request, prior, store.clone()).await {
+            Ok(run) => run,
+            Err(err) => {
+                failure = Some(err.message.clone());
+                quota.settle_agent().await;
+                end_goal_with(&state, &id, GoalStatus::Blocked, failure.clone()).await?;
+                stopped = "blocked".into();
+                break;
+            }
+        };
+        save_agent_run(&store, &run).await;
+        quota
+            .record_actual(run.usage.total().saturating_sub(prior_usage));
+        quota.settle_agent().await;
+        if !run.status.is_success() {
+            failure = Some(
+                run.error
+                    .clone()
+                    .unwrap_or_else(|| format!("本轮状态是 {:?}", run.status)),
+            );
+            rounds.push(GoalDriveRound {
+                round: next.rounds,
+                run_id: run.id.clone(),
+                status: run.status,
+                answer: None,
+                error: failure.clone(),
+            });
+            end_goal_with(&state, &id, GoalStatus::Blocked, failure.clone()).await?;
+            stopped = "blocked".into();
+            break;
+        }
+        rounds.push(GoalDriveRound {
+            round: next.rounds,
+            run_id: run.id.clone(),
+            status: run.status,
+            answer: run.answer.clone(),
+            error: None,
+        });
+    }
+
+    let mut final_goal = read_goal(store, id.clone()).await?;
+    if let Some(goal) = final_goal.as_ref()
+        && goal.is_open()
+        && goal.rounds >= goal.max_rounds
+    {
+        final_goal =
+            end_goal_with(&state, &id, GoalStatus::Exhausted, Some("跑满 max_rounds".into()))
+                .await?;
+        stopped = "exhausted".into();
+    }
+    let view = goal_view(final_goal);
+    Ok(Json(json!({
+        "goal": view.goal,
+        "next_action": view.next_action,
+        "rounds": rounds,
+        "stopped": stopped,
+        "error": failure
+    })))
 }
 
 /// 列出这条运行已经登记的压缩块。摘要可以进模型，块 id 用来取回原文。

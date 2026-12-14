@@ -33,6 +33,7 @@ import {
 } from "./agent-media.ts";
 import { initAgentVoice } from "./agent-voice.ts";
 import { initAgentWatch } from "./agent-watch.ts";
+import { initAgentBoard } from "./agent-board.ts";
 import { initThemePicker, THEMES, cycleTheme } from "./theme.ts";
 import "./agent-media-status.ts";
 import type {
@@ -4487,6 +4488,7 @@ async function init() {
   initThemePicker();
   setPermissionMode(loadPermissionMode(), false);
   initAgentWatch();
+initAgentBoard();
   if (new URLSearchParams(window.location.search).get("pane") === "browser") {
     setBrowserDock(true);
   }
