@@ -4859,7 +4859,7 @@ details.observation { margin-top: 5px; }
   .composer-add-menu { bottom: 44px; left: 6px; }
 }
 /* 团队工作板：沿用值守面板的右侧抽屉，但列表和表单更接近任务台账。 */
-body.human[data-theme].agent-page .board-dialog {
+body.human[data-theme].agent-page .board-dialog.watch-dialog {
   position: fixed;
   top: var(--topbar-h, 64px);
   right: 0;
@@ -4873,13 +4873,13 @@ body.human[data-theme].agent-page .board-dialog {
   border-radius: 14px 0 0 0;
   box-shadow: -26px 0 70px rgba(var(--shadow-rgb), .28);
 }
-body.human[data-theme].agent-page .board-dialog .dialog-card {
+body.human[data-theme].agent-page .board-dialog.watch-dialog .dialog-card {
   width: 100%;
   height: 100%;
   max-height: none;
   border-radius: inherit;
 }
-body.human[data-theme].agent-page .board-dialog .dialog-body.board-body {
+body.human[data-theme].agent-page .board-dialog.watch-dialog .dialog-body.board-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -4918,12 +4918,14 @@ body.human[data-theme].agent-page .board-dialog .dialog-body.board-body {
 .board-worker-label input { width: 84px; }
 .board-body {
   display: grid;
+  align-content: start;
   gap: 14px;
   padding: 14px 18px 18px;
   overflow: auto;
 }
 .board-create {
   display: grid;
+  align-content: start;
   gap: 8px;
   padding: 12px;
   border: 1px solid rgba(var(--ink-rgb), .12);
@@ -4938,7 +4940,7 @@ body.human[data-theme].agent-page .board-dialog .dialog-body.board-body {
   color: var(--muted);
   font-size: 11px;
 }
-.board-create-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.board-create-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 8px; }
 .board-create textarea { resize: vertical; min-height: 54px; }
 .board-list-wrap { min-height: 180px; }
 .board-list-head {
@@ -5050,7 +5052,7 @@ body.human[data-theme].agent-page .board-dialog .dialog-body.board-body {
   .board-toolbar { align-items: stretch; }
 }
 @media (max-width: 760px) {
-  body.human[data-theme].agent-page .board-dialog {
+  body.human[data-theme].agent-page .board-dialog.watch-dialog {
     width: 100vw;
     border-radius: 0;
   }
