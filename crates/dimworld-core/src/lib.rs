@@ -591,6 +591,7 @@ pub struct GenerationSettings {
     pub custom_prompts: Vec<dimworld_domain::CustomPrompt>,
     pub instruct: InstructSettings,
     pub vector_memory_enabled: bool,
+    pub story_time_enabled: bool,
 }
 
 /// 群聊 APPEND / APPEND_DISABLED：把成员卡字段拼到当前发言者卡上。
@@ -1528,7 +1529,12 @@ impl Engine {
         // 只注入当前发言角色自己的 belief，避免群聊里互相看穿底牌。
         let mut scene_block = chat
             .scene_state()
-            .map(|state| format!("【当前场景状态】\n{}", state.render()))
+            .map(|state| {
+                format!(
+                    "【当前场景状态】\n{}",
+                    state.render_with_time(settings.story_time_enabled)
+                )
+            })
             .unwrap_or_default();
         let beliefs = chat.beliefs_for(character_id);
         if !beliefs.is_empty() {
@@ -1804,6 +1810,7 @@ impl Engine {
                 .or_else(|| preset.instruct.clone())
                 .unwrap_or_default(),
             vector_memory_enabled: overrides.vector_memory_enabled.unwrap_or(true),
+            story_time_enabled: overrides.story_time_enabled,
         }
     }
 
@@ -1847,6 +1854,7 @@ impl Engine {
             auto_summarize_after: Some(16),
             auto_vector_index: Some(true),
             travel_minutes: Some(20),
+            story_time_enabled: false,
         }
     }
 

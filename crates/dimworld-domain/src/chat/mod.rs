@@ -501,6 +501,10 @@ pub struct ChatSettings {
     /// 换一次地点花掉的故事时间（分钟）。None 用默认 20；1..=1440。
     /// 科幻/日常/远行节奏差别很大，按会话放开，而不是写死。
     pub travel_minutes: Option<u32>,
+    /// 是否启用故事时钟。默认关闭：不显示具体时刻、不按换场扣时间、
+    /// 不排定时事件；剧情只按场景和事件推进。打开后恢复完整时钟。
+    #[serde(default)]
+    pub story_time_enabled: bool,
 }
 
 impl ChatFile {

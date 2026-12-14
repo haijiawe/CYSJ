@@ -916,7 +916,7 @@ async fn run_with_options(
         "state": state_payload,
     });
 
-    let system = if allow_cast {
+    let mut system = if allow_cast {
         format!(
             "{}\n\n{}{}",
             director_system_prompt(),
@@ -932,6 +932,11 @@ async fn run_with_options(
             autonomy_note
         )
     };
+    if !chat.settings().story_time_enabled {
+        system.push_str(
+            "\n\n【本会话未启用故事时间】不要写 time_advance_minutes，也不要排 timed_beats；不要给玩家报具体日期或钟点。时间只作为模糊背景（天亮、入夜、过了一会儿），剧情按场景、事件和人物选择推进。",
+        );
+    }
     let body = serde_json::to_string_pretty(&state_json).unwrap_or_else(|_| "{}".into());
     let prompt_tokens = api.engine.count_tokens(&format!("{system}\n{body}"));
     let budget = if mode == DirectorMode::Full {
@@ -1054,7 +1059,9 @@ async fn run_with_options(
     let mut note = apply_action(&mut state, &value);
     // 故事时钟是唯一时间：导演想推时间只能用分钟数，`state_patch.time` 只当
     // 没有时钟的旧会话的兜底描述。否则群聊里会出现“导演说午后、场景说深夜”两套时间。
-    if sync_story_clock(chat, &mut state, &value).is_some() {
+    // 关闭故事时间时整段跳过：不推进、不报时，剧情只按场景和事件走。
+    let story_time = chat.settings().story_time_enabled;
+    if story_time && sync_story_clock(chat, &mut state, &value).is_some() {
         tracing::debug!(
             from = %time_before,
             to = %state.time,
@@ -1071,7 +1078,8 @@ async fn run_with_options(
     }
     // 排“到点必发生”的世界节拍：只有已经建立故事时钟的会话才排，
     // 否则没有时间基准，节拍会被立刻触发或永远不触发。
-    if let Some(scene) = chat.scene_state()
+    if story_time
+        && let Some(scene) = chat.scene_state()
         && scene.clock_minutes > 0
     {
         let now_minutes = scene.story_clock();
@@ -1740,6 +1748,9 @@ fn fire_due_beats_into(chat: &mut ChatFile, state: &mut DirectorState) -> Vec<St
 
 /// 任何时间推进之后调用：到点的世界节拍立即落地。返回本轮触发的文本。
 pub(crate) fn drain_due_beats(chat: &mut ChatFile) -> Vec<String> {
+    if !chat.settings().story_time_enabled {
+        return Vec::new();
+    }
     let mut state = load_state(chat);
     if state.pending_beats.is_empty() {
         return Vec::new();
@@ -2959,6 +2970,9 @@ mod tests {
 
     fn clocked_chat(minutes: u64) -> ChatFile {
         let mut chat = ChatFile::default();
+        let mut settings = chat.settings();
+        settings.story_time_enabled = true;
+        chat.set_settings(&settings);
         let mut scene = dimworld_domain::SceneState::default();
         scene.set_story_clock(minutes);
         scene.location = "码头".into();

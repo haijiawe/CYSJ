@@ -394,7 +394,9 @@
             </div>
             <div class="field">
               <div class="field-head"><span class="field-label">场景与时间</span><span class="spacer"></span><span class="badge">会话级</span></div>
+              <label class="check-inline" style="margin-bottom:8px"><input type="checkbox" id="setStoryTime"> 启用故事时间（默认关）</label>
               <label class="field-input-label">换一次地点花掉多少分钟<input class="field-input" id="setTravelMinutes" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="默认 20"></label>
+              <div class="field-text dim">关掉后不显示具体日期和钟点，也不按换场扣时间、不排定时事件；剧情按场景、事件和人物选择推进。打开后恢复完整故事时钟。</div>
               <div class="field-text dim">玩家明确走到另一个地点时，故事时钟自动前进这么多；校园 5 分钟、跨城 240 分钟都行。更长的行程让角色用 scene.update 的 advance_minutes 补。故事时间和现实时间不挂钩：你打字、挂机多久，时钟都不动；只有换场、等待、赶路、剧情推进才会走。</div>
             </div>
             <div class="field">

@@ -3290,7 +3290,8 @@ impl Tool for SceneUpdateTool {
         }
         // 手工写了 day/time_of_day 时以文字为准重建时钟；只给 advance_minutes
         // 时才按分钟推进。两件事都做时先对齐文字，再往前推。
-        if arguments.get("day").is_some() || arguments.get("time_of_day").is_some() {
+        let story_time = chat.settings().story_time_enabled;
+        if story_time && (arguments.get("day").is_some() || arguments.get("time_of_day").is_some()) {
             scene.clock_minutes = 0;
             let clock = scene.story_clock();
             let provided_text = arguments.get("time_of_day").is_some();
@@ -3300,18 +3301,22 @@ impl Tool for SceneUpdateTool {
                 scene.time_of_day = optional_text_arg(&arguments, "time_of_day").unwrap_or_default();
             }
         }
-        let clock_shift = match arguments.get("advance_minutes") {
-            None | Some(Value::Null) => None,
-            Some(value) => {
-                let minutes = value.as_u64().ok_or_else(|| {
-                    ToolError::InvalidArguments("advance_minutes 必须是正整数".into())
-                })?;
-                if minutes == 0 || minutes > 44_640 {
-                    return Err(ToolError::InvalidArguments(
-                        "advance_minutes 必须在 1 到 44640（31 天）之间".into(),
-                    ));
+        let clock_shift = if !story_time {
+            None
+        } else {
+            match arguments.get("advance_minutes") {
+                None | Some(Value::Null) => None,
+                Some(value) => {
+                    let minutes = value.as_u64().ok_or_else(|| {
+                        ToolError::InvalidArguments("advance_minutes 必须是正整数".into())
+                    })?;
+                    if minutes == 0 || minutes > 44_640 {
+                        return Err(ToolError::InvalidArguments(
+                            "advance_minutes 必须在 1 到 44640（31 天）之间".into(),
+                        ));
+                    }
+                    Some(scene.advance_story_clock(minutes as u32))
                 }
-                Some(scene.advance_story_clock(minutes as u32))
             }
         };
         scene.updated_at_ms = SystemTime::now()

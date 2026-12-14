@@ -776,6 +776,23 @@ fn story_clock_advances_across_midnight_and_stays_readable() {
 }
 
 #[test]
+fn clock_can_be_hidden_without_losing_the_story_state() {
+    let mut scene = SceneState::default();
+    scene.set_story_clock(1440 + 13 * 60);
+    scene.location = "钟楼".into();
+    scene.weather = "细雨".into();
+
+    let hidden = scene.render_with_time(false);
+    assert!(!hidden.contains("第 2 天"), "{hidden}");
+    assert!(!hidden.contains("13:00"), "{hidden}");
+    assert!(hidden.contains("天气：细雨"), "{hidden}");
+    assert!(hidden.contains("地点：钟楼"), "{hidden}");
+    // 只是不渲染，时钟本身不能被抹掉，重新打开还能恢复。
+    assert_eq!(scene.story_clock(), 1440 + 13 * 60);
+    assert!(scene.render().contains("13:00"));
+}
+
+#[test]
 fn weather_follows_the_place_and_remembers_each_sky() {
     let mut scene = SceneState::default();
     scene.location = "码头".into();

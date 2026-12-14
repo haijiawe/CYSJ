@@ -26,27 +26,29 @@ type SceneMeta = {
   [key: string]: unknown;
 } | undefined;
 
-/** 场景条上的「第 N 天 上午 09:12 · 细雨」；没时钟就只写时段和天气。 */
-function formatSceneWhen(meta: SceneMeta): string {
+/** 场景条上的「第 N 天 上午 09:12 · 细雨」；关掉故事时间就只写天气。 */
+function formatSceneWhen(meta: SceneMeta, withTime: boolean): string {
   if (!meta) return "";
   const clock = Number(meta.clock_minutes || 0);
   const period = String(meta.time_of_day || "").trim();
   const weather = String(meta.weather || "").trim();
   let when = "";
-  if (clock > 0) {
-    const day = Math.floor(clock / 1440) + 1;
-    const minuteOfDay = clock % 1440;
-    const hh = String(Math.floor(minuteOfDay / 60)).padStart(2, "0");
-    const mm = String(minuteOfDay % 60).padStart(2, "0");
-    when = `第 ${day} 天${period ? ` ${period}` : ""} ${hh}:${mm}`;
-  } else {
-    when = period;
+  if (withTime) {
+    if (clock > 0) {
+      const day = Math.floor(clock / 1440) + 1;
+      const minuteOfDay = clock % 1440;
+      const hh = String(Math.floor(minuteOfDay / 60)).padStart(2, "0");
+      const mm = String(minuteOfDay % 60).padStart(2, "0");
+      when = `第 ${day} 天${period ? ` ${period}` : ""} ${hh}:${mm}`;
+    } else {
+      when = period;
+    }
   }
   return [when, weather].filter(Boolean).join(" · ");
 }
 
 function renderSceneWhen(meta: SceneMeta) {
-  const text = formatSceneWhen(meta);
+  const text = formatSceneWhen(meta, state.chatSettings?.story_time_enabled === true);
   const label = $("#sceneWhen");
   const rule = $("#sceneWhenRule");
   if (label) {

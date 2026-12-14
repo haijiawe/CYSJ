@@ -19,6 +19,17 @@ export function renderMemory() {
   if (autoVector) autoVector.checked = state.chatSettings?.auto_vector_index !== false;
   const travel = $("#setTravelMinutes") as HTMLInputElement | null;
   if (travel) travel.value = state.chatSettings?.travel_minutes ? String(state.chatSettings.travel_minutes) : "";
+  const storyTime = $("#setStoryTime") as HTMLInputElement | null;
+  if (storyTime) {
+    storyTime.checked = state.chatSettings?.story_time_enabled === true;
+    if (travel) travel.disabled = !storyTime.checked;
+    if (!storyTime.dataset.bound) {
+      storyTime.dataset.bound = "1";
+      storyTime.addEventListener("change", () => {
+        if (travel) travel.disabled = !storyTime.checked;
+      });
+    }
+  }
   updateMemoryMeta();
 }
 

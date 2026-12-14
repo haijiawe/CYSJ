@@ -322,13 +322,17 @@ pub(crate) fn apply_user_scene_cue_shift(chat: &mut ChatFile, input: &str) -> Op
     scene.location = destination.clone();
     // 天气跟着地点走：回到码头就恢复码头那场雨，进山就换成山里的雪。
     scene.adopt_location_weather();
-    let clock = scene.advance_story_clock(minutes);
+    let clock = if chat.settings().story_time_enabled {
+        Some(scene.advance_story_clock(minutes))
+    } else {
+        None
+    };
     scene.updated_at_ms = dimworld_store::current_time_ms();
     chat.set_scene_state(&scene);
     Some(SceneShift {
         from,
         to: destination,
-        clock: Some(clock),
+        clock,
     })
 }
 
@@ -1408,6 +1412,9 @@ mod tests {
     #[test]
     fn moving_between_places_costs_story_time() {
         let mut chat = ChatFile::default();
+        let mut settings = chat.settings();
+        settings.story_time_enabled = true;
+        chat.set_settings(&settings);
         let mut scene = SceneState {
             location: "大钟楼齿轮室".into(),
             time_of_day: "傍晚".into(),
@@ -1434,6 +1441,7 @@ mod tests {
         let mut slow = ChatFile::default();
         let mut settings = slow.settings();
         settings.travel_minutes = Some(360);
+        settings.story_time_enabled = true;
         slow.set_settings(&settings);
         slow.set_scene_state(&SceneState {
             location: "港口".into(),
@@ -1446,6 +1454,7 @@ mod tests {
         let mut wild = ChatFile::default();
         let mut settings = wild.settings();
         settings.travel_minutes = Some(99_999);
+        settings.story_time_enabled = true;
         wild.set_settings(&settings);
         wild.set_scene_state(&SceneState {
             location: "港口".into(),
@@ -1453,6 +1462,23 @@ mod tests {
         });
         let shift = apply_user_scene_cue_shift(&mut wild, "我走向码头。").unwrap();
         assert_eq!(shift.clock.expect("换场要带时钟").minutes, 1440);
+    }
+
+    #[test]
+    fn moving_with_story_time_off_keeps_the_clock_still() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            ..Default::default()
+        };
+        scene.set_story_clock(1440 + 17 * 60 + 50);
+        chat.set_scene_state(&scene);
+
+        let shift = apply_user_scene_cue_shift(&mut chat, "我推门走进锅炉房。").unwrap();
+        assert!(shift.clock.is_none(), "关掉故事时间后换场不扣分钟");
+        let scene = chat.scene_state().unwrap();
+        assert_eq!(scene.location, "锅炉房");
+        assert_eq!(scene.story_clock(), 1440 + 17 * 60 + 50, "时钟保持原值");
     }
 
     #[test]

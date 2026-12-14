@@ -482,9 +482,11 @@ async fn scene_update_round_trips_through_the_chat_header() {
 async fn scene_update_advances_the_story_clock() {
     use dimworld_domain::ChatFile;
     let (store, dir) = new_test_store("scene-clock");
-    store
-        .save_chat("阿澈", "chat-clock", &ChatFile::default())
-        .unwrap();
+    let mut chat = ChatFile::default();
+    let mut settings = chat.settings();
+    settings.story_time_enabled = true;
+    chat.set_settings(&settings);
+    store.save_chat("阿澈", "chat-clock", &chat).unwrap();
     let context = ToolContext {
         actor_id: Some("阿澈".into()),
         chat_id: Some("chat-clock".into()),
