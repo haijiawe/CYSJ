@@ -801,12 +801,7 @@ impl Store {
 
     /// 走常驻正文索引检索一个会话。文件没了或解析不了就跳过，
     /// 不让一个坏文件把整次检索带崩。
-    fn search_chat_index(
-        &self,
-        path: &Path,
-        query: &str,
-        owner: ChatRef,
-    ) -> Option<ChatSearchHit> {
+    fn search_chat_index(&self, path: &Path, query: &str, owner: ChatRef) -> Option<ChatSearchHit> {
         let mut cache = memory_guard(&self.search_cache);
         cache.search(path, query, owner)
     }

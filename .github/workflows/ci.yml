@@ -50,11 +50,14 @@ jobs:
 
       - name: Check frontend modules
         run: |
-          # backstage 下保留了一些不再加载的历史残片，只检查入口和活动模块；
-          # 活动模块图由 check-esm.mjs 完整遍历。
-          for f in web/assets/*.js web/assets/app/*.js web/assets/backstage/main.js web/assets/backstage/core.js; do
+          # 前端源码已经是 .ts，这里只校验残留下来的 .js；nullglob 保证
+          # 一个都没匹配到时不会把字面量当文件名交给 node。
+          shopt -s nullglob
+          files=(web/assets/*.js web/assets/app/*.js web/assets/backstage/main.js web/assets/backstage/core.js)
+          for f in "${files[@]}"; do
             node --check "$f"
           done
+          # 活动模块图由 check-esm.mjs 完整遍历（下面一步）
           # 工作台与后台都靠 module 拆分，没人引用入口就说明拆坏了
           grep -q 'type="module" src="assets/dist/app.bundle.js' web/index.html
           grep -q '#admin/' web/backstage.html

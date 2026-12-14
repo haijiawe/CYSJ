@@ -670,6 +670,8 @@ async fn run_generation(
     mut request: dimworld_llm::ChatRequest,
     tx: SseSender,
 ) {
+    // 端到端计时：从连上游到落盘完成。早退按失败记，指标才看得出“卡在哪一步”。
+    let mut timing = dimworld_agent::metrics::Timing::new("chat.generate");
     // 上游偶尔只吐推理、没有正文。先静默重试一次，并给第二次更大的
     // token 预算；推理模型常把预算全花在 reasoning 上，预算翻倍后通常
     // 能留出正文空间。两次都没有正文才向客户端报错。
@@ -723,6 +725,7 @@ async fn run_generation(
                     next_max_tokens = request.max_tokens.unwrap_or_default(),
                     "上游只返回推理或空正文，自动重试一次"
                 );
+                dimworld_agent::metrics::bump("chat.generate.retry.empty_text");
                 continue;
             }
             let message = if reply.reasoning.trim().is_empty() {
@@ -751,6 +754,7 @@ async fn run_generation(
                     "上一轮正文混进了英文单词，破坏了中文语境。本轮只写简体中文，专有名词除外。",
                 ));
                 tracing::warn!(?leaks, attempt, "正文混入英文碎片，重试一次");
+                dimworld_agent::metrics::bump("chat.generate.retry.latin_leak");
                 continue;
             }
             tracing::warn!(?leaks, attempt, "重试后仍有英文碎片，按原文落盘");
@@ -774,6 +778,7 @@ async fn run_generation(
                     next_max_tokens = request.max_tokens.unwrap_or_default(),
                     "小说回合缺选项或结尾截断，自动重试一次"
                 );
+                dimworld_agent::metrics::bump("chat.generate.retry.novel_incomplete");
                 continue;
             }
         }
@@ -819,6 +824,7 @@ async fn run_generation(
     .await;
     // 本地插件钩子：只在真正落盘成功后发，失败不阻塞、不回滚。
     if settled {
+        timing.ok();
         crate::hooks::emit(
             "message_created",
             serde_json::json!({
@@ -1416,8 +1422,8 @@ mod tests {
 
     #[test]
     fn craft_includes_director_story_pressure() {
-        let mut chat = ChatFile::default();
-        chat.header = serde_json::json!({
+        let chat = ChatFile {
+            header: serde_json::json!({
             "chat_metadata": {
                 "dimworld_director": {
                     "task_goal": "巡夜人已到门外，半盏茶内要决定开不开门",
@@ -1425,7 +1431,9 @@ mod tests {
                     "clues": ["有人比玩家先一步进过丹房"]
                 }
             }
-        });
+            }),
+            ..Default::default()
+        };
         let mut request = ChatRequest {
             messages: vec![InMessage::new("system", "卡里的设定")],
             ..Default::default()

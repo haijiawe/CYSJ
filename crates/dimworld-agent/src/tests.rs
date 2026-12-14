@@ -86,7 +86,7 @@ fn planner_request() -> PlannerRequest {
         steps: Vec::new(),
         step: 0,
         context_note: None,
-            todos: None,
+        todos: None,
     }
 }
 

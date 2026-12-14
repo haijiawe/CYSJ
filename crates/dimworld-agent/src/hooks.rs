@@ -164,7 +164,11 @@ impl Hooks {
     ) -> Result<(Vec<AgentHistoryMessage>, Vec<String>), AgentError> {
         let mut current = history.to_vec();
         let mut changed = Vec::new();
-        for hook in self.installed.iter().filter(|hook| hook.matches("pre-step")) {
+        for hook in self
+            .installed
+            .iter()
+            .filter(|hook| hook.matches("pre-step"))
+        {
             let call = HookCall::PreStep {
                 step,
                 history: &current,
@@ -297,7 +301,11 @@ impl Hooks {
         step: usize,
         call: &ToolCall,
     ) -> Result<Option<ToolResult>, AgentError> {
-        for hook in self.installed.iter().filter(|hook| hook.matches("pre-tool")) {
+        for hook in self
+            .installed
+            .iter()
+            .filter(|hook| hook.matches("pre-tool"))
+        {
             let hook_call = HookCall::PreTool { step, call };
             match (hook.run)(&hook_call).map_err(|err| hook_failed(&hook.name, err))? {
                 HookOutcome::Unchanged => {}
@@ -354,7 +362,11 @@ impl Hooks {
     ) -> Result<(ToolResult, Vec<String>), AgentError> {
         let mut current = result;
         let mut changed: Vec<String> = Vec::new();
-        for hook in self.installed.iter().filter(|hook| hook.matches("post-tool")) {
+        for hook in self
+            .installed
+            .iter()
+            .filter(|hook| hook.matches("post-tool"))
+        {
             let hook_call = HookCall::PostTool {
                 step,
                 call,
@@ -683,8 +695,7 @@ fn build_hook(spec: &HookSpec) -> Result<Hook, String> {
             if role != "user" && role != "assistant" {
                 return Err(format!("{}: role 只能是 user 或 assistant", spec.id));
             }
-            let position =
-                param_str(&spec.params, "position").unwrap_or_else(|| "append".into());
+            let position = param_str(&spec.params, "position").unwrap_or_else(|| "append".into());
             if position != "append" && position != "prepend" {
                 return Err(format!("{}: position 只能是 append 或 prepend", spec.id));
             }
@@ -695,9 +706,8 @@ fn build_hook(spec: &HookSpec) -> Result<Hook, String> {
                     } else {
                         history.last()
                     };
-                    if anchor.is_some_and(|message| {
-                        message.role == role && message.content == text
-                    }) {
+                    if anchor.is_some_and(|message| message.role == role && message.content == text)
+                    {
                         return Ok(HookOutcome::Unchanged);
                     }
                     let note = AgentHistoryMessage {
@@ -858,7 +868,10 @@ mod tests {
                 content: "第三句".into(),
             },
         ];
-        let (trimmed, changed) = Hooks::from_config(&limit).unwrap().run_pre_step(1, &input).unwrap();
+        let (trimmed, changed) = Hooks::from_config(&limit)
+            .unwrap()
+            .run_pre_step(1, &input)
+            .unwrap();
         assert_eq!(trimmed.len(), 2);
         assert_eq!(trimmed[0].content, "第二句");
         assert_eq!(trimmed[1].content, "第三句");
@@ -930,7 +943,10 @@ mod tests {
         ];
         let (history, changed) = hooks.run_pre_step(1, &request.history).unwrap();
         assert_eq!(history.len(), 3, "两条消息 + 一条场景提示");
-        assert_eq!(changed, vec!["keep-two".to_string(), "stage-note".to_string()]);
+        assert_eq!(
+            changed,
+            vec!["keep-two".to_string(), "stage-note".to_string()]
+        );
         // pre-step 插件不应该在 request 相位报“只能装在 pre-step”。
         hooks.run_request(1, &request).unwrap();
         hooks.run_request_error(1, 0, "上游失败").unwrap();

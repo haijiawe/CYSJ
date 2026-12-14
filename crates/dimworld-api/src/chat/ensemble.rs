@@ -525,7 +525,7 @@ struct SaidLine {
 }
 
 enum ActorOutcome {
-    Draft(ActorDraft),
+    Draft(Box<ActorDraft>),
     Passed,
     Failed(String),
 }
@@ -631,10 +631,10 @@ pub(crate) async fn generate_group_scene(
         })
         .unwrap_or_default();
     let mut scene_shift = scene::apply_user_scene_cue_shift(&mut chat, &user_input);
-    if let Some(shift) = scene_shift.as_mut() {
-        if shift.from.trim().is_empty() {
-            shift.from = previous_scene.clone();
-        }
+    if let Some(shift) = scene_shift.as_mut()
+        && shift.from.trim().is_empty()
+    {
+        shift.from = previous_scene.clone();
     }
     if let Some(shift) = &scene_shift {
         scene::pin_actors_to_location(&mut chat, &group.members, &shift.from);
@@ -696,10 +696,10 @@ pub(crate) async fn generate_group_scene(
     // 已经站在齿轮室，锅炉房的人还会在主镜头里回答，两个地点就串线了。
     let allowed_locations: Vec<String> = {
         let mut locations = Vec::new();
-        if let Some(state) = chat.scene_state() {
-            if !state.location.trim().is_empty() {
-                locations.push(state.location.trim().to_string());
-            }
+        if let Some(state) = chat.scene_state()
+            && !state.location.trim().is_empty()
+        {
+            locations.push(state.location.trim().to_string());
         }
         locations
     };
@@ -1870,7 +1870,8 @@ pub(crate) async fn generate_group_scene(
                 .await
             };
             match outcome {
-                ActorOutcome::Draft(mut draft) => {
+                ActorOutcome::Draft(draft) => {
+                    let mut draft = *draft;
                     if is_reaction_only
                         && !reaction_only_allows(
                             draft.turn_type,
@@ -2133,7 +2134,7 @@ pub(crate) async fn generate_group_scene(
                     turn_type,
                     timed_world_info,
                     ..
-                } = draft;
+                } = *draft;
                 if text.trim().is_empty()
                     || said.iter().any(|line| text_too_similar(&line.text, &text))
                 {
@@ -2564,6 +2565,9 @@ pub(crate) async fn generate_group_scene(
             failed,
             "群聊自由接话完成"
         );
+        // 一整拍群聊的端到端耗时：包含每个演员的模型调用、串行落盘和收尾。
+        // 有演员失败就记一次错误，方便和单聊 chat.generate 对比。
+        dimworld_agent::metrics::observe("chat.ensemble", started_at.elapsed(), failed == 0);
     });
 
     Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
@@ -3246,7 +3250,7 @@ fn actor_voice_note(
         prefix.push_str(performance::HUMAN_VOICE_RULES);
     }
     if let Some(repetition) = performance::actor_repetition_note(&chat.messages, speaker_id, 8) {
-        prefix.push_str("\n");
+        prefix.push('\n');
         prefix.push_str(&repetition);
     }
     format!("{prefix}\n\n{note}")
@@ -3898,7 +3902,7 @@ async fn run_actor_plan(
                 cached_tokens,
             )
             .await;
-            ActorOutcome::Draft(ActorDraft {
+            ActorOutcome::Draft(Box::new(ActorDraft {
                 id: plan.id,
                 name: plan.name,
                 text,
@@ -3910,7 +3914,7 @@ async fn run_actor_plan(
                 timed_world_info: plan.timed_world_info,
                 beat_contract: plan.beat_contract,
                 move_to: decision.move_to,
-            })
+            }))
         }
         Err(err) => ActorOutcome::Failed(err),
     }
@@ -4544,7 +4548,7 @@ fn choose_offscreen_targets(chat: &ChatFile, group: &Group) -> Vec<OffscreenTarg
                 let last = chat
                     .messages
                     .iter()
-                    .rposition(|message| message.speaker_id().as_deref() == Some(id.as_str()))
+                    .rposition(|message| message.speaker_id() == Some(id.as_str()))
                     .unwrap_or(0);
                 (last, id.clone())
             })?;
@@ -4650,7 +4654,9 @@ async fn prepare_offscreen_tick(
     if let Some(scene) = chat.scene_state() {
         let location = scene.location.trim();
         if !location.is_empty() {
-            note = format!("{note}\n\n[地点] 现在在{location}。别的线不在这个地点时，不要写你看得见他们。");
+            note = format!(
+                "{note}\n\n[地点] 现在在{location}。别的线不在这个地点时，不要写你看得见他们。"
+            );
         }
     }
     if let Some(offscreen) = director::offscreen_for(&chat, &card.name) {
@@ -4918,14 +4924,13 @@ async fn run_offscreen_mind_jobs(
             updated += 1;
         }
     }
-    if updated > 0 {
-        if let Err(err) = state
+    if updated > 0
+        && let Err(err) = state
             .engine
             .store
             .save_group_chat(group_id, chat_id, &latest)
-        {
-            tracing::warn!(error = %err, "分线：心智卡合并落盘失败");
-        }
+    {
+        tracing::warn!(error = %err, "分线：心智卡合并落盘失败");
     }
     tracing::info!(
         count = updated,

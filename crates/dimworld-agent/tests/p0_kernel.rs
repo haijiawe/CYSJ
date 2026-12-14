@@ -10,8 +10,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use dimworld_agent::{
     AgentDecision, AgentError, AgentEvent, AgentPlanner, AgentPolicy, AgentRunRequest,
-    AgentRuntime, AgentStatus, CompactionConfig, CompactionRequest, ContextCompactor, PlannerOutput,
-    PlannerRequest, Tool, ToolContext, ToolError, ToolRegistry, ToolSpec,
+    AgentRuntime, AgentStatus, CompactionConfig, CompactionRequest, ContextCompactor,
+    PlannerOutput, PlannerRequest, Tool, ToolContext, ToolError, ToolRegistry, ToolSpec,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
@@ -42,7 +42,6 @@ impl Tool for SlowTool {
 /// 永远调用同一个工具、同一组参数；到上限后被运行层拒绝。
 struct StubbornPlanner {
     tool: String,
-    calls: Arc<AtomicUsize>,
     finish_after: usize,
 }
 
@@ -85,9 +84,12 @@ impl Tool for CountingTool {
     }
 }
 
+/// 规划器每次被问到时的记录：(步号, 已累计步数, 上下文笔记)。
+type SeenSteps = Arc<Mutex<Vec<(usize, usize, Option<String>)>>>;
+
 /// 记录每次规划请求，供断言“模型看见了哪些步骤/笔记”。
 struct RecordingPlanner {
-    seen: Arc<Mutex<Vec<(usize, usize, Option<String>)>>>,
+    seen: SeenSteps,
     calls: Arc<AtomicUsize>,
     finish_after: usize,
 }
@@ -147,7 +149,6 @@ async fn tool_timeout_ends_the_call_not_the_run() {
     let calls = Arc::new(AtomicUsize::new(0));
     let planner = StubbornPlanner {
         tool: "slow".into(),
-        calls: Arc::new(AtomicUsize::new(0)),
         finish_after: 1,
     };
     let runtime = AgentRuntime::new(
@@ -164,7 +165,11 @@ async fn tool_timeout_ends_the_call_not_the_run() {
     );
     let run = runtime.run(AgentRunRequest::new("试一次慢工具")).await;
     assert_eq!(run.status, AgentStatus::Completed);
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "超时的那次调用真的发生了一次");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "超时的那次调用真的发生了一次"
+    );
     let first = &run.steps[0];
     assert!(
         first
@@ -181,7 +186,6 @@ async fn repeated_identical_calls_are_refused_at_the_limit() {
     let calls = Arc::new(AtomicUsize::new(0));
     let planner = StubbornPlanner {
         tool: "count".into(),
-        calls: Arc::new(AtomicUsize::new(0)),
         finish_after: 100,
     };
     let runtime = AgentRuntime::new(
@@ -291,14 +295,17 @@ async fn large_output_spills_to_disk_with_preview() {
         fn spec(&self) -> ToolSpec {
             ToolSpec::read("big", "产生大输出", json!({"type": "object"}))
         }
-        async fn call(&self, _arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        async fn call(
+            &self,
+            _arguments: Value,
+            _context: &ToolContext,
+        ) -> Result<Value, ToolError> {
             Ok(json!({"text": "字".repeat(4_000)}))
         }
     }
 
     let planner = StubbornPlanner {
         tool: "big".into(),
-        calls: Arc::new(AtomicUsize::new(0)),
         finish_after: 1,
     };
     let dir = std::env::temp_dir().join(format!("dimworld-spill-{}", std::process::id()));
@@ -316,12 +323,18 @@ async fn large_output_spills_to_disk_with_preview() {
     .with_spill_dir(&dir);
     let run = runtime.run(AgentRunRequest::new("大输出")).await;
     let observation = run.steps[0].observation.as_ref().unwrap();
-    assert_eq!(observation.get("spilled").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        observation.get("spilled").and_then(Value::as_bool),
+        Some(true)
+    );
     let absolute = observation
         .get("absolute_path")
         .and_then(Value::as_str)
         .expect("要给出可读的绝对路径");
-    assert!(std::path::Path::new(absolute).exists(), "落盘文件必须真实存在");
+    assert!(
+        std::path::Path::new(absolute).exists(),
+        "落盘文件必须真实存在"
+    );
     let preview = observation.get("preview").and_then(Value::as_str).unwrap();
     assert!(preview.chars().count() <= 4_000);
     let _ = std::fs::remove_dir_all(&dir);
@@ -361,7 +374,11 @@ async fn compaction_events_are_streamed_in_order() {
         fn spec(&self) -> ToolSpec {
             ToolSpec::read("chunk", "产生一大段观察", json!({"type": "object"}))
         }
-        async fn call(&self, _arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
+        async fn call(
+            &self,
+            _arguments: Value,
+            _context: &ToolContext,
+        ) -> Result<Value, ToolError> {
             Ok(json!({"text": "字".repeat(800)}))
         }
     }

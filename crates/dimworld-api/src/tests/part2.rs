@@ -2856,13 +2856,7 @@ async fn agent_board_rejects_stale_claim_and_completes_a_task() {
     assert_eq!(body["tasks"][0]["result"], "已核对");
     assert!(body["ready"].as_array().unwrap().is_empty());
 
-    let (status, body) = call(
-        &app,
-        Method::GET,
-        "/api/agent/boards/demo",
-        None,
-    )
-    .await;
+    let (status, body) = call(&app, Method::GET, "/api/agent/boards/demo", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["revision"], 3);
     assert!(body["problems"].as_array().unwrap().is_empty());
@@ -3490,7 +3484,13 @@ async fn subagent_tree_returns_404_for_unknown_run_and_one_node_for_root() {
     FileAgentRunStore::new(app.store.root().join("agent_runs"))
         .save(&run)
         .unwrap();
-    let (status, body) = call(&app, Method::GET, "/api/agent/runs/tree-root/subagents", None).await;
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/api/agent/runs/tree-root/subagents",
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["count"], 1);
     assert_eq!(body["nodes"][0]["run_id"], "tree-root");

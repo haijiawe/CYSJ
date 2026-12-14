@@ -171,7 +171,8 @@ pub fn visible_specs(all: &[ToolSpec], discovered: &[String]) -> Vec<ToolSpec> {
     let mut out: Vec<ToolSpec> = all
         .iter()
         .filter(|spec| {
-            CORE_TOOLS.contains(&spec.name.as_str()) || discovered.iter().any(|name| name == &spec.name)
+            CORE_TOOLS.contains(&spec.name.as_str())
+                || discovered.iter().any(|name| name == &spec.name)
         })
         .cloned()
         .collect();

@@ -637,17 +637,27 @@ fn scene_name_from_scene_text(text: &str) -> Option<String> {
 /// 逗号、空格或间隔号时生效，避免误伤“夜郎”“黄昏岛”这种地名。
 fn strip_clock_prefix(text: &str) -> &str {
     const CLOCKS: [&str; 18] = [
-        "凌晨", "清晨", "黎明", "早晨", "上午", "正午", "中午", "午后", "下午", "傍晚",
-        "黄昏", "入夜", "深夜", "午夜", "天亮", "天黑", "次日", "第二天",
+        "凌晨",
+        "清晨",
+        "黎明",
+        "早晨",
+        "上午",
+        "正午",
+        "中午",
+        "午后",
+        "下午",
+        "傍晚",
+        "黄昏",
+        "入夜",
+        "深夜",
+        "午夜",
+        "天亮",
+        "天黑",
+        "次日",
+        "第二天",
     ];
     let mut rest = text.trim_start();
-    loop {
-        let Some(tail) = CLOCKS
-            .iter()
-            .find_map(|clock| rest.strip_prefix(clock))
-        else {
-            break;
-        };
+    while let Some(tail) = CLOCKS.iter().find_map(|clock| rest.strip_prefix(clock)) {
         let trimmed = tail.trim_start_matches(is_scene_separator);
         if trimmed.len() == tail.len() {
             break;
@@ -1454,11 +1464,7 @@ pub(crate) fn current_turn(chat: &ChatFile) -> u32 {
         .count() as u32
 }
 
-fn initialize(
-    api: &ApiState,
-    group: &Group,
-    state: &mut DirectorState,
-) {
+fn initialize(api: &ApiState, group: &Group, state: &mut DirectorState) {
     if state.scene.trim().is_empty() {
         state.scene = group
             .scene_name
@@ -2476,8 +2482,8 @@ mod tests {
 
     #[test]
     fn offscreen_world_tick_turns_intent_into_action_when_director_skips_a_turn() {
-        let mut chat = ChatFile::default();
-        chat.header = json!({
+        let mut chat = ChatFile {
+            header: json!({
             "chat_metadata": {
                 "dimworld_director": {
                     "turn": 3,
@@ -2490,7 +2496,9 @@ mod tests {
                     }]
                 }
             }
-        });
+            }),
+            ..Default::default()
+        };
         advance_offscreen(&mut chat, &[], 5);
         let state = load_state(&chat);
         let beat = state
@@ -2618,10 +2626,7 @@ mod tests {
         );
         // 已有地点不覆盖。
         assert!(seed_scene_location(&mut chat).is_none());
-        assert_eq!(
-            chat.scene_state().unwrap().location,
-            "灯楼后·旧丹房"
-        );
+        assert_eq!(chat.scene_state().unwrap().location, "灯楼后·旧丹房");
 
         // 没有任何场景线索时不硬写“未标注”，也不凭空造场景。
         let mut bare = ChatFile::default();

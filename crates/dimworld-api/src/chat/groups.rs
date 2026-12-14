@@ -355,7 +355,7 @@ pub(crate) async fn create_group_chat(
             location: opening_location.clone(),
             ..Default::default()
         };
-        scene.present = group.members.iter().cloned().collect();
+        scene.present = group.members.to_vec();
         for member_id in &group.members {
             scene.pin_actor(member_id, &opening_location);
         }
@@ -1484,7 +1484,7 @@ async fn commit_group_reply(
     // 普通群聊也做回合结算：导演没覆盖到的离场角色，把上一拍的
     // “下一步”变成已经发生的动作；回来时能看到世界动过。
     let present = super::director::present_names(&chat);
-    let turn_now = super::director::current_turn(&chat) as u32;
+    let turn_now = super::director::current_turn(&chat);
     super::director::advance_offscreen(&mut chat, &present, turn_now);
     chat.set_timed_world_info(turn.timed_world_info);
     engine

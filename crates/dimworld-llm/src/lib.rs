@@ -2438,7 +2438,10 @@ mod tests {
             .expect("primary stream");
         let (text, error) = collect_text(&mut stream).await;
         assert_eq!(text, "半");
-        assert!(error.is_some(), "已经出字后断开必须报错，不能悄悄换模型重放");
+        assert!(
+            error.is_some(),
+            "已经出字后断开必须报错，不能悄悄换模型重放"
+        );
         assert!(seen.lock().expect("seen").is_empty(), "备用模型不应被调用");
     }
 
@@ -2457,10 +2460,7 @@ mod tests {
             }),
         );
         router.set_fallbacks(vec!["backup/model-b".into()]);
-        let mut stream = router
-            .stream_chat(sample_request())
-            .await
-            .expect("primary");
+        let mut stream = router.stream_chat(sample_request()).await.expect("primary");
         let (text, error) = collect_text(&mut stream).await;
         assert!(error.is_none());
         assert_eq!(text, "default");
@@ -2482,9 +2482,6 @@ mod tests {
             "d/four".into(),
             "e/five".into(),
         ]);
-        assert_eq!(
-            router.fallbacks(),
-            ["a/one", "b/two", "c/three", "d/four"]
-        );
+        assert_eq!(router.fallbacks(), ["a/one", "b/two", "c/three", "d/four"]);
     }
 }

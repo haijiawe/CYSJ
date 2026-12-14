@@ -293,9 +293,7 @@ pub(crate) fn apply_user_scene_cue_shift(chat: &mut ChatFile, input: &str) -> Op
     {
         return None;
     }
-    let Some(destination) = detect_scene_destination(input) else {
-        return None;
-    };
+    let destination = detect_scene_destination(input)?;
     let mut scene = chat.scene_state().unwrap_or_default();
     // 如果已知角色地点里有一个更完整的写法（“大钟楼齿轮室”），优先沿用，
     // 不要让“齿轮室”把同一个地点拆成两个场景。
@@ -600,7 +598,7 @@ pub(crate) fn message_location(message: &ChatMessage) -> Option<&str> {
 
 /// 演员能不能看到这条消息：同地点，或这条消息是自己的，或旧数据没标地点。
 pub(crate) fn message_visible_at(message: &ChatMessage, actor_id: &str, location: &str) -> bool {
-    if message.speaker_id().as_deref() == Some(actor_id) {
+    if message.speaker_id() == Some(actor_id) {
         return true;
     }
     match message_location(message) {
@@ -736,10 +734,10 @@ fn detect_scene_destination(input: &str) -> Option<String> {
                 "检查", "查看", "巡查", "巡视", "搜查", "调查", "探查", "观察", "盯着", "守着",
                 "等", "找", "对", "看", "问", "说", "然后", "再", "继续", "把", "将", "并", "走",
             ] {
-                if let Some(index) = destination.find(stop) {
-                    if index > 0 {
-                        destination = destination[..index].trim();
-                    }
+                if let Some(index) = destination.find(stop)
+                    && index > 0
+                {
+                    destination = destination[..index].trim();
                 }
             }
             // “我回码头了”“进酒馆吧”这种口语，地名后面粘着语气词；
@@ -1262,10 +1260,7 @@ mod tests {
         assert_eq!(scene.time_of_day, "", "时间应被清掉");
         assert_eq!(scene.location, "北境旅店");
         assert_eq!(scene.weather, "", "天气应被清掉");
-        assert!(
-            scene.location_weather.is_empty(),
-            "按地点记的天气也应清掉"
-        );
+        assert!(scene.location_weather.is_empty(), "按地点记的天气也应清掉");
         assert_eq!(scene.present, vec!["lyra"]);
         assert_eq!(scene.recent_events, vec!["雪停了"]);
         assert!(scene.updated_at_ms > 0);
@@ -1337,7 +1332,10 @@ mod tests {
             detect_scene_destination("渔船，我回码头了。").as_deref(),
             Some("码头")
         );
-        assert_eq!(detect_scene_destination("我先去酒馆吧。").as_deref(), Some("酒馆"));
+        assert_eq!(
+            detect_scene_destination("我先去酒馆吧。").as_deref(),
+            Some("酒馆")
+        );
 
         let mut chat = ChatFile::default();
         assert!(apply_user_scene_cue(&mut chat, "我钻进旧巷道。"));
@@ -1649,4 +1647,3 @@ mod tests {
         assert_eq!(ids, vec!["aida".to_string()]);
     }
 }
-

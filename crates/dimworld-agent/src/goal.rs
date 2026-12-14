@@ -69,7 +69,7 @@ impl Goal {
 
     /// 调用方给出的期望版本是否仍是最新。`None` 表示不校验。
     pub fn matches_revision(&self, expected: Option<u64>) -> bool {
-        expected.map_or(true, |expected| expected == self.revision)
+        expected.is_none_or(|expected| expected == self.revision)
     }
 
     /// 带版本校验的状态变更。版本不一致返回冲突描述，调用方不应写事件。
@@ -187,13 +187,12 @@ pub fn fold_goal(events: &[GoalEvent]) -> Option<Goal> {
     for event in events {
         match event.kind.as_str() {
             GOAL_CREATED => current = Some(event.goal.clone()),
-            GOAL_CONTINUED | GOAL_ENDED => {
+            GOAL_CONTINUED | GOAL_ENDED
                 if current
                     .as_ref()
-                    .is_some_and(|goal| goal.id == event.goal.id)
-                {
-                    current = Some(event.goal.clone());
-                }
+                    .is_some_and(|goal| goal.id == event.goal.id) =>
+            {
+                current = Some(event.goal.clone());
             }
             _ => {}
         }

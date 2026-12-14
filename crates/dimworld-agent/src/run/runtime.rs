@@ -13,8 +13,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::timeout;
 
 use crate::compaction::{
-    CompactionConfig, CompactionEvent, CompactionRequest, ContextCompactor, estimate_context_tokens,
-    merge_notes,
+    CompactionConfig, CompactionEvent, CompactionRequest, ContextCompactor,
+    estimate_context_tokens, merge_notes,
 };
 use crate::{
     AgentAction, AgentCancellation, AgentDecision, AgentError, AgentEvent, AgentPlanner,
@@ -745,15 +745,10 @@ impl AgentRuntime {
                             .unwrap_or("")
                             .trim()
                             .to_string();
-                        let limit = arguments
-                            .get("limit")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(6) as usize;
-                        let matches = crate::kernel::search_specs(
-                            &self.registry.specs(),
-                            &query,
-                            limit,
-                        );
+                        let limit =
+                            arguments.get("limit").and_then(Value::as_u64).unwrap_or(6) as usize;
+                        let matches =
+                            crate::kernel::search_specs(&self.registry.specs(), &query, limit);
                         for spec in &matches {
                             if !discovered.iter().any(|name| name == &spec.name) {
                                 discovered.push(spec.name.clone());
@@ -885,9 +880,7 @@ impl AgentRuntime {
                                     "error": format!("工具 {tool} 不在当前可见清单里"),
                                     "hint": "先用 tool.search 搜关键词，把要用的工具捞出来再调用",
                                 })),
-                                error: Some(format!(
-                                    "工具 {tool} 未发现；先调用 tool.search"
-                                )),
+                                error: Some(format!("工具 {tool} 未发现；先调用 tool.search")),
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
@@ -1316,14 +1309,12 @@ impl AgentRuntime {
                             // 看见：否则“这个任务花了多少”会永远少一截。
                             if tool == crate::subagent::TOOL_NAME {
                                 for key in ["usage", "child_usage"] {
-                                    if let Some(usage) = result
-                                        .output
-                                        .get(key)
-                                        .and_then(|value| {
-                                            serde_json::from_value::<AgentUsage>(value.clone()).ok()
-                                        })
-                                    {
-                                        child_usage.get_or_insert_with(AgentUsage::default).add(usage);
+                                    if let Some(usage) = result.output.get(key).and_then(|value| {
+                                        serde_json::from_value::<AgentUsage>(value.clone()).ok()
+                                    }) {
+                                        child_usage
+                                            .get_or_insert_with(AgentUsage::default)
+                                            .add(usage);
                                     }
                                 }
                             }
@@ -1424,13 +1415,8 @@ impl AgentRuntime {
                             Some(reason.to_string())
                         } else if spec.is_none() {
                             Some(format!("工具不存在: {name}"))
-                        } else if spec
-                            .as_ref()
-                            .is_some_and(|spec| spec.permission.is_write())
-                        {
-                            Some(
-                                "写工具不能进并行批次：写屏障要求单独下一步调用".to_string(),
-                            )
+                        } else if spec.as_ref().is_some_and(|spec| spec.permission.is_write()) {
+                            Some("写工具不能进并行批次：写屏障要求单独下一步调用".to_string())
                         } else if self.policy.dynamic_tools
                             && !crate::kernel::CORE_TOOLS.contains(&name)
                             && !discovered.iter().any(|item| item == name)
@@ -1444,9 +1430,7 @@ impl AgentRuntime {
                                     })
                                 })
                                 .map(|capability| match capability {
-                                    ToolCapability::Network => {
-                                        "运行策略未允许网络能力".to_string()
-                                    }
+                                    ToolCapability::Network => "运行策略未允许网络能力".to_string(),
                                     ToolCapability::Process => {
                                         "运行策略未允许子进程能力".to_string()
                                     }
@@ -1552,17 +1536,11 @@ impl AgentRuntime {
                             }
                             Ok(Some(Err(err))) => {
                                 failed += 1;
-                                (
-                                    json!({"error": err.to_string()}),
-                                    Some(err.to_string()),
-                                )
+                                (json!({"error": err.to_string()}), Some(err.to_string()))
                             }
                             Ok(None) => {
                                 failed += 1;
-                                (
-                                    json!({"error": "调用被取消"}),
-                                    Some("调用被取消".into()),
-                                )
+                                (json!({"error": "调用被取消"}), Some("调用被取消".into()))
                             }
                             Ok(Some(Ok(mut result))) => {
                                 if !hooks.is_empty() {
@@ -1605,8 +1583,10 @@ impl AgentRuntime {
                                 code: None,
                                 hook_rewrites: Vec::new(),
                             };
-                            self.decorate_tool_result(&run_id, index, &call.name, attempt, &mut probe)
-                                .await;
+                            self.decorate_tool_result(
+                                &run_id, index, &call.name, attempt, &mut probe,
+                            )
+                            .await;
                             output = probe.output;
                             error = probe.error;
                         }
@@ -1617,7 +1597,7 @@ impl AgentRuntime {
                     }
                     let results: Vec<Value> = calls
                         .iter()
-                        .zip(slots.into_iter())
+                        .zip(slots)
                         .map(|(call, slot)| {
                             let (output, error) =
                                 slot.unwrap_or((json!({"error": "未执行"}), Some("未执行".into())));

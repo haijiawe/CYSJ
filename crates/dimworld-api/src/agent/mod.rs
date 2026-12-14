@@ -21,10 +21,10 @@ use dimworld_agent::{
     AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentSteer, AgentTeam,
     AgentToolProfile, ApprovalGate, ApprovalRequest, CompactionConfig, CompactionEvent,
     CompactionRequest, ContextCompactor, DEFAULT_CONTEXT_BUDGET_TOKENS, FileAgentRunStore, Goal,
-    GoalAction, GoalEvent,
-    GoalStatus, Hooks, LayeredPlanner, ProcessBackend, RunStoreError, SandboxPolicy, SubagentBackend,
-    SubagentPool, TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission,
-    ToolRegistry, ToolSpec, install_subagent, install_subagent_with_backend,
+    GoalAction, GoalEvent, GoalStatus, Hooks, LayeredPlanner, ProcessBackend, RunStoreError,
+    SandboxPolicy, SubagentBackend, SubagentPool, TeamMember, Tool, ToolCapability, ToolContext,
+    ToolError, ToolPermission, ToolRegistry, ToolSpec, install_subagent,
+    install_subagent_with_backend,
 };
 use dimworld_contract::OkResponse;
 use dimworld_domain::{
@@ -191,8 +191,8 @@ async fn forward_events(
                         phase,
                         hooks,
                     } => {
-                        if let Ok(journal) = run_store.journal_for(&run_id) {
-                            if let Err(err) = journal.append_hook(
+                        if let Ok(journal) = run_store.journal_for(&run_id)
+                            && let Err(err) = journal.append_hook(
                                 &run_id,
                                 step,
                                 &phase,
@@ -205,7 +205,6 @@ async fn forward_events(
                                     "钩子审计落盘失败"
                                 );
                             }
-                        }
                         AgentEvent::HookRewrite {
                             run_id,
                             step,
@@ -2027,19 +2026,11 @@ pub async fn drive_goal(
             }
             GoalAction::Continue { .. } => {}
         }
-        let Some(next) = current
-            .continued()
-            .ok()
-        else {
+        let Some(next) = current.continued().ok() else {
             stopped = "goal_closed".into();
             break;
         };
-        append_goal_event(
-            &state,
-            &id,
-            GoalEvent::continued(next.clone()),
-        )
-        .await?;
+        append_goal_event(&state, &id, GoalEvent::continued(next.clone())).await?;
 
         let prepared = match prepare_continue(&state, &id, body.run.clone()).await {
             Ok(prepared) => prepared,
@@ -2074,8 +2065,7 @@ pub async fn drive_goal(
             }
         };
         save_agent_run(&store, &run).await;
-        quota
-            .record_actual(run.usage.total().saturating_sub(prior_usage));
+        quota.record_actual(run.usage.total().saturating_sub(prior_usage));
         quota.settle_agent().await;
         if !run.status.is_success() {
             failure = Some(
@@ -2108,9 +2098,13 @@ pub async fn drive_goal(
         && goal.is_open()
         && goal.rounds >= goal.max_rounds
     {
-        final_goal =
-            end_goal_with(&state, &id, GoalStatus::Exhausted, Some("跑满 max_rounds".into()))
-                .await?;
+        final_goal = end_goal_with(
+            &state,
+            &id,
+            GoalStatus::Exhausted,
+            Some("跑满 max_rounds".into()),
+        )
+        .await?;
         stopped = "exhausted".into();
     }
     let view = goal_view(final_goal);
@@ -2875,19 +2869,30 @@ struct LlmContextCompactor {
 impl ContextCompactor for LlmContextCompactor {
     async fn summarize(&self, request: &CompactionRequest) -> Result<String, String> {
         let mut transcript = String::new();
-        if let Some(note) = request.prior_note.as_deref().filter(|note| !note.trim().is_empty()) {
+        if let Some(note) = request
+            .prior_note
+            .as_deref()
+            .filter(|note| !note.trim().is_empty())
+        {
             transcript.push_str("【之前已经整理过的笔记】\n");
             transcript.push_str(note.trim());
             transcript.push_str("\n\n");
         }
         for step in &request.steps {
             transcript.push_str(&format!("第 {} 步：", step.index + 1));
-            if let Some(thought) = step.thought.as_deref().filter(|text| !text.trim().is_empty()) {
+            if let Some(thought) = step
+                .thought
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+            {
                 transcript.push_str(&format!("（想法）{}\n", clip_text(thought, 300)));
             }
             match &step.action {
                 dimworld_agent::AgentAction::Tool { name, arguments } => {
-                    transcript.push_str(&format!("调用 {name} {}\n", clip_text(&arguments.to_string(), 400)));
+                    transcript.push_str(&format!(
+                        "调用 {name} {}\n",
+                        clip_text(&arguments.to_string(), 400)
+                    ));
                 }
                 dimworld_agent::AgentAction::Finish { answer } => {
                     transcript.push_str(&format!("给出答复：{}\n", clip_text(answer, 400)));
@@ -2943,7 +2948,11 @@ impl ContextCompactor for LlmContextCompactor {
             temperature: 0.2,
             ..ChatRequest::default()
         };
-        let mut stream = self.model.stream_chat(chat).await.map_err(|err| err.to_string())?;
+        let mut stream = self
+            .model
+            .stream_chat(chat)
+            .await
+            .map_err(|err| err.to_string())?;
         let mut content = String::new();
         while let Some(chunk) = stream.next().await {
             match chunk.map_err(|err| err.to_string())? {

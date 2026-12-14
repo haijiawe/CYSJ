@@ -218,10 +218,7 @@ async fn run_request(request: WorkerRequest) -> WorkerOutcome {
     if request.v != PROTOCOL_VERSION {
         return fail(
             request.child_id.as_deref().unwrap_or("unknown"),
-            format!(
-                "协议版本 {} 不受支持，期望 {PROTOCOL_VERSION}",
-                request.v
-            ),
+            format!("协议版本 {} 不受支持，期望 {PROTOCOL_VERSION}", request.v),
         );
     }
     if request.prompt.trim().is_empty() {
@@ -244,14 +241,14 @@ async fn run_request(request: WorkerRequest) -> WorkerOutcome {
     } else {
         SavedSession::default()
     };
-    session
-        .messages
-        .push(SavedMessage {
-            role: "user".into(),
-            content: request.prompt.clone(),
-        });
+    session.messages.push(SavedMessage {
+        role: "user".into(),
+        content: request.prompt.clone(),
+    });
     if session.messages.len() > MAX_MESSAGES {
-        session.messages.drain(..session.messages.len() - MAX_MESSAGES);
+        session
+            .messages
+            .drain(..session.messages.len() - MAX_MESSAGES);
     }
 
     let base = std::env::var("CYSJ_WORKER_API_BASE")
@@ -282,7 +279,10 @@ async fn run_request(request: WorkerRequest) -> WorkerOutcome {
     let mut messages = Vec::new();
     messages.push(InMessage::new("system", system));
     for message in &session.messages {
-        messages.push(InMessage::new(message.role.clone(), message.content.clone()));
+        messages.push(InMessage::new(
+            message.role.clone(),
+            message.content.clone(),
+        ));
     }
     let chat = ChatRequest {
         model,
@@ -394,10 +394,19 @@ mod tests {
     #[test]
     fn structured_json_accepts_raw_and_fenced_objects() {
         let raw = r#"{"city":"宿州","ok":true}"#;
-        assert_eq!(parse_structured(raw, Some(&schema())).unwrap()["city"], "宿州");
+        assert_eq!(
+            parse_structured(raw, Some(&schema())).unwrap()["city"],
+            "宿州"
+        );
         let fenced = "```json\n{\"city\":\"宿州\",\"ok\":true}\n```";
         assert!(parse_structured(fenced, Some(&schema())).is_some());
-        assert!(parse_structured("结果如下：{\"city\":\"宿州\",\"ok\":true} 完", Some(&schema())).is_some());
+        assert!(
+            parse_structured(
+                "结果如下：{\"city\":\"宿州\",\"ok\":true} 完",
+                Some(&schema())
+            )
+            .is_some()
+        );
     }
 
     #[test]

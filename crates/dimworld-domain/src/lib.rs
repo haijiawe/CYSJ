@@ -1042,7 +1042,7 @@ pub struct SceneState {
 }
 
 /// 推进故事时钟的结果。只带可读标签和跨度，方便直接写进回响或前端提示。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClockShift {
     pub from_minutes: u64,
@@ -1053,19 +1053,6 @@ pub struct ClockShift {
     pub crossed_days: u64,
     pub from_label: String,
     pub to_label: String,
-}
-
-impl Default for ClockShift {
-    fn default() -> Self {
-        Self {
-            from_minutes: 0,
-            to_minutes: 0,
-            minutes: 0,
-            crossed_days: 0,
-            from_label: String::new(),
-            to_label: String::new(),
-        }
-    }
 }
 
 /// 把自然语言时段折成分钟偏移。认不出来时按上午 9 点算，
@@ -1083,7 +1070,10 @@ fn period_minutes(text: &str) -> u64 {
         (&["正午", "中午", "午时", "晌午"], 12 * 60),
         (&["午后", "下午", "未时", "申时"], 14 * 60),
         (&["黄昏", "傍晚", "日落", "酉时", "薄暮"], 18 * 60),
-        (&["夜晚", "夜里", "入夜", "晚上", "戌时", "亥时", "夜"], 20 * 60),
+        (
+            &["夜晚", "夜里", "入夜", "晚上", "戌时", "亥时", "夜"],
+            20 * 60,
+        ),
     ];
     for (words, minutes) in TABLE {
         if words.iter().any(|word| text.contains(word)) {
@@ -1206,8 +1196,7 @@ impl SceneState {
             .find(|known| same_place(known, location))
             .cloned()
             .unwrap_or_else(|| location.to_string());
-        self.location_weather
-            .insert(key, weather.to_string());
+        self.location_weather.insert(key, weather.to_string());
         if self.location.trim().is_empty() || same_place(location, &self.location) {
             self.weather = weather.to_string();
         }

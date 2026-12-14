@@ -120,7 +120,7 @@ node tools/check-openapi-routes.mjs
 cargo deny check
 ```
 
-`tools/check-openapi-routes.mjs` 会从 Axum router 提取 path/method，和 `docs/openapi.yaml` 对比；当前 157 个 path、197 个 operation 全覆盖。`docs/openapi.yaml` 的核心路由有详细 schema，其余路由标记为 `x-dimworld-contract-level: inventory`，不把“路径存在”冒充“请求体已定型”。
+`tools/check-openapi-routes.mjs` 会从 Axum router 提取 path/method，和 `docs/openapi.yaml` 对比；当前 201 个 path、249 个 operation 全覆盖。`docs/openapi.yaml` 的核心路由有详细 schema，其余路由标记为 `x-dimworld-contract-level: inventory`，不把“路径存在”冒充“请求体已定型”。
 
 `tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、媒体、`translate` / `image.edit` / `asr.transcribe` / `ocr.extract`、离线 TTS/ASR、流式 ASR WebSocket、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
 

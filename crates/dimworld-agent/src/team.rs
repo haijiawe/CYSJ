@@ -227,20 +227,20 @@ impl AgentTeam {
                 let run = runtime.run(request).await;
                 let mut completed = false;
                 let mut completion_error = None;
-                if run.status == crate::AgentStatus::Completed {
-                    if let Some(answer) = run.answer.clone() {
-                        let mut revision = board.revision().map(|value| value).unwrap_or(0);
-                        for _ in 0..8 {
-                            match board.complete(&task.id, &member.name, answer.clone(), revision) {
-                                Ok(_) => {
-                                    completed = true;
-                                    break;
-                                }
-                                Err(BoardError::Conflict { actual, .. }) => revision = actual,
-                                Err(error) => {
-                                    completion_error = Some(error.to_string());
-                                    break;
-                                }
+                if run.status == crate::AgentStatus::Completed
+                    && let Some(answer) = run.answer.clone()
+                {
+                    let mut revision = board.revision().unwrap_or(0);
+                    for _ in 0..8 {
+                        match board.complete(&task.id, &member.name, answer.clone(), revision) {
+                            Ok(_) => {
+                                completed = true;
+                                break;
+                            }
+                            Err(BoardError::Conflict { actual, .. }) => revision = actual,
+                            Err(error) => {
+                                completion_error = Some(error.to_string());
+                                break;
                             }
                         }
                     }

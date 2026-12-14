@@ -6,8 +6,8 @@ info:
     Axum router 的全部 path 和 method；核心路由有详细请求/响应 schema，其余路由的 operation 标记为 `x-dimworld-contract-level: inventory`，只保证路径和方法存在，具体
     schema 仍需按源码补齐。可用 `node tools/check-openapi-routes.mjs` 检查漂移。'
   x-route-inventory:
-    paths: 157
-    operations: 197
+    paths: 201
+    operations: 249
     source: crates/dimworld-api/src/lib.rs + browser/ui.rs
 servers:
 - url: http://127.0.0.1:8000
@@ -3438,6 +3438,407 @@ paths:
         default:
           description: 错误；具体状态码和结构见核心路由或源码
       x-dimworld-contract-level: inventory
+  # --- 2026-12-15 补齐：router 里已有、此前未进清单的路由（inventory 占位） ---
+  /api/agent/boards:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/boards
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_board_list_boards
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/boards/{name}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/boards/{name}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_board_get_board
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/boards/{name}/tasks:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/boards/{name}/tasks
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_board_add_task
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/boards/{name}/tasks/{task_id}:
+    patch:
+      tags:
+      - 路由清单
+      summary: PATCH /api/agent/boards/{name}/tasks/{task_id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_board_edit_task
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/boards/{name}/tasks/{task_id}/claim:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/boards/{name}/tasks/{task_id}/claim
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_board_claim_task
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/boards/{name}/tasks/{task_id}/complete:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/boards/{name}/tasks/{task_id}/complete
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_board_complete_task
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/boards/{name}/tasks/{task_id}/reassign:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/boards/{name}/tasks/{task_id}/reassign
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_board_reassign_task
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/boards/{name}/tasks/{task_id}/reopen:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/boards/{name}/tasks/{task_id}/reopen
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_board_reopen_task
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/hooks:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/hooks
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_get_agent_hooks
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers/{name}/notifications:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/mcp/servers/{name}/notifications
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_server_notifications
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/mcp/servers/{name}/refresh:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/mcp/servers/{name}/refresh
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: mcp_admin_refresh_server_tools
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/providers/fallbacks:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/providers/fallbacks
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_providers_get_fallbacks
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/agent/providers/fallbacks
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_providers_set_fallbacks_route
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/context:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/runs/{id}/context
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_list_context
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/context
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_compress_context
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/context/{block_id}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/runs/{id}/context/{block_id}
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_get_context_block
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/context/search:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/runs/{id}/context/search
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_search_context
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/fork:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/fork
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_fork_run
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/goal:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/runs/{id}/goal
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_get_goal
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/goal
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_create_goal
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/goal/continue:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/goal/continue
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_continue_goal
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/goal/drive:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/goal/drive
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_drive_goal
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/goal/end:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/agent/runs/{id}/goal/end
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_end_goal
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/hooks:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/runs/{id}/hooks
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_list_hooks
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/{id}/subagents:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/runs/{id}/subagents
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_subagent_tree
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/agent/runs/search:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/agent/runs/search
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: agent_search_runs
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/hooks:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/hooks
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: hooks_list_hooks
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    put:
+      tags:
+      - 路由清单
+      summary: PUT /api/hooks
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: hooks_save_hooks
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/hooks/reload:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/hooks/reload
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: hooks_reload_hooks
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/memory/graph:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/memory/graph
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: memory_graph
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/metrics:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/metrics
+      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      operationId: metrics
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+
 components:
   securitySchemes:
     bearerAuth:

@@ -549,10 +549,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route("/api/agent/runs", get(agent::list_runs))
         .route("/api/agent/runs/search", get(agent::search_runs))
-        .route(
-            "/api/agent/runs/{id}/subagents",
-            get(agent::subagent_tree),
-        )
+        .route("/api/agent/runs/{id}/subagents", get(agent::subagent_tree))
         .route(
             "/api/agent/runs/{id}",
             get(agent::get_run).delete(agent::delete_run),
@@ -593,36 +590,33 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(agent::continue_goal),
         )
         .route("/api/agent/runs/{id}/goal/end", post(agent::end_goal))
-    .route("/api/agent/runs/{id}/goal/drive", post(agent::drive_goal))
-    .route("/api/agent/boards", get(agent::board::list_boards))
-    .route(
-        "/api/agent/boards/{name}",
-        get(agent::board::get_board),
-    )
-    .route(
-        "/api/agent/boards/{name}/tasks",
-        post(agent::board::add_task),
-    )
-    .route(
-        "/api/agent/boards/{name}/tasks/{task_id}",
-        patch(agent::board::edit_task),
-    )
-    .route(
-        "/api/agent/boards/{name}/tasks/{task_id}/claim",
-        post(agent::board::claim_task),
-    )
-    .route(
-        "/api/agent/boards/{name}/tasks/{task_id}/complete",
-        post(agent::board::complete_task),
-    )
-    .route(
-        "/api/agent/boards/{name}/tasks/{task_id}/reopen",
-        post(agent::board::reopen_task),
-    )
-    .route(
-        "/api/agent/boards/{name}/tasks/{task_id}/reassign",
-        post(agent::board::reassign_task),
-    )
+        .route("/api/agent/runs/{id}/goal/drive", post(agent::drive_goal))
+        .route("/api/agent/boards", get(agent::board::list_boards))
+        .route("/api/agent/boards/{name}", get(agent::board::get_board))
+        .route(
+            "/api/agent/boards/{name}/tasks",
+            post(agent::board::add_task),
+        )
+        .route(
+            "/api/agent/boards/{name}/tasks/{task_id}",
+            patch(agent::board::edit_task),
+        )
+        .route(
+            "/api/agent/boards/{name}/tasks/{task_id}/claim",
+            post(agent::board::claim_task),
+        )
+        .route(
+            "/api/agent/boards/{name}/tasks/{task_id}/complete",
+            post(agent::board::complete_task),
+        )
+        .route(
+            "/api/agent/boards/{name}/tasks/{task_id}/reopen",
+            post(agent::board::reopen_task),
+        )
+        .route(
+            "/api/agent/boards/{name}/tasks/{task_id}/reassign",
+            post(agent::board::reassign_task),
+        )
         .route("/api/creator/draft", post(creator::draft))
         .route("/api/creator/novel/adopt", post(novel::adopt))
         .route("/api/creator/novel/remix", post(novel::remix))

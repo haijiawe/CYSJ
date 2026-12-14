@@ -728,8 +728,10 @@ fn emotion_inference_is_stable_and_writes_message_extra() {
 
 #[test]
 fn scene_location_summaries_normalize_place_aliases() {
-    let mut scene = SceneState::default();
-    scene.location = "大钟楼齿轮室".into();
+    let mut scene = SceneState {
+        location: "大钟楼齿轮室".into(),
+        ..Default::default()
+    };
     scene.set_location_summary("齿轮室", "霍恩发现后楼梯插销从外头能推开。", 7);
     assert_eq!(
         scene.location_summary("大钟楼齿轮室"),
@@ -743,9 +745,11 @@ fn scene_location_summaries_normalize_place_aliases() {
 
 #[test]
 fn story_clock_advances_across_midnight_and_stays_readable() {
-    let mut scene = SceneState::default();
-    scene.day = Some(3.0);
-    scene.time_of_day = "傍晚".into();
+    let mut scene = SceneState {
+        day: Some(3.0),
+        time_of_day: "傍晚".into(),
+        ..Default::default()
+    };
     // 旧数据没有 clock_minutes，按文字推算：第 3 天 18:00。
     assert_eq!(scene.story_clock(), 2 * 1440 + 18 * 60);
     assert_eq!(scene.story_time_label(), "第 3 天 黄昏 18:00");
@@ -794,8 +798,10 @@ fn clock_can_be_hidden_without_losing_the_story_state() {
 
 #[test]
 fn weather_follows_the_place_and_remembers_each_sky() {
-    let mut scene = SceneState::default();
-    scene.location = "码头".into();
+    let mut scene = SceneState {
+        location: "码头".into(),
+        ..Default::default()
+    };
     scene.set_weather_at("码头", "细雨");
     assert_eq!(scene.weather, "细雨");
     assert_eq!(scene.weather_at("码头"), Some("细雨"));
@@ -840,4 +846,3 @@ fn scene_clock_labels_cover_periods() {
     assert_eq!(clock_label(6 * 60), "第 1 天 清晨 6:00");
     assert_eq!(clock_label(1440 + 20 * 60 + 5), "第 2 天 夜晚 20:05");
 }
-

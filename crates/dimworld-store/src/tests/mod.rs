@@ -923,7 +923,11 @@ fn chat_search_index_reuses_text_and_sees_file_updates() {
 
     // 大小写不敏感保持原语义。
     store
-        .append_chat_line("lyra", "night", &ChatMessage::user("Traveler", "Moonlight again"))
+        .append_chat_line(
+            "lyra",
+            "night",
+            &ChatMessage::user("Traveler", "Moonlight again"),
+        )
         .unwrap();
     assert_eq!(store.search_chats("moonlight", 10).unwrap().len(), 1);
 

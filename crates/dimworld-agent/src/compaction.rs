@@ -300,7 +300,11 @@ mod tests {
     #[test]
     fn events_reject_unknown_phase_and_empty_summary() {
         assert!(CompactionEvent::start(0, 3).validate().is_ok());
-        assert!(CompactionEvent::summary(0, 3, "做了三件事").validate().is_ok());
+        assert!(
+            CompactionEvent::summary(0, 3, "做了三件事")
+                .validate()
+                .is_ok()
+        );
         assert!(CompactionEvent::summary(0, 3, "  ").validate().is_err());
         assert!(CompactionEvent::failed(0, 3, "模型超时").validate().is_ok());
         let mut bad = CompactionEvent::end(0, 1, None);

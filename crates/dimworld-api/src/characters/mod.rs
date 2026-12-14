@@ -67,16 +67,24 @@ pub(crate) async fn delete_character(
 pub(crate) async fn list_characters(
     State(state): State<Arc<ApiState>>,
 ) -> Result<Json<Vec<CharacterSummary>>, ApiError> {
-    let cards = state
-        .engine
-        .store
-        .list_characters()
-        .map_err(ApiError::from_store)?;
-    let mut out: Vec<CharacterSummary> = cards.iter().map(CharacterSummary::from).collect();
-    for summary in &mut out {
-        summary.has_avatar = state.engine.store.has_character_avatar(&summary.id);
-        summary.has_custom_avatar = state.engine.store.has_custom_character_avatar(&summary.id);
-    }
+    // 一次请求要把所有角色卡读一遍、每张再 stat 两个头像文件；放在 async
+    // 上下文里做会在角色多的时候占住 runtime 线程，交给 blocking 池。
+    let out = state
+        .blocking(|state| {
+            let cards = state
+                .engine
+                .store
+                .list_characters()
+                .map_err(ApiError::from_store)?;
+            let mut out: Vec<CharacterSummary> = cards.iter().map(CharacterSummary::from).collect();
+            for summary in &mut out {
+                summary.has_avatar = state.engine.store.has_character_avatar(&summary.id);
+                summary.has_custom_avatar =
+                    state.engine.store.has_custom_character_avatar(&summary.id);
+            }
+            Ok(out)
+        })
+        .await?;
     Ok(Json(out))
 }
 
@@ -103,22 +111,28 @@ pub(crate) fn default_actor(card: &CharacterCard) -> ActorProfile {
 pub(crate) async fn list_actors(
     State(state): State<Arc<ApiState>>,
 ) -> Result<Json<Vec<ActorProfile>>, ApiError> {
-    let mut actors = state
-        .engine
-        .store
-        .list_actors()
-        .map_err(ApiError::from_store)?;
-    let cards = state
-        .engine
-        .store
-        .list_characters()
-        .map_err(ApiError::from_store)?;
-    for card in cards {
-        if !actors.iter().any(|actor| actor.id == card.id) {
-            actors.push(default_actor(&card));
-        }
-    }
-    actors.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+    // 和角色列表同源：两次全量读 + 逐条比对，整段交给 blocking 池。
+    let actors = state
+        .blocking(|state| {
+            let mut actors = state
+                .engine
+                .store
+                .list_actors()
+                .map_err(ApiError::from_store)?;
+            let cards = state
+                .engine
+                .store
+                .list_characters()
+                .map_err(ApiError::from_store)?;
+            for card in cards {
+                if !actors.iter().any(|actor| actor.id == card.id) {
+                    actors.push(default_actor(&card));
+                }
+            }
+            actors.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+            Ok(actors)
+        })
+        .await?;
     Ok(Json(actors))
 }
 
@@ -422,24 +436,38 @@ pub(crate) async fn search_chats(
     if q.trim().is_empty() {
         return Ok(Json(Vec::new()));
     }
+    let limit = query.limit.unwrap_or(30);
     let started = std::time::Instant::now();
+    // 搜索要遍历所有会话正文（有 mtime 缓存兜底，但首次仍是 O(全部)），
+    // 放到 blocking 池，别让一次搜索把整个 runtime 卡住。
     let result = state
-        .engine
-        .store
-        .search_chats(&q, query.limit.unwrap_or(30));
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .search_chats(&q, limit)
+                .map_err(ApiError::from_store)
+        })
+        .await;
     dimworld_agent::metrics::observe("chat.search", started.elapsed(), result.is_ok());
-    let hits = result.map_err(ApiError::from_store)?;
-    Ok(Json(hits))
+    Ok(Json(result?))
 }
 
 pub(crate) async fn recent_chats(
     State(state): State<Arc<ApiState>>,
     Query(query): Query<ChatSearchQuery>,
 ) -> Result<Json<Vec<ChatSearchHit>>, ApiError> {
-    let hits = state
-        .engine
-        .store
-        .recent_chats(query.limit.unwrap_or(20))
-        .map_err(ApiError::from_store)?;
-    Ok(Json(hits))
+    let limit = query.limit.unwrap_or(20);
+    let started = std::time::Instant::now();
+    let result = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .recent_chats(limit)
+                .map_err(ApiError::from_store)
+        })
+        .await;
+    dimworld_agent::metrics::observe("chat.recent", started.elapsed(), result.is_ok());
+    Ok(Json(result?))
 }

@@ -424,7 +424,9 @@ impl AgentDecision {
             }
             Self::ToolBatch { calls, .. } => {
                 if calls.is_empty() {
-                    return Err(AgentError::InvalidDecision("tool_batch.calls 不能为空".into()));
+                    return Err(AgentError::InvalidDecision(
+                        "tool_batch.calls 不能为空".into(),
+                    ));
                 }
                 if calls.len() > 8 {
                     return Err(AgentError::InvalidDecision(
@@ -612,13 +614,25 @@ fn default_repair_attempts() -> usize {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentAction {
-    Tool { name: String, arguments: Value },
+    Tool {
+        name: String,
+        arguments: Value,
+    },
     /// 一次并行执行多个只读工具。运行层保证：只读并发、遇写即拒，
     /// 写操作必须单独下一步调用，形成写屏障。
-    ToolBatch { calls: Vec<ToolCall> },
-    Finish { answer: String },
-    Invalid { message: String },
-    Denied { name: String, reason: String },
+    ToolBatch {
+        calls: Vec<ToolCall>,
+    },
+    Finish {
+        answer: String,
+    },
+    Invalid {
+        message: String,
+    },
+    Denied {
+        name: String,
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -410,15 +410,14 @@ impl SceneLedger {
             chat.messages.iter().rev().find(|message| {
                 message.is_user && !message.is_hidden() && is_public_message(message)
             })
+            && let Some(question) = extract_question(&last_user.mes)
         {
-            if let Some(question) = extract_question(&last_user.mes) {
-                ledger.open_questions.push(OpenQuestion {
-                    text: question,
-                    asked_turn: last_user_turn.max(1),
-                    status: "open".into(),
-                    answer: String::new(),
-                });
-            }
+            ledger.open_questions.push(OpenQuestion {
+                text: question,
+                asked_turn: last_user_turn.max(1),
+                status: "open".into(),
+                answer: String::new(),
+            });
         }
         ledger.term_last_seen = premise_terms(&ledger.premise, &ledger.present)
             .into_iter()
@@ -5178,8 +5177,10 @@ mod tests {
             timing_len_hint: None,
         };
         // 账本停在旧地点，用户在场景面板里把地点改成旧巷道。
-        let mut stale = SceneLedger::default();
-        stale.location = "未标注".into();
+        let stale = SceneLedger {
+            location: "未标注".into(),
+            ..Default::default()
+        };
         stale.save(&mut chat);
         chat.set_scene_state(&SceneState {
             time_of_day: "夜里".into(),

@@ -511,6 +511,10 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
+    // 指标注册表是懒初始化的，uptime 从它建好那一刻算起；这里先踢一脚，
+    // 让 /api/metrics 报的是进程启动时长，而不是“第一次有人看指标之后过了多久”。
+    dimworld_agent::metrics::init();
+
     let args = parse_args()?;
     if args.token.trim().is_empty() && !is_loopback(&args.host) && !args.allow_insecure_remote {
         anyhow::bail!(

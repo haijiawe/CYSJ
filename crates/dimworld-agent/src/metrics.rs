@@ -76,6 +76,14 @@ fn guard() -> std::sync::MutexGuard<'static, Inner> {
     metrics().lock().unwrap_or_else(|err| err.into_inner())
 }
 
+/// 提前建好注册表，让 `uptime_secs` 从进程启动开始算。
+///
+/// 注册表本身是懒初始化的：没有人写过指标时它还不存在，此时去读快照，
+/// uptime 会显示 0。宿主进程启动时调一次即可。
+pub fn init() {
+    let _ = metrics();
+}
+
 /// 记一次耗时。`name` 建议用 `tool.file.read`、`chat.search` 这种点分名字。
 pub fn observe(name: &str, duration: Duration, ok: bool) {
     guard()
@@ -88,6 +96,37 @@ pub fn observe(name: &str, duration: Duration, ok: bool) {
 /// 记一次事件计数，例如 `compaction`、`fallback.switch`。
 pub fn bump(name: &str) {
     *guard().counters.entry(name.to_string()).or_insert(0) += 1;
+}
+
+/// 一段长任务的耗时守卫：`new` 起算，正常结束调 `ok()`，Drop 时写进指标。
+///
+/// 早退、`?` 失败和 panic 展开都算失败——只记成功会把问题藏起来。放在
+/// 函数开头即可，不用在每条返回路径上手工调 `observe`。
+pub struct Timing {
+    name: &'static str,
+    started: Instant,
+    ok: bool,
+}
+
+impl Timing {
+    pub fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            started: Instant::now(),
+            ok: false,
+        }
+    }
+
+    /// 标记这次任务真正完成；没调这个就按失败记。
+    pub fn ok(&mut self) {
+        self.ok = true;
+    }
+}
+
+impl Drop for Timing {
+    fn drop(&mut self) {
+        observe(self.name, self.started.elapsed(), self.ok);
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -112,11 +151,7 @@ pub fn snapshot() -> Snapshot {
     let inner = guard();
     let mut timings = BTreeMap::new();
     for (name, bucket) in &inner.timings {
-        let avg_ms = if bucket.count == 0 {
-            0
-        } else {
-            bucket.total_ms / bucket.count
-        };
+        let avg_ms = bucket.total_ms.checked_div(bucket.count).unwrap_or(0);
         timings.insert(
             name.clone(),
             TimingSnapshot {
@@ -155,5 +190,28 @@ mod tests {
         assert_eq!(timing.max_ms, 100);
         assert!(timing.p50_ms <= timing.p95_ms);
         assert_eq!(snap.counters.get(&format!("{name}.event")), Some(&1));
+    }
+
+    #[test]
+    fn timing_guard_records_failure_until_marked_ok() {
+        // 名字是 &'static str，用固定串；这个进程里只有本测试会写这两个桶。
+        {
+            let _guard = Timing::new("test.timing.guard");
+        }
+        {
+            let mut guard = Timing::new("test.timing.guard.ok");
+            guard.ok();
+        }
+        let snap = snapshot();
+        let failed_bucket = snap
+            .timings
+            .get("test.timing.guard")
+            .expect("失败也应有记录");
+        assert_eq!(failed_bucket.errors, 1);
+        let ok_bucket = snap
+            .timings
+            .get("test.timing.guard.ok")
+            .expect("成功应有记录");
+        assert_eq!(ok_bucket.errors, 0);
     }
 }

@@ -476,8 +476,8 @@ pub async fn start_oauth(
             .filter(|value| !value.is_empty())
             .map(str::to_string)
     };
-    let client_id = read_text("client_id")
-        .ok_or_else(|| bad_request("MCP OAuth 缺少 client_id"))?;
+    let client_id =
+        read_text("client_id").ok_or_else(|| bad_request("MCP OAuth 缺少 client_id"))?;
     let mut authorization_url = read_text("authorization_url");
     let mut token_url = read_text("token_url");
     // RFC 9728：配置里没写端点时，从 server 的 URL 反查受保护资源元数据，
@@ -490,9 +490,7 @@ pub async fn start_oauth(
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|url| !url.is_empty())
-            .ok_or_else(|| {
-                bad_request("MCP OAuth 缺少端点，且该 server 没有 url 可供自动发现")
-            })?;
+            .ok_or_else(|| bad_request("MCP OAuth 缺少端点，且该 server 没有 url 可供自动发现"))?;
         let endpoints = discover_oauth_endpoints(resource)
             .await
             .map_err(|err| bad_request(format!("OAuth 端点发现失败: {err}")))?;
@@ -586,8 +584,7 @@ pub struct OAuthEndpoints {
 /// 路径变体两种写法都要试：`/.well-known/oauth-protected-resource/mcp` 是
 /// RFC 9728 对带路径资源的写法，而根路径就是不带后缀的那个。
 pub async fn discover_oauth_endpoints(resource: &str) -> Result<OAuthEndpoints, String> {
-    let resource_url =
-        Url::parse(resource).map_err(|err| format!("MCP server url 无效: {err}"))?;
+    let resource_url = Url::parse(resource).map_err(|err| format!("MCP server url 无效: {err}"))?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
@@ -598,7 +595,8 @@ pub async fn discover_oauth_endpoints(resource: &str) -> Result<OAuthEndpoints, 
     )
     .await?;
     let issuer = resource_issuer(&resource_meta)?;
-    let issuer_url = Url::parse(issuer).map_err(|err| format!("authorization_servers 无效: {err}"))?;
+    let issuer_url =
+        Url::parse(issuer).map_err(|err| format!("authorization_servers 无效: {err}"))?;
     let auth_meta = fetch_json_first(
         &client,
         well_known_urls(&issuer_url, "oauth-authorization-server"),
@@ -641,13 +639,13 @@ pub(crate) fn well_known_urls(base: &Url, name: &str) -> Vec<Url> {
         url.set_fragment(None);
         candidates.push(url);
     }
-    if !path.is_empty() {
-        if let Ok(mut url) = base.join(&format!("/.well-known/{name}")) {
-            url.set_query(None);
-            url.set_fragment(None);
-            if !candidates.contains(&url) {
-                candidates.push(url);
-            }
+    if !path.is_empty()
+        && let Ok(mut url) = base.join(&format!("/.well-known/{name}"))
+    {
+        url.set_query(None);
+        url.set_fragment(None);
+        if !candidates.contains(&url) {
+            candidates.push(url);
         }
     }
     candidates

@@ -29,7 +29,9 @@ fn board_error(error: BoardError) -> ApiError {
             format!("工作板版本冲突：期望 {expected}，实际 {actual}；请刷新后再试"),
         ),
         BoardError::Invalid(message) => ApiError::new(StatusCode::BAD_REQUEST, message),
-        BoardError::NotFound(id) => ApiError::new(StatusCode::NOT_FOUND, format!("任务不存在: {id}")),
+        BoardError::NotFound(id) => {
+            ApiError::new(StatusCode::NOT_FOUND, format!("任务不存在: {id}"))
+        }
         BoardError::Io(message) => ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, message),
     }
 }
@@ -109,7 +111,9 @@ async fn snapshot_board(board: Board, name: &str) -> Result<Json<Value>, ApiErro
             )
         })?
         .map_err(board_error)?;
-    Ok(Json(serde_json::to_value(result).unwrap_or_else(|_| json!({}))))
+    Ok(Json(
+        serde_json::to_value(result).unwrap_or_else(|_| json!({})),
+    ))
 }
 
 pub async fn list_boards(State(state): State<Arc<ApiState>>) -> Result<Json<Value>, ApiError> {
@@ -204,15 +208,17 @@ pub async fn claim_task(
     Json(body): Json<ClaimRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let board = open_board(&state, &name).await?;
-    tokio::task::spawn_blocking(move || board.claim(&task_id, &body.worker, body.expected_revision))
-        .await
-        .map_err(|err| {
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("认领任务失败: {err}"),
-            )
-        })?
-        .map_err(board_error)?;
+    tokio::task::spawn_blocking(move || {
+        board.claim(&task_id, &body.worker, body.expected_revision)
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("认领任务失败: {err}"),
+        )
+    })?
+    .map_err(board_error)?;
     let board = open_board(&state, &name).await?;
     snapshot_board(board, &name).await
 }

@@ -33,15 +33,16 @@ pub(crate) struct BeatContract {
 impl BeatContract {
     fn from_value(value: &Value) -> Option<Self> {
         let object = value.as_object()?;
-        let mut contract = Self::default();
-        contract.driver = field(object, "driver");
-        contract.want = field(object, "want");
-        contract.obstacle = field(object, "obstacle");
-        contract.tactic = field(object, "tactic");
-        contract.subtext = field(object, "subtext");
-        contract.knowledge_gap = field(object, "knowledge_gap");
-        contract.change = field(object, "change");
-        contract.exit_pressure = field(object, "exit_pressure");
+        let contract = Self {
+            driver: field(object, "driver"),
+            want: field(object, "want"),
+            obstacle: field(object, "obstacle"),
+            tactic: field(object, "tactic"),
+            subtext: field(object, "subtext"),
+            knowledge_gap: field(object, "knowledge_gap"),
+            change: field(object, "change"),
+            exit_pressure: field(object, "exit_pressure"),
+        };
         contract.is_useable().then_some(contract)
     }
 

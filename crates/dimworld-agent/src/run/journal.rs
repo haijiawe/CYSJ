@@ -737,11 +737,7 @@ mod tests {
         let journal = RunJournal::new(&root, "run-1").unwrap();
         journal.append(&run("run-1", "first", 10)).unwrap();
         journal
-            .append_compaction(
-                "run-1",
-                3,
-                &CompactionEvent::start(0, 3),
-            )
+            .append_compaction("run-1", 3, &CompactionEvent::start(0, 3))
             .unwrap();
         journal
             .append_compaction(
@@ -754,11 +750,7 @@ mod tests {
             .append_compaction("run-1", 3, &CompactionEvent::end(0, 3, None))
             .unwrap();
         journal
-            .append_compaction(
-                "run-1",
-                6,
-                &CompactionEvent::failed(3, 6, "摘要超时"),
-            )
+            .append_compaction("run-1", 6, &CompactionEvent::failed(3, 6, "摘要超时"))
             .unwrap();
         let (note, compacted) = journal.context_progress().unwrap();
         assert_eq!(compacted, 3);

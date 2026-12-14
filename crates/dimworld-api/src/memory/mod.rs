@@ -1979,7 +1979,6 @@ pub(crate) async fn recall_group_chat_memory(
 
 /// 自动摘要的默认比例在 `EngineConfig` 里：512K 窗口在 70% 触发，
 /// 保留最近 15% 原文，新增 25% 后才再次压缩；这里只做 clamp 兜底。
-
 fn plan_auto_summary(
     token_costs: &[usize],
     covered: usize,
@@ -2139,13 +2138,12 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
                 }
             }
             for message in &chat.messages {
-                if let Some(location) = scene::message_location(message) {
-                    if !locations
+                if let Some(location) = scene::message_location(message)
+                    && !locations
                         .iter()
                         .any(|known| scene::same_place(known, location))
-                    {
-                        locations.push(location.to_string());
-                    }
+                {
+                    locations.push(location.to_string());
                 }
             }
         }

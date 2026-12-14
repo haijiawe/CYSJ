@@ -498,7 +498,10 @@ fn unclipped_observation_budget(request: &PlannerRequest) -> bool {
 /// 只剩开头，模型反而看不清刚刚发生了什么。这里从最后一步往前分：最近三步
 /// 给大额度，更早的步骤保一个能认出“调用过什么、结果是成功还是失败”的下限，
 /// 总预算不超。截断只影响提示词副本，`AgentStep` 里的完整 observation 不动。
-fn observation_limits(request: &PlannerRequest, context_chars: Option<usize>) -> Vec<Option<usize>> {
+fn observation_limits(
+    request: &PlannerRequest,
+    context_chars: Option<usize>,
+) -> Vec<Option<usize>> {
     let budget = context_chars
         .map(|chars| (chars * 3 / 5).clamp(4_096, PROMPT_OBSERVATION_BUDGET_CHARS))
         .unwrap_or(PROMPT_OBSERVATION_BUDGET_CHARS);

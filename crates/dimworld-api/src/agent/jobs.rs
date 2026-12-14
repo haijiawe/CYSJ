@@ -20,7 +20,7 @@ use tokio::process::{Child, Command};
 
 use dimworld_agent::{Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolSpec};
 
-use crate::agent_general::{validate_command, Workspace};
+use crate::agent_general::{Workspace, validate_command};
 
 fn children() -> &'static Mutex<HashMap<String, Child>> {
     static CHILDREN: OnceLock<Mutex<HashMap<String, Child>>> = OnceLock::new();
@@ -232,7 +232,11 @@ impl JobManager {
         Ok(record)
     }
 
-    pub async fn logs(&self, id: &str, tail_bytes: usize) -> Result<(JobRecord, String), ToolError> {
+    pub async fn logs(
+        &self,
+        id: &str,
+        tail_bytes: usize,
+    ) -> Result<(JobRecord, String), ToolError> {
         let record = self.status(id)?;
         let mut file = tokio::fs::File::open(&record.log_path)
             .await

@@ -141,10 +141,7 @@ pub(crate) async fn self_edit_card(
     if std::env::var("DIMWORLD_MIND_SELF_EDIT").ok().as_deref() == Some("0") {
         return None;
     }
-    let Some(previous) = MindBook::load(chat).and_then(|book| book.actors.get(actor_id).cloned())
-    else {
-        return None;
-    };
+    let previous = MindBook::load(chat).and_then(|book| book.actors.get(actor_id).cloned())?;
     let history = recent_history(chat, actor_id, 7);
     let mut request = self_edit_request(model_name, actor_name, &previous, &history, text, goal);
     // 一次只吐 reasoning 或 JSON 被 700 token 截断，都会让这张卡停在旧值。
@@ -191,10 +188,7 @@ pub(crate) async fn self_edit_card(
         );
         return None;
     };
-    let Some(mut card) = MindBook::load(chat).and_then(|book| book.actors.get(actor_id).cloned())
-    else {
-        return None;
-    };
+    let mut card = MindBook::load(chat).and_then(|book| book.actors.get(actor_id).cloned())?;
     apply_self_update(&mut card, &value);
     card.turn = super::director::current_turn(chat) as usize;
     card.self_authored = true;
@@ -545,8 +539,8 @@ mod tests {
     use dimworld_domain::{ActorBelief, ChatMessage};
 
     fn chat_with_ledger() -> ChatFile {
-        let mut chat = ChatFile::default();
-        chat.header = serde_json::json!({
+        let mut chat = ChatFile {
+            header: serde_json::json!({
             "chat_metadata": {
                 "dimworld_scene_ledger": {
                     "private_facts": [{
@@ -569,7 +563,9 @@ mod tests {
                     }]
                 }
             }
-        });
+            }),
+            ..Default::default()
+        };
         chat.messages
             .push(ChatMessage::assistant("沈照微", "别出声。"));
         chat.messages

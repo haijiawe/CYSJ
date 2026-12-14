@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use dimworld_agent::{
-    AgentDecision, AgentError, AgentPlanner, AgentPolicy, AgentRunRequest, AgentRuntime, AgentStatus,
-    PlannerOutput, PlannerRequest, Tool, ToolCall, ToolContext, ToolError, ToolRegistry, ToolSpec,
+    AgentDecision, AgentError, AgentPlanner, AgentPolicy, AgentRunRequest, AgentRuntime,
+    AgentStatus, PlannerOutput, PlannerRequest, Tool, ToolCall, ToolContext, ToolError,
+    ToolRegistry, ToolSpec,
 };
 use serde_json::{Value, json};
 
@@ -28,7 +29,11 @@ struct SleepRead {
 #[async_trait]
 impl Tool for SleepRead {
     fn spec(&self) -> ToolSpec {
-        ToolSpec::read("probe.read", "睡一小会儿再返回，用来观察并发", json!({"type": "object"}))
+        ToolSpec::read(
+            "probe.read",
+            "睡一小会儿再返回，用来观察并发",
+            json!({"type": "object"}),
+        )
     }
 
     async fn call(&self, arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
@@ -47,7 +52,11 @@ struct WriteProbe {
 #[async_trait]
 impl Tool for WriteProbe {
     fn spec(&self) -> ToolSpec {
-        ToolSpec::write("probe.write", "写工具，不该出现在并行批次里", json!({"type": "object"}))
+        ToolSpec::write(
+            "probe.write",
+            "写工具，不该出现在并行批次里",
+            json!({"type": "object"}),
+        )
     }
 
     async fn call(&self, _arguments: Value, _context: &ToolContext) -> Result<Value, ToolError> {
@@ -131,7 +140,10 @@ async fn batch_runs_reads_in_parallel_and_barriers_writes() {
     assert_eq!(results[1]["ok"], true);
     assert_eq!(results[2]["ok"], false, "写操作要被写屏障挡下");
     assert!(
-        results[2]["error"].as_str().unwrap_or_default().contains("写屏障"),
+        results[2]["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("写屏障"),
         "拒绝原因要说清楚是写屏障：{}",
         results[2]
     );
@@ -322,7 +334,8 @@ async fn plan_first_forces_a_todo_before_the_first_write() {
         .find(|step| step.action_matches("todo.write"))
         .expect("必须留下 todo.write 步骤");
     assert_eq!(
-        todo_step.observation.as_ref().unwrap()["count"], 3,
+        todo_step.observation.as_ref().unwrap()["count"],
+        3,
         "待办条数要如实回显"
     );
     let todos_seen = todos_seen.lock().unwrap();

@@ -2072,7 +2072,8 @@ fn render_memory(bundle: &MemoryBundle, summary: Option<&str>, extra: &[String])
     };
 
     // 故事内时间已从叙事面移除：记忆只带事实本身，不再加时间前缀。
-    let timed = |record: &dimworld_domain::MemoryRecord| -> String { record.text.trim().to_string() };
+    let timed =
+        |record: &dimworld_domain::MemoryRecord| -> String { record.text.trim().to_string() };
 
     for hit in &bundle.global {
         push("全局", &hit.record.text, timed(&hit.record));

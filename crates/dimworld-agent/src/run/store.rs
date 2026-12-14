@@ -211,7 +211,7 @@ impl FileAgentRunStore {
         }
         let limit = limit.clamp(1, 50);
         let mut runs = self.read_all()?;
-        runs.sort_by(|a, b| b.started_at_ms.cmp(&a.started_at_ms));
+        runs.sort_by_key(|a| std::cmp::Reverse(a.started_at_ms));
         let mut hits = Vec::new();
         for run in runs {
             let mut matches = Vec::new();
@@ -236,7 +236,10 @@ impl FileAgentRunStore {
                 if let Some(thought) = step.thought.as_deref() {
                     fields.push(("thought", thought.to_string()));
                 }
-                fields.push(("action", serde_json::to_string(&step.action).unwrap_or_default()));
+                fields.push((
+                    "action",
+                    serde_json::to_string(&step.action).unwrap_or_default(),
+                ));
                 if let Some(observation) = step.observation.as_ref() {
                     fields.push(("observation", observation.to_string()));
                 }

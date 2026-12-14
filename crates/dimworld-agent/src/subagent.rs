@@ -33,6 +33,9 @@ pub const DEFAULT_MAX_DEPTH: usize = 2;
 pub const BACKEND_PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_BACKEND_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// 子代理拿到的东西：自己的工具注册表，加上结构化输出的回填槽位。
+type ChildRegistry = (Arc<ToolRegistry>, Option<Arc<Mutex<Option<Value>>>>);
+
 /// 跨进程后端的请求。一行 JSON 进、一行 JSON 出；child 的记忆和工具面
 /// 由 worker 自己决定，父进程只负责并发、深度和结果校验。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -341,22 +344,19 @@ impl SubagentTool {
     /// 先从父日志的 sibling 目录取名字；没有存储或日志读不出来时退回
     /// 进程内计数器。resume 复用那个 child 已有的名字，不重复发号。
     fn next_name(&self, parent_id: &str, resume: Option<&str>) -> String {
-        if let Some(store) = &self.store {
-            if let Ok(journal) = store.journal_for(parent_id) {
-                if let Ok(catalog) = journal.subagent_catalog() {
-                    if let Some(child_id) = resume {
-                        if let Some(entry) =
-                            catalog.iter().find(|entry| entry.child_run_id == child_id)
-                        {
-                            return entry.name.clone();
-                        }
-                    }
-                    for index in 1..=10_000 {
-                        let name = format!("agent-{index}");
-                        if !catalog.iter().any(|entry| entry.name == name) {
-                            return name;
-                        }
-                    }
+        if let Some(store) = &self.store
+            && let Ok(journal) = store.journal_for(parent_id)
+            && let Ok(catalog) = journal.subagent_catalog()
+        {
+            if let Some(child_id) = resume
+                && let Some(entry) = catalog.iter().find(|entry| entry.child_run_id == child_id)
+            {
+                return entry.name.clone();
+            }
+            for index in 1..=10_000 {
+                let name = format!("agent-{index}");
+                if !catalog.iter().any(|entry| entry.name == name) {
+                    return name;
                 }
             }
         }
@@ -392,10 +392,7 @@ impl SubagentTool {
             .map(|error| error.to_string())
     }
 
-    fn child_registry(
-        &self,
-        structured_schema: Option<Value>,
-    ) -> (Arc<ToolRegistry>, Option<Arc<Mutex<Option<Value>>>>) {
+    fn child_registry(&self, structured_schema: Option<Value>) -> ChildRegistry {
         let mut registry = (*self.base).clone();
         let structured = structured_schema.map(|schema| {
             let slot = Arc::new(Mutex::new(None));
@@ -407,7 +404,7 @@ impl SubagentTool {
                 .ok();
             slot
         });
-        if self.depth + 1 <= self.pool.max_depth {
+        if self.depth < self.pool.max_depth {
             let child = SubagentTool::new(
                 Arc::clone(&self.base),
                 Arc::clone(&self.planner),
@@ -750,11 +747,11 @@ fn validate_schema(schema: &Value, value: &Value) -> Result<(), ToolError> {
             }
         }
     }
-    if let Some(items) = schema.get("items") {
-        if let Some(array) = value.as_array() {
-            for item in array {
-                validate_schema(items, item)?;
-            }
+    if let Some(items) = schema.get("items")
+        && let Some(array) = value.as_array()
+    {
+        for item in array {
+            validate_schema(items, item)?;
         }
     }
     Ok(())
