@@ -806,7 +806,7 @@ fn context_window_hint_covers_known_families_and_refuses_unknown() {
     );
     // 认不出来就必须交回 None，让调用方用保守回退，而不是瞎猜一个大窗口。
     assert_eq!(context_window_hint("some-local-mixture-7b"), None);
-    assert!(FALLBACK_CONTEXT_WINDOW <= 131_072);
+    const { assert!(FALLBACK_CONTEXT_WINDOW <= 131_072) };
 }
 
 #[test]

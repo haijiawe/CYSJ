@@ -70,6 +70,9 @@ jobs:
           node tests/agent-media.test.mjs
           node tests/agent-history-label.test.mjs
 
+      - name: Test frontend HTML escaping
+        run: node tests/html-escape.test.mjs
+
       - name: Check frontend module graph
         run: node --experimental-vm-modules tools/check-esm.mjs
 

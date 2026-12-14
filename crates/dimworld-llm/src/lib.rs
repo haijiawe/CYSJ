@@ -1551,6 +1551,12 @@ fn sse_stream(response: reqwest::Response, parse: fn(&str) -> SseBlock) -> ChatS
                             }
                             continue;
                         }
+                        SseBlock::Usage(usage) => {
+                            return Some((
+                                Ok(ChatDelta::Usage(usage)),
+                                (bytes, buffer, finished, pending),
+                            ));
+                        }
                         SseBlock::Done => finished = true,
                         SseBlock::Ignore => continue,
                         SseBlock::Error(err) => {
@@ -1597,9 +1603,36 @@ enum SseBlock {
         reasoning: Option<String>,
         tool_calls: Vec<ChatToolCall>,
     },
+    /// 只有用量、没有正文的收尾帧。OpenAI 兼容端点（`stream_options.
+    /// include_usage`）和 DeepSeek 都在 `[DONE]` 前单独发一帧
+    /// `{"choices":[],"usage":{...}}`；此前这里被当成空块丢掉，导致
+    /// `reply.usage` 永远是 None，记账只能用估算值。
+    Usage(ChatUsage),
     Done,
     Ignore,
     Error(LlmError),
+}
+
+/// 从 OpenAI 兼容的帧里抽 `usage`。DeepSeek 直接给 `cached_tokens`，
+/// OpenAI 套一层 `prompt_tokens_details`，两种都认。
+fn parse_openai_usage(value: &Value) -> Option<ChatUsage> {
+    let usage = value.get("usage")?;
+    let prompt_tokens = usage.get("prompt_tokens").and_then(Value::as_u64)?;
+    let completion_tokens = usage
+        .get("completion_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cached_tokens = usage
+        .get("prompt_tokens_details")
+        .and_then(|details| details.get("cached_tokens"))
+        .and_then(Value::as_u64)
+        .or_else(|| usage.get("cached_tokens").and_then(Value::as_u64))
+        .unwrap_or(0);
+    Some(ChatUsage {
+        prompt_tokens,
+        completion_tokens,
+        cached_tokens,
+    })
 }
 
 fn data_payloads(block: &str) -> Vec<Value> {
@@ -1685,9 +1718,14 @@ fn parse_openai_sse(block: &str) -> SseBlock {
     let mut last_content: Option<String> = None;
     let mut last_reasoning: Option<String> = None;
     let mut tool_calls = Vec::new();
+    let mut usage: Option<ChatUsage> = None;
     for value in data_payloads(block) {
         if let Some(err) = upstream_error(&value) {
             return SseBlock::Error(LlmError::Upstream(200, err));
+        }
+        // usage 先取：收尾帧的 `choices` 是空数组，下面的 delta 守卫会直接跳过。
+        if let Some(found) = parse_openai_usage(&value) {
+            usage = Some(found);
         }
         let delta = value
             .get("choices")
@@ -1722,7 +1760,12 @@ fn parse_openai_sse(block: &str) -> SseBlock {
         tool_calls.extend(parse_openai_tool_calls(delta));
     }
     if last_content.is_none() && last_reasoning.is_none() && tool_calls.is_empty() {
-        SseBlock::Ignore
+        // 正文和 usage 挤在同一帧时优先保正文：主流端点都是分开发，不值得为此
+        // 把 SseBlock::Delta 也塞一个 usage 字段。
+        match usage {
+            Some(usage) => SseBlock::Usage(usage),
+            None => SseBlock::Ignore,
+        }
     } else {
         SseBlock::Delta {
             content: last_content,
@@ -1930,6 +1973,41 @@ mod tests {
             reasoning_effort: Some("medium".into()),
             stop: vec!["\nUser:".into()],
             tools: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn parses_openai_usage_only_frame() {
+        // OpenAI `stream_options.include_usage` 的收尾帧：choices 空、只有 usage。
+        match parse_openai_sse(
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1234,\"completion_tokens\":56,\"prompt_tokens_details\":{\"cached_tokens\":1024}}}\n\n",
+        ) {
+            SseBlock::Usage(usage) => {
+                assert_eq!(usage.prompt_tokens, 1234);
+                assert_eq!(usage.completion_tokens, 56);
+                assert_eq!(usage.cached_tokens, 1024);
+            }
+            _ => panic!("期望解析出 usage 帧"),
+        }
+    }
+
+    #[test]
+    fn parses_deepseek_style_usage_without_details() {
+        match parse_openai_sse(
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":900,\"completion_tokens\":12,\"cached_tokens\":640}}\n\n",
+        ) {
+            SseBlock::Usage(usage) => assert_eq!(usage.cached_tokens, 640),
+            _ => panic!("DeepSeek 的 cached_tokens 直接挂在 usage 上"),
+        }
+    }
+
+    #[test]
+    fn usage_frame_without_prompt_tokens_is_still_ignored() {
+        // 有的端点只报 completion_tokens；缺 prompt_tokens 时不能当成账，
+        // 否则用量统计会莫名其妙归零。
+        match parse_openai_sse("data: {\"choices\":[],\"usage\":{\"completion_tokens\":7}}\n\n") {
+            SseBlock::Ignore => {}
+            _ => panic!("不完整的 usage 应当忽略"),
         }
     }
 

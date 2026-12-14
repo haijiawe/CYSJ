@@ -114,6 +114,7 @@ cargo test --workspace
 node tests/sse.test.mjs
 node tests/agent-media.test.mjs
 node tests/agent-history-label.test.mjs
+node tests/html-escape.test.mjs
 node --experimental-vm-modules tools/check-esm.mjs
 node tools/check-boundary.mjs
 node tools/check-openapi-routes.mjs
@@ -131,6 +132,16 @@ node tools/smoke-workflows.mjs --local-skills <技能根目录>
 不传 `--local-skills` 时媒体步骤跳过；`--base-url http://127.0.0.1:8014` 可直接冒烟现有实例。
 
 测试数以 `cargo test --workspace` 为准。
+
+### token 口径与上下文窗口
+
+`/api/server` 里的 `tokenizer` / `tokenizer_exact` 是照实报的：DeepSeek、Qwen 这类模型没有可嵌入的公开 BPE 表，所以只能给 `estimate`，`tokenizer_exact` 也就一直是 `false`。在这个前提下，有两件具体的事做了处理：
+
+- **usage 帧不再被丢**：OpenAI 兼容端点在 `[DONE]` 前会单独发一帧 `{"choices":[],"usage":{...}}`，之前被当成空块忽略，于是 `reply.usage` 永远是 `None`，记账、每日额度、校准全都只能用估算值。现在解析成 `ChatDelta::Usage`，记账用上游真实 token 数。
+- **估算比例可校准**：每次上游返回 `usage.prompt_tokens`，就用它除以本轮 prompt 的估算值，EWMA 收进 `data/tokenizer-calibration.json`（`estimate_scale`，默认 1.0），下次启动生效。`/api/server` 的 `estimate_scale` / `tokenizer_samples` 可以直接看到学到的乘子和样本数；`tokenizer_exact` 不会因此变成 true。
+- **窗口不再靠拍的 512K**：不传 `--max-context` 时按模型族推断（`context_window_hint`），认不出来的模型回落到 131072。窗口估大比估小危险得多：估大会让自动摘要永不触发，最后整轮被上游 400 打回。
+
+想强制用精确编码，可以显式传 `--tokenizer o200k` / `cl100k`；对不上模型时它只是更贵，不会更准。
 
 角色扮演基线见 [`docs/角色扮演评测基线.md`](docs/角色扮演评测基线.md)，Agent 运行层基线见 [`docs/Agent运行层评测基线.md`](docs/Agent运行层评测基线.md)。
 

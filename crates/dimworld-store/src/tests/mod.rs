@@ -1097,7 +1097,7 @@ fn concurrent_chat_saves_never_leave_a_torn_file() {
                 for index in 0..(thread + 1) {
                     chat.messages.push(ChatMessage::user(
                         "Traveler",
-                        &format!("t{thread}-r{round}-{index}"),
+                        format!("t{thread}-r{round}-{index}"),
                     ));
                 }
                 store.save_chat("hero", "race", &chat).unwrap();
