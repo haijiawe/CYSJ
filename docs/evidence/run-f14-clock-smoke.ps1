@@ -61,5 +61,5 @@ $raw = $client.GetStringAsync("$base/api/chats/$character/$chat").GetAwaiter().G
 $state = $raw | ConvertFrom-Json
 Write-Host '--- scene_state ---'
 $state.scene_state | ConvertTo-Json -Depth 6
-$raw | Set-Content -Encoding UTF8 'E:\GitHub\CYSJ-source\docs\evidence\f14-clock-state.json'
+$raw | Set-Content -Encoding UTF8 'E:\GitHub\CYSJ-source\docs\evidence\f14-clock-state-run2.json'
 "chat=$character/$chat" | Set-Content -Encoding UTF8 'E:\GitHub\CYSJ-source\docs\evidence\f14-clock-chat.txt'

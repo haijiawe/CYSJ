@@ -262,11 +262,6 @@ export interface ChatHeader {
     dimworld_mind?: { actors?: Record<string, MindCard> };
     dimworld_scene_state?: {
       location?: string;
-      weather?: string;
-      clock_minutes?: number;
-      day?: number;
-      time_of_day?: string;
-      location_weather?: Record<string, string>;
       actor_locations?: Record<string, string>;
       present?: string[];
       [key: string]: unknown;
@@ -317,10 +312,6 @@ export interface ChatSettings {
   prompt_order?: string[];
   custom_prompts?: CustomPromptEntry[];
   instruct?: InstructTemplate;
-  /** 换一次地点花掉的故事分钟数；null/缺省用 20。 */
-  travel_minutes?: number | null;
-  /** 是否启用故事时钟；默认 false，只按场景和事件推进。 */
-  story_time_enabled?: boolean;
   [key: string]: unknown;
 }
 

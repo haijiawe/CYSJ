@@ -79,34 +79,6 @@ export async function editMessage(index: number) {
   });
 }
 
-export function editStoryDay(index: number) {
-  const msg = state.chat?.messages?.[index];
-  if (!msg) return;
-  const current = msg.extra?.story_day;
-  openModal({
-    title: "故事内时间",
-    body: `<input class="field-input" id="storyDayInput" type="number" step="1" placeholder="例如 3" />
-        <div class="modal-note">填这条消息发生在第几天。留空表示清掉标记，下次生成时按旁白重新判定。只改这一条，后面的消息不跟着平移。</div>`,
-    confirmText: "保存",
-    onOpen: () => {
-      const input = $("#storyDayInput");
-      if (input && Number.isFinite(current)) input.value = String(current);
-    },
-    onConfirm: async () => {
-      const raw = $("#storyDayInput").value.trim();
-      const day = raw === "" ? null : Number(raw);
-      if (day !== null && !Number.isFinite(day)) throw new Error("要填一个数字");
-      await getJSON(`${chatPath()}/messages/${index}/story-day`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ day }),
-      });
-      await loadChat(state.character!.id, state.chatId);
-      toast(day === null ? "已清掉时间标记" : `已设为第 ${day} 天`);
-    },
-  });
-}
-
 export function deleteMessage(index: number) {
   const msg = state.chat?.messages?.[index];
   if (!msg) return;
@@ -246,8 +218,6 @@ export async function handleMessageAction(event: MouseEvent) {
     await addBookmark(index);
   } else if (action === "branch") {
     await branchMessage(index);
-  } else if (action === "story-day") {
-    editStoryDay(index);
   } else if (action === "import-empty") {
     $("#cardFile").click();
   }

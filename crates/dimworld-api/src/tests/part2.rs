@@ -163,8 +163,8 @@ async fn generate_normal_runs_single_director_without_creating_cast() {
         "导演应先看到这一轮玩家消息，再决定舞台动作"
     );
     assert!(
-        users[0].contains("\"scene\": \"未标注\"") && users[0].contains("\"time\": \"未标注\""),
-        "单聊没有场景时不能把角色名写进 scene/time"
+        users[0].contains("\"scene\": \"未标注\""),
+        "单聊没有场景时不能把角色名写进 scene"
     );
     drop(users);
 
@@ -176,7 +176,6 @@ async fn generate_normal_runs_single_director_without_creating_cast() {
     assert_eq!(director["last_actions"][0], "add_event");
     assert_eq!(director["turns_in_scene"], 1);
     assert_eq!(director["scene"], "未标注");
-    assert_eq!(director["time"], "未标注");
     assert!(
         app.store.load_group("single:lyra:default").is_err(),
         "单聊导演不能凭空创建群"

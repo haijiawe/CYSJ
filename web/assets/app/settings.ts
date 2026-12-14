@@ -71,8 +71,6 @@ export function buildSettingsFromForm() {
     author_note_position: Number($("#setAuthorNotePosition")?.value || 0),
     author_note_role: Number($("#setAuthorNoteRole")?.value || 0),
     scenario_override: $("#setScenarioOverride")?.value.trim() || null,
-    travel_minutes: numberOrNull($("#setTravelMinutes")?.value),
-    story_time_enabled: !!($("#setStoryTime") as HTMLInputElement | null)?.checked,
     system_prompt_override: $("#setSystemPromptOverride")?.value.trim() || null,
     world_id: $("#setChatWorldId")?.value.trim() || null,
     temperature: samplingOverride ? numberOrNull($("#setTemperature").value) : null,

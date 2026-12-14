@@ -18,46 +18,6 @@ import { renderRailContext } from "./context.ts";
 import { renderServiceBadges } from "./services.ts";
 import type { GroupRecord } from "./types.ts";
 
-type SceneMeta = {
-  location?: string;
-  weather?: string;
-  clock_minutes?: number;
-  time_of_day?: string;
-  [key: string]: unknown;
-} | undefined;
-
-/** 场景条上的「第 N 天 上午 09:12 · 细雨」；关掉故事时间就只写天气。 */
-function formatSceneWhen(meta: SceneMeta, withTime: boolean): string {
-  if (!meta) return "";
-  const clock = Number(meta.clock_minutes || 0);
-  const period = String(meta.time_of_day || "").trim();
-  const weather = String(meta.weather || "").trim();
-  let when = "";
-  if (withTime) {
-    if (clock > 0) {
-      const day = Math.floor(clock / 1440) + 1;
-      const minuteOfDay = clock % 1440;
-      const hh = String(Math.floor(minuteOfDay / 60)).padStart(2, "0");
-      const mm = String(minuteOfDay % 60).padStart(2, "0");
-      when = `第 ${day} 天${period ? ` ${period}` : ""} ${hh}:${mm}`;
-    } else {
-      when = period;
-    }
-  }
-  return [when, weather].filter(Boolean).join(" · ");
-}
-
-function renderSceneWhen(meta: SceneMeta) {
-  const text = formatSceneWhen(meta, state.chatSettings?.story_time_enabled === true);
-  const label = $("#sceneWhen");
-  const rule = $("#sceneWhenRule");
-  if (label) {
-    label.textContent = text;
-    label.hidden = !text;
-  }
-  if (rule) rule.hidden = !text;
-}
-
 export function renderAll() {
   renderChatHeader();
   renderMessages();
@@ -86,7 +46,6 @@ export function renderChatHeader() {
     if (avatarFallback) avatarFallback.hidden = true;
     $("#chatSelect").innerHTML = "";
     $("#scenePlace").textContent = "未设置场景";
-    renderSceneWhen(undefined);
     $("#sceneChat").textContent = "—";
     $("#sceneWorld").textContent = "世界 —";
     $("#sceneModel").textContent = "—";
@@ -139,7 +98,6 @@ export function renderChatHeader() {
   const livePlace = String(sceneMeta?.location || "").trim();
   const place = livePlace || state.scene?.title || character.scenario;
   $("#scenePlace").textContent = place ? clampText(place, 40) : "未设置场景";
-  renderSceneWhen(sceneMeta);
   $("#sceneChat").textContent = state.chatId ? chatLabel(state.chatId) : "—";
   const activated = contextWorldActivation();
   $("#sceneWorld").textContent =
@@ -209,7 +167,6 @@ function renderGroupChatHeader(group: GroupRecord) {
   }
 
   $("#scenePlace").textContent = currentLocation || place;
-  renderSceneWhen(sceneMeta);
   $("#sceneChat").textContent = state.groupChatId ? groupChatLabel(state.groupChatId) : "—";
   $("#sceneWorld").textContent = `世界 ${group.world_id || "未绑定"} · ${presentLabel}`;
   $("#sceneModel").textContent = `${state.globalSettings?.model || "—"} · T ${effective("temperature") ?? "—"}`;

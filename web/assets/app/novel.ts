@@ -162,25 +162,15 @@ function castNames() {
     .map((card) => card.name);
 }
 
-function dayLabel(messages: ChatMessage[]) {
-  const day = messages
-    .slice()
-    .reverse()
-    .find((msg) => Number.isFinite(Number(msg.extra?.story_day)))?.extra?.story_day;
-  return Number.isFinite(Number(day)) ? `第 ${day} 日` : "";
-}
-
 function mastheadHtml(messages: ChatMessage[]) {
   const scene = state.scene;
   const character = state.character;
   const group = scene?.group;
   const title = scene?.title || character?.name || group?.name || "未命名场景";
   const place = scene?.place || scene?.title || group?.scene_name || "未设置地点";
-  const time = scene?.time || "";
-  const day = dayLabel(messages);
   const cast = castNames();
   const premise = scene?.goal || scene?.subtitle || character?.scenario || group?.scenario || "";
-  const kicker = [day, time, place].filter(Boolean).join(" · ");
+  const kicker = place;
   return `
     <header class="novel-masthead">
       <div class="novel-kicker">${escapeHtml(kicker || "本场")}</div>

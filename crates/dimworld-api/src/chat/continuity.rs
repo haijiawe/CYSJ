@@ -1,4 +1,4 @@
-//! 剧情锚点账本：把这一场不能丢的事实、未结问题、道具归属、时间地点
+//! 剧情锚点账本：把这一场不能丢的事实、未结问题、道具归属、地点
 //! 和上一拍的连续性问题压成一份硬上下文，演员和旁白都只能在这个范围内接。
 //!
 //! 账本存在聊天 header 的 `chat_metadata.dimworld_scene_ledger`，跟着分支、
@@ -200,6 +200,11 @@ impl SceneLedger {
         chat.header
             .pointer(&format!("/chat_metadata/{LEDGER_KEY}"))
             .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .map(|mut ledger: Self| {
+                // 旧账本可能存过时间，读回时清掉，避免它再被任何渲染路径捡起来。
+                ledger.time.clear();
+                ledger
+            })
             .filter(|ledger: &Self| !ledger.is_empty())
     }
 
@@ -227,17 +232,27 @@ impl SceneLedger {
         }
     }
 
-    /// 把账本里的时间/地点同步到用户可编辑的场景快照，避免演员同时看到
-    /// “当前场景状态：夜里”和“账本：天亮”两份互相打架的事实。
+    /// 把账本里的地点同步到用户可编辑的场景快照，避免演员同时看到
+    /// 两份互相打架的地点。时间已从叙事面移除，不再回写场景。
     pub(crate) fn apply_to_chat(&self, chat: &mut ChatFile) {
         let mut scene = chat.scene_state().unwrap_or_default();
-        if !self.time.trim().is_empty() && self.time.trim() != "未标注" {
-            scene.time_of_day = self.time.clone();
-        }
-        if !self.location.trim().is_empty() && self.location.trim() != "未标注" {
+        let had_legacy_time = scene.day.is_some()
+            || !scene.time_of_day.trim().is_empty()
+            || !scene.weather.trim().is_empty()
+            || !scene.location_weather.is_empty()
+            || scene.clock_minutes > 0;
+        scene.day = None;
+        scene.time_of_day.clear();
+        scene.weather.clear();
+        scene.location_weather.clear();
+        scene.clock_minutes = 0;
+        let location = self.location.trim();
+        let mut changed = had_legacy_time;
+        if !location.is_empty() && location != "未标注" && scene.location != self.location {
             scene.location = self.location.clone();
+            changed = true;
         }
-        if !self.time.trim().is_empty() || !self.location.trim().is_empty() {
+        if changed {
             scene.updated_at_ms = dimworld_store::current_time_ms();
             chat.set_scene_state(&scene);
         }
@@ -254,15 +269,10 @@ impl SceneLedger {
         if !location.is_empty() && location != "未标注" {
             self.location = location.to_string();
         }
-        let time = scene.time_of_day.trim();
-        if !time.is_empty() && time != "未标注" {
-            self.time = time.to_string();
-        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
         self.premise.trim().is_empty()
-            && self.time.trim().is_empty()
             && self.location.trim().is_empty()
             && self.present.is_empty()
             && self.roles.is_empty()
@@ -280,7 +290,7 @@ impl SceneLedger {
             && self.recent_openings.is_empty()
     }
 
-    /// 每拍开口前的准备：先审计上一拍，再把玩家这一句里明确的时间/问题
+    /// 每拍开口前的准备：先审计上一拍，再把玩家这一句里明确的问题
     /// 登记进来，最后重算这一拍必须修正的问题。
     pub(crate) fn prepare(
         group: &Group,
@@ -293,7 +303,7 @@ impl SceneLedger {
     ) -> Self {
         let mut ledger =
             Self::load(chat).unwrap_or_else(|| Self::seed(group, chat, cards, present));
-        // 用户在场景面板里手动改了地点/时间时，场景快照是权威的；账本不能
+        // 用户在场景面板里手动改了地点时，场景快照是权威的；账本不能
         // 拿旧的“未标注”或上一处地点把它盖回去。
         ledger.sync_scene_from_chat(chat);
         ledger.normalize_prop_aliases();
@@ -376,7 +386,8 @@ impl SceneLedger {
             .to_string();
         let mut ledger = Self {
             premise: clip(&premise, 300),
-            time: scene.time_of_day.trim().to_string(),
+            // 时间已从叙事面移除：即使旧场景里还有时段，也不再带进账本。
+            time: String::new(),
             location,
             present,
             roles,
@@ -388,8 +399,8 @@ impl SceneLedger {
             },
             ..Default::default()
         };
-        // 旧会话第一次升级到账本时，至少把最近一条玩家消息里的问题、
-        // 时间词接住，避免从中间开始演就把上一拍的问题丢了。
+        // 旧会话第一次升级到账本时，至少把最近一条玩家消息里的问题接住，
+        // 避免从中间开始演就把上一拍的问题丢了。
         let last_user_turn = chat
             .messages
             .iter()
@@ -407,9 +418,6 @@ impl SceneLedger {
                     status: "open".into(),
                     answer: String::new(),
                 });
-            }
-            if let Some(cue) = time_cue(&last_user.mes) {
-                ledger.time = cue;
             }
         }
         ledger.term_last_seen = premise_terms(&ledger.premise, &ledger.present)
@@ -590,7 +598,6 @@ impl SceneLedger {
 
         self.detect_prop_handoff(&replies, target);
         self.resolve_implicit_take(&replies, target);
-        self.detect_time_drift(&replies, target);
         self.detect_stage_drift(&replies, target);
         self.detect_role_confusion(&replies, target);
         self.detect_pov_drift(&replies, target);
@@ -899,10 +906,6 @@ impl SceneLedger {
         let text = input.trim();
         if text.is_empty() {
             return;
-        }
-        if let Some(cue) = time_cue(text) {
-            self.time = cue.clone();
-            self.push_fact(format!("时间推进：{cue}"));
         }
         if let Some(stage) = stage_cue(text) {
             self.push_fact(stage);
@@ -1537,49 +1540,6 @@ impl SceneLedger {
         }
     }
 
-    fn detect_time_drift(&mut self, replies: &[&ChatMessage], turn: usize) {
-        let time_advanced = self.time.contains("亮")
-            || self.time.contains("破晓")
-            || self.time.contains("次日")
-            || self.time.contains("入夜");
-        for reply in replies {
-            let text = reply.mes.trim();
-            if text.is_empty() {
-                continue;
-            }
-            let speaker = speaker_name(reply);
-            if (text.contains("天亮了") || text.contains("天光大亮") || text.contains("破晓"))
-                && !time_advanced
-            {
-                self.push_contradiction(
-                    format!(
-                        "{speaker}自行宣布天亮，但账本时间还是“{}”。时间推进要由玩家或场景事件确认，下一轮不能把天亮当成既定事实。",
-                        if self.time.trim().is_empty() {
-                            "未定"
-                        } else {
-                            self.time.trim()
-                        }
-                    ),
-                    turn,
-                );
-            }
-            if time_advanced
-                && (text.contains("等天亮")
-                    || text.contains("天亮前")
-                    || text.contains("还没亮")
-                    || text.contains("未亮"))
-            {
-                self.push_contradiction(
-                    format!(
-                        "账本时间已经是“{}”，不能再写“等天亮/还没亮”。下一轮要按天亮后的光线和行动演。",
-                        self.time.trim()
-                    ),
-                    turn,
-                );
-            }
-        }
-    }
-
     fn detect_stage_drift(&mut self, replies: &[&ChatMessage], turn: usize) {
         let arrived = self
             .facts
@@ -1873,13 +1833,8 @@ impl SceneLedger {
         if !self.premise.trim().is_empty() {
             lines.push(format!("原始冲突：{}", clip(&self.premise, 240)));
         }
-        let when = [self.time.trim(), self.location.trim()]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
-        if !when.is_empty() {
-            lines.push(format!("时间/地点：{when}"));
+        if !self.location.trim().is_empty() {
+            lines.push(format!("地点：{}", clip(&self.location, 120)));
         }
         if !self.present.is_empty() {
             lines.push(format!("在场：{}", self.present.join("、")));
@@ -2034,7 +1989,7 @@ impl SceneLedger {
             }
         }
         lines.push(
-            "规则：只在这个账本范围内接；不改时间、地点、在场、道具归属；不替别人拿或递东西；职责内的事按身份处理；不知道就说不知道。"
+            "规则：只在这个账本范围内接；不改地点、在场、道具归属；不替别人拿或递东西；职责内的事按身份处理；不知道就说不知道。"
                 .into(),
         );
         clip(&lines.join("\n"), 2_400)
@@ -2094,13 +2049,8 @@ impl SceneLedger {
         if !self.premise.trim().is_empty() {
             lines.push(format!("这一场的原始冲突：{}", clip(&self.premise, 220)));
         }
-        let when = [self.time.trim(), self.location.trim()]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
-        if !when.is_empty() {
-            lines.push(format!("时间/地点：{when}"));
+        if !self.location.trim().is_empty() {
+            lines.push(format!("地点：{}", clip(&self.location, 120)));
         }
         if !self.facts.is_empty() {
             lines.push("已经发生、不能改口的事：".into());
@@ -2214,9 +2164,6 @@ impl SceneLedger {
             return String::new();
         }
         let mut parts = Vec::new();
-        if !self.time.trim().is_empty() {
-            parts.push(format!("时间：{}", self.time.trim()));
-        }
         if !self.location.trim().is_empty() {
             parts.push(format!("地点：{}", self.location.trim()));
         }
@@ -2299,7 +2246,7 @@ impl SceneLedger {
             String::new()
         } else {
             format!(
-                "【场景账本｜只写这些事实的可见变化，不得改道具归属、时间地点】\n{}",
+                "【场景账本｜只写这些事实的可见变化，不得改道具归属、地点】\n{}",
                 parts.join("\n")
             )
         }
@@ -2872,26 +2819,6 @@ fn extract_question(text: &str) -> Option<String> {
         }
     }
     fallback
-}
-
-fn time_cue(text: &str) -> Option<String> {
-    if text.contains("等天亮") || text.contains("天亮前") || text.contains("还没亮") {
-        return None;
-    }
-    for (needle, value) in [
-        ("天光大亮", "天光大亮"),
-        ("天亮", "天亮"),
-        ("破晓", "破晓"),
-        ("第二天", "第二天"),
-        ("次日", "次日"),
-        ("入夜", "入夜"),
-        ("天黑", "入夜"),
-    ] {
-        if text.contains(needle) {
-            return Some(value.to_string());
-        }
-    }
-    None
 }
 
 fn stage_cue(text: &str) -> Option<String> {
@@ -4180,7 +4107,7 @@ mod tests {
     }
 
     #[test]
-    fn time_cue_advances_ledger_and_renders() {
+    fn time_words_no_longer_enter_the_ledger_or_prompt() {
         let cards = vec![card("陆无咎", "太玄剑宗内门首席。")];
         let chat = ChatFile {
             header: serde_json::json!({ "chat_metadata": {} }),
@@ -4196,9 +4123,10 @@ mod tests {
             1,
             false,
         );
-        assert_eq!(ledger.time, "天亮");
-        assert!(ledger.render_for_actor().contains("时间/地点：天亮"));
-        assert!(!ledger.render_for_actor().contains("等天亮"));
+        assert!(ledger.time.is_empty(), "时间已从叙事面移除");
+        let rendered = ledger.render_for_actor();
+        assert!(!rendered.contains("时间"), "{rendered}");
+        assert!(!rendered.contains("天亮"), "{rendered}");
     }
 
     #[test]
@@ -4217,7 +4145,7 @@ mod tests {
         ledger.save(&mut chat);
         let loaded = SceneLedger::load(&chat).expect("账本应能读回");
         assert_eq!(loaded.premise, "私藏魔修");
-        assert_eq!(loaded.time, "天亮");
+        assert!(loaded.time.is_empty(), "旧时间字段读回时应被清掉");
         assert_eq!(loaded.present, vec!["陆无咎"]);
     }
 
@@ -5211,7 +5139,7 @@ mod tests {
     }
 
     #[test]
-    fn scene_state_time_is_kept_in_sync() {
+    fn scene_state_syncs_location_but_never_time() {
         let cards = vec![card("陆无咎", "太玄剑宗内门首席。")];
         let mut chat = ChatFile {
             header: serde_json::json!({ "chat_metadata": {} }),
@@ -5232,9 +5160,13 @@ mod tests {
             1,
             false,
         );
-        ledger.save(&mut chat);
-        assert_eq!(ledger.time, "天亮");
-        assert!(SceneLedger::load(&chat).is_some());
+        assert_eq!(ledger.location, "山门");
+        assert!(ledger.time.is_empty(), "时间不再进入账本");
+        ledger.apply_to_chat(&mut chat);
+        assert!(
+            chat.scene_state().unwrap().time_of_day.is_empty(),
+            "保存账本不应该把时间留在场景里"
+        );
     }
 
     #[test]

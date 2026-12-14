@@ -1,4 +1,5 @@
-//! 场景状态：当前时间/地点/在场/最近事件，以及角色对彼此的私有认知。
+//! 场景状态：地点、在场、最近事件，以及角色对彼此的私有认知。时间与天气
+//! 已从叙事面移除，旧字段只为兼容旧会话保留，不再渲染或注入提示词。
 //!
 //! 状态存在聊天 header 的 `chat_metadata.dimworld_scene_state` /
 //! `dimworld_actor_beliefs`。这样分支、导出、恢复都会带着这一场的事实走，
@@ -92,6 +93,13 @@ pub(crate) fn save_chat(
 
 fn response(chat: &ChatFile) -> ChatStateResponse {
     let mut scene = chat.scene_state().unwrap_or_default();
+    // 旧会话里可能还留着时间/天气，返回前清掉：叙事面只保留地点、在场、
+    // 最近事件和备注，别让旧字段重新出现在任何界面。
+    scene.day = None;
+    scene.time_of_day.clear();
+    scene.weather.clear();
+    scene.location_weather.clear();
+    scene.clock_minutes = 0;
     // 场景快照的 present 长期由状态更新模型决定，导演已经算出了真实在场名单时
     // 用它兜底，避免后台“在场角色”一直空着。
     if scene.present.is_empty() {
@@ -151,12 +159,6 @@ pub(crate) async fn put_group_state(
 
 fn scene_image_prompt(scene: &SceneState, extra: Option<&str>) -> String {
     let mut parts = Vec::new();
-    if let Some(day) = scene.day {
-        parts.push(format!("故事第 {day} 天"));
-    }
-    if !scene.time_of_day.trim().is_empty() {
-        parts.push(scene.time_of_day.trim().to_string());
-    }
     if !scene.location.trim().is_empty() {
         parts.push(format!("地点：{}", scene.location.trim()));
     }
@@ -274,21 +276,10 @@ pub(crate) struct SceneShift {
     pub clock: Option<dimworld_domain::ClockShift>,
 }
 
-/// 玩家换一次地点默认花掉的故事时间。会话设置 `travel_minutes` 可覆盖：
-/// 校园日常一步五分钟，星际航行一步可能要半天。真正的远行仍由导演或角色
-/// 用 `scene.update.advance_minutes` 补，这里只保证“走两步”不会零成本。
-const TRAVEL_MINUTES: u32 = 20;
-
-fn travel_minutes(chat: &ChatFile) -> u32 {
-    chat.settings()
-        .travel_minutes
-        .map(|minutes| minutes.clamp(1, 1440))
-        .unwrap_or(TRAVEL_MINUTES)
-}
-
 /// 玩家这句话如果明确“走进/钻进/穿过/回到”某个地点，就在生成前把
 /// 场景地点推进到那里。不能等回复生成完再更新——否则角色会站在旧地点
-/// 回应一个已经进新地点的玩家，场景会永远慢一拍。
+/// 回应一个已经进新地点的玩家，场景会永远慢一拍。换场只改地点，
+/// 不推进任何故事时钟。
 pub(crate) fn apply_user_scene_cue(chat: &mut ChatFile, input: &str) -> bool {
     apply_user_scene_cue_shift(chat, input).is_some()
 }
@@ -318,21 +309,14 @@ pub(crate) fn apply_user_scene_cue_shift(chat: &mut ChatFile, input: &str) -> Op
     if same_place(&destination, &from) {
         return None;
     }
-    let minutes = travel_minutes(chat);
     scene.location = destination.clone();
-    // 天气跟着地点走：回到码头就恢复码头那场雨，进山就换成山里的雪。
-    scene.adopt_location_weather();
-    let clock = if chat.settings().story_time_enabled {
-        Some(scene.advance_story_clock(minutes))
-    } else {
-        None
-    };
+    // 场景只记地点；不再跟故事时钟和天气。
     scene.updated_at_ms = dimworld_store::current_time_ms();
     chat.set_scene_state(&scene);
     Some(SceneShift {
         from,
         to: destination,
-        clock,
+        clock: None,
     })
 }
 
@@ -931,12 +915,6 @@ pub(crate) async fn auto_update_state(
     // 自动更新比手动保存保守：模型没填的字段保留旧值，已存在的角色认知只按
     // (actor,target) 覆盖，避免每轮把没提到的关系全部清空。
     let mut scene = latest.scene_state().unwrap_or_default();
-    if update.scene.day.is_some() {
-        scene.day = update.scene.day;
-    }
-    if !update.scene.time_of_day.trim().is_empty() {
-        scene.time_of_day = update.scene.time_of_day;
-    }
     if !update.scene.location.trim().is_empty() {
         let next = update.scene.location.trim();
         let current = scene.location.trim();
@@ -1010,7 +988,7 @@ async fn extract_state(
         .unwrap_or_else(|| "（还没有记录）".into());
     let system = format!(
         "你是角色扮演的场景状态提取器。只输出 JSON，不要解释，不要 markdown。\n\
-         输出结构：{{\"scene\":{{\"day\":null或数字,\"time_of_day\":\"\",\"location\":\"\",\"present\":[],\"recent_events\":[],\"notes\":\"\"}},\"beliefs\":[{{\"actor_id\":\"\",\"target_id\":\"\",\"attitude\":\"\",\"trust\":0,\"knows\":[],\"notes\":\"\"}}]}}\n\
+         输出结构：{{\"scene\":{{\"location\":\"\",\"present\":[],\"recent_events\":[],\"notes\":\"\"}},\"beliefs\":[{{\"actor_id\":\"\",\"target_id\":\"\",\"attitude\":\"\",\"trust\":0,\"knows\":[],\"notes\":\"\"}}]}}\n\
          规则：\n\
          1. 只写对话明确支持的事实；不确定就留空，不要编造。\n\
          2. recent_events 最多 5 条，每条一句话，按发生顺序。\n\
@@ -1152,10 +1130,14 @@ fn parse_json_object(text: &str) -> Result<serde_json::Value, ApiError> {
 }
 
 fn normalize_scene(mut scene: SceneState) -> SceneState {
-    scene.time_of_day = clip(scene.time_of_day.trim(), 80);
-    scene.weather = clip(scene.weather.trim(), 40);
+    // 时间与天气已从叙事面移除；旧会话里带过来的字段在这里清掉，
+    // 避免它们继续被接口返回或被后续逻辑捡起来。
+    scene.day = None;
+    scene.time_of_day.clear();
+    scene.weather.clear();
+    scene.location_weather.clear();
+    scene.clock_minutes = 0;
     scene.location = clip(scene.location.trim(), 200);
-    normalize_scene_weather(&mut scene);
     let mut locations = BTreeMap::new();
     for (actor_id, location) in std::mem::take(&mut scene.actor_locations) {
         let actor_id = clip(actor_id.trim(), 120);
@@ -1173,32 +1155,6 @@ fn normalize_scene(mut scene: SceneState) -> SceneState {
     scene.present = dedupe_trimmed(scene.present, 40, 80);
     scene.recent_events = dedupe_trimmed(scene.recent_events, 30, 500);
     scene
-}
-
-/// 天气按地点存：键和值都要裁剪，空值丢掉；当前场景的 `weather` 是
-/// `location_weather` 里那一格的镜像——手填了天气就写回表，没填就恢复
-/// 当地上次的天气。
-fn normalize_scene_weather(scene: &mut SceneState) {
-    let mut weather_by_place = BTreeMap::new();
-    for (place, weather) in std::mem::take(&mut scene.location_weather) {
-        let place = clip(place.trim(), 200);
-        let weather = clip(weather.trim(), 40);
-        if place.is_empty() || weather.is_empty() {
-            continue;
-        }
-        weather_by_place.insert(place, weather);
-        if weather_by_place.len() >= 200 {
-            break;
-        }
-    }
-    scene.location_weather = weather_by_place;
-    if !scene.weather.trim().is_empty() {
-        let place = scene.location.trim().to_string();
-        let weather = scene.weather.trim().to_string();
-        scene.set_weather_at(&place, &weather);
-    } else {
-        scene.adopt_location_weather();
-    }
 }
 
 fn normalize_beliefs(beliefs: Vec<ActorBelief>) -> Result<Vec<ActorBelief>, ApiError> {
@@ -1303,13 +1259,12 @@ mod tests {
         )
         .unwrap();
         let scene = chat.scene_state().unwrap();
-        assert_eq!(scene.time_of_day, "傍晚");
+        assert_eq!(scene.time_of_day, "", "时间应被清掉");
         assert_eq!(scene.location, "北境旅店");
-        assert_eq!(scene.weather, "细雪");
-        assert_eq!(
-            scene.weather_at("北境旅店"),
-            Some("细雪"),
-            "手填的天气要记到当前地点，换场后才能恢复"
+        assert_eq!(scene.weather, "", "天气应被清掉");
+        assert!(
+            scene.location_weather.is_empty(),
+            "按地点记的天气也应清掉"
         );
         assert_eq!(scene.present, vec!["lyra"]);
         assert_eq!(scene.recent_events, vec!["雪停了"]);
@@ -1410,75 +1365,22 @@ mod tests {
     }
 
     #[test]
-    fn moving_between_places_costs_story_time() {
+    fn moving_between_places_only_changes_location() {
         let mut chat = ChatFile::default();
-        let mut settings = chat.settings();
-        settings.story_time_enabled = true;
-        chat.set_settings(&settings);
         let mut scene = SceneState {
             location: "大钟楼齿轮室".into(),
-            time_of_day: "傍晚".into(),
-            day: Some(2.0),
+            weather: "细雨".into(),
             ..Default::default()
         };
         scene.set_story_clock(1440 + 17 * 60 + 50);
         chat.set_scene_state(&scene);
 
         let shift = apply_user_scene_cue_shift(&mut chat, "我推门走进锅炉房。").unwrap();
-        let clock = shift.clock.expect("换场必须带时钟推进");
-        assert_eq!(clock.minutes, TRAVEL_MINUTES);
-        assert_eq!(clock.crossed_days, 0, "17:50 加 20 分钟还在同一天");
-        assert_eq!(clock.to_label, "第 2 天 黄昏 18:10");
-        let scene = chat.scene_state().unwrap();
-        assert_eq!(scene.location, "锅炉房");
-        assert_eq!(
-            scene.story_clock(),
-            1440 + 17 * 60 + 50 + TRAVEL_MINUTES as u64
-        );
-        assert_eq!(scene.time_of_day, "黄昏");
-
-        // 会话可以改换场耗时：星际跳一次 6 小时，校园一步 5 分钟。
-        let mut slow = ChatFile::default();
-        let mut settings = slow.settings();
-        settings.travel_minutes = Some(360);
-        settings.story_time_enabled = true;
-        slow.set_settings(&settings);
-        slow.set_scene_state(&SceneState {
-            location: "港口".into(),
-            ..Default::default()
-        });
-        let shift = apply_user_scene_cue_shift(&mut slow, "我走向码头。").unwrap();
-        assert_eq!(shift.clock.expect("换场要带时钟").minutes, 360);
-
-        // 越界值按一天封顶，不能一步跨一年。
-        let mut wild = ChatFile::default();
-        let mut settings = wild.settings();
-        settings.travel_minutes = Some(99_999);
-        settings.story_time_enabled = true;
-        wild.set_settings(&settings);
-        wild.set_scene_state(&SceneState {
-            location: "港口".into(),
-            ..Default::default()
-        });
-        let shift = apply_user_scene_cue_shift(&mut wild, "我走向码头。").unwrap();
-        assert_eq!(shift.clock.expect("换场要带时钟").minutes, 1440);
-    }
-
-    #[test]
-    fn moving_with_story_time_off_keeps_the_clock_still() {
-        let mut chat = ChatFile::default();
-        let mut scene = SceneState {
-            location: "大钟楼齿轮室".into(),
-            ..Default::default()
-        };
-        scene.set_story_clock(1440 + 17 * 60 + 50);
-        chat.set_scene_state(&scene);
-
-        let shift = apply_user_scene_cue_shift(&mut chat, "我推门走进锅炉房。").unwrap();
-        assert!(shift.clock.is_none(), "关掉故事时间后换场不扣分钟");
+        assert!(shift.clock.is_none(), "换场不推进故事时间");
         let scene = chat.scene_state().unwrap();
         assert_eq!(scene.location, "锅炉房");
         assert_eq!(scene.story_clock(), 1440 + 17 * 60 + 50, "时钟保持原值");
+        assert_eq!(scene.weather, "细雨", "天气不再跟随换场");
     }
 
     #[test]

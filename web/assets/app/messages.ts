@@ -84,16 +84,8 @@ export function canRegenerateMessage(index: number) {
 }
 
 export function messageActions(index: number, msg: ChatMessage) {
-  const storyDay = msg.extra?.story_day;
-  const hasStoryDay = Number.isFinite(storyDay);
-  const storyDayLabel = hasStoryDay ? `D${storyDay}` : "D—";
-  const storyDayTitle = hasStoryDay
-    ? `故事内时间：第 ${storyDay} 天（点击修改）`
-    : "故事内时间：未标记（点击指定）";
-  const storyDayButton = `<button class="msg-action" data-action="story-day" title="${storyDayTitle}">${storyDayLabel}</button>`;
   const toggle = `<button class="msg-tools-toggle" type="button" data-action="toggle-actions" aria-label="消息操作" aria-haspopup="true" aria-expanded="false">⋯</button>`;
-  // 旁白最常写「第二天」，所以系统消息也要留这个入口；其他操作对它没意义。
-  if (msg.is_system) return `<div class="msg-tools">${toggle}<div class="msg-actions">${storyDayButton}</div></div>`;
+  if (msg.is_system) return "";
   const swipeCount = msg.swipes?.length || 1;
   const swipeId = Math.min(msg.swipe_id || 0, Math.max(0, swipeCount - 1));
   return `
@@ -105,7 +97,6 @@ export function messageActions(index: number, msg: ChatMessage) {
         <button class="msg-action" data-action="copy" title="复制"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H176a8,8,0,0,0,8-8V176h48a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32Zm-64,176H48V96H152Zm64-64H176V48H96V80h80a8,8,0,0,0,8,8Z"/></svg></button>
         <button class="msg-action" data-action="bookmark" title="加书签">★</button>
         <button class="msg-action" data-action="hide" title="${msg.extra?.dimworld_hidden ? "取消隐藏" : "隐藏这条消息"}">${msg.extra?.dimworld_hidden ? "◉" : "◌"}</button>
-        ${storyDayButton}
         <button class="msg-action" data-action="branch" title="从这条消息创建分支"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a40,40,0,1,0-48,39.2V112a8,8,0,0,1-8,8H80a24,24,0,0,0-24,24v8.8a40,40,0,1,0,16,0V144a8,8,0,0,1,8-8H176a24,24,0,0,0,24-24V103.2A40,40,0,0,0,232,64ZM56,192a24,24,0,1,1,24-24A24,24,0,0,1,56,192Zm144-104a24,24,0,1,1,24-24A24,24,0,0,1,200,88Z"/></svg></button>
         <button class="msg-action" data-action="delete" title="删除"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></svg></button>
         ${!msg.is_user ? `

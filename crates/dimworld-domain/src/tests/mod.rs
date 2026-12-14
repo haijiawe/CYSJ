@@ -766,12 +766,12 @@ fn story_clock_advances_across_midnight_and_stays_readable() {
     assert_eq!(noon.day, Some(2.0));
     assert_eq!(noon.time_of_day, "午后");
 
-    // 渲染出的场景块带出具体时刻，模型才能感觉“过了多久”。
+    // 场景块只保留地点、在场和事件，不再把时间或天气带进提示词。
     noon.location = "钟楼".into();
     noon.weather = "细雨".into();
     let rendered = noon.render();
-    assert!(rendered.contains("（13:00）"), "{rendered}");
-    assert!(rendered.contains("天气：细雨"), "{rendered}");
+    assert!(!rendered.contains("13:00"), "{rendered}");
+    assert!(!rendered.contains("天气："), "{rendered}");
     assert!(rendered.contains("地点：钟楼"), "{rendered}");
 }
 
@@ -785,11 +785,11 @@ fn clock_can_be_hidden_without_losing_the_story_state() {
     let hidden = scene.render_with_time(false);
     assert!(!hidden.contains("第 2 天"), "{hidden}");
     assert!(!hidden.contains("13:00"), "{hidden}");
-    assert!(hidden.contains("天气：细雨"), "{hidden}");
+    assert!(!hidden.contains("天气："), "{hidden}");
     assert!(hidden.contains("地点：钟楼"), "{hidden}");
-    // 只是不渲染，时钟本身不能被抹掉，重新打开还能恢复。
+    // 只是不渲染，时钟本身不能被抹掉，旧数据仍可读。
     assert_eq!(scene.story_clock(), 1440 + 13 * 60);
-    assert!(scene.render().contains("13:00"));
+    assert!(!scene.render().contains("13:00"));
 }
 
 #[test]

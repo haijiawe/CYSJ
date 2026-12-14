@@ -924,10 +924,10 @@ pub(crate) async fn adopt(
                     }],
                     ..Default::default()
                 };
-                // 采用时就把地点、时段和在场者写进场景状态，首轮生成不必
+                // 采用时就把地点和在场者写进场景状态，首轮生成不必
                 // 再从自然语言里猜；后续用户仍可在后台编辑覆盖。
+                // 时间不进入场景：叙事面只保留地点、在场和最近事件。
                 chat.set_scene_state(&SceneState {
-                    time_of_day: scene_time.clone(),
                     location: if scene_place.trim().is_empty() {
                         scene_text.clone()
                     } else {

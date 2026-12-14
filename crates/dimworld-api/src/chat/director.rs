@@ -1,4 +1,4 @@
-﻿//! 暗场导演：决定群聊的舞台要不要变。
+//! 暗场导演：决定群聊的舞台要不要变。
 //!
 //! 它不是角色，不直接对用户说话。它只输出一个动作和一条舞台注。普通
 //! `/generate` 在选发言者前跑，注直接给当前发言者；多演员 `/scene` 在一轮
@@ -196,9 +196,8 @@ pub(crate) struct DirectorTurn {
 }
 
 #[derive(Clone, Copy)]
-struct RunOptions<'a> {
+struct RunOptions {
     allow_cast: bool,
-    initial_time: Option<&'a str>,
 }
 
 /// 导演生成的来客统一带这个标签，方便用户在角色库里识别和清理。
@@ -591,10 +590,7 @@ pub(crate) async fn run(
         chat_id,
         user_input,
         turn,
-        RunOptions {
-            allow_cast: true,
-            initial_time: None,
-        },
+        RunOptions { allow_cast: true },
     )
     .await
 }
@@ -625,15 +621,51 @@ fn single_scene_name(chat: &ChatFile) -> String {
 }
 
 /// 从 `[场景] 夜，灯楼后·旧丹房。……` 里取第一句做地点。
-/// 只用于单聊账本的“时间/地点”，不改导演的完整场景前提。
+/// 时间已从叙事面移除，所以先剥掉开头的时段词，只留下真正的地点。
 fn scene_name_from_scene_text(text: &str) -> Option<String> {
     let body = text.trim().strip_prefix("[场景]").unwrap_or(text).trim();
     let head = body.split('。').next().unwrap_or(body).trim();
+    let head = strip_clock_prefix(head);
     if head.is_empty() {
         None
     } else {
         Some(clip(head, 80))
     }
+}
+
+/// 去掉“夜，”“傍晚 · ”这类开头的时段前缀；只在前缀后面跟着
+/// 逗号、空格或间隔号时生效，避免误伤“夜郎”“黄昏岛”这种地名。
+fn strip_clock_prefix(text: &str) -> &str {
+    const CLOCKS: [&str; 18] = [
+        "凌晨", "清晨", "黎明", "早晨", "上午", "正午", "中午", "午后", "下午", "傍晚",
+        "黄昏", "入夜", "深夜", "午夜", "天亮", "天黑", "次日", "第二天",
+    ];
+    let mut rest = text.trim_start();
+    loop {
+        let Some(tail) = CLOCKS
+            .iter()
+            .find_map(|clock| rest.strip_prefix(clock))
+        else {
+            break;
+        };
+        let trimmed = tail.trim_start_matches(is_scene_separator);
+        if trimmed.len() == tail.len() {
+            break;
+        }
+        rest = trimmed;
+    }
+    // “夜”单独出现时也按前缀处理，但必须紧跟分隔符。
+    if let Some(tail) = rest.strip_prefix('夜') {
+        let trimmed = tail.trim_start_matches(is_scene_separator);
+        if trimmed.len() != tail.len() {
+            rest = trimmed;
+        }
+    }
+    rest.trim()
+}
+
+fn is_scene_separator(ch: char) -> bool {
+    matches!(ch, '，' | ',' | '、' | ' ' | '·' | '—' | '-')
 }
 
 /// 单聊第一次生成时把场景地点补上：`scene_state` 里没有地点就用 header
@@ -775,16 +807,6 @@ pub(crate) async fn run_single(
         .and_then(|actor| actor.world_id);
     let mut group = single_group(card, chat, chat_id);
     group.world_id = world_id;
-    let time_of_day = chat
-        .scene_state()
-        .map(|scene| {
-            if scene.clock_minutes > 0 {
-                scene.story_time_label()
-            } else {
-                scene.time_of_day.trim().to_string()
-            }
-        })
-        .unwrap_or_default();
     run_with_options(
         api,
         &group,
@@ -792,10 +814,7 @@ pub(crate) async fn run_single(
         chat_id,
         user_input,
         turn,
-        RunOptions {
-            allow_cast: false,
-            initial_time: Some(&time_of_day),
-        },
+        RunOptions { allow_cast: false },
     )
     .await
 }
@@ -807,12 +826,9 @@ async fn run_with_options(
     chat_id: &str,
     user_input: &str,
     turn: u32,
-    options: RunOptions<'_>,
+    options: RunOptions,
 ) -> DirectorTurn {
-    let RunOptions {
-        allow_cast,
-        initial_time,
-    } = options;
+    let RunOptions { allow_cast } = options;
     let mode = mode_for_group(api, group);
     if mode == DirectorMode::Off {
         return DirectorTurn::default();
@@ -820,7 +836,7 @@ async fn run_with_options(
 
     let mut state = load_state(chat);
     state.turn = turn;
-    initialize(api, group, &mut state, initial_time);
+    initialize(api, group, &mut state);
     // 目标不能永远停在第一句“你们好呀”。玩家给出新的具体目标时滚动更新；
     // 真正的细化仍可由导演在 state_patch.task_goal 里改。
     if state.task_goal.trim().is_empty()
@@ -884,17 +900,6 @@ async fn run_with_options(
     let state_json = json!({
         "group": group.name,
         "scene": &state.scene,
-        "time": &state.time,
-        // 当前天气给导演看，免得它每轮都把同一场雨重新宣布一遍。
-        "weather": chat
-            .scene_state()
-            .map(|scene| scene.weather)
-            .unwrap_or_default(),
-        // 别处记住的天气也给导演看，免得它每轮给同一座山重新下雪。
-        "weather_by_location": chat
-            .scene_state()
-            .map(|scene| scene.location_weather)
-            .unwrap_or_default(),
         "present": &state.present,
         "members": members,
         "scenario": clip(group.scenario.as_deref().unwrap_or(""), scenario_limit),
@@ -916,7 +921,7 @@ async fn run_with_options(
         "state": state_payload,
     });
 
-    let mut system = if allow_cast {
+    let system = if allow_cast {
         format!(
             "{}\n\n{}{}",
             director_system_prompt(),
@@ -932,11 +937,6 @@ async fn run_with_options(
             autonomy_note
         )
     };
-    if !chat.settings().story_time_enabled {
-        system.push_str(
-            "\n\n【本会话未启用故事时间】不要写 time_advance_minutes，也不要排 timed_beats；不要给玩家报具体日期或钟点。时间只作为模糊背景（天亮、入夜、过了一会儿），剧情按场景、事件和人物选择推进。",
-        );
-    }
     let body = serde_json::to_string_pretty(&state_json).unwrap_or_else(|_| "{}".into());
     let prompt_tokens = api.engine.count_tokens(&format!("{system}\n{body}"));
     let budget = if mode == DirectorMode::Full {
@@ -1055,37 +1055,8 @@ async fn run_with_options(
     }
     let runtime_start = state.runtime_characters.len();
     let goal_before = state.task_goal.clone();
-    let time_before = state.time.clone();
     let mut note = apply_action(&mut state, &value);
-    // 故事时钟是唯一时间：导演想推时间只能用分钟数，`state_patch.time` 只当
-    // 没有时钟的旧会话的兜底描述。否则群聊里会出现“导演说午后、场景说深夜”两套时间。
-    // 关闭故事时间时整段跳过：不推进、不报时，剧情只按场景和事件走。
-    let story_time = chat.settings().story_time_enabled;
-    if story_time && sync_story_clock(chat, &mut state, &value).is_some() {
-        tracing::debug!(
-            from = %time_before,
-            to = %state.time,
-            "导演推进了故事时钟"
-        );
-    }
-    mirror_clock_label(chat, &mut state);
-    // 天气是叙事状态，不是随机气象：导演可以按剧情改，代码只负责保存。
-    if let Some(weather) = apply_weather(chat, &value) {
-        tracing::debug!(weather = %weather, "导演改了天气");
-    }
-    for change in apply_weather_at(chat, &value) {
-        tracing::debug!(change = %change, "导演改了别处的天气");
-    }
-    // 排“到点必发生”的世界节拍：只有已经建立故事时钟的会话才排，
-    // 否则没有时间基准，节拍会被立刻触发或永远不触发。
-    if story_time
-        && let Some(scene) = chat.scene_state()
-        && scene.clock_minutes > 0
-    {
-        let now_minutes = scene.story_clock();
-        let location = scene.location.clone();
-        schedule_beats(&mut state, &value, now_minutes, &location);
-    }
+    // 时间、天气和定时世界节拍不再驱动叙事：导演只安排场景、事件和人物。
     // 导演可能编出不在 cast 里的名字；暗线只能落在本场真实角色身上。
     let mut known_names: Vec<String> = state
         .runtime_characters
@@ -1487,7 +1458,6 @@ fn initialize(
     api: &ApiState,
     group: &Group,
     state: &mut DirectorState,
-    initial_time: Option<&str>,
 ) {
     if state.scene.trim().is_empty() {
         state.scene = group
@@ -1495,22 +1465,6 @@ fn initialize(
             .clone()
             .filter(|v| !v.trim().is_empty())
             .unwrap_or_else(|| group.name.clone());
-    }
-    if state.time.trim().is_empty() || state.time.trim() == "未标注" {
-        // 场景名通常自带“清晨/第一夜/黎明前”这类时间锚点。只有真实场景名
-        // 才拿来兜底；单聊没有地点时不要把“未标注”或群名写成时间。
-        let scene = state.scene.trim();
-        state.time = initial_time
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| {
-                if scene.is_empty() || scene == "未标注" || scene == group.name {
-                    "未标注".into()
-                } else {
-                    scene.to_string()
-                }
-            });
     }
     if state.present.is_empty() {
         for id in &group.members {
@@ -1531,263 +1485,16 @@ fn initialize(
     drop_stale_runtime_present(state);
 }
 
-/// 导演推进故事时钟：只认 `time_advance_minutes`，一次最多七天。
-/// 返回的 `ClockShift` 只用于日志/调试，落地的是 `SceneState.clock_minutes`。
-fn sync_story_clock(
-    chat: &mut ChatFile,
-    state: &mut DirectorState,
-    value: &Value,
-) -> Option<dimworld_domain::ClockShift> {
-    let minutes = value
-        .get("time_advance_minutes")
-        .and_then(Value::as_u64)
-        .map(|minutes| minutes.clamp(1, 10_080) as u32)?;
-    let mut scene = chat.scene_state().unwrap_or_default();
-    let shift = scene.advance_story_clock(minutes);
-    scene.updated_at_ms = dimworld_store::current_time_ms();
-    chat.set_scene_state(&scene);
-    state.time = scene.story_time_label();
-    // 导演自己把时间推过了节拍点，也要当场触发，不能等下一次换场。
-    fire_due_beats_into(chat, state);
-    Some(shift)
-}
-
-const MAX_PENDING_BEATS: usize = 6;
-/// 排期最多看七天；再远的世界事件，到那一步再说，记忆也留不住。
-const MAX_BEAT_AHEAD_MINUTES: u64 = 7 * 24 * 60;
-
-/// 天气由导演按剧情改，只收短句。`null`/空串表示“没变”，不是放晴——
-/// 模型会把可选字段默认写成 null，若把 null 当放晴，天气每轮都会被清掉。
-/// 真要放晴就写「放晴」这样的短句。
-fn apply_weather(chat: &mut ChatFile, value: &Value) -> Option<String> {
-    let weather = value
-        .get("weather")?
-        .as_str()
-        .map(str::trim)
-        .unwrap_or("")
-        .to_string();
-    if weather.is_empty() || weather.chars().count() > 40 {
-        return None;
-    }
-    let mut scene = chat.scene_state().unwrap_or_default();
-    let place = scene.location.trim().to_string();
-    if scene.weather.trim() == weather
-        && (place.is_empty() || scene.weather_at(&place) == Some(weather.as_str()))
-    {
-        return None;
-    }
-    scene.set_weather_at(&place, &weather);
-    scene.updated_at_ms = dimworld_store::current_time_ms();
-    chat.set_scene_state(&scene);
-    Some(weather)
-}
-
-/// 玩家不在的地方变天：`weather_at: [{location, weather}]`，一次最多 3 条。
-/// 只写地点表，不动当前场景；玩家之后走到那里才会看见。
-fn apply_weather_at(chat: &mut ChatFile, value: &Value) -> Vec<String> {
-    let Some(items) = value.get("weather_at").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    let mut changed = Vec::new();
-    let mut scene = chat.scene_state().unwrap_or_default();
-    for item in items.iter().take(3) {
-        let location = item
-            .get("location")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
-        let weather = item
-            .get("weather")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
-        if location.is_empty() || weather.is_empty() || weather.chars().count() > 40 {
-            continue;
-        }
-        if scene.weather_at(location) == Some(weather) {
-            continue;
-        }
-        scene.set_weather_at(location, weather);
-        changed.push(format!("{location}：{weather}"));
-    }
-    if changed.is_empty() {
-        return changed;
-    }
-    scene.updated_at_ms = dimworld_store::current_time_ms();
-    chat.set_scene_state(&scene);
-    changed
-}
-
-/// 导演排“到点必然发生”的世界节拍。只认相对分钟数，绝对时刻由代码算，
-/// 免得模型算错日期。文本在排期时一次写好，触发时零调用。
-/// `location` 是排期时玩家所在的地点，用来保证触发时不会跨地点串线。
-fn schedule_beats(state: &mut DirectorState, value: &Value, now_minutes: u64, location: &str) {
-    let Some(items) = value.get("timed_beats").and_then(Value::as_array) else {
-        return;
-    };
-    let location = location.trim();
-    for item in items.iter().take(3) {
-        let offset = item
-            .get("in_minutes")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let text = item
-            .get("text")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
-        if offset == 0 || text.is_empty() {
-            continue;
-        }
-        let at_minutes = now_minutes.saturating_add(offset.min(MAX_BEAT_AHEAD_MINUTES));
-        if state
-            .pending_beats
-            .iter()
-            .any(|beat| beat.at_minutes == at_minutes && beat.text == text)
-        {
-            continue;
-        }
-        state.pending_beats.push(TimedBeat {
-            at_minutes,
-            text: clip(text, 120),
-            location: location.to_string(),
-            weather: item
-                .get("weather")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(|value| clip(value, 40)),
-        });
-    }
-    state.pending_beats.sort_by_key(|beat| beat.at_minutes);
-    state.pending_beats.truncate(MAX_PENDING_BEATS);
-}
-
-fn take_due_beats(state: &mut DirectorState, now_minutes: u64) -> Vec<TimedBeat> {
-    let (due, rest): (Vec<TimedBeat>, Vec<TimedBeat>) = state
-        .pending_beats
-        .drain(..)
-        .partition(|beat| beat.at_minutes <= now_minutes);
-    state.pending_beats = rest;
-    for beat in &due {
-        state.events.push(beat.text.clone());
-    }
-    due
-}
-
-/// 把已经到点的节拍落地：玩家还在原地就写进场景“最近发生”；人已经不在了，
-/// 就只写进那个地点的本地摘要，等玩家回去时才可能知道。
-fn fire_due_beats_into(chat: &mut ChatFile, state: &mut DirectorState) -> Vec<String> {
-    let Some(mut scene) = chat.scene_state() else {
-        return Vec::new();
-    };
-    if scene.clock_minutes == 0 {
-        return Vec::new();
-    }
-    let due = take_due_beats(state, scene.clock_minutes);
-    if due.is_empty() {
-        return Vec::new();
-    }
-    let current = scene.location.trim().to_string();
-    let mut fired = Vec::new();
-    for beat in due {
-        // 两边都有地点时按 same_place 比；一边为空就只认同为空。
-        // 这样“排期时还没地点”的节拍，在玩家换到有名字的新地点后不会
-        // 被当成“这里发生的事”塞进新场景。
-        let here = if beat.location.trim().is_empty() || current.is_empty() {
-            beat.location.trim().is_empty() && current.is_empty()
-        } else {
-            crate::scene::same_place(&beat.location, &current)
-        };
-        if here {
-            scene.recent_events.push(clip(&beat.text, 120));
-            // 节拍本身就是天气变化时，到点这一刻天气跟着改。
-            if let Some(weather) = beat.weather.as_deref().map(str::trim)
-                && !weather.is_empty()
-            {
-                let place = current.clone();
-                scene.set_weather_at(&place, weather);
-            }
-        } else if !beat.location.trim().is_empty() {
-            // 玩家不在的地方也会变天：先把天气记到那个地点，等玩家走到
-            // 那里时自然看见；当前场景的天气不动。
-            if let Some(weather) = beat.weather.as_deref().map(str::trim)
-                && !weather.is_empty()
-            {
-                let place = beat.location.clone();
-                scene.set_weather_at(&place, weather);
-            }
-            // 只按地点保存，不写进当前场景：换到酒馆不能“看见”码头灯灭。
-            let existing = scene.location_summary(&beat.location).unwrap_or("").to_string();
-            let covered = scene.location_summary_count(&beat.location);
-            let merged = if existing.is_empty() {
-                beat.text.clone()
-            } else {
-                format!("{existing}\n{}", beat.text)
-            };
-            let merged: String = merged
-                .chars()
-                .rev()
-                .take(600)
-                .collect::<Vec<char>>()
-                .into_iter()
-                .rev()
-                .collect();
-            scene.set_location_summary(&beat.location, &merged, covered);
-        }
-        fired.push(beat.text);
-    }
-    if scene.recent_events.len() > 20 {
-        let drop = scene.recent_events.len() - 20;
-        scene.recent_events.drain(..drop);
-    }
-    scene.updated_at_ms = dimworld_store::current_time_ms();
-    chat.set_scene_state(&scene);
-    fired
-}
-
-/// 任何时间推进之后调用：到点的世界节拍立即落地。返回本轮触发的文本。
+/// 故事时间已从叙事面移除。旧会话里可能还留着待触发节拍，这里清掉，
+/// 保证不会再有任何“到点自动发生”的事件。
 pub(crate) fn drain_due_beats(chat: &mut ChatFile) -> Vec<String> {
-    if !chat.settings().story_time_enabled {
-        return Vec::new();
-    }
     let mut state = load_state(chat);
     if state.pending_beats.is_empty() {
         return Vec::new();
     }
-    let fired = fire_due_beats_into(chat, &mut state);
-    if !fired.is_empty() {
-        save_state(chat, &state);
-    }
-    fired
-}
-
-/// 只读的“世界时刻表”：给 scene.read 和调试看，不改状态。
-pub(crate) fn pending_beats_view(chat: &ChatFile) -> Vec<Value> {
-    load_state(chat)
-        .pending_beats
-        .into_iter()
-        .map(|beat| {
-            let day = beat.at_minutes / 1440 + 1;
-            let minute_of_day = beat.at_minutes % 1440;
-            json!({
-                "at_minutes": beat.at_minutes,
-                "at": format!("第 {day} 天 {:02}:{:02}", minute_of_day / 60, minute_of_day % 60),
-                "location": beat.location,
-                "weather": beat.weather,
-                "text": beat.text,
-            })
-        })
-        .collect()
-}
-
-/// 有时钟时，导演状态里的 `time` 永远是时钟标签的镜像；没有时钟的旧会话保持原样。
-fn mirror_clock_label(chat: &ChatFile, state: &mut DirectorState) {
-    if let Some(scene) = chat.scene_state()
-        && scene.clock_minutes > 0
-    {
-        state.time = scene.story_time_label();
-    }
+    state.pending_beats.clear();
+    save_state(chat, &state);
+    Vec::new()
 }
 
 fn director_system_prompt() -> &'static str {
@@ -1808,7 +1515,7 @@ fn director_system_prompt() -> &'static str {
 硬规则：
 1. no_op 只用于稳定场景，不是默认偷懒。玩家给出明确动作、目标、地点、人物需求，或连续两轮 no_op 且场景已经用尽时，必须至少推进一个可观察变化。
 2. 一次最多新增一个主要东西；新角色/新场景/新世界观之后至少冷却 2 轮。
-3. 优先级：能 no_op 就不硬加；但玩家明确说“去/找/查看/离开/见某人/推进时间”时，优先 add_scene、add_character、reveal_clue 或 add_event，不要只回 no_op。
+3. 优先级：能 no_op 就不硬加；但玩家明确说“去/找/查看/离开/见某人”时，优先 add_scene、add_character、reveal_clue 或 add_event，不要只回 no_op。
 4. 新角色必须有：名字、表面身份、一个可见特征、目的、秘密、与至少一个在场角色的关系、入场方式、离场条件。不能抢三名主演的戏。
 5. 新场景必须与当前地点相邻，有入口、出口、一个可互动道具、一个感官细节、一个危险或代价。
 6. 新世界观默认只能是“传闻/假说”，不能改写已定事实；只有确实要成为世界设定时才填 payload.canon=true，代码会把它写入当前世界书。一次最多写一条，且不能与已有世界书冲突。
@@ -1816,36 +1523,26 @@ fn director_system_prompt() -> &'static str {
 8. 不要重复最近 3 轮已经加过的东西。
 9. 玩家说“如果/假如/要不要/会不会”时，是在假设，不是已经拖延；不要因为假设推进时钟。只有玩家明确选择留下、不走、继续等，才推进。
 10. 同一场景最多新增 1 个有名字的角色；只有玩家明确点名要找第二个，才允许例外。
-11. 只要动作改变了时间、在场人物或场景，就必须在 state_patch 里写清楚；真的要让时间往前走，用 time_advance_minutes（分钟），代码会把它落到全场唯一的时钟上。state_patch.time 只给旧会话当描述用，不要用它偷偷改时间。
-12. 写具体动作、声音、物件、代价，不写“气氛凝固”“仿佛时间静止”“命运的齿轮”这类套话。每条变化都要有因，有可验证的后果。如果这一拍不处理会失去什么，在 state_patch.stakes 写一句具体代价（例如“钥匙到手，门闩撑不过两下”“巡夜人记下你的脸”）。
+11. 只要动作改变了在场人物或场景，就必须在 state_patch 里写清楚；不要写时间、日期、钟点，也不要推进时钟。剧情靠场景、事件和人物选择往前走。
+12. 写具体动作、声音、物件、代价，不写“气氛凝固”“仿佛命运的安排”“命运的齿轮”这类套话。每条变化都要有因，有可验证的后果。如果这一拍不处理会失去什么，在 state_patch.stakes 写一句具体代价（例如“钥匙到手，门闩撑不过两下”“巡夜人记下你的脸”）。
 13. 只输出 JSON，不要 markdown，不要解释 JSON 之外的内容。
 14. 当前 goal 是滚动目标。玩家提出新目标时，在 state_patch.task_goal 写一句短目标；不要把第一句寒暄永远当成目标。
 15. add_scene 会真正创建一个可进入场景；只有玩家愿意走过去、或当前空间已经用尽时才用。不要连续两轮 add_scene。
-16. 你的“全局”只能是舞台事实的全局：在场、地点、时间、公开发生的事、可见物件。不得读取、引用或推断任何角色的私有记忆、内心、秘密或未说出口的反应；add_character 的 secret 只作为幕后约束，不能直接写进场景。
-17. 世界不能只围着玩家转。每轮在 offscreen 里给 0–3 个“这一拍没开口、也没被点名”的角色写暗线：他做了什么、下一步打算什么。只写可观察动作、选择或准备，不写内心独白；不改变时间、地点、在场和公开账本；不替玩家做决定。没有合适人选就输出空数组。
+16. 你的“全局”只能是舞台事实的全局：在场、地点、公开发生的事、可见物件。不得读取、引用或推断任何角色的私有记忆、内心、秘密或未说出口的反应；add_character 的 secret 只作为幕后约束，不能直接写进场景。
+17. 世界不能只围着玩家转。每轮在 offscreen 里给 0–3 个“这一拍没开口、也没被点名”的角色写暗线：他做了什么、下一步打算什么。只写可观察动作、选择或准备，不写内心独白；不改变地点、在场和公开账本；不替玩家做决定。没有合适人选就输出空数组。
 18. offscreen 的 name 必须与 members 里的名字完全一致；同一角色每轮最多一条，不要重复上一轮已经写过的动作。这些内容只有该角色自己下次开口时知道，其他角色和玩家都不知道。
-19. timed_beats 只排“到点必然发生、和玩家此刻是否行动无关”的世界事件：换岗、宵禁、潮汐、钟声、巡逻队经过。文本必须写成可观察的具体事件，不写内心、不写玩家反应。in_minutes 用相对分钟（1 到 10080），最多一次排 3 条，也不要重复已经排过的。玩家能改变结果的事不要排成节拍，交给 add_event。
-20. 天气归你管，你是这个世界的天道：只有天气真的变了才写 weather（1 到 16 字，如「细雨转急」「起了白雾」「雪停了」），没变就省略，不要每轮重复同一场雨。同一场天气要维持住：同一地点、没有换场、没有跨过 30 分钟、没有剧情转折或节拍到点，就不要改，至少维持 3 拍；天气是背景，不是每拍都要升级的主角，也不能拿天气代替剧情推进。写可感知的天气，不写比喻长句，不替玩家写感受。放晴也要写出来（如「放晴」「云开」），不要用 null 表示；没变就整个字段省略。天气按地点记住：玩家换到别处时会恢复当地上次的天气，所以不要给新地点凭空编一场雨。要让玩家不在的地方变天（山里下雪、城里晴、海上起雾），用 weather_at 写地点和天气，一次最多 3 条，只写地点表，不动当前场景。要「到点起雾/转雨」，把 weather 放进 timed_beats 那一条，到点由代码改；玩家不在那个地点时，也只改那个地方的天气。天气要服从季节、地点和已有设定：海边不会突然下雪，地窖里看不见雨。
+19. 不要写天气，不要安排“到点起雾/转雨/换岗/宵禁”的定时事件；需要环境变化时，用 add_event 写一个当下可感知的事件。
 
 输出格式：
 {
   "action": "no_op|add_event|add_character|add_scene|add_worldbuilding|reveal_clue|advance_clock|close_scene",
   "reason": "一句话，为什么现在动/不动",
   "visibility": "player_senses|character_line|environment",
-  "time_advance_minutes": 0,
-  "weather": "可选，天气真的变了才写，如：细雨转急；放晴写：放晴；没变省略",
-  "weather_at": [
-    {"location": "玩家不在的地点", "weather": "那里的天气，如：大雪"}
-  ],
-  "timed_beats": [
-    {"in_minutes": 90, "text": "九十个自然分钟后必然发生的可观察事件", "weather": "可选，这条节拍本身是天气变化时写"}
-  ],
   "payload": {},
   "offscreen": [
     {"name": "没开口的角色名", "action": "他这一拍做了什么", "intent": "下一步打算"}
   ],
   "state_patch": {
-    "time": "可选，仅旧会话（尚无故事时钟）用的时间描述",
     "scene": "可选，新的当前场景名；add_scene 不要用它搬当前聊天",
     "task_goal": "可选，玩家目标变化时更新当前目标",
     "stakes": "可选，这一拍不处理会失去什么；写具体代价，不写抽象气氛",
@@ -1954,8 +1651,8 @@ fn drop_stale_runtime_present(state: &mut DirectorState) {
         .retain(|name| !stale.iter().any(|stale_name| stale_name == name));
 }
 
-/// 开场场景是静态的，导演改过时间/地点/在场人之后，演员如果看不到这些变化，
-/// 就会继续按“出发日清晨”说话。这里把已经漂移的状态压成一条短注，哪怕本轮
+/// 开场场景是静态的，导演改过地点/在场人之后，演员如果看不到这些变化，
+/// 就会继续按开场的位置说话。这里把已经漂移的状态压成一条短注，哪怕本轮
 /// 导演选择 no_op 也一起给当前发言者。
 fn state_context_note(group: &Group, state: &DirectorState) -> Option<String> {
     let anchor = group
@@ -1964,9 +1661,6 @@ fn state_context_note(group: &Group, state: &DirectorState) -> Option<String> {
         .filter(|value| !value.trim().is_empty())
         .unwrap_or(group.name.as_str());
     let mut parts = Vec::new();
-    if !state.time.trim().is_empty() && state.time.trim() != anchor {
-        parts.push(format!("当前时间：{}", state.time.trim()));
-    }
     if !state.scene.trim().is_empty() && state.scene.trim() != anchor {
         parts.push(format!("当前场景：{}", state.scene.trim()));
     }
@@ -1988,7 +1682,7 @@ fn state_context_note(group: &Group, state: &DirectorState) -> Option<String> {
         None
     } else {
         Some(format!(
-            "[暗场] {}。只按这个状态演，不要倒回开场的时间/场景。",
+            "[暗场] {}。只按这个状态演，不要倒回开场的位置/场景。",
             parts.join("；")
         ))
     }
@@ -2256,7 +1950,7 @@ pub(crate) fn offscreen_for(chat: &ChatFile, actor_name: &str) -> Option<String>
             .collect::<Vec<_>>()
             .join(" → ");
         lines.push(format!(
-            "你离场这几拍已经做过：{trail}。时间没有停，别人也在动。"
+            "你离场这几拍已经做过：{trail}。世界没有停，别人也在动。"
         ));
     }
     if beat.ticks > 0 {
@@ -2505,11 +2199,7 @@ fn apply_action(state: &mut DirectorState, value: &Value) -> Option<String> {
         _ => None,
     };
 
-    if let Some(time) = patch.get("time").and_then(Value::as_str)
-        && !time.trim().is_empty()
-    {
-        state.time = time.trim().to_string();
-    }
+    // 时间不再由导演改写；旧会话里残留的 state_patch.time 也直接忽略。
     // add_scene 已经落成独立的可进入场景，不能再把当前聊天搬到新场景；
     // state_patch.scene 只用于“不新建场景、只改变当前叙事位置”的动作。
     if action != "add_scene"
@@ -2699,14 +2389,6 @@ mod tests {
     }
 
     #[test]
-    fn director_prompt_keeps_weather_in_the_background() {
-        let prompt = director_system_prompt();
-        assert!(prompt.contains("至少维持 3 拍"));
-        assert!(prompt.contains("不能拿天气代替剧情推进"));
-        assert!(prompt.contains("weather_at"));
-    }
-
-    #[test]
     fn single_ledger_uses_chat_scene_and_persists() {
         let card = CharacterCard {
             id: "xiuxian_shen".into(),
@@ -2787,7 +2469,7 @@ mod tests {
             single_premise(&chat, &card),
             "[场景] 夜，灯楼后·旧丹房。炉盖错开一寸。"
         );
-        assert_eq!(single_scene_name(&chat), "夜，灯楼后·旧丹房");
+        assert_eq!(single_scene_name(&chat), "灯楼后·旧丹房");
         chat.header = json!({"scene": "灯楼后·旧丹房"});
         assert_eq!(single_scene_name(&chat), "灯楼后·旧丹房");
     }
@@ -2915,425 +2597,12 @@ mod tests {
                     "step": 1,
                     "omen": "井口开始冒白气",
                     "consequence": "石桥那头的路看不见了"
-                },
-                "state_patch": {"time": "午后，雾比早上高了一截"}
+                }
             }),
         )
         .expect("advance_clock 应该产生舞台注");
         assert!(note.contains("2/3"));
         assert_eq!(state.clocks[0].value, 2);
-        assert_eq!(state.time, "午后，雾比早上高了一截");
-    }
-
-    #[test]
-    fn director_minutes_advance_the_single_story_clock() {
-        let mut chat = ChatFile::default();
-        let mut scene = dimworld_domain::SceneState::default();
-        scene.set_story_clock(1440 + 17 * 60 + 50);
-        chat.set_scene_state(&scene);
-        let mut state = DirectorState {
-            time: "傍晚".into(),
-            ..Default::default()
-        };
-
-        let shift = sync_story_clock(&mut chat, &mut state, &json!({"time_advance_minutes": 90}))
-            .expect("给了分钟数就要推进");
-        assert_eq!(shift.minutes, 90);
-        assert_eq!(shift.crossed_days, 0);
-        assert_eq!(state.time, "第 2 天 夜晚 19:20");
-        assert_eq!(
-            chat.scene_state().unwrap().clock_minutes,
-            1440 + 19 * 60 + 20
-        );
-
-        // 没有推进字段时，导演的自由时间描述会被时钟标签覆盖。
-        state.time = "午后，雾散了".into();
-        mirror_clock_label(&chat, &mut state);
-        assert_eq!(state.time, "第 2 天 夜晚 19:20");
-
-        // 一次最多七天，越界夹住。
-        let shift = sync_story_clock(&mut chat, &mut state, &json!({"time_advance_minutes": 99_999}))
-            .expect("越界也给推进");
-        assert_eq!(shift.minutes, 10_080);
-        assert_eq!(shift.crossed_days, 7);
-
-        // 没有时钟的旧会话：apply_action 的 time 描述仍然生效，不能被抹掉。
-        let mut legacy = ChatFile::default();
-        let mut legacy_state = DirectorState::default();
-        apply_action(
-            &mut legacy_state,
-            &json!({"action": "no_op", "state_patch": {"time": "雾夜"}}),
-        );
-        mirror_clock_label(&legacy, &mut legacy_state);
-        assert_eq!(legacy_state.time, "雾夜");
-    }
-
-    fn clocked_chat(minutes: u64) -> ChatFile {
-        let mut chat = ChatFile::default();
-        let mut settings = chat.settings();
-        settings.story_time_enabled = true;
-        chat.set_settings(&settings);
-        let mut scene = dimworld_domain::SceneState::default();
-        scene.set_story_clock(minutes);
-        scene.location = "码头".into();
-        chat.set_scene_state(&scene);
-        chat
-    }
-
-    #[test]
-    fn schedule_beats_turns_relative_minutes_into_absolute_clock() {
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [
-                {"in_minutes": 90, "text": "钟楼敲了九下。"},
-                {"in_minutes": 10, "text": "巡逻队从门口过。"},
-                {"in_minutes": 0, "text": "零分钟应该被丢掉。"},
-                {"in_minutes": 30, "text": "   "}
-            ]}),
-            600,
-            "码头",
-        );
-        let texts: Vec<&str> = state
-            .pending_beats
-            .iter()
-            .map(|beat| beat.text.as_str())
-            .collect();
-        assert_eq!(texts, vec!["巡逻队从门口过。", "钟楼敲了九下。"]);
-        assert_eq!(state.pending_beats[0].at_minutes, 610);
-        assert_eq!(state.pending_beats[1].at_minutes, 690);
-
-        // 同一条重复排同一时刻时不再收一遍。
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [{"in_minutes": 90, "text": "钟楼敲了九下。"}]}),
-            600,
-            "码头",
-        );
-        assert_eq!(state.pending_beats.len(), 2);
-    }
-
-    #[test]
-    fn schedule_beats_caps_horizon_count_and_batch() {
-        let mut state = DirectorState::default();
-        // 一次最多收三条，超过七天的 clamp 到七天。
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [
-                {"in_minutes": 5, "text": "甲"},
-                {"in_minutes": 6, "text": "乙"},
-                {"in_minutes": 999_999, "text": "丙"},
-                {"in_minutes": 7, "text": "丁"}
-            ]}),
-            0,
-            "码头",
-        );
-        assert_eq!(state.pending_beats.len(), 3);
-        assert_eq!(
-            state.pending_beats[2].at_minutes,
-            MAX_BEAT_AHEAD_MINUTES,
-            "超出七天的排期要夹住，不能无限往后排"
-        );
-        assert_eq!(state.pending_beats[2].text, "丙");
-
-        // 预算上限：排到 6 条就不再增长，保留最近的。
-        for index in 0..8u64 {
-            schedule_beats(
-                &mut state,
-                &json!({"timed_beats": [{"in_minutes": 100 + index, "text": format!("事件{index}")}]}),
-                0,
-                "码头",
-            );
-        }
-        assert_eq!(state.pending_beats.len(), MAX_PENDING_BEATS);
-        assert!(
-            state.pending_beats.iter().all(|beat| beat.text != "丙"),
-            "超出预算时应丢掉最远的，保留最近要发生的"
-        );
-        assert!(
-            state
-                .pending_beats
-                .iter()
-                .any(|beat| beat.at_minutes == 100 && beat.text == "事件0")
-        );
-    }
-
-    #[test]
-    fn take_due_beats_only_fires_reached_ones() {
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [
-                {"in_minutes": 10, "text": "涨潮了。"},
-                {"in_minutes": 60, "text": "渡船靠岸。"}
-            ]}),
-            100,
-            "码头",
-        );
-        let fired = take_due_beats(&mut state, 110);
-        let texts: Vec<&str> = fired.iter().map(|beat| beat.text.as_str()).collect();
-        assert_eq!(texts, vec!["涨潮了。"]);
-        assert_eq!(state.pending_beats.len(), 1);
-        assert_eq!(state.events, vec!["涨潮了。"]);
-
-        // 没到点的不会提前触发，也不会被丢掉。
-        assert!(take_due_beats(&mut state, 120).is_empty());
-        assert_eq!(state.pending_beats.len(), 1);
-    }
-
-    #[test]
-    fn fired_beats_land_in_scene_recent_events() {
-        let mut chat = clocked_chat(500);
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [{"in_minutes": 5, "text": "钟声从水面上传过来。"}]}),
-            500,
-            "码头",
-        );
-        assert!(fire_due_beats_into(&mut chat, &mut state).is_empty());
-
-        let mut scene = chat.scene_state().unwrap();
-        scene.advance_story_clock(5);
-        chat.set_scene_state(&scene);
-        let fired = fire_due_beats_into(&mut chat, &mut state);
-        assert_eq!(fired, vec!["钟声从水面上传过来。"]);
-        let scene = chat.scene_state().unwrap();
-        assert!(
-            scene
-                .recent_events
-                .iter()
-                .any(|event| event == "钟声从水面上传过来。")
-        );
-        assert!(state.pending_beats.is_empty());
-    }
-
-    #[test]
-    fn beat_scheduled_elsewhere_goes_to_that_locations_memory() {
-        // 在码头排的节拍，玩家已经走到酒馆才到点：只能进码头的本地摘要，
-        // 不能出现在酒馆的“最近发生”，否则角色变成全知。
-        let mut chat = clocked_chat(500);
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [{"in_minutes": 5, "text": "码头的灯灭了一盏。"}]}),
-            500,
-            "码头",
-        );
-        let mut scene = chat.scene_state().unwrap();
-        scene.location = "镇上的酒馆".into();
-        scene.advance_story_clock(10);
-        chat.set_scene_state(&scene);
-
-        let fired = fire_due_beats_into(&mut chat, &mut state);
-        assert_eq!(fired, vec!["码头的灯灭了一盏。"]);
-        let scene = chat.scene_state().unwrap();
-        assert!(
-            scene.recent_events.is_empty(),
-            "酒馆不该看见码头的灯灭"
-        );
-        let summary = scene.location_summary("码头").unwrap_or("");
-        assert!(summary.contains("码头的灯灭了一盏。"));
-    }
-
-    #[test]
-    fn beat_from_unlabeled_scene_does_not_leak_after_moving() {
-        // 排期时场景还没有地点（旧单聊）：玩家换到有名字的新地点后，
-        // 这条节拍不能当成“这里发生的事”出现在新场景里。
-        let mut chat = clocked_chat(400);
-        let mut scene = chat.scene_state().unwrap();
-        scene.location.clear();
-        chat.set_scene_state(&scene);
-
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [{"in_minutes": 5, "text": "旧地方的门响了一声。"}]}),
-            400,
-            "",
-        );
-        let mut scene = chat.scene_state().unwrap();
-        scene.location = "镇上的酒馆".into();
-        scene.advance_story_clock(10);
-        chat.set_scene_state(&scene);
-
-        let fired = fire_due_beats_into(&mut chat, &mut state);
-        assert_eq!(fired, vec!["旧地方的门响了一声。"]);
-        assert!(
-            chat.scene_state().unwrap().recent_events.is_empty(),
-            "新地点不该听见旧地方的门响"
-        );
-    }
-
-    #[test]
-    fn beats_never_fire_without_a_story_clock() {
-        // 旧会话没有分钟时钟：不能凭“现在”触发，否则节拍会瞬间全放。
-        let mut chat = ChatFile::default();
-        let mut scene = dimworld_domain::SceneState::default();
-        scene.location = "旧客栈".into();
-        chat.set_scene_state(&scene);
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [{"in_minutes": 1, "text": "门被推开。"}]}),
-            0,
-            "旧客栈",
-        );
-        assert!(fire_due_beats_into(&mut chat, &mut state).is_empty());
-        assert_eq!(state.pending_beats.len(), 1);
-        assert!(drain_due_beats(&mut chat).is_empty());
-    }
-
-    #[test]
-    fn director_time_advance_fires_the_beat_in_the_same_turn() {
-        let mut chat = clocked_chat(600);
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [{"in_minutes": 30, "text": "潮水漫上石阶。"}]}),
-            600,
-            "码头",
-        );
-        sync_story_clock(&mut chat, &mut state, &json!({"time_advance_minutes": 45}))
-            .expect("给了分钟数就要推进");
-        assert!(state.pending_beats.is_empty(), "推过节点要当场触发");
-        assert_eq!(state.events, vec!["潮水漫上石阶。"]);
-        assert!(
-            chat.scene_state()
-                .unwrap()
-                .recent_events
-                .contains(&"潮水漫上石阶。".to_string())
-        );
-    }
-
-    #[test]
-    fn drain_due_beats_persists_state_across_reload() {
-        let mut chat = clocked_chat(200);
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [
-                {"in_minutes": 1, "text": "灯灭了。"},
-                {"in_minutes": 300, "text": "天亮前起雾。"}
-            ]}),
-            200,
-            "码头",
-        );
-        save_state(&mut chat, &state);
-        let mut scene = chat.scene_state().unwrap();
-        scene.advance_story_clock(5);
-        chat.set_scene_state(&scene);
-
-        assert_eq!(drain_due_beats(&mut chat), vec!["灯灭了。"]);
-        // 重新从会话头读状态：剩下的节拍还在，触发过的不再重复。
-        let reloaded = load_state(&chat);
-        assert_eq!(reloaded.pending_beats.len(), 1);
-        assert_eq!(reloaded.pending_beats[0].text, "天亮前起雾。");
-        assert!(drain_due_beats(&mut chat).is_empty());
-    }
-
-    #[test]
-    fn director_weather_follows_the_story_and_ignores_null() {
-        let mut chat = clocked_chat(600);
-        assert_eq!(
-            apply_weather(&mut chat, &json!({"weather": "细雨转急"})).as_deref(),
-            Some("细雨转急")
-        );
-        assert_eq!(chat.scene_state().unwrap().weather, "细雨转急");
-        // 同一场雨不重复写，也不重复落盘。
-        assert!(apply_weather(&mut chat, &json!({"weather": "细雨转急"})).is_none());
-        // 模型把可选字段默认写成 null 时不能清天气。
-        assert!(apply_weather(&mut chat, &json!({"weather": null})).is_none());
-        assert_eq!(chat.scene_state().unwrap().weather, "细雨转急");
-        // 真要放晴，写一个可感知的短句。
-        assert_eq!(
-            apply_weather(&mut chat, &json!({"weather": "放晴"})).as_deref(),
-            Some("放晴")
-        );
-        assert_eq!(chat.scene_state().unwrap().weather, "放晴");
-        // 过长的不收，防止把一段描写塞进天气字段。
-        let long = "雨".repeat(60);
-        assert!(apply_weather(&mut chat, &json!({"weather": long})).is_none());
-        assert_eq!(chat.scene_state().unwrap().weather, "放晴");
-    }
-
-    #[test]
-    fn beat_can_turn_the_weather_when_it_fires_in_place() {
-        let mut chat = clocked_chat(600);
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [{
-                "in_minutes": 10,
-                "text": "海面上起了白雾，栈桥尽头先看不清了。",
-                "weather": "浓白海雾"
-            }]}),
-            600,
-            "码头",
-        );
-        let mut scene = chat.scene_state().unwrap();
-        scene.advance_story_clock(10);
-        chat.set_scene_state(&scene);
-        assert_eq!(fire_due_beats_into(&mut chat, &mut state), vec!["海面上起了白雾，栈桥尽头先看不清了。"]);
-        let scene = chat.scene_state().unwrap();
-        assert_eq!(scene.weather, "浓白海雾");
-        assert!(scene.recent_events.iter().any(|event| event.contains("白雾")));
-    }
-
-    #[test]
-    fn weather_at_changes_another_place_without_touching_the_scene() {
-        let mut chat = clocked_chat(600);
-        let mut scene = chat.scene_state().unwrap();
-        scene.set_weather_at("码头", "细雨");
-        chat.set_scene_state(&scene);
-        assert_eq!(
-            apply_weather_at(
-                &mut chat,
-                &json!({"weather_at": [{"location": "山口", "weather": "大雪"}]})
-            ),
-            vec!["山口：大雪".to_string()]
-        );
-        let mut scene = chat.scene_state().unwrap();
-        assert_eq!(scene.weather, "细雨", "当前场景的天气不能被别处改掉");
-        assert_eq!(scene.weather_at("山口"), Some("大雪"));
-        // 走到山口，天气才换成雪。
-        scene.location = "山口".into();
-        chat.set_scene_state(&scene);
-        let mut scene = chat.scene_state().unwrap();
-        scene.adopt_location_weather();
-        assert_eq!(scene.weather, "大雪");
-    }
-
-    #[test]
-    fn offsite_beat_records_the_sky_for_when_the_player_returns() {
-        let mut chat = clocked_chat(600);
-        let mut state = DirectorState::default();
-        schedule_beats(
-            &mut state,
-            &json!({"timed_beats": [{
-                "in_minutes": 10,
-                "text": "山口的雪压断了路牌。",
-                "weather": "大雪"
-            }]}),
-            600,
-            "山口",
-        );
-        // 玩家已经离开山口，去了酒馆。
-        let mut scene = chat.scene_state().unwrap();
-        scene.location = "酒馆".into();
-        scene.set_weather_at("酒馆", "阴");
-        scene.advance_story_clock(10);
-        chat.set_scene_state(&scene);
-        let fired = fire_due_beats_into(&mut chat, &mut state);
-        assert_eq!(fired, vec!["山口的雪压断了路牌。"]);
-        let mut scene = chat.scene_state().unwrap();
-        assert_eq!(scene.weather, "阴", "酒馆不该突然下雪");
-        assert_eq!(scene.weather_at("山口"), Some("大雪"));
-        assert!(scene.location_summary("山口").unwrap().contains("雪压断了路牌"));
-        // 回到山口：恢复大雪。
-        scene.location = "山口".into();
-        scene.adopt_location_weather();
-        assert_eq!(scene.weather, "大雪");
     }
 
     #[test]
@@ -3345,13 +2614,13 @@ mod tests {
         ));
         assert_eq!(
             seed_scene_location(&mut chat).as_deref(),
-            Some("夜，灯楼后·旧丹房")
+            Some("灯楼后·旧丹房")
         );
         // 已有地点不覆盖。
         assert!(seed_scene_location(&mut chat).is_none());
         assert_eq!(
             chat.scene_state().unwrap().location,
-            "夜，灯楼后·旧丹房"
+            "灯楼后·旧丹房"
         );
 
         // 没有任何场景线索时不硬写“未标注”，也不凭空造场景。

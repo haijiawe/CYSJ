@@ -457,8 +457,6 @@ async fn scene_update_round_trips_through_the_chat_header() {
     let updated = tool
         .call(
             json!({
-                "day": 2,
-                "time_of_day": "夜",
                 "location": "码头",
                 "present": ["阿澈"],
                 "append_event": "船靠岸"
@@ -467,26 +465,24 @@ async fn scene_update_round_trips_through_the_chat_header() {
         )
         .await
         .expect("场景应可更新");
-    assert_eq!(updated["scene"]["day"], json!(2.0));
     assert_eq!(updated["scene"]["location"], json!("码头"));
     assert_eq!(updated["scene"]["recent_events"], json!(["船靠岸"]));
 
     let read = SceneReadTool { store };
     let current = read.call(json!({}), &context).await.expect("场景应可读取");
-    assert_eq!(current["scene"]["time_of_day"], json!("夜"));
     assert!(current["rendered"].as_str().unwrap().contains("码头"));
+    assert!(!current["rendered"].as_str().unwrap().contains("时间："));
+    assert!(!current["rendered"].as_str().unwrap().contains("天气："));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
-async fn scene_update_advances_the_story_clock() {
+async fn scene_update_ignores_time_and_weather() {
     use dimworld_domain::ChatFile;
-    let (store, dir) = new_test_store("scene-clock");
-    let mut chat = ChatFile::default();
-    let mut settings = chat.settings();
-    settings.story_time_enabled = true;
-    chat.set_settings(&settings);
-    store.save_chat("阿澈", "chat-clock", &chat).unwrap();
+    let (store, dir) = new_test_store("scene-no-clock");
+    store
+        .save_chat("阿澈", "chat-clock", &ChatFile::default())
+        .unwrap();
     let context = ToolContext {
         actor_id: Some("阿澈".into()),
         chat_id: Some("chat-clock".into()),
@@ -497,34 +493,24 @@ async fn scene_update_advances_the_story_clock() {
     };
     let first = tool
         .call(
-            json!({"day": 2, "time_of_day": "黄昏", "advance_minutes": 60}),
+            json!({
+                "day": 2,
+                "time_of_day": "黄昏",
+                "advance_minutes": 60,
+                "weather": "细雨",
+                "location": "码头"
+            }),
             &context,
         )
         .await
-        .expect("推进时钟应成功");
-    assert_eq!(first["story_time"], json!("第 2 天 夜晚 19:00"));
-    assert_eq!(first["clock_shift"]["minutes"], json!(60));
-    assert_eq!(first["scene"]["day"], json!(2.0));
+        .expect("时间天气参数应被忽略而不是报错");
+    assert_eq!(first["scene"]["clock_minutes"], json!(0));
+    assert!(first["scene"]["weather"].as_str().unwrap().is_empty());
+    assert!(first.get("story_time").is_none());
+    let rendered = first["rendered"].as_str().unwrap();
+    assert!(rendered.contains("码头"));
+    assert!(!rendered.contains("时间："));
+    assert!(!rendered.contains("天气："));
 
-    // 再推 12 小时会跨到第 3 天早上。
-    let second = tool
-        .call(json!({"advance_minutes": 720}), &context)
-        .await
-        .expect("跨天推进应成功");
-    assert_eq!(second["clock_shift"]["crossed_days"], json!(1));
-    assert_eq!(second["scene"]["day"], json!(3.0));
-    assert_eq!(second["scene"]["time_of_day"], json!("清晨"));
-
-    // 越界参数必须挡住，不能把时钟推飞。
-    assert!(
-        tool.call(json!({"advance_minutes": 0}), &context)
-            .await
-            .is_err()
-    );
-    assert!(
-        tool.call(json!({"advance_minutes": 99_999}), &context)
-            .await
-            .is_err()
-    );
     let _ = std::fs::remove_dir_all(&dir);
 }

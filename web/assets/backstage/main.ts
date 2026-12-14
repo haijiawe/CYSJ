@@ -144,8 +144,6 @@ interface SceneSelection {
 }
 
 interface SceneValue {
-  day?: number | string | null;
-  time_of_day?: string;
   location?: string;
   present?: string[];
   recent_events?: string[];
@@ -1301,7 +1299,6 @@ function memoryForm(record: MemoryRecord, isNew: boolean) {
         ${field("主体", "subject", record.subject || "")}
         ${field("重要度 0-100", "importance", record.importance ?? 50, { type: "number" })}
         ${field("可信度 0-1", "confidence", record.confidence ?? 0.8, { type: "number" })}
-        ${field("故事内时间", "in_world_time", record.in_world_time || "", { placeholder: "第 3 天傍晚" })}
         ${field("生效开始", "valid_from_ms", memoryStampInput(record.valid_from_ms), { type: "datetime-local" })}
         ${field("生效结束", "valid_to_ms", memoryStampInput(record.valid_to_ms), { type: "datetime-local" })}
         <div class="bsx-field"><label for="bsx-memory-visibility">可见性</label><select id="bsx-memory-visibility" name="visibility">${[
@@ -1470,7 +1467,6 @@ function bindMemory(panel: HTMLElement) {
       visible_to: String(data.get("visible_to") || "").split(",").map((v) => v.trim()).filter(Boolean),
       tags: String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean),
       supersedes: String(data.get("supersedes") || "").split(",").map((v) => v.trim()).filter(Boolean),
-      in_world_time: String(data.get("in_world_time") || "").trim() || null,
       valid_from_ms: validFrom,
       valid_to_ms: validTo,
       source,
@@ -1967,12 +1963,10 @@ function sceneDetail() {
       <header><b>场景图</b><button class="bsx-btn" type="button" data-act="scene-image">${value.image_url ? "重新生成" : "按本场状态生成"}</button></header>
       ${value.image_url
         ? `<img src="${esc(assetUrl(value.image_url))}" alt="本场场景图" style="width:100%;border-radius:8px;display:block" />`
-        : `<p class="bsx-note" style="margin:0">还没有场景图。生成时会读取故事日、时段、地点、在场、最近事件和补充，不需要再写提示词。</p>`}
+        : `<p class="bsx-note" style="margin:0">还没有场景图。生成时会读取地点、在场、最近事件和补充，不需要再写提示词。</p>`}
     </div>
     <form class="bsx-form" data-scene-form autocomplete="off">
       <div class="bsx-grid">
-        ${field("故事日", "scene-day", value.day ?? "", { type: "number" })}
-        ${field("时段", "scene-time", value.time_of_day || "", { placeholder: "傍晚 / 深夜 / 清晨" })}
         ${field("地点", "scene-location", value.location || "", { placeholder: "北境旅店 · 二楼" })}
         ${field("在场角色 id（逗号分隔）", "scene-present", (value.present || []).join("，"))}
       </div>
@@ -2048,12 +2042,6 @@ function splitLines(value: unknown) {
 async function saveScene(panel: HTMLElement) {
   const form = panel.querySelector<HTMLFormElement>("[data-scene-form]");
   if (!form || !scene.selected) return false;
-  const dayText = sceneFormValue(form, "scene-day");
-  const day = dayText === "" ? null : Number(dayText);
-  if (day !== null && !Number.isFinite(day)) {
-    toast("故事日必须是数字", true);
-    return false;
-  }
   const beliefs = [...form.querySelectorAll<HTMLElement>("[data-belief]")].map((card) => {
     const get = (key: string) => {
       const control = card.querySelector(`[data-belief-key="${key}"]`);
@@ -2073,8 +2061,6 @@ async function saveScene(panel: HTMLElement) {
   }).filter((belief) => belief.actor_id && belief.target_id);
   const body = {
     scene: {
-      day,
-      time_of_day: sceneFormValue(form, "scene-time"),
       location: sceneFormValue(form, "scene-location"),
       present: splitList(sceneFormValue(form, "scene-present")),
       recent_events: splitLines(sceneFormValue(form, "scene-events")),

@@ -769,7 +769,7 @@ function novelFields(draft: CreatorDraft, id = 0, ignoredKeys: string[] = []) {
       const cast = Array.isArray(scene.cast) ? scene.cast.filter(Boolean) : [];
       return `<div class="novel-scene${scene.starter ? " is-starter" : ""}">
         <div class="novel-scene-head"><b>${escapeHtml(scene.name || "未命名场景")}</b><span>${scene.mode === "group" ? "多人" : "单人"} · ${escapeHtml(cast.join("、") || "无 cast")}</span>${scene.starter ? '<span class="novel-badge is-starter">起始</span>' : ""}</div>
-        <p>${escapeHtml([scene.place, scene.time, scene.scene].filter(Boolean).join(" · ") || "时间地点未写")}</p>
+        <p>${escapeHtml([scene.place, scene.scene].filter(Boolean).join(" · ") || "地点未写")}</p>
         ${scene.goal ? `<p>目标：${escapeHtml(String(scene.goal))}</p>` : ""}
         ${scene.entry || scene.exit ? `<p class="novel-scene-flow">${escapeHtml([scene.entry ? `入场：${scene.entry}` : "", scene.exit ? `退场：${scene.exit}` : ""].filter(Boolean).join("　"))}</p>` : ""}
         ${scene.opening ? `<div class="novel-scene-opening">${escapeHtml(String(scene.opening))}</div>` : ""}

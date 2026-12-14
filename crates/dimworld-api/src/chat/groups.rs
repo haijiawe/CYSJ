@@ -1001,7 +1001,7 @@ pub(crate) async fn generate_group(
         apply_regex_rules(&rules, request.user_input.trim(), RegexTarget::UserInput)
     };
     // 普通群聊回合也按玩家明确的移动推进场景：单聊、群聊、群场景共用同一套
-    // 地点与时钟规则。先换场再跑导演，导演和演员看到的就是新地点的时间。
+    // 地点规则。先换场再跑导演，导演和演员看到的就是新地点。
     if !is_continue {
         let previous_scene = chat
             .scene_state()

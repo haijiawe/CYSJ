@@ -394,13 +394,6 @@ fn parse_extracted_facts(text: &str) -> Result<Vec<ExtractedFact>, EngineError> 
                     .collect()
             })
             .unwrap_or_default();
-        let in_world_time = item
-            .get("time")
-            .or_else(|| item.get("in_world_time"))
-            .and_then(|value| value.as_str())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string);
         facts.push(ExtractedFact {
             kind,
             text: text.to_string(),
@@ -408,7 +401,8 @@ fn parse_extracted_facts(text: &str) -> Result<Vec<ExtractedFact>, EngineError> 
             importance,
             confidence,
             supersedes,
-            in_world_time,
+            // 时间已从叙事面移除：即使模型旧输出里带 time，也不落库。
+            in_world_time: None,
         });
     }
     Ok(facts)
@@ -591,7 +585,6 @@ pub struct GenerationSettings {
     pub custom_prompts: Vec<dimworld_domain::CustomPrompt>,
     pub instruct: InstructSettings,
     pub vector_memory_enabled: bool,
-    pub story_time_enabled: bool,
 }
 
 /// 群聊 APPEND / APPEND_DISABLED：把成员卡字段拼到当前发言者卡上。
@@ -1112,7 +1105,7 @@ impl Engine {
         if transcript.is_empty() {
             return Err(EngineError::NotEnoughHistory);
         }
-        let system = "你是角色扮演长期记忆抽取器。只抽取对话里明确发生、明确说出的事实：身份、关系、承诺、偏好、秘密、地点/物品/伤势变化。不要写对白、心理描写、推测或评价，不要编造。使用原对话的主要语言。只输出 JSON 数组，不要 Markdown、标题或解释。数组元素格式：{\"kind\":\"fact|event|relationship|promise|preference|secret|world_state\",\"text\":\"第三人称一句话\",\"subject\":\"user|character:<id>|group:<id>|world:<id>|null\",\"importance\":0到100,\"confidence\":0到1,\"time\":\"故事内时间原样照抄\",\"supersedes\":[\"旧记忆 id\"]}。time 只填对话里明确写出的故事内时间（如“第 3 天傍晚”“冬月初七”“三天后”），照抄原文不要换算成日期；没有明确时间就省略这个字段，不要猜。只有新事实明确否定、替换或更新某条已知记忆时才填 supersedes，否则省略该字段；没有可抽取的事实就输出 []。";
+        let system = "你是角色扮演长期记忆抽取器。只抽取对话里明确发生、明确说出的事实：身份、关系、承诺、偏好、秘密、地点/物品/伤势变化。不要写对白、心理描写、推测或评价，不要编造。使用原对话的主要语言。只输出 JSON 数组，不要 Markdown、标题或解释。数组元素格式：{\"kind\":\"fact|event|relationship|promise|preference|secret|world_state\",\"text\":\"第三人称一句话\",\"subject\":\"user|character:<id>|group:<id>|world:<id>|null\",\"importance\":0到100,\"confidence\":0到1,\"supersedes\":[\"旧记忆 id\"]}。不要输出故事内时间；时间不进入记忆和提示词。只有新事实明确否定、替换或更新某条已知记忆时才填 supersedes，否则省略该字段；没有可抽取的事实就输出 []。";
         let payload = format!(
             "上下文：{context_hint}\n\n只能从下面的 transcript 抽取；不要引用 transcript 之外的信息。\n\n{transcript}"
         );
@@ -1529,11 +1522,13 @@ impl Engine {
         // 只注入当前发言角色自己的 belief，避免群聊里互相看穿底牌。
         let mut scene_block = chat
             .scene_state()
-            .map(|state| {
-                format!(
-                    "【当前场景状态】\n{}",
-                    state.render_with_time(settings.story_time_enabled)
-                )
+            .and_then(|state| {
+                let rendered = state.render();
+                if rendered.trim().is_empty() {
+                    None
+                } else {
+                    Some(format!("【当前场景状态】\n{rendered}"))
+                }
             })
             .unwrap_or_default();
         let beliefs = chat.beliefs_for(character_id);
@@ -1810,7 +1805,6 @@ impl Engine {
                 .or_else(|| preset.instruct.clone())
                 .unwrap_or_default(),
             vector_memory_enabled: overrides.vector_memory_enabled.unwrap_or(true),
-            story_time_enabled: overrides.story_time_enabled,
         }
     }
 
@@ -1853,8 +1847,6 @@ impl Engine {
             // 更旧的进入 memory_summary，再由向量记忆按需召回。
             auto_summarize_after: Some(16),
             auto_vector_index: Some(true),
-            travel_minutes: Some(20),
-            story_time_enabled: false,
         }
     }
 
@@ -2079,17 +2071,8 @@ fn render_memory(bundle: &MemoryBundle, summary: Option<&str>, extra: &[String])
         }
     };
 
-    let timed = |record: &dimworld_domain::MemoryRecord| -> String {
-        match record
-            .in_world_time
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            Some(time) => format!("[{time}] {}", record.text.trim()),
-            None => record.text.trim().to_string(),
-        }
-    };
+    // 故事内时间已从叙事面移除：记忆只带事实本身，不再加时间前缀。
+    let timed = |record: &dimworld_domain::MemoryRecord| -> String { record.text.trim().to_string() };
 
     for hit in &bundle.global {
         push("全局", &hit.record.text, timed(&hit.record));

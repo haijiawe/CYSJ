@@ -444,7 +444,6 @@ pub(super) async fn novel_adopt_writes_world_cast_and_group_scenes() {
         assert!(!state.present.is_empty(), "{state:?}");
         if group.id == starter {
             assert_eq!(state.location, "末班车车厢");
-            assert_eq!(state.time_of_day, "午夜");
             assert_eq!(state.present.len(), 2);
         }
     }
@@ -2055,7 +2054,8 @@ pub(super) async fn chat_state_round_trips_through_header() {
 
     let (status, body) = call(&app, Method::GET, "/api/chats/lyra/default/state", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["scene"]["time_of_day"], "傍晚");
+    assert_eq!(body["scene"]["time_of_day"], "");
+    assert_eq!(body["scene"]["weather"], "");
     assert_eq!(body["beliefs"][0]["actor_id"], "lyra");
 
     let chat = app.store.load_chat("lyra", "default").unwrap();
@@ -2127,7 +2127,8 @@ pub(super) async fn state_extract_previews_model_result_without_saving() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["scene"]["location"], "旅店");
-    assert_eq!(body["scene"]["day"], 2.0);
+    assert!(body["scene"]["day"].is_null(), "时间字段不再返回");
+    assert_eq!(body["scene"]["time_of_day"], "", "时间字段不再返回");
     assert_eq!(body["beliefs"][0]["attitude"], "警觉");
     assert!(body["scene"]["updated_at_ms"].as_u64().unwrap() > 0);
     // 推断只是预览，用户点保存才写 header。
@@ -2209,7 +2210,8 @@ pub(super) async fn auto_scene_state_writes_after_generation_when_enabled() {
     assert_eq!(chat.messages.len(), 2, "状态更新不该改消息数");
     let scene = chat.scene_state().unwrap();
     assert_eq!(scene.location, "北境旅店");
-    assert_eq!(scene.day, Some(3.0));
+    assert_eq!(scene.day, None, "时间字段应被清掉");
+    assert!(scene.time_of_day.is_empty(), "时间字段应被清掉");
     let beliefs = chat.beliefs_for("lyra");
     let user_belief = beliefs
         .iter()

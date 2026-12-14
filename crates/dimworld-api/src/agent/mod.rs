@@ -3184,16 +3184,18 @@ impl Tool for SceneReadTool {
             .store
             .load_chat(&character, &chat_id)
             .map_err(|err| ToolError::Failed(err.to_string()))?;
-        let scene = chat.scene_state().unwrap_or_default();
-        let story_time = chat.settings().story_time_enabled;
+        let mut scene = chat.scene_state().unwrap_or_default();
+        scene.day = None;
+        scene.time_of_day.clear();
+        scene.weather.clear();
+        scene.location_weather.clear();
+        scene.clock_minutes = 0;
         Ok(json!({
             "character": character,
             "chat": chat_id,
             "exists": self.store.chat_exists(&character, &chat_id),
             "scene": scene,
-            "story_time": if story_time { json!(scene.story_time_label()) } else { Value::Null },
-            "pending_beats": if story_time { crate::director::pending_beats_view(&chat) } else { Vec::<Value>::new() },
-            "rendered": scene.render_with_time(story_time),
+            "rendered": scene.render(),
             "empty": scene.is_empty()
         }))
     }
@@ -3209,14 +3211,10 @@ impl Tool for SceneUpdateTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec::new(
             "scene.update",
-            "更新当前会话的场景状态。未提供的字段保持原值；day 传 null 清除，字符串传空串清除，数组传 [] 清除。advance_minutes 推进故事时钟（换场、等待、睡一觉都该用），返回推进前后的时间标签。写操作需要 allow_write。",
+            "更新当前会话的场景状态。未提供的字段保持原值；字符串传空串清除，数组传 [] 清除。场景只记地点、在场、近期事件和备注，不记时间与天气。写操作需要 allow_write。",
             json!({
                 "type": "object",
                 "properties": {
-                    "day": {"type": ["number", "null"], "description": "故事内天数；null 表示清除"},
-                    "time_of_day": {"type": "string", "description": "时段，如“清晨”“午夜前”"},
-                    "weather": {"type": "string", "description": "当前地点的天气短句，如“细雨转急”“起了白雾”；空串清除，换地点时会自动恢复当地天气"},
-                    "advance_minutes": {"type": "integer", "minimum": 1, "maximum": 44640, "description": "故事时钟向前推进多少分钟；跨午夜会自动涨一天"},
                     "location": {"type": "string", "description": "当前地点"},
                     "present": {"type": "array", "items": {"type": "string"}, "description": "在场角色 id；传 [] 清空"},
                     "recent_events": {"type": "array", "items": {"type": "string"}, "description": "近期事件；传 [] 清空"},
@@ -3249,31 +3247,13 @@ impl Tool for SceneUpdateTool {
         } else {
             chat.scene_state().unwrap_or_default()
         };
-        if let Some(value) = arguments.get("day") {
-            if value.is_null() {
-                scene.day = None;
-            } else if let Some(day) = value.as_f64() {
-                scene.day = Some(day);
-            } else {
-                return Err(ToolError::InvalidArguments("day 必须是数字或 null".into()));
-            }
-        }
-        if arguments.get("time_of_day").is_some() {
-            scene.time_of_day = optional_text_arg(&arguments, "time_of_day").unwrap_or_default();
-        }
+        scene.day = None;
+        scene.time_of_day.clear();
+        scene.weather.clear();
+        scene.location_weather.clear();
+        scene.clock_minutes = 0;
         if arguments.get("location").is_some() {
             scene.location = optional_text_arg(&arguments, "location").unwrap_or_default();
-            // 换地点先恢复当地天气，再允许本调用用 weather 覆盖它。
-            scene.adopt_location_weather();
-        }
-        if arguments.get("weather").is_some() {
-            let weather = optional_text_arg(&arguments, "weather").unwrap_or_default();
-            if weather.trim().is_empty() {
-                scene.clear_weather_at(&scene.location.clone());
-            } else {
-                let place = scene.location.clone();
-                scene.set_weather_at(&place, &weather);
-            }
         }
         if let Some(present) = text_list_arg(&arguments, "present")? {
             scene.present = present;
@@ -3289,44 +3269,11 @@ impl Tool for SceneUpdateTool {
         if arguments.get("notes").is_some() {
             scene.notes = optional_text_arg(&arguments, "notes").unwrap_or_default();
         }
-        // 手工写了 day/time_of_day 时以文字为准重建时钟；只给 advance_minutes
-        // 时才按分钟推进。两件事都做时先对齐文字，再往前推。
-        let story_time = chat.settings().story_time_enabled;
-        if story_time && (arguments.get("day").is_some() || arguments.get("time_of_day").is_some()) {
-            scene.clock_minutes = 0;
-            let clock = scene.story_clock();
-            let provided_text = arguments.get("time_of_day").is_some();
-            scene.set_story_clock(clock);
-            // 作者写的“午夜前”“天快亮”比标准时段更有味道，能认出来就保留原文。
-            if provided_text {
-                scene.time_of_day = optional_text_arg(&arguments, "time_of_day").unwrap_or_default();
-            }
-        }
-        let clock_shift = if !story_time {
-            None
-        } else {
-            match arguments.get("advance_minutes") {
-                None | Some(Value::Null) => None,
-                Some(value) => {
-                    let minutes = value.as_u64().ok_or_else(|| {
-                        ToolError::InvalidArguments("advance_minutes 必须是正整数".into())
-                    })?;
-                    if minutes == 0 || minutes > 44_640 {
-                        return Err(ToolError::InvalidArguments(
-                            "advance_minutes 必须在 1 到 44640（31 天）之间".into(),
-                        ));
-                    }
-                    Some(scene.advance_story_clock(minutes as u32))
-                }
-            }
-        };
         scene.updated_at_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|value| value.as_millis() as u64)
             .unwrap_or_default();
         chat.set_scene_state(&scene);
-        // 时间被推过某个世界节拍时当场触发；触发文本已写进 scene.recent_events。
-        let fired_beats = crate::director::drain_due_beats(&mut chat);
         let scene = chat.scene_state().unwrap_or(scene);
         self.store
             .save_chat(&character, &chat_id, &chat)
@@ -3336,10 +3283,7 @@ impl Tool for SceneUpdateTool {
             "character": character,
             "chat": chat_id,
             "scene": scene,
-            "story_time": if story_time { json!(scene.story_time_label()) } else { Value::Null },
-            "clock_shift": clock_shift,
-            "fired_beats": fired_beats,
-            "rendered": scene.render_with_time(story_time),
+            "rendered": scene.render(),
             "empty": scene.is_empty()
         }))
     }

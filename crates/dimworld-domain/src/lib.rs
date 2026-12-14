@@ -1284,11 +1284,9 @@ impl SceneState {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.day.is_none()
-            && self.time_of_day.trim().is_empty()
-            && self.weather.trim().is_empty()
-            && self.location_weather.is_empty()
-            && self.location.trim().is_empty()
+        // 时间与天气已从叙事面移除：它们即使残留在旧数据里，
+        // 也不该让一个场景看起来“有内容”。
+        self.location.trim().is_empty()
             && self.present.is_empty()
             && self.actor_locations.is_empty()
             && self.location_summaries.is_empty()
@@ -1341,47 +1339,24 @@ impl SceneState {
         clock_label(self.story_clock())
     }
 
-    /// 生成时注入系统提示词的紧凑文本。空状态返回空串。
+    /// 生成时注入系统提示词的紧凑文本。只保留地点、在场、最近事件和备注。
+    ///
+    /// 故事时间和天气已经从叙事面移除：字段仍保留用于兼容旧会话，
+    /// 但不再渲染、不再影响生成。
     pub fn render(&self) -> String {
-        self.render_with_time(true)
+        self.render_story()
     }
 
-    /// 关闭故事时间时只渲染地点、天气、在场和事件，不给模型任何时刻。
-    pub fn render_with_time(&self, with_time: bool) -> String {
+    /// 兼容旧调用。时间开关不再改变渲染结果，保留参数只为不破坏调用方。
+    pub fn render_with_time(&self, _with_time: bool) -> String {
+        self.render_story()
+    }
+
+    fn render_story(&self) -> String {
         if self.is_empty() {
             return String::new();
         }
         let mut lines = Vec::new();
-        if with_time {
-            let day = self
-                .day
-                .map(|day| {
-                    if (day.fract()).abs() < f64::EPSILON {
-                        format!("第 {} 天", day as i64)
-                    } else {
-                        format!("第 {day} 天")
-                    }
-                })
-                .unwrap_or_default();
-            let when = [day, self.time_of_day.trim().to_string()]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            if !when.is_empty() {
-                // 有时钟的场景补上具体时刻，模型才知道赶路花了多久。
-                if self.clock_minutes > 0 && self.clock_minutes % 1440 != 0 {
-                    lines.push(format!("时间：{when}（{}）", clock_hhmm(self.clock_minutes)));
-                } else {
-                    lines.push(format!("时间：{when}"));
-                }
-            } else if self.clock_minutes > 0 {
-                lines.push(format!("时间：{}", clock_label(self.clock_minutes)));
-            }
-        }
-        if !self.weather.trim().is_empty() {
-            lines.push(format!("天气：{}", self.weather.trim()));
-        }
         if !self.location.trim().is_empty() {
             lines.push(format!("地点：{}", self.location.trim()));
         }

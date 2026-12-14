@@ -207,7 +207,6 @@ function renderSummary() {
   }
   const people = [...new Set(list.filter((m) => !m.is_system).map(speaker))];
   const place = state.character?.scenario || "未设置场景";
-  const days = [...new Set(list.map((m) => m.extra?.story_day).filter((d) => Number.isFinite(d)))];
   const lastAssistant = [...list].reverse().find((m) => !m.is_user && !m.is_system && !m.extra?.dimworld_hidden);
   const unresolved = lastAssistant ? messageText(lastAssistant).trim().slice(0, 160) : "还没有角色开口。";
   return `<div class="summary-grid">
@@ -217,7 +216,6 @@ function renderSummary() {
       <div class="summary-chips">
         <span class="summary-chip">消息 ${list.length}</span>
         <span class="summary-chip">在场 ${people.length}</span>
-        <span class="summary-chip">${days.length ? `第 ${days[days.length - 1]} 天` : "未标故事日"}</span>
       </div>
     </div>
     <div class="summary-card">

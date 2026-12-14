@@ -420,7 +420,8 @@ fn scene_state_and_private_beliefs_are_injected_into_prompt() {
         .join("\n");
     assert!(system.contains("CARD-SCENARIO"), "system={system}");
     assert!(system.contains("【当前场景状态】"), "system={system}");
-    assert!(system.contains("第 3 天 · 傍晚"), "system={system}");
+    assert!(!system.contains("第 3 天"), "时间不应进入提示词：{system}");
+    assert!(!system.contains("傍晚"), "时间不应进入提示词：{system}");
     assert!(system.contains("地点：北境旅店"), "system={system}");
     assert!(system.contains("雪停了"), "system={system}");
     assert!(system.contains("【角色认知】"), "system={system}");
@@ -1227,11 +1228,14 @@ fn group_prompt_keeps_speaker_names_and_floor_summary() {
 }
 
 #[test]
-fn extracted_fact_keeps_in_world_time() {
+fn extracted_fact_drops_in_world_time() {
     let raw = r#"[{"kind":"promise","text":"Seraphina 答应三天后回来。","importance":80,"confidence":0.9,"time":"第 3 天傍晚"}]"#;
     let facts = parse_extracted_facts(raw).unwrap();
     assert_eq!(facts.len(), 1);
-    assert_eq!(facts[0].in_world_time.as_deref(), Some("第 3 天傍晚"));
+    assert!(
+        facts[0].in_world_time.is_none(),
+        "时间已从叙事面移除，记忆不再保存故事内时间"
+    );
 
     // 没有时间字段时不能硬凑一个，也不能因为缺字段整条丢掉。
     let without = parse_extracted_facts(r#"[{"kind":"fact","text":"她叫 Seraphina。"}]"#).unwrap();
