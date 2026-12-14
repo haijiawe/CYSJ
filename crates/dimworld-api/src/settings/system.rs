@@ -24,6 +24,14 @@ pub(crate) fn validate_chat_settings(settings: &ChatSettings) -> Result<(), ApiE
             "max_tokens 必须在 1..=200000",
         ));
     }
+    if let Some(minutes) = settings.travel_minutes
+        && !(1..=1440).contains(&minutes)
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "travel_minutes 必须在 1..=1440（一次换场最长一天）",
+        ));
+    }
     if let Some(depth) = settings.author_note_depth
         && depth > 100
     {

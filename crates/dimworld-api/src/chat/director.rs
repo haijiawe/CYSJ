@@ -735,7 +735,13 @@ pub(crate) async fn run_single(
     group.world_id = world_id;
     let time_of_day = chat
         .scene_state()
-        .map(|scene| scene.time_of_day.trim().to_string())
+        .map(|scene| {
+            if scene.clock_minutes > 0 {
+                scene.story_time_label()
+            } else {
+                scene.time_of_day.trim().to_string()
+            }
+        })
         .unwrap_or_default();
     run_with_options(
         api,
@@ -992,7 +998,18 @@ async fn run_with_options(
     }
     let runtime_start = state.runtime_characters.len();
     let goal_before = state.task_goal.clone();
+    let time_before = state.time.clone();
     let mut note = apply_action(&mut state, &value);
+    // 故事时钟是唯一时间：导演想推时间只能用分钟数，`state_patch.time` 只当
+    // 没有时钟的旧会话的兜底描述。否则群聊里会出现“导演说午后、场景说深夜”两套时间。
+    if sync_story_clock(chat, &mut state, &value).is_some() {
+        tracing::debug!(
+            from = %time_before,
+            to = %state.time,
+            "导演推进了故事时钟"
+        );
+    }
+    mirror_clock_label(chat, &mut state);
     // 导演可能编出不在 cast 里的名字；暗线只能落在本场真实角色身上。
     let mut known_names: Vec<String> = state
         .runtime_characters
@@ -1438,6 +1455,34 @@ fn initialize(
     drop_stale_runtime_present(state);
 }
 
+/// 导演推进故事时钟：只认 `time_advance_minutes`，一次最多七天。
+/// 返回的 `ClockShift` 只用于日志/调试，落地的是 `SceneState.clock_minutes`。
+fn sync_story_clock(
+    chat: &mut ChatFile,
+    state: &mut DirectorState,
+    value: &Value,
+) -> Option<dimworld_domain::ClockShift> {
+    let minutes = value
+        .get("time_advance_minutes")
+        .and_then(Value::as_u64)
+        .map(|minutes| minutes.clamp(1, 10_080) as u32)?;
+    let mut scene = chat.scene_state().unwrap_or_default();
+    let shift = scene.advance_story_clock(minutes);
+    scene.updated_at_ms = dimworld_store::current_time_ms();
+    chat.set_scene_state(&scene);
+    state.time = scene.story_time_label();
+    Some(shift)
+}
+
+/// 有时钟时，导演状态里的 `time` 永远是时钟标签的镜像；没有时钟的旧会话保持原样。
+fn mirror_clock_label(chat: &ChatFile, state: &mut DirectorState) {
+    if let Some(scene) = chat.scene_state()
+        && scene.clock_minutes > 0
+    {
+        state.time = scene.story_time_label();
+    }
+}
+
 fn director_system_prompt() -> &'static str {
     r#"你是《次元世界》的暗场导演。你不直接对玩家说话，只决定“下一拍舞台要不要变”。
 
@@ -1464,7 +1509,7 @@ fn director_system_prompt() -> &'static str {
 8. 不要重复最近 3 轮已经加过的东西。
 9. 玩家说“如果/假如/要不要/会不会”时，是在假设，不是已经拖延；不要因为假设推进时钟。只有玩家明确选择留下、不走、继续等，才推进。
 10. 同一场景最多新增 1 个有名字的角色；只有玩家明确点名要找第二个，才允许例外。
-11. 只要动作改变了时间、在场人物或场景，就必须在 state_patch 里写清楚；advance_clock 必须把 time 往前推。角色只能看到更新后的世界状态。
+11. 只要动作改变了时间、在场人物或场景，就必须在 state_patch 里写清楚；真的要让时间往前走，用 time_advance_minutes（分钟），代码会把它落到全场唯一的时钟上。state_patch.time 只给旧会话当描述用，不要用它偷偷改时间。
 12. 写具体动作、声音、物件、代价，不写“气氛凝固”“仿佛时间静止”“命运的齿轮”这类套话。每条变化都要有因，有可验证的后果。如果这一拍不处理会失去什么，在 state_patch.stakes 写一句具体代价（例如“钥匙到手，门闩撑不过两下”“巡夜人记下你的脸”）。
 13. 只输出 JSON，不要 markdown，不要解释 JSON 之外的内容。
 14. 当前 goal 是滚动目标。玩家提出新目标时，在 state_patch.task_goal 写一句短目标；不要把第一句寒暄永远当成目标。
@@ -1478,12 +1523,13 @@ fn director_system_prompt() -> &'static str {
   "action": "no_op|add_event|add_character|add_scene|add_worldbuilding|reveal_clue|advance_clock|close_scene",
   "reason": "一句话，为什么现在动/不动",
   "visibility": "player_senses|character_line|environment",
+  "time_advance_minutes": 0,
   "payload": {},
   "offscreen": [
     {"name": "没开口的角色名", "action": "他这一拍做了什么", "intent": "下一步打算"}
   ],
   "state_patch": {
-    "time": "可选，新的时间描述",
+    "time": "可选，仅旧会话（尚无故事时钟）用的时间描述",
     "scene": "可选，新的当前场景名；add_scene 不要用它搬当前聊天",
     "task_goal": "可选，玩家目标变化时更新当前目标",
     "stakes": "可选，这一拍不处理会失去什么；写具体代价，不写抽象气氛",
@@ -2553,6 +2599,49 @@ mod tests {
         assert!(note.contains("2/3"));
         assert_eq!(state.clocks[0].value, 2);
         assert_eq!(state.time, "午后，雾比早上高了一截");
+    }
+
+    #[test]
+    fn director_minutes_advance_the_single_story_clock() {
+        let mut chat = ChatFile::default();
+        let mut scene = dimworld_domain::SceneState::default();
+        scene.set_story_clock(1440 + 17 * 60 + 50);
+        chat.set_scene_state(&scene);
+        let mut state = DirectorState {
+            time: "傍晚".into(),
+            ..Default::default()
+        };
+
+        let shift = sync_story_clock(&mut chat, &mut state, &json!({"time_advance_minutes": 90}))
+            .expect("给了分钟数就要推进");
+        assert_eq!(shift.minutes, 90);
+        assert_eq!(shift.crossed_days, 0);
+        assert_eq!(state.time, "第 2 天 夜晚 19:20");
+        assert_eq!(
+            chat.scene_state().unwrap().clock_minutes,
+            1440 + 19 * 60 + 20
+        );
+
+        // 没有推进字段时，导演的自由时间描述会被时钟标签覆盖。
+        state.time = "午后，雾散了".into();
+        mirror_clock_label(&chat, &mut state);
+        assert_eq!(state.time, "第 2 天 夜晚 19:20");
+
+        // 一次最多七天，越界夹住。
+        let shift = sync_story_clock(&mut chat, &mut state, &json!({"time_advance_minutes": 99_999}))
+            .expect("越界也给推进");
+        assert_eq!(shift.minutes, 10_080);
+        assert_eq!(shift.crossed_days, 7);
+
+        // 没有时钟的旧会话：apply_action 的 time 描述仍然生效，不能被抹掉。
+        let mut legacy = ChatFile::default();
+        let mut legacy_state = DirectorState::default();
+        apply_action(
+            &mut legacy_state,
+            &json!({"action": "no_op", "state_patch": {"time": "雾夜"}}),
+        );
+        mirror_clock_label(&legacy, &mut legacy_state);
+        assert_eq!(legacy_state.time, "雾夜");
     }
 
     #[test]

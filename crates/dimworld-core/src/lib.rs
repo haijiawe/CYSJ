@@ -1846,6 +1846,7 @@ impl Engine {
             // 更旧的进入 memory_summary，再由向量记忆按需召回。
             auto_summarize_after: Some(16),
             auto_vector_index: Some(true),
+            travel_minutes: Some(20),
         }
     }
 

@@ -498,6 +498,9 @@ pub struct ChatSettings {
     pub auto_summarize_after: Option<usize>,
     /// 每轮生成完成后自动增量重建聊天向量索引。None 视为开启（需要嵌入服务）。
     pub auto_vector_index: Option<bool>,
+    /// 换一次地点花掉的故事时间（分钟）。None 用默认 20；1..=1440。
+    /// 科幻/日常/远行节奏差别很大，按会话放开，而不是写死。
+    pub travel_minutes: Option<u32>,
 }
 
 impl ChatFile {

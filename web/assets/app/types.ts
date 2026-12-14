@@ -312,6 +312,8 @@ export interface ChatSettings {
   prompt_order?: string[];
   custom_prompts?: CustomPromptEntry[];
   instruct?: InstructTemplate;
+  /** 换一次地点花掉的故事分钟数；null/缺省用 20。 */
+  travel_minutes?: number | null;
   [key: string]: unknown;
 }
 

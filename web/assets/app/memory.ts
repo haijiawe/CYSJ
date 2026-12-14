@@ -17,6 +17,8 @@ export function renderMemory() {
   if (autoSummary) autoSummary.value = String(state.chatSettings?.auto_summarize_after ?? "");
   const autoVector = $("#setAutoVector");
   if (autoVector) autoVector.checked = state.chatSettings?.auto_vector_index !== false;
+  const travel = $("#setTravelMinutes") as HTMLInputElement | null;
+  if (travel) travel.value = state.chatSettings?.travel_minutes ? String(state.chatSettings.travel_minutes) : "";
   updateMemoryMeta();
 }
 
@@ -43,7 +45,7 @@ export function updateMemoryMeta() {
 
 export function setDisabledState() {
   const enabled = !!state.character && !!state.chatId;
-  $$("#presetForm input, #presetForm textarea, #presetForm select, #presetForm button, #saveSettingsBtn, #setMemorySummary, #clearMemoryBtn, #setAutoSummary, #setAutoVector").forEach((el) => {
+  $$("#presetForm input, #presetForm textarea, #presetForm select, #presetForm button, #saveSettingsBtn, #setMemorySummary, #clearMemoryBtn, #setAutoSummary, #setAutoVector, #setTravelMinutes").forEach((el) => {
     (el as unknown as HTMLButtonElement).disabled = !enabled;
   });
   const generate = $("#summarizeMemoryBtn");

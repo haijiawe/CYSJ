@@ -392,6 +392,11 @@
               <div class="field-text dim">覆盖只写进 chat_metadata，不改磁盘上的角色卡；清空即可恢复。</div>
             </div>
             <div class="field">
+              <div class="field-head"><span class="field-label">场景与时间</span><span class="spacer"></span><span class="badge">会话级</span></div>
+              <label class="field-input-label">换一次地点花掉多少分钟<input class="field-input" id="setTravelMinutes" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="默认 20"></label>
+              <div class="field-text dim">玩家明确走到另一个地点时，故事时钟自动前进这么多；校园 5 分钟、跨城 240 分钟都行。更长的行程让角色用 scene.update 的 advance_minutes 补。</div>
+            </div>
+            <div class="field">
               <div class="field-head"><span class="field-label">提示词顺序</span><span class="spacer"></span><span class="badge" id="promptOrderBadge">会话级</span></div>
               <div class="prompt-order-list" id="promptOrderList"></div>
               <div class="prompt-order-add">

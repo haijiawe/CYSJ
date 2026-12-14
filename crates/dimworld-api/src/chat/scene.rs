@@ -274,9 +274,17 @@ pub(crate) struct SceneShift {
     pub clock: Option<dimworld_domain::ClockShift>,
 }
 
-/// 玩家换一次地点默认花掉的故事时间。真正的远行由导演或角色再用
-/// `scene.update.advance_minutes` 补，这里只保证“走两步”不会零成本。
+/// 玩家换一次地点默认花掉的故事时间。会话设置 `travel_minutes` 可覆盖：
+/// 校园日常一步五分钟，星际航行一步可能要半天。真正的远行仍由导演或角色
+/// 用 `scene.update.advance_minutes` 补，这里只保证“走两步”不会零成本。
 const TRAVEL_MINUTES: u32 = 20;
+
+fn travel_minutes(chat: &ChatFile) -> u32 {
+    chat.settings()
+        .travel_minutes
+        .map(|minutes| minutes.clamp(1, 1440))
+        .unwrap_or(TRAVEL_MINUTES)
+}
 
 /// 玩家这句话如果明确“走进/钻进/穿过/回到”某个地点，就在生成前把
 /// 场景地点推进到那里。不能等回复生成完再更新——否则角色会站在旧地点
@@ -310,8 +318,9 @@ pub(crate) fn apply_user_scene_cue_shift(chat: &mut ChatFile, input: &str) -> Op
     if same_place(&destination, &from) {
         return None;
     }
+    let minutes = travel_minutes(chat);
     scene.location = destination.clone();
-    let clock = scene.advance_story_clock(TRAVEL_MINUTES);
+    let clock = scene.advance_story_clock(minutes);
     scene.updated_at_ms = dimworld_store::current_time_ms();
     chat.set_scene_state(&scene);
     Some(SceneShift {
@@ -1371,6 +1380,30 @@ mod tests {
             1440 + 17 * 60 + 50 + TRAVEL_MINUTES as u64
         );
         assert_eq!(scene.time_of_day, "黄昏");
+
+        // 会话可以改换场耗时：星际跳一次 6 小时，校园一步 5 分钟。
+        let mut slow = ChatFile::default();
+        let mut settings = slow.settings();
+        settings.travel_minutes = Some(360);
+        slow.set_settings(&settings);
+        slow.set_scene_state(&SceneState {
+            location: "港口".into(),
+            ..Default::default()
+        });
+        let shift = apply_user_scene_cue_shift(&mut slow, "我走向码头。").unwrap();
+        assert_eq!(shift.clock.expect("换场要带时钟").minutes, 360);
+
+        // 越界值按一天封顶，不能一步跨一年。
+        let mut wild = ChatFile::default();
+        let mut settings = wild.settings();
+        settings.travel_minutes = Some(99_999);
+        wild.set_settings(&settings);
+        wild.set_scene_state(&SceneState {
+            location: "港口".into(),
+            ..Default::default()
+        });
+        let shift = apply_user_scene_cue_shift(&mut wild, "我走向码头。").unwrap();
+        assert_eq!(shift.clock.expect("换场要带时钟").minutes, 1440);
     }
 
     #[test]
@@ -1639,3 +1672,4 @@ mod tests {
         assert_eq!(ids, vec!["aida".to_string()]);
     }
 }
+
