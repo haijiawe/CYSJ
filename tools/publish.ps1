@@ -189,7 +189,11 @@ try {
         } else {
             Write-Host "构建产物与生产路径相同（$oldExe），跳过复制"
         }
-        Copy-Item -LiteralPath $builtWorker -Destination $oldWorker -Force
+        if ([IO.Path]::GetFullPath($builtWorker) -ne [IO.Path]::GetFullPath($oldWorker)) {
+            Copy-Item -LiteralPath $builtWorker -Destination $oldWorker -Force
+        } else {
+            Write-Host "worker 构建产物与生产路径相同（$oldWorker），跳过复制"
+        }
         Start-Production
         if (-not (Wait-Health $Port 60)) {
             Write-Warning "新版本健康检查失败，回滚"
@@ -206,7 +210,9 @@ try {
         if ([IO.Path]::GetFullPath($builtExe) -ne [IO.Path]::GetFullPath($oldExe)) {
             Copy-Item -LiteralPath $builtExe -Destination $oldExe -Force
         }
-        Copy-Item -LiteralPath $builtWorker -Destination $oldWorker -Force
+        if ([IO.Path]::GetFullPath($builtWorker) -ne [IO.Path]::GetFullPath($oldWorker)) {
+            Copy-Item -LiteralPath $builtWorker -Destination $oldWorker -Force
+        }
     } else {
         Write-Warning "NoRestart 且端口 $Port 仍在运行；保留旧 exe，不替换运行中的文件"
     }

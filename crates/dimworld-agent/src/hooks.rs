@@ -80,6 +80,8 @@ pub enum HookOutcome {
 
 pub struct Hook {
     pub name: String,
+    /// 配置插件只在声明相位运行；程序化 hook 留空表示对所有相位开放。
+    phase: Option<&'static str>,
     pub run: HookFn,
 }
 
@@ -90,8 +92,18 @@ impl Hook {
     {
         Self {
             name: name.into(),
+            phase: None,
             run: Arc::new(run),
         }
+    }
+
+    pub fn with_phase(mut self, phase: &'static str) -> Self {
+        self.phase = Some(phase);
+        self
+    }
+
+    fn matches(&self, phase: &str) -> bool {
+        self.phase.is_none_or(|installed| installed == phase)
     }
 }
 
@@ -152,7 +164,7 @@ impl Hooks {
     ) -> Result<(Vec<AgentHistoryMessage>, Vec<String>), AgentError> {
         let mut current = history.to_vec();
         let mut changed = Vec::new();
-        for hook in &self.installed {
+        for hook in self.installed.iter().filter(|hook| hook.matches("pre-step")) {
             let call = HookCall::PreStep {
                 step,
                 history: &current,
@@ -194,7 +206,7 @@ impl Hooks {
     ) -> Result<(PlannerRequest, Vec<String>), AgentError> {
         let mut current = request.clone();
         let mut changed = Vec::new();
-        for hook in &self.installed {
+        for hook in self.installed.iter().filter(|hook| hook.matches("request")) {
             let call = HookCall::Request {
                 step,
                 request: &current,
@@ -236,7 +248,11 @@ impl Hooks {
         attempt: u32,
         message: &str,
     ) -> Result<bool, AgentError> {
-        for hook in &self.installed {
+        for hook in self
+            .installed
+            .iter()
+            .filter(|hook| hook.matches("request-error"))
+        {
             let call = HookCall::RequestError {
                 step,
                 attempt,
@@ -281,7 +297,7 @@ impl Hooks {
         step: usize,
         call: &ToolCall,
     ) -> Result<Option<ToolResult>, AgentError> {
-        for hook in &self.installed {
+        for hook in self.installed.iter().filter(|hook| hook.matches("pre-tool")) {
             let hook_call = HookCall::PreTool { step, call };
             match (hook.run)(&hook_call).map_err(|err| hook_failed(&hook.name, err))? {
                 HookOutcome::Unchanged => {}
@@ -338,7 +354,7 @@ impl Hooks {
     ) -> Result<(ToolResult, Vec<String>), AgentError> {
         let mut current = result;
         let mut changed: Vec<String> = Vec::new();
-        for hook in &self.installed {
+        for hook in self.installed.iter().filter(|hook| hook.matches("post-tool")) {
             let hook_call = HookCall::PostTool {
                 step,
                 call,
@@ -515,7 +531,7 @@ impl Hooks {
                     spec.kind, spec.phase
                 ));
             }
-            hooks.push(build_hook(spec)?);
+            hooks.push(build_hook(spec)?.with_phase(phase));
         }
         Ok(hooks)
     }
@@ -864,6 +880,62 @@ mod tests {
         let (again, changed) = hooks.run_pre_step(1, &injected).unwrap();
         assert_eq!(again.len(), 4);
         assert!(changed.is_empty(), "同一段历史不应重复追加同一条提示");
+    }
+
+    #[test]
+    fn config_hooks_only_fire_in_their_declared_phase() {
+        let config = HookConfig {
+            version: 1,
+            hooks: vec![
+                HookSpec {
+                    id: "keep-two".into(),
+                    phase: "pre-step".into(),
+                    kind: "history-limit".into(),
+                    enabled: true,
+                    params: json!({"max_messages": 2}),
+                },
+                HookSpec {
+                    id: "stage-note".into(),
+                    phase: "pre-step".into(),
+                    kind: "context-note".into(),
+                    enabled: true,
+                    params: json!({"text": "只在当前场景"}),
+                },
+                HookSpec {
+                    id: "no-notes".into(),
+                    phase: "pre-tool".into(),
+                    kind: "deny-args".into(),
+                    enabled: true,
+                    params: json!({"needle": "NOTES.md"}),
+                },
+            ],
+        };
+        let hooks = Hooks::from_config(&config).unwrap();
+        let mut request = request("测试");
+        request.history = vec![
+            AgentHistoryMessage {
+                role: "user".into(),
+                content: "一".into(),
+            },
+            AgentHistoryMessage {
+                role: "assistant".into(),
+                content: "二".into(),
+            },
+            AgentHistoryMessage {
+                role: "user".into(),
+                content: "三".into(),
+            },
+        ];
+        let (history, changed) = hooks.run_pre_step(1, &request.history).unwrap();
+        assert_eq!(history.len(), 3, "两条消息 + 一条场景提示");
+        assert_eq!(changed, vec!["keep-two".to_string(), "stage-note".to_string()]);
+        // pre-step 插件不应该在 request 相位报“只能装在 pre-step”。
+        hooks.run_request(1, &request).unwrap();
+        hooks.run_request_error(1, 0, "上游失败").unwrap();
+        let denied = hooks.run_pre_tool(1, &call("write")).unwrap();
+        assert!(denied.is_some(), "pre-tool 插件应只在自己的相位生效");
+        let result = ToolResult::success("read", json!({"ok": true}), 1);
+        hooks.run_post_tool(1, &call("read"), result).unwrap();
     }
 
     #[test]

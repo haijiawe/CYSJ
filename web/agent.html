@@ -484,6 +484,17 @@
                 <p class="board-empty">打开一个工作板后，这里会显示任务。</p>
               </div>
             </section>
+
+            <section class="board-complete-panel" id="boardCompletePanel" hidden aria-label="提交完成说明">
+              <div class="board-complete-head">
+                <span>完成任务：<strong id="boardCompleteTitle"></strong></span>
+              </div>
+              <textarea id="boardCompleteResult" rows="3" placeholder="这一任务完成了什么？会写进工作板。"></textarea>
+              <div class="board-complete-actions">
+                <button class="btn" id="boardCompleteCancel" type="button">取消</button>
+                <button class="btn primary" id="boardCompleteConfirm" type="button">提交完成</button>
+              </div>
+            </section>
           </div>
 
           <footer class="dialog-foot watch-dock-foot">
