@@ -477,3 +477,52 @@ async fn scene_update_round_trips_through_the_chat_header() {
     assert!(current["rendered"].as_str().unwrap().contains("码头"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn scene_update_advances_the_story_clock() {
+    use dimworld_domain::ChatFile;
+    let (store, dir) = new_test_store("scene-clock");
+    store
+        .save_chat("阿澈", "chat-clock", &ChatFile::default())
+        .unwrap();
+    let context = ToolContext {
+        actor_id: Some("阿澈".into()),
+        chat_id: Some("chat-clock".into()),
+        ..Default::default()
+    };
+    let tool = SceneUpdateTool {
+        store: store.clone(),
+    };
+    let first = tool
+        .call(
+            json!({"day": 2, "time_of_day": "黄昏", "advance_minutes": 60}),
+            &context,
+        )
+        .await
+        .expect("推进时钟应成功");
+    assert_eq!(first["story_time"], json!("第 2 天 夜晚 19:00"));
+    assert_eq!(first["clock_shift"]["minutes"], json!(60));
+    assert_eq!(first["scene"]["day"], json!(2.0));
+
+    // 再推 12 小时会跨到第 3 天早上。
+    let second = tool
+        .call(json!({"advance_minutes": 720}), &context)
+        .await
+        .expect("跨天推进应成功");
+    assert_eq!(second["clock_shift"]["crossed_days"], json!(1));
+    assert_eq!(second["scene"]["day"], json!(3.0));
+    assert_eq!(second["scene"]["time_of_day"], json!("清晨"));
+
+    // 越界参数必须挡住，不能把时钟推飞。
+    assert!(
+        tool.call(json!({"advance_minutes": 0}), &context)
+            .await
+            .is_err()
+    );
+    assert!(
+        tool.call(json!({"advance_minutes": 99_999}), &context)
+            .await
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

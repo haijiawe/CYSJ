@@ -3190,6 +3190,7 @@ impl Tool for SceneReadTool {
             "chat": chat_id,
             "exists": self.store.chat_exists(&character, &chat_id),
             "scene": scene,
+            "story_time": scene.story_time_label(),
             "rendered": scene.render(),
             "empty": scene.is_empty()
         }))
@@ -3206,12 +3207,13 @@ impl Tool for SceneUpdateTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec::new(
             "scene.update",
-            "更新当前会话的场景状态。未提供的字段保持原值；day 传 null 清除，字符串传空串清除，数组传 [] 清除。写操作需要 allow_write。",
+            "更新当前会话的场景状态。未提供的字段保持原值；day 传 null 清除，字符串传空串清除，数组传 [] 清除。advance_minutes 推进故事时钟（换场、等待、睡一觉都该用），返回推进前后的时间标签。写操作需要 allow_write。",
             json!({
                 "type": "object",
                 "properties": {
                     "day": {"type": ["number", "null"], "description": "故事内天数；null 表示清除"},
                     "time_of_day": {"type": "string", "description": "时段，如“清晨”“午夜前”"},
+                    "advance_minutes": {"type": "integer", "minimum": 1, "maximum": 44640, "description": "故事时钟向前推进多少分钟；跨午夜会自动涨一天"},
                     "location": {"type": "string", "description": "当前地点"},
                     "present": {"type": "array", "items": {"type": "string"}, "description": "在场角色 id；传 [] 清空"},
                     "recent_events": {"type": "array", "items": {"type": "string"}, "description": "近期事件；传 [] 清空"},
@@ -3273,6 +3275,32 @@ impl Tool for SceneUpdateTool {
         if arguments.get("notes").is_some() {
             scene.notes = optional_text_arg(&arguments, "notes").unwrap_or_default();
         }
+        // 手工写了 day/time_of_day 时以文字为准重建时钟；只给 advance_minutes
+        // 时才按分钟推进。两件事都做时先对齐文字，再往前推。
+        if arguments.get("day").is_some() || arguments.get("time_of_day").is_some() {
+            scene.clock_minutes = 0;
+            let clock = scene.story_clock();
+            let provided_text = arguments.get("time_of_day").is_some();
+            scene.set_story_clock(clock);
+            // 作者写的“午夜前”“天快亮”比标准时段更有味道，能认出来就保留原文。
+            if provided_text {
+                scene.time_of_day = optional_text_arg(&arguments, "time_of_day").unwrap_or_default();
+            }
+        }
+        let clock_shift = match arguments.get("advance_minutes") {
+            None | Some(Value::Null) => None,
+            Some(value) => {
+                let minutes = value.as_u64().ok_or_else(|| {
+                    ToolError::InvalidArguments("advance_minutes 必须是正整数".into())
+                })?;
+                if minutes == 0 || minutes > 44_640 {
+                    return Err(ToolError::InvalidArguments(
+                        "advance_minutes 必须在 1 到 44640（31 天）之间".into(),
+                    ));
+                }
+                Some(scene.advance_story_clock(minutes as u32))
+            }
+        };
         scene.updated_at_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|value| value.as_millis() as u64)
@@ -3286,6 +3314,8 @@ impl Tool for SceneUpdateTool {
             "character": character,
             "chat": chat_id,
             "scene": scene,
+            "story_time": scene.story_time_label(),
+            "clock_shift": clock_shift,
             "rendered": scene.render(),
             "empty": scene.is_empty()
         }))

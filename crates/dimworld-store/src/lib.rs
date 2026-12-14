@@ -15,6 +15,8 @@
 #[path = "cards/png.rs"]
 mod png_card;
 
+mod search_index;
+
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, OpenOptions, TryLockError};
 use std::io::{BufRead, BufReader, Write};
@@ -28,6 +30,7 @@ use dimworld_domain::{
     QuickReply, RegexRule, VariableStore, WorldInfoBook,
 };
 pub use png_card::{read_card_json, update_card_json, write_card_png};
+use search_index::{ChatRef, ChatTextCache};
 use serde::{Deserialize, Serialize};
 
 /// 记忆锁只负责同一进程内「先读后写」的顺序，持锁线程 panic 会让锁中毒，
@@ -266,6 +269,8 @@ pub struct Store {
     root: PathBuf,
     usage_lock: Arc<Mutex<()>>,
     memory_lock: Arc<Mutex<()>>,
+    /// 聊天正文的常驻索引。真源仍是 JSONL，这里只是省掉重复解析。
+    search_cache: Arc<Mutex<ChatTextCache>>,
 }
 
 impl Store {
@@ -274,6 +279,7 @@ impl Store {
             root: root.into(),
             usage_lock: Arc::new(Mutex::new(())),
             memory_lock: Arc::new(Mutex::new(())),
+            search_cache: Arc::new(Mutex::new(ChatTextCache::default())),
         };
         for dir in [
             store.characters_dir(),
@@ -713,30 +719,28 @@ impl Store {
         for card in self.list_characters()? {
             for chat_id in self.list_chats(&card.id)? {
                 let path = self.chat_path(&card.id, &chat_id);
+                let updated_at_ms = file_mtime_ms(&path);
+                if let Some(query) = query {
+                    let owner = ChatRef {
+                        kind: "character",
+                        character_id: Some(card.id.clone()),
+                        group_id: None,
+                        chat_id: chat_id.clone(),
+                        owner_name: card.name.clone(),
+                        updated_at_ms,
+                    };
+                    if let Some(hit) = self.search_chat_index(&path, query, owner) {
+                        hits.push(hit);
+                    }
+                    continue;
+                }
                 // 最近会话列表只需要 header（标题、hidden）和文件时间；
                 // 搜索才需要读完整消息。旧实现连 recent 也逐条解析全文，
                 // 冷启动时要扫几百个会话文件。
-                let (header, hidden, matched) = if query.is_some() {
-                    let chat = read_chat_file(&path)?;
-                    let hidden = chat.settings().hidden;
-                    let matched = collect_matches(&chat.messages, query);
-                    (chat.header, hidden, matched)
-                } else {
-                    let (header, hidden) = read_chat_header(&path)?;
-                    (header, hidden, (0, 0, String::new()))
-                };
+                let (header, hidden) = read_chat_header(&path)?;
                 if hidden {
                     continue;
                 }
-                if query.is_some() && matched.0 == 0 {
-                    continue;
-                }
-                let updated_at_ms = fs::metadata(&path)
-                    .and_then(|meta| meta.modified())
-                    .ok()
-                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                    .map(|duration| duration.as_millis() as u64)
-                    .unwrap_or(0);
                 let title = chat_title(&header, &chat_id);
                 hits.push(ChatSearchHit {
                     kind: "character".into(),
@@ -745,12 +749,12 @@ impl Store {
                     chat_id,
                     title,
                     owner_name: card.name.clone(),
-                    message_index: matched.1,
-                    matched_messages: matched.0,
-                    snippet: matched.2,
+                    message_index: 0,
+                    matched_messages: 0,
+                    snippet: String::new(),
                     updated_at_ms,
                 });
-                if query.is_none() && hits.len() >= limit * 4 {
+                if hits.len() >= limit * 4 {
                     continue;
                 }
             }
@@ -758,27 +762,25 @@ impl Store {
         for group in self.list_groups()? {
             for chat_id in self.list_group_chats(&group.id)? {
                 let path = self.group_chat_path(&group.id, &chat_id);
-                let (header, hidden, matched) = if query.is_some() {
-                    let chat = read_chat_file(&path)?;
-                    let hidden = chat.settings().hidden;
-                    let matched = collect_matches(&chat.messages, query);
-                    (chat.header, hidden, matched)
-                } else {
-                    let (header, hidden) = read_chat_header(&path)?;
-                    (header, hidden, (0, 0, String::new()))
-                };
+                let updated_at_ms = file_mtime_ms(&path);
+                if let Some(query) = query {
+                    let owner = ChatRef {
+                        kind: "group",
+                        character_id: None,
+                        group_id: Some(group.id.clone()),
+                        chat_id: chat_id.clone(),
+                        owner_name: group.name.clone(),
+                        updated_at_ms,
+                    };
+                    if let Some(hit) = self.search_chat_index(&path, query, owner) {
+                        hits.push(hit);
+                    }
+                    continue;
+                }
+                let (header, hidden) = read_chat_header(&path)?;
                 if hidden {
                     continue;
                 }
-                if query.is_some() && matched.0 == 0 {
-                    continue;
-                }
-                let updated_at_ms = fs::metadata(&path)
-                    .and_then(|meta| meta.modified())
-                    .ok()
-                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                    .map(|duration| duration.as_millis() as u64)
-                    .unwrap_or(0);
                 let title = chat_title(&header, &chat_id);
                 hits.push(ChatSearchHit {
                     kind: "group".into(),
@@ -787,14 +789,31 @@ impl Store {
                     chat_id,
                     title,
                     owner_name: group.name.clone(),
-                    message_index: matched.1,
-                    matched_messages: matched.0,
-                    snippet: matched.2,
+                    message_index: 0,
+                    matched_messages: 0,
+                    snippet: String::new(),
                     updated_at_ms,
                 });
             }
         }
         Ok(hits)
+    }
+
+    /// 走常驻正文索引检索一个会话。文件没了或解析不了就跳过，
+    /// 不让一个坏文件把整次检索带崩。
+    fn search_chat_index(
+        &self,
+        path: &Path,
+        query: &str,
+        owner: ChatRef,
+    ) -> Option<ChatSearchHit> {
+        let mut cache = memory_guard(&self.search_cache);
+        cache.search(path, query, owner)
+    }
+
+    /// 缓存规模，供诊断接口读取（会话数、缓存字符数）。
+    pub fn chat_index_stats(&self) -> (usize, usize) {
+        memory_guard(&self.search_cache).stats()
     }
 
     pub fn save_chat(
@@ -2432,33 +2451,14 @@ fn clip_snippet(text: &str) -> String {
     }
 }
 
-/// 返回（命中条数、最近命中下标、摘要）。
-fn collect_matches(messages: &[ChatMessage], query: Option<&str>) -> (usize, usize, String) {
-    let mut matched = 0usize;
-    let mut index = 0usize;
-    let mut snippet = String::new();
-    for (i, message) in messages.iter().enumerate() {
-        let text = message.active_text();
-        if text.trim().is_empty() {
-            continue;
-        }
-        match query {
-            Some(query) => {
-                if text.to_lowercase().contains(query) {
-                    matched += 1;
-                    index = i;
-                    if snippet.is_empty() {
-                        snippet = clip_snippet(text);
-                    }
-                }
-            }
-            None => {
-                index = i;
-                snippet = clip_snippet(text);
-            }
-        }
-    }
-    (matched, index, snippet)
+/// 文件修改时间（毫秒），拿不到就返回 0。排序只用于“最近”展示，不值得报错。
+fn file_mtime_ms(path: &Path) -> u64 {
+    fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn write_chat_file(path: &Path, chat: &ChatFile) -> Result<(), StoreError> {

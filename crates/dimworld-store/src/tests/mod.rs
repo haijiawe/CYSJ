@@ -878,6 +878,59 @@ fn search_and_recent_skip_hidden_chats() {
 }
 
 #[test]
+fn chat_search_index_reuses_text_and_sees_file_updates() {
+    let root = std::env::temp_dir().join(format!("dimworld-search-index-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    let card = CharacterCard {
+        id: "lyra".into(),
+        name: "Lyra".into(),
+        ..Default::default()
+    };
+    store.save_character_json(&card).unwrap();
+
+    let mut chat = ChatFile::default();
+    chat.header["chat_metadata"]["title"] = serde_json::json!("北境夜谈");
+    chat.messages
+        .push(ChatMessage::user("Traveler", "北境的灵根在夜里发亮。"));
+    store.save_chat("lyra", "night", &chat).unwrap();
+
+    let hits = store.search_chats("灵根", 10).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].matched_messages, 1);
+    assert_eq!(hits[0].message_index, 0);
+    assert_eq!(hits[0].title, "北境夜谈");
+    assert!(hits[0].snippet.contains("灵根"));
+
+    // 第二次命中同一个会话时必须复用缓存，而不是重建。
+    let cached = store.search_chats("灵根", 10).unwrap();
+    assert_eq!(cached.len(), 1);
+    let (entries, chars) = store.chat_index_stats();
+    assert_eq!(entries, 1, "同一个会话只应缓存一份正文");
+    assert!(chars > 0);
+
+    // 追加消息会改变长度和 mtime，索引必须重新解析，命中数跟着涨。
+    store
+        .append_chat_line(
+            "lyra",
+            "night",
+            &ChatMessage::assistant("Lyra", "灵根被带走了，只剩空匣。"),
+        )
+        .unwrap();
+    let updated = store.search_chats("灵根", 10).unwrap();
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0].matched_messages, 2);
+    assert_eq!(updated[0].message_index, 1);
+
+    // 大小写不敏感保持原语义。
+    store
+        .append_chat_line("lyra", "night", &ChatMessage::user("Traveler", "Moonlight again"))
+        .unwrap();
+    assert_eq!(store.search_chats("moonlight", 10).unwrap().len(), 1);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn generation_lease_is_exclusive_across_store_handles() {
     let root = std::env::temp_dir().join(format!("dimworld-lease-{}", Uuid::new_v4()));
     let first = Store::new(&root).unwrap();

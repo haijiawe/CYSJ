@@ -266,11 +266,17 @@ fn apply_update(chat: &mut ChatFile, body: ChatStateUpdate) -> Result<(), ApiErr
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SceneShift {
     pub from: String,
     pub to: String,
+    /// 换场顺带推进的故事时钟；跨午夜时 `crossed_days` 为 1。
+    pub clock: Option<dimworld_domain::ClockShift>,
 }
+
+/// 玩家换一次地点默认花掉的故事时间。真正的远行由导演或角色再用
+/// `scene.update.advance_minutes` 补，这里只保证“走两步”不会零成本。
+const TRAVEL_MINUTES: u32 = 20;
 
 /// 玩家这句话如果明确“走进/钻进/穿过/回到”某个地点，就在生成前把
 /// 场景地点推进到那里。不能等回复生成完再更新——否则角色会站在旧地点
@@ -305,11 +311,13 @@ pub(crate) fn apply_user_scene_cue_shift(chat: &mut ChatFile, input: &str) -> Op
         return None;
     }
     scene.location = destination.clone();
+    let clock = scene.advance_story_clock(TRAVEL_MINUTES);
     scene.updated_at_ms = dimworld_store::current_time_ms();
     chat.set_scene_state(&scene);
     Some(SceneShift {
         from,
         to: destination,
+        clock: Some(clock),
     })
 }
 
@@ -1217,6 +1225,7 @@ mod tests {
                     recent_events: vec!["雪停了".into(), "雪停了".into()],
                     notes: "炉火很旺".into(),
                     image_url: None,
+                    clock_minutes: 0,
                     updated_at_ms: 0,
                 },
                 beliefs: vec![
@@ -1325,6 +1334,32 @@ mod tests {
         assert_eq!(shift.from, "塔顶夹层");
         assert_eq!(shift.to, "大钟楼齿轮室");
         assert_eq!(chat.scene_state().unwrap().location, "大钟楼齿轮室");
+    }
+
+    #[test]
+    fn moving_between_places_costs_story_time() {
+        let mut chat = ChatFile::default();
+        let mut scene = SceneState {
+            location: "大钟楼齿轮室".into(),
+            time_of_day: "傍晚".into(),
+            day: Some(2.0),
+            ..Default::default()
+        };
+        scene.set_story_clock(1440 + 17 * 60 + 50);
+        chat.set_scene_state(&scene);
+
+        let shift = apply_user_scene_cue_shift(&mut chat, "我推门走进锅炉房。").unwrap();
+        let clock = shift.clock.expect("换场必须带时钟推进");
+        assert_eq!(clock.minutes, TRAVEL_MINUTES);
+        assert_eq!(clock.crossed_days, 0, "17:50 加 20 分钟还在同一天");
+        assert_eq!(clock.to_label, "第 2 天 黄昏 18:10");
+        let scene = chat.scene_state().unwrap();
+        assert_eq!(scene.location, "锅炉房");
+        assert_eq!(
+            scene.story_clock(),
+            1440 + 17 * 60 + 50 + TRAVEL_MINUTES as u64
+        );
+        assert_eq!(scene.time_of_day, "黄昏");
     }
 
     #[test]

@@ -1024,7 +1024,101 @@ pub struct SceneState {
     pub location_summary_counts: BTreeMap<String, usize>,
     /// 与本场状态绑定的场景图；由服务端生成或后台写入，不参与提示词。
     pub image_url: Option<String>,
+    /// 故事时钟：从第 1 天 00:00 起算的分钟数。`0` 表示还没建立，
+    /// 首次推进时从 `day` + `time_of_day` 的文字推算一次。
+    ///
+    /// 单独存分钟而不是只靠 `day: f64`，是因为“第 3 天 傍晚”到“第 3 天 深夜”
+    /// 用小数天表示会变成 3.6、3.9 这种读起来不像人话的数字；时钟以分钟为准，
+    /// `day` 只保留整数天，时段仍写自然语言。
+    pub clock_minutes: u64,
     pub updated_at_ms: u64,
+}
+
+/// 推进故事时钟的结果。只带可读标签和跨度，方便直接写进回响或前端提示。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClockShift {
+    pub from_minutes: u64,
+    pub to_minutes: u64,
+    /// 本次推进的分钟数。
+    pub minutes: u32,
+    /// 跨过了几个午夜。
+    pub crossed_days: u64,
+    pub from_label: String,
+    pub to_label: String,
+}
+
+impl Default for ClockShift {
+    fn default() -> Self {
+        Self {
+            from_minutes: 0,
+            to_minutes: 0,
+            minutes: 0,
+            crossed_days: 0,
+            from_label: String::new(),
+            to_label: String::new(),
+        }
+    }
+}
+
+/// 把自然语言时段折成分钟偏移。认不出来时按上午 9 点算，
+/// 因为“没写时间”通常是作者懒得写，而不是深夜。
+fn period_minutes(text: &str) -> u64 {
+    let text = text.trim();
+    if text.is_empty() {
+        return 9 * 60;
+    }
+    const TABLE: &[(&[&str], u64)] = &[
+        (&["深夜", "午夜", "子夜", "凌晨三", "三更"], 23 * 60),
+        (&["凌晨", "破晓前", "四更", "五更"], 4 * 60),
+        (&["黎明", "清晨", "早晨", "早上", "日出", "拂晓"], 6 * 60),
+        (&["上午", "辰时", "巳时"], 9 * 60),
+        (&["正午", "中午", "午时", "晌午"], 12 * 60),
+        (&["午后", "下午", "未时", "申时"], 14 * 60),
+        (&["黄昏", "傍晚", "日落", "酉时", "薄暮"], 18 * 60),
+        (&["夜晚", "夜里", "入夜", "晚上", "戌时", "亥时", "夜"], 20 * 60),
+    ];
+    for (words, minutes) in TABLE {
+        if words.iter().any(|word| text.contains(word)) {
+            return *minutes;
+        }
+    }
+    9 * 60
+}
+
+/// 分钟偏移 → 自然语言时段。边界按叙事习惯切，不按钟表整点切。
+fn period_label(minute_of_day: u64) -> &'static str {
+    match minute_of_day % 1440 {
+        0..=239 => "深夜",
+        240..=359 => "凌晨",
+        360..=539 => "清晨",
+        540..=659 => "上午",
+        660..=779 => "正午",
+        780..=1019 => "午后",
+        1020..=1139 => "黄昏",
+        1140..=1319 => "夜晚",
+        _ => "深夜",
+    }
+}
+
+/// “第 3 天 傍晚 18:40”；整点不写分钟，读起来更像小说。
+pub fn clock_label(minutes: u64) -> String {
+    let day = minutes / 1440 + 1;
+    let minute_of_day = minutes % 1440;
+    let hour = minute_of_day / 60;
+    let minute = minute_of_day % 60;
+    let period = period_label(minute_of_day);
+    if minute == 0 {
+        format!("第 {day} 天 {period} {hour}:00")
+    } else {
+        format!("第 {day} 天 {period} {hour}:{minute:02}")
+    }
+}
+
+/// “18:40”，只取钟点。
+pub fn clock_hhmm(minutes: u64) -> String {
+    let minute_of_day = minutes % 1440;
+    format!("{:02}:{:02}", minute_of_day / 60, minute_of_day % 60)
 }
 
 impl SceneState {
@@ -1125,6 +1219,47 @@ impl SceneState {
             && self.notes.trim().is_empty()
     }
 
+    /// 故事时钟的当前分钟数；旧数据按 `day` + 时段文字推算，不改状态。
+    pub fn story_clock(&self) -> u64 {
+        if self.clock_minutes > 0 {
+            return self.clock_minutes;
+        }
+        let day = self.day.filter(|day| *day >= 1.0).unwrap_or(1.0);
+        let day_offset = ((day - 1.0) * 1440.0).round().max(0.0) as u64;
+        let minutes = day_offset + period_minutes(&self.time_of_day);
+        // 完全没有时间线索时给一个像样的开场时刻，而不是午夜零点。
+        if minutes == 0 { 8 * 60 } else { minutes }
+    }
+
+    /// 直接设定故事时钟，并把 `day` / `time_of_day` 同步成可读形式。
+    pub fn set_story_clock(&mut self, minutes: u64) {
+        let minutes = if minutes == 0 { 8 * 60 } else { minutes };
+        self.clock_minutes = minutes;
+        let day = minutes / 1440 + 1;
+        self.day = Some(day as f64);
+        self.time_of_day = period_label(minutes % 1440).to_string();
+    }
+
+    /// 推进故事时钟，返回推进前后的可读标签。跨天时 `day` 跟着涨。
+    pub fn advance_story_clock(&mut self, minutes: u32) -> ClockShift {
+        let from = self.story_clock();
+        let to = from.saturating_add(minutes as u64);
+        self.set_story_clock(to);
+        ClockShift {
+            from_minutes: from,
+            to_minutes: to,
+            minutes,
+            crossed_days: (to / 1440).saturating_sub(from / 1440),
+            from_label: clock_label(from),
+            to_label: clock_label(to),
+        }
+    }
+
+    /// “第 3 天 傍晚 18:40”这种给人和模型看的时间标签。
+    pub fn story_time_label(&self) -> String {
+        clock_label(self.story_clock())
+    }
+
     /// 生成时注入系统提示词的紧凑文本。空状态返回空串。
     pub fn render(&self) -> String {
         if self.is_empty() {
@@ -1147,7 +1282,14 @@ impl SceneState {
             .collect::<Vec<_>>()
             .join(" · ");
         if !when.is_empty() {
-            lines.push(format!("时间：{when}"));
+            // 有时钟的场景补上具体时刻，模型才知道赶路花了多久。
+            if self.clock_minutes > 0 && self.clock_minutes % 1440 != 0 {
+                lines.push(format!("时间：{when}（{}）", clock_hhmm(self.clock_minutes)));
+            } else {
+                lines.push(format!("时间：{when}"));
+            }
+        } else if self.clock_minutes > 0 {
+            lines.push(format!("时间：{}", clock_label(self.clock_minutes)));
         }
         if !self.location.trim().is_empty() {
             lines.push(format!("地点：{}", self.location.trim()));

@@ -24,6 +24,7 @@ pub mod kernel;
 pub mod mcp;
 #[path = "mcp/config.rs"]
 pub mod mcp_config;
+pub mod metrics;
 pub mod planner;
 #[path = "sandbox/process.rs"]
 pub mod process_sandbox;
@@ -357,7 +358,10 @@ impl ToolRegistry {
             .ok_or_else(|| AgentError::UnknownTool(name.to_string()))?;
         let started = std::time::Instant::now();
         let result = tool.call(arguments, context).await;
-        let duration_ms = started.elapsed().as_millis() as u64;
+        let elapsed = started.elapsed();
+        // 工具名进指标，长测后能直接看出哪个工具最贵、哪个老失败。
+        metrics::observe(&format!("tool.{name}"), elapsed, result.is_ok());
+        let duration_ms = elapsed.as_millis() as u64;
         match result {
             Ok(output) => Ok(ToolResult::success(name, output, duration_ms)),
             Err(err) => Ok(ToolResult::failure(

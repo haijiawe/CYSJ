@@ -740,3 +740,42 @@ fn scene_location_summaries_normalize_place_aliases() {
     scene.actor_locations.insert("aida".into(), "锅炉房".into());
     assert!(!scene.is_empty());
 }
+
+#[test]
+fn story_clock_advances_across_midnight_and_stays_readable() {
+    let mut scene = SceneState::default();
+    scene.day = Some(3.0);
+    scene.time_of_day = "傍晚".into();
+    // 旧数据没有 clock_minutes，按文字推算：第 3 天 18:00。
+    assert_eq!(scene.story_clock(), 2 * 1440 + 18 * 60);
+    assert_eq!(scene.story_time_label(), "第 3 天 黄昏 18:00");
+
+    let shift = scene.advance_story_clock(8 * 60);
+    assert_eq!(shift.crossed_days, 1);
+    assert_eq!(scene.day, Some(4.0));
+    assert_eq!(scene.time_of_day, "深夜");
+    assert_eq!(scene.story_clock(), 3 * 1440 + 2 * 60);
+    assert!(shift.to_label.starts_with("第 4 天"));
+
+    // 同一天内推进不涨天数，正午边界按叙事习惯归到“正午”。
+    let mut noon = SceneState::default();
+    noon.set_story_clock(1440 + 11 * 60 + 30);
+    assert_eq!(noon.time_of_day, "正午");
+    let shift = noon.advance_story_clock(90);
+    assert_eq!(shift.crossed_days, 0);
+    assert_eq!(noon.day, Some(2.0));
+    assert_eq!(noon.time_of_day, "午后");
+
+    // 渲染出的场景块带出具体时刻，模型才能感觉“过了多久”。
+    noon.location = "钟楼".into();
+    let rendered = noon.render();
+    assert!(rendered.contains("（13:00）"), "{rendered}");
+}
+
+#[test]
+fn scene_clock_labels_cover_periods() {
+    assert_eq!(clock_label(0), "第 1 天 深夜 0:00");
+    assert_eq!(clock_label(6 * 60), "第 1 天 清晨 6:00");
+    assert_eq!(clock_label(1440 + 20 * 60 + 5), "第 2 天 夜晚 20:05");
+}
+

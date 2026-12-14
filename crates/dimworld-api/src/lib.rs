@@ -468,6 +468,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/admin.html", get(legacy_admin_page))
         .route("/ui-layout.html", get(layout_page))
         .route("/api/health", get(health))
+        .route("/api/metrics", get(metrics))
         .route("/api/server", get(server_info))
         .route("/api/usage", get(get_usage))
         .route("/api/agent/run", post(agent::run))
@@ -1591,6 +1592,22 @@ async fn health() -> Json<Health> {
         ok: true,
         service: "dimworld-rust".into(),
     })
+}
+
+/// 本地运行指标：工具耗时、检索耗时、压缩次数、检索索引规模。
+/// 只输出数字，不含聊天内容；重启清零。
+async fn metrics(State(state): State<Arc<ApiState>>) -> Json<serde_json::Value> {
+    let snapshot = dimworld_agent::metrics::snapshot();
+    let (indexed_chats, indexed_chars) = state.engine.store.chat_index_stats();
+    Json(serde_json::json!({
+        "uptime_secs": snapshot.uptime_secs,
+        "counters": snapshot.counters,
+        "timings": snapshot.timings,
+        "chat_index": {
+            "chats": indexed_chats,
+            "chars": indexed_chars,
+        },
+    }))
 }
 
 /// 显式给 `/` 一个 handler：`nest` 之后内层 fallback 不保证生效，

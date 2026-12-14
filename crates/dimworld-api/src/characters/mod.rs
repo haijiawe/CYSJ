@@ -422,11 +422,13 @@ pub(crate) async fn search_chats(
     if q.trim().is_empty() {
         return Ok(Json(Vec::new()));
     }
-    let hits = state
+    let started = std::time::Instant::now();
+    let result = state
         .engine
         .store
-        .search_chats(&q, query.limit.unwrap_or(30))
-        .map_err(ApiError::from_store)?;
+        .search_chats(&q, query.limit.unwrap_or(30));
+    dimworld_agent::metrics::observe("chat.search", started.elapsed(), result.is_ok());
+    let hits = result.map_err(ApiError::from_store)?;
     Ok(Json(hits))
 }
 

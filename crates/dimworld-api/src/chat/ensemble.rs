@@ -4644,6 +4644,14 @@ async fn prepare_offscreen_tick(
     if let Some(goal) = super::generate::actor_goal_note(state, &target.actor_id) {
         note = format!("{note}\n\n{goal}");
     }
+    // 分线时间必须和主线对齐：玩家在路上花了二十分钟，这边也该是二十分钟后，
+    // 不能一边天黑一边还在吃早饭。
+    if let Some(scene) = chat.scene_state() {
+        note = format!(
+            "{note}\n\n[故事时间] 现在是{}。这段时间的流逝对所有人是同一份，不要写回更早的时刻。",
+            scene.story_time_label()
+        );
+    }
     if let Some(offscreen) = director::offscreen_for(&chat, &card.name) {
         note = format!("{note}\n\n{offscreen}");
     }

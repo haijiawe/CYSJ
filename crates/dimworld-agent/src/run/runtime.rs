@@ -427,6 +427,7 @@ impl AgentRuntime {
                 let cooling = compaction_failed_at
                     .is_some_and(|at| steps.len() < at + config.keep_recent_steps.max(2));
                 if enough_steps && !cooling && estimate > config.trigger_tokens() {
+                    crate::metrics::bump("compaction.triggered");
                     let to_step = steps.len() - config.keep_recent_steps;
                     let from_step = compacted_steps;
                     emit(
