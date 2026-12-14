@@ -3185,14 +3185,15 @@ impl Tool for SceneReadTool {
             .load_chat(&character, &chat_id)
             .map_err(|err| ToolError::Failed(err.to_string()))?;
         let scene = chat.scene_state().unwrap_or_default();
+        let story_time = chat.settings().story_time_enabled;
         Ok(json!({
             "character": character,
             "chat": chat_id,
             "exists": self.store.chat_exists(&character, &chat_id),
             "scene": scene,
-            "story_time": scene.story_time_label(),
-            "pending_beats": crate::director::pending_beats_view(&chat),
-            "rendered": scene.render(),
+            "story_time": if story_time { json!(scene.story_time_label()) } else { Value::Null },
+            "pending_beats": if story_time { crate::director::pending_beats_view(&chat) } else { Vec::<Value>::new() },
+            "rendered": scene.render_with_time(story_time),
             "empty": scene.is_empty()
         }))
     }
@@ -3335,10 +3336,10 @@ impl Tool for SceneUpdateTool {
             "character": character,
             "chat": chat_id,
             "scene": scene,
-            "story_time": scene.story_time_label(),
+            "story_time": if story_time { json!(scene.story_time_label()) } else { Value::Null },
             "clock_shift": clock_shift,
             "fired_beats": fired_beats,
-            "rendered": scene.render(),
+            "rendered": scene.render_with_time(story_time),
             "empty": scene.is_empty()
         }))
     }
