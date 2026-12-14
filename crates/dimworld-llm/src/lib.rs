@@ -877,11 +877,27 @@ impl ModelPort for OpenAiCompatible {
         let url = format!("{}/chat/completions", self.base_url);
         let response = self
             .client
-            .post(url)
+            .post(&url)
             .bearer_auth(&self.api_key)
             .json(&build_request_body(&request))
             .send()
             .await?;
+        let status = response.status().as_u16();
+        if matches!(status, 400 | 422) {
+            let text = response.text().await?;
+            if rejects_stream_options(status, &text) {
+                tracing::warn!(status, "上游不认 stream_options，去掉 usage 请求后重试");
+                let retry = self
+                    .client
+                    .post(&url)
+                    .bearer_auth(&self.api_key)
+                    .json(&build_request_body_without_usage(&request))
+                    .send()
+                    .await?;
+                return ensure_success(retry).await;
+            }
+            return Err(LlmError::Upstream(status, text));
+        }
         ensure_success(response).await
     }
 
@@ -1060,11 +1076,27 @@ impl ModelPort for TextCompletion {
         let url = format!("{}/completions", self.base_url);
         let response = self
             .client
-            .post(url)
+            .post(&url)
             .bearer_auth(&self.api_key)
             .json(&build_text_completion_body(&request))
             .send()
             .await?;
+        let status = response.status().as_u16();
+        if matches!(status, 400 | 422) {
+            let text = response.text().await?;
+            if rejects_stream_options(status, &text) {
+                tracing::warn!(status, "上游不认 stream_options，去掉 usage 请求后重试");
+                let retry = self
+                    .client
+                    .post(&url)
+                    .bearer_auth(&self.api_key)
+                    .json(&build_text_completion_body_without_usage(&request))
+                    .send()
+                    .await?;
+                return ensure_success_with(retry, parse_text_completion_sse).await;
+            }
+            return Err(LlmError::Upstream(status, text));
+        }
         ensure_success_with(response, parse_text_completion_sse).await
     }
 }
@@ -1201,7 +1233,22 @@ fn openai_messages(messages: &[InMessage]) -> Vec<Value> {
         .collect()
 }
 
+/// OpenAI 兼容协议只有带上 `stream_options.include_usage` 才会在流末尾补一帧
+/// `usage`。不带这帧时 token 记账只能靠估算，校准也永远拿不到样本。
 fn build_request_body(request: &ChatRequest) -> Value {
+    build_chat_body(request, true)
+}
+
+fn build_request_body_without_usage(request: &ChatRequest) -> Value {
+    build_chat_body(request, false)
+}
+
+/// 老版本 OpenAI 兼容实现会把 `stream_options` 当未知字段直接 400。
+fn rejects_stream_options(status: u16, body: &str) -> bool {
+    matches!(status, 400 | 422) && body.contains("stream_options")
+}
+
+fn build_chat_body(request: &ChatRequest, include_usage: bool) -> Value {
     let mut body = json!({
         "model": request.model,
         "messages": openai_messages(&request.messages),
@@ -1211,6 +1258,9 @@ fn build_request_body(request: &ChatRequest) -> Value {
         "frequency_penalty": request.frequency_penalty,
         "presence_penalty": request.presence_penalty,
     });
+    if include_usage {
+        body["stream_options"] = json!({"include_usage": true});
+    }
     if let Some(max) = request.max_tokens {
         body["max_tokens"] = json!(max);
     }
@@ -1278,6 +1328,14 @@ fn flatten_prompt(messages: &[InMessage]) -> String {
 }
 
 fn build_text_completion_body(request: &ChatRequest) -> Value {
+    build_text_body(request, true)
+}
+
+fn build_text_completion_body_without_usage(request: &ChatRequest) -> Value {
+    build_text_body(request, false)
+}
+
+fn build_text_body(request: &ChatRequest, include_usage: bool) -> Value {
     let mut body = json!({
         "model": request.model,
         "prompt": flatten_prompt(&request.messages),
@@ -1287,6 +1345,9 @@ fn build_text_completion_body(request: &ChatRequest) -> Value {
         "frequency_penalty": request.frequency_penalty,
         "presence_penalty": request.presence_penalty,
     });
+    if include_usage {
+        body["stream_options"] = json!({"include_usage": true});
+    }
     if let Some(max) = request.max_tokens {
         body["max_tokens"] = json!(max);
     }
@@ -2059,6 +2120,30 @@ mod tests {
         assert_eq!(body["max_tokens"], 300);
         assert_eq!(body["stop"][0], "\nUser:");
         assert_eq!(body["messages"][1]["name"], "example_user");
+    }
+
+    #[test]
+    fn request_body_asks_for_usage_frame() {
+        let request = sample_request();
+        let body = build_request_body(&request);
+        assert_eq!(body["stream_options"]["include_usage"], true);
+        let bare = build_request_body_without_usage(&request);
+        assert!(bare.get("stream_options").is_none());
+        let text = build_text_completion_body(&request);
+        assert_eq!(text["stream_options"]["include_usage"], true);
+        let text_bare = build_text_completion_body_without_usage(&request);
+        assert!(text_bare.get("stream_options").is_none());
+    }
+
+    #[test]
+    fn only_4xx_complaining_about_stream_options_triggers_fallback() {
+        assert!(rejects_stream_options(
+            400,
+            r#"{"error":{"message":"Unrecognized request argument supplied: stream_options"}}"#
+        ));
+        assert!(rejects_stream_options(422, "unknown field stream_options"));
+        assert!(!rejects_stream_options(400, "context length exceeded"));
+        assert!(!rejects_stream_options(500, "stream_options boom"));
     }
 
     fn sample_tool() -> ChatToolSpec {
