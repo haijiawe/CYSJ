@@ -1,4 +1,4 @@
-//! 暗场导演：决定群聊的舞台要不要变。
+﻿//! 暗场导演：决定群聊的舞台要不要变。
 //!
 //! 它不是角色，不直接对用户说话。它只输出一个动作和一条舞台注。普通
 //! `/generate` 在选发言者前跑，注直接给当前发言者；多演员 `/scene` 在一轮
@@ -132,6 +132,9 @@ struct TimedBeat {
     /// 不能塞进当前场景——否则换到酒馆还能“看见”码头灯灭，变成全知。
     #[serde(default)]
     location: String,
+    /// 可选的天气变化。节拍就是“到点起雾/转雨”时，触发那一刻同时改天气。
+    #[serde(default)]
+    weather: Option<String>,
 }
 
 fn default_task_status() -> String {
@@ -881,6 +884,11 @@ async fn run_with_options(
         "group": group.name,
         "scene": &state.scene,
         "time": &state.time,
+        // 当前天气给导演看，免得它每轮都把同一场雨重新宣布一遍。
+        "weather": chat
+            .scene_state()
+            .map(|scene| scene.weather)
+            .unwrap_or_default(),
         "present": &state.present,
         "members": members,
         "scenario": clip(group.scenario.as_deref().unwrap_or(""), scenario_limit),
@@ -1048,6 +1056,10 @@ async fn run_with_options(
         );
     }
     mirror_clock_label(chat, &mut state);
+    // 天气是叙事状态，不是随机气象：导演可以按剧情改，代码只负责保存。
+    if let Some(weather) = apply_weather(chat, &value) {
+        tracing::debug!(weather = %weather, "导演改了天气");
+    }
     // 排“到点必发生”的世界节拍：只有已经建立故事时钟的会话才排，
     // 否则没有时间基准，节拍会被立刻触发或永远不触发。
     if let Some(scene) = chat.scene_state()
@@ -1527,6 +1539,29 @@ const MAX_PENDING_BEATS: usize = 6;
 /// 排期最多看七天；再远的世界事件，到那一步再说，记忆也留不住。
 const MAX_BEAT_AHEAD_MINUTES: u64 = 7 * 24 * 60;
 
+/// 天气由导演按剧情改，只收短句。`null`/空串表示“没变”，不是放晴——
+/// 模型会把可选字段默认写成 null，若把 null 当放晴，天气每轮都会被清掉。
+/// 真要放晴就写「放晴」这样的短句。
+fn apply_weather(chat: &mut ChatFile, value: &Value) -> Option<String> {
+    let weather = value
+        .get("weather")?
+        .as_str()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    if weather.is_empty() || weather.chars().count() > 40 {
+        return None;
+    }
+    let mut scene = chat.scene_state().unwrap_or_default();
+    if scene.weather.trim() == weather {
+        return None;
+    }
+    scene.weather = weather.clone();
+    scene.updated_at_ms = dimworld_store::current_time_ms();
+    chat.set_scene_state(&scene);
+    Some(weather)
+}
+
 /// 导演排“到点必然发生”的世界节拍。只认相对分钟数，绝对时刻由代码算，
 /// 免得模型算错日期。文本在排期时一次写好，触发时零调用。
 /// `location` 是排期时玩家所在的地点，用来保证触发时不会跨地点串线。
@@ -1560,6 +1595,12 @@ fn schedule_beats(state: &mut DirectorState, value: &Value, now_minutes: u64, lo
             at_minutes,
             text: clip(text, 120),
             location: location.to_string(),
+            weather: item
+                .get("weather")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| clip(value, 40)),
         });
     }
     state.pending_beats.sort_by_key(|beat| beat.at_minutes);
@@ -1604,6 +1645,12 @@ fn fire_due_beats_into(chat: &mut ChatFile, state: &mut DirectorState) -> Vec<St
         };
         if here {
             scene.recent_events.push(clip(&beat.text, 120));
+            // 节拍本身就是天气变化时，到点这一刻天气跟着改。
+            if let Some(weather) = beat.weather.as_deref().map(str::trim)
+                && !weather.is_empty()
+            {
+                scene.weather = clip(weather, 40);
+            }
         } else if !beat.location.trim().is_empty() {
             // 只按地点保存，不写进当前场景：换到酒馆不能“看见”码头灯灭。
             let existing = scene.location_summary(&beat.location).unwrap_or("").to_string();
@@ -1659,6 +1706,7 @@ pub(crate) fn pending_beats_view(chat: &ChatFile) -> Vec<Value> {
                 "at_minutes": beat.at_minutes,
                 "at": format!("第 {day} 天 {:02}:{:02}", minute_of_day / 60, minute_of_day % 60),
                 "location": beat.location,
+                "weather": beat.weather,
                 "text": beat.text,
             })
         })
@@ -1709,6 +1757,7 @@ fn director_system_prompt() -> &'static str {
 17. 世界不能只围着玩家转。每轮在 offscreen 里给 0–3 个“这一拍没开口、也没被点名”的角色写暗线：他做了什么、下一步打算什么。只写可观察动作、选择或准备，不写内心独白；不改变时间、地点、在场和公开账本；不替玩家做决定。没有合适人选就输出空数组。
 18. offscreen 的 name 必须与 members 里的名字完全一致；同一角色每轮最多一条，不要重复上一轮已经写过的动作。这些内容只有该角色自己下次开口时知道，其他角色和玩家都不知道。
 19. timed_beats 只排“到点必然发生、和玩家此刻是否行动无关”的世界事件：换岗、宵禁、潮汐、钟声、巡逻队经过。文本必须写成可观察的具体事件，不写内心、不写玩家反应。in_minutes 用相对分钟（1 到 10080），最多一次排 3 条，也不要重复已经排过的。玩家能改变结果的事不要排成节拍，交给 add_event。
+20. 天气归你管，你是这个世界的天道：只有天气真的变了才写 weather（1 到 16 字，如「细雨转急」「起了白雾」「雪停了」），没变就省略，不要每轮重复同一场雨。同一场天气要维持住，只有在换场、时间跳跃、剧情转折或节拍到点时才改；天气是背景，不是每拍都要升级的主角。写可感知的天气，不写比喻长句，不替玩家写感受。放晴也要写出来（如「放晴」「云开」），不要用 null 表示；没变就整个字段省略。要「到点起雾/转雨」，把 weather 放进 timed_beats 那一条，到点由代码改；玩家不在那个地点时，只改那个地方的天气，不动当前场景。天气要服从季节、地点和已有设定：海边不会突然下雪，地窖里看不见雨。
 
 输出格式：
 {
@@ -1716,8 +1765,9 @@ fn director_system_prompt() -> &'static str {
   "reason": "一句话，为什么现在动/不动",
   "visibility": "player_senses|character_line|environment",
   "time_advance_minutes": 0,
+  "weather": "可选，天气真的变了才写，如：细雨转急；放晴写：放晴；没变省略",
   "timed_beats": [
-    {"in_minutes": 90, "text": "九十个自然分钟后必然发生的可观察事件"}
+    {"in_minutes": 90, "text": "九十个自然分钟后必然发生的可观察事件", "weather": "可选，这条节拍本身是天气变化时写"}
   ],
   "payload": {},
   "offscreen": [
@@ -3098,6 +3148,54 @@ mod tests {
         assert_eq!(reloaded.pending_beats.len(), 1);
         assert_eq!(reloaded.pending_beats[0].text, "天亮前起雾。");
         assert!(drain_due_beats(&mut chat).is_empty());
+    }
+
+    #[test]
+    fn director_weather_follows_the_story_and_ignores_null() {
+        let mut chat = clocked_chat(600);
+        assert_eq!(
+            apply_weather(&mut chat, &json!({"weather": "细雨转急"})).as_deref(),
+            Some("细雨转急")
+        );
+        assert_eq!(chat.scene_state().unwrap().weather, "细雨转急");
+        // 同一场雨不重复写，也不重复落盘。
+        assert!(apply_weather(&mut chat, &json!({"weather": "细雨转急"})).is_none());
+        // 模型把可选字段默认写成 null 时不能清天气。
+        assert!(apply_weather(&mut chat, &json!({"weather": null})).is_none());
+        assert_eq!(chat.scene_state().unwrap().weather, "细雨转急");
+        // 真要放晴，写一个可感知的短句。
+        assert_eq!(
+            apply_weather(&mut chat, &json!({"weather": "放晴"})).as_deref(),
+            Some("放晴")
+        );
+        assert_eq!(chat.scene_state().unwrap().weather, "放晴");
+        // 过长的不收，防止把一段描写塞进天气字段。
+        let long = "雨".repeat(60);
+        assert!(apply_weather(&mut chat, &json!({"weather": long})).is_none());
+        assert_eq!(chat.scene_state().unwrap().weather, "放晴");
+    }
+
+    #[test]
+    fn beat_can_turn_the_weather_when_it_fires_in_place() {
+        let mut chat = clocked_chat(600);
+        let mut state = DirectorState::default();
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [{
+                "in_minutes": 10,
+                "text": "海面上起了白雾，栈桥尽头先看不清了。",
+                "weather": "浓白海雾"
+            }]}),
+            600,
+            "码头",
+        );
+        let mut scene = chat.scene_state().unwrap();
+        scene.advance_story_clock(10);
+        chat.set_scene_state(&scene);
+        assert_eq!(fire_due_beats_into(&mut chat, &mut state), vec!["海面上起了白雾，栈桥尽头先看不清了。"]);
+        let scene = chat.scene_state().unwrap();
+        assert_eq!(scene.weather, "浓白海雾");
+        assert!(scene.recent_events.iter().any(|event| event.contains("白雾")));
     }
 
     #[test]

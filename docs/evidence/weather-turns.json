@@ -1,0 +1,38 @@
+﻿[
+    {
+        "turn":  1,
+        "clock":  565,
+        "period":  "上午",
+        "weather":  "云层压低压灰，海风转急",
+        "place":  "码头",
+        "events":  0,
+        "reply_len":  106
+    },
+    {
+        "turn":  2,
+        "clock":  568,
+        "period":  "上午",
+        "weather":  "风转急，浪头拍上栈桥",
+        "place":  "码头",
+        "events":  0,
+        "reply_len":  98
+    },
+    {
+        "turn":  3,
+        "clock":  569,
+        "period":  "上午",
+        "weather":  "风转急，浪头拍上栈桥",
+        "place":  "码头",
+        "events":  0,
+        "reply_len":  88
+    },
+    {
+        "turn":  4,
+        "clock":  571,
+        "period":  "上午",
+        "weather":  "风转急，浪头拍上栈桥",
+        "place":  "码头",
+        "events":  0,
+        "reply_len":  130
+    }
+]

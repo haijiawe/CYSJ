@@ -752,6 +752,11 @@ fn detect_scene_destination(input: &str) -> Option<String> {
                     }
                 }
             }
+            // “我回码头了”“进酒馆吧”这种口语，地名后面粘着语气词；
+            // 不剥掉会得到“码头了”，和“码头”被当成两个地点，POV 和节拍隔离都会错。
+            destination = destination
+                .trim_end_matches(|c: char| "了啦吧呢啊呀哦嘛呗哈".contains(c))
+                .trim();
             if destination.chars().count() <= 24
                 && PLACE_SUFFIXES
                     .iter()
@@ -1142,6 +1147,7 @@ fn parse_json_object(text: &str) -> Result<serde_json::Value, ApiError> {
 
 fn normalize_scene(mut scene: SceneState) -> SceneState {
     scene.time_of_day = clip(scene.time_of_day.trim(), 80);
+    scene.weather = clip(scene.weather.trim(), 40);
     scene.location = clip(scene.location.trim(), 200);
     let mut locations = BTreeMap::new();
     for (actor_id, location) in std::mem::take(&mut scene.actor_locations) {
@@ -1228,6 +1234,7 @@ mod tests {
                 scene: SceneState {
                     day: Some(2.5),
                     time_of_day: " 傍晚 ".into(),
+                    weather: " 细雪 ".into(),
                     location: " 北境旅店 ".into(),
                     present: vec!["lyra".into(), " lyra ".into(), "".into()],
                     actor_locations: BTreeMap::new(),
@@ -1330,6 +1337,12 @@ mod tests {
             Some("钟楼")
         );
         assert_eq!(detect_scene_destination("我抬手示意工人把灯压暗。"), None);
+        // 口语语气词不能粘进地点名，否则“码头了”会和“码头”分成两个地点。
+        assert_eq!(
+            detect_scene_destination("渔船，我回码头了。").as_deref(),
+            Some("码头")
+        );
+        assert_eq!(detect_scene_destination("我先去酒馆吧。").as_deref(), Some("酒馆"));
 
         let mut chat = ChatFile::default();
         assert!(apply_user_scene_cue(&mut chat, "我钻进旧巷道。"));

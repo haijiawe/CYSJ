@@ -1009,6 +1009,9 @@ pub struct SceneState {
     /// 故事内天数，可带小数；`None` 表示还没定。
     pub day: Option<f64>,
     pub time_of_day: String,
+    /// 当前天气，短句（“细雨”“起了白雾”）。由导演或节拍改，代码只负责
+    /// 保存和渲染，不做自动气象模拟——天气是叙事，不是随机数。
+    pub weather: String,
     pub location: String,
     /// 在场角色 id；群聊里用来对照导演 present。
     pub present: Vec<String>,
@@ -1207,6 +1210,7 @@ impl SceneState {
     pub fn is_empty(&self) -> bool {
         self.day.is_none()
             && self.time_of_day.trim().is_empty()
+            && self.weather.trim().is_empty()
             && self.location.trim().is_empty()
             && self.present.is_empty()
             && self.actor_locations.is_empty()
@@ -1290,6 +1294,9 @@ impl SceneState {
             }
         } else if self.clock_minutes > 0 {
             lines.push(format!("时间：{}", clock_label(self.clock_minutes)));
+        }
+        if !self.weather.trim().is_empty() {
+            lines.push(format!("天气：{}", self.weather.trim()));
         }
         if !self.location.trim().is_empty() {
             lines.push(format!("地点：{}", self.location.trim()));

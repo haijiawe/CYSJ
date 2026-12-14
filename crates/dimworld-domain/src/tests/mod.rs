@@ -768,8 +768,11 @@ fn story_clock_advances_across_midnight_and_stays_readable() {
 
     // 渲染出的场景块带出具体时刻，模型才能感觉“过了多久”。
     noon.location = "钟楼".into();
+    noon.weather = "细雨".into();
     let rendered = noon.render();
     assert!(rendered.contains("（13:00）"), "{rendered}");
+    assert!(rendered.contains("天气：细雨"), "{rendered}");
+    assert!(rendered.contains("地点：钟楼"), "{rendered}");
 }
 
 #[test]
