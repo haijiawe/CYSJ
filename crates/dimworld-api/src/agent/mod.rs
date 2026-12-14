@@ -1636,12 +1636,16 @@ pub async fn subagent_tree(
         let mut nodes = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut queue = std::collections::VecDeque::new();
+        let mut root_exists = false;
         queue.push_back((root.clone(), None::<String>, None::<String>, None::<String>));
         while let Some((run_id, parent, name, label)) = queue.pop_front() {
             if !seen.insert(run_id.clone()) {
                 continue;
             }
             let run = store.get(&run_id)?;
+            if parent.is_none() {
+                root_exists = run.is_some();
+            }
             nodes.push(json!({
                 "run_id": run_id.clone(),
                 "parent_run_id": parent,
@@ -1662,7 +1666,7 @@ pub async fn subagent_tree(
                 ));
             }
         }
-        Ok::<_, RunStoreError>(nodes)
+        Ok::<_, RunStoreError>((root_exists, nodes))
     })
     .await
     .map_err(|err| {
@@ -1672,6 +1676,10 @@ pub async fn subagent_tree(
         )
     })?
     .map_err(run_store_error)?;
+    let (root_exists, nodes) = nodes;
+    if !root_exists {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "运行不存在"));
+    }
     Ok(Json(json!({
         "root": id,
         "count": nodes.len(),

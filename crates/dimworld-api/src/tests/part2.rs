@@ -3464,3 +3464,36 @@ async fn project_watch_write_task_is_explicit_and_approval_aware() {
     assert_eq!(body["read_only"], false);
     assert!(body["approvals"].as_array().is_some_and(Vec::is_empty));
 }
+
+#[tokio::test]
+async fn subagent_tree_returns_404_for_unknown_run_and_one_node_for_root() {
+    use dimworld_agent::{AgentRun, AgentStatus, AgentUsage, FileAgentRunStore};
+    let app = new_lyra_app(Arc::new(EmptyModel));
+    let (status, body) = call(&app, Method::GET, "/api/agent/runs/ghost/subagents", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    let run = AgentRun {
+        id: "tree-root".into(),
+        goal: "看看家谱".into(),
+        status: AgentStatus::Completed,
+        answer: None,
+        steps: Vec::new(),
+        usage: AgentUsage::default(),
+        tool_calls: 0,
+        error: None,
+        started_at_ms: 0,
+        finished_at_ms: 1,
+        limits: None,
+        context_note: None,
+        compacted_steps: 0,
+        child_usage: None,
+    };
+    FileAgentRunStore::new(app.store.root().join("agent_runs"))
+        .save(&run)
+        .unwrap();
+    let (status, body) = call(&app, Method::GET, "/api/agent/runs/tree-root/subagents", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["count"], 1);
+    assert_eq!(body["nodes"][0]["run_id"], "tree-root");
+    assert_eq!(body["nodes"][0]["status"], "completed");
+}
