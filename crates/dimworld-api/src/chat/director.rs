@@ -633,6 +633,29 @@ fn scene_name_from_scene_text(text: &str) -> Option<String> {
     }
 }
 
+/// 单聊第一次生成时把场景地点补上：`scene_state` 里没有地点就用 header
+/// 的 `scene` 或开场 `[场景]` 里的地名。世界节拍要按地点绑，地点为空
+/// 就只能当全局事件，换场时会把旧地点的事漏到新地点。
+pub(crate) fn seed_scene_location(chat: &mut ChatFile) -> Option<String> {
+    if chat
+        .scene_state()
+        .map(|scene| !scene.location.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let name = single_scene_name(chat);
+    let name = name.trim();
+    if name.is_empty() || name == "未标注" {
+        return None;
+    }
+    let mut scene = chat.scene_state().unwrap_or_default();
+    scene.location = clip(name, 80);
+    scene.updated_at_ms = dimworld_store::current_time_ms();
+    chat.set_scene_state(&scene);
+    Some(scene.location)
+}
+
 /// 单聊导演的原始冲突。优先用聊天里的场景 system，其次场景备注，
 /// 最后才回落到角色卡 scenario；否则新场景会被卡片自带的旧场景带偏。
 fn single_premise(chat: &ChatFile, card: &CharacterCard) -> String {
@@ -1571,12 +1594,17 @@ fn fire_due_beats_into(chat: &mut ChatFile, state: &mut DirectorState) -> Vec<St
     let current = scene.location.trim().to_string();
     let mut fired = Vec::new();
     for beat in due {
-        let here = beat.location.trim().is_empty()
-            || current.is_empty()
-            || crate::scene::same_place(&beat.location, &current);
+        // 两边都有地点时按 same_place 比；一边为空就只认同为空。
+        // 这样“排期时还没地点”的节拍，在玩家换到有名字的新地点后不会
+        // 被当成“这里发生的事”塞进新场景。
+        let here = if beat.location.trim().is_empty() || current.is_empty() {
+            beat.location.trim().is_empty() && current.is_empty()
+        } else {
+            crate::scene::same_place(&beat.location, &current)
+        };
         if here {
             scene.recent_events.push(clip(&beat.text, 120));
-        } else {
+        } else if !beat.location.trim().is_empty() {
             // 只按地点保存，不写进当前场景：换到酒馆不能“看见”码头灯灭。
             let existing = scene.location_summary(&beat.location).unwrap_or("").to_string();
             let covered = scene.location_summary_count(&beat.location);
@@ -2977,6 +3005,35 @@ mod tests {
     }
 
     #[test]
+    fn beat_from_unlabeled_scene_does_not_leak_after_moving() {
+        // 排期时场景还没有地点（旧单聊）：玩家换到有名字的新地点后，
+        // 这条节拍不能当成“这里发生的事”出现在新场景里。
+        let mut chat = clocked_chat(400);
+        let mut scene = chat.scene_state().unwrap();
+        scene.location.clear();
+        chat.set_scene_state(&scene);
+
+        let mut state = DirectorState::default();
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [{"in_minutes": 5, "text": "旧地方的门响了一声。"}]}),
+            400,
+            "",
+        );
+        let mut scene = chat.scene_state().unwrap();
+        scene.location = "镇上的酒馆".into();
+        scene.advance_story_clock(10);
+        chat.set_scene_state(&scene);
+
+        let fired = fire_due_beats_into(&mut chat, &mut state);
+        assert_eq!(fired, vec!["旧地方的门响了一声。"]);
+        assert!(
+            chat.scene_state().unwrap().recent_events.is_empty(),
+            "新地点不该听见旧地方的门响"
+        );
+    }
+
+    #[test]
     fn beats_never_fire_without_a_story_clock() {
         // 旧会话没有分钟时钟：不能凭“现在”触发，否则节拍会瞬间全放。
         let mut chat = ChatFile::default();
@@ -3041,6 +3098,30 @@ mod tests {
         assert_eq!(reloaded.pending_beats.len(), 1);
         assert_eq!(reloaded.pending_beats[0].text, "天亮前起雾。");
         assert!(drain_due_beats(&mut chat).is_empty());
+    }
+
+    #[test]
+    fn seed_scene_location_uses_opening_scene_name_once() {
+        let mut chat = ChatFile::default();
+        chat.messages.push(ChatMessage::system(
+            "场景",
+            "[场景] 夜，灯楼后·旧丹房。窗纸破了一角。",
+        ));
+        assert_eq!(
+            seed_scene_location(&mut chat).as_deref(),
+            Some("夜，灯楼后·旧丹房")
+        );
+        // 已有地点不覆盖。
+        assert!(seed_scene_location(&mut chat).is_none());
+        assert_eq!(
+            chat.scene_state().unwrap().location,
+            "夜，灯楼后·旧丹房"
+        );
+
+        // 没有任何场景线索时不硬写“未标注”，也不凭空造场景。
+        let mut bare = ChatFile::default();
+        assert!(seed_scene_location(&mut bare).is_none());
+        assert!(bare.scene_state().is_none());
     }
 
     #[test]

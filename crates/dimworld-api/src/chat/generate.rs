@@ -113,6 +113,9 @@ pub(crate) async fn generate(
         .store
         .load_chat(&character_id, &chat_id)
         .map_err(ApiError::from_store)?;
+    // 第一次生成时场景往往还没有地点：先从聊天 header、[场景] 系统消息里
+    // 补一个，后面的世界节拍才有地点可绑，换场时才能按地点隔离。
+    director::seed_scene_location(&mut chat);
     // 玩家明确说“走进/钻进/穿过/回到某地”时，生成前就把地点推进过去；
     // 这样这一拍的提示词和演员站位都在新场景，而不是慢一拍。
     let scene_changed = scene::apply_user_scene_cue(&mut chat, request.user_input.trim());
