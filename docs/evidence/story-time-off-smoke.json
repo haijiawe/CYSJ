@@ -1,0 +1,61 @@
+﻿{
+    "reply2":  "石阶底下的风是湿的。我把袖口往下拽了拽，银辫扫过肩，两步并一步踩下最后三阶，骨片在脚踝上叮地响了一声。\n血顺着木板缝往湖里渗。拐角桩子上蹲着个擦刀的人，抹布蹭一下，刀面亮一下。\n我走过去，脚一横，踩住他手边那截缆绳。\n“别急着擦。这摊血，昨夜里谁倒的？”",
+    "chat":  "huanggu_lan/notimecheck-20261215000730",
+    "before":  {
+                   "day":  null,
+                   "time_of_day":  "",
+                   "weather":  "",
+                   "location_weather":  {
+
+                                        },
+                   "location":  "",
+                   "present":  [
+
+                               ],
+                   "actor_locations":  {
+
+                                       },
+                   "recent_events":  [
+
+                                     ],
+                   "notes":  "",
+                   "location_summaries":  {
+
+                                          },
+                   "location_summary_counts":  {
+
+                                               },
+                   "image_url":  null,
+                   "clock_minutes":  0,
+                   "updated_at_ms":  0
+               },
+    "reply1":  "杯子在台面上滑出半圈，我伸手按住它。\n“谁准你坐的。”\n指尖在杯沿敲了两下。酒保还没来。我把鹿骨哨往台面那头又推了推，往你那边瞥一眼。\n“先答我——祭坛散了以后，你看见黑潮教的人往哪边走了？”",
+    "after":  {
+                  "day":  null,
+                  "time_of_day":  "",
+                  "weather":  "",
+                  "location_weather":  {
+
+                                       },
+                  "location":  "码头",
+                  "present":  [
+                                  "岚"
+                              ],
+                  "actor_locations":  {
+
+                                      },
+                  "recent_events":  [
+
+                                    ],
+                  "notes":  "",
+                  "location_summaries":  {
+
+                                         },
+                  "location_summary_counts":  {
+
+                                              },
+                  "image_url":  null,
+                  "clock_minutes":  0,
+                  "updated_at_ms":  1797264463354
+              }
+}
