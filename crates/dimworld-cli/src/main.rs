@@ -561,10 +561,13 @@ async fn main() -> anyhow::Result<()> {
         policy,
     ));
     let model: Arc<dyn dimworld_llm::ModelPort> = model_router;
-    // 未显式指定窗口时按模型族推断；认不出的模型给保守值——窗口估大会让
-    // 摘要永不触发，最后整轮被上游 400 打回，比提前摘要糟得多。
+    // 窗口优先级：显式参数 > 端点自报（/models 的 context_length）> 模型族推断 > 保守回退。
+    // 端点自报最可信：同样是 128K 的模型，也有把窗口开到 1M 的部署，猜不出来。
+    // 认不出的模型给保守值——窗口估大会让摘要永不触发，最后整轮被上游 400 打回。
     let (max_context, window_source) = if args.max_context > 0 {
         (args.max_context, "flag")
+    } else if let Some(reported) = discover_context_window(&model, &args.model).await {
+        (reported, "provider")
     } else if let Some(hint) = dimworld_prompt::context_window_hint(&args.model) {
         (hint, "model")
     } else {
@@ -1026,4 +1029,53 @@ fn load_calibration(
             dimworld_prompt::TokenizerCalibration::for_model(model)
         }
     }
+}
+
+/// 问一次端点"这个模型多大窗口"。拿不到（离线、协议不支持、模型不在目录里）
+/// 就返回 None，交给模型族推断兜底。3 秒超时，启动不能被它拖住。
+async fn discover_context_window(
+    model: &Arc<dyn dimworld_llm::ModelPort>,
+    id: &str,
+) -> Option<usize> {
+    let catalog = tokio::time::timeout(std::time::Duration::from_secs(3), model.list_models())
+        .await
+        .ok()?
+        .ok()?;
+    let wanted = id.trim().to_ascii_lowercase();
+    if wanted.is_empty() {
+        return None;
+    }
+    // 目录里的 id 常带自己的厂商前缀（工作台写 workbuddy-ai/xxx，端点报
+    // workbuddy/xxx 或 auto/xxx），所以还要按最后一段模型名匹配。
+    let tail = wanted.rsplit('/').next().unwrap_or(&wanted).to_string();
+    let matched: Vec<&dimworld_llm::ModelCatalogEntry> = catalog
+        .iter()
+        .filter(|entry| {
+            let other = entry.id.to_ascii_lowercase();
+            if other.is_empty() {
+                return false;
+            }
+            other == wanted
+                || other.ends_with(&wanted)
+                || wanted.ends_with(&other)
+                || other.rsplit('/').next() == Some(tail.as_str())
+        })
+        .collect();
+    if matched.is_empty() {
+        return None;
+    }
+    // 同族多条命中时取最小窗口：宁可早摘要，也不要按最大的那个把 prompt 撑爆。
+    let best = matched
+        .iter()
+        .flat_map(|entry| {
+            [
+                entry.context_length,
+                entry.context_window,
+                entry.max_input_tokens,
+            ]
+        })
+        .flatten()
+        .filter(|value| (8_000..=4_194_304).contains(value))
+        .min()?;
+    Some(best as usize)
 }

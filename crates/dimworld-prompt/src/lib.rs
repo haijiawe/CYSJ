@@ -433,13 +433,10 @@ pub fn context_window_hint(model: &str) -> Option<usize> {
     {
         return Some(200_000);
     }
-    if has(&[
-        "gpt-4o",
-        "gpt-4.1",
-        "gpt-4-turbo",
-        "gpt-4-1106",
-        "gpt-4-0125",
-    ]) {
+    if has(&["gpt-4.1"]) {
+        return Some(1_047_576);
+    }
+    if has(&["gpt-4o", "gpt-4-turbo", "gpt-4-1106", "gpt-4-0125"]) {
         return Some(128_000);
     }
     if has(&["gpt-3.5"]) {
@@ -447,6 +444,10 @@ pub fn context_window_hint(model: &str) -> Option<usize> {
     }
     if has(&["gpt-4"]) {
         return Some(8_192);
+    }
+    // 名字里自带 1m 的部署（qwen2.5-1m 之类）确实开到了百万级。
+    if has(&["-1m", "_1m", "1m-"]) {
+        return Some(1_000_000);
     }
     if has(&[
         "deepseek", "qwen", "llama", "mistral", "glm", "kimi", "moonshot",

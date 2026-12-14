@@ -139,7 +139,7 @@ node tools/smoke-workflows.mjs --local-skills <技能根目录>
 
 - **usage 帧不再被丢**：OpenAI 兼容端点在 `[DONE]` 前会单独发一帧 `{"choices":[],"usage":{...}}`，之前被当成空块忽略，于是 `reply.usage` 永远是 `None`，记账、每日额度、校准全都只能用估算值。现在解析成 `ChatDelta::Usage`，记账用上游真实 token 数。
 - **估算比例可校准**：每次上游返回 `usage.prompt_tokens`，就用它除以本轮 prompt 的估算值，EWMA 收进 `data/tokenizer-calibration.json`（`estimate_scale`，默认 1.0），下次启动生效。`/api/server` 的 `estimate_scale` / `tokenizer_samples` 可以直接看到学到的乘子和样本数；`tokenizer_exact` 不会因此变成 true。
-- **窗口不再靠拍的 512K**：不传 `--max-context` 时按模型族推断（`context_window_hint`），认不出来的模型回落到 131072。窗口估大比估小危险得多：估大会让自动摘要永不触发，最后整轮被上游 400 打回。
+- **窗口不靠猜**：不传 `--max-context` 时按四档解析——启动先拉一次 `GET /v1/models`，端点自报的 `context_length` / `context_window` / `max_input_tokens` 优先（同族多条命中取最小值）；端点不报才按模型族推断（`context_window_hint`：gemini 1M、claude / o 系 200K、gpt-4.1 1M、gpt-4o 128K、deepseek / qwen 等 128K、名字带 `1m` 的按 1M）；再不行回落 131072。启动日志会打 `model / max_context / window_source`（`flag` / `provider` / `model` / `fallback`）说明这一档是从哪来的。
 
 想强制用精确编码，可以显式传 `--tokenizer o200k` / `cl100k`；对不上模型时它只是更贵，不会更准。
 
