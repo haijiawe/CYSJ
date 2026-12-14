@@ -316,6 +316,7 @@
   border-bottom:1px solid var(--line);
 }
 .scene-strip .rule{width:16px}
+.scene-strip #sceneWhen{color:var(--muted);white-space:nowrap;max-width:34ch;overflow:hidden;text-overflow:ellipsis}
 .messages{padding:24px 40px 8px}
 .msg{max-width:var(--stage-max);margin-bottom:18px}
 .composer-wrap{padding:0 40px 16px}
@@ -828,7 +829,7 @@
   .chat-actions{display:none}
   .scene-strip{padding-inline:12px;flex-wrap:nowrap;min-height:0}
   .scene-strip .place{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .scene-strip .rule,.scene-strip #sceneChat,.scene-strip #sceneWorld,.scene-strip #sceneModel{display:none}
+  .scene-strip .rule,.scene-strip #sceneChat,.scene-strip #sceneWorld,.scene-strip #sceneModel,.scene-strip #sceneWhen{display:none}
   .scene-right{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;gap:5px}
   .chat-select,.scene-right .new-chat-btn,.scene-right .usage-chip,.scene-right .next-scene-btn{
     min-width:40px;min-height:40px;
@@ -887,6 +888,7 @@ body.agent-stage-open .scene-strip .rule,
 body.agent-stage-open #sceneChat,
 body.agent-stage-open #sceneWorld,
 body.agent-stage-open #sceneModel,
+body.agent-stage-open #sceneWhen,
 body.agent-stage-open #usageChip{display:none}
 body.agent-stage-open .scene-right{margin-left:auto}
 body.agent-stage-open .chat-head{padding:0 14px;gap:8px}

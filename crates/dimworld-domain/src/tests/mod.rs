@@ -776,6 +776,48 @@ fn story_clock_advances_across_midnight_and_stays_readable() {
 }
 
 #[test]
+fn weather_follows_the_place_and_remembers_each_sky() {
+    let mut scene = SceneState::default();
+    scene.location = "码头".into();
+    scene.set_weather_at("码头", "细雨");
+    assert_eq!(scene.weather, "细雨");
+    assert_eq!(scene.weather_at("码头"), Some("细雨"));
+
+    // 换到没记录过的酒馆：同一片天继续罩着，并记到酒馆。
+    scene.location = "酒馆".into();
+    scene.adopt_location_weather();
+    assert_eq!(scene.weather, "细雨");
+    assert_eq!(scene.weather_at("酒馆"), Some("细雨"));
+
+    // 天道让山里下雪：当前在酒馆，不该被山里的雪影响。
+    scene.set_weather_at("山口", "大雪");
+    assert_eq!(scene.weather, "细雨");
+
+    // 回码头恢复码头那场雨；去山口换成雪；再回酒馆还是雨。
+    scene.location = "码头".into();
+    scene.adopt_location_weather();
+    assert_eq!(scene.weather, "细雨");
+    scene.location = "山口".into();
+    scene.adopt_location_weather();
+    assert_eq!(scene.weather, "大雪");
+    scene.location = "酒馆".into();
+    scene.adopt_location_weather();
+    assert_eq!(scene.weather, "细雨");
+
+    // 地点别名归一，不会为“山口·垭口”再存一份。
+    assert_eq!(scene.weather_at("山口·垭口"), Some("大雪"));
+    scene.location = "山口·垭口".into();
+    scene.adopt_location_weather();
+    assert_eq!(scene.weather, "大雪");
+    assert_eq!(scene.location_weather.len(), 3);
+
+    // 清掉当前地点的天气后，不会在下次换场时又冒出来。
+    scene.clear_weather_at("山口·垭口");
+    assert_eq!(scene.weather, "");
+    assert_eq!(scene.weather_at("山口"), None);
+}
+
+#[test]
 fn scene_clock_labels_cover_periods() {
     assert_eq!(clock_label(0), "第 1 天 深夜 0:00");
     assert_eq!(clock_label(6 * 60), "第 1 天 清晨 6:00");

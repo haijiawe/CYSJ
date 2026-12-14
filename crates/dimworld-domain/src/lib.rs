@@ -1012,6 +1012,10 @@ pub struct SceneState {
     /// 当前天气，短句（“细雨”“起了白雾”）。由导演或节拍改，代码只负责
     /// 保存和渲染，不做自动气象模拟——天气是叙事，不是随机数。
     pub weather: String,
+    /// 按地点记住的天气。键是地点，值是那里的天气短句；换到某地时恢复
+    /// 当地天气，让“山里下雪、城里晴”成立。`weather` 始终是当前地点的
+    /// 镜像，渲染和提示词只读 `weather`。
+    pub location_weather: BTreeMap<String, String>,
     pub location: String,
     /// 在场角色 id；群聊里用来对照导演 present。
     pub present: Vec<String>,
@@ -1171,6 +1175,78 @@ impl SceneState {
             .unwrap_or(0)
     }
 
+    /// 某个地点记住的天气；地点别名按 `same_place` 归一。
+    pub fn weather_at(&self, location: &str) -> Option<&str> {
+        let location = location.trim();
+        if location.is_empty() {
+            return None;
+        }
+        self.location_weather
+            .iter()
+            .find(|(known, _)| same_place(known, location))
+            .map(|(_, weather)| weather.trim())
+            .filter(|weather| !weather.is_empty())
+    }
+
+    /// 把天气记到某个地点。地点为空时只改当前镜像，不进表。
+    /// 地点就是当前场景时，`weather` 同步成同一个值。
+    pub fn set_weather_at(&mut self, location: &str, weather: &str) {
+        let weather = weather.trim();
+        if weather.is_empty() {
+            return;
+        }
+        let location = location.trim();
+        if location.is_empty() {
+            self.weather = weather.to_string();
+            return;
+        }
+        let key = self
+            .location_weather
+            .keys()
+            .find(|known| same_place(known, location))
+            .cloned()
+            .unwrap_or_else(|| location.to_string());
+        self.location_weather
+            .insert(key, weather.to_string());
+        if self.location.trim().is_empty() || same_place(location, &self.location) {
+            self.weather = weather.to_string();
+        }
+    }
+
+    /// 清掉某个地点记住的天气；地点是当前场景时同时清空 `weather`。
+    /// 不传地点（空串）只清当前镜像，历史地点保留。
+    pub fn clear_weather_at(&mut self, location: &str) {
+        let location = location.trim();
+        if !location.is_empty() {
+            self.location_weather
+                .retain(|known, _| !same_place(known, location));
+        }
+        if location.is_empty()
+            || self.location.trim().is_empty()
+            || same_place(location, &self.location)
+        {
+            self.weather.clear();
+        }
+    }
+
+    /// 换地点后把当前天气切换成新地点记住的那一份；新地点没有记录时，
+    /// 把现在的天气记到新地点，表示同一片天继续罩着这里。
+    pub fn adopt_location_weather(&mut self) {
+        let location = self.location.trim().to_string();
+        if location.is_empty() {
+            return;
+        }
+        match self.weather_at(&location).map(str::to_string) {
+            Some(weather) if !weather.is_empty() => self.weather = weather,
+            _ => {
+                let current = self.weather.trim().to_string();
+                if !current.is_empty() {
+                    self.set_weather_at(&location, &current);
+                }
+            }
+        }
+    }
+
     /// 把某个角色钉在指定地点；空地点不写，避免把“不知道”写成场景。
     pub fn pin_actor(&mut self, actor_id: &str, location: &str) {
         let actor_id = actor_id.trim();
@@ -1211,6 +1287,7 @@ impl SceneState {
         self.day.is_none()
             && self.time_of_day.trim().is_empty()
             && self.weather.trim().is_empty()
+            && self.location_weather.is_empty()
             && self.location.trim().is_empty()
             && self.present.is_empty()
             && self.actor_locations.is_empty()

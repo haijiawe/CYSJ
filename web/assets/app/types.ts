@@ -262,6 +262,11 @@ export interface ChatHeader {
     dimworld_mind?: { actors?: Record<string, MindCard> };
     dimworld_scene_state?: {
       location?: string;
+      weather?: string;
+      clock_minutes?: number;
+      day?: number;
+      time_of_day?: string;
+      location_weather?: Record<string, string>;
       actor_locations?: Record<string, string>;
       present?: string[];
       [key: string]: unknown;

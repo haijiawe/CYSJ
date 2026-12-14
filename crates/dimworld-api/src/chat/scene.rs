@@ -320,6 +320,8 @@ pub(crate) fn apply_user_scene_cue_shift(chat: &mut ChatFile, input: &str) -> Op
     }
     let minutes = travel_minutes(chat);
     scene.location = destination.clone();
+    // 天气跟着地点走：回到码头就恢复码头那场雨，进山就换成山里的雪。
+    scene.adopt_location_weather();
     let clock = scene.advance_story_clock(minutes);
     scene.updated_at_ms = dimworld_store::current_time_ms();
     chat.set_scene_state(&scene);
@@ -1149,6 +1151,7 @@ fn normalize_scene(mut scene: SceneState) -> SceneState {
     scene.time_of_day = clip(scene.time_of_day.trim(), 80);
     scene.weather = clip(scene.weather.trim(), 40);
     scene.location = clip(scene.location.trim(), 200);
+    normalize_scene_weather(&mut scene);
     let mut locations = BTreeMap::new();
     for (actor_id, location) in std::mem::take(&mut scene.actor_locations) {
         let actor_id = clip(actor_id.trim(), 120);
@@ -1166,6 +1169,32 @@ fn normalize_scene(mut scene: SceneState) -> SceneState {
     scene.present = dedupe_trimmed(scene.present, 40, 80);
     scene.recent_events = dedupe_trimmed(scene.recent_events, 30, 500);
     scene
+}
+
+/// 天气按地点存：键和值都要裁剪，空值丢掉；当前场景的 `weather` 是
+/// `location_weather` 里那一格的镜像——手填了天气就写回表，没填就恢复
+/// 当地上次的天气。
+fn normalize_scene_weather(scene: &mut SceneState) {
+    let mut weather_by_place = BTreeMap::new();
+    for (place, weather) in std::mem::take(&mut scene.location_weather) {
+        let place = clip(place.trim(), 200);
+        let weather = clip(weather.trim(), 40);
+        if place.is_empty() || weather.is_empty() {
+            continue;
+        }
+        weather_by_place.insert(place, weather);
+        if weather_by_place.len() >= 200 {
+            break;
+        }
+    }
+    scene.location_weather = weather_by_place;
+    if !scene.weather.trim().is_empty() {
+        let place = scene.location.trim().to_string();
+        let weather = scene.weather.trim().to_string();
+        scene.set_weather_at(&place, &weather);
+    } else {
+        scene.adopt_location_weather();
+    }
 }
 
 fn normalize_beliefs(beliefs: Vec<ActorBelief>) -> Result<Vec<ActorBelief>, ApiError> {
@@ -1235,6 +1264,7 @@ mod tests {
                     day: Some(2.5),
                     time_of_day: " 傍晚 ".into(),
                     weather: " 细雪 ".into(),
+                    location_weather: BTreeMap::new(),
                     location: " 北境旅店 ".into(),
                     present: vec!["lyra".into(), " lyra ".into(), "".into()],
                     actor_locations: BTreeMap::new(),
@@ -1271,6 +1301,12 @@ mod tests {
         let scene = chat.scene_state().unwrap();
         assert_eq!(scene.time_of_day, "傍晚");
         assert_eq!(scene.location, "北境旅店");
+        assert_eq!(scene.weather, "细雪");
+        assert_eq!(
+            scene.weather_at("北境旅店"),
+            Some("细雪"),
+            "手填的天气要记到当前地点，换场后才能恢复"
+        );
         assert_eq!(scene.present, vec!["lyra"]);
         assert_eq!(scene.recent_events, vec!["雪停了"]);
         assert!(scene.updated_at_ms > 0);

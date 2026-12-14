@@ -3214,7 +3214,7 @@ impl Tool for SceneUpdateTool {
                 "properties": {
                     "day": {"type": ["number", "null"], "description": "故事内天数；null 表示清除"},
                     "time_of_day": {"type": "string", "description": "时段，如“清晨”“午夜前”"},
-                    "weather": {"type": "string", "description": "天气短句，如“细雨转急”“起了白雾”；空串清除"},
+                    "weather": {"type": "string", "description": "当前地点的天气短句，如“细雨转急”“起了白雾”；空串清除，换地点时会自动恢复当地天气"},
                     "advance_minutes": {"type": "integer", "minimum": 1, "maximum": 44640, "description": "故事时钟向前推进多少分钟；跨午夜会自动涨一天"},
                     "location": {"type": "string", "description": "当前地点"},
                     "present": {"type": "array", "items": {"type": "string"}, "description": "在场角色 id；传 [] 清空"},
@@ -3260,11 +3260,19 @@ impl Tool for SceneUpdateTool {
         if arguments.get("time_of_day").is_some() {
             scene.time_of_day = optional_text_arg(&arguments, "time_of_day").unwrap_or_default();
         }
-        if arguments.get("weather").is_some() {
-            scene.weather = optional_text_arg(&arguments, "weather").unwrap_or_default();
-        }
         if arguments.get("location").is_some() {
             scene.location = optional_text_arg(&arguments, "location").unwrap_or_default();
+            // 换地点先恢复当地天气，再允许本调用用 weather 覆盖它。
+            scene.adopt_location_weather();
+        }
+        if arguments.get("weather").is_some() {
+            let weather = optional_text_arg(&arguments, "weather").unwrap_or_default();
+            if weather.trim().is_empty() {
+                scene.clear_weather_at(&scene.location.clone());
+            } else {
+                let place = scene.location.clone();
+                scene.set_weather_at(&place, &weather);
+            }
         }
         if let Some(present) = text_list_arg(&arguments, "present")? {
             scene.present = present;
