@@ -316,7 +316,7 @@
   border-bottom:1px solid var(--line);
 }
 .scene-strip .rule{width:16px}
-.scene-strip #sceneWhen{color:var(--muted);white-space:nowrap;max-width:34ch;overflow:hidden;text-overflow:ellipsis}
+.scene-strip #sceneWhen{color:var(--muted);white-space:nowrap;max-width:60ch;overflow:hidden;text-overflow:ellipsis}
 .messages{padding:24px 40px 8px}
 .msg{max-width:var(--stage-max);margin-bottom:18px}
 .composer-wrap{padding:0 40px 16px}
