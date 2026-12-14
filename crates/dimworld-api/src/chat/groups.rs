@@ -1000,6 +1000,34 @@ pub(crate) async fn generate_group(
     } else {
         apply_regex_rules(&rules, request.user_input.trim(), RegexTarget::UserInput)
     };
+    // 普通群聊回合也按玩家明确的移动推进场景：单聊、群聊、群场景共用同一套
+    // 地点与时钟规则。先换场再跑导演，导演和演员看到的就是新地点的时间。
+    if !is_continue {
+        let previous_scene = chat
+            .scene_state()
+            .map(|scene| scene.location.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                group
+                    .scene_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+            })
+            .unwrap_or_default();
+        if let Some(shift) = super::scene::apply_user_scene_cue_shift(&mut chat, &user_input) {
+            let from = if shift.from.trim().is_empty() {
+                previous_scene
+            } else {
+                shift.from
+            };
+            // 没单独定位的成员留在旧地点；谁在这一拍声明 move_to 谁才跟过去。
+            super::scene::pin_actors_to_location(&mut chat, &group.members, &from);
+            // 换场推进了故事时钟：到点的世界节拍当场落地。
+            super::director::drain_due_beats(&mut chat);
+        }
+    }
     // 暗场导演：默认关闭；CLI `--director` 或 `dimworld_DIRECTOR=1` 时在角色生成前做一次小决策。
     // 它只改 chat header 里的导演状态，并把一条舞台注交给当前发言者的上下文。
     let director_turn = if is_continue {

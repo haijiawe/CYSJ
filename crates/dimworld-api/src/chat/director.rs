@@ -128,6 +128,10 @@ struct TimedBeat {
     /// 绝对故事分钟数（从第 1 天 00:00 起算）。
     at_minutes: u64,
     text: String,
+    /// 排期时所在的地点。触发时玩家不在那里，就只能写进该地点的本地摘要，
+    /// 不能塞进当前场景——否则换到酒馆还能“看见”码头灯灭，变成全知。
+    #[serde(default)]
+    location: String,
 }
 
 fn default_task_status() -> String {
@@ -1027,7 +1031,8 @@ async fn run_with_options(
         && scene.clock_minutes > 0
     {
         let now_minutes = scene.story_clock();
-        schedule_beats(&mut state, &value, now_minutes);
+        let location = scene.location.clone();
+        schedule_beats(&mut state, &value, now_minutes, &location);
     }
     // 导演可能编出不在 cast 里的名字；暗线只能落在本场真实角色身上。
     let mut known_names: Vec<String> = state
@@ -1501,10 +1506,12 @@ const MAX_BEAT_AHEAD_MINUTES: u64 = 7 * 24 * 60;
 
 /// 导演排“到点必然发生”的世界节拍。只认相对分钟数，绝对时刻由代码算，
 /// 免得模型算错日期。文本在排期时一次写好，触发时零调用。
-fn schedule_beats(state: &mut DirectorState, value: &Value, now_minutes: u64) {
+/// `location` 是排期时玩家所在的地点，用来保证触发时不会跨地点串线。
+fn schedule_beats(state: &mut DirectorState, value: &Value, now_minutes: u64, location: &str) {
     let Some(items) = value.get("timed_beats").and_then(Value::as_array) else {
         return;
     };
+    let location = location.trim();
     for item in items.iter().take(3) {
         let offset = item
             .get("in_minutes")
@@ -1529,26 +1536,27 @@ fn schedule_beats(state: &mut DirectorState, value: &Value, now_minutes: u64) {
         state.pending_beats.push(TimedBeat {
             at_minutes,
             text: clip(text, 120),
+            location: location.to_string(),
         });
     }
     state.pending_beats.sort_by_key(|beat| beat.at_minutes);
     state.pending_beats.truncate(MAX_PENDING_BEATS);
 }
 
-fn take_due_beats(state: &mut DirectorState, now_minutes: u64) -> Vec<String> {
+fn take_due_beats(state: &mut DirectorState, now_minutes: u64) -> Vec<TimedBeat> {
     let (due, rest): (Vec<TimedBeat>, Vec<TimedBeat>) = state
         .pending_beats
         .drain(..)
         .partition(|beat| beat.at_minutes <= now_minutes);
     state.pending_beats = rest;
-    let texts: Vec<String> = due.into_iter().map(|beat| beat.text).collect();
-    for text in &texts {
-        state.events.push(text.clone());
+    for beat in &due {
+        state.events.push(beat.text.clone());
     }
-    texts
+    due
 }
 
-/// 把已经到点的节拍写进场景“最近发生”，演员下一拍就能看到。
+/// 把已经到点的节拍落地：玩家还在原地就写进场景“最近发生”；人已经不在了，
+/// 就只写进那个地点的本地摘要，等玩家回去时才可能知道。
 fn fire_due_beats_into(chat: &mut ChatFile, state: &mut DirectorState) -> Vec<String> {
     let Some(mut scene) = chat.scene_state() else {
         return Vec::new();
@@ -1558,10 +1566,36 @@ fn fire_due_beats_into(chat: &mut ChatFile, state: &mut DirectorState) -> Vec<St
     }
     let due = take_due_beats(state, scene.clock_minutes);
     if due.is_empty() {
-        return due;
+        return Vec::new();
     }
-    for text in &due {
-        scene.recent_events.push(clip(text, 120));
+    let current = scene.location.trim().to_string();
+    let mut fired = Vec::new();
+    for beat in due {
+        let here = beat.location.trim().is_empty()
+            || current.is_empty()
+            || crate::scene::same_place(&beat.location, &current);
+        if here {
+            scene.recent_events.push(clip(&beat.text, 120));
+        } else {
+            // 只按地点保存，不写进当前场景：换到酒馆不能“看见”码头灯灭。
+            let existing = scene.location_summary(&beat.location).unwrap_or("").to_string();
+            let covered = scene.location_summary_count(&beat.location);
+            let merged = if existing.is_empty() {
+                beat.text.clone()
+            } else {
+                format!("{existing}\n{}", beat.text)
+            };
+            let merged: String = merged
+                .chars()
+                .rev()
+                .take(600)
+                .collect::<Vec<char>>()
+                .into_iter()
+                .rev()
+                .collect();
+            scene.set_location_summary(&beat.location, &merged, covered);
+        }
+        fired.push(beat.text);
     }
     if scene.recent_events.len() > 20 {
         let drop = scene.recent_events.len() - 20;
@@ -1569,7 +1603,7 @@ fn fire_due_beats_into(chat: &mut ChatFile, state: &mut DirectorState) -> Vec<St
     }
     scene.updated_at_ms = dimworld_store::current_time_ms();
     chat.set_scene_state(&scene);
-    due
+    fired
 }
 
 /// 任何时间推进之后调用：到点的世界节拍立即落地。返回本轮触发的文本。
@@ -1596,6 +1630,7 @@ pub(crate) fn pending_beats_view(chat: &ChatFile) -> Vec<Value> {
             json!({
                 "at_minutes": beat.at_minutes,
                 "at": format!("第 {day} 天 {:02}:{:02}", minute_of_day / 60, minute_of_day % 60),
+                "location": beat.location,
                 "text": beat.text,
             })
         })
@@ -2797,6 +2832,7 @@ mod tests {
                 {"in_minutes": 30, "text": "   "}
             ]}),
             600,
+            "码头",
         );
         let texts: Vec<&str> = state
             .pending_beats
@@ -2812,6 +2848,7 @@ mod tests {
             &mut state,
             &json!({"timed_beats": [{"in_minutes": 90, "text": "钟楼敲了九下。"}]}),
             600,
+            "码头",
         );
         assert_eq!(state.pending_beats.len(), 2);
     }
@@ -2829,6 +2866,7 @@ mod tests {
                 {"in_minutes": 7, "text": "丁"}
             ]}),
             0,
+            "码头",
         );
         assert_eq!(state.pending_beats.len(), 3);
         assert_eq!(
@@ -2844,6 +2882,7 @@ mod tests {
                 &mut state,
                 &json!({"timed_beats": [{"in_minutes": 100 + index, "text": format!("事件{index}")}]}),
                 0,
+                "码头",
             );
         }
         assert_eq!(state.pending_beats.len(), MAX_PENDING_BEATS);
@@ -2869,9 +2908,11 @@ mod tests {
                 {"in_minutes": 60, "text": "渡船靠岸。"}
             ]}),
             100,
+            "码头",
         );
         let fired = take_due_beats(&mut state, 110);
-        assert_eq!(fired, vec!["涨潮了。"]);
+        let texts: Vec<&str> = fired.iter().map(|beat| beat.text.as_str()).collect();
+        assert_eq!(texts, vec!["涨潮了。"]);
         assert_eq!(state.pending_beats.len(), 1);
         assert_eq!(state.events, vec!["涨潮了。"]);
 
@@ -2888,6 +2929,7 @@ mod tests {
             &mut state,
             &json!({"timed_beats": [{"in_minutes": 5, "text": "钟声从水面上传过来。"}]}),
             500,
+            "码头",
         );
         assert!(fire_due_beats_into(&mut chat, &mut state).is_empty());
 
@@ -2907,6 +2949,34 @@ mod tests {
     }
 
     #[test]
+    fn beat_scheduled_elsewhere_goes_to_that_locations_memory() {
+        // 在码头排的节拍，玩家已经走到酒馆才到点：只能进码头的本地摘要，
+        // 不能出现在酒馆的“最近发生”，否则角色变成全知。
+        let mut chat = clocked_chat(500);
+        let mut state = DirectorState::default();
+        schedule_beats(
+            &mut state,
+            &json!({"timed_beats": [{"in_minutes": 5, "text": "码头的灯灭了一盏。"}]}),
+            500,
+            "码头",
+        );
+        let mut scene = chat.scene_state().unwrap();
+        scene.location = "镇上的酒馆".into();
+        scene.advance_story_clock(10);
+        chat.set_scene_state(&scene);
+
+        let fired = fire_due_beats_into(&mut chat, &mut state);
+        assert_eq!(fired, vec!["码头的灯灭了一盏。"]);
+        let scene = chat.scene_state().unwrap();
+        assert!(
+            scene.recent_events.is_empty(),
+            "酒馆不该看见码头的灯灭"
+        );
+        let summary = scene.location_summary("码头").unwrap_or("");
+        assert!(summary.contains("码头的灯灭了一盏。"));
+    }
+
+    #[test]
     fn beats_never_fire_without_a_story_clock() {
         // 旧会话没有分钟时钟：不能凭“现在”触发，否则节拍会瞬间全放。
         let mut chat = ChatFile::default();
@@ -2918,6 +2988,7 @@ mod tests {
             &mut state,
             &json!({"timed_beats": [{"in_minutes": 1, "text": "门被推开。"}]}),
             0,
+            "旧客栈",
         );
         assert!(fire_due_beats_into(&mut chat, &mut state).is_empty());
         assert_eq!(state.pending_beats.len(), 1);
@@ -2932,6 +3003,7 @@ mod tests {
             &mut state,
             &json!({"timed_beats": [{"in_minutes": 30, "text": "潮水漫上石阶。"}]}),
             600,
+            "码头",
         );
         sync_story_clock(&mut chat, &mut state, &json!({"time_advance_minutes": 45}))
             .expect("给了分钟数就要推进");
@@ -2956,6 +3028,7 @@ mod tests {
                 {"in_minutes": 300, "text": "天亮前起雾。"}
             ]}),
             200,
+            "码头",
         );
         save_state(&mut chat, &state);
         let mut scene = chat.scene_state().unwrap();
