@@ -24,6 +24,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -1015,7 +1016,55 @@ pub struct McpClient {
     child: Mutex<Option<StdioChild>>,
     _sandbox: Mutex<Option<ProcessSandbox>>,
     handler: Option<Arc<dyn McpServerHandler>>,
+    /// 服务端主动通知。以前这一类消息在 `request` 里直接丢掉，工具清单变了
+    /// 也没人知道；现在至少留下证据，宿主可以查变更、也可以显式刷新。
+    notifications: Mutex<Vec<McpNotification>>,
 }
+
+/// 一条服务端通知。`kind` 是归一化后的类别，`method` 保留原始方法名。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpNotification {
+    pub method: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uri: Option<String>,
+    pub at_ms: u64,
+}
+
+impl McpNotification {
+    fn classify(method: &str, params: &Value) -> Self {
+        let kind = match method {
+            "notifications/tools/list_changed" => "tools_changed",
+            "notifications/resources/list_changed" => "resources_changed",
+            "notifications/prompts/list_changed" => "prompts_changed",
+            "notifications/resources/updated" => "resource_updated",
+            "notifications/message" => "log",
+            _ => "other",
+        };
+        Self {
+            method: method.to_string(),
+            kind: kind.to_string(),
+            server: params
+                .get("server")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            uri: params
+                .get("uri")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            at_ms: now_ms(),
+        }
+    }
+
+    pub fn tools_changed(&self) -> bool {
+        self.kind == "tools_changed"
+    }
+}
+
+/// 通知箱上限。通知只是“该刷新了”的信号，不需要无限留存。
+const MAX_MCP_NOTIFICATIONS: usize = 256;
 
 /// stdio 子进程的两种生命周期：普通 tokio 进程，或 Windows AppContainer 原生进程。
 enum StdioChild {
@@ -1201,6 +1250,7 @@ impl McpClient {
             child: Mutex::new(child),
             _sandbox: Mutex::new(sandbox),
             handler: None,
+            notifications: Mutex::new(Vec::new()),
         };
         client.initialize().await?;
         client.transport.lock().await.start_background().await?;
@@ -1280,6 +1330,48 @@ impl McpClient {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = discovered;
         Ok(())
+    }
+
+    fn record_notification(&self, notification: McpNotification) {
+        let mut inbox = self
+            .notifications
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        inbox.push(notification);
+        if inbox.len() > MAX_MCP_NOTIFICATIONS {
+            let overflow = inbox.len() - MAX_MCP_NOTIFICATIONS;
+            inbox.drain(0..overflow);
+        }
+    }
+
+    /// 已收到的服务端通知，按时间顺序。只读快照。
+    pub fn notifications(&self) -> Vec<McpNotification> {
+        self.notifications
+            .lock()
+            .map(|inbox| inbox.clone())
+            .unwrap_or_default()
+    }
+
+    /// 取走通知并清空。宿主在“刷新并确认消费”之后调用。
+    pub fn take_notifications(&self) -> Vec<McpNotification> {
+        let mut inbox = self
+            .notifications
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *inbox)
+    }
+
+    pub fn tools_changed(&self) -> bool {
+        self.notifications
+            .lock()
+            .map(|inbox| inbox.iter().any(McpNotification::tools_changed))
+            .unwrap_or(false)
+    }
+
+    /// 重新拉取工具清单。通知只是信号，这里才是真的把新清单装进来。
+    pub async fn refresh(&self) -> Result<Vec<ToolSpec>, McpError> {
+        self.refresh_tools().await?;
+        Ok(self.tool_specs())
     }
 
     /// 返回发现到的工具定义。同一 client 内重名会在握手时报错；跨 server
@@ -1434,6 +1526,16 @@ impl McpClient {
                     timeout(self.timeout, transport.send_line(&reply.to_string()))
                         .await
                         .map_err(|_| McpError::Timeout)??;
+                }
+                // 服务端通知没有 id。以前在这里直接丢弃；现在至少记录“清单变了”，
+                // 让宿主有机会刷新，而不是继续用一份过期工具表。
+                if value.get("id").is_none() {
+                    let method = value
+                        .get("method")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let params = value.get("params").cloned().unwrap_or_else(|| json!({}));
+                    self.record_notification(McpNotification::classify(method, &params));
                 }
                 continue;
             }

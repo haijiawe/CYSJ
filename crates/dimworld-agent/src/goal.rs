@@ -34,6 +34,10 @@ pub struct Goal {
     pub max_rounds: usize,
     pub rounds: usize,
     pub status: GoalStatus,
+    /// 每次状态变更 +1。写入方带上自己读到的 revision，不一致就拒绝，
+    /// 避免两个驱动循环同时把同一轮跑两遍。
+    #[serde(default)]
+    pub revision: u64,
 }
 
 impl Goal {
@@ -59,7 +63,25 @@ impl Goal {
             max_rounds,
             rounds: 0,
             status: GoalStatus::Active,
+            revision: 0,
         })
+    }
+
+    /// 调用方给出的期望版本是否仍是最新。`None` 表示不校验。
+    pub fn matches_revision(&self, expected: Option<u64>) -> bool {
+        expected.map_or(true, |expected| expected == self.revision)
+    }
+
+    /// 带版本校验的状态变更。版本不一致返回冲突描述，调用方不应写事件。
+    pub fn check_revision(&self, expected: Option<u64>) -> Result<(), String> {
+        if self.matches_revision(expected) {
+            return Ok(());
+        }
+        Err(format!(
+            "目标版本冲突：期望 revision {}，当前是 {}（可能已有另一个驱动循环先改过）",
+            expected.unwrap_or_default(),
+            self.revision
+        ))
     }
 
     pub fn is_open(&self) -> bool {
@@ -88,6 +110,7 @@ impl Goal {
         match self.next_action() {
             GoalAction::Continue { round } => Ok(Self {
                 rounds: round,
+                revision: self.revision + 1,
                 ..self.clone()
             }),
             GoalAction::Stop { reason } => Err(format!("目标不能再继续: {reason:?}")),
@@ -101,6 +124,7 @@ impl Goal {
             }
             return Ok(Self {
                 status,
+                revision: self.revision + 1,
                 ..self.clone()
             });
         }
@@ -230,5 +254,19 @@ mod tests {
         let folded = fold_goal(&[first, first_continued, next]).unwrap();
         assert_eq!(folded.id, "goal-2");
         assert_eq!(folded.rounds, 0);
+    }
+
+    #[test]
+    fn revision_advances_and_rejects_stale_writers() {
+        let created = goal();
+        assert_eq!(created.revision, 0);
+        assert!(created.check_revision(Some(0)).is_ok());
+        assert!(created.check_revision(Some(1)).is_err());
+        let next = created.continued().unwrap();
+        assert_eq!(next.revision, 1);
+        assert!(next.check_revision(Some(0)).is_err());
+        assert!(next.check_revision(None).is_ok());
+        let ended = next.ended(GoalStatus::Complete, None).unwrap();
+        assert_eq!(ended.revision, 2);
     }
 }

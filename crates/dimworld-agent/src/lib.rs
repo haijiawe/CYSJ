@@ -16,6 +16,7 @@ use thiserror::Error;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 
+pub mod compaction;
 pub mod context;
 pub mod goal;
 pub mod hooks;
@@ -38,6 +39,12 @@ pub mod team_board;
 #[cfg(test)]
 mod tests;
 
+pub use compaction::{
+    COMPACTION_END, COMPACTION_PHASES, COMPACTION_START, COMPACTION_SUMMARY,
+    COMPACTION_SUMMARY_ERROR, CompactionConfig, CompactionEvent, CompactionRequest,
+    ContextCompactor, DEFAULT_CONTEXT_BUDGET_TOKENS, MAX_NOTE_BYTES, estimate_context_tokens,
+    estimate_tokens, merge_notes,
+};
 pub use goal::{
     GOAL_CONTINUED, GOAL_CREATED, GOAL_ENDED, Goal, GoalAction, GoalEvent, GoalStatus, fold_goal,
 };
@@ -46,16 +53,18 @@ pub use hooks::{
     HookOutcome, HookSpec, Hooks, hook_failed_result, is_hook_phase,
 };
 pub use mcp::{
-    McpClient, McpError, McpHttpConfig, McpOAuthConfig, McpOAuthTokens, McpServerConfig,
-    exchange_mcp_authorization_code, mcp_oauth_token_is_fresh, refresh_mcp_oauth_token,
+    McpClient, McpError, McpHttpConfig, McpNotification, McpOAuthConfig, McpOAuthTokens,
+    McpServerConfig, exchange_mcp_authorization_code, mcp_oauth_token_is_fresh,
+    refresh_mcp_oauth_token,
 };
 pub use mcp_config::{McpConfigError, McpLoadReport, connect_configured_server, load_mcp_config};
 pub use planner::{JsonModelPlanner, LayeredPlanner, NativeToolPlanner};
 pub use process_sandbox::{ProcessSandbox, ProcessSandboxConfig};
 pub use run_journal::{
-    CHECKPOINT_KIND, GOAL_KIND, HookAudit, JournalEvent, RunJournal, SUBAGENT_KIND, SubagentCatalog,
+    CHECKPOINT_KIND, COMPACTION_KIND, GOAL_KIND, HookAudit, JournalEvent, RunJournal,
+    SUBAGENT_KIND, SubagentCatalog,
 };
-pub use run_store::{FileAgentRunStore, RunStoreError};
+pub use run_store::{FileAgentRunStore, RunMatch, RunSearchHit, RunStoreError};
 pub use runtime::AgentRuntime;
 pub use subagent::{
     BACKEND_PROTOCOL_VERSION, BackendOutcome, BackendRequest, CODE_BAD_OUTPUT, CODE_DEPTH_EXCEEDED,
@@ -121,6 +130,9 @@ pub struct ToolSpec {
     pub permission: ToolPermission,
     #[serde(default)]
     pub capabilities: Vec<ToolCapability>,
+    /// 单次调用超时。不填就用运行层的默认值；个别工具（模型/长任务）可以自己放大。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
 }
 
 impl ToolSpec {
@@ -136,11 +148,18 @@ impl ToolSpec {
             input_schema,
             permission,
             capabilities: Vec::new(),
+            timeout_ms: None,
         }
     }
 
     pub fn with_capabilities(mut self, capabilities: Vec<ToolCapability>) -> Self {
         self.capabilities = capabilities;
+        self
+    }
+
+    /// 给单个工具设定超时；超时只终止这一次调用，不终止整个 run。
+    pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.timeout_ms = Some(timeout_ms.max(1));
         self
     }
 
@@ -410,6 +429,9 @@ pub struct PlannerRequest {
     pub tools: Vec<ToolSpec>,
     pub steps: Vec<AgentStep>,
     pub step: usize,
+    /// 已经压缩出的上下文笔记。规划器要把它放在“更早发生的事”位置，
+    /// 不能当成用户刚说的话。
+    pub context_note: Option<String>,
 }
 
 /// 规划器输出：决策 + 本轮模型 usage。
@@ -582,6 +604,16 @@ pub struct AgentRun {
     /// 旧轨迹没有这个字段，恢复时回退到调用方策略。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<AgentRunLimits>,
+    /// 已压缩出的笔记。旧轨迹没有，恢复时从头压。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_note: Option<String>,
+    /// `steps[..compacted_steps]` 已经换成 `context_note`，不再进提示词。
+    /// 轨迹本身仍然完整，压缩是“不再看”，不是“删掉”。
+    #[serde(default)]
+    pub compacted_steps: usize,
+    /// 子代理消耗的 token 合计。父 run 的 usage 只算自己的规划调用。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_usage: Option<AgentUsage>,
 }
 
 /// 运行过程中可流式转发的事件。
@@ -634,6 +666,13 @@ pub enum AgentEvent {
         step: usize,
         phase: String,
         hooks: Vec<String>,
+    },
+    /// 上下文压缩生命周期：start / summary / end / summary-error。
+    /// 事件流里保留完整四段，失败也照实说，不静默丢弃历史。
+    Compaction {
+        run_id: String,
+        at_step: usize,
+        event: CompactionEvent,
     },
     /// 内部持久化事件：每步后带一份 `running` 轨迹，HTTP SSE 不转发。
     Checkpoint {
@@ -767,6 +806,14 @@ pub struct AgentPolicy {
     pub max_repair_attempts: usize,
     /// 本次运行的工具画像；只用于轨迹快照，不参与运行层工具执行。
     pub tool_profile: AgentToolProfile,
+    /// 单次工具调用的默认超时。`ToolSpec::timeout_ms` 非空时优先用工具自己的值。
+    pub tool_timeout_ms: u64,
+    /// 同一工具 + 同一参数重复调用到第 N 次时开始提示，到第 M 次直接拒跑。
+    /// 不是“禁止重试”，而是防止模型在两三个动作之间原地打转把预算烧完。
+    pub repeat_warn_at: usize,
+    pub repeat_refuse_at: usize,
+    /// 单条工具输出超过这个字节数就落盘，只把预览和前缀路径喂回模型。
+    pub spill_threshold_bytes: usize,
 }
 
 impl AgentPolicy {
@@ -796,6 +843,10 @@ impl Default for AgentPolicy {
             auto_repair: false,
             max_repair_attempts: default_repair_attempts(),
             tool_profile: AgentToolProfile::All,
+            tool_timeout_ms: 120_000,
+            repeat_warn_at: 3,
+            repeat_refuse_at: 12,
+            spill_threshold_bytes: 32 * 1024,
         }
     }
 }

@@ -19,7 +19,9 @@ use dimworld_agent::context::{ContextError, MAX_SUMMARY_BYTES};
 use dimworld_agent::{
     AgentCancellation, AgentError, AgentEvent, AgentHistoryMessage, AgentPolicy, AgentRun,
     AgentRunLimits, AgentRunRequest, AgentRuntime, AgentStatus, AgentSteer, AgentTeam,
-    AgentToolProfile, ApprovalGate, ApprovalRequest, FileAgentRunStore, Goal, GoalAction, GoalEvent,
+    AgentToolProfile, ApprovalGate, ApprovalRequest, CompactionConfig, CompactionEvent,
+    CompactionRequest, ContextCompactor, DEFAULT_CONTEXT_BUDGET_TOKENS, FileAgentRunStore, Goal,
+    GoalAction, GoalEvent,
     GoalStatus, Hooks, LayeredPlanner, ProcessBackend, RunStoreError, SandboxPolicy, SubagentBackend,
     SubagentPool, TeamMember, Tool, ToolCapability, ToolContext, ToolError, ToolPermission,
     ToolRegistry, ToolSpec, install_subagent, install_subagent_with_backend,
@@ -211,6 +213,18 @@ async fn forward_events(
                             hooks,
                         }
                     }
+                    AgentEvent::Compaction {
+                        run_id,
+                        at_step,
+                        event,
+                    } => {
+                        persist_compaction(run_store, &run_id, at_step, &event);
+                        AgentEvent::Compaction {
+                            run_id,
+                            at_step,
+                            event,
+                        }
+                    }
                     other => other,
                 };
                 if matches!(&event, AgentEvent::Finished { .. }) {
@@ -377,6 +391,20 @@ async fn save_agent_run_owned(store: &FileAgentRunStore, run: AgentRun) {
     }
 }
 
+/// 压缩事件按四段落盘。日志是“到底压掉了什么”的唯一证据，失败也要留。
+fn persist_compaction(
+    store: &FileAgentRunStore,
+    run_id: &str,
+    at_step: usize,
+    event: &CompactionEvent,
+) {
+    if let Ok(journal) = store.journal_for(run_id)
+        && let Err(err) = journal.append_compaction(run_id, at_step, event)
+    {
+        tracing::warn!(run_id = %run_id, error = %err, "压缩事件落盘失败");
+    }
+}
+
 /// 非流式运行也消费内部事件，把每步 checkpoint 落盘。
 async fn drive_run(
     runtime: AgentRuntime,
@@ -402,6 +430,11 @@ async fn drive_run(
                     tracing::warn!(run_id = %run_id, error = %err, "钩子审计落盘失败");
                 }
             }
+            AgentEvent::Compaction {
+                run_id,
+                at_step,
+                event,
+            } => persist_compaction(&run_store, &run_id, at_step, &event),
             _ => {}
         }
     }
@@ -441,6 +474,11 @@ async fn drive_resume(
                     tracing::warn!(run_id = %run_id, error = %err, "钩子审计落盘失败");
                 }
             }
+            AgentEvent::Compaction {
+                run_id,
+                at_step,
+                event,
+            } => persist_compaction(&run_store, &run_id, at_step, &event),
             _ => {}
         }
     }
@@ -720,6 +758,7 @@ async fn prepare_run(
         auto_repair,
         max_repair_attempts,
         tool_profile,
+        ..AgentPolicy::default()
     };
     let estimated = (max_output_tokens as u64).saturating_mul(max_steps as u64);
     let quota = reserve_token_quota_for(state, estimated).await?;
@@ -793,9 +832,13 @@ async fn prepare_run(
         .read()
         .map(|hooks| hooks.clone())
         .unwrap_or_else(|_| Hooks::none());
-    let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
-        .with_hooks(agent_hooks)
-        .with_cancellation(cancellation.clone());
+    let runtime = with_kernel_guards(
+        state,
+        AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
+            .with_hooks(agent_hooks)
+            .with_cancellation(cancellation.clone()),
+        &role_profile,
+    );
     // 流式运行把写工具审批交给浏览器；非流式运行没有承接方，不挂 gate。
     let runtime = if interactive_approval {
         runtime
@@ -962,6 +1005,20 @@ async fn prepare_resume(
         ));
     }
 
+    // checkpoint 不携带压缩笔记（避免崩在摘要中途时笔记和原文各丢一次）。
+    // 恢复时从日志重建：只认已经写完 summary 的区间。
+    if let Ok(journal) = run_store.journal_for(&prior.id) {
+        match journal.context_progress() {
+            Ok((note, compacted)) => {
+                if let Some(note) = note {
+                    prior.context_note = Some(note);
+                }
+                prior.compacted_steps = prior.compacted_steps.max(compacted);
+            }
+            Err(err) => tracing::warn!(run_id = %prior.id, error = %err, "重建压缩进度失败"),
+        }
+    }
+
     let prior_limits = prior.limits.unwrap_or(AgentRunLimits {
         max_steps: 6,
         max_tool_calls: 6,
@@ -1036,6 +1093,7 @@ async fn prepare_resume(
         auto_repair,
         max_repair_attempts,
         tool_profile,
+        ..AgentPolicy::default()
     };
     let mut registry = match filter_registry_by_profile(build_registry(state)?, tool_profile) {
         Ok(registry) => registry,
@@ -1056,7 +1114,7 @@ async fn prepare_resume(
     if tool_profile == AgentToolProfile::All {
         let child_planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
             .with_limits(900, 0.2)
-            .with_reasoning_effort(role_profile.reasoning_effort)
+            .with_reasoning_effort(role_profile.reasoning_effort.clone())
             .with_context_budget(role_profile.max_context);
         if let Err(err) = install_subagent(
             &mut registry,
@@ -1078,9 +1136,13 @@ async fn prepare_resume(
         .read()
         .map(|hooks| hooks.clone())
         .unwrap_or_else(|_| Hooks::none());
-    let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
-        .with_hooks(agent_hooks)
-        .with_cancellation(cancellation.clone());
+    let runtime = with_kernel_guards(
+        state,
+        AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
+            .with_hooks(agent_hooks)
+            .with_cancellation(cancellation.clone()),
+        &role_profile,
+    );
     let runtime = if interactive_approval {
         runtime
             .with_approval_gate(Arc::new(HttpApprovalGate {
@@ -1224,6 +1286,7 @@ async fn prepare_continue(
         auto_repair,
         max_repair_attempts,
         tool_profile,
+        ..AgentPolicy::default()
     };
     let mut registry = match filter_registry_by_profile(build_registry(state)?, tool_profile) {
         Ok(registry) => registry,
@@ -1244,7 +1307,7 @@ async fn prepare_continue(
     if tool_profile == AgentToolProfile::All {
         let child_planner = LayeredPlanner::new(Arc::clone(&state.engine.model), model_name)
             .with_limits(900, 0.2)
-            .with_reasoning_effort(role_profile.reasoning_effort)
+            .with_reasoning_effort(role_profile.reasoning_effort.clone())
             .with_context_budget(role_profile.max_context);
         if let Err(err) = install_subagent(
             &mut registry,
@@ -1266,10 +1329,27 @@ async fn prepare_continue(
         .read()
         .map(|hooks| hooks.clone())
         .unwrap_or_else(|_| Hooks::none());
-    let runtime = AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
-        .with_hooks(agent_hooks)
-        .with_cancellation(cancellation.clone());
+    let runtime = with_kernel_guards(
+        state,
+        AgentRuntime::new(Arc::new(planner), Arc::new(registry), policy)
+            .with_hooks(agent_hooks)
+            .with_cancellation(cancellation.clone()),
+        &role_profile,
+    );
     let system = agent_system_with_image_facts(&state.services, body.system);
+    // 续跑前补投最后一份 checkpoint 之后还没被消费的插话。插话走 steer 收件箱，
+    // 由运行层在第一步并入历史，顺序排在上一轮答复之后。
+    let steer = AgentSteer::default();
+    if let Ok(journal) = run_store.journal_for(&prior.id) {
+        match journal.pending_steers() {
+            Ok(pending) => {
+                for text in pending {
+                    steer.push(text);
+                }
+            }
+            Err(err) => tracing::warn!(run_id = %prior.id, error = %err, "读取待投递插话失败"),
+        }
+    }
     let request = AgentRunRequest {
         goal: prior.goal.clone(),
         system,
@@ -1277,7 +1357,7 @@ async fn prepare_continue(
         actor_id: body.actor_id,
         chat_id: body.chat_id,
         run_id: None,
-        steer: Some(AgentSteer::default()),
+        steer: Some(steer),
     };
     Ok(PreparedResume {
         runtime,
@@ -1317,6 +1397,11 @@ async fn drive_continue(
                     tracing::warn!(run_id = %run_id, error = %err, "钩子审计落盘失败");
                 }
             }
+            AgentEvent::Compaction {
+                run_id,
+                at_step,
+                event,
+            } => persist_compaction(&run_store, &run_id, at_step, &event),
             _ => {}
         }
     }
@@ -1505,6 +1590,95 @@ pub async fn list_runs(
     })))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SearchRunsQuery {
+    pub q: String,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+/// 跨运行检索：目标、答复、每步的思考/动作/观察/错误。
+pub async fn search_runs(
+    State(state): State<Arc<ApiState>>,
+    Query(query): Query<SearchRunsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let needle = query.q.trim().to_string();
+    if needle.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "q 不能为空"));
+    }
+    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let store = agent_run_store(&state);
+    let hits = tokio::task::spawn_blocking(move || store.search(&needle, limit))
+        .await
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("检索运行轨迹失败: {err}"),
+            )
+        })?
+        .map_err(run_store_error)?;
+    Ok(Json(json!({
+        "query": query.q,
+        "count": hits.len(),
+        "hits": hits,
+    })))
+}
+
+/// 子代理家谱：从根 run 沿日志里的 sibling 目录递归，返回每个 child 的
+/// 名字、父子关系、状态和步数。同一条谱系只出现一次。
+pub async fn subagent_tree(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = agent_run_store(&state);
+    let root = id.clone();
+    let nodes = tokio::task::spawn_blocking(move || {
+        let mut nodes = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut queue = std::collections::VecDeque::new();
+        queue.push_back((root.clone(), None::<String>, None::<String>, None::<String>));
+        while let Some((run_id, parent, name, label)) = queue.pop_front() {
+            if !seen.insert(run_id.clone()) {
+                continue;
+            }
+            let run = store.get(&run_id)?;
+            nodes.push(json!({
+                "run_id": run_id.clone(),
+                "parent_run_id": parent,
+                "name": name,
+                "label": label,
+                "status": run.as_ref().map(|run| run.status),
+                "goal": run.as_ref().map(|run| run.goal.clone()),
+                "steps": run.as_ref().map(|run| run.steps.len()),
+                "tool_calls": run.as_ref().map(|run| run.tool_calls),
+            }));
+            let journal = store.journal_for(&run_id)?;
+            for entry in journal.subagent_catalog()? {
+                queue.push_back((
+                    entry.child_run_id,
+                    Some(run_id.clone()),
+                    Some(entry.name),
+                    entry.label,
+                ));
+            }
+        }
+        Ok::<_, RunStoreError>(nodes)
+    })
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("读取子代理家谱失败: {err}"),
+        )
+    })?
+    .map_err(run_store_error)?;
+    Ok(Json(json!({
+        "root": id,
+        "count": nodes.len(),
+        "nodes": nodes,
+    })))
+}
+
 pub async fn delete_run(
     State(state): State<Arc<ApiState>>,
     Path(id): Path<String>,
@@ -1629,11 +1803,15 @@ pub async fn create_goal(
 pub async fn continue_goal(
     State(state): State<Arc<ApiState>>,
     Path(id): Path<String>,
+    Query(query): Query<GoalRevisionQuery>,
 ) -> Result<Json<GoalView>, ApiError> {
     let store = agent_run_store(&state);
     let current = read_goal(store.clone(), id.clone())
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "这条运行还没有目标"))?;
+    current
+        .check_revision(query.revision)
+        .map_err(|err| ApiError::new(StatusCode::CONFLICT, err))?;
     let next = current
         .continued()
         .map_err(|err| ApiError::new(StatusCode::CONFLICT, err))?;
@@ -1663,6 +1841,9 @@ pub async fn end_goal(
     let current = read_goal(store.clone(), id.clone())
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "这条运行还没有目标"))?;
+    current
+        .check_revision(body.expected_revision)
+        .map_err(|err| ApiError::new(StatusCode::CONFLICT, err))?;
     let ended = current
         .ended(body.status, body.reason.clone())
         .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, err))?;
@@ -1730,8 +1911,18 @@ pub struct DriveGoalRequest {
     /// 本次最多再跑几轮；默认跑到目标自己的 max_rounds。
     #[serde(default)]
     pub max_rounds: Option<usize>,
+    /// 可选乐观锁：驱动开始前校验版本，避免两个循环各跑一遍同一轮。
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
     #[serde(flatten)]
     pub run: ResumeAgentRequest,
+}
+
+/// `continue_goal` 的查询参数。不带 `revision` 时不校验，兼容旧前端。
+#[derive(Debug, Default, Deserialize)]
+pub struct GoalRevisionQuery {
+    #[serde(default)]
+    pub revision: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1756,6 +1947,8 @@ pub async fn drive_goal(
     let goal = read_goal(store.clone(), id.clone())
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "这条运行还没有目标"))?;
+    goal.check_revision(body.expected_revision)
+        .map_err(|err| ApiError::new(StatusCode::CONFLICT, err))?;
     if !goal.is_open() {
         return Ok(Json(json!({
             "goal": goal,
@@ -1919,6 +2112,9 @@ pub struct EndGoalRequest {
     pub status: GoalStatus,
     #[serde(default)]
     pub reason: Option<String>,
+    /// 可选乐观锁：调用方带上读到的版本，别人先改过就返回 409。
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -2605,6 +2801,132 @@ impl Tool for DiceRollTool {
 
 fn agent_run_store(state: &ApiState) -> FileAgentRunStore {
     FileAgentRunStore::new(state.engine.store.root().join("agent_runs"))
+}
+
+/// 稳定上下文预算：默认 32k，可被角色设置或环境变量覆盖。
+/// 刻意不默认 1M——大窗口只是把“什么时候该忘”推迟到更贵的一步。
+fn agent_context_budget(max_context: Option<usize>) -> usize {
+    std::env::var("DIMWORLD_AGENT_CONTEXT_TOKENS")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|tokens| *tokens >= 2_048)
+        .or(max_context)
+        .unwrap_or(DEFAULT_CONTEXT_BUDGET_TOKENS)
+}
+
+/// 用同一条模型连接做记忆整理。摘要失败不吞掉：运行层会收到 Err 并写
+/// `summary-error`，原文仍然在日志和轨迹里。
+struct LlmContextCompactor {
+    model: Arc<dyn dimworld_llm::ModelPort>,
+    model_name: String,
+}
+
+#[async_trait::async_trait]
+impl ContextCompactor for LlmContextCompactor {
+    async fn summarize(&self, request: &CompactionRequest) -> Result<String, String> {
+        let mut transcript = String::new();
+        if let Some(note) = request.prior_note.as_deref().filter(|note| !note.trim().is_empty()) {
+            transcript.push_str("【之前已经整理过的笔记】\n");
+            transcript.push_str(note.trim());
+            transcript.push_str("\n\n");
+        }
+        for step in &request.steps {
+            transcript.push_str(&format!("第 {} 步：", step.index + 1));
+            if let Some(thought) = step.thought.as_deref().filter(|text| !text.trim().is_empty()) {
+                transcript.push_str(&format!("（想法）{}\n", clip_text(thought, 300)));
+            }
+            match &step.action {
+                dimworld_agent::AgentAction::Tool { name, arguments } => {
+                    transcript.push_str(&format!("调用 {name} {}\n", clip_text(&arguments.to_string(), 400)));
+                }
+                dimworld_agent::AgentAction::Finish { answer } => {
+                    transcript.push_str(&format!("给出答复：{}\n", clip_text(answer, 400)));
+                }
+                dimworld_agent::AgentAction::Invalid { message } => {
+                    transcript.push_str(&format!("无效决策：{}\n", clip_text(message, 200)));
+                }
+                dimworld_agent::AgentAction::Denied { name, reason } => {
+                    transcript.push_str(&format!("被拒绝 {name}：{}\n", clip_text(reason, 200)));
+                }
+            }
+            if let Some(observation) = step.observation.as_ref() {
+                transcript.push_str(&format!(
+                    "结果：{}\n",
+                    clip_text(&observation.to_string(), 1_200)
+                ));
+            }
+            if let Some(error) = step.error.as_deref() {
+                transcript.push_str(&format!("错误：{}\n", clip_text(error, 300)));
+            }
+            transcript.push('\n');
+        }
+        if transcript.trim().is_empty() {
+            return Err("没有可压缩的步骤".into());
+        }
+        let user = format!(
+            "目标：\n{}\n\n需要整理的时间段：第 {} 步到第 {} 步\n\n{}\n请把这些步骤压成一段给后续对话使用的笔记。",
+            request.goal.trim(),
+            request.from_step + 1,
+            request.to_step,
+            transcript
+        );
+        let chat = ChatRequest {
+            model: self.model_name.clone(),
+            messages: vec![
+                InMessage::new(
+                    "system",
+                    "你是长期记忆整理器。把给定时段压成 300–600 字的中文笔记，只保留后续还会用到的事实：\
+                     人物与称呼、地点、承诺与约定、未解决的冲突、关键物件、数字与专有名词、已经失败的尝试。\
+                     不要编造，不要评价文风，不要复述原句。用陈述句分条写，每条一行。",
+                ),
+                InMessage::new("user", user),
+            ],
+            max_tokens: Some(900),
+            temperature: 0.2,
+            ..ChatRequest::default()
+        };
+        let mut stream = self.model.stream_chat(chat).await.map_err(|err| err.to_string())?;
+        let mut content = String::new();
+        while let Some(chunk) = stream.next().await {
+            match chunk.map_err(|err| err.to_string())? {
+                ChatDelta::Content(text) => content.push_str(&text),
+                ChatDelta::Reasoning(_) | ChatDelta::ToolCall(_) | ChatDelta::Usage(_) => {}
+            }
+        }
+        let content = content.trim();
+        if content.is_empty() {
+            return Err("摘要模型返回空内容".into());
+        }
+        Ok(content.to_string())
+    }
+}
+
+fn clip_text(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let clipped: String = text.chars().take(max_chars).collect();
+    format!("{clipped}…")
+}
+
+/// 给 runtime 装上 P0 内核护栏：自动压缩 + 大输出落盘。
+fn with_kernel_guards(
+    state: &ApiState,
+    runtime: AgentRuntime,
+    role_profile: &AgentRoleProfile,
+) -> AgentRuntime {
+    let budget = agent_context_budget(role_profile.max_context);
+    let model_name = role_profile
+        .model
+        .clone()
+        .unwrap_or_else(|| state.engine.config.model.clone());
+    let compactor = Arc::new(LlmContextCompactor {
+        model: Arc::clone(&state.engine.model),
+        model_name,
+    });
+    runtime
+        .with_compaction(CompactionConfig::new(budget), compactor)
+        .with_spill_dir(state.engine.store.root().join("agent_spill"))
 }
 
 fn context_character_chat(context: &ToolContext) -> Result<(String, String), ToolError> {
@@ -3612,6 +3934,7 @@ pub async fn run_agent_team(
         auto_repair: false,
         max_repair_attempts: 1,
         tool_profile: profile,
+        ..AgentPolicy::default()
     };
     let mut members = Vec::with_capacity(roles.len());
     for role in &roles {

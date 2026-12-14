@@ -3,6 +3,8 @@
 //! 运行层只负责顺序、预算、权限和轨迹；具体决策由 [`AgentPlanner`] 提供，
 //! 具体动作由 [`ToolRegistry`](crate::ToolRegistry) 提供。
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -10,12 +12,20 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::timeout;
 
+use crate::compaction::{
+    CompactionConfig, CompactionEvent, CompactionRequest, ContextCompactor, estimate_context_tokens,
+    merge_notes,
+};
 use crate::{
     AgentAction, AgentCancellation, AgentDecision, AgentError, AgentEvent, AgentPlanner,
     AgentPolicy, AgentRun, AgentRunLimits, AgentRunRequest, AgentStatus, AgentStep, AgentUsage,
     ApprovalGate, ApprovalRequest, Hooks, PlannerRequest, ToolCall, ToolCapability, ToolContext,
     ToolRegistry, hook_failed_result, now_ms,
 };
+
+/// 同一工具 + 同一参数在本次运行里出现过几次。到阈值开始提示，到拒绝线直接
+/// 不执行——模型最常见的坏习惯不是“重试一次”，而是在两三个动作之间绕圈。
+type RepeatCounts = HashMap<String, usize>;
 
 pub struct AgentRuntime {
     planner: Arc<dyn AgentPlanner>,
@@ -25,6 +35,9 @@ pub struct AgentRuntime {
     approval_gate: Option<Arc<dyn ApprovalGate>>,
     stop_on_denied: bool,
     hooks: Hooks,
+    compactor: Option<Arc<dyn ContextCompactor>>,
+    compaction: Option<CompactionConfig>,
+    spill_dir: Option<PathBuf>,
 }
 
 struct RunSeed {
@@ -34,6 +47,9 @@ struct RunSeed {
     usage: AgentUsage,
     tool_calls: usize,
     limits: AgentRunLimits,
+    context_note: Option<String>,
+    compacted_steps: usize,
+    child_usage: Option<AgentUsage>,
 }
 
 impl AgentRuntime {
@@ -50,7 +66,27 @@ impl AgentRuntime {
             approval_gate: None,
             stop_on_denied: false,
             hooks: Hooks::none(),
+            compactor: None,
+            compaction: None,
+            spill_dir: None,
         }
+    }
+
+    /// 绑定自动压缩。未绑定时不压缩，行为与未实现压缩前一致。
+    pub fn with_compaction(
+        mut self,
+        config: CompactionConfig,
+        compactor: Arc<dyn ContextCompactor>,
+    ) -> Self {
+        self.compaction = Some(config);
+        self.compactor = Some(compactor);
+        self
+    }
+
+    /// 大工具输出的落盘目录。未绑定时仍按策略阈值估算，但不落盘、不替换输出。
+    pub fn with_spill_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.spill_dir = Some(dir.into());
+        self
     }
 
     /// 绑定逐次人工确认钩子；只对 `Write` 工具生效。未绑定时沿用原有
@@ -182,6 +218,9 @@ impl AgentRuntime {
             usage: prior.usage,
             tool_calls: prior.tool_calls,
             limits,
+            context_note: prior.context_note,
+            compacted_steps: prior.compacted_steps,
+            child_usage: prior.child_usage,
         };
         Ok(self.execute(request, Some(seed), events).await)
     }
@@ -217,6 +256,9 @@ impl AgentRuntime {
             usage: prior.usage,
             tool_calls: prior.tool_calls,
             limits,
+            context_note: prior.context_note,
+            compacted_steps: prior.compacted_steps,
+            child_usage: prior.child_usage,
         };
         Ok(self.execute(request, Some(seed), events).await)
     }
@@ -227,41 +269,58 @@ impl AgentRuntime {
         seed: Option<RunSeed>,
         events: Option<UnboundedSender<AgentEvent>>,
     ) -> AgentRun {
-        let (run_id, mut steps, mut usage, mut tool_calls, started_at_ms, limits, resumed) =
-            match seed {
-                Some(seed) => (
-                    seed.id,
-                    seed.steps,
-                    seed.usage,
-                    seed.tool_calls,
-                    seed.started_at_ms,
-                    seed.limits,
-                    true,
-                ),
-                None => (
-                    request
-                        .run_id
-                        .clone()
-                        .filter(|id| !id.trim().is_empty())
-                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-                    Vec::new(),
-                    AgentUsage::default(),
-                    0,
-                    now_ms(),
-                    AgentRunLimits {
-                        max_steps: self.policy.max_steps,
-                        max_tool_calls: self.policy.max_tool_calls,
-                        allow_write: self.policy.allow_write,
-                        allow_network: self.policy.sandbox.allow_network,
-                        allow_process: self.policy.sandbox.allow_process,
-                        allow_filesystem: self.policy.sandbox.allow_filesystem,
-                        auto_repair: self.policy.auto_repair,
-                        max_repair_attempts: self.policy.max_repair_attempts,
-                        tool_profile: self.policy.tool_profile,
-                    },
-                    false,
-                ),
-            };
+        let (
+            run_id,
+            mut steps,
+            mut usage,
+            mut tool_calls,
+            started_at_ms,
+            limits,
+            resumed,
+            mut context_note,
+            mut compacted_steps,
+            mut child_usage,
+        ) = match seed {
+            Some(seed) => (
+                seed.id,
+                seed.steps,
+                seed.usage,
+                seed.tool_calls,
+                seed.started_at_ms,
+                seed.limits,
+                true,
+                seed.context_note,
+                seed.compacted_steps,
+                seed.child_usage,
+            ),
+            None => (
+                request
+                    .run_id
+                    .clone()
+                    .filter(|id| !id.trim().is_empty())
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                Vec::new(),
+                AgentUsage::default(),
+                0,
+                now_ms(),
+                AgentRunLimits {
+                    max_steps: self.policy.max_steps,
+                    max_tool_calls: self.policy.max_tool_calls,
+                    allow_write: self.policy.allow_write,
+                    allow_network: self.policy.sandbox.allow_network,
+                    allow_process: self.policy.sandbox.allow_process,
+                    allow_filesystem: self.policy.sandbox.allow_filesystem,
+                    auto_repair: self.policy.auto_repair,
+                    max_repair_attempts: self.policy.max_repair_attempts,
+                    tool_profile: self.policy.tool_profile,
+                },
+                false,
+                None,
+                0,
+                None,
+            ),
+        };
+        compacted_steps = compacted_steps.min(steps.len());
         let started = Instant::now();
         let deadline = Duration::from_millis(self.policy.timeout_ms.max(1));
         let mut verification = VerificationState::from_steps(&steps);
@@ -270,6 +329,9 @@ impl AgentRuntime {
         let mut answer = None;
         let mut error = None;
         let mut status = None;
+        let mut repeat_counts = RepeatCounts::new();
+        // 压缩失败后先冷却几步再试，避免每一步都花一次模型调用去撞同一个墙。
+        let mut compaction_failed_at: Option<usize> = None;
 
         emit(
             &events,
@@ -307,6 +369,9 @@ impl AgentRuntime {
                 tool_calls,
                 Some("目标不能为空".into()),
                 limits,
+                context_note.clone(),
+                compacted_steps,
+                child_usage,
             );
             emit(&events, AgentEvent::Finished { run: run.clone() });
             return run;
@@ -345,6 +410,81 @@ impl AgentRuntime {
                 );
             }
 
+            // 压缩：把“最近 keep_recent_steps 之外、且已经明显超出窗口”的旧步骤
+            // 换成一条笔记。先开始、再摘要、最后结束；失败写 summary-error 并继续，
+            // 绝不在模型不知情的情况下丢掉历史。
+            if let (Some(compactor), Some(config)) =
+                (self.compactor.as_ref(), self.compaction.as_ref())
+            {
+                let visible = &steps[compacted_steps..];
+                let estimate =
+                    estimate_context_tokens(&request.history, visible, context_note.as_deref());
+                let enough_steps = visible.len() > config.keep_recent_steps + 1;
+                let cooling = compaction_failed_at
+                    .is_some_and(|at| steps.len() < at + config.keep_recent_steps.max(2));
+                if enough_steps && !cooling && estimate > config.trigger_tokens() {
+                    let to_step = steps.len() - config.keep_recent_steps;
+                    let from_step = compacted_steps;
+                    emit(
+                        &events,
+                        AgentEvent::Compaction {
+                            run_id: run_id.clone(),
+                            at_step: index,
+                            event: CompactionEvent::start(from_step, to_step),
+                        },
+                    );
+                    let request_info = CompactionRequest {
+                        run_id: run_id.clone(),
+                        goal: request.goal.clone(),
+                        prior_note: context_note.clone(),
+                        from_step,
+                        to_step,
+                        steps: steps[from_step..to_step].to_vec(),
+                        history: request.history.clone(),
+                    };
+                    let remaining = deadline.saturating_sub(started.elapsed());
+                    let outcome = timeout(remaining, compactor.summarize(&request_info)).await;
+                    let failure = match outcome {
+                        Ok(Ok(summary)) if !summary.trim().is_empty() => {
+                            context_note = Some(merge_notes(context_note.as_deref(), &summary));
+                            compacted_steps = to_step;
+                            compaction_failed_at = None;
+                            emit(
+                                &events,
+                                AgentEvent::Compaction {
+                                    run_id: run_id.clone(),
+                                    at_step: index,
+                                    event: CompactionEvent::summary(from_step, to_step, summary),
+                                },
+                            );
+                            emit(
+                                &events,
+                                AgentEvent::Compaction {
+                                    run_id: run_id.clone(),
+                                    at_step: index,
+                                    event: CompactionEvent::end(from_step, to_step, None),
+                                },
+                            );
+                            None
+                        }
+                        Ok(Ok(_)) => Some("摘要器返回空内容".to_string()),
+                        Ok(Err(err)) => Some(format!("摘要失败: {err}")),
+                        Err(_) => Some("摘要超时".to_string()),
+                    };
+                    if let Some(error) = failure {
+                        compaction_failed_at = Some(steps.len());
+                        emit(
+                            &events,
+                            AgentEvent::Compaction {
+                                run_id: run_id.clone(),
+                                at_step: index,
+                                event: CompactionEvent::failed(from_step, to_step, &error),
+                            },
+                        );
+                    }
+                }
+            }
+
             let mut history = request.history.clone();
             if !self.hooks.is_empty() {
                 match self.hooks.run_pre_step(index, &history) {
@@ -375,8 +515,9 @@ impl AgentRuntime {
                 system: request.system.clone(),
                 history,
                 tools: self.registry.specs(),
-                steps: steps.clone(),
+                steps: steps[compacted_steps..].to_vec(),
                 step: index,
+                context_note: context_note.clone(),
             };
             if !self.hooks.is_empty() {
                 match self.hooks.run_request(index, &planner_request) {
@@ -849,7 +990,53 @@ impl AgentRuntime {
                         },
                     );
                     let tool_started = Instant::now();
-                    let result = timeout(remaining, async {
+                    let repeat_key = repeat_key(&tool, &arguments);
+                    let attempt = {
+                        let count = repeat_counts.entry(repeat_key).or_insert(0);
+                        *count += 1;
+                        *count
+                    };
+                    if attempt >= self.policy.repeat_refuse_at.max(2) {
+                        tool_calls += 1;
+                        let message = format!(
+                            "已拒绝执行：同一工具与同一参数的组合在本次运行中第 {attempt} 次出现。请换工具、换参数，或直接给出结论。"
+                        );
+                        push_step(
+                            &mut steps,
+                            &events,
+                            AgentStep {
+                                index,
+                                thought,
+                                action: AgentAction::Tool {
+                                    name: tool.clone(),
+                                    arguments: arguments.clone(),
+                                },
+                                observation: Some(serde_json::json!({
+                                    "refused": "repeat_call",
+                                    "attempt": attempt,
+                                    "hint": message,
+                                })),
+                                error: Some(message),
+                                duration_ms: tool_started.elapsed().as_millis() as u64,
+                            },
+                            &run_id,
+                            &request.goal,
+                            started_at_ms,
+                            &limits,
+                            &usage,
+                            tool_calls,
+                        );
+                        continue;
+                    }
+                    let tool_budget = Duration::from_millis(
+                        spec.timeout_ms
+                            .unwrap_or(self.policy.tool_timeout_ms)
+                            .max(1),
+                    );
+                    // 只有整轮预算比工具预算更宽时，这次超时才归因于“工具自己太慢”。
+                    // 否则仍然是整轮 deadline，必须结束 run。
+                    let tool_deadline_bite = remaining > tool_budget;
+                    let result = timeout(remaining.min(tool_budget), async {
                         tokio::select! {
                             result = self.registry.call(&tool, arguments.clone(), &context) => Some(result),
                             _ = self.wait_cancelled() => None,
@@ -857,6 +1044,47 @@ impl AgentRuntime {
                     })
                     .await;
                     match result {
+                        Err(_) if tool_deadline_bite => {
+                            tool_calls += 1;
+                            let message = format!(
+                                "工具 {tool} 超时（{}ms），本次调用已终止；可以换更小的范围重试，或换其他路径。",
+                                tool_budget.as_millis()
+                            );
+                            let mut refused = crate::ToolResult::failure(
+                                &tool,
+                                serde_json::json!({
+                                    "error": message,
+                                    "timeout_ms": tool_budget.as_millis() as u64,
+                                }),
+                                message.clone(),
+                                tool_started.elapsed().as_millis() as u64,
+                            )
+                            .with_code("tool_timeout");
+                            self.decorate_tool_result(&run_id, index, &tool, attempt, &mut refused)
+                                .await;
+                            push_step(
+                                &mut steps,
+                                &events,
+                                AgentStep {
+                                    index,
+                                    thought,
+                                    action: AgentAction::Tool {
+                                        name: tool.clone(),
+                                        arguments: arguments.clone(),
+                                    },
+                                    observation: Some(refused.output.clone()),
+                                    error: refused.error.clone(),
+                                    duration_ms: tool_started.elapsed().as_millis() as u64,
+                                },
+                                &run_id,
+                                &request.goal,
+                                started_at_ms,
+                                &limits,
+                                &usage,
+                                tool_calls,
+                            );
+                            continue;
+                        }
                         Err(_) => {
                             tool_calls += 1;
                             status = Some(AgentStatus::Timeout);
@@ -870,7 +1098,7 @@ impl AgentRuntime {
                         }
                         Ok(Some(Ok(result))) => {
                             tool_calls += 1;
-                            let result = if self.hooks.is_empty() {
+                            let mut result = if self.hooks.is_empty() {
                                 result
                             } else {
                                 match self.hooks.run_post_tool(index, &hook_call, result) {
@@ -907,6 +1135,23 @@ impl AgentRuntime {
                                     }
                                 }
                             };
+                            // 子代理的 token 不算进父 run 自己的规划用量，但必须被
+                            // 看见：否则“这个任务花了多少”会永远少一截。
+                            if tool == crate::subagent::TOOL_NAME {
+                                for key in ["usage", "child_usage"] {
+                                    if let Some(usage) = result
+                                        .output
+                                        .get(key)
+                                        .and_then(|value| {
+                                            serde_json::from_value::<AgentUsage>(value.clone()).ok()
+                                        })
+                                    {
+                                        child_usage.get_or_insert_with(AgentUsage::default).add(usage);
+                                    }
+                                }
+                            }
+                            self.decorate_tool_result(&run_id, index, &tool, attempt, &mut result)
+                                .await;
                             verification.record(
                                 &tool,
                                 Some(&result.output),
@@ -988,9 +1233,81 @@ impl AgentRuntime {
             tool_calls,
             error,
             limits,
+            context_note,
+            compacted_steps,
+            child_usage,
         );
         emit(&events, AgentEvent::Finished { run: run.clone() });
         run
+    }
+
+    /// 给一条工具结果补上重复提示和 spill。两者都只改 observation，
+    /// 不改工具的真实副作用，也不隐藏错误。
+    async fn decorate_tool_result(
+        &self,
+        run_id: &str,
+        step: usize,
+        tool: &str,
+        attempt: usize,
+        result: &mut crate::ToolResult,
+    ) {
+        if attempt >= self.policy.repeat_warn_at.max(2) && attempt % 2 == 1 {
+            let hint = format!(
+                "同一工具与参数在本次运行中已出现 {attempt} 次。先读已有 observation，换参数或换路径；再过几次将被直接拒绝。"
+            );
+            result.output = match result.output.take() {
+                Value::Object(mut map) => {
+                    map.insert("repeat_hint".into(), Value::String(hint));
+                    Value::Object(map)
+                }
+                other => serde_json::json!({"output": other, "repeat_hint": hint}),
+            };
+        }
+        self.spill_output(run_id, step, tool, result).await;
+    }
+
+    /// 单条输出超过阈值就落盘，只把路径、字节数、预览喂回模型。完整内容仍
+    /// 在磁盘上，模型可以按路径再读，而不是把整个日志反复塞进上下文。
+    async fn spill_output(
+        &self,
+        run_id: &str,
+        step: usize,
+        tool: &str,
+        result: &mut crate::ToolResult,
+    ) {
+        let Some(root) = self.spill_dir.as_ref() else {
+            return;
+        };
+        if result
+            .output
+            .get("spilled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            return;
+        }
+        let text = result.output.to_string();
+        if text.len() <= self.policy.spill_threshold_bytes.max(1024) {
+            return;
+        }
+        let dir = root.join(run_id);
+        if tokio::fs::create_dir_all(&dir).await.is_err() {
+            return;
+        }
+        let name = format!("{step:04}-{}.json", sanitize_file_stem(tool));
+        let path = dir.join(&name);
+        if tokio::fs::write(&path, text.as_bytes()).await.is_err() {
+            return;
+        }
+        let preview: String = text.chars().take(4_000).collect();
+        result.output = serde_json::json!({
+            "spilled": true,
+            "path": format!("{run_id}/{name}"),
+            "absolute_path": path.to_string_lossy(),
+            "bytes": text.len(),
+            "preview": preview,
+            "note": "完整输出已落盘；需要细节时按 path 读取，或改用范围更小的参数重新调用。",
+        });
     }
 }
 
@@ -1126,6 +1443,58 @@ fn emit(events: &Option<UnboundedSender<AgentEvent>>, event: AgentEvent) {
     }
 }
 
+/// 工具 + 参数的规范键。对象键按字典序展开，避免 `{"a":1,"b":2}` 与
+/// `{"b":2,"a":1}` 被当成两次不同的调用。
+fn repeat_key(tool: &str, arguments: &Value) -> String {
+    let mut canonical = String::new();
+    write_canonical(arguments, &mut canonical);
+    format!("{tool}\u{1}{canonical}")
+}
+
+fn write_canonical(value: &Value, out: &mut String) {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (index, key) in keys.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(key).unwrap_or_default());
+                out.push(':');
+                write_canonical(&map[*key], out);
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_canonical(item, out);
+            }
+            out.push(']');
+        }
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+fn sanitize_file_stem(tool: &str) -> String {
+    let stem: String = tool
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    stem.trim_matches('-').to_string()
+}
+
 fn snapshot_run(
     id: &str,
     goal: &str,
@@ -1147,6 +1516,11 @@ fn snapshot_run(
         started_at_ms,
         finished_at_ms: 0,
         limits: Some(*limits),
+        // 中途 checkpoint 不携带压缩笔记：恢复时由宿主从日志里的压缩事件重建，
+        // 这样即使进程崩在摘要中途，也不会出现“笔记和原文各丢一次”。
+        context_note: None,
+        compacted_steps: 0,
+        child_usage: None,
     }
 }
 
@@ -1162,6 +1536,9 @@ fn finish_run(
     tool_calls: usize,
     error: Option<String>,
     limits: AgentRunLimits,
+    context_note: Option<String>,
+    compacted_steps: usize,
+    child_usage: Option<AgentUsage>,
 ) -> AgentRun {
     AgentRun {
         id,
@@ -1175,5 +1552,8 @@ fn finish_run(
         started_at_ms,
         finished_at_ms: now_ms(),
         limits: Some(limits),
+        context_note,
+        compacted_steps,
+        child_usage,
     }
 }

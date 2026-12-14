@@ -339,6 +339,10 @@ fn policy(max_steps: usize, max_tool_calls: usize, allow_write: bool) -> AgentPo
         auto_repair: false,
         max_repair_attempts: 3,
         tool_profile: AgentToolProfile::All,
+        tool_timeout_ms: 5_000,
+        repeat_warn_at: 3,
+        repeat_refuse_at: 12,
+        spill_threshold_bytes: 32 * 1024,
     }
 }
 
@@ -419,6 +423,9 @@ fn prior_running_run() -> AgentRun {
             max_repair_attempts: 3,
             tool_profile: AgentToolProfile::All,
         }),
+        context_note: None,
+        compacted_steps: 0,
+        child_usage: None,
     }
 }
 
@@ -1190,6 +1197,7 @@ async fn step_arrives_before_its_checkpoint() {
             AgentEvent::TokenReset { .. } => "token_reset",
             AgentEvent::Steered { .. } => "steered",
             AgentEvent::HookRewrite { .. } => "hook_rewrite",
+            AgentEvent::Compaction { .. } => "compaction",
             AgentEvent::Checkpoint { .. } => "checkpoint",
             AgentEvent::Finished { .. } => "finished",
         });

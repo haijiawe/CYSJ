@@ -2890,6 +2890,9 @@ async fn drive_goal_stops_immediately_when_goal_is_closed() {
         started_at_ms: 0,
         finished_at_ms: 0,
         limits: None,
+        context_note: None,
+        compacted_steps: 0,
+        child_usage: None,
     };
     FileAgentRunStore::new(app.store.root().join("agent_runs"))
         .save(&run)
@@ -2952,6 +2955,9 @@ async fn drive_goal_runs_one_continue_round_then_marks_exhausted() {
         started_at_ms: 0,
         finished_at_ms: 0,
         limits: None,
+        context_note: None,
+        compacted_steps: 0,
+        child_usage: None,
     };
     FileAgentRunStore::new(app.store.root().join("agent_runs"))
         .save(&run)

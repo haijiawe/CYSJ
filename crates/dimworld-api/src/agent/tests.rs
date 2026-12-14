@@ -136,6 +136,9 @@ fn test_run(id: &str) -> AgentRun {
         started_at_ms: 1,
         finished_at_ms: 0,
         limits: None,
+        context_note: None,
+        compacted_steps: 0,
+        child_usage: None,
     }
 }
 

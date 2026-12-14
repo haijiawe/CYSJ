@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::compaction::{COMPACTION_END, COMPACTION_SUMMARY, CompactionEvent, merge_notes};
 use crate::context::{Block, ContextError, Ledger};
 use crate::goal::{GOAL_KINDS, Goal, GoalEvent, fold_goal};
 use crate::{AgentRun, now_ms, run_store::RunStoreError};
@@ -21,6 +22,7 @@ pub const CONTEXT_KIND: &str = "agent/run.context";
 pub const HOOK_KIND: &str = "agent/run.hook";
 pub const GOAL_KIND: &str = "agent/run.goal";
 pub const SUBAGENT_KIND: &str = "agent/run.subagent";
+pub const COMPACTION_KIND: &str = "agent/run.compaction";
 
 /// 父日志里的 sibling 目录：哪个名字对应哪个 child run。名字只在这里
 /// 持久化，进程重启后不会再从 agent-1 重新发号。
@@ -64,6 +66,10 @@ pub struct JournalEvent {
     pub goal: Option<GoalEvent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent: Option<SubagentCatalog>,
+    /// 压缩生命周期事件。失败也写在日志里，读的时候能看见“哪一段没压成”，
+    /// 而不是以为历史被安静丢掉了。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<CompactionEvent>,
 }
 
 /// 一个 run 的只追加日志。目录布局：`<root>/<run-id>.jsonl`。
@@ -109,6 +115,7 @@ impl RunJournal {
             hook: None,
             goal: None,
             subagent: None,
+            compaction: None,
         })
     }
 
@@ -134,6 +141,7 @@ impl RunJournal {
             hook: None,
             goal: None,
             subagent: None,
+            compaction: None,
         })
     }
 
@@ -212,6 +220,7 @@ impl RunJournal {
                         && event.kind != HOOK_KIND
                         && event.kind != GOAL_KIND
                         && event.kind != SUBAGENT_KIND
+                        && event.kind != COMPACTION_KIND
                     {
                         continue;
                     }
@@ -351,6 +360,7 @@ impl RunJournal {
             hook: None,
             goal: Some(event),
             subagent: None,
+            compaction: None,
         })
     }
 
@@ -394,6 +404,7 @@ impl RunJournal {
             hook: None,
             goal: None,
             subagent: Some(entry),
+            compaction: None,
         })
     }
 
@@ -403,6 +414,65 @@ impl RunJournal {
             .into_iter()
             .filter_map(|event| event.subagent)
             .collect())
+    }
+
+    /// 追加一条压缩生命周期事件。四段都落盘：开始、摘要、结束、失败。
+    pub fn append_compaction(
+        &self,
+        run_id: &str,
+        at_step: usize,
+        event: &CompactionEvent,
+    ) -> Result<u64, RunStoreError> {
+        if run_id.trim().is_empty() {
+            return Err(RunStoreError::InvalidId(run_id.to_string()));
+        }
+        event
+            .validate()
+            .map_err(|error| RunStoreError::Journal(format!("压缩事件无效: {error}")))?;
+        let mut stored = event.clone();
+        stored.block_id = None;
+        self.append_event(JournalEvent {
+            v: JOURNAL_VERSION,
+            seq: 0,
+            id: String::new(),
+            ts: 0,
+            run_id: run_id.to_string(),
+            kind: COMPACTION_KIND.to_string(),
+            run: None,
+            text: Some(format!("at_step={at_step}")),
+            block: None,
+            hook: None,
+            goal: None,
+            subagent: None,
+            compaction: Some(stored),
+        })
+    }
+
+    pub fn compaction_events(&self) -> Result<Vec<CompactionEvent>, RunStoreError> {
+        Ok(self
+            .read_events()?
+            .into_iter()
+            .filter_map(|event| event.compaction)
+            .collect())
+    }
+
+    /// 从压缩事件重建“笔记 + 已压到第几步”。进程崩在摘要中途时，
+    /// 只会看见 start 而没有 summary，这里自然回退到上一份笔记。
+    pub fn context_progress(&self) -> Result<(Option<String>, usize), RunStoreError> {
+        let mut note: Option<String> = None;
+        let mut compacted = 0usize;
+        for event in self.compaction_events()? {
+            match event.phase.as_str() {
+                COMPACTION_SUMMARY => {
+                    let summary = event.summary.as_deref().unwrap_or_default();
+                    note = Some(merge_notes(note.as_deref(), summary));
+                    compacted = compacted.max(event.to_step);
+                }
+                COMPACTION_END => compacted = compacted.max(event.to_step),
+                _ => {}
+            }
+        }
+        Ok((note, compacted))
     }
 
     /// 从日志里重建压缩块登记簿。
@@ -448,6 +518,7 @@ impl RunJournal {
             hook: None,
             goal: None,
             subagent: None,
+            compaction: None,
         })?;
         Ok(block)
     }
@@ -488,6 +559,7 @@ impl RunJournal {
             }),
             goal: None,
             subagent: None,
+            compaction: None,
         })
     }
 
@@ -524,6 +596,9 @@ mod tests {
             started_at_ms,
             finished_at_ms: started_at_ms + 1,
             limits: None,
+            context_note: None,
+            compacted_steps: 0,
+            child_usage: None,
         }
     }
 
@@ -657,6 +732,46 @@ mod tests {
     }
 
     #[test]
+    fn compactions_fold_into_one_note() {
+        let root = root();
+        let journal = RunJournal::new(&root, "run-1").unwrap();
+        journal.append(&run("run-1", "first", 10)).unwrap();
+        journal
+            .append_compaction(
+                "run-1",
+                3,
+                &CompactionEvent::start(0, 3),
+            )
+            .unwrap();
+        journal
+            .append_compaction(
+                "run-1",
+                3,
+                &CompactionEvent::summary(0, 3, "前三步查过北门，门锁着"),
+            )
+            .unwrap();
+        journal
+            .append_compaction("run-1", 3, &CompactionEvent::end(0, 3, None))
+            .unwrap();
+        journal
+            .append_compaction(
+                "run-1",
+                6,
+                &CompactionEvent::failed(3, 6, "摘要超时"),
+            )
+            .unwrap();
+        let (note, compacted) = journal.context_progress().unwrap();
+        assert_eq!(compacted, 3);
+        assert!(note.unwrap().contains("北门"));
+        let events = journal.compaction_events().unwrap();
+        assert_eq!(events.len(), 4);
+        assert_eq!(events[3].phase, "summary-error");
+        // 压缩事件不参与 checkpoint 投影。
+        assert_eq!(journal.project().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn rejects_an_unknown_event_version() {
         let root = root();
         let journal = RunJournal::new(&root, "run-1").unwrap();
@@ -674,6 +789,7 @@ mod tests {
             hook: None,
             goal: None,
             subagent: None,
+            compaction: None,
         })
         .unwrap();
         event["v"] = serde_json::json!(2);
@@ -703,6 +819,7 @@ mod tests {
             hook: None,
             goal: None,
             subagent: None,
+            compaction: None,
         })
         .unwrap();
         fs::write(journal.path(), format!("{line}\n{{\"v\":")).unwrap();

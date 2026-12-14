@@ -738,6 +738,7 @@ mod tests {
             tools: vec![ToolSpec::read("read", "读", json!({"type": "object"}))],
             steps: vec![],
             step: 1,
+            context_note: None,
         }
     }
 

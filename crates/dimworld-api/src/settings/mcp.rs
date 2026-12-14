@@ -830,6 +830,60 @@ pub async fn list_resources(
     Ok(Json(json!({"ok": true, "server": name, "result": result})))
 }
 
+/// 某个 server 已经收到的主动通知。以前这类消息在请求循环里被直接丢弃，
+/// 工具清单变了也没人知道；现在至少能查到“变了”。
+pub async fn server_notifications(
+    State(state): State<Arc<ApiState>>,
+    RoutePath(name): RoutePath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let client = open_server(&state, &name).await?;
+    let notifications = client.notifications();
+    Ok(Json(json!({
+        "ok": true,
+        "server": name,
+        "tools_changed": client.tools_changed(),
+        "count": notifications.len(),
+        "notifications": notifications,
+    })))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct RefreshMcpQuery {
+    /// 刷新成功后是否把通知箱清空。默认保留，便于调用方先看再消费。
+    #[serde(default)]
+    pub consume: Option<bool>,
+}
+
+/// 重新拉取某个 server 的工具清单。通知只是信号，这里才真的换掉旧清单。
+pub async fn refresh_server_tools(
+    State(state): State<Arc<ApiState>>,
+    RoutePath(name): RoutePath<String>,
+    Query(query): Query<RefreshMcpQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let client = open_server(&state, &name).await?;
+    let tools = client.refresh().await;
+    if tools.is_err() {
+        drop_cached_server(&state, &name);
+    }
+    let tools = tools.map_err(mcp_gateway_error)?;
+    if query.consume.unwrap_or(false) {
+        let consumed = client.take_notifications().len();
+        return Ok(Json(json!({
+            "ok": true,
+            "server": name,
+            "count": tools.len(),
+            "tools": tools,
+            "consumed_notifications": consumed,
+        })));
+    }
+    Ok(Json(json!({
+        "ok": true,
+        "server": name,
+        "count": tools.len(),
+        "tools": tools,
+    })))
+}
+
 /// 读取某个 server 的一个资源。
 pub async fn read_resource(
     State(state): State<Arc<ApiState>>,

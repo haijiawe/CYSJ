@@ -5,7 +5,7 @@
 //! 单独落盘、父侧只读回最后答复。它刻意不把父历史塞给 child，也不默认
 //! 给 child 审批通道；写工具在 child 里仍按同一策略执行。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -210,6 +210,9 @@ pub struct SubagentPool {
     max_active: usize,
     max_depth: usize,
     names: Arc<Mutex<HashMap<String, usize>>>,
+    /// 正在跑的 child run id。同一个 child 同一时间只允许一个执行者，
+    /// 否则两个恢复请求会把同一份轨迹各写一遍。
+    active: Arc<Mutex<HashSet<String>>>,
 }
 
 impl SubagentPool {
@@ -225,7 +228,33 @@ impl SubagentPool {
             max_active,
             max_depth,
             names: Arc::new(Mutex::new(HashMap::new())),
+            active: Arc::new(Mutex::new(HashSet::new())),
         }
+    }
+
+    /// 抢占一个 child 的执行权。已经有执行者时返回 false，不排队：
+    /// 同一份轨迹的并发写入不是“慢”，而是错。
+    fn claim(&self, child_id: &str) -> bool {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.insert(child_id.to_string())
+    }
+
+    fn release(&self, child_id: &str) {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.remove(child_id);
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.active
+            .lock()
+            .map(|active| active.len())
+            .unwrap_or_default()
     }
 
     /// 给同一个父 run 分配稳定的 sibling 名 `agent-1`、`agent-2`……
@@ -437,7 +466,9 @@ impl Tool for SubagentTool {
                     "prompt": {"type": "string", "description": "自包含的子任务描述；resume 时是追加的新一轮"},
                     "label": {"type": "string", "description": "可选短标签，只用于结果标识"},
                     "resume": {"type": "string", "description": "可选：已有 child run id，冷续跑同一份轨迹"},
-                    "schema": {"type": "object", "description": "可选：child 必须调用 structured_output 交回符合此 schema 的对象"}
+                    "schema": {"type": "object", "description": "可选：child 必须调用 structured_output 交回符合此 schema 的对象"},
+                    "allow_tools": {"type": "array", "items": {"type": "string"}, "description": "可选：只给这个 child 的工具白名单；空表示继承父策略"},
+                    "deny_tools": {"type": "array", "items": {"type": "string"}, "description": "可选：额外对这个世界隐藏的工具，优先级高于白名单"}
                 },
                 "required": ["prompt"]
             }),
@@ -471,6 +502,8 @@ impl Tool for SubagentTool {
             .filter(|id| !id.is_empty())
             .map(str::to_string);
         let name = self.next_name(&context.run_id, resume.as_deref());
+        let allow_tools = string_list(&arguments, "allow_tools");
+        let deny_tools = string_list(&arguments, "deny_tools");
         let schema = arguments
             .get("schema")
             .filter(|value| value.is_object())
@@ -489,9 +522,19 @@ impl Tool for SubagentTool {
             .await
             .map_err(|_| ToolError::Failed("子代理并发池已关闭".into()))?;
         let run_id = uuid::Uuid::new_v4().to_string();
+        let child_id = resume.clone().unwrap_or_else(|| run_id.clone());
+        // 同一份 child 轨迹同一时间只允许一个执行者；并发恢复会各写一遍日志。
+        if !self.pool.claim(&child_id) {
+            return Err(ToolError::Failed(format!(
+                "child_busy: {child_id} 正在被执行，等它结束后再 resume"
+            )));
+        }
+        let _active = ActiveChild {
+            pool: self.pool.clone(),
+            child_id: child_id.clone(),
+        };
 
         if let Some(backend) = self.backend.clone() {
-            let child_id = resume.clone().unwrap_or_else(|| run_id.clone());
             let mut request = if resume.is_some() {
                 BackendRequest::resume(child_id.clone(), prompt)
             } else {
@@ -536,7 +579,14 @@ impl Tool for SubagentTool {
         }
 
         let (registry, structured_slot) = self.child_registry(schema.clone());
-        let runtime = AgentRuntime::new(Arc::clone(&self.planner), registry, self.policy.clone());
+        // 每个 child 一份策略：可以只给这个世界里该知道的工具，隐藏别处的工具。
+        // 这是“角色不全知”在工具面上的落点，不是可选的装饰。
+        let mut child_policy = self.policy.clone();
+        if !allow_tools.is_empty() {
+            child_policy.allowed_tools = allow_tools.clone();
+        }
+        child_policy.denied_tools.extend(deny_tools.iter().cloned());
+        let runtime = AgentRuntime::new(Arc::clone(&self.planner), registry, child_policy);
         let mut request = AgentRunRequest::new(prompt);
         request.run_id = Some(run_id.clone());
         request.system = self.system.clone();
@@ -591,10 +641,44 @@ impl Tool for SubagentTool {
             "error": run.error,
             "steps": run.steps.len(),
             "tool_calls": run.tool_calls,
+            "usage": run.usage,
+            "child_usage": run.child_usage,
+            "allow_tools": allow_tools,
+            "deny_tools": deny_tools,
             "save_error": saved,
             "catalog_error": catalog_error,
         }))
     }
+}
+
+/// child 执行权的释放守卫。`call` 里任何提前返回都会走到 Drop，
+/// 不会把 child 永久锁死。
+struct ActiveChild {
+    pool: SubagentPool,
+    child_id: String,
+}
+
+impl Drop for ActiveChild {
+    fn drop(&mut self) {
+        self.pool.release(&self.child_id);
+    }
+}
+
+/// 从工具参数里取一组非空字符串。非数组或全是空白时返回空列表。
+fn string_list(arguments: &Value, key: &str) -> Vec<String> {
+    arguments
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// child 的结构化终结工具。模型必须主动调用它交回对象；调用后再调
@@ -770,6 +854,10 @@ mod tests {
             auto_repair: false,
             max_repair_attempts: 1,
             tool_profile: crate::AgentToolProfile::All,
+            tool_timeout_ms: 5_000,
+            repeat_warn_at: 3,
+            repeat_refuse_at: 12,
+            spill_threshold_bytes: 32 * 1024,
         }
     }
 

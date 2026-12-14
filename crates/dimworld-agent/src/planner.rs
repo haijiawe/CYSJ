@@ -575,6 +575,17 @@ fn build_native_messages_with_budget(
         &request.history,
         context_chars.map(|chars| chars / 4),
     );
+    if let Some(note) = request
+        .context_note
+        .as_deref()
+        .map(str::trim)
+        .filter(|note| !note.is_empty())
+    {
+        messages.push(InMessage::new(
+            "user",
+            format!("更早的上下文笔记（已压缩；当作已经发生的事实，不要逐条复述）：\n{note}"),
+        ));
+    }
     messages.push(InMessage::new(
         "user",
         format!("目标：\n{}", request.goal.trim()),
@@ -656,8 +667,15 @@ fn build_messages_with_budget(
         system.push_str("\n\n额外系统约束：\n");
         system.push_str(extra);
     }
+    let note = request
+        .context_note
+        .as_deref()
+        .map(str::trim)
+        .filter(|note| !note.is_empty())
+        .map(|note| format!("更早的上下文笔记（已压缩；当作已经发生的事实）：\n{note}\n\n"))
+        .unwrap_or_default();
     let user = format!(
-        "目标：\n{}\n\n已完成步骤：\n{}\n\n现在是第 {} 步。只输出下一步 JSON。",
+        "{note}目标：\n{}\n\n已完成步骤：\n{}\n\n现在是第 {} 步。只输出下一步 JSON。",
         request.goal.trim(),
         render_steps(
             &request.steps,
@@ -859,6 +877,7 @@ mod tests {
             tools: Vec::new(),
             steps: Vec::new(),
             step: 0,
+            context_note: None,
         };
         let messages = build_native_messages(&request);
         assert_eq!(messages[0].role, "system");
@@ -888,6 +907,7 @@ mod tests {
             )],
             steps: Vec::new(),
             step: 0,
+            context_note: None,
         };
         let without_image = PlannerRequest {
             goal: "总结".into(),
@@ -896,6 +916,7 @@ mod tests {
             tools: vec![ToolSpec::read("echo", "回显", json!({"type": "object"}))],
             steps: Vec::new(),
             step: 0,
+            context_note: None,
         };
         for messages in [
             build_native_messages(&with_image),
@@ -958,6 +979,7 @@ mod tests {
             tools: vec![ToolSpec::read("echo", "回显", json!({"type": "object"}))],
             steps,
             step: 1,
+            context_note: None,
         };
         assert_eq!(prompt_observation_budget(&request), None);
         for prompt in [build_native_messages(&request), build_messages(&request)] {
@@ -1001,6 +1023,7 @@ mod tests {
             tools: vec![ToolSpec::read("echo", "回显", json!({"type": "object"}))],
             steps,
             step: 10,
+            context_note: None,
         };
 
         let native_chars: usize = build_native_messages(&request)

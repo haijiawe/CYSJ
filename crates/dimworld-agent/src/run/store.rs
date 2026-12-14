@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
 use thiserror::Error;
 
 use crate::context::ContextError;
@@ -36,6 +37,46 @@ pub enum RunStoreError {
 /// 文件型运行轨迹存储。
 ///
 /// 目录布局：`<root>/<run-id>.json`。写入先落 `.json.tmp` 再 rename，
+/// 一次运行检索命中的字段片段。
+#[derive(Debug, Clone, Serialize)]
+pub struct RunMatch {
+    /// `goal` / `answer` / `thought` / `action` / `observation` / `error`。
+    pub field: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<usize>,
+    pub excerpt: String,
+}
+
+/// 一条命中的运行。只带摘要字段，不把整份轨迹塞回列表。
+#[derive(Debug, Clone, Serialize)]
+pub struct RunSearchHit {
+    pub id: String,
+    pub goal: String,
+    pub status: AgentStatus,
+    pub started_at_ms: u64,
+    pub finished_at_ms: u64,
+    pub matches: Vec<RunMatch>,
+}
+
+/// 取命中位置前后各 60 个字符。按字符而不是字节切，避免把中文劈开。
+fn excerpt(text: &str, needle: &str) -> Option<String> {
+    let haystack = text.to_lowercase();
+    let at = haystack.find(needle)?;
+    let start = haystack[..at].chars().count().saturating_sub(60);
+    let end = start + needle.chars().count() + 120;
+    let chars: Vec<char> = text.chars().collect();
+    let from = start.min(chars.len());
+    let to = end.min(chars.len());
+    let mut snippet: String = chars[from..to].iter().collect();
+    if from > 0 {
+        snippet.insert(0, '…');
+    }
+    if to < chars.len() {
+        snippet.push('…');
+    }
+    Some(snippet)
+}
+
 /// 避免进程中断留下半份 JSON。
 #[derive(Debug, Clone)]
 pub struct FileAgentRunStore {
@@ -159,6 +200,80 @@ impl FileAgentRunStore {
 
     pub fn count(&self) -> Result<usize, RunStoreError> {
         Ok(self.read_all()?.len())
+    }
+
+    /// 在目标、答复和每一步的思考/动作/观察里做大小写不敏感的子串搜索。
+    /// 一次读盘扫完，避免分页接口被当成搜索引擎反复全量重读。
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<RunSearchHit>, RunStoreError> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let limit = limit.clamp(1, 50);
+        let mut runs = self.read_all()?;
+        runs.sort_by(|a, b| b.started_at_ms.cmp(&a.started_at_ms));
+        let mut hits = Vec::new();
+        for run in runs {
+            let mut matches = Vec::new();
+            if let Some(excerpt) = excerpt(&run.goal, &needle) {
+                matches.push(RunMatch {
+                    field: "goal".into(),
+                    step: None,
+                    excerpt,
+                });
+            }
+            if let Some(answer) = run.answer.as_deref()
+                && let Some(excerpt) = excerpt(answer, &needle)
+            {
+                matches.push(RunMatch {
+                    field: "answer".into(),
+                    step: None,
+                    excerpt,
+                });
+            }
+            for step in &run.steps {
+                let mut fields = Vec::new();
+                if let Some(thought) = step.thought.as_deref() {
+                    fields.push(("thought", thought.to_string()));
+                }
+                fields.push(("action", serde_json::to_string(&step.action).unwrap_or_default()));
+                if let Some(observation) = step.observation.as_ref() {
+                    fields.push(("observation", observation.to_string()));
+                }
+                if let Some(error) = step.error.as_deref() {
+                    fields.push(("error", error.to_string()));
+                }
+                for (field, text) in fields {
+                    if let Some(excerpt) = excerpt(&text, &needle) {
+                        matches.push(RunMatch {
+                            field: field.into(),
+                            step: Some(step.index),
+                            excerpt,
+                        });
+                        if matches.len() >= 6 {
+                            break;
+                        }
+                    }
+                }
+                if matches.len() >= 6 {
+                    break;
+                }
+            }
+            if !matches.is_empty() {
+                hits.push(RunSearchHit {
+                    id: run.id,
+                    goal: run.goal,
+                    status: run.status,
+                    started_at_ms: run.started_at_ms,
+                    finished_at_ms: run.finished_at_ms,
+                    matches,
+                });
+                if hits.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Ok(hits)
     }
 
     /// 删除一份运行轨迹；JSON 快照和 JSONL 日志一起删。返回是否真的存在并删除。
@@ -296,6 +411,9 @@ mod tests {
             started_at_ms,
             finished_at_ms: started_at_ms + 1,
             limits: None,
+            context_note: None,
+            compacted_steps: 0,
+            child_usage: None,
         }
     }
 

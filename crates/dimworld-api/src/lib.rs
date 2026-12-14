@@ -538,7 +538,20 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/api/agent/mcp/servers/{name}/prompts/get",
             post(mcp_admin::get_prompt),
         )
+        .route(
+            "/api/agent/mcp/servers/{name}/notifications",
+            get(mcp_admin::server_notifications),
+        )
+        .route(
+            "/api/agent/mcp/servers/{name}/refresh",
+            post(mcp_admin::refresh_server_tools),
+        )
         .route("/api/agent/runs", get(agent::list_runs))
+        .route("/api/agent/runs/search", get(agent::search_runs))
+        .route(
+            "/api/agent/runs/{id}/subagents",
+            get(agent::subagent_tree),
+        )
         .route(
             "/api/agent/runs/{id}",
             get(agent::get_run).delete(agent::delete_run),
