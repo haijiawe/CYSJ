@@ -939,3 +939,62 @@ pub(super) fn remember_partial(partial: Option<&Arc<Mutex<String>>>, text: &str)
         *slot = text.to_string();
     }
 }
+
+/// 演员的 `move_to` 只该是地点名，不该带“检查阀门”“找福斯”“守着”这类动作。
+/// 模型经常把“我到了锅炉房检查阀门”整句塞进来；不清理会让同一个地点在
+/// `actor_locations` 里裂成“锅炉房”和“锅炉房检查阀门”两个场景。
+pub(crate) fn sanitize_move_to(raw: &str) -> String {
+    let mut text = raw
+        .trim()
+        .trim_matches(|ch: char| {
+            ch.is_whitespace()
+                || matches!(
+                    ch,
+                    '“' | '”'
+                        | '"'
+                        | '\''
+                        | '「'
+                        | '」'
+                        | '，'
+                        | ','
+                        | '。'
+                        | '；'
+                        | ';'
+                        | '：'
+                        | ':'
+                )
+        })
+        .to_string();
+    // 先掐掉地点后面的从句/补充说明。
+    if let Some(pos) = text
+        .char_indices()
+        .find(|(_, ch)| {
+            matches!(
+                ch,
+                '，' | ',' | '。' | '；' | ';' | '：' | ':' | '（' | '(' | '—' | '…'
+            )
+        })
+        .map(|(pos, _)| pos)
+    {
+        text = text[..pos].trim().to_string();
+    }
+    // 再掐掉地点后的动作。只在动作词不位于开头时截断，
+    // 避免把“检修口”这种本身带动词的地点名砍没。
+    const ACTIONS: &[&str] = &[
+        "检查", "查看", "巡查", "巡视", "搜查", "搜索", "寻找", "调查", "探查", "查", "找", "守着",
+        "守", "盯着", "盯", "等着", "等", "看看",
+    ];
+    let mut cut = text.chars().count();
+    for action in ACTIONS {
+        if let Some(pos) = text.find(action) {
+            let before = text[..pos].chars().count();
+            if before >= 2 {
+                cut = cut.min(text[..pos].trim_end().chars().count());
+            }
+        }
+    }
+    if cut < text.chars().count() {
+        text = text.chars().take(cut).collect::<String>();
+    }
+    text.trim().to_string()
+}
