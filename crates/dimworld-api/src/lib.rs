@@ -950,6 +950,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(agent::providers::probe_provider_route),
         )
         .route(
+            "/api/agent/providers/fallbacks",
+            get(agent::providers::get_fallbacks).put(agent::providers::set_fallbacks_route),
+        )
+        .route(
             "/api/agent/providers/{id}",
             put(agent::providers::update_provider_route)
                 .delete(agent::providers::delete_provider_route),

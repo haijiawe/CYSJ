@@ -20,8 +20,6 @@ use crate::{
 /// 原生规划提示词里 observation 的总预算。正常任务不截断；只有历史工具输出
 /// 合计超过这个预算时才压缩，避免为了性能对所有任务一刀切降能力。
 const PROMPT_OBSERVATION_BUDGET_CHARS: usize = 48_000;
-/// 压缩时的单步下限。仍保留头部和截断位置，完整内容可用 observation.read 取回。
-const PROMPT_OBSERVATION_MIN_CHARS: usize = 2_000;
 /// 原生协议的步骤摘要。完整 observation 已按原生 tool_result 回喂，这里只是
 /// 帮助模型快速回顾；JSON fallback 没有 tool_result，不能沿用这个摘要上限。
 const PROMPT_STEP_SUMMARY_CHARS: usize = 900;
@@ -488,37 +486,62 @@ fn prompt_observation(value: &serde_json::Value, limit: Option<usize>, step: usi
 }
 
 #[cfg(test)]
-fn prompt_observation_budget(request: &PlannerRequest) -> Option<usize> {
-    prompt_observation_budget_with_context(request, None)
+fn unclipped_observation_budget(request: &PlannerRequest) -> bool {
+    observation_limits(request, None)
+        .iter()
+        .all(Option::is_none)
 }
 
-fn prompt_observation_budget_with_context(
-    request: &PlannerRequest,
-    context_chars: Option<usize>,
-) -> Option<usize> {
-    let budget_chars = context_chars
-        .map(|chars| {
-            (chars / 2).clamp(
-                PROMPT_OBSERVATION_MIN_CHARS,
-                PROMPT_OBSERVATION_BUDGET_CHARS,
-            )
-        })
+/// 按“最近优先”给每一步分配 observation 预算。
+///
+/// 旧做法是超预算后所有步骤统一截成 `budget / 步数`，步数一多，每步都被切得
+/// 只剩开头，模型反而看不清刚刚发生了什么。这里从最后一步往前分：最近三步
+/// 给大额度，更早的步骤保一个能认出“调用过什么、结果是成功还是失败”的下限，
+/// 总预算不超。截断只影响提示词副本，`AgentStep` 里的完整 observation 不动。
+fn observation_limits(request: &PlannerRequest, context_chars: Option<usize>) -> Vec<Option<usize>> {
+    let budget = context_chars
+        .map(|chars| (chars * 3 / 5).clamp(4_096, PROMPT_OBSERVATION_BUDGET_CHARS))
         .unwrap_or(PROMPT_OBSERVATION_BUDGET_CHARS);
-    let total_chars: usize = request
+    let lengths: Vec<usize> = request
         .steps
         .iter()
-        .filter_map(|step| {
+        .map(|step| {
             step.observation
                 .as_ref()
                 .map(|value| value.to_string().chars().count())
                 .or_else(|| step.error.as_ref().map(|err| err.chars().count()))
+                .unwrap_or(0)
         })
-        .sum();
-    if total_chars <= budget_chars {
-        return None;
+        .collect();
+    let total: usize = lengths.iter().sum();
+    if total <= budget {
+        return vec![None; lengths.len()];
     }
-    let count = request.steps.len().max(1);
-    Some((budget_chars / count).max(PROMPT_OBSERVATION_MIN_CHARS))
+
+    const RECENT_STEPS: usize = 3;
+    const RECENT_CAP: usize = 12_000;
+    const OLD_CAP: usize = 4_000;
+    const FLOOR: usize = 240;
+
+    let mut limits = vec![None; lengths.len()];
+    let mut remaining = budget;
+    for position in (0..lengths.len()).rev() {
+        let older = position;
+        let reserve = FLOOR.saturating_mul(older);
+        let available = remaining.saturating_sub(reserve);
+        let cap = if lengths.len() - position <= RECENT_STEPS {
+            RECENT_CAP
+        } else {
+            OLD_CAP
+        };
+        let allot = available.min(cap).max(FLOOR);
+        let length = lengths[position];
+        if length > allot {
+            limits[position] = Some(allot);
+        }
+        remaining = remaining.saturating_sub(length.min(allot));
+    }
+    limits
 }
 
 fn context_chars_from_tokens(tokens: usize) -> usize {
@@ -611,10 +634,11 @@ fn build_native_messages_with_budget(
             format!("当前待办（你自己写的，按顺序做；做完一项就更新）：\n{todos}"),
         ));
     }
-    let observation_limit = prompt_observation_budget_with_context(request, context_chars);
+    let observation_limits = observation_limits(request, context_chars);
     // 把上一轮 assistant tool_call 和工具返回按原生协议回喂，模型才能看到
     // “我调用过什么、工具真实返回了什么”，而不是只看到一段文字摘要。
-    for step in &request.steps {
+    for (position, step) in request.steps.iter().enumerate() {
+        let observation_limit = observation_limits.get(position).copied().flatten();
         if let AgentAction::Tool { name, arguments } = &step.action {
             let Some(payload) = step
                 .observation
@@ -735,10 +759,7 @@ fn build_messages_with_budget(
     let user = format!(
         "{note}{todos}目标：\n{}\n\n已完成步骤：\n{}\n\n现在是第 {} 步。只输出下一步 JSON。",
         request.goal.trim(),
-        render_steps(
-            &request.steps,
-            prompt_observation_budget_with_context(request, context_chars),
-        ),
+        render_steps_with_limits(&request.steps, &observation_limits(request, context_chars)),
         request.step + 1
     );
     let mut messages = vec![InMessage::new("system", system)];
@@ -820,11 +841,17 @@ fn estimate_text_tokens(chars: usize) -> u64 {
 /// 把已完成步骤渲染成文本。`observation_limit` 为 `None` 表示完整保留；
 /// `Some(limit)` 时按单步上限压缩，并给出 observation.read 取回提示。
 fn render_steps(steps: &[AgentStep], observation_limit: Option<usize>) -> String {
+    let limits = vec![observation_limit; steps.len()];
+    render_steps_with_limits(steps, &limits)
+}
+
+fn render_steps_with_limits(steps: &[AgentStep], limits: &[Option<usize>]) -> String {
     if steps.is_empty() {
         return "（尚未执行）".into();
     }
     let mut out = String::new();
-    for step in steps {
+    for (position, step) in steps.iter().enumerate() {
+        let observation_limit = limits.get(position).copied().flatten();
         out.push_str(&format!("- 第 {} 步: ", step.index + 1));
         match &step.action {
             crate::AgentAction::Tool { name, arguments } => {
@@ -915,8 +942,8 @@ fn truncate_chars(text: &str, max: usize) -> String {
 mod tests {
     use super::{
         PROMPT_OBSERVATION_BUDGET_CHARS, PROMPT_STEP_SUMMARY_CHARS, build_messages,
-        build_native_messages, clip_for_prompt, extract_json, prompt_observation,
-        prompt_observation_budget,
+        build_messages_with_budget, build_native_messages, clip_for_prompt, extract_json,
+        observation_limits, prompt_observation, unclipped_observation_budget,
     };
     use crate::{AgentAction, AgentHistoryMessage, AgentStep, PlannerRequest, ToolSpec};
     use serde_json::json;
@@ -1051,7 +1078,7 @@ mod tests {
             context_note: None,
             todos: None,
         };
-        assert_eq!(prompt_observation_budget(&request), None);
+        assert!(unclipped_observation_budget(&request));
         for prompt in [build_native_messages(&request), build_messages(&request)] {
             assert!(
                 prompt
@@ -1060,6 +1087,62 @@ mod tests {
                 "未超预算时原生与 JSON 提示词都应保留完整 observation"
             );
         }
+    }
+
+    #[test]
+    fn old_observations_shrink_before_recent_ones() {
+        let steps: Vec<AgentStep> = (0..8)
+            .map(|index| AgentStep {
+                index,
+                thought: None,
+                action: AgentAction::Tool {
+                    name: "file.read".into(),
+                    arguments: json!({"path": format!("doc-{index}.md")}),
+                },
+                observation: Some(json!({ "text": "x".repeat(5_000) })),
+                error: None,
+                duration_ms: 1,
+            })
+            .collect();
+        let request = PlannerRequest {
+            goal: "读八份材料再总结".into(),
+            system: None,
+            history: Vec::new(),
+            tools: vec![ToolSpec::read(
+                "file.read",
+                "读文件",
+                json!({"type": "object"}),
+            )],
+            steps,
+            step: 8,
+            context_note: None,
+            todos: None,
+        };
+        // 预算 20k 字符 → observation 预算 12k，而八步原始总量 40k。
+        let limits = observation_limits(&request, Some(20_000));
+        assert_eq!(limits[0], Some(240), "最早的步骤只留识别用的下限");
+        assert!(limits[7].is_none(), "最近一步应完整保留");
+        assert!(
+            limits[0].unwrap() < limits[6].unwrap_or(usize::MAX),
+            "越早的步骤额度不应高于更新的步骤"
+        );
+
+        let prompt_messages = build_messages_with_budget(&request, Some(20_000));
+        let prompt: usize = prompt_messages
+            .iter()
+            .map(|message| message.content.chars().count())
+            .sum();
+        assert!(
+            prompt < 20_000,
+            "裁剪后提示词应落在上下文预算内，实际 {prompt} 字符"
+        );
+        let text = prompt_messages
+            .iter()
+            .map(|message| message.content.clone())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("输出已截断"));
+        assert!(text.contains("observation.read"));
     }
 
     #[test]

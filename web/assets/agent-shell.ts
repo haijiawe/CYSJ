@@ -89,6 +89,7 @@ export interface ProviderListResponse {
   default: ProviderView;
   providers: ProviderView[];
   protocols: string[];
+  fallbacks?: string[];
 }
 
 export interface ProviderDraft {

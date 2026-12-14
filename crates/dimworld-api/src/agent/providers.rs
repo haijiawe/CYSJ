@@ -16,6 +16,7 @@ use dimworld_llm::{
     create_provider,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::{ApiError, ApiState};
 
@@ -179,6 +180,9 @@ struct ProviderFile {
     version: u32,
     #[serde(default)]
     providers: Vec<ProviderRecord>,
+    /// 备用模型链，按顺序尝试；只在还没出字时切换。
+    #[serde(default)]
+    fallbacks: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -213,6 +217,13 @@ pub struct ProviderListResponse {
     pub default: ProviderView,
     pub providers: Vec<ProviderView>,
     pub protocols: Vec<String>,
+    pub fallbacks: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct FallbackInput {
+    #[serde(default)]
+    pub models: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -270,7 +281,41 @@ impl ProviderRegistry {
             store: RwLock::new(store),
         };
         registry.sync_all();
+        registry.apply_fallbacks();
         registry
+    }
+
+    /// 文件里的备用链 + 环境变量追加；环境变量方便临时排障，不用改配置。
+    fn apply_fallbacks(&self) {
+        let mut models = self
+            .store
+            .read()
+            .map(|store| store.fallbacks.clone())
+            .unwrap_or_default();
+        models.extend(env_fallbacks());
+        self.router.set_fallbacks(models);
+    }
+
+    pub(crate) fn fallbacks(&self) -> Vec<String> {
+        self.store
+            .read()
+            .map(|store| store.fallbacks.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn set_fallbacks(&self, models: Vec<String>) -> Result<Vec<String>, ApiError> {
+        let mut next = self
+            .store
+            .read()
+            .map(|store| store.clone())
+            .unwrap_or_default();
+        next.fallbacks = models;
+        self.save(&next)?;
+        if let Ok(mut store) = self.store.write() {
+            *store = next;
+        }
+        self.apply_fallbacks();
+        Ok(self.fallbacks())
     }
 
     fn sync_all(&self) {
@@ -394,6 +439,7 @@ impl ProviderRegistry {
             .into_iter()
             .map(str::to_string)
             .collect(),
+            fallbacks: self.fallbacks(),
         }
     }
 
@@ -667,6 +713,34 @@ pub(crate) async fn list_providers(
     State(state): State<Arc<ApiState>>,
 ) -> Result<Json<ProviderListResponse>, ApiError> {
     Ok(Json(registry(&state)?.list()))
+}
+
+fn env_fallbacks() -> Vec<String> {
+    std::env::var("DIMWORLD_LLM_FALLBACKS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+pub(crate) async fn get_fallbacks(
+    State(state): State<Arc<ApiState>>,
+) -> Result<Json<Value>, ApiError> {
+    let registry = registry(&state)?;
+    Ok(Json(json!({
+        "models": registry.fallbacks(),
+        "env": env_fallbacks(),
+    })))
+}
+
+pub(crate) async fn set_fallbacks_route(
+    State(state): State<Arc<ApiState>>,
+    Json(body): Json<FallbackInput>,
+) -> Result<Json<Value>, ApiError> {
+    let models = registry(&state)?.set_fallbacks(body.models)?;
+    Ok(Json(json!({"ok": true, "models": models})))
 }
 
 pub(crate) async fn create_provider_route(

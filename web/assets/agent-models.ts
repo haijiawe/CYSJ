@@ -67,6 +67,48 @@ let hooks: ModelsHooks = {
 export function initAgentModels(next: { state: ModelsState; hooks: ModelsHooks }) {
   state = next.state;
   hooks = next.hooks;
+  const save = document.getElementById("modelFallbackSave") as HTMLButtonElement | null;
+  save?.addEventListener("click", () => void saveFallbackChain());
+}
+
+type FallbackEls = {
+  input: HTMLInputElement | null;
+  save: HTMLButtonElement | null;
+  status: HTMLParagraphElement | null;
+};
+
+function fallbackEls(): FallbackEls {
+  return {
+    input: document.getElementById("modelFallbackInput") as HTMLInputElement | null,
+    save: document.getElementById("modelFallbackSave") as HTMLButtonElement | null,
+    status: document.getElementById("modelFallbackStatus") as HTMLParagraphElement | null,
+  };
+}
+
+async function saveFallbackChain() {
+  const { input, save, status } = fallbackEls();
+  if (!input || !save) return;
+  const models = input.value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  save.disabled = true;
+  if (status) status.textContent = "保存中…";
+  try {
+    const result = await putJSON<{ models?: string[] }>("/api/agent/providers/fallbacks", { models });
+    const saved = result.models || models;
+    if (state.providers) state.providers.fallbacks = saved;
+    input.value = saved.join(", ");
+    if (status) {
+      status.textContent = saved.length
+        ? `已保存 ${saved.length} 个备用模型；只在主模型还没出字时切换`
+        : "已清空备用链";
+    }
+  } catch (error) {
+    if (status) status.textContent = errorMessage(error);
+  } finally {
+    save.disabled = false;
+  }
 }
 function globalModelName() {
   return state.roleSettings?.global.model || "全局模型";
@@ -430,6 +472,11 @@ function providerCardHtml(provider: ProviderView) {
 function renderProviders() {
   if (!el.modelProviderList) return;
   const data = state.providers;
+  const fallback = fallbackEls();
+  if (fallback.input && (data || document.activeElement !== fallback.input)) {
+    fallback.input.value = (data?.fallbacks || []).join(", ");
+  }
+  if (fallback.save) fallback.save.disabled = !data;
   if (!data) {
     el.modelProviderList.innerHTML = `<p class="provider-empty">没有读到服务商列表。服务端可能还是旧版本。</p>`;
     if (el.modelProviderAdd) el.modelProviderAdd.hidden = true;

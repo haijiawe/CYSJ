@@ -4088,6 +4088,20 @@ details.observation { margin-top: 5px; }
 .provider-model-count { color: var(--faint); font-size: 9px; }
 .provider-model-head .btn { margin-left: auto; }
 .provider-probe-status { margin: 5px 0 0; color: var(--muted); font-size: 9px; min-height: 0; }
+.provider-fallback {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(var(--ink-rgb), .008);
+  display: grid;
+  gap: 6px;
+}
+.provider-fallback-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.provider-fallback-head b { font-size: 11px; }
+.provider-fallback-head span { color: var(--muted); font-size: 9px; }
+.provider-fallback-row { display: flex; gap: 6px; }
+.provider-fallback-row input { flex: 1; min-width: 0; }
 .provider-model-list { display: grid; gap: 5px; margin-top: 6px; }
 .provider-model-row {
   display: grid;

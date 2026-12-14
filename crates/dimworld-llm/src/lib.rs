@@ -392,6 +392,9 @@ pub struct ProviderRouter {
     default: RwLock<Arc<dyn ModelPort>>,
     routes: RwLock<BTreeMap<String, Arc<dyn ModelPort>>>,
     catalogs: RwLock<BTreeMap<String, Vec<ModelCatalogEntry>>>,
+    /// 备用模型链，按顺序尝试。只在主模型还没吐出第一个 delta 时切换；
+    /// 已经出字再换会重放半句话，比报错更伤体验。
+    fallbacks: RwLock<Vec<String>>,
 }
 
 impl ProviderRouter {
@@ -400,7 +403,33 @@ impl ProviderRouter {
             default: RwLock::new(default),
             routes: RwLock::new(BTreeMap::new()),
             catalogs: RwLock::new(BTreeMap::new()),
+            fallbacks: RwLock::new(Vec::new()),
         }
+    }
+
+    /// 设置备用模型链（`provider/model` 形式）。最多保留 4 个，去空去重。
+    pub fn set_fallbacks(&self, models: Vec<String>) {
+        let mut cleaned: Vec<String> = Vec::new();
+        for model in models {
+            let model = model.trim().to_string();
+            if model.is_empty() || cleaned.contains(&model) {
+                continue;
+            }
+            cleaned.push(model);
+            if cleaned.len() >= 4 {
+                break;
+            }
+        }
+        if let Ok(mut guard) = self.fallbacks.write() {
+            *guard = cleaned;
+        }
+    }
+
+    pub fn fallbacks(&self) -> Vec<String> {
+        self.fallbacks
+            .read()
+            .map(|models| models.clone())
+            .unwrap_or_default()
     }
 
     /// 换掉默认网关。设置页把「内置网关」改成自己的地址后，无前缀模型马
@@ -475,12 +504,102 @@ impl ProviderRouter {
     }
 }
 
+struct FallbackCursor {
+    stream: ChatStream,
+    remaining: Vec<(Arc<dyn ModelPort>, String)>,
+    request: ChatRequest,
+    emitted: bool,
+}
+
 #[async_trait]
 impl ModelPort for ProviderRouter {
-    async fn stream_chat(&self, mut request: ChatRequest) -> Result<ChatStream, LlmError> {
-        let (port, model) = self.port_for(&request.model);
-        request.model = model;
-        port.stream_chat(request).await
+    async fn stream_chat(&self, request: ChatRequest) -> Result<ChatStream, LlmError> {
+        let primary = self.port_for(&request.model);
+        let mut targets: Vec<(Arc<dyn ModelPort>, String)> = vec![primary.clone()];
+        let mut labels = vec![request.model.clone()];
+        for fallback in self.fallbacks() {
+            if fallback == request.model {
+                continue;
+            }
+            let (port, model) = self.port_for(&fallback);
+            if targets.iter().any(|(_, existing)| existing == &model) {
+                continue;
+            }
+            targets.push((port, model));
+            labels.push(fallback);
+        }
+
+        let mut last_error: Option<LlmError> = None;
+        let mut chosen: Option<(ChatStream, usize)> = None;
+        for index in 0..targets.len() {
+            let (port, model) = targets[index].clone();
+            let mut attempt = request.clone();
+            attempt.model = model;
+            match port.stream_chat(attempt).await {
+                Ok(stream) => {
+                    chosen = Some((stream, index));
+                    break;
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        model = %labels[index],
+                        error = %err,
+                        "模型不可用，尝试备用"
+                    );
+                    last_error = Some(err);
+                }
+            }
+        }
+        let Some((stream, index)) = chosen else {
+            return Err(last_error.unwrap_or_else(|| LlmError::Stream("没有可用模型".into())));
+        };
+        let remaining: Vec<(Arc<dyn ModelPort>, String)> = targets[index + 1..].to_vec();
+        let cursor = FallbackCursor {
+            stream,
+            remaining,
+            request,
+            emitted: false,
+        };
+        let stream = stream::unfold(cursor, |mut cursor| async move {
+            loop {
+                match cursor.stream.next().await {
+                    Some(Ok(delta)) => {
+                        cursor.emitted = true;
+                        return Some((Ok(delta), cursor));
+                    }
+                    Some(Err(err)) => {
+                        if cursor.emitted || cursor.remaining.is_empty() {
+                            return Some((Err(err), cursor));
+                        }
+                        // 还没出字，可以安静地换下一个；一旦换成功就继续读。
+                        let mut switched = None;
+                        while let Some((port, model)) = cursor.remaining.first().cloned() {
+                            cursor.remaining.remove(0);
+                            let mut attempt = cursor.request.clone();
+                            attempt.model = model;
+                            match port.stream_chat(attempt).await {
+                                Ok(next) => {
+                                    switched = Some(next);
+                                    break;
+                                }
+                                Err(next_err) => {
+                                    tracing::warn!(error = %next_err, "备用模型也失败");
+                                }
+                            }
+                        }
+                        match switched {
+                            Some(next) => {
+                                cursor.stream = next;
+                                continue;
+                            }
+                            None => return Some((Err(err), cursor)),
+                        }
+                    }
+                    None => return None,
+                }
+            }
+        });
+        Ok(ChatStream::new(stream))
     }
 
     fn supports_native_tools(&self) -> bool {
@@ -2238,5 +2357,134 @@ mod tests {
             .collect();
         assert!(ids.contains(&"default".to_string()));
         assert!(ids.contains(&"vendor/vendor".to_string()));
+    }
+
+    struct BrokenModel;
+
+    #[async_trait]
+    impl ModelPort for BrokenModel {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            Err(LlmError::Upstream(503, "unavailable".into()))
+        }
+    }
+
+    struct HalfThenBroken;
+
+    #[async_trait]
+    impl ModelPort for HalfThenBroken {
+        async fn stream_chat(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+            Ok(ChatStream::new(stream::iter(vec![
+                Ok(ChatDelta::Content("半".into())),
+                Err(LlmError::Stream("中途断开".into())),
+            ])))
+        }
+    }
+
+    async fn collect_text(stream: &mut ChatStream) -> (String, Option<LlmError>) {
+        let mut text = String::new();
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(ChatDelta::Content(chunk)) => text.push_str(&chunk),
+                Ok(_) => {}
+                Err(err) => return (text, Some(err)),
+            }
+        }
+        (text, None)
+    }
+
+    #[tokio::test]
+    async fn router_switches_to_fallback_when_primary_fails_before_first_delta() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let router = ProviderRouter::new(Arc::new(BrokenModel));
+        router.install(
+            "backup",
+            Arc::new(TaggedModel {
+                tag: "backup",
+                seen: Arc::clone(&seen),
+            }),
+        );
+        router.set_fallbacks(vec!["backup/model-b".into()]);
+        let mut stream = router
+            .stream_chat(ChatRequest {
+                model: "gateway/model-a".into(),
+                ..sample_request()
+            })
+            .await
+            .expect("fallback stream");
+        let (text, error) = collect_text(&mut stream).await;
+        assert!(error.is_none());
+        assert_eq!(text, "backup");
+        assert_eq!(seen.lock().expect("seen").as_slice(), ["backup:model-b"]);
+    }
+
+    #[tokio::test]
+    async fn router_does_not_replay_after_the_first_delta() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let router = ProviderRouter::new(Arc::new(HalfThenBroken));
+        router.install(
+            "backup",
+            Arc::new(TaggedModel {
+                tag: "backup",
+                seen: Arc::clone(&seen),
+            }),
+        );
+        router.set_fallbacks(vec!["backup/model-b".into()]);
+        let mut stream = router
+            .stream_chat(ChatRequest {
+                model: "gateway/model-a".into(),
+                ..sample_request()
+            })
+            .await
+            .expect("primary stream");
+        let (text, error) = collect_text(&mut stream).await;
+        assert_eq!(text, "半");
+        assert!(error.is_some(), "已经出字后断开必须报错，不能悄悄换模型重放");
+        assert!(seen.lock().expect("seen").is_empty(), "备用模型不应被调用");
+    }
+
+    #[tokio::test]
+    async fn router_leaves_fallback_untouched_when_primary_works() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let router = ProviderRouter::new(Arc::new(TaggedModel {
+            tag: "default",
+            seen: Arc::clone(&seen),
+        }));
+        router.install(
+            "backup",
+            Arc::new(TaggedModel {
+                tag: "backup",
+                seen: Arc::clone(&seen),
+            }),
+        );
+        router.set_fallbacks(vec!["backup/model-b".into()]);
+        let mut stream = router
+            .stream_chat(sample_request())
+            .await
+            .expect("primary");
+        let (text, error) = collect_text(&mut stream).await;
+        assert!(error.is_none());
+        assert_eq!(text, "default");
+        assert_eq!(
+            seen.lock().expect("seen").as_slice(),
+            ["default:test-model"]
+        );
+    }
+
+    #[test]
+    fn fallback_chain_is_trimmed_deduped_and_capped() {
+        let router = ProviderRouter::new(Arc::new(BrokenModel));
+        router.set_fallbacks(vec![
+            " a/one ".into(),
+            "a/one".into(),
+            "".into(),
+            "b/two".into(),
+            "c/three".into(),
+            "d/four".into(),
+            "e/five".into(),
+        ]);
+        assert_eq!(
+            router.fallbacks(),
+            ["a/one", "b/two", "c/three", "d/four"]
+        );
     }
 }

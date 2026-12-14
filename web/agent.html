@@ -524,6 +524,17 @@
         <section class="settings-section model-providers-pane" id="modelProvidersPane" role="tabpanel">
           <p class="model-settings-intro">每个服务商保存自己的地址、密钥和模型。模型会出现在输入框右侧，选中后走对应服务商。</p>
           <div class="provider-list" id="modelProviderList" role="list"></div>
+          <div class="provider-fallback">
+            <div class="provider-fallback-head">
+              <b>备用模型链</b>
+              <span>主模型还没出字就失败时，按顺序换下一个；已经出字不会重放。</span>
+            </div>
+            <div class="provider-fallback-row">
+              <input id="modelFallbackInput" type="text" autocomplete="off" spellcheck="false" placeholder="服务商/模型，逗号分隔，例如 backup/gpt-4o-mini">
+              <button class="btn small" id="modelFallbackSave" type="button">保存</button>
+            </div>
+            <p class="provider-probe-status" id="modelFallbackStatus"></p>
+          </div>
           <button class="provider-add" id="modelProviderAdd" type="button">＋ 添加服务商</button>
           <div class="provider-editor" id="modelProviderEditor" hidden>
             <div class="provider-editor-head">
