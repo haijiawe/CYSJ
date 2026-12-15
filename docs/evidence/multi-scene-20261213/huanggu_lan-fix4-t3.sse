@@ -1,0 +1,88 @@
+data: {"type":"reasoning","text":"用户吹灭了灯。我要写岚在黑暗中继续撬扣环、应对门外脚步声。她应该压低声音给主角指示，并可能催促。同时保持傲娇语气。写一个具体动作：她把蛋往祭"}
+
+data: {"type":"reasoning","text":"袍里塞紧，手按住舌片位置。门被敲了两短一长。字数80-150。"}
+
+data: {"type":"delta","text":"灯"}
+
+data: {"type":"delta","text":"一"}
+
+data: {"type":"delta","text":"灭，火光"}
+
+data: {"type":"delta","text":"从门"}
+
+data: {"type":"delta","text":"缝下"}
+
+data: {"type":"delta","text":"缩"}
+
+data: {"type":"delta","text":"成"}
+
+data: {"type":"delta","text":"一条窄"}
+
+data: {"type":"delta","text":"线，"}
+
+data: {"type":"delta","text":"晃着照"}
+
+data: {"type":"delta","text":"见我脚踝骨"}
+
+data: {"type":"delta","text":"片上的裂纹。我把"}
+
+data: {"type":"delta","text":"蛋往"}
+
+data: {"type":"delta","text":"祭袍内侧塞紧，"}
+
+data: {"type":"delta","text":"腾"}
+
+data: {"type":"delta","text":"出的手"}
+
+data: {"type":"delta","text":"按在"}
+
+data: {"type":"delta","text":"舌片上，指甲"}
+
+data: {"type":"delta","text":"抵"}
+
+data: {"type":"delta","text":"住。\n\n门外"}
+
+data: {"type":"delta","text":"指"}
+
+data: {"type":"delta","text":"节敲了两下，"}
+
+data: {"type":"delta","text":"又一"}
+
+data: {"type":"delta","text":"长。\n\n“两短一"}
+
+data: {"type":"delta","text":"长……”"}
+
+data: {"type":"delta","text":"我压低声音，侧"}
+
+data: {"type":"delta","text":"耳"}
+
+data: {"type":"delta","text":"听"}
+
+data: {"type":"delta","text":"那靴"}
+
+data: {"type":"delta","text":"底碾枯"}
+
+data: {"type":"delta","text":"枝的响"}
+
+data: {"type":"delta","text":"，“白"}
+
+data: {"type":"delta","text":"鹿部"}
+
+data: {"type":"delta","text":"不"}
+
+data: {"type":"delta","text":"这么敲门"}
+
+data: {"type":"delta","text":"。别动，"}
+
+data: {"type":"delta","text":"先"}
+
+data: {"type":"delta","text":"掰"}
+
+data: {"type":"delta","text":"扣"}
+
+data: {"type":"delta","text":"环"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"灯一灭，火光从门缝下缩成一条窄线，晃着照见我脚踝骨片上的裂纹。我把蛋往祭袍内侧塞紧，腾出的手按在舌片上，指甲抵住。\n\n门外指节敲了两下，又一长。\n\n“两短一长……”我压低声音，侧耳听那靴底碾枯枝的响，“白鹿部不这么敲门。别动，先掰扣环。”","message_count":7,"activated_world_info":[101,102]}
+

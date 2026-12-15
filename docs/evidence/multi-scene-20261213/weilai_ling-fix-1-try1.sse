@@ -1,0 +1,90 @@
+data: {"type":"reasoning","text":"（他真动手拖了。断口露出来，我得让他看清楚。手电在扫，但先修这个，别动。）\n（左臂会漏电，不能让他瞎碰。告诉他"}
+
+data: {"type":"reasoning","text":"哪根不能接。疼就疼，反正能忍。那三组脚步声还没停，问一句要不要拆，总得有个准话。）"}
+
+data: {"type":"delta","text":"你把我"}
+
+data: {"type":"delta","text":"拖出来。左"}
+
+data: {"type":"delta","text":"臂接口裂"}
+
+data: {"type":"delta","text":"着一"}
+
+data: {"type":"delta","text":"道口"}
+
+data: {"type":"delta","text":"子，蓝"}
+
+data: {"type":"delta","text":"白色"}
+
+data: {"type":"delta","text":"电火花贴着"}
+
+data: {"type":"delta","text":"金属"}
+
+data: {"type":"delta","text":"皮"}
+
+data: {"type":"delta","text":"往外"}
+
+data: {"type":"delta","text":"爬"}
+
+data: {"type":"delta","text":"，湿"}
+
+data: {"type":"delta","text":"头发"}
+
+data: {"type":"delta","text":"黏"}
+
+data: {"type":"delta","text":"在脸上"}
+
+data: {"type":"delta","text":"。我低头"}
+
+data: {"type":"delta","text":"看自己断"}
+
+data: {"type":"delta","text":"口，"}
+
+data: {"type":"delta","text":"没出声，喉咙"}
+
+data: {"type":"delta","text":"里滚"}
+
+data: {"type":"delta","text":"了滚"}
+
+data: {"type":"delta","text":"。\n\n“别"}
+
+data: {"type":"delta","text":"碰这根。会"}
+
+data: {"type":"delta","text":"电"}
+
+data: {"type":"delta","text":"你。”\n\n"}
+
+data: {"type":"delta","text":"远处"}
+
+data: {"type":"delta","text":"脚步"}
+
+data: {"type":"delta","text":"停了"}
+
+data: {"type":"delta","text":"。三道"}
+
+data: {"type":"delta","text":"手"}
+
+data: {"type":"delta","text":"电光扫"}
+
+data: {"type":"delta","text":"过废车"}
+
+data: {"type":"delta","text":"壳，光"}
+
+data: {"type":"delta","text":"柱贴着"}
+
+data: {"type":"delta","text":"雨斜"}
+
+data: {"type":"delta","text":"下来。我盯着那"}
+
+data: {"type":"delta","text":"光，指尖"}
+
+data: {"type":"delta","text":"勾"}
+
+data: {"type":"delta","text":"了一下。\n\n“要"}
+
+data: {"type":"delta","text":"拆吗？现在"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"你把我拖出来。左臂接口裂着一道口子，蓝白色电火花贴着金属皮往外爬，湿头发黏在脸上。我低头看自己断口，没出声，喉咙里滚了滚。\n\n“别碰这根。会电你。”\n\n远处脚步停了。三道手电光扫过废车壳，光柱贴着雨斜下来。我盯着那光，指尖勾了一下。\n\n“要拆吗？现在。”","message_count":3,"activated_world_info":[401,402,404]}
+

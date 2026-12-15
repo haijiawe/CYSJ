@@ -1,0 +1,82 @@
+data: {"type":"reasoning","text":"用户问魔族工人会不会按图施工。我要以阿尔缇身份回答，傲娇中二，但谈基建认真。刚才我推走了一个工人带图纸。现在被问起工人会不会按图施工——这是个真问题，我要认真回答一部分。\n\n先给即时反应。景别选近景，焦点可以是我手里/角上"}
+
+data: {"type":"reasoning","text":"矿灯，或者我看向工人。做一个动作：比如我把矿灯正过来，光扫过蹲着的几个工人。\n\n注意：骑士团压力还在，但这一拍用户问的是工人。"}
+
+data: {"type":"reasoning","text":"我不能当没发生，但可以先回应问题，同时让一个东西变——比如工人里有人点头/有人缩了。\n\n字数80-150字。台词短句，有变化。禁止排比、对称思辨。不解释"}
+
+data: {"type":"reasoning","text":"动机。\n\n我可以说：本公主挑的人，图纸画得歪一点也认。但他们认字的不多……这算信息。或者更傲娇：会。"}
+
+data: {"type":"reasoning","text":"不会我养他们干嘛。\n\n要有一个具体动作。比如我把矿灯从身后拎回来，正了正灯罩，光落到工人脚边。然后说：认字的不多，图看不懂"}
+
+data: {"type":"reasoning","text":"的地方会来问你。你教一遍，本公主给你记工时。\n\n这既认真又带点威胁感，还给了实际信息（工人识字率）。"}
+
+data: {"type":"reasoning","text":"让一个东西变：我承认了工人需要他教，关系上从“逼你画”到“你教他们”。"}
+
+data: {"type":"delta","text":"我把"}
+
+data: {"type":"delta","text":"矿灯从身后"}
+
+data: {"type":"delta","text":"拎回来，正了正"}
+
+data: {"type":"delta","text":"灯罩，光落到"}
+
+data: {"type":"delta","text":"几个工人脚边"}
+
+data: {"type":"delta","text":"。蹲"}
+
+data: {"type":"delta","text":"着那个"}
+
+data: {"type":"delta","text":"缩"}
+
+data: {"type":"delta","text":"了下"}
+
+data: {"type":"delta","text":"脖子。\n\n"}
+
+data: {"type":"delta","text":"“会。”"}
+
+data: {"type":"delta","text":"我顿了顿"}
+
+data: {"type":"delta","text":"，“大部分"}
+
+data: {"type":"delta","text":"。认字的"}
+
+data: {"type":"delta","text":"没"}
+
+data: {"type":"delta","text":"几个。”\n\n我"}
+
+data: {"type":"delta","text":"扫过去一眼"}
+
+data: {"type":"delta","text":"，矮"}
+
+data: {"type":"delta","text":"个子那个"}
+
+data: {"type":"delta","text":"正往暗"}
+
+data: {"type":"delta","text":"渠口"}
+
+data: {"type":"delta","text":"蹭"}
+
+data: {"type":"delta","text":"，怀里"}
+
+data: {"type":"delta","text":"筒"}
+
+data: {"type":"delta","text":"子没掉"}
+
+data: {"type":"delta","text":"。\n\n“看不懂"}
+
+data: {"type":"delta","text":"的地方，他们"}
+
+data: {"type":"delta","text":"自己"}
+
+data: {"type":"delta","text":"会来"}
+
+data: {"type":"delta","text":"问你。你教"}
+
+data: {"type":"delta","text":"一遍，本公主记"}
+
+data: {"type":"delta","text":"你"}
+
+data: {"type":"delta","text":"工时。”"}
+
+data: {"type":"done","text":"我把矿灯从身后拎回来，正了正灯罩，光落到几个工人脚边。蹲着那个缩了下脖子。\n\n“会。”我顿了顿，“大部分。认字的没几个。”\n\n我扫过去一眼，矮个子那个正往暗渠口蹭，怀里筒子没掉。\n\n“看不懂的地方，他们自己会来问你。你教一遍，本公主记你工时。”","message_count":7,"activated_world_info":[501,502,507]}
+

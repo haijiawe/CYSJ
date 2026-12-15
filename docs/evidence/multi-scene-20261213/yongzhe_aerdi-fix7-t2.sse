@@ -1,0 +1,76 @@
+data: {"type":"reasoning","text":"我被这个动作打断——我本来盯着图纸，现在抬头。我先把炭笔按在纸上（不让图纸被风吹走/不让工人踩到），然后处理莉泽和工人"}
+
+data: {"type":"reasoning","text":"退散的问题。要有一个具体动作，短句，80-150字。景别：中景，焦点在炭笔/图纸。声音：短哨或剑。\n\n不能替玩家决定什么。我可以站起来，挡"}
+
+data: {"type":"reasoning","text":"在图纸前，先骂工人还是先看剑？我暗线说先看玩家怎么处理出鞘的剑，再决定骂工人还是骂莉泽。现在玩家已经站中间了。我就把图纸卷起来？不行，账本说不能替玩家把"}
+
+data: {"type":"reasoning","text":"东西卷走/拿走——但图纸现在在阿尔缇手里（她抽回去了）。这一拍可以先接住图纸交给玩家？其实上一轮已经递炭笔了。现在压力是工人退散。\n\n写"}
+
+data: {"type":"reasoning","text":"：我没站起来，先把炭笔尖按回那个坑里，把图纸一角压住。抬头看剑，再看缩回去的工人。“站那儿别动。”对谁说？"}
+
+data: {"type":"reasoning","text":"对玩家。然后冲工人喊一句。要有一个物件变化：我把矿灯从角上摘下来，往门框上一挂，光打出去。这算一个动作。短。"}
+
+data: {"type":"delta","text":"我没"}
+
+data: {"type":"delta","text":"站起来"}
+
+data: {"type":"delta","text":"。炭"}
+
+data: {"type":"delta","text":"笔尖先"}
+
+data: {"type":"delta","text":"按回那个小坑里"}
+
+data: {"type":"delta","text":"，把图纸一角"}
+
+data: {"type":"delta","text":"压住。矿"}
+
+data: {"type":"delta","text":"灯从角上"}
+
+data: {"type":"delta","text":"摘下来，我"}
+
+data: {"type":"delta","text":"抬手"}
+
+data: {"type":"delta","text":"挂到门框的"}
+
+data: {"type":"delta","text":"钉子上"}
+
+data: {"type":"delta","text":"，光斜"}
+
+data: {"type":"delta","text":"着打出去，照见"}
+
+data: {"type":"delta","text":"缩"}
+
+data: {"type":"delta","text":"回去的那半个"}
+
+data: {"type":"delta","text":"身子。\n\n“站"}
+
+data: {"type":"delta","text":"那儿别动。”我冲"}
+
+data: {"type":"delta","text":"你说的"}
+
+data: {"type":"delta","text":"，眼睛"}
+
+data: {"type":"delta","text":"却"}
+
+data: {"type":"delta","text":"盯着那把剑，“"}
+
+data: {"type":"delta","text":"工人"}
+
+data: {"type":"delta","text":"退"}
+
+data: {"type":"delta","text":"光了"}
+
+data: {"type":"delta","text":"，今天"}
+
+data: {"type":"delta","text":"这"}
+
+data: {"type":"delta","text":"渠"}
+
+data: {"type":"delta","text":"谁"}
+
+data: {"type":"delta","text":"挖"}
+
+data: {"type":"delta","text":"？”"}
+
+data: {"type":"done","text":"我没站起来。炭笔尖先按回那个小坑里，把图纸一角压住。矿灯从角上摘下来，我抬手挂到门框的钉子上，光斜着打出去，照见缩回去的那半个身子。\n\n“站那儿别动。”我冲你说的，眼睛却盯着那把剑，“工人退光了，今天这渠谁挖？”","message_count":5,"activated_world_info":[501,502]}
+

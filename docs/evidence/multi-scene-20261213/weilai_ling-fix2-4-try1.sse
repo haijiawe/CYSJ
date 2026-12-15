@@ -1,0 +1,70 @@
+data: {"type":"reasoning","text":"用户压低手电。无人机探照灯扫过来。我按暗线：手指把钢筋从泥里抽出半截，抵住地面没声音，然后看他一眼，等"}
+
+data: {"type":"reasoning","text":"信号。短句，80-150字。焦点：钢筋从泥里抽出半截。一个光/声变化。写一个动作回合，别解释动机。"}
+
+data: {"type":"delta","text":"我把"}
+
+data: {"type":"delta","text":"钢筋从泥里抽出半"}
+
+data: {"type":"delta","text":"截。"}
+
+data: {"type":"delta","text":"布缝"}
+
+data: {"type":"delta","text":"下抵"}
+
+data: {"type":"delta","text":"住"}
+
+data: {"type":"delta","text":"地面，没发出"}
+
+data: {"type":"delta","text":"刮声"}
+
+data: {"type":"delta","text":"。\n\n探照"}
+
+data: {"type":"delta","text":"灯贴着"}
+
+data: {"type":"delta","text":"水"}
+
+data: {"type":"delta","text":"洼扫"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"泥"}
+
+data: {"type":"delta","text":"里的"}
+
+data: {"type":"delta","text":"脚印被"}
+
+data: {"type":"delta","text":"照得发白。我"}
+
+data: {"type":"delta","text":"盯着那三"}
+
+data: {"type":"delta","text":"串"}
+
+data: {"type":"delta","text":"印——两个"}
+
+data: {"type":"delta","text":"朝这边"}
+
+data: {"type":"delta","text":"，一个朝外，朝"}
+
+data: {"type":"delta","text":"外"}
+
+data: {"type":"delta","text":"那个"}
+
+data: {"type":"delta","text":"更深。\n\n我"}
+
+data: {"type":"delta","text":"抬眼看你。"}
+
+data: {"type":"delta","text":"手指"}
+
+data: {"type":"delta","text":"还扣"}
+
+data: {"type":"delta","text":"在钢筋上，没动"}
+
+data: {"type":"delta","text":"。\n\n“"}
+
+data: {"type":"delta","text":"守，"}
+
+data: {"type":"delta","text":"还是挪。”"}
+
+data: {"type":"done","text":"我把钢筋从泥里抽出半截。布缝下抵住地面，没发出刮声。\n\n探照灯贴着水洼扫，泥里的脚印被照得发白。我盯着那三串印——两个朝这边，一个朝外，朝外那个更深。\n\n我抬眼看你。手指还扣在钢筋上，没动。\n\n“守，还是挪。”","message_count":9,"activated_world_info":[401,402,404]}
+

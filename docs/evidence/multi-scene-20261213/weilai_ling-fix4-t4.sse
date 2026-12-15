@@ -1,0 +1,46 @@
+data: {"type":"reasoning","text":"（探照灯压过来的时候，我第一反应不是躲，是听。那声音太像了，以前在哪儿听过。防水布下面我手指没松开电源，只把触点从断口边移开半寸。先看他怎么动，再问那个"}
+
+data: {"type":"reasoning","text":"编号的事。）\n（你要是慌了，我替你挡这一下。不过得先知道这堆废车是不是被那架东西"}
+
+data: {"type":"reasoning","text":"记着。我头偏向光柱消失的方向，压低声音问他认不认得这编号。）"}
+
+data: {"type":"delta","text":"防水"}
+
+data: {"type":"delta","text":"布下"}
+
+data: {"type":"delta","text":"传来极"}
+
+data: {"type":"delta","text":"轻的一声咔"}
+
+data: {"type":"delta","text":"。我把"}
+
+data: {"type":"delta","text":"电源"}
+
+data: {"type":"delta","text":"触点从断口边移"}
+
+data: {"type":"delta","text":"开半寸，头"}
+
+data: {"type":"delta","text":"偏向探"}
+
+data: {"type":"delta","text":"照灯消失的方向。\n\n“"}
+
+data: {"type":"delta","text":"那架东西"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"认得这堆"}
+
+data: {"type":"delta","text":"废车的编号吗？”声音"}
+
+data: {"type":"delta","text":"压在"}
+
+data: {"type":"delta","text":"布底下，“它"}
+
+data: {"type":"delta","text":"扫"}
+
+data: {"type":"delta","text":"过两次，停在"}
+
+data: {"type":"delta","text":"同一个位置。”"}
+
+data: {"type":"done","text":"防水布下传来极轻的一声咔。我把电源触点从断口边移开半寸，头偏向探照灯消失的方向。\n\n“那架东西，认得这堆废车的编号吗？”声音压在布底下，“它扫过两次，停在同一个位置。”","message_count":9,"activated_world_info":[401,402,404]}
+

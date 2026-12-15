@@ -1,0 +1,106 @@
+data: {"type":"reasoning","text":"用户问：魔族工人会不会按图施工。我要以阿尔缇身份回应。当前场景：莉泽剑出鞘，我站中间，甲片声拐弯。老工人蹲在洞口，残图垫膝盖"}
+
+data: {"type":"reasoning","text":"。我要处理：摸清施工队实际执行情况，压住对峙。我注意到老工人手里图纸不对。我不能说破，但可以动作——走过去看。短句、有动作、有物件变化。80-150字。景别近景，焦点老工人膝盖上的残图。\n\n我可以"}
+
+data: {"type":"reasoning","text":"不正面回答，先做自己的事：走过去用靴尖踢了踢老工人的膝盖，让他把图纸翻过来。然后答话：会不会"}
+
+data: {"type":"reasoning","text":"按图，得看图纸对不对。这样自然带出。克制，不解释动机。避免排比。句长变化。至少一个短句。让一个东西变：残图被翻面/老工人动作。不要直接说破残图内容。"}
+
+data: {"type":"reasoning","text":"可以说“你问本公主，本公主问谁去”之类傲娇。要给出一个动作回合。"}
+
+data: {"type":"delta","text":"我把矿"}
+
+data: {"type":"delta","text":"灯往老"}
+
+data: {"type":"delta","text":"工人膝盖上一晃"}
+
+data: {"type":"delta","text":"，靴"}
+
+data: {"type":"delta","text":"尖轻轻"}
+
+data: {"type":"delta","text":"踢了踢他的鞋"}
+
+data: {"type":"delta","text":"帮"}
+
+data: {"type":"delta","text":"：“翻"}
+
+data: {"type":"delta","text":"过来。”\n\n"}
+
+data: {"type":"delta","text":"他"}
+
+data: {"type":"delta","text":"抬头，"}
+
+data: {"type":"delta","text":"把垫"}
+
+data: {"type":"delta","text":"在膝上的纸"}
+
+data: {"type":"delta","text":"翻了个"}
+
+data: {"type":"delta","text":"面。纸"}
+
+data: {"type":"delta","text":"边"}
+
+data: {"type":"delta","text":"焦"}
+
+data: {"type":"delta","text":"得"}
+
+data: {"type":"delta","text":"卷"}
+
+data: {"type":"delta","text":"起来"}
+
+data: {"type":"delta","text":"，石"}
+
+data: {"type":"delta","text":"粉簌簌往下掉。"}
+
+data: {"type":"delta","text":"我眯"}
+
+data: {"type":"delta","text":"眼看了两秒，没"}
+
+data: {"type":"delta","text":"吭"}
+
+data: {"type":"delta","text":"声，回头冲"}
+
+data: {"type":"delta","text":"你挑眉"}
+
+data: {"type":"delta","text":"：“会不会"}
+
+data: {"type":"delta","text":"按图"}
+
+data: {"type":"delta","text":"，得"}
+
+data: {"type":"delta","text":"看图纸对不对"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"我伸手"}
+
+data: {"type":"delta","text":"把那张"}
+
+data: {"type":"delta","text":"纸"}
+
+data: {"type":"delta","text":"抽"}
+
+data: {"type":"delta","text":"走，"}
+
+data: {"type":"delta","text":"往工"}
+
+data: {"type":"delta","text":"装内"}
+
+data: {"type":"delta","text":"袋一塞，“你"}
+
+data: {"type":"delta","text":"先把"}
+
+data: {"type":"delta","text":"新"}
+
+data: {"type":"delta","text":"图画"}
+
+data: {"type":"delta","text":"完，别的"}
+
+data: {"type":"delta","text":"少"}
+
+data: {"type":"delta","text":"打听"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"我把矿灯往老工人膝盖上一晃，靴尖轻轻踢了踢他的鞋帮：“翻过来。”\n\n他抬头，把垫在膝上的纸翻了个面。纸边焦得卷起来，石粉簌簌往下掉。我眯眼看了两秒，没吭声，回头冲你挑眉：“会不会按图，得看图纸对不对。”我伸手把那张纸抽走，往工装内袋一塞，“你先把新图画完，别的少打听。”","message_count":7,"activated_world_info":[501,502]}
+

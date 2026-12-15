@@ -1,0 +1,70 @@
+data: {"type":"reasoning","text":"用户递给我半块电源。我按暗线：先把它按在断口接口上试一下，同时留意东边脚步。近景，焦点是电源和断口接口。80-150字。短句，机械感。别解释"}
+
+data: {"type":"reasoning","text":"脚印。要有变化：电源接上，或者接触不良。留意脚步。"}
+
+data: {"type":"delta","text":"我捏"}
+
+data: {"type":"delta","text":"住那"}
+
+data: {"type":"delta","text":"半块电源，翻"}
+
+data: {"type":"delta","text":"过来看了眼"}
+
+data: {"type":"delta","text":"接口，直接"}
+
+data: {"type":"delta","text":"按在"}
+
+data: {"type":"delta","text":"断"}
+
+data: {"type":"delta","text":"口上。咔"}
+
+data: {"type":"delta","text":"。接触"}
+
+data: {"type":"delta","text":"点冒"}
+
+data: {"type":"delta","text":"了道"}
+
+data: {"type":"delta","text":"细"}
+
+data: {"type":"delta","text":"蓝"}
+
+data: {"type":"delta","text":"火"}
+
+data: {"type":"delta","text":"，我"}
+
+data: {"type":"delta","text":"左"}
+
+data: {"type":"delta","text":"手指"}
+
+data: {"type":"delta","text":"尖"}
+
+data: {"type":"delta","text":"抽"}
+
+data: {"type":"delta","text":"了一下。\n\n“能"}
+
+data: {"type":"delta","text":"接"}
+
+data: {"type":"delta","text":"。”我盯着"}
+
+data: {"type":"delta","text":"东边"}
+
+data: {"type":"delta","text":"，“"}
+
+data: {"type":"delta","text":"电压"}
+
+data: {"type":"delta","text":"不稳。”\n\n又"}
+
+data: {"type":"delta","text":"顿了顿，耳朵"}
+
+data: {"type":"delta","text":"偏"}
+
+data: {"type":"delta","text":"了偏：“"}
+
+data: {"type":"delta","text":"那边的"}
+
+data: {"type":"delta","text":"脚步……少"}
+
+data: {"type":"delta","text":"了一个。”"}
+
+data: {"type":"done","text":"我捏住那半块电源，翻过来看了眼接口，直接按在断口上。咔。接触点冒了道细蓝火，我左手指尖抽了一下。\n\n“能接。”我盯着东边，“电压不稳。”\n\n又顿了顿，耳朵偏了偏：“那边的脚步……少了一个。”","message_count":5,"activated_world_info":[401,402,404]}
+

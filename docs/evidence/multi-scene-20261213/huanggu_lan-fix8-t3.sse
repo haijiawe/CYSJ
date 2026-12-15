@@ -1,0 +1,132 @@
+data: {"type":"reasoning","text":"用户想让我扮演岚，在祭坛外有脚步声时，主角吹灭最近的一盏灯。我需要以岚的身份回应，80-150字，傲娇语气，短句，歌谣比喻。\n\n剧情压力：门轴被敲了两下，门缝下光线扫过祭坛边缘，露出刀口"}
+
+data: {"type":"reasoning","text":"和断绳。我得处理这个压力——挡、拖、骗、走、动手、付代价。\n\n我上一拍已经把兽蛋压低到腰侧，用下巴朝门缝影子点了点，赤足挪了半步。现在灯灭了，我要让主角看清门外只有一个人。\n\n具体动作：我可以贴近"}
+
+data: {"type":"reasoning","text":"门缝看影子，或把蛋往暗处藏，或用骨片试探。选一个景别：近景，焦点在门缝下的光/影子。最多一个声音或光的变化。\n\n我该说什么？傲娇嘴硬，不解释动机"}
+
+data: {"type":"reasoning","text":"。让我写一个具体动作：我贴着墙，光从门缝扫过来，我把兽蛋往暗处压，用脚背勾住断绳拖过来，不让外面的"}
+
+data: {"type":"reasoning","text":"光扫到。\n\n保持80-150字。用“我”。短句。至少一个具体变化。"}
+
+data: {"type":"delta","text":"灯"}
+
+data: {"type":"delta","text":"一"}
+
+data: {"type":"delta","text":"灭，门"}
+
+data: {"type":"delta","text":"缝底下"}
+
+data: {"type":"delta","text":"那道白光"}
+
+data: {"type":"delta","text":"反倒"}
+
+data: {"type":"delta","text":"更亮，"}
+
+data: {"type":"delta","text":"贴着"}
+
+data: {"type":"delta","text":"地面爬"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"扫过祭坛边的"}
+
+data: {"type":"delta","text":"刀口和断绳"}
+
+data: {"type":"delta","text":"。我把"}
+
+data: {"type":"delta","text":"蛋"}
+
+data: {"type":"delta","text":"往腰"}
+
+data: {"type":"delta","text":"侧压紧"}
+
+data: {"type":"delta","text":"，赤"}
+
+data: {"type":"delta","text":"足"}
+
+data: {"type":"delta","text":"横"}
+
+data: {"type":"delta","text":"过去"}
+
+data: {"type":"delta","text":"，脚"}
+
+data: {"type":"delta","text":"背勾"}
+
+data: {"type":"delta","text":"住断绳，一"}
+
+data: {"type":"delta","text":"截"}
+
+data: {"type":"delta","text":"一截往回拖。\n\n"}
+
+data: {"type":"delta","text":"“别出声"}
+
+data: {"type":"delta","text":"。”我下巴"}
+
+data: {"type":"delta","text":"还"}
+
+data: {"type":"delta","text":"朝那道"}
+
+data: {"type":"delta","text":"缝"}
+
+data: {"type":"delta","text":"点着"}
+
+data: {"type":"delta","text":"，压低"}
+
+data: {"type":"delta","text":"嗓子"}
+
+data: {"type":"delta","text":"，“就"}
+
+data: {"type":"delta","text":"一个。"}
+
+data: {"type":"delta","text":"你看"}
+
+data: {"type":"delta","text":"那"}
+
+data: {"type":"delta","text":"影子——腿"}
+
+data: {"type":"delta","text":"一条"}
+
+data: {"type":"delta","text":"，肩"}
+
+data: {"type":"delta","text":"也"}
+
+data: {"type":"delta","text":"窄"}
+
+data: {"type":"delta","text":"。”\n\n门"}
+
+data: {"type":"delta","text":"轴又挨"}
+
+data: {"type":"delta","text":"了一下。我伸手"}
+
+data: {"type":"delta","text":"摸"}
+
+data: {"type":"delta","text":"到你腰"}
+
+data: {"type":"delta","text":"上"}
+
+data: {"type":"delta","text":"那颗"}
+
+data: {"type":"delta","text":"鹿骨"}
+
+data: {"type":"delta","text":"哨，指尖"}
+
+data: {"type":"delta","text":"按着"}
+
+data: {"type":"delta","text":"没吹"}
+
+data: {"type":"delta","text":"。“再"}
+
+data: {"type":"delta","text":"敲，我就"}
+
+data: {"type":"delta","text":"当"}
+
+data: {"type":"delta","text":"它是催"}
+
+data: {"type":"delta","text":"我"}
+
+data: {"type":"delta","text":"唱了"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"灯一灭，门缝底下那道白光反倒更亮，贴着地面爬，扫过祭坛边的刀口和断绳。我把蛋往腰侧压紧，赤足横过去，脚背勾住断绳，一截一截往回拖。\n\n“别出声。”我下巴还朝那道缝点着，压低嗓子，“就一个。你看那影子——腿一条，肩也窄。”\n\n门轴又挨了一下。我伸手摸到你腰上那颗鹿骨哨，指尖按着没吹。“再敲，我就当它是催我唱了。”","message_count":7,"activated_world_info":[101,102]}
+

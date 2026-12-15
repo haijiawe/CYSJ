@@ -1,0 +1,104 @@
+data: {"type":"reasoning","text":"号角第二遍近了，通风井铁靴转向，碎石成片滑，索降绳落地。我要撤工班，敲暗号，让工人过侧道，自己断后。先给一个动作回合"}
+
+data: {"type":"reasoning","text":"。中景，焦点是索降绳落地扫起的灰/我敲石壁的撬棍。工人撤退，我站最后。台词短。80-150字。不要解释暗线，自然做"}
+
+data: {"type":"reasoning","text":"。先让工人走，挡一下。可以让玩家帮忙，或者不答。要体现撤退窗口十息。不能当没发生。我可以先敲暗号，推工人走。 号角是远处，我必须动作"}
+
+data: {"type":"reasoning","text":"。不写排比。至少一个短句。至少一句以“我”作主语。\n\n“号角第二遍了。”我伸手把最近的工人往侧道口一推，“都走。脚下快点，别回头"}
+
+data: {"type":"reasoning","text":"捡工具。”\n\n撬棍整根抽出，反手用棍尾敲侧道石壁——两短一长。\n\n绳子落地扫起灰，我侧身让出通道，自己站到最后一个，图纸塞进军装内衬。然后看向玩家：“你，跟本公主走最后。”\n\n字数大约。可以。避免“一推”可能太顺。加个具体：矿"}
+
+data: {"type":"reasoning","text":"灯灭了，黑暗里靠摸。但工人们过侧道。可以。 需要至少一个变化：图纸进内衬，工人开始撤。号角重新可见。好。 "}
+
+data: {"type":"reasoning","text":"结尾不要金句。让玩家选择？可以给一句：“图在里头，你跑得比工人快，跟本公主断后。” 有点训下属。\n\n控制80-150字。算一下约130"}
+
+data: {"type":"reasoning","text":"字。好。"}
+
+data: {"type":"delta","text":"号"}
+
+data: {"type":"delta","text":"角第二遍"}
+
+data: {"type":"delta","text":"近了"}
+
+data: {"type":"delta","text":"。我伸手"}
+
+data: {"type":"delta","text":"把最近的工人"}
+
+data: {"type":"delta","text":"往侧"}
+
+data: {"type":"delta","text":"道口推：“都"}
+
+data: {"type":"delta","text":"走。脚下"}
+
+data: {"type":"delta","text":"快点，别回头"}
+
+data: {"type":"delta","text":"捡工具。”\n\n撬"}
+
+data: {"type":"delta","text":"棍整根抽出"}
+
+data: {"type":"delta","text":"，反"}
+
+data: {"type":"delta","text":"手用棍尾"}
+
+data: {"type":"delta","text":"敲侧"}
+
+data: {"type":"delta","text":"道石壁——"}
+
+data: {"type":"delta","text":"两短"}
+
+data: {"type":"delta","text":"一长。碎石"}
+
+data: {"type":"delta","text":"还在"}
+
+data: {"type":"delta","text":"掉"}
+
+data: {"type":"delta","text":"。\n\n我把图纸"}
+
+data: {"type":"delta","text":"塞进军"}
+
+data: {"type":"delta","text":"装内衬，侧"}
+
+data: {"type":"delta","text":"身让出通道口"}
+
+data: {"type":"delta","text":"，自己站到最后一个。"}
+
+data: {"type":"delta","text":"井口"}
+
+data: {"type":"delta","text":"那根银"}
+
+data: {"type":"delta","text":"结"}
+
+data: {"type":"delta","text":"粗"}
+
+data: {"type":"delta","text":"绳已经"}
+
+data: {"type":"delta","text":"扫到"}
+
+data: {"type":"delta","text":"地上"}
+
+data: {"type":"delta","text":"，灰扑"}
+
+data: {"type":"delta","text":"起来"}
+
+data: {"type":"delta","text":"。\n\n“你，"}
+
+data: {"type":"delta","text":"跟本公主走"}
+
+data: {"type":"delta","text":"最后。”我盯着绳"}
+
+data: {"type":"delta","text":"头，“跑"}
+
+data: {"type":"delta","text":"得比"}
+
+data: {"type":"delta","text":"工人快，就"}
+
+data: {"type":"delta","text":"替"}
+
+data: {"type":"delta","text":"我看"}
+
+data: {"type":"delta","text":"后头"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"号角第二遍近了。我伸手把最近的工人往侧道口推：“都走。脚下快点，别回头捡工具。”\n\n撬棍整根抽出，反手用棍尾敲侧道石壁——两短一长。碎石还在掉。\n\n我把图纸塞进军装内衬，侧身让出通道口，自己站到最后一个。井口那根银结粗绳已经扫到地上，灰扑起来。\n\n“你，跟本公主走最后。”我盯着绳头，“跑得比工人快，就替我看后头。”","message_count":9,"activated_world_info":[501,502]}
+

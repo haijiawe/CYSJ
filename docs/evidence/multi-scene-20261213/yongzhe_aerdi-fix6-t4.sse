@@ -1,0 +1,114 @@
+data: {"type":"reasoning","text":"号角声，我让工人先撤。我要接住：骑士团+施工图都要推进。先给具体动作：捡灯照第三弯道，判断撑杆。我让工人撤但图纸要拿回来——丙组跑散"}
+
+data: {"type":"reasoning","text":"会带不回正确角度。\n\n字数80-150。近景，焦点矿灯/撑杆。短句。"}
+
+data: {"type":"delta","text":"我把"}
+
+data: {"type":"delta","text":"矿"}
+
+data: {"type":"delta","text":"灯往"}
+
+data: {"type":"delta","text":"地上一墩"}
+
+data: {"type":"delta","text":"，光"}
+
+data: {"type":"delta","text":"柱"}
+
+data: {"type":"delta","text":"斜"}
+
+data: {"type":"delta","text":"着顶"}
+
+data: {"type":"delta","text":"到"}
+
+data: {"type":"delta","text":"第三弯道。"}
+
+data: {"type":"delta","text":"撑"}
+
+data: {"type":"delta","text":"杆滑"}
+
+data: {"type":"delta","text":"脱"}
+
+data: {"type":"delta","text":"，两根"}
+
+data: {"type":"delta","text":"撑杆顶着同一"}
+
+data: {"type":"delta","text":"处岩缝，第三"}
+
+data: {"type":"delta","text":"弯道的"}
+
+data: {"type":"delta","text":"受力点空着。"}
+
+data: {"type":"delta","text":"丙组"}
+
+data: {"type":"delta","text":"跑散了"}
+
+data: {"type":"delta","text":"，领"}
+
+data: {"type":"delta","text":"头的还"}
+
+data: {"type":"delta","text":"蹲"}
+
+data: {"type":"delta","text":"在那儿"}
+
+data: {"type":"delta","text":"，攥着"}
+
+data: {"type":"delta","text":"锤子。\n\n“"}
+
+data: {"type":"delta","text":"撤什么"}
+
+data: {"type":"delta","text":"撤。”我指"}
+
+data: {"type":"delta","text":"着他"}
+
+data: {"type":"delta","text":"，“"}
+
+data: {"type":"delta","text":"把"}
+
+data: {"type":"delta","text":"撑"}
+
+data: {"type":"delta","text":"杆拔"}
+
+data: {"type":"delta","text":"出来，斜"}
+
+data: {"type":"delta","text":"角照"}
+
+data: {"type":"delta","text":"图纸重"}
+
+data: {"type":"delta","text":"打。”\n\n"}
+
+data: {"type":"delta","text":"我扭头"}
+
+data: {"type":"delta","text":"把"}
+
+data: {"type":"delta","text":"图纸"}
+
+data: {"type":"delta","text":"从"}
+
+data: {"type":"delta","text":"怀里"}
+
+data: {"type":"delta","text":"甩"}
+
+data: {"type":"delta","text":"给你"}
+
+data: {"type":"delta","text":"：“"}
+
+data: {"type":"delta","text":"你"}
+
+data: {"type":"delta","text":"盯"}
+
+data: {"type":"delta","text":"角度"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"号"}
+
+data: {"type":"delta","text":"角又"}
+
+data: {"type":"delta","text":"响了，近"}
+
+data: {"type":"delta","text":"了一"}
+
+data: {"type":"delta","text":"截。"}
+
+data: {"type":"done","text":"我把矿灯往地上一墩，光柱斜着顶到第三弯道。撑杆滑脱，两根撑杆顶着同一处岩缝，第三弯道的受力点空着。丙组跑散了，领头的还蹲在那儿，攥着锤子。\n\n“撤什么撤。”我指着他，“把撑杆拔出来，斜角照图纸重打。”\n\n我扭头把图纸从怀里甩给你：“你盯角度。”号角又响了，近了一截。","message_count":9,"activated_world_info":[501,502]}
+

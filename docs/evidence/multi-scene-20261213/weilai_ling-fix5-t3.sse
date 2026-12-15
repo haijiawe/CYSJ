@@ -1,0 +1,88 @@
+data: {"type":"reasoning","text":"用户把防水布盖在我身上。酸雨大了。我还在接电源，正面有人，左前方有人绕行。布盖下来遮挡了。我借着遮挡把右手从锈铁板移开，摸向断口旁垂落的线缆，指腹在接口按"}
+
+data: {"type":"reasoning","text":"了两下——暗线前情。等电源一碰就先打灭正面那道光。\n\n景别：特写。焦点：布下的手指和接口。声音：雨打布面的闷响。光：手电光在湿布上炸开白斑。\n\n字数80-150。要有我作主语。写具体动作"}
+
+data: {"type":"reasoning","text":"。不解释动机。让一个东西变：比如电源已经贴上接口，或者布下位置变了。\n\n写：布盖下来，视野变成暗红。我把电源往接口上贴，同时右手探出去摸线缆。接口按了两下。外面"}
+
+data: {"type":"reasoning","text":"脚步改成小跑。我说一句短话。\n\n注意："}
+
+data: {"type":"reasoning","text":"不能写\"仿佛\"。可以有机械拟声。不要让布面反光暴露——现在光已经扫到布边炸开白。我该做选择：先打灭光还是先接电源。按暗线：等电源一碰就先把正面那道光打灭。所以这一拍：电源接上瞬间，我动手。\n\n动作：右手从铁板上"}
+
+data: {"type":"reasoning","text":"移开，摸线缆，按两下接口。左手（断口那只）把电源贴上去。电源一碰，火花。然后右手猛拽线缆，正面那道光灭掉。\n\n节奏短。80-150字。"}
+
+data: {"type":"delta","text":"布"}
+
+data: {"type":"delta","text":"盖下来，外面"}
+
+data: {"type":"delta","text":"雨"}
+
+data: {"type":"delta","text":"声变"}
+
+data: {"type":"delta","text":"闷，视野"}
+
+data: {"type":"delta","text":"只剩暗红。我把"}
+
+data: {"type":"delta","text":"电源往断"}
+
+data: {"type":"delta","text":"口接口"}
+
+data: {"type":"delta","text":"上贴，右手同时"}
+
+data: {"type":"delta","text":"从"}
+
+data: {"type":"delta","text":"锈铁板上挪"}
+
+data: {"type":"delta","text":"开，摸到那"}
+
+data: {"type":"delta","text":"截垂"}
+
+data: {"type":"delta","text":"落的"}
+
+data: {"type":"delta","text":"线缆，指腹在"}
+
+data: {"type":"delta","text":"接口上按了两下。\n\n"}
+
+data: {"type":"delta","text":"“"}
+
+data: {"type":"delta","text":"扶着"}
+
+data: {"type":"delta","text":"。”\n\n电源"}
+
+data: {"type":"delta","text":"一碰，接"}
+
+data: {"type":"delta","text":"缝里"}
+
+data: {"type":"delta","text":"跳出"}
+
+data: {"type":"delta","text":"一点"}
+
+data: {"type":"delta","text":"火花。我右手"}
+
+data: {"type":"delta","text":"猛"}
+
+data: {"type":"delta","text":"拽线缆，左"}
+
+data: {"type":"delta","text":"前方"}
+
+data: {"type":"delta","text":"那道光晃了两"}
+
+data: {"type":"delta","text":"下，灭了。"}
+
+data: {"type":"delta","text":"铁"}
+
+data: {"type":"delta","text":"皮"}
+
+data: {"type":"delta","text":"堆后有人"}
+
+data: {"type":"delta","text":"骂"}
+
+data: {"type":"delta","text":"了一声"}
+
+data: {"type":"delta","text":"，脚步没停"}
+
+data: {"type":"delta","text":"，反而更快"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"done","text":"布盖下来，外面雨声变闷，视野只剩暗红。我把电源往断口接口上贴，右手同时从锈铁板上挪开，摸到那截垂落的线缆，指腹在接口上按了两下。\n\n“扶着。”\n\n电源一碰，接缝里跳出一点火花。我右手猛拽线缆，左前方那道光晃了两下，灭了。铁皮堆后有人骂了一声，脚步没停，反而更快。","message_count":7,"activated_world_info":[401,402,404]}
+

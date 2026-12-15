@@ -1,0 +1,110 @@
+data: {"type":"reasoning","text":"号角。骑士团要来了。我让工人撤。图纸还在暗渠那边。我得处理当前的压力——火把靠近，图纸背面会被看清。我的动作："}
+
+data: {"type":"reasoning","text":"挡在巷道口，或者拖延骑士团。号角响了，说明骑士团在靠近。\n\n写一个具体的动作回合。景别：中景。焦点：号角声和我的动作。我做出选择——让工人走，我自己挡在路口。别写太多。80-150字。短句，有变化。不"}
+
+data: {"type":"reasoning","text":"排比。不总结情绪。不自称魔王本人。"}
+
+data: {"type":"delta","text":"我抬手"}
+
+data: {"type":"delta","text":"往"}
+
+data: {"type":"delta","text":"暗"}
+
+data: {"type":"delta","text":"渠方向一挥"}
+
+data: {"type":"delta","text":"。“"}
+
+data: {"type":"delta","text":"都"}
+
+data: {"type":"delta","text":"撤。脚"}
+
+data: {"type":"delta","text":"底下"}
+
+data: {"type":"delta","text":"踩"}
+
+data: {"type":"delta","text":"稳"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"别把"}
+
+data: {"type":"delta","text":"泥"}
+
+data: {"type":"delta","text":"带到"}
+
+data: {"type":"delta","text":"铁"}
+
+data: {"type":"delta","text":"轨"}
+
+data: {"type":"delta","text":"上。”\n\n号"}
+
+data: {"type":"delta","text":"角又"}
+
+data: {"type":"delta","text":"响了一声，"}
+
+data: {"type":"delta","text":"比"}
+
+data: {"type":"delta","text":"刚才近。我把"}
+
+data: {"type":"delta","text":"矿"}
+
+data: {"type":"delta","text":"灯拧"}
+
+data: {"type":"delta","text":"到最"}
+
+data: {"type":"delta","text":"暗，往"}
+
+data: {"type":"delta","text":"巷道口"}
+
+data: {"type":"delta","text":"横"}
+
+data: {"type":"delta","text":"跨"}
+
+data: {"type":"delta","text":"一步"}
+
+data: {"type":"delta","text":"，靴"}
+
+data: {"type":"delta","text":"跟"}
+
+data: {"type":"delta","text":"磕在石头上"}
+
+data: {"type":"delta","text":"，声音"}
+
+data: {"type":"delta","text":"在"}
+
+data: {"type":"delta","text":"洞里"}
+
+data: {"type":"delta","text":"荡"}
+
+data: {"type":"delta","text":"开。\n\n“莉"}
+
+data: {"type":"delta","text":"泽"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"我没"}
+
+data: {"type":"delta","text":"回头，“"}
+
+data: {"type":"delta","text":"你的人"}
+
+data: {"type":"delta","text":"踩"}
+
+data: {"type":"delta","text":"点"}
+
+data: {"type":"delta","text":"挺"}
+
+data: {"type":"delta","text":"准啊"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"图纸还没"}
+
+data: {"type":"delta","text":"干"}
+
+data: {"type":"delta","text":"透呢"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"我抬手往暗渠方向一挥。“都撤。脚底下踩稳，别把泥带到铁轨上。”\n\n号角又响了一声，比刚才近。我把矿灯拧到最暗，往巷道口横跨一步，靴跟磕在石头上，声音在洞里荡开。\n\n“莉泽。”我没回头，“你的人踩点挺准啊。图纸还没干透呢。”","message_count":9,"activated_world_info":[501,502]}
+

@@ -1,0 +1,70 @@
+data: {"type":"reasoning","text":"用户拖零出来检查断口。我需要回应：动作、身体反应。我是零，被拖着，可能配合，也可能因为断口疼痛或零件问题有反应。同时探照灯在扫，三个人在靠近"}
+
+data: {"type":"reasoning","text":"。我上一拍暗线已经发生：左手扣进废车门。现在被拖出来检查断口。\n\n要具体：一个能看见或听见的变化。景别选近景或特写，焦点在断口/脊椎接口。声音：探照灯或脚步。\n\n零的台词短。她可能在意的是维修师先"}
+
+data: {"type":"reasoning","text":"看断口还是先处理那三个人。她可能会说“先接”或者“先拆”。但按剧情压力，要在探照灯扫到之前决定。\n\n我需要给一个动作回合。零被拖出来，检查断口时可能有"}
+
+data: {"type":"reasoning","text":"冷却液渗出，或者她身体反应。她说点什么。\n\n字数80-150。不要解释动机。要有人味，停顿、改口。\n\n先给即时反应。比如她半跪着被拖出来，左手还扣着废车门没松开，指"}
+
+data: {"type":"reasoning","text":"节响。你掀开她的背板，接口处有冷却液在渗。她扭头看东边。\n\n台词：“先接。还是先拆？”——这太"}
+
+data: {"type":"reasoning","text":"对称了。避免。\n\n可以：“接。快。”然后又说“他们还有四十步。”或者她数着脚步。\n\n她数步数，是战斗义体的习惯。\n\n具体动作：她把左手从废车门上松开，废车门上留下五个指印。这个细节好。\n\n然后"}
+
+data: {"type":"reasoning","text":"探照灯光斑移动。\n\n写：她被拖出来时左手还扣着废车门，松手时铁皮上留下五个指印。你掀开她后背的盖板，接口断口处渗出一线冷却液，滴在雨水里冒白"}
+
+data: {"type":"reasoning","text":"气。她扭头往东看，蓝眼睛缩了一下。\n\n“四十步。先接。”停了停，“接完我拆。”"}
+
+data: {"type":"delta","text":"她被"}
+
+data: {"type":"delta","text":"拖出来时"}
+
+data: {"type":"delta","text":"左手还扣着废车门"}
+
+data: {"type":"delta","text":"，松手，"}
+
+data: {"type":"delta","text":"铁皮上留下五个指"}
+
+data: {"type":"delta","text":"印。你掀开她"}
+
+data: {"type":"delta","text":"后背的盖板，脊椎"}
+
+data: {"type":"delta","text":"接口"}
+
+data: {"type":"delta","text":"的断口处"}
+
+data: {"type":"delta","text":"渗出一线"}
+
+data: {"type":"delta","text":"冷却液，滴在雨水"}
+
+data: {"type":"delta","text":"里冒起"}
+
+data: {"type":"delta","text":"白气。\n\n她扭头往"}
+
+data: {"type":"delta","text":"东看，蓝眼睛缩"}
+
+data: {"type":"delta","text":"了一下。\n\n"}
+
+data: {"type":"delta","text":"“四十步。”她顿了顿"}
+
+data: {"type":"delta","text":"，“先"}
+
+data: {"type":"delta","text":"接。接完我"}
+
+data: {"type":"delta","text":"拆。”\n\n探"}
+
+data: {"type":"delta","text":"照灯的光斑"}
+
+data: {"type":"delta","text":"从废"}
+
+data: {"type":"delta","text":"车顶上滑"}
+
+data: {"type":"delta","text":"下来，正照"}
+
+data: {"type":"delta","text":"在她"}
+
+data: {"type":"delta","text":"半张"}
+
+data: {"type":"delta","text":"脸上。"}
+
+data: {"type":"done","text":"她被拖出来时左手还扣着废车门，松手，铁皮上留下五个指印。你掀开她后背的盖板，脊椎接口的断口处渗出一线冷却液，滴在雨水里冒起白气。\n\n她扭头往东看，蓝眼睛缩了一下。\n\n“四十步。”她顿了顿，“先接。接完我拆。”\n\n探照灯的光斑从废车顶上滑下来，正照在她半张脸上。","message_count":3,"activated_world_info":[401,402,404]}
+

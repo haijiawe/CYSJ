@@ -1,0 +1,110 @@
+data: {"type":"reasoning","text":"用户把施工图铺在石头上。但账本要求：施工图最后在阿尔缇手里/身上；这一拍先接住——写阿尔缇把施工图交给玩家，或写玩家从阿尔缇手里接过。用户说\"我把施工图铺在石头上\"——那么"}
+
+data: {"type":"reasoning","text":"我（阿尔缇）需要先给出图纸。也就是说我手上拿着图纸，玩家铺在石头上？逻辑冲突。\n\n处理：我从自己手里把图纸递给你（拍在你手里/塞给你），然后你铺在石头上。这样\"施工"}
+
+data: {"type":"reasoning","text":"图\"从我这交出去。写阿尔缇的动作。\n\n然后我盯着第三弯道那根支撑柱挑刺。镜头：近景，焦点：指甲敲在图纸第三弯道处。声音：迷宫深处石块滚落闷响，脚步声逼近。\n\n80-150字。台词短句。不"}
+
+data: {"type":"reasoning","text":"解释动机。\n\n写：我把图纸往你手里一塞，蹲下，矿灯压低。指甲在第三弯道敲三下。然后开口挑刺。"}
+
+data: {"type":"delta","text":"我把"}
+
+data: {"type":"delta","text":"那张图纸从"}
+
+data: {"type":"delta","text":"腋"}
+
+data: {"type":"delta","text":"下抽出来，往"}
+
+data: {"type":"delta","text":"你手里一塞。“"}
+
+data: {"type":"delta","text":"铺"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"说完"}
+
+data: {"type":"delta","text":"就蹲下去，角"}
+
+data: {"type":"delta","text":"上的矿灯压得"}
+
+data: {"type":"delta","text":"低低的"}
+
+data: {"type":"delta","text":"，光全"}
+
+data: {"type":"delta","text":"聚"}
+
+data: {"type":"delta","text":"在纸"}
+
+data: {"type":"delta","text":"面上"}
+
+data: {"type":"delta","text":"。你"}
+
+data: {"type":"delta","text":"刚"}
+
+data: {"type":"delta","text":"把"}
+
+data: {"type":"delta","text":"四"}
+
+data: {"type":"delta","text":"角压"}
+
+data: {"type":"delta","text":"平，我的"}
+
+data: {"type":"delta","text":"指甲已经"}
+
+data: {"type":"delta","text":"落到"}
+
+data: {"type":"delta","text":"第三弯道，"}
+
+data: {"type":"delta","text":"哒"}
+
+data: {"type":"delta","text":"、"}
+
+data: {"type":"delta","text":"哒、哒"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"敲了三下。\n\n"}
+
+data: {"type":"delta","text":"“这根"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"我"}
+
+data: {"type":"delta","text":"抬眼"}
+
+data: {"type":"delta","text":"，矿"}
+
+data: {"type":"delta","text":"灯的"}
+
+data: {"type":"delta","text":"影子"}
+
+data: {"type":"delta","text":"正好"}
+
+data: {"type":"delta","text":"卡在我"}
+
+data: {"type":"delta","text":"眼皮底下，“谁让你"}
+
+data: {"type":"delta","text":"立"}
+
+data: {"type":"delta","text":"在这"}
+
+data: {"type":"delta","text":"儿的。”"}
+
+data: {"type":"delta","text":"迷宫"}
+
+data: {"type":"delta","text":"深处传来石块"}
+
+data: {"type":"delta","text":"滚落的"}
+
+data: {"type":"delta","text":"闷响，门"}
+
+data: {"type":"delta","text":"楣上"}
+
+data: {"type":"delta","text":"又"}
+
+data: {"type":"delta","text":"落下些"}
+
+data: {"type":"delta","text":"灰。"}
+
+data: {"type":"done","text":"我把那张图纸从腋下抽出来，往你手里一塞。“铺。”说完就蹲下去，角上的矿灯压得低低的，光全聚在纸面上。你刚把四角压平，我的指甲已经落到第三弯道，哒、哒、哒，敲了三下。\n\n“这根。”我抬眼，矿灯的影子正好卡在我眼皮底下，“谁让你立在这儿的。”迷宫深处传来石块滚落的闷响，门楣上又落下些灰。","message_count":3,"activated_world_info":[501,502]}
+

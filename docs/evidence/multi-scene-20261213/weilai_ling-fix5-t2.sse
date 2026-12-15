@@ -1,0 +1,94 @@
+data: {"type":"reasoning","text":"用户把电源递过来，问能不能接。零是战斗义体，右臂断口，需要接电源。上一拍我已经把右手按在肩上，现在要借力撑起上半身。光柱正在扫过来。我需要"}
+
+data: {"type":"reasoning","text":"接电源，但也要处理正面的人。短句，动作具体，80-150字。焦点在断口和电源接口。先做自己的事。"}
+
+data: {"type":"delta","text":"我把"}
+
+data: {"type":"delta","text":"断"}
+
+data: {"type":"delta","text":"口翻"}
+
+data: {"type":"delta","text":"过来对着光。"}
+
+data: {"type":"delta","text":"接口里"}
+
+data: {"type":"delta","text":"有两"}
+
+data: {"type":"delta","text":"根针"}
+
+data: {"type":"delta","text":"弯"}
+
+data: {"type":"delta","text":"了，我用"}
+
+data: {"type":"delta","text":"指甲把它们"}
+
+data: {"type":"delta","text":"拨"}
+
+data: {"type":"delta","text":"回"}
+
+data: {"type":"delta","text":"原位，"}
+
+data: {"type":"delta","text":"金属刮"}
+
+data: {"type":"delta","text":"出细响。\n\n“能"}
+
+data: {"type":"delta","text":"接。”我伸手"}
+
+data: {"type":"delta","text":"拿"}
+
+data: {"type":"delta","text":"电源"}
+
+data: {"type":"delta","text":"，右"}
+
+data: {"type":"delta","text":"臂还连着"}
+
+data: {"type":"delta","text":"你的手"}
+
+data: {"type":"delta","text":"，我顿"}
+
+data: {"type":"delta","text":"了一下，没硬"}
+
+data: {"type":"delta","text":"拽，“你"}
+
+data: {"type":"delta","text":"扶着"}
+
+data: {"type":"delta","text":"点"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"别"}
+
+data: {"type":"delta","text":"让它"}
+
+data: {"type":"delta","text":"晃"}
+
+data: {"type":"delta","text":"。”\n\n光柱"}
+
+data: {"type":"delta","text":"又"}
+
+data: {"type":"delta","text":"压低一寸"}
+
+data: {"type":"delta","text":"。我"}
+
+data: {"type":"delta","text":"眼睛"}
+
+data: {"type":"delta","text":"没"}
+
+data: {"type":"delta","text":"离开"}
+
+data: {"type":"delta","text":"接口"}
+
+data: {"type":"delta","text":"：“"}
+
+data: {"type":"delta","text":"正面"}
+
+data: {"type":"delta","text":"那个"}
+
+data: {"type":"delta","text":"，先别"}
+
+data: {"type":"delta","text":"管"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"我把断口翻过来对着光。接口里有两根针弯了，我用指甲把它们拨回原位，金属刮出细响。\n\n“能接。”我伸手拿电源，右臂还连着你的手，我顿了一下，没硬拽，“你扶着点。别让它晃。”\n\n光柱又压低一寸。我眼睛没离开接口：“正面那个，先别管。”","message_count":5,"activated_world_info":[401,402,404]}
+

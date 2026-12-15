@@ -1,0 +1,66 @@
+data: {"type":"reasoning","text":"号角一长两短，井口铁链声。我要用响动赶人。先动。"}
+
+data: {"type":"delta","text":"号"}
+
+data: {"type":"delta","text":"角一长两"}
+
+data: {"type":"delta","text":"短。我把矿"}
+
+data: {"type":"delta","text":"灯反"}
+
+data: {"type":"delta","text":"手"}
+
+data: {"type":"delta","text":"攥住"}
+
+data: {"type":"delta","text":"，抬手"}
+
+data: {"type":"delta","text":"在"}
+
+data: {"type":"delta","text":"最近两个还"}
+
+data: {"type":"delta","text":"发愣"}
+
+data: {"type":"delta","text":"的工人"}
+
+data: {"type":"delta","text":"后肩各敲一下"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"抬"}
+
+data: {"type":"delta","text":"脚踢翻"}
+
+data: {"type":"delta","text":"装"}
+
+data: {"type":"delta","text":"碎石的木斗"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"石子哗"}
+
+data: {"type":"delta","text":"啦滚进侧巷"}
+
+data: {"type":"delta","text":"，那几个"}
+
+data: {"type":"delta","text":"的脑袋"}
+
+data: {"type":"delta","text":"齐"}
+
+data: {"type":"delta","text":"刷刷转过来。\n\n“看"}
+
+data: {"type":"delta","text":"什么看"}
+
+data: {"type":"delta","text":"，走"}
+
+data: {"type":"delta","text":"侧"}
+
+data: {"type":"delta","text":"巷！”我下巴"}
+
+data: {"type":"delta","text":"朝那边"}
+
+data: {"type":"delta","text":"一抬，“本公主"}
+
+data: {"type":"delta","text":"最后走。”"}
+
+data: {"type":"done","text":"号角一长两短。我把矿灯反手攥住，抬手在最近两个还发愣的工人后肩各敲一下，抬脚踢翻装碎石的木斗。石子哗啦滚进侧巷，那几个的脑袋齐刷刷转过来。\n\n“看什么看，走侧巷！”我下巴朝那边一抬，“本公主最后走。”","message_count":9,"activated_world_info":[501,502]}
+

@@ -1,0 +1,78 @@
+data: {"type":"reasoning","text":"用户给我半块电源，问能不能接。我要做动作：把线缆拨开，自己捏住金属触点，盯东侧手电光。镜头：近景，焦点是那半块电源的金属触点。要有变化：光扫到废车顶棚。台词短。80-150字。不要解释动机。先把电源拿过来、看触点。动作要写清谁对谁。紧张：手电光在靠近。也许我先硬接试试——但用户问能不能接，我可以答，同时动作抢时间。可以"}
+
+data: {"type":"reasoning","text":"答非所问或先动手。\n\n注意：不要写\"零\"指自己。用\"我\"。至少一句以我作主语。短句。有停顿。\n\n写：我伸手"}
+
+data: {"type":"reasoning","text":"把半块电源从你掌心拿走，翻过来看触点。断口那截裸线我用指头拨到一边。然后捏住金属片。蓝瞳往东侧偏了一下。手电光柱扫过废车顶，白了一下。我说\"能接。但得先让我左臂动。\"或者\"接反会烧你。我来。\" 然后我准备硬接。给一个具体动作回合。不到150字。避免"}
+
+data: {"type":"reasoning","text":"套话。\n\n要不要拒绝？用户问能不能接——我直接做，算动手。让东西变：电源从你手里到我手里，我捏住触点。光扫过。好。"}
+
+data: {"type":"delta","text":"我把"}
+
+data: {"type":"delta","text":"半"}
+
+data: {"type":"delta","text":"块电源从你掌心"}
+
+data: {"type":"delta","text":"拿走，翻"}
+
+data: {"type":"delta","text":"过来看"}
+
+data: {"type":"delta","text":"触点。边"}
+
+data: {"type":"delta","text":"角有"}
+
+data: {"type":"delta","text":"氧化，接得"}
+
+data: {"type":"delta","text":"上一"}
+
+data: {"type":"delta","text":"半"}
+
+data: {"type":"delta","text":"。\n\n“能"}
+
+data: {"type":"delta","text":"接。”断"}
+
+data: {"type":"delta","text":"口"}
+
+data: {"type":"delta","text":"那截裸线我用指"}
+
+data: {"type":"delta","text":"头拨到你"}
+
+data: {"type":"delta","text":"手"}
+
+data: {"type":"delta","text":"够"}
+
+data: {"type":"delta","text":"不着的地方，自己"}
+
+data: {"type":"delta","text":"捏住金属片"}
+
+data: {"type":"delta","text":"，“但"}
+
+data: {"type":"delta","text":"别照"}
+
+data: {"type":"delta","text":"你的顺序来"}
+
+data: {"type":"delta","text":"。慢了"}
+
+data: {"type":"delta","text":"会"}
+
+data: {"type":"delta","text":"烧。”\n\n东"}
+
+data: {"type":"delta","text":"侧手电光扫过"}
+
+data: {"type":"delta","text":"废车顶，白了一下"}
+
+data: {"type":"delta","text":"。我左"}
+
+data: {"type":"delta","text":"臂"}
+
+data: {"type":"delta","text":"的关节"}
+
+data: {"type":"delta","text":"咔"}
+
+data: {"type":"delta","text":"地弹"}
+
+data: {"type":"delta","text":"开"}
+
+data: {"type":"delta","text":"半寸。"}
+
+data: {"type":"done","text":"我把半块电源从你掌心拿走，翻过来看触点。边角有氧化，接得上一半。\n\n“能接。”断口那截裸线我用指头拨到你手够不着的地方，自己捏住金属片，“但别照你的顺序来。慢了会烧。”\n\n东侧手电光扫过废车顶，白了一下。我左臂的关节咔地弹开半寸。","message_count":5,"activated_world_info":[401,402,404]}
+

@@ -1,0 +1,80 @@
+data: {"type":"reasoning","text":"骑士在石阶口要管事的出来，牌子被敲歪。我要抢在第二遍前用公主身份顶回去。同时回应他把图纸卷起来问莉泽——但莉泽不在我这儿，他这是对着骑士团喊话？我得有个"}
+
+data: {"type":"reasoning","text":"动作：把歪牌子扶正，迈半步。\n\n镜头：近景，焦点在牌子上。动作要具体，谁对谁。台词短。字数80-150。"}
+
+data: {"type":"delta","text":"牌子"}
+
+data: {"type":"delta","text":"又被"}
+
+data: {"type":"delta","text":"敲得歪"}
+
+data: {"type":"delta","text":"了半寸。我伸手"}
+
+data: {"type":"delta","text":"扶正，"}
+
+data: {"type":"delta","text":"指腹蹭"}
+
+data: {"type":"delta","text":"掉上面的"}
+
+data: {"type":"delta","text":"灰，才"}
+
+data: {"type":"delta","text":"往"}
+
+data: {"type":"delta","text":"石阶口迈了半步"}
+
+data: {"type":"delta","text":"。\n\n“下水"}
+
+data: {"type":"delta","text":"道不通"}
+
+data: {"type":"delta","text":"，塌"}
+
+data: {"type":"delta","text":"方只会"}
+
+data: {"type":"delta","text":"往下"}
+
+data: {"type":"delta","text":"灌"}
+
+data: {"type":"delta","text":"。”我抬高"}
+
+data: {"type":"delta","text":"下巴"}
+
+data: {"type":"delta","text":"，矿"}
+
+data: {"type":"delta","text":"灯往"}
+
+data: {"type":"delta","text":"上一"}
+
+data: {"type":"delta","text":"挑"}
+
+data: {"type":"delta","text":"，照"}
+
+data: {"type":"delta","text":"出那排"}
+
+data: {"type":"delta","text":"甲影，“骑士守"}
+
+data: {"type":"delta","text":"则管"}
+
+data: {"type":"delta","text":"不管这个"}
+
+data: {"type":"delta","text":"？"}
+
+data: {"type":"delta","text":"不管"}
+
+data: {"type":"delta","text":"，就让"}
+
+data: {"type":"delta","text":"开"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"本公主"}
+
+data: {"type":"delta","text":"的人"}
+
+data: {"type":"delta","text":"要"}
+
+data: {"type":"delta","text":"下去"}
+
+data: {"type":"delta","text":"干活。”"}
+
+data: {"type":"done","text":"牌子又被敲得歪了半寸。我伸手扶正，指腹蹭掉上面的灰，才往石阶口迈了半步。\n\n“下水道不通，塌方只会往下灌。”我抬高下巴，矿灯往上一挑，照出那排甲影，“骑士守则管不管这个？不管，就让开。本公主的人要下去干活。”","message_count":11,"activated_world_info":[501,502]}
+

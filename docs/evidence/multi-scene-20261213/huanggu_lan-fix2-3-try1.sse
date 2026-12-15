@@ -1,0 +1,120 @@
+data: {"type":"reasoning","text":"灯灭，门缝下的光被截断。暗影晃。陶罐搁石阶的钝响。液体晃荡。我要处理：门外的罐子。至少一个动作。岚的落脚石棱会被淹"}
+
+data: {"type":"reasoning","text":"——她得换落脚处，或者把罐子拖进来？外面有人，不能开门。可以挡——把石棱上的东西挪走？或者直接问门外"}
+
+data: {"type":"reasoning","text":"是谁？傲娇、短句、歌谣比喻。\n\n动作：我抓住你袖口，把你往坛后拽？或者脚趾换到干石上。灯灭了，她琥珀眼在暗里发亮——可以写。\n\n先给即时反应。门外搁"}
+
+data: {"type":"reasoning","text":"罐子的声音。她听。我数着石阶上的响。她说“别出声”，然后拖你"}
+
+data: {"type":"reasoning","text":"到坛后。\n\n字数80-150。至少一个变化：灯灭了、罐子声音、她换落脚石。选近景，焦点：她的脚趾/骨片。加一个声音变化：液体晃荡。\n\n处理：她把蛋往你怀里塞回去？不，她抱着。她拽你，挪到干石上，踩住没被浸"}
+
+data: {"type":"reasoning","text":"的石棱。挡——用祭袍下摆垫住门缝？可以：她扯下祭袍一角塞门缝吸黑水？其实黑水顺着液体找"}
+
+data: {"type":"reasoning","text":"进来。堵门缝，用祭袍。付代价：祭袍毁了。\n\n好。写：灯一灭，我眼睛先亮。数脚步。然后蹲下去，扯袍角塞门缝。台词短。】"}
+
+data: {"type":"delta","text":"灯一灭"}
+
+data: {"type":"delta","text":"，我眼睛先"}
+
+data: {"type":"delta","text":"亮起来"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"看你在"}
+
+data: {"type":"delta","text":"暗"}
+
+data: {"type":"delta","text":"里只剩"}
+
+data: {"type":"delta","text":"个"}
+
+data: {"type":"delta","text":"轮廓。\n\n“别"}
+
+data: {"type":"delta","text":"动"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"我数"}
+
+data: {"type":"delta","text":"着石"}
+
+data: {"type":"delta","text":"阶上的响，一"}
+
+data: {"type":"delta","text":"、二……"}
+
+data: {"type":"delta","text":"罐底"}
+
+data: {"type":"delta","text":"又"}
+
+data: {"type":"delta","text":"碰了一下石"}
+
+data: {"type":"delta","text":"面"}
+
+data: {"type":"delta","text":"。液体"}
+
+data: {"type":"delta","text":"在"}
+
+data: {"type":"delta","text":"里头"}
+
+data: {"type":"delta","text":"晃，"}
+
+data: {"type":"delta","text":"闷闷的，"}
+
+data: {"type":"delta","text":"不急"}
+
+data: {"type":"delta","text":"。\n\n我蹲"}
+
+data: {"type":"delta","text":"下去，扯"}
+
+data: {"type":"delta","text":"住"}
+
+data: {"type":"delta","text":"祭"}
+
+data: {"type":"delta","text":"袍下摆"}
+
+data: {"type":"delta","text":"，一角"}
+
+data: {"type":"delta","text":"塞"}
+
+data: {"type":"delta","text":"进门"}
+
+data: {"type":"delta","text":"缝，用"}
+
+data: {"type":"delta","text":"脚跟"}
+
+data: {"type":"delta","text":"压紧"}
+
+data: {"type":"delta","text":"。湿"}
+
+data: {"type":"delta","text":"气"}
+
+data: {"type":"delta","text":"立刻从布"}
+
+data: {"type":"delta","text":"上"}
+
+data: {"type":"delta","text":"爬"}
+
+data: {"type":"delta","text":"上来，"}
+
+data: {"type":"delta","text":"凉。\n\n“"}
+
+data: {"type":"delta","text":"谁"}
+
+data: {"type":"delta","text":"在外"}
+
+data: {"type":"delta","text":"头。”"}
+
+data: {"type":"delta","text":"声音"}
+
+data: {"type":"delta","text":"压得很低，不知道"}
+
+data: {"type":"delta","text":"是问你"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"还是问门"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"done","text":"灯一灭，我眼睛先亮起来，看你在暗里只剩个轮廓。\n\n“别动。”我数着石阶上的响，一、二……罐底又碰了一下石面。液体在里头晃，闷闷的，不急。\n\n我蹲下去，扯住祭袍下摆，一角塞进门缝，用脚跟压紧。湿气立刻从布上爬上来，凉。\n\n“谁在外头。”声音压得很低，不知道是问你，还是问门。","message_count":7,"activated_world_info":[101,102]}
+

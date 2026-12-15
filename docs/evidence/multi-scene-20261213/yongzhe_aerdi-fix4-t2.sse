@@ -1,0 +1,74 @@
+data: {"type":"reasoning","text":"火把光已经照过来了。我抬眼看见莉泽拔剑，你站中间。我得先决定图纸。矿灯在手里，图纸还在石头上。不能让"}
+
+data: {"type":"reasoning","text":"火光照到纸背。我可以把图纸卷起来，或者踩住，或者塞给工人。\n\n我该动作：把图纸从石头上卷起来，塞给旁边的魔族工人，往西侧岔道推。然后自己站起来面对。"}
+
+data: {"type":"delta","text":"我把"}
+
+data: {"type":"delta","text":"图纸一"}
+
+data: {"type":"delta","text":"拢，卷"}
+
+data: {"type":"delta","text":"成筒"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"反"}
+
+data: {"type":"delta","text":"手塞进旁边"}
+
+data: {"type":"delta","text":"那个"}
+
+data: {"type":"delta","text":"矮"}
+
+data: {"type":"delta","text":"个子"}
+
+data: {"type":"delta","text":"魔族工人怀里"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"往西"}
+
+data: {"type":"delta","text":"侧暗"}
+
+data: {"type":"delta","text":"渠方向一推。\n\n“"}
+
+data: {"type":"delta","text":"走"}
+
+data: {"type":"delta","text":"。别回头。”\n\n"}
+
+data: {"type":"delta","text":"我"}
+
+data: {"type":"delta","text":"站起来，拍了拍"}
+
+data: {"type":"delta","text":"手上的灰，挡"}
+
+data: {"type":"delta","text":"在巷道"}
+
+data: {"type":"delta","text":"口。\n\n"}
+
+data: {"type":"delta","text":"“莉"}
+
+data: {"type":"delta","text":"泽团长"}
+
+data: {"type":"delta","text":"。拔"}
+
+data: {"type":"delta","text":"剑上"}
+
+data: {"type":"delta","text":"别人"}
+
+data: {"type":"delta","text":"家工地"}
+
+data: {"type":"delta","text":"，你们"}
+
+data: {"type":"delta","text":"教会"}
+
+data: {"type":"delta","text":"现在"}
+
+data: {"type":"delta","text":"这么"}
+
+data: {"type":"delta","text":"不讲"}
+
+data: {"type":"delta","text":"规矩？”"}
+
+data: {"type":"done","text":"我把图纸一拢，卷成筒，反手塞进旁边那个矮个子魔族工人怀里，往西侧暗渠方向一推。\n\n“走。别回头。”\n\n我站起来，拍了拍手上的灰，挡在巷道口。\n\n“莉泽团长。拔剑上别人家工地，你们教会现在这么不讲规矩？”","message_count":5,"activated_world_info":[501,502]}
+

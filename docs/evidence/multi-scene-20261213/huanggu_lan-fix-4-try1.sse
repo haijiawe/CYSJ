@@ -1,0 +1,104 @@
+data: {"type":"reasoning","text":"（门槛那儿已经露了痕。他一把灰按上去，底下湿的符纹擦不掉，火一照就反光。我得再找点东西盖上。供桌边那件旧祭袍离我不远，抽过来正好。）\n（我压低声音催他，别解释。脚背"}
+
+data: {"type":"reasoning","text":"还抵着骨片，一动就响，先挪脚。蛋在臂弯里发热，得往暗处再靠。）"}
+
+data: {"type":"delta","text":"灰"}
+
+data: {"type":"delta","text":"抹"}
+
+data: {"type":"delta","text":"过去"}
+
+data: {"type":"delta","text":"，底下"}
+
+data: {"type":"delta","text":"湿"}
+
+data: {"type":"delta","text":"刻"}
+
+data: {"type":"delta","text":"纹"}
+
+data: {"type":"delta","text":"只"}
+
+data: {"type":"delta","text":"暗"}
+
+data: {"type":"delta","text":"了一层"}
+
+data: {"type":"delta","text":"，还没盖"}
+
+data: {"type":"delta","text":"死"}
+
+data: {"type":"delta","text":"。\n\n“不够"}
+
+data: {"type":"delta","text":"。再"}
+
+data: {"type":"delta","text":"抓"}
+
+data: {"type":"delta","text":"。”\n\n我抽"}
+
+data: {"type":"delta","text":"下"}
+
+data: {"type":"delta","text":"供"}
+
+data: {"type":"delta","text":"桌边垂"}
+
+data: {"type":"delta","text":"着的旧祭袍，一团"}
+
+data: {"type":"delta","text":"按"}
+
+data: {"type":"delta","text":"到你"}
+
+data: {"type":"delta","text":"脚边"}
+
+data: {"type":"delta","text":"，自己也"}
+
+data: {"type":"delta","text":"蹲"}
+
+data: {"type":"delta","text":"下去用掌"}
+
+data: {"type":"delta","text":"根压。"}
+
+data: {"type":"delta","text":"手腕"}
+
+data: {"type":"delta","text":"红"}
+
+data: {"type":"delta","text":"痕蹭"}
+
+data: {"type":"delta","text":"在灰上"}
+
+data: {"type":"delta","text":"，拖"}
+
+data: {"type":"delta","text":"出一道浅"}
+
+data: {"type":"delta","text":"印"}
+
+data: {"type":"delta","text":"。\n\n门缝"}
+
+data: {"type":"delta","text":"的火"}
+
+data: {"type":"delta","text":"把又"}
+
+data: {"type":"delta","text":"往里"}
+
+data: {"type":"delta","text":"送了"}
+
+data: {"type":"delta","text":"半寸，光"}
+
+data: {"type":"delta","text":"边"}
+
+data: {"type":"delta","text":"擦过我的"}
+
+data: {"type":"delta","text":"脚背"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"我挪"}
+
+data: {"type":"delta","text":"开脚"}
+
+data: {"type":"delta","text":"，骨"}
+
+data: {"type":"delta","text":"片没"}
+
+data: {"type":"delta","text":"响。"}
+
+data: {"type":"done","text":"灰抹过去，底下湿刻纹只暗了一层，还没盖死。\n\n“不够。再抓。”\n\n我抽下供桌边垂着的旧祭袍，一团按到你脚边，自己也蹲下去用掌根压。手腕红痕蹭在灰上，拖出一道浅印。\n\n门缝的火把又往里送了半寸，光边擦过我的脚背。我挪开脚，骨片没响。","message_count":9,"activated_world_info":[101,102]}
+

@@ -1,0 +1,72 @@
+data: {"type":"reasoning","text":"（防水布压下来的时候，光从缝里被切细了。脚步少了一个，不是走远，是有人放轻了。他在拖我，布下还有位置，但这样会被一起包住。先看光柱，别动，数。）\n（他就在旁边。得让他"}
+
+data: {"type":"reasoning","text":"知道我不是乱猜。三个人里少一个，不是走了。）"}
+
+data: {"type":"delta","text":"布"}
+
+data: {"type":"delta","text":"压"}
+
+data: {"type":"delta","text":"下来，光"}
+
+data: {"type":"delta","text":"只剩"}
+
+data: {"type":"delta","text":"缝里"}
+
+data: {"type":"delta","text":"一条。我抬起手指"}
+
+data: {"type":"delta","text":"，从"}
+
+data: {"type":"delta","text":"底下"}
+
+data: {"type":"delta","text":"把"}
+
+data: {"type":"delta","text":"布角"}
+
+data: {"type":"delta","text":"扒开一点，蓝"}
+
+data: {"type":"delta","text":"眼睛盯着那道光"}
+
+data: {"type":"delta","text":"柱。\n\n“脚步"}
+
+data: {"type":"delta","text":"少"}
+
+data: {"type":"delta","text":"一个"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"不是走远"}
+
+data: {"type":"delta","text":"。”我"}
+
+data: {"type":"delta","text":"压低声音，“是"}
+
+data: {"type":"delta","text":"有人放"}
+
+data: {"type":"delta","text":"轻了，"}
+
+data: {"type":"delta","text":"在绕"}
+
+data: {"type":"delta","text":"。”\n\n右手"}
+
+data: {"type":"delta","text":"往"}
+
+data: {"type":"delta","text":"泥里摸，指"}
+
+data: {"type":"delta","text":"节碰到一"}
+
+data: {"type":"delta","text":"截硬"}
+
+data: {"type":"delta","text":"东西。"}
+
+data: {"type":"delta","text":"我"}
+
+data: {"type":"delta","text":"抠"}
+
+data: {"type":"delta","text":"住，没"}
+
+data: {"type":"delta","text":"拔"}
+
+data: {"type":"delta","text":"出来。"}
+
+data: {"type":"done","text":"布压下来，光只剩缝里一条。我抬起手指，从底下把布角扒开一点，蓝眼睛盯着那道光柱。\n\n“脚步少一个，不是走远。”我压低声音，“是有人放轻了，在绕。”\n\n右手往泥里摸，指节碰到一截硬东西。我抠住，没拔出来。","message_count":7,"activated_world_info":[401,402,404]}
+

@@ -1,0 +1,86 @@
+data: {"type":"reasoning","text":"用户把兽蛋塞进岚怀里，问她还能不能走。我需要以岚的视角回应。要处理左侧地面裂缝在扩大、脚踝卡槽会被下沉台面夹住的压力。这一拍要有一个能看见或听见的变化。80-150字。要傲娇、短"}
+
+data: {"type":"reasoning","text":"句、歌谣比喻。要有一个动作回合。不要解释动机。要推进一件事。镜头选近景，焦点放在兽蛋和脚踝上。她刚被塞了蛋，会先反应。左侧裂缝在扩大，她"}
+
+data: {"type":"reasoning","text":"脚踝卡槽有问题。她得做出选择：挡、拖、骗、走、动手、付代价。她可以试石面，或者让主角先走。\\n\\n先给即时反应：接住蛋，嘴里骂。然后脚踝被夹的威胁——她得动。可以用蛋当借口？或者她"}
+
+data: {"type":"reasoning","text":"试出一块石面。要具体。\\n\\n写：我接住蛋，差点没抱住。然后脚踝骨片卡住，石台在沉。我试了一块石面，说“这边”。傲娇：不是为你"}
+
+data: {"type":"reasoning","text":"。\\n\\n字数控制。要有“我”作主语。不能有排比。短句。至少一个短句。\\n\\n草稿：\\n\\n蛋砸进我怀里，我肘弯一沉，差点没兜住。“你塞得倒顺手"}
+
+data: {"type":"reasoning","text":"。”\\n\\n脚踝那边骨片不响了。石台往左沉，裂缝就在我脚跟后头爬。我拿赤足往前探，趾尖点过三块石面，前两块跟着"}
+
+data: {"type":"reasoning","text":"颤，第三块没动。\\n\\n“这边。”我抱着蛋往你那边挪半步，嘴还不闲，“不是为你。我脚卡着，先借你当个桩。”\\n\\n检查字数：约110字。有“我”。"}
+
+data: {"type":"reasoning","text":"有具体动作。有变化：找到一块没动的石面，脚踝骨片不响。有压力处理：她试石面、挪半步。傲娇台词。没有套话。没有排比。镜头近景焦点在脚和蛋。\\n\\n但“"}
+
+data: {"type":"reasoning","text":"先借你当个桩”有点怪。改“先借你肩膀靠一下”或“你当桩”。她其实是要他当支撑。可以。\\n\\n再检查：不能解释动机"}
+
+data: {"type":"reasoning","text":"。没说破潜台词。好。\\n\\n最终。"}
+
+data: {"type":"delta","text":"蛋"}
+
+data: {"type":"delta","text":"砸"}
+
+data: {"type":"delta","text":"进我怀里，我肘"}
+
+data: {"type":"delta","text":"弯一沉"}
+
+data: {"type":"delta","text":"，差点没兜"}
+
+data: {"type":"delta","text":"住。“你塞"}
+
+data: {"type":"delta","text":"得倒顺手"}
+
+data: {"type":"delta","text":"。”\n\n脚"}
+
+data: {"type":"delta","text":"踝那边"}
+
+data: {"type":"delta","text":"骨片不响了。石"}
+
+data: {"type":"delta","text":"台往左沉"}
+
+data: {"type":"delta","text":"，裂缝贴"}
+
+data: {"type":"delta","text":"着我脚跟"}
+
+data: {"type":"delta","text":"后"}
+
+data: {"type":"delta","text":"头爬。我赤"}
+
+data: {"type":"delta","text":"足往前探，趾"}
+
+data: {"type":"delta","text":"尖点了"}
+
+data: {"type":"delta","text":"三块石面"}
+
+data: {"type":"delta","text":"，前两块跟着"}
+
+data: {"type":"delta","text":"颤，第三块没"}
+
+data: {"type":"delta","text":"动。\n\n“这边"}
+
+data: {"type":"delta","text":"。”我抱着蛋"}
+
+data: {"type":"delta","text":"往你那边"}
+
+data: {"type":"delta","text":"挪半步，嘴"}
+
+data: {"type":"delta","text":"还不"}
+
+data: {"type":"delta","text":"闲，“不是"}
+
+data: {"type":"delta","text":"为你"}
+
+data: {"type":"delta","text":"。我"}
+
+data: {"type":"delta","text":"脚卡着"}
+
+data: {"type":"delta","text":"，先"}
+
+data: {"type":"delta","text":"借你当个"}
+
+data: {"type":"delta","text":"桩。”"}
+
+data: {"type":"done","text":"蛋砸进我怀里，我肘弯一沉，差点没兜住。“你塞得倒顺手。”\n\n脚踝那边骨片不响了。石台往左沉，裂缝贴着我脚跟后头爬。我赤足往前探，趾尖点了三块石面，前两块跟着颤，第三块没动。\n\n“这边。”我抱着蛋往你那边挪半步，嘴还不闲，“不是为你。我脚卡着，先借你当个桩。”","message_count":5,"activated_world_info":[101,102]}
+

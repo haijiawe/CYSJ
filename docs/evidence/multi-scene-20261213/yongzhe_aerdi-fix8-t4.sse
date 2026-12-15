@@ -1,0 +1,96 @@
+data: {"type":"reasoning","text":"（号角一响，我就知道没时间磨蹭了。这些工人要是慌了手脚，把工具丢一地，回头全是给骑士团铺的路。我得让他们撤得"}
+
+data: {"type":"reasoning","text":"干净利落，顺便把那条梯子处理掉。）\n（刚才在坡道上磨蹭的账先记着，眼下得让他们听"}
+
+data: {"type":"reasoning","text":"清楚命令，别自己乱跑。声音要压过号角，让他们知道谁在管这片地。）"}
+
+data: {"type":"delta","text":"号"}
+
+data: {"type":"delta","text":"角一响，我把炭"}
+
+data: {"type":"delta","text":"条夹"}
+
+data: {"type":"delta","text":"进图纸"}
+
+data: {"type":"delta","text":"卷"}
+
+data: {"type":"delta","text":"里"}
+
+data: {"type":"delta","text":"，站起来"}
+
+data: {"type":"delta","text":"朝坡"}
+
+data: {"type":"delta","text":"道挥手"}
+
+data: {"type":"delta","text":"。\n\n“梯"}
+
+data: {"type":"delta","text":"子不要"}
+
+data: {"type":"delta","text":"了，人先"}
+
+data: {"type":"delta","text":"下来！"}
+
+data: {"type":"delta","text":"顺着"}
+
+data: {"type":"delta","text":"墙"}
+
+data: {"type":"delta","text":"根"}
+
+data: {"type":"delta","text":"走，"}
+
+data: {"type":"delta","text":"别踩"}
+
+data: {"type":"delta","text":"绳子"}
+
+data: {"type":"delta","text":"！”我"}
+
+data: {"type":"delta","text":"退到石头"}
+
+data: {"type":"delta","text":"旁边，把矿灯重新"}
+
+data: {"type":"delta","text":"挂回角上，"}
+
+data: {"type":"delta","text":"灯面"}
+
+data: {"type":"delta","text":"转"}
+
+data: {"type":"delta","text":"了个方向"}
+
+data: {"type":"delta","text":"，照着坡道脚下"}
+
+data: {"type":"delta","text":"那片"}
+
+data: {"type":"delta","text":"碎石。\n\n“你"}
+
+data: {"type":"delta","text":"，”"}
+
+data: {"type":"delta","text":"我回头"}
+
+data: {"type":"delta","text":"看你，“把"}
+
+data: {"type":"delta","text":"图上这几"}
+
+data: {"type":"delta","text":"根"}
+
+data: {"type":"delta","text":"支撑"}
+
+data: {"type":"delta","text":"木的位置"}
+
+data: {"type":"delta","text":"记"}
+
+data: {"type":"delta","text":"牢"}
+
+data: {"type":"delta","text":"。待"}
+
+data: {"type":"delta","text":"会儿少"}
+
+data: {"type":"delta","text":"一根，本"}
+
+data: {"type":"delta","text":"公主拿"}
+
+data: {"type":"delta","text":"你是"}
+
+data: {"type":"delta","text":"问。”"}
+
+data: {"type":"done","text":"号角一响，我把炭条夹进图纸卷里，站起来朝坡道挥手。\n\n“梯子不要了，人先下来！顺着墙根走，别踩绳子！”我退到石头旁边，把矿灯重新挂回角上，灯面转了个方向，照着坡道脚下那片碎石。\n\n“你，”我回头看你，“把图上这几根支撑木的位置记牢。待会儿少一根，本公主拿你是问。”","message_count":9,"activated_world_info":[501,502]}
+

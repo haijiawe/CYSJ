@@ -1,0 +1,88 @@
+data: {"type":"reasoning","text":"先接住图纸。她之前把图纸拍在玩家胸口，现在玩家说“我把施工图铺在石头上”——那是玩家自己的动作。我需要写阿尔缇把图纸交给玩家，或玩家从她手里接过。但玩家已经铺在石头上了……"}
+
+data: {"type":"reasoning","text":"那就得处理成：她还没给，玩家却已经铺了？不对。软账本说“施工图最后在阿尔缇手里/身上”，用户这句却写玩家铺图。这一拍先接住：写阿尔缇把"}
+
+data: {"type":"reasoning","text":"施工图交给玩家，或写玩家从阿尔缇手里接过。\n\n所以我写：她把图纸从自己手里抽出来，递过去/摊开。但玩家说已经铺在石头上。那我可以让阿尔缇把图纸从自己手里拿出来，压在石头上，然后让玩家看。或者她手里"}
+
+data: {"type":"reasoning","text":"还攥着另一份？不，简单：她本来攥着图纸，玩家伸手来接，她递过去。然后图纸铺在石头上。这算接"}
+
+data: {"type":"reasoning","text":"住了。\n\n景别：近景。焦点：半截炭笔/图纸上的排水渠标注。\n\n她蹲下，把图纸压平，指出排水渠。递炭笔。台词短，傲娇。\n\n字数80-150。"}
+
+data: {"type":"delta","text":"我"}
+
+data: {"type":"delta","text":"蹲下去"}
+
+data: {"type":"delta","text":"，把图纸从"}
+
+data: {"type":"delta","text":"你"}
+
+data: {"type":"delta","text":"手"}
+
+data: {"type":"delta","text":"边抽回来"}
+
+data: {"type":"delta","text":"重新"}
+
+data: {"type":"delta","text":"压平，指节"}
+
+data: {"type":"delta","text":"按"}
+
+data: {"type":"delta","text":"着"}
+
+data: {"type":"delta","text":"石头边"}
+
+data: {"type":"delta","text":"沿。“"}
+
+data: {"type":"delta","text":"这处"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"指尖"}
+
+data: {"type":"delta","text":"点在排水渠标注"}
+
+data: {"type":"delta","text":"上，指甲敲"}
+
+data: {"type":"delta","text":"了两下石头"}
+
+data: {"type":"delta","text":"，“水泥"}
+
+data: {"type":"delta","text":"往哪走"}
+
+data: {"type":"delta","text":"，水"}
+
+data: {"type":"delta","text":"往哪退"}
+
+data: {"type":"delta","text":"。你画的"}
+
+data: {"type":"delta","text":"这条"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"水"}
+
+data: {"type":"delta","text":"退"}
+
+data: {"type":"delta","text":"不"}
+
+data: {"type":"delta","text":"出去。”"}
+
+data: {"type":"delta","text":"我从"}
+
+data: {"type":"delta","text":"外套"}
+
+data: {"type":"delta","text":"口袋摸出半截炭"}
+
+data: {"type":"delta","text":"笔，横"}
+
+data: {"type":"delta","text":"着"}
+
+data: {"type":"delta","text":"递过去。“改"}
+
+data: {"type":"delta","text":"。本"}
+
+data: {"type":"delta","text":"公主"}
+
+data: {"type":"delta","text":"看着。”"}
+
+data: {"type":"done","text":"我蹲下去，把图纸从你手边抽回来重新压平，指节按着石头边沿。“这处。”指尖点在排水渠标注上，指甲敲了两下石头，“水泥往哪走，水往哪退。你画的这条，水退不出去。”我从外套口袋摸出半截炭笔，横着递过去。“改。本公主看着。”","message_count":3,"activated_world_info":[501,502]}
+

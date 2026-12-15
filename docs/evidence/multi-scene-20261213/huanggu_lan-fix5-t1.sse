@@ -1,0 +1,86 @@
+data: {"type":"reasoning","text":"（绳子一断，我手腕上全是红痕。这笨蛋抱着蛋就冲进来，蛋都快贴到我脸了。先得让他把蛋放远点，黑水要漫"}
+
+data: {"type":"reasoning","text":"过来了。）\n（脚踝骨片响得烦人，得赶紧站稳。赤脚踩到黑水可不是闹着玩的。得让他看到石缝里渗出来的东西。）"}
+
+data: {"type":"delta","text":"手腕"}
+
+data: {"type":"delta","text":"上的"}
+
+data: {"type":"delta","text":"麻绳一"}
+
+data: {"type":"delta","text":"断，我整个人"}
+
+data: {"type":"delta","text":"往"}
+
+data: {"type":"delta","text":"旁边"}
+
+data: {"type":"delta","text":"歪"}
+
+data: {"type":"delta","text":"，赤"}
+
+data: {"type":"delta","text":"脚踩进"}
+
+data: {"type":"delta","text":"石缝。骨"}
+
+data: {"type":"delta","text":"片"}
+
+data: {"type":"delta","text":"“哗啦”"}
+
+data: {"type":"delta","text":"一响。\n\n“别杵"}
+
+data: {"type":"delta","text":"着。”我"}
+
+data: {"type":"delta","text":"拽住你"}
+
+data: {"type":"delta","text":"袖子稳住"}
+
+data: {"type":"delta","text":"自己"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"扭头看见"}
+
+data: {"type":"delta","text":"凹"}
+
+data: {"type":"delta","text":"槽里渗"}
+
+data: {"type":"delta","text":"出来的黑水正往这边"}
+
+data: {"type":"delta","text":"爬"}
+
+data: {"type":"delta","text":"，脚"}
+
+data: {"type":"delta","text":"底一"}
+
+data: {"type":"delta","text":"烫"}
+
+data: {"type":"delta","text":"，“……"}
+
+data: {"type":"delta","text":"那玩意儿"}
+
+data: {"type":"delta","text":"沾"}
+
+data: {"type":"delta","text":"不得"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"蛋"}
+
+data: {"type":"delta","text":"给我"}
+
+data: {"type":"delta","text":"，你先"}
+
+data: {"type":"delta","text":"挪"}
+
+data: {"type":"delta","text":"。”\n\n嘴上"}
+
+data: {"type":"delta","text":"这么说"}
+
+data: {"type":"delta","text":"，手"}
+
+data: {"type":"delta","text":"已经伸过去了"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"done","text":"手腕上的麻绳一断，我整个人往旁边歪，赤脚踩进石缝。骨片“哗啦”一响。\n\n“别杵着。”我拽住你袖子稳住自己，扭头看见凹槽里渗出来的黑水正往这边爬，脚底一烫，“……那玩意儿沾不得。蛋给我，你先挪。”\n\n嘴上这么说，手已经伸过去了。","message_count":3,"activated_world_info":[101,102]}
+

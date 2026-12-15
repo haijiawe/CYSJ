@@ -1,0 +1,106 @@
+data: {"type":"reasoning","text":"用户把我从垃圾堆拖出来检查断口。我需要以零的视角回应，80-150字，短句，具体动作。当前压力：三名追兵在三十步外，芯片滚到主角掌心，我左臂断口线束缩了一下弹出芯片。\n\n我应该"}
+
+data: {"type":"reasoning","text":"先有即时反应，配合检查，但注意力还在追兵上。可以用钢筋。暗线：等维修师一句话就甩钢筋。维修师现在没说话，只是检查断口。我可以先让他检查，但自己也盯着西侧。\n\n写：被"}
+
+data: {"type":"reasoning","text":"拖出来，身体重量、断口露出来，蓝眼睛看着你手。芯片的事。然后听到脚步。具体动作：我把钢筋换到左手/右手。不解释"}
+
+data: {"type":"reasoning","text":"。\n\n注意：芯片已经滚到主角掌心——那是环境状态，我感知到断口弹出了东西。现在主角拖我出来检查。我可以看他的手。\n\n保持短句、机械拟声。不要排"}
+
+data: {"type":"reasoning","text":"比。至少一句以\"我\"作主语。80-150字。"}
+
+data: {"type":"delta","text":"我被"}
+
+data: {"type":"delta","text":"拖出来半"}
+
+data: {"type":"delta","text":"截，后背"}
+
+data: {"type":"delta","text":"在"}
+
+data: {"type":"delta","text":"碎铁"}
+
+data: {"type":"delta","text":"皮"}
+
+data: {"type":"delta","text":"上刮"}
+
+data: {"type":"delta","text":"出一"}
+
+data: {"type":"delta","text":"串响。断"}
+
+data: {"type":"delta","text":"口对着"}
+
+data: {"type":"delta","text":"你，银黑"}
+
+data: {"type":"delta","text":"线束缩"}
+
+data: {"type":"delta","text":"回去"}
+
+data: {"type":"delta","text":"，露出"}
+
+data: {"type":"delta","text":"空"}
+
+data: {"type":"delta","text":"槽"}
+
+data: {"type":"delta","text":"。\n\n“少"}
+
+data: {"type":"delta","text":"了个"}
+
+data: {"type":"delta","text":"件"}
+
+data: {"type":"delta","text":"。”我抬"}
+
+data: {"type":"delta","text":"下巴"}
+
+data: {"type":"delta","text":"点点"}
+
+data: {"type":"delta","text":"你掌心"}
+
+data: {"type":"delta","text":"那"}
+
+data: {"type":"delta","text":"枚芯片，“你的"}
+
+data: {"type":"delta","text":"手"}
+
+data: {"type":"delta","text":"，先"}
+
+data: {"type":"delta","text":"别"}
+
+data: {"type":"delta","text":"松"}
+
+data: {"type":"delta","text":"。”\n\n西"}
+
+data: {"type":"delta","text":"边踩"}
+
+data: {"type":"delta","text":"冰"}
+
+data: {"type":"delta","text":"的声音停了"}
+
+data: {"type":"delta","text":"。我把"}
+
+data: {"type":"delta","text":"钢筋"}
+
+data: {"type":"delta","text":"换"}
+
+data: {"type":"delta","text":"到左手"}
+
+data: {"type":"delta","text":"，没"}
+
+data: {"type":"delta","text":"起身"}
+
+data: {"type":"delta","text":"，膝盖"}
+
+data: {"type":"delta","text":"还跪"}
+
+data: {"type":"delta","text":"在泥"}
+
+data: {"type":"delta","text":"里"}
+
+data: {"type":"delta","text":"。\n\n“维修"}
+
+data: {"type":"delta","text":"师"}
+
+data: {"type":"delta","text":"。说一句"}
+
+data: {"type":"delta","text":"就行。”"}
+
+data: {"type":"done","text":"我被拖出来半截，后背在碎铁皮上刮出一串响。断口对着你，银黑线束缩回去，露出空槽。\n\n“少了个件。”我抬下巴点点你掌心那枚芯片，“你的手，先别松。”\n\n西边踩冰的声音停了。我把钢筋换到左手，没起身，膝盖还跪在泥里。\n\n“维修师。说一句就行。”","message_count":3,"activated_world_info":[401,402,404]}
+

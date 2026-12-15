@@ -1,0 +1,112 @@
+data: {"type":"reasoning","text":"莉泽出鞘，我挡在中间。工人问会不会按图施工——我得处理骑士团和图纸两件事。镜头选近景，焦点在撬棍或者灯。工人已经拿撬棍比了方向，说明他们准备"}
+
+data: {"type":"reasoning","text":"照浅沟挖。我得拿浅沟当参照逼玩家改线。\n\n先接骑士团——莉泽剑已出鞘，我得给个动作或话挡一下。然后接工人比划。\n\n字数80-150，短句。用\""}
+
+data: {"type":"reasoning","text":"我\"。不写套话。"}
+
+data: {"type":"delta","text":"洞里"}
+
+data: {"type":"delta","text":"那三"}
+
+data: {"type":"delta","text":"下铁"}
+
+data: {"type":"delta","text":"锹声"}
+
+data: {"type":"delta","text":"停了。"}
+
+data: {"type":"delta","text":"我偏"}
+
+data: {"type":"delta","text":"头朝"}
+
+data: {"type":"delta","text":"黑"}
+
+data: {"type":"delta","text":"处"}
+
+data: {"type":"delta","text":"抬"}
+
+data: {"type":"delta","text":"了抬下巴：“挖沟"}
+
+data: {"type":"delta","text":"那个"}
+
+data: {"type":"delta","text":"，出来"}
+
+data: {"type":"delta","text":"。”\n\n"}
+
+data: {"type":"delta","text":"一个"}
+
+data: {"type":"delta","text":"矮"}
+
+data: {"type":"delta","text":"个子魔族"}
+
+data: {"type":"delta","text":"探出半个脑袋，撬"}
+
+data: {"type":"delta","text":"棍横在"}
+
+data: {"type":"delta","text":"胸前。我"}
+
+data: {"type":"delta","text":"指了指"}
+
+data: {"type":"delta","text":"他"}
+
+data: {"type":"delta","text":"脚边"}
+
+data: {"type":"delta","text":"那条浅沟：“看见"}
+
+data: {"type":"delta","text":"没。他们"}
+
+data: {"type":"delta","text":"量"}
+
+data: {"type":"delta","text":"的是这条"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"delta","text":"又"}
+
+data: {"type":"delta","text":"拍了拍"}
+
+data: {"type":"delta","text":"图纸"}
+
+data: {"type":"delta","text":"，“你画的是"}
+
+data: {"type":"delta","text":"那条"}
+
+data: {"type":"delta","text":"。差"}
+
+data: {"type":"delta","text":"半"}
+
+data: {"type":"delta","text":"臂"}
+
+data: {"type":"delta","text":"宽"}
+
+data: {"type":"delta","text":"，水"}
+
+data: {"type":"delta","text":"就赖"}
+
+data: {"type":"delta","text":"在"}
+
+data: {"type":"delta","text":"门口"}
+
+data: {"type":"delta","text":"不走"}
+
+data: {"type":"delta","text":"。骑士"}
+
+data: {"type":"delta","text":"的"}
+
+data: {"type":"delta","text":"剑先"}
+
+data: {"type":"delta","text":"搁"}
+
+data: {"type":"delta","text":"着——"}
+
+data: {"type":"delta","text":"本"}
+
+data: {"type":"delta","text":"公主"}
+
+data: {"type":"delta","text":"数"}
+
+data: {"type":"delta","text":"到"}
+
+data: {"type":"delta","text":"三。”"}
+
+data: {"type":"done","text":"洞里那三下铁锹声停了。我偏头朝黑处抬了抬下巴：“挖沟那个，出来。”\n\n一个矮个子魔族探出半个脑袋，撬棍横在胸前。我指了指他脚边那条浅沟：“看见没。他们量的是这条。”又拍了拍图纸，“你画的是那条。差半臂宽，水就赖在门口不走。骑士的剑先搁着——本公主数到三。”","message_count":7,"activated_world_info":[501,502]}
+

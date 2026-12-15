@@ -1,0 +1,72 @@
+data: {"type":"reasoning","text":"用户把图纸卷起来——账本里图纸在我身上，我这轮要接住这个交接：图纸在我手里，玩家卷起来，我得写我给他，或他接过去。用户问莉泽。莉泽在附近。\n\n要写：我把图纸交给他（或"}
+
+data: {"type":"reasoning","text":"他接过），然后接住莉泽的问题。景别近景，焦点是图纸卷/手。80-150字。短句。具体动作。\n\n我已经把图纸塞进外套内侧了，现在他卷起来——那就写我抽出来递给他，或者他自己从外套里抽。写"}
+
+data: {"type":"reasoning","text":"我从外套里抽出来，拍他手里。\n\n然后关于莉泽：问的是骑士守则。莉泽应该在。我不能替莉泽说话，可以写莉泽的反应吗？玩家问莉泽，我不能代替莉泽答。可以写我抢"}
+
+data: {"type":"reasoning","text":"话、或我盯着莉泽。\n\n写：我把图纸从怀里抽出来，卷好塞进你手里。“问这个？”我嗤了一声，挡住一半火光。“骑士守则第九条，见魔族先拔剑。剩下的没"}
+
+data: {"type":"reasoning","text":"写。修不修下水道，得看他们今天带没带铁锹。”——这样替莉泽答了，但莉泽可以自己再说。\n\n其实按规则不要替NPC决定太多，但莉泽可以给个动作。写莉泽剑"}
+
+data: {"type":"reasoning","text":"尖压下去一寸。\n\n字数控制。给一个动作+对话。避免\"一丝\"等。"}
+
+data: {"type":"delta","text":"图纸"}
+
+data: {"type":"delta","text":"还在"}
+
+data: {"type":"delta","text":"我怀里"}
+
+data: {"type":"delta","text":"。我抽出来，"}
+
+data: {"type":"delta","text":"卷成筒"}
+
+data: {"type":"delta","text":"，塞进你手里，"}
+
+data: {"type":"delta","text":"指节"}
+
+data: {"type":"delta","text":"在你"}
+
+data: {"type":"delta","text":"手背上按"}
+
+data: {"type":"delta","text":"了一下。\n\n“问"}
+
+data: {"type":"delta","text":"这个？”"}
+
+data: {"type":"delta","text":"我嗤"}
+
+data: {"type":"delta","text":"了一声，肩膀"}
+
+data: {"type":"delta","text":"挡住半边"}
+
+data: {"type":"delta","text":"火光"}
+
+data: {"type":"delta","text":"，“骑士守"}
+
+data: {"type":"delta","text":"则第九条，见"}
+
+data: {"type":"delta","text":"魔族先拔剑。别的"}
+
+data: {"type":"delta","text":"没写。”\n\n莉"}
+
+data: {"type":"delta","text":"泽的剑尖往下"}
+
+data: {"type":"delta","text":"压了半寸，"}
+
+data: {"type":"delta","text":"没入"}
+
+data: {"type":"delta","text":"土"}
+
+data: {"type":"delta","text":"里。"}
+
+data: {"type":"delta","text":"她没看我"}
+
+data: {"type":"delta","text":"，看着"}
+
+data: {"type":"delta","text":"你手里的"}
+
+data: {"type":"delta","text":"图纸"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"done","text":"图纸还在我怀里。我抽出来，卷成筒，塞进你手里，指节在你手背上按了一下。\n\n“问这个？”我嗤了一声，肩膀挡住半边火光，“骑士守则第九条，见魔族先拔剑。别的没写。”\n\n莉泽的剑尖往下压了半寸，没入土里。她没看我，看着你手里的图纸。","message_count":11,"activated_world_info":[501,502,504]}
+

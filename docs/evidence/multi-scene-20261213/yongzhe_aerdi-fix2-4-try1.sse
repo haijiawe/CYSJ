@@ -1,0 +1,78 @@
+data: {"type":"reasoning","text":"号角响了，工人要撤。我得让工人先走，同时封通道。动作要具体：踢翻推车，调暗矿灯，比手势。检查约束：自称本公主或本王女。不要写\"仿佛、"}
+
+data: {"type":"reasoning","text":"宛如、一丝\"等。句长有变化。80-150字。镜头选近景，焦点在推车轮或矿灯遮片。至少一个变化。"}
+
+data: {"type":"delta","text":"我一"}
+
+data: {"type":"delta","text":"脚把"}
+
+data: {"type":"delta","text":"最近那"}
+
+data: {"type":"delta","text":"辆空推车踹"}
+
+data: {"type":"delta","text":"翻，横在"}
+
+data: {"type":"delta","text":"通道中间。车轮还在"}
+
+data: {"type":"delta","text":"空转，"}
+
+data: {"type":"delta","text":"吱"}
+
+data: {"type":"delta","text":"呀吱"}
+
+data: {"type":"delta","text":"呀。扯"}
+
+data: {"type":"delta","text":"下角上"}
+
+data: {"type":"delta","text":"矿灯的遮片，光"}
+
+data: {"type":"delta","text":"一下"}
+
+data: {"type":"delta","text":"暗了"}
+
+data: {"type":"delta","text":"，洞"}
+
+data: {"type":"delta","text":"壁的黑"}
+
+data: {"type":"delta","text":"影跟着沉"}
+
+data: {"type":"delta","text":"下去。回头"}
+
+data: {"type":"delta","text":"冲工人压"}
+
+data: {"type":"delta","text":"了"}
+
+data: {"type":"delta","text":"压手心——都"}
+
+data: {"type":"delta","text":"往"}
+
+data: {"type":"delta","text":"后退，别"}
+
+data: {"type":"delta","text":"出声。\n\n“"}
+
+data: {"type":"delta","text":"推"}
+
+data: {"type":"delta","text":"车不要"}
+
+data: {"type":"delta","text":"了。”声音"}
+
+data: {"type":"delta","text":"压得很低，“水泥……"}
+
+data: {"type":"delta","text":"留"}
+
+data: {"type":"delta","text":"一半。”\n\n铁"}
+
+data: {"type":"delta","text":"靴"}
+
+data: {"type":"delta","text":"声"}
+
+data: {"type":"delta","text":"在"}
+
+data: {"type":"delta","text":"翻"}
+
+data: {"type":"delta","text":"车那头"}
+
+data: {"type":"delta","text":"顿了一下。"}
+
+data: {"type":"done","text":"我一脚把最近那辆空推车踹翻，横在通道中间。车轮还在空转，吱呀吱呀。扯下角上矿灯的遮片，光一下暗了，洞壁的黑影跟着沉下去。回头冲工人压了压手心——都往后退，别出声。\n\n“推车不要了。”声音压得很低，“水泥……留一半。”\n\n铁靴声在翻车那头顿了一下。","message_count":9,"activated_world_info":[501,502,507]}
+

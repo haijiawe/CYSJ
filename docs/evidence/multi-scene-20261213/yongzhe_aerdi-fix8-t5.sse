@@ -1,0 +1,100 @@
+data: {"type":"reasoning","text":"用户把图纸卷起来——我得先接住图纸。上一拍图纸在我手里，玩家卷起来。我要写我从手里递给他，或者他接过。账本要求：角色不能替玩家把东西卷走。所以写我把图纸递过去，或者玩家从我"}
+
+data: {"type":"reasoning","text":"手里拿走，我松手。\n\n然后他问莉泽骑士守则。我蹲着，手里还有木楔。我可以答非所问或者插一句。\n\n字数80-150。近景，焦点：图纸卷、"}
+
+data: {"type":"reasoning","text":"木楔。声音：坡道上碎石。"}
+
+data: {"type":"delta","text":"我把"}
+
+data: {"type":"delta","text":"图纸往"}
+
+data: {"type":"delta","text":"你手"}
+
+data: {"type":"delta","text":"边推"}
+
+data: {"type":"delta","text":"了半寸"}
+
+data: {"type":"delta","text":"，指"}
+
+data: {"type":"delta","text":"头"}
+
+data: {"type":"delta","text":"才"}
+
+data: {"type":"delta","text":"松开。卷"}
+
+data: {"type":"delta","text":"边"}
+
+data: {"type":"delta","text":"弹"}
+
+data: {"type":"delta","text":"了一下，蹭"}
+
+data: {"type":"delta","text":"过我"}
+
+data: {"type":"delta","text":"掌心。\n\n“卷"}
+
+data: {"type":"delta","text":"紧"}
+
+data: {"type":"delta","text":"点。”我说"}
+
+data: {"type":"delta","text":"着，把手"}
+
+data: {"type":"delta","text":"里的木楔翻"}
+
+data: {"type":"delta","text":"过来，用"}
+
+data: {"type":"delta","text":"指甲抠"}
+
+data: {"type":"delta","text":"上面"}
+
+data: {"type":"delta","text":"一道"}
+
+data: {"type":"delta","text":"浅刻"}
+
+data: {"type":"delta","text":"痕，“下水"}
+
+data: {"type":"delta","text":"道？"}
+
+data: {"type":"delta","text":"骑士守"}
+
+data: {"type":"delta","text":"则里"}
+
+data: {"type":"delta","text":"没有"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"他们"}
+
+data: {"type":"delta","text":"那"}
+
+data: {"type":"delta","text":"点规矩"}
+
+data: {"type":"delta","text":"，只管"}
+
+data: {"type":"delta","text":"明"}
+
+data: {"type":"delta","text":"面上"}
+
+data: {"type":"delta","text":"体"}
+
+data: {"type":"delta","text":"面。”\n\n坡"}
+
+data: {"type":"delta","text":"道上又掉"}
+
+data: {"type":"delta","text":"下来几"}
+
+data: {"type":"delta","text":"粒"}
+
+data: {"type":"delta","text":"碎石"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"滚到"}
+
+data: {"type":"delta","text":"我跟前"}
+
+data: {"type":"delta","text":"停"}
+
+data: {"type":"delta","text":"住。"}
+
+data: {"type":"done","text":"我把图纸往你手边推了半寸，指头才松开。卷边弹了一下，蹭过我掌心。\n\n“卷紧点。”我说着，把手里的木楔翻过来，用指甲抠上面一道浅刻痕，“下水道？骑士守则里没有。他们那点规矩，只管明面上体面。”\n\n坡道上又掉下来几粒碎石，滚到我跟前停住。","message_count":11,"activated_world_info":[501,502]}
+

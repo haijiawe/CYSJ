@@ -1,0 +1,86 @@
+data: {"type":"reasoning","text":"用户给了半块电源，问我能不能接。角色是零，战斗义体少女。我应该给出具体动作——检查电源、接上、判断。同时光柱压力还在，东侧有人。\n\n镜头：特写，焦点在电源和她的手。\n声音/光：光斑移动。\n需要做一个选择或动作——接电源，然后她"}
+
+data: {"type":"reasoning","text":"已经在算拆光源的事。\n80-150字。短句，人味。"}
+
+data: {"type":"delta","text":"零"}
+
+data: {"type":"delta","text":"把那"}
+
+data: {"type":"delta","text":"半块"}
+
+data: {"type":"delta","text":"电源翻"}
+
+data: {"type":"delta","text":"过来，拇指在接口"}
+
+data: {"type":"delta","text":"处"}
+
+data: {"type":"delta","text":"刮了两"}
+
+data: {"type":"delta","text":"下，刮"}
+
+data: {"type":"delta","text":"掉一层"}
+
+data: {"type":"delta","text":"绿"}
+
+data: {"type":"delta","text":"锈。“"}
+
+data: {"type":"delta","text":"能"}
+
+data: {"type":"delta","text":"。”她把"}
+
+data: {"type":"delta","text":"电源"}
+
+data: {"type":"delta","text":"抵"}
+
+data: {"type":"delta","text":"在自己脊椎断"}
+
+data: {"type":"delta","text":"口上，咔"}
+
+data: {"type":"delta","text":"一声"}
+
+data: {"type":"delta","text":"扣进去"}
+
+data: {"type":"delta","text":"，"}
+
+data: {"type":"delta","text":"肩"}
+
+data: {"type":"delta","text":"头抽"}
+
+data: {"type":"delta","text":"了一下，冷却"}
+
+data: {"type":"delta","text":"液不"}
+
+data: {"type":"delta","text":"滴"}
+
+data: {"type":"delta","text":"了。\n\n“"}
+
+data: {"type":"delta","text":"电压"}
+
+data: {"type":"delta","text":"不稳。”她盯着东"}
+
+data: {"type":"delta","text":"边铁丝网，“够"}
+
+data: {"type":"delta","text":"用二十"}
+
+data: {"type":"delta","text":"秒。”\n\n"}
+
+data: {"type":"delta","text":"光"}
+
+data: {"type":"delta","text":"斑"}
+
+data: {"type":"delta","text":"开始"}
+
+data: {"type":"delta","text":"往回"}
+
+data: {"type":"delta","text":"走，她右手"}
+
+data: {"type":"delta","text":"没"}
+
+data: {"type":"delta","text":"离开"}
+
+data: {"type":"delta","text":"废"}
+
+data: {"type":"delta","text":"车门。"}
+
+data: {"type":"done","text":"零把那半块电源翻过来，拇指在接口处刮了两下，刮掉一层绿锈。“能。”她把电源抵在自己脊椎断口上，咔一声扣进去，肩头抽了一下，冷却液不滴了。\n\n“电压不稳。”她盯着东边铁丝网，“够用二十秒。”\n\n光斑开始往回走，她右手没离开废车门。","message_count":5,"activated_world_info":[401,402,404]}
+

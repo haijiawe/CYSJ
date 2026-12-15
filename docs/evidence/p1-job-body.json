@@ -1,0 +1,9 @@
+{
+  "max_steps": 8,
+  "goal": "用 job.start 在后台执行 echo p1-job-ok，稍等后用 job.status 查一次状态，再用 job.logs 读日志，最后把日志内容原样告诉我。",
+  "max_tool_calls": 10,
+  "allow_write": true,
+  "profile": "all",
+  "allow_process": true,
+  "allow_filesystem": true
+}

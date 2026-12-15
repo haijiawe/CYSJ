@@ -1,0 +1,82 @@
+data: {"type":"reasoning","text":"用户把兽蛋塞进岚怀里，问她还能不能走。我要演岚的反应。傲娇、嘴硬，但先护蛋。场景：黑水漫上石阶，她脚背被浸到，骨片嘶响。要有一个具体动作，有变化"}
+
+data: {"type":"reasoning","text":"。字数80-150。镜头：近景/特写，焦点在蛋或脚。台词短。\n\n她先护蛋，确认没磕到。然后嘴硬说能走。脚却已经踩上干石面。要让一个东西变——比如她把"}
+
+data: {"type":"reasoning","text":"蛋揽紧，或者骨片响了一声。要避免套话。\n\n写：我接住蛋，肘弯往怀里收，指腹顺着蛋壳摸过去找磕痕。嘴上“能走”但脚趾蜷"}
+
+data: {"type":"reasoning","text":"了一下。或者她明明说能走，脚却先往高处挪。\n\n推进：她挪到还没裂的石面上，但骨片被黑水浸到"}
+
+data: {"type":"reasoning","text":"，嘶声。可以让她把蛋递回去或抱着。要给出下一步的紧张感。不要解释动机。"}
+
+data: {"type":"delta","text":"我"}
+
+data: {"type":"delta","text":"接住蛋，肘"}
+
+data: {"type":"delta","text":"弯往怀里收，指"}
+
+data: {"type":"delta","text":"腹顺着壳"}
+
+data: {"type":"delta","text":"面"}
+
+data: {"type":"delta","text":"摸了一圈找"}
+
+data: {"type":"delta","text":"磕痕"}
+
+data: {"type":"delta","text":"。\n\n“能"}
+
+data: {"type":"delta","text":"走。”脚"}
+
+data: {"type":"delta","text":"趾先"}
+
+data: {"type":"delta","text":"往石面上"}
+
+data: {"type":"delta","text":"缩了一下"}
+
+data: {"type":"delta","text":"。\n\n黑水又"}
+
+data: {"type":"delta","text":"漫上来半"}
+
+data: {"type":"delta","text":"指"}
+
+data: {"type":"delta","text":"，脚踝骨"}
+
+data: {"type":"delta","text":"片嘶"}
+
+data: {"type":"delta","text":"了一声，像咬"}
+
+data: {"type":"delta","text":"到"}
+
+data: {"type":"delta","text":"热"}
+
+data: {"type":"delta","text":"炭。我把"}
+
+data: {"type":"delta","text":"蛋"}
+
+data: {"type":"delta","text":"往你"}
+
+data: {"type":"delta","text":"那边"}
+
+data: {"type":"delta","text":"偏"}
+
+data: {"type":"delta","text":"了偏：“你"}
+
+data: {"type":"delta","text":"走"}
+
+data: {"type":"delta","text":"前"}
+
+data: {"type":"delta","text":"头，踩"}
+
+data: {"type":"delta","text":"过的"}
+
+data: {"type":"delta","text":"石头告诉我"}
+
+data: {"type":"delta","text":"。"}
+
+data: {"type":"delta","text":"别"}
+
+data: {"type":"delta","text":"踩缝"}
+
+data: {"type":"delta","text":"。”"}
+
+data: {"type":"done","text":"我接住蛋，肘弯往怀里收，指腹顺着壳面摸了一圈找磕痕。\n\n“能走。”脚趾先往石面上缩了一下。\n\n黑水又漫上来半指，脚踝骨片嘶了一声，像咬到热炭。我把蛋往你那边偏了偏：“你走前头，踩过的石头告诉我。别踩缝。”","message_count":5,"activated_world_info":[101,102]}
+
