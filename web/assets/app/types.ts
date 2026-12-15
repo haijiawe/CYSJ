@@ -203,6 +203,7 @@ export interface RegexRuleRecord {
   min_depth?: number;
   max_depth?: number;
   display_only?: boolean;
+  prompt_only?: boolean;
   [key: string]: unknown;
 }
 

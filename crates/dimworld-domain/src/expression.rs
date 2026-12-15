@@ -397,6 +397,10 @@ fn parse_regex_scripts(data: &Value) -> Vec<CharacterRegexScript> {
                             .get("disabled")
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
+                        prompt_only: item
+                            .get("promptOnly")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
                     })
                 })
                 .collect()

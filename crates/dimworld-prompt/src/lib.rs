@@ -12,8 +12,9 @@ use std::rc::Rc;
 use dimworld_domain::{
     CharacterCard, ChatMessage, CustomPrompt, DEFAULT_PROMPT_ORDER, DepthPrompt, GenerationPreset,
     InstructSettings, LEGACY_DEFAULT_PROMPT_ORDER, PromptPosition, PromptSection, RegexRule,
-    RegexTarget, TimedWorldInfo, VariableStore, WorldInfoEntry, apply_character_regex_scripts,
-    apply_regex_rules,
+    RegexTarget, TimedWorldInfo, VariableStore, WorldInfoEntry,
+    apply_character_prompt_only_scripts, apply_character_regex_scripts_for_prompt,
+    apply_prompt_only_regex_rules, apply_prompt_regex_rules,
 };
 use serde::{Deserialize, Serialize};
 

@@ -110,6 +110,9 @@ pub struct GenerationPreset {
     pub group_nudge_prompt: String,
     /// 代写玩家发言（impersonate）时的系统提示；空表示用酒馆默认文案。
     pub impersonation_prompt: String,
+    /// 代写玩家发言时追加在末尾的 assistant 预填文本（对齐酒馆 `assistant_impersonation`
+    /// / Claude assistant_prefill）；空表示不预填。
+    pub assistant_impersonation: String,
 }
 
 impl Default for GenerationPreset {
@@ -171,6 +174,7 @@ impl Default for GenerationPreset {
             continue_nudge_prompt: String::new(),
             group_nudge_prompt: String::new(),
             impersonation_prompt: String::new(),
+            assistant_impersonation: String::new(),
         }
     }
 }

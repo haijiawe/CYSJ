@@ -57,6 +57,8 @@ pub struct CharacterRegexScript {
     pub replace: String,
     pub placement: Vec<i64>,
     pub enabled: bool,
+    /// 酒馆 regex 的 `promptOnly`：只在拼提示词时生效，不改落盘/回显正文。
+    pub prompt_only: bool,
 }
 
 /// 用户可编辑的文本替换规则；后端在生成前后套用。
@@ -75,6 +77,9 @@ pub struct RegexRule {
     pub max_depth: usize,
     /// 只影响前端显示：后端既不改写落盘正文，也不把它套进 prompt，由界面渲染时执行。
     pub display_only: bool,
+    /// 酒馆 regex 的 `promptOnly`：只在拼提示词（世界书/历史/当前输入副本）时生效，
+    /// 不改落盘正文、回显与代写草稿。与 `display_only` 互斥，`display_only` 优先。
+    pub prompt_only: bool,
 }
 
 /// 自定义提示词相对内置区块的位置。

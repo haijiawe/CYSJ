@@ -710,6 +710,7 @@ fn history_regex_only_touches_messages_inside_depth_window() {
         min_depth: 0,
         max_depth: 2,
         display_only: false,
+        prompt_only: false,
     }];
     let think = |tag: &str| format!("正文{tag}<!--think-->内心{tag}<!--/think-->");
     let messages = vec![
@@ -744,6 +745,7 @@ fn history_regex_skips_rules_without_depth_and_system_messages() {
             min_depth: 0,
             max_depth: 0,
             display_only: false,
+            prompt_only: false,
         },
         RegexRule {
             id: "off".into(),
@@ -755,6 +757,7 @@ fn history_regex_skips_rules_without_depth_and_system_messages() {
             min_depth: 0,
             max_depth: 5,
             display_only: false,
+            prompt_only: false,
         },
     ];
     let messages = vec![
@@ -776,6 +779,7 @@ fn history_regex_skips_rules_without_depth_and_system_messages() {
         min_depth: 2,
         max_depth: 4,
         display_only: false,
+        prompt_only: false,
     }];
     let messages = vec![
         ChatMessage::assistant("Lyra", "*旧*"),
@@ -799,6 +803,7 @@ fn display_only_rules_never_touch_prompt_or_saved_text() {
             min_depth: 0,
             max_depth: 0,
             display_only: true,
+            prompt_only: false,
         },
         RegexRule {
             id: "deep-display".into(),
@@ -810,6 +815,7 @@ fn display_only_rules_never_touch_prompt_or_saved_text() {
             min_depth: 0,
             max_depth: 5,
             display_only: true,
+            prompt_only: false,
         },
     ];
     // 两个端点都不套：display_only 留着给前端渲染层。
@@ -1526,5 +1532,57 @@ fn regex_both_does_not_leak_into_world_info_or_reasoning() {
             RegexTarget::UserInput
         ),
         "龙"
+    );
+}
+
+#[test]
+fn prompt_only_rules_shape_prompt_copy_only() {
+    let rules = vec![RegexRule {
+        id: "prompt".into(),
+        name: "只改提示词".into(),
+        pattern: "龙".into(),
+        replacement: "蛟".into(),
+        enabled: true,
+        target: RegexTarget::Assistant,
+        min_depth: 0,
+        max_depth: 5,
+        display_only: false,
+        prompt_only: true,
+    }];
+    // 输出端点（落盘正文/推理/代写）跳过 prompt_only。
+    assert_eq!(
+        apply_regex_rules(&rules, "这里有龙。", RegexTarget::Assistant),
+        "这里有龙。"
+    );
+    let messages = vec![ChatMessage::assistant("Lyra", "这里有龙。")];
+    let rewritten = rewrite_history_with_regex(&rules, &messages);
+    assert_eq!(rewritten[0].mes, "这里有蛟。", "历史副本按提示词阶段改写");
+    assert_eq!(messages[0].mes, "这里有龙。", "原消息不变");
+}
+
+#[test]
+fn character_prompt_only_script_skips_output_and_applies_to_prompt() {
+    let card = CharacterCard::from_card_json(&serde_json::json!({
+        "data": {
+            "name": "Lyra",
+            "extensions": {
+                "regex_scripts": [
+                    {"scriptName": "只改提示", "findRegex": "/Lyra/g", "replaceString": "莱拉", "placement": [2, 5], "promptOnly": true, "disabled": false}
+                ]
+            }
+        }
+    }));
+    assert_eq!(
+        apply_character_regex_scripts(&card, "Lyra 笑了", RegexTarget::Assistant),
+        "Lyra 笑了",
+        "输出阶段跳过 promptOnly"
+    );
+    assert_eq!(
+        dimworld_domain::apply_character_regex_scripts_for_prompt(
+            &card,
+            "Lyra 笑了",
+            RegexTarget::Assistant
+        ),
+        "莱拉 笑了"
     );
 }

@@ -175,9 +175,17 @@ impl CompileEnv<'_, '_> {
 
 /// 世界书条目正文在拼进提示词前过 `target = world_info` 的全局规则和角色卡
 /// placement 5 的脚本；`display_only` 规则留给前端显示，后端不碰。
-fn apply_world_info_regex(text: &str, rules: &[RegexRule], card: &CharacterCard) -> String {
-    let text = apply_regex_rules(rules, text, RegexTarget::WorldInfo);
-    apply_character_regex_scripts(card, &text, RegexTarget::WorldInfo)
+/// `prompt_only` 规则在提示词阶段生效；`depth` 是条目的 atDepth 深度（非 atDepth
+/// 条目传 `None`，不按深度过滤），规则 `max_depth > 0` 时按 `min_depth..=max_depth`
+/// 过滤（对齐酒馆 world-info.js 把 atDepth 条目的 depth 传给正则引擎）。
+fn apply_world_info_regex(
+    text: &str,
+    rules: &[RegexRule],
+    card: &CharacterCard,
+    depth: Option<usize>,
+) -> String {
+    let text = apply_prompt_regex_rules(rules, text, RegexTarget::WorldInfo, depth);
+    apply_character_regex_scripts_for_prompt(card, &text, RegexTarget::WorldInfo)
 }
 
 /// 世界书：先按触发词筛，再按 order 排序；递归开启时把激活内容作为下一轮扫描文本。
@@ -216,11 +224,13 @@ pub(crate) fn scan_world_budgeted(input: &PromptInput<'_>, env: &CompileEnv<'_, 
     for entry in activated {
         let content = env.text(&entry.content);
         // 对齐酒馆：世界书正则只在拼提示词时套到条目正文上，不改条目本身；
-        // 改完为空就和酒馆一样整条跳过。
+        // 改完为空就和酒馆一样整条跳过。只有 atDepth 条目参与深度窗口过滤。
+        let entry_depth = (entry.position_number() == 4).then(|| entry.depth.max(0) as usize);
         let content = apply_world_info_regex(
             &content,
             &input.settings.world_info_regex_rules,
             input.character,
+            entry_depth,
         );
         if content.trim().is_empty() {
             continue;
@@ -969,6 +979,16 @@ pub(crate) fn compile_impl(
         (!context_template.is_empty()).then(|| base.text(context_template));
     let user_message_content = if append_user {
         let content = base.text(input.user_input);
+        // prompt_only 规则只临时改写送进 prompt 的当前输入副本，不动已保存消息；
+        // 当前输入深度按 0 处理（对齐酒馆把最后一条消息的 depth 记为 0）。
+        let content = apply_prompt_only_regex_rules(
+            &input.settings.world_info_regex_rules,
+            &content,
+            RegexTarget::UserInput,
+            Some(0),
+        );
+        let content =
+            apply_character_prompt_only_scripts(input.character, &content, RegexTarget::UserInput);
         if let Some(template) = rendered_context_template.as_deref() {
             wrap_context_template(template, input.persona_name, "user", &content)
         } else {
@@ -1090,6 +1110,15 @@ pub(crate) fn compile_impl(
             let instruction = input.user_input.trim();
             if !instruction.is_empty() {
                 messages.push(PromptMessage::new("system", base.text(instruction)));
+            }
+            // 对齐酒馆 `assistant_impersonation`（Claude 的 assistant_prefill）：
+            // CYSJ 走 OpenAI 兼容 messages，等价实现为末尾追加一条 assistant 预填消息。
+            let prefill = input.preset.assistant_impersonation.trim();
+            if !prefill.is_empty() {
+                let prefill = base.text(prefill);
+                if !prefill.trim().is_empty() {
+                    messages.push(PromptMessage::new("assistant", prefill));
+                }
             }
         }
     }
