@@ -179,6 +179,9 @@ a{color:inherit;text-decoration:none}
 }
 .ghost-btn:hover{color:var(--ink);border-color:var(--line-strong)}
 .ghost-btn .ic{width:14px;height:14px;opacity:.8}
+/* 会话头这三个按钮固定 30px 高，11px 正文在里面要 31px，最后一行被裁掉 4px
+ * （实测 scrollHeight 31 / clientHeight 27）。改成自适应高度、只保留下限。 */
+.chat-actions .ghost-btn{height:auto;min-height:30px;padding-block:6px;white-space:nowrap}
 
 .scene-strip{
   position:relative;
@@ -587,7 +590,9 @@ body.show-grid .grid-overlay{display:block}
 .msg .bubble-content{display:block}
 .msg .bubble-content em{font-style:italic;color:#c7b697}
 .msg .bubble-content .quote{color:#e2c18b}
-.msg.user .bubble-content{color:#eee0c9}
+/* 用户气泡只借主题色，不再写死奶油色：浅色主题（樱花日和等）下那句硬编码
+ * 会让正文变 #eee0c9 铺在近白底上，实际对比度约 1.1:1，等于看不见。 */
+.msg.user .bubble-content{color:inherit}
 .msg.streaming .bubble{box-shadow:0 10px 30px rgba(0,0,0,.12),0 0 0 1px rgba(211,165,102,.06)}
 .msg-actions:focus-within{opacity:1;transform:none}
 .msg-action[disabled]{opacity:.3;cursor:not-allowed}

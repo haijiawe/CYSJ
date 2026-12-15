@@ -2822,6 +2822,14 @@ body.human[data-theme] .app:not(.is-read) #messages .msg.user .bubble {
   color: var(--anime-ink);
 }
 
+/* 斜体与引用沿用主题字色，只降一档透明度。
+ * 基础样式给的是暖棕（#c7b697 / #e2c18b），在浅色主题上等于消失。 */
+body.human[data-theme] .app:not(.is-read) #messages .bubble em,
+body.human[data-theme] .app:not(.is-read) #messages .bubble .quote {
+  color: inherit;
+  opacity: .78;
+}
+
 /* 舞台空态：同样的章节卡，而不是把大字硬贴在空白上。 */
 body.human[data-theme] #messages .empty-state {
   position: relative;
