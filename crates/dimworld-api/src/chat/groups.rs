@@ -1,7 +1,9 @@
 //! 群聊：群定义、成员、群会话、开场白，以及多角色轮流发言的生成。
 
 use super::*;
-use crate::messages::{ChatPageQuery, ChatPageResponse, MessageWriteResponse};
+use crate::messages::{
+    ChatPageQuery, ChatPageResponse, MessageWriteResponse, apply_message_edit_regex,
+};
 
 pub(crate) async fn list_groups(
     State(state): State<Arc<ApiState>>,
@@ -305,7 +307,12 @@ pub(crate) async fn create_group_chat(
         } else {
             scenario.to_string()
         };
-        narrator_opening = Some(text);
+        let rules = state
+            .engine
+            .store
+            .load_regex_rules()
+            .map_err(ApiError::from_store)?;
+        narrator_opening = Some(apply_regex_rules(&rules, &text, RegexTarget::SlashCommand));
     } else {
         for member_id in &group.members {
             let Ok(card) = state.engine.store.load_character(member_id) else {
@@ -503,13 +510,32 @@ pub(crate) async fn update_group_message(
     Json(body): Json<GroupMessageUpdate>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
     let index = group_message_index(&index)?;
+    let rules = state
+        .engine
+        .store
+        .load_regex_rules()
+        .map_err(ApiError::from_store)?;
+    let speaker_card = state
+        .engine
+        .store
+        .load_group_chat(&id, &chat_id)
+        .ok()
+        .and_then(|chat| {
+            chat.messages
+                .get(index)
+                .and_then(|message| message.speaker_id())
+                .map(ToOwned::to_owned)
+        })
+        .and_then(|speaker_id| state.engine.store.load_character(&speaker_id).ok());
     let (message, total) = state
         .engine
         .store
         .update_group_message_one(&id, &chat_id, index, |message| {
-            message.mes = body.mes.clone();
+            let edited =
+                apply_message_edit_regex(&rules, speaker_card.as_ref(), message, &body.mes);
+            message.mes = edited.clone();
             if let Some(slot) = message.swipes.get_mut(message.swipe_id) {
-                *slot = body.mes.clone();
+                *slot = edited;
             }
             if let Some(hidden) = body.hidden {
                 message.set_hidden(hidden);

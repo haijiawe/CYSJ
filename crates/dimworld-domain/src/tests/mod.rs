@@ -604,6 +604,8 @@ fn group_only_greetings_and_card_regex_roundtrip() {
                     "placement": [2],
                     "disabled": false,
                     "trimStrings": [],
+                    "minDepth": 1,
+                    "maxDepth": 3,
                     "runOnEdit": true
                 }]
             }
@@ -622,7 +624,15 @@ fn group_only_greetings_and_card_regex_roundtrip() {
     );
     assert_eq!(
         exported["data"]["extensions"]["regex_scripts"][0]["runOnEdit"],
-        false
+        true
+    );
+    assert_eq!(
+        exported["data"]["extensions"]["regex_scripts"][0]["minDepth"],
+        1
+    );
+    assert_eq!(
+        exported["data"]["extensions"]["regex_scripts"][0]["maxDepth"],
+        3
     );
 }
 

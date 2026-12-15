@@ -15,13 +15,15 @@ pub struct QuickReply {
 }
 
 /// 正则规则作用位置。对齐酒馆 regex_placement：
-/// `user_input`=1、`assistant`=2、`world_info`=5、`reasoning`=6；`both` 是旧口径的
-/// 用户输入 + AI 输出，不包含世界书和推理。
+/// `user_input`=1、`assistant`=2、`slash_command`=3、`world_info`=5、`reasoning`=6；
+/// `both` 是旧口径的用户输入 + AI 输出，不包含旁白、世界书和推理。
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RegexTarget {
     UserInput,
     Assistant,
+    /// 旁白 / 斜杠命令生成的消息（CYSJ 里对应旁白消息）。
+    SlashCommand,
     /// 世界书条目正文：只在拼提示词时替换，不改写条目本身。
     WorldInfo,
     /// 模型推理文本：生成结束后在落盘/展示前替换，不改正文。
@@ -47,7 +49,8 @@ pub struct ChatLineageNode {
     pub children: usize,
 }
 
-/// 角色卡自带的 regex script。`placement` 1=用户输入，2=AI 输出。
+/// 角色卡自带的 regex script。`placement` 1=用户输入，2=AI 输出，3=旁白/斜杠命令，
+/// 5=世界书，6=推理。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct CharacterRegexScript {
@@ -59,6 +62,12 @@ pub struct CharacterRegexScript {
     pub enabled: bool,
     /// 酒馆 regex 的 `promptOnly`：只在拼提示词时生效，不改落盘/回显正文。
     pub prompt_only: bool,
+    /// 酒馆 regex 的 `minDepth`：最小历史深度（0 = 最后一条历史消息）；None/负数不设下限。
+    pub min_depth: Option<i64>,
+    /// 酒馆 regex 的 `maxDepth`：最大历史深度；None/负数不设上限。
+    pub max_depth: Option<i64>,
+    /// 酒馆 regex 的 `runOnEdit`：编辑已保存消息时是否重新套用；默认 false。
+    pub run_on_edit: bool,
 }
 
 /// 用户可编辑的文本替换规则；后端在生成前后套用。
@@ -80,6 +89,8 @@ pub struct RegexRule {
     /// 酒馆 regex 的 `promptOnly`：只在拼提示词（世界书/历史/当前输入副本）时生效，
     /// 不改落盘正文、回显与代写草稿。与 `display_only` 互斥，`display_only` 优先。
     pub prompt_only: bool,
+    /// 酒馆 regex 的 `runOnEdit`：编辑已保存消息时是否重新套用；默认 false。
+    pub run_on_edit: bool,
 }
 
 /// 自定义提示词相对内置区块的位置。

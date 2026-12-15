@@ -375,6 +375,13 @@ fn parse_regex_scripts(data: &Value) -> Vec<CharacterRegexScript> {
                         .and_then(Value::as_array)
                         .map(|values| values.iter().filter_map(Value::as_i64).collect())
                         .unwrap_or_default();
+                    let depth_of = |key: &str| {
+                        item.get(key).and_then(|value| {
+                            value.as_i64().or_else(|| {
+                                value.as_str().and_then(|text| text.trim().parse().ok())
+                            })
+                        })
+                    };
                     Some(CharacterRegexScript {
                         id: item
                             .get("id")
@@ -399,6 +406,12 @@ fn parse_regex_scripts(data: &Value) -> Vec<CharacterRegexScript> {
                             .unwrap_or(false),
                         prompt_only: item
                             .get("promptOnly")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        min_depth: depth_of("minDepth"),
+                        max_depth: depth_of("maxDepth"),
+                        run_on_edit: item
+                            .get("runOnEdit")
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
                     })
@@ -644,8 +657,10 @@ impl CharacterCard {
                             "placement": script.placement,
                             "disabled": !script.enabled,
                             "markdownOnly": false,
-                            "promptOnly": false,
-                            "runOnEdit": false,
+                            "promptOnly": script.prompt_only,
+                            "runOnEdit": script.run_on_edit,
+                            "minDepth": script.min_depth,
+                            "maxDepth": script.max_depth,
                             "substituteRegex": 0
                         })
                     })

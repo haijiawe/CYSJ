@@ -711,6 +711,7 @@ fn history_regex_only_touches_messages_inside_depth_window() {
         max_depth: 2,
         display_only: false,
         prompt_only: false,
+        run_on_edit: false,
     }];
     let think = |tag: &str| format!("正文{tag}<!--think-->内心{tag}<!--/think-->");
     let messages = vec![
@@ -746,6 +747,7 @@ fn history_regex_skips_rules_without_depth_and_system_messages() {
             max_depth: 0,
             display_only: false,
             prompt_only: false,
+            run_on_edit: false,
         },
         RegexRule {
             id: "off".into(),
@@ -758,6 +760,7 @@ fn history_regex_skips_rules_without_depth_and_system_messages() {
             max_depth: 5,
             display_only: false,
             prompt_only: false,
+            run_on_edit: false,
         },
     ];
     let messages = vec![
@@ -780,6 +783,7 @@ fn history_regex_skips_rules_without_depth_and_system_messages() {
         max_depth: 4,
         display_only: false,
         prompt_only: false,
+        run_on_edit: false,
     }];
     let messages = vec![
         ChatMessage::assistant("Lyra", "*旧*"),
@@ -804,6 +808,7 @@ fn display_only_rules_never_touch_prompt_or_saved_text() {
             max_depth: 0,
             display_only: true,
             prompt_only: false,
+            run_on_edit: false,
         },
         RegexRule {
             id: "deep-display".into(),
@@ -816,6 +821,7 @@ fn display_only_rules_never_touch_prompt_or_saved_text() {
             max_depth: 5,
             display_only: true,
             prompt_only: false,
+            run_on_edit: false,
         },
     ];
     // 两个端点都不套：display_only 留着给前端渲染层。
@@ -860,6 +866,164 @@ fn character_regex_respects_placement_and_skips_bad_patterns() {
     assert_eq!(
         apply_character_regex_scripts(&card, "Lyra 笑了", RegexTarget::Both),
         "莱拉 笑了"
+    );
+}
+
+#[test]
+fn character_regex_depth_and_edit_switches_follow_tavern() {
+    let card = CharacterCard::from_card_json(&serde_json::json!({
+        "data": {
+            "name": "Lyra",
+            "extensions": {
+                "regex_scripts": [
+                    {"scriptName": "深度窗口", "findRegex": "龙", "replaceString": "蛟", "placement": [2], "minDepth": 1, "maxDepth": 2, "runOnEdit": true},
+                    {"scriptName": "编辑关", "findRegex": "月", "replaceString": "月改", "placement": [2], "runOnEdit": false},
+                    {"scriptName": "编辑开", "findRegex": "星", "replaceString": "星改", "placement": [2], "runOnEdit": true},
+                    {"scriptName": "只提示词", "findRegex": "云", "replaceString": "雾", "placement": [2], "runOnEdit": true, "promptOnly": true},
+                    {"scriptName": "旁白", "findRegex": "夜", "replaceString": "暮", "placement": [3], "runOnEdit": true}
+                ]
+            }
+        }
+    }));
+    assert_eq!(
+        dimworld_domain::apply_character_regex_scripts_for_prompt_at_depth(
+            &card,
+            "龙",
+            RegexTarget::Assistant,
+            Some(0)
+        ),
+        "龙",
+        "depth 0 小于 minDepth 1"
+    );
+    assert_eq!(
+        dimworld_domain::apply_character_regex_scripts_for_prompt_at_depth(
+            &card,
+            "龙",
+            RegexTarget::Assistant,
+            Some(1)
+        ),
+        "蛟"
+    );
+    assert_eq!(
+        dimworld_domain::apply_character_regex_scripts_for_prompt_at_depth(
+            &card,
+            "龙",
+            RegexTarget::Assistant,
+            Some(2)
+        ),
+        "蛟"
+    );
+    assert_eq!(
+        dimworld_domain::apply_character_regex_scripts_for_prompt_at_depth(
+            &card,
+            "龙",
+            RegexTarget::Assistant,
+            Some(3)
+        ),
+        "龙",
+        "depth 3 大于 maxDepth 2"
+    );
+    assert_eq!(
+        apply_character_regex_scripts(&card, "龙", RegexTarget::Assistant),
+        "蛟",
+        "输出阶段不按深度过滤"
+    );
+    assert_eq!(
+        dimworld_domain::apply_character_regex_scripts_on_edit(
+            &card,
+            "龙 月 星 云",
+            RegexTarget::Assistant
+        ),
+        "蛟 月 星改 云",
+        "编辑只跑 runOnEdit 且非 promptOnly 的脚本，深度字段不参与"
+    );
+    assert_eq!(
+        dimworld_domain::apply_character_regex_scripts_on_edit(
+            &card,
+            "夜",
+            RegexTarget::SlashCommand
+        ),
+        "暮",
+        "placement 3 对应旁白/斜杠命令作用域"
+    );
+    assert_eq!(
+        dimworld_domain::apply_character_regex_scripts_for_prompt(
+            &card,
+            "云",
+            RegexTarget::Assistant
+        ),
+        "雾",
+        "promptOnly 在提示词阶段仍生效"
+    );
+}
+
+#[test]
+fn history_card_scripts_apply_with_tavern_depth() {
+    let card = CharacterCard::from_card_json(&serde_json::json!({
+        "data": {
+            "name": "Lyra",
+            "extensions": {
+                "regex_scripts": [
+                    {"scriptName": "最近两条", "findRegex": "龙", "replaceString": "蛟", "placement": [2], "minDepth": 0, "maxDepth": 1}
+                ]
+            }
+        }
+    }));
+    let messages = vec![
+        ChatMessage::assistant("Lyra", "龙1"),
+        ChatMessage::assistant("Lyra", "龙2"),
+        ChatMessage::assistant("Lyra", "龙3"),
+    ];
+    let rewritten = rewrite_history_with_regex_for_character(&[], Some(&card), &messages);
+    assert_eq!(rewritten[0].mes, "龙1", "depth 2 超出 maxDepth 1");
+    assert_eq!(rewritten[1].mes, "蛟2");
+    assert_eq!(rewritten[2].mes, "蛟3", "depth 0 = 最后一条历史消息");
+    assert_eq!(messages[2].mes, "龙3", "只改副本");
+}
+
+#[test]
+fn edit_regex_only_runs_run_on_edit_normal_rules() {
+    let rule = |id: &str, pattern: &str, replacement: &str, target: RegexTarget| RegexRule {
+        id: id.into(),
+        name: id.into(),
+        pattern: pattern.into(),
+        replacement: replacement.into(),
+        enabled: true,
+        target,
+        min_depth: 0,
+        max_depth: 0,
+        display_only: false,
+        prompt_only: false,
+        run_on_edit: true,
+    };
+    let rules = vec![
+        rule("开", "龙", "蛟", RegexTarget::Assistant),
+        RegexRule {
+            run_on_edit: false,
+            ..rule("关", "月", "月改", RegexTarget::Assistant)
+        },
+        RegexRule {
+            prompt_only: true,
+            ..rule("只提示词", "星", "星改", RegexTarget::Assistant)
+        },
+        RegexRule {
+            display_only: true,
+            ..rule("只显示", "风", "风改", RegexTarget::Assistant)
+        },
+        rule("旁白", "夜", "暮", RegexTarget::SlashCommand),
+    ];
+    assert_eq!(
+        apply_edit_regex(&rules, None, "龙 月 星 风 夜", RegexTarget::Assistant),
+        "蛟 月 星 风 夜"
+    );
+    assert_eq!(
+        apply_edit_regex(&rules, None, "龙 夜", RegexTarget::SlashCommand),
+        "龙 暮"
+    );
+    assert_eq!(
+        apply_regex_rules(&rules, "龙 夜", RegexTarget::SlashCommand),
+        "龙 暮",
+        "输出阶段跳过 promptOnly / displayOnly，旁白规则只认 slash_command"
     );
 }
 
@@ -1548,6 +1712,7 @@ fn prompt_only_rules_shape_prompt_copy_only() {
         max_depth: 5,
         display_only: false,
         prompt_only: true,
+        run_on_edit: false,
     }];
     // 输出端点（落盘正文/推理/代写）跳过 prompt_only。
     assert_eq!(

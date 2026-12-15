@@ -213,6 +213,13 @@ pub(crate) async fn generate_scene_narrator_text(
             "旁白没有返回可用正文",
         ));
     }
+    // 旁白对齐酒馆 SLASH_COMMAND 作用域（placement 3）：生成落盘前跑一次全局规则。
+    let rules = state
+        .engine
+        .store
+        .load_regex_rules()
+        .map_err(ApiError::from_store)?;
+    let text = apply_regex_rules(&rules, &text, RegexTarget::SlashCommand);
     Ok((text, camera, usage))
 }
 

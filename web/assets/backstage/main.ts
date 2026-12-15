@@ -205,6 +205,8 @@ interface RegexRule {
   display_only?: boolean;
   /// 只在拼提示词（世界书/历史/当前输入副本）时生效，不改落盘正文与显示。
   prompt_only?: boolean;
+  /// 用户编辑已保存消息并保存时重新套用（默认 false）。
+  run_on_edit?: boolean;
   [key: string]: unknown;
 }
 
@@ -263,7 +265,7 @@ function characterForm(card: CharacterDraft) {
       ${field("系统提示", "system_prompt", card.system_prompt, { textarea: true, rows: 3 })}
       ${field("后置指令", "post_history_instructions", card.post_history_instructions, { textarea: true, rows: 3 })}
       ${field("内嵌世界书 JSON（entries 数组）", "character_book_json", card.character_book ? JSON.stringify(card.character_book, null, 2) : "", { textarea: true, rows: 4 })}
-      ${field("正则脚本 JSON 数组（find / replace / enabled / placement）", "regex_scripts_json", JSON.stringify(card.regex_scripts || [], null, 2), { textarea: true, rows: 4 })}
+      ${field("正则脚本 JSON 数组（find / replace / enabled / placement / minDepth / maxDepth / runOnEdit / promptOnly）", "regex_scripts_json", JSON.stringify(card.regex_scripts || [], null, 2), { textarea: true, rows: 4 })}
       ${field("深度提示 JSON（depth / prompt / role）", "depth_prompt_json", card.depth_prompt ? JSON.stringify(card.depth_prompt, null, 2) : "", { textarea: true, rows: 3 })}
     </form>`;
 }
@@ -1214,7 +1216,7 @@ function renderActions(panel: HTMLElement) {
           <div><h3>正则规则</h3><span class="sub">${actions.regexRules.length} 条 · 生成前后替换</span></div>
           <div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="regex-save">保存</button></div>
         </div>
-        <p class="bsx-note">数组项：id / name / pattern / replacement / enabled / target / min_depth / max_depth / display_only / prompt_only。depth 省略或为 0 时只改当前这条消息；填 3 表示连同最近三条历史一起改（只改送进 prompt 的副本，不动聊天文件）。display_only 设为 true 时后端完全不碰它，只在工作台渲染消息时执行——适合"把星号换成动作描写""把 OOC 隐藏起来"这类只想换个看法、不想改存档的规则。prompt_only 设为 true 时只在拼提示词时生效（世界书正文、送进 prompt 的历史/当前输入副本；target=world_info 时 atDepth 条目还会按 min_depth/max_depth 过滤条目深度），不改落盘正文与显示。</p>
+        <p class="bsx-note">数组项：id / name / pattern / replacement / enabled / target / min_depth / max_depth / display_only / prompt_only / run_on_edit。target 可选 user_input / assistant / slash_command（旁白与斜杠命令消息）/ world_info / reasoning / both。depth 省略或为 0 时只改当前这条消息；填 3 表示连同最近三条历史一起改（只改送进 prompt 的副本，不动聊天文件）。display_only 设为 true 时后端完全不碰它，只在工作台渲染消息时执行——适合"把星号换成动作描写""把 OOC 隐藏起来"这类只想换个看法、不想改存档的规则。prompt_only 设为 true 时只在拼提示词时生效（世界书正文、送进 prompt 的历史/当前输入副本；target=world_info 时 atDepth 条目还会按 min_depth/max_depth 过滤条目深度），不改落盘正文与显示。run_on_edit 设为 true 时，用户编辑已保存消息并保存后会重新套用这条规则；默认 false（编辑保存不改写用户输入的内容）。</p>
         <textarea class="bsx-json" id="bsx-regex-json" name="regex-json" aria-label="正则规则 JSON" style="min-height:260px" data-role="regex-json" spellcheck="false">${esc(JSON.stringify(actions.regexRules, null, 2))}</textarea>
       </section>
     </div>`;

@@ -9,6 +9,41 @@ pub(crate) struct MessageUpdate {
     hidden: Option<bool>,
 }
 
+/// 编辑保存时这条消息对应的正则作用域（对齐酒馆 updateMessage）：
+/// 用户消息走 `user_input`，旁白走 `slash_command`，其余角色消息走 `assistant`；
+/// 系统消息是舞台元数据，不跑正则。
+pub(crate) fn edit_regex_target(message: &ChatMessage) -> Option<RegexTarget> {
+    if message
+        .extra
+        .get("narrator")
+        .and_then(|value| value.as_bool())
+        == Some(true)
+    {
+        return Some(RegexTarget::SlashCommand);
+    }
+    if message.is_system {
+        return None;
+    }
+    Some(if message.is_user {
+        RegexTarget::UserInput
+    } else {
+        RegexTarget::Assistant
+    })
+}
+
+/// 用户编辑并保存消息正文时重跑正则（只跑 `run_on_edit = true` 的规则/脚本）。
+pub(crate) fn apply_message_edit_regex(
+    rules: &[RegexRule],
+    card: Option<&CharacterCard>,
+    message: &ChatMessage,
+    text: &str,
+) -> String {
+    let Some(target) = edit_regex_target(message) else {
+        return text.to_string();
+    };
+    apply_edit_regex(rules, card, text, target)
+}
+
 /// 单条消息改动的回执：只回改动的这一条和改动后的总条数。
 ///
 /// 以前这些接口一律回整份 `ChatFile`，前端改一个字就要收一份完整会话，
@@ -125,13 +160,20 @@ pub(crate) async fn update_message(
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
     let chat_id = chat.clone();
     let index = resolve_message_index(&state, &character, &chat_id, &index)?;
+    let rules = state
+        .engine
+        .store
+        .load_regex_rules()
+        .map_err(ApiError::from_store)?;
+    let card = state.engine.store.load_character(&character).ok();
     let (message, total) = state
         .engine
         .store
         .update_message_one(&character, &chat_id, index, |message| {
-            message.mes = body.mes.clone();
+            let edited = apply_message_edit_regex(&rules, card.as_ref(), message, &body.mes);
+            message.mes = edited.clone();
             if let Some(slot) = message.swipes.get_mut(message.swipe_id) {
-                *slot = body.mes.clone();
+                *slot = edited;
             }
             if let Some(hidden) = body.hidden {
                 message.set_hidden(hidden);
@@ -185,6 +227,12 @@ pub(crate) async fn batch_update_messages(
         .store
         .snapshot_chat(&character, &chat_id)
         .map_err(ApiError::from_store)?;
+    let rules = state
+        .engine
+        .store
+        .load_regex_rules()
+        .map_err(ApiError::from_store)?;
+    let card = state.engine.store.load_character(&character).ok();
     for update in &body.updates {
         let Some(message) = chat.messages.get_mut(update.index) else {
             return Err(ApiError::new(
@@ -192,9 +240,10 @@ pub(crate) async fn batch_update_messages(
                 format!("消息下标越界: {}", update.index),
             ));
         };
-        message.mes = update.mes.clone();
+        let edited = apply_message_edit_regex(&rules, card.as_ref(), message, &update.mes);
+        message.mes = edited.clone();
         if let Some(slot) = message.swipes.get_mut(message.swipe_id) {
-            *slot = update.mes.clone();
+            *slot = edited;
         }
         message.set_emotion_from_text();
     }

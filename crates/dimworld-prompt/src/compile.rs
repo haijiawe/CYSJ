@@ -185,7 +185,7 @@ fn apply_world_info_regex(
     depth: Option<usize>,
 ) -> String {
     let text = apply_prompt_regex_rules(rules, text, RegexTarget::WorldInfo, depth);
-    apply_character_regex_scripts_for_prompt(card, &text, RegexTarget::WorldInfo)
+    apply_character_regex_scripts_for_prompt_at_depth(card, &text, RegexTarget::WorldInfo, depth)
 }
 
 /// 世界书：先按触发词筛，再按 order 排序；递归开启时把激活内容作为下一轮扫描文本。
@@ -987,8 +987,12 @@ pub(crate) fn compile_impl(
             RegexTarget::UserInput,
             Some(0),
         );
-        let content =
-            apply_character_prompt_only_scripts(input.character, &content, RegexTarget::UserInput);
+        let content = apply_character_prompt_only_scripts_at_depth(
+            input.character,
+            &content,
+            RegexTarget::UserInput,
+            Some(0),
+        );
         if let Some(template) = rendered_context_template.as_deref() {
             wrap_context_template(template, input.persona_name, "user", &content)
         } else {

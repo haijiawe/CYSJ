@@ -479,7 +479,7 @@ function C(e){return String(e??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").re
       ${$("系统提示","system_prompt",e.system_prompt,{textarea:!0,rows:3})}
       ${$("后置指令","post_history_instructions",e.post_history_instructions,{textarea:!0,rows:3})}
       ${$("内嵌世界书 JSON（entries 数组）","character_book_json",e.character_book?JSON.stringify(e.character_book,null,2):"",{textarea:!0,rows:4})}
-      ${$("正则脚本 JSON 数组（find / replace / enabled / placement）","regex_scripts_json",JSON.stringify(e.regex_scripts||[],null,2),{textarea:!0,rows:4})}
+      ${$("正则脚本 JSON 数组（find / replace / enabled / placement / minDepth / maxDepth / runOnEdit / promptOnly）","regex_scripts_json",JSON.stringify(e.regex_scripts||[],null,2),{textarea:!0,rows:4})}
       ${$("深度提示 JSON（depth / prompt / role）","depth_prompt_json",e.depth_prompt?JSON.stringify(e.depth_prompt,null,2):"",{textarea:!0,rows:3})}
     </form>`}function Se(e){let t=m.list||[],a=t.length?t.map(n=>`
       <button class="bsx-row ${n.id===m.selected?"active":""}" type="button" data-char="${u(n.id)}">
@@ -600,7 +600,7 @@ function C(e){return String(e??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").re
           <div><h3>正则规则</h3><span class="sub">${A.regexRules.length} 条 · 生成前后替换</span></div>
           <div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="regex-save">保存</button></div>
         </div>
-        <p class="bsx-note">数组项：id / name / pattern / replacement / enabled / target / min_depth / max_depth / display_only / prompt_only。depth 省略或为 0 时只改当前这条消息；填 3 表示连同最近三条历史一起改（只改送进 prompt 的副本，不动聊天文件）。display_only 设为 true 时后端完全不碰它，只在工作台渲染消息时执行——适合"把星号换成动作描写""把 OOC 隐藏起来"这类只想换个看法、不想改存档的规则。prompt_only 设为 true 时只在拼提示词时生效（世界书正文、送进 prompt 的历史/当前输入副本；target=world_info 时 atDepth 条目还会按 min_depth/max_depth 过滤条目深度），不改落盘正文与显示。</p>
+        <p class="bsx-note">数组项：id / name / pattern / replacement / enabled / target / min_depth / max_depth / display_only / prompt_only / run_on_edit。target 可选 user_input / assistant / slash_command（旁白与斜杠命令消息）/ world_info / reasoning / both。depth 省略或为 0 时只改当前这条消息；填 3 表示连同最近三条历史一起改（只改送进 prompt 的副本，不动聊天文件）。display_only 设为 true 时后端完全不碰它，只在工作台渲染消息时执行——适合"把星号换成动作描写""把 OOC 隐藏起来"这类只想换个看法、不想改存档的规则。prompt_only 设为 true 时只在拼提示词时生效（世界书正文、送进 prompt 的历史/当前输入副本；target=world_info 时 atDepth 条目还会按 min_depth/max_depth 过滤条目深度），不改落盘正文与显示。run_on_edit 设为 true 时，用户编辑已保存消息并保存后会重新套用这条规则；默认 false（编辑保存不改写用户输入的内容）。</p>
         <textarea class="bsx-json" id="bsx-regex-json" name="regex-json" aria-label="正则规则 JSON" style="min-height:260px" data-role="regex-json" spellcheck="false">${u(JSON.stringify(A.regexRules,null,2))}</textarea>
       </section>
     </div>`}async function Rt(e){e.innerHTML='<div class="bsx-loading">读取快捷回复与正则…</div>';let[t,a]=await Promise.all([w("api/quick-replies"),w("api/regex-rules")]);A.quickReplies=t||[],A.regexRules=a||[],et(e)}function Lt(e){e.dataset.bound||(e.dataset.bound="1",e.addEventListener("click",async t=>{let a=t.target.closest("[data-act]")?.dataset.act;if(a!=="quick-save"&&a!=="regex-save")return;let s=a==="quick-save";try{let n=U(e,`[data-role="${s?"quick":"regex"}-json"]`)||"[]",r=JSON.parse(n);if(!Array.isArray(r))throw new Error("必须是数组");await P(s?"api/quick-replies":"api/regex-rules",r),s?A.quickReplies=r:A.regexRules=r,et(e),d("已保存")}catch(n){d(x(n),!0)}}))}var _e={data:null};function Ht(e){let t=_e.data?.extensions||[],a=_e.data?.summary||{},s=t.length?t.map(n=>`

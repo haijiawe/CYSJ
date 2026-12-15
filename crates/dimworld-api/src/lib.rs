@@ -38,7 +38,8 @@ use dimworld_contract::{
 };
 use dimworld_core::{
     ChatContextInput, Engine, EngineError, ExtractedFact, GroupContextInput,
-    apply_character_regex_scripts, apply_regex_rules, strip_leading_assistant_tag, validate_regex,
+    apply_character_regex_scripts, apply_edit_regex, apply_regex_rules,
+    strip_leading_assistant_tag, validate_regex,
 };
 use dimworld_domain::{
     ActorProfile, CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER,

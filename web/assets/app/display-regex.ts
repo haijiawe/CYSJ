@@ -27,21 +27,23 @@ function compile(pattern: string, replacement: string) {
   }
 }
 
-function rulesFor(isUser: boolean): RegexRuleRecord[] {
+function rulesFor(isUser: boolean, isNarrator: boolean): RegexRuleRecord[] {
   const rules = Array.isArray(state.regexRules) ? state.regexRules : [];
+  const wanted = isNarrator ? "slash_command" : isUser ? "user_input" : "assistant";
   return rules.filter((rule) => {
     if (!rule || rule.enabled === false || !rule.display_only) return false;
     const target = rule.target || "both";
-    if (target === "both") return true;
-    return target === (isUser ? "user_input" : "assistant");
+    // both 只覆盖用户输入 + AI 输出，不包含旁白/斜杠命令。
+    if (target === "both") return !isNarrator;
+    return target === wanted;
   });
 }
 
 /** 对一段文本跑全部"只影响显示"的规则。 */
-export function applyDisplayRules(text: string, isUser: boolean): string {
+export function applyDisplayRules(text: string, isUser: boolean, isNarrator = false): string {
   if (!text) return text;
   let out = text;
-  for (const rule of rulesFor(isUser)) {
+  for (const rule of rulesFor(isUser, isNarrator)) {
     const compiled = compile(rule.pattern || "", rule.replacement || "");
     if (!compiled) continue;
     try {
@@ -55,5 +57,5 @@ export function applyDisplayRules(text: string, isUser: boolean): string {
 
 /** 渲染用文本：原文再过一遍显示正则。编辑框、复制、保存仍走 `messageText`。 */
 export function displayText(msg: ChatMessage | null | undefined): string {
-  return applyDisplayRules(messageText(msg), !!msg?.is_user);
+  return applyDisplayRules(messageText(msg), !!msg?.is_user, msg?.extra?.narrator === true);
 }

@@ -459,15 +459,27 @@ pub fn strip_leading_assistant_tag(text: &str) -> String {
 }
 
 // 文本正则是领域层的纯规则，prompt 拼世界书正文和本层改写输入/输出/推理共用一套。
-pub use dimworld_domain::{apply_character_regex_scripts, apply_regex_rules};
+use dimworld_domain::apply_character_regex_scripts_for_prompt_at_depth;
+pub use dimworld_domain::{apply_character_regex_scripts, apply_edit_regex, apply_regex_rules};
 
-/// 历史正则：把带深度范围的规则套到历史消息副本上，返回送进 prompt 的文本。
+/// 历史正则：把带深度范围的全局规则套到历史消息副本上，返回送进 prompt 的文本。
 ///
-/// 深度 1 = 倒数第一条历史消息，2 = 再往前一条。`max_depth = 0` 的规则不参与，
+/// 全局规则深度 1 = 倒数第一条历史消息，2 = 再往前一条。`max_depth = 0` 的规则不参与，
 /// 它们仍然只在用户输入 / AI 输出两个端点上生效（旧行为）。只改副本，不写回聊天文件，
 /// 所以同一句话在不同轮次看到的改写结果一致，也不会污染存档。
 pub fn rewrite_history_with_regex(
     rules: &[RegexRule],
+    messages: &[ChatMessage],
+) -> Vec<ChatMessage> {
+    rewrite_history_with_regex_for_character(rules, None, messages)
+}
+
+/// 历史正则（含角色卡脚本）：全局规则沿用深度 1 起算的旧口径；角色卡脚本按酒馆
+/// `minDepth` / `maxDepth` 口径执行，0 = 最后一条历史消息。两者都只改送进 prompt
+/// 的副本，不写回聊天文件。
+pub fn rewrite_history_with_regex_for_character(
+    rules: &[RegexRule],
+    card: Option<&CharacterCard>,
     messages: &[ChatMessage],
 ) -> Vec<ChatMessage> {
     let prepared: Vec<(&RegexRule, regex::Regex)> = rules
@@ -475,13 +487,14 @@ pub fn rewrite_history_with_regex(
         .filter(|rule| rule.enabled && rule.max_depth > 0 && !rule.display_only)
         .filter_map(|rule| regex::Regex::new(&rule.pattern).ok().map(|re| (rule, re)))
         .collect();
+    let has_card_scripts = card.is_some_and(|card| card.regex_scripts.iter().any(|s| s.enabled));
     let mut out = messages.to_vec();
-    if prepared.is_empty() {
+    if prepared.is_empty() && !has_card_scripts {
         return out;
     }
     let total = out.len();
     for (index, message) in out.iter_mut().enumerate() {
-        // 旁白 / 系统消息是舞台记录，不被正则改写。
+        // 旁白 / 系统消息是舞台记录，不被全局历史规则改写。
         if message.is_system || message.is_hidden() {
             continue;
         }
@@ -491,8 +504,8 @@ pub fn rewrite_history_with_regex(
         } else {
             RegexTarget::Assistant
         };
-        let mut text = message.active_text().to_string();
-        let mut changed = false;
+        let original = message.active_text().to_string();
+        let mut text = original.clone();
         for (rule, re) in &prepared {
             if depth > rule.max_depth || depth < rule.min_depth.max(1) {
                 continue;
@@ -500,15 +513,20 @@ pub fn rewrite_history_with_regex(
             if rule.target != target && rule.target != RegexTarget::Both {
                 continue;
             }
-            let next = re
+            text = re
                 .replace_all(&text, rule.replacement.as_str())
                 .into_owned();
-            if next != text {
-                text = next;
-                changed = true;
-            }
         }
-        if changed {
+        if let Some(card) = card {
+            let card_depth = total.saturating_sub(index + 1);
+            text = apply_character_regex_scripts_for_prompt_at_depth(
+                card,
+                &text,
+                target,
+                Some(card_depth),
+            );
+        }
+        if text != original {
             message.set_active_text(text);
         }
     }
@@ -1867,12 +1885,20 @@ impl Engine {
             .or_else(|| settings.author_note.clone());
         let author_note = author_note.as_deref();
 
-        // 带深度范围的正则只改这次送进 prompt 的历史副本，聊天文件保持原样。
-        let history_messages = if regex_rules
+        // 带深度范围的正则和角色卡脚本只改这次送进 prompt 的历史副本，聊天文件保持原样。
+        let has_history_global = regex_rules
             .iter()
-            .any(|rule| rule.enabled && rule.max_depth > 0 && !rule.display_only)
-        {
-            rewrite_history_with_regex(&regex_rules, &chat.messages)
+            .any(|rule| rule.enabled && rule.max_depth > 0 && !rule.display_only);
+        let has_history_card = effective_character
+            .regex_scripts
+            .iter()
+            .any(|script| script.enabled);
+        let history_messages = if has_history_global || has_history_card {
+            rewrite_history_with_regex_for_character(
+                &regex_rules,
+                Some(&effective_character),
+                &chat.messages,
+            )
         } else {
             chat.messages.clone()
         };
