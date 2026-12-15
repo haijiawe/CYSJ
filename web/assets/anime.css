@@ -1,4 +1,4 @@
-/* 赛璐璐夜场：深靛蓝底、青粉双色、粗描边、硬投影、半调网点与漫画气泡。
+﻿/* 赛璐璐夜场：深靛蓝底、青粉双色、粗描边、硬投影、半调网点与漫画气泡。
  *
  * 只做视觉层，不改布局与交互。加载顺序在 app/stage/backstage 之后，
  * 所有规则都收在 body.theme-anime 下，避免影响 ui-layout.html。
@@ -12,6 +12,7 @@ body.theme-anime{
   --panel-3:#1d2848;
   --ink:#f7f3ff;
   --muted:#aab4d6;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint:#7b87ad;
   --line:rgba(116,240,255,.14);
   --line-strong:rgba(116,240,255,.28);
@@ -1546,6 +1547,7 @@ body.theme-anime{
   --anime-paper:#f3ecdf;
   --ink:#f4f0f8;
   --muted:#aeb8d2;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint:#7f8bab;
   --line:rgba(154,174,214,.14);
   --line-strong:rgba(154,174,214,.26);

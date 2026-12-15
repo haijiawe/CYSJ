@@ -1,0 +1,21 @@
+{
+  "note": "样式颜色预算基线：只能往下调。改动样式后用 node tools/check-css-colors.mjs --update 收紧。",
+  "hex_occurrences": 1807,
+  "distinct_hex": 834,
+  "important": 55,
+  "literal_text_color": {
+    "total": 812,
+    "byFile": {
+      "agent.css": 278,
+      "anime.css": 211,
+      "app.css": 43,
+      "backstage.css": 12,
+      "browser.css": 4,
+      "composer-dock.css": 26,
+      "human.css": 74,
+      "stage.css": 71,
+      "themes.css": 92,
+      "tokens.css": 1
+    }
+  }
+}

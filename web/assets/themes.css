@@ -1,4 +1,4 @@
-/* 次元世界的四套底色。
+﻿/* 次元世界的四套底色。
  *
  * 版式、字号和交互都沿用 human.css；这里只换纸、墨、幕布和一点点
  * 二次元印刷感。每套主题都先给语义色，再补少量硬编码表面的覆盖，
@@ -18,6 +18,7 @@ body.human[data-theme="sakura"] {
   --ink: #2a2027;
   --ink-soft: #4f404a;
   --muted: #796572;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #a18b96;
   --wine: #b5536b;
   --wine-deep: #964158;
@@ -58,6 +59,7 @@ body.human[data-theme="sky"] {
   --ink: #1d2b35;
   --ink-soft: #40515d;
   --muted: #6a7e8a;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #93a6b1;
   --wine: #4a7f9d;
   --wine-deep: #38647d;
@@ -98,6 +100,7 @@ body.human[data-theme="night"] {
   --ink: #f2eae1;
   --ink-soft: #d7cbc1;
   --muted: #ada096;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #817670;
   --wine: #d78f96;
   --wine-deep: #c47b84;
@@ -141,6 +144,7 @@ body.human[data-theme="paper"] {
   --ink: #2b261f;
   --ink-soft: #4f473b;
   --muted: #776b5b;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #9c8d79;
   --wine: #934451;
   --wine-deep: #783541;
@@ -687,6 +691,7 @@ body.human[data-theme="sakura"] {
   --ink: #2a1f28;
   --ink-soft: #4d3a46;
   --muted: #7c6472;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #a9919e;
   --wine: #c04f6d;
   --wine-deep: #a33c58;
@@ -729,6 +734,7 @@ body.human[data-theme="sky"] {
   --ink: #162b39;
   --ink-soft: #40535f;
   --muted: #6a7e8a;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #93a6b1;
   --wine: #2f739e;
   --wine-deep: #235b7e;
@@ -771,6 +777,7 @@ body.human[data-theme="night"] {
   --ink: #f0e9e2;
   --ink-soft: #d4c8be;
   --muted: #a99c92;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #7d716b;
   --wine: #e08498;
   --wine-deep: #c96980;
@@ -813,6 +820,7 @@ body.human[data-theme="paper"] {
   --ink: #2a241c;
   --ink-soft: #4f473b;
   --muted: #776b5b;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #9c8d79;
   --wine: #8f3e4b;
   --wine-deep: #74313d;
@@ -3170,6 +3178,7 @@ body.human[data-theme="cyber"] {
   --ink-rgb: 231, 251, 255;
   --ink-soft: #b7e8f2;
   --muted: #7da6b8;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #527585;
   --wine: #00e5ff;
   --wine-rgb: 0, 229, 255;
@@ -3520,6 +3529,7 @@ body.human[data-theme="manga"] {
   --ink-rgb: 17, 17, 17;
   --ink-soft: #242424;
   --muted: #56524a;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #7c766c;
   --wine: #e3002b;
   --wine-rgb: 227, 0, 43;
@@ -3934,6 +3944,7 @@ body.human[data-theme="ukiyo"] {
   --ink-rgb: 246, 234, 212;
   --ink-soft: #e6d5b8;
   --muted: #b8c9d4;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #7690a0;
   --wine: #e0b15f;
   --wine-rgb: 224, 177, 95;

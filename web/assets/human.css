@@ -1,4 +1,4 @@
-/* ─────────────────────────────────────────────────────────────
+﻿/* ─────────────────────────────────────────────────────────────
    人类阅读版 · 可换主题的剧场
    版式与字号先为阅读服务；纸、墨、幕布由 themes.css 的四套主题接管。
    ───────────────────────────────────────────────────────────── */
@@ -13,6 +13,7 @@ body.human[data-theme] {
   --ink: #2b261f;
   --ink-soft: #4f473b;
   --muted: #776b5b;
+  --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
   --faint: #9c8d79;
   --wine: #934451;
   --wine-deep: #783541;

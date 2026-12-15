@@ -1,4 +1,4 @@
-  .right-foot .primary{color:#e0c08a;border-color:rgba(211,165,102,.3);background:var(--brass-soft)}
+﻿  .right-foot .primary{color:var(--t-quote);border-color:rgba(211,165,102,.3);background:var(--brass-soft)}
 
   /* ── 布局网格遮罩 ───────────────────────────────────── */
   .grid-overlay{position:fixed;inset:0;z-index:60;pointer-events:none;display:none;background:rgba(0,0,0,.25)}

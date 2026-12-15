@@ -82,6 +82,9 @@ jobs:
       - name: Check OpenAPI route coverage
         run: node tools/check-openapi-routes.mjs
 
+      - name: Check CSS color budget
+        run: node tools/check-css-colors.mjs
+
   test-windows:
     runs-on: windows-latest
     steps:

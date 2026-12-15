@@ -51,6 +51,7 @@ if (-not $Fast) {
     Step 'check-boundary' { node tools/check-boundary.mjs }
     Step 'check-openapi-routes' { node tools/check-openapi-routes.mjs }
     Step 'check-unsafe-comments' { node tools/check-unsafe-comments.mjs }
+    Step 'check-css-colors' { node tools/check-css-colors.mjs }
     Step 'frontend tests' {
         node tests/sse.test.mjs
         if ($LASTEXITCODE -ne 0) { return }
