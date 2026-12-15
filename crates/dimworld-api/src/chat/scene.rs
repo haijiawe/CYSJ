@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use crate::ApiError;
 use crate::ApiState;
 use crate::aux_stream::{AuxStreamError, collect_stream};
+use crate::{load_optional_character, load_optional_group};
 
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(45);
 
@@ -771,7 +772,7 @@ pub(crate) async fn extract_character_state(
     Json(body): Json<ExtractStateRequest>,
 ) -> Result<Json<ChatStateResponse>, ApiError> {
     let chat = load_chat(&state, ChatTarget::Character(character.clone()), &chat_id)?;
-    let card = state.engine.store.load_character(&character).ok();
+    let card = load_optional_character(&state.engine.store, &character);
     let mut names = BTreeMap::new();
     if let Some(card) = &card {
         names.insert(card.id.clone(), card.name.clone());
@@ -798,11 +799,11 @@ pub(crate) async fn extract_group_state(
     Json(body): Json<ExtractStateRequest>,
 ) -> Result<Json<ChatStateResponse>, ApiError> {
     let chat = load_chat(&state, ChatTarget::Group(group.clone()), &chat_id)?;
-    let group_card = state.engine.store.load_group(&group).ok();
+    let group_card = load_optional_group(&state.engine.store, &group);
     let mut names = BTreeMap::new();
     if let Some(group_card) = &group_card {
         for member in &group_card.members {
-            if let Ok(card) = state.engine.store.load_character(member) {
+            if let Some(card) = load_optional_character(&state.engine.store, member) {
                 names.insert(card.id.clone(), card.name.clone());
             }
         }

@@ -1616,7 +1616,7 @@ pub(crate) async fn recall_memory_bundle(
 ) -> MemoryBundle {
     let mut bundle = MemoryBundle::default();
     let limit = 6usize;
-    let viewer = state.engine.store.load_actor(character_id).ok();
+    let viewer = load_optional_actor(&state.engine.store, character_id);
     let faction = viewer.as_ref().and_then(|actor| actor.faction.as_deref());
 
     if let Ok(records) = state.engine.store.load_memory(&MemoryScope::Global) {
@@ -1726,7 +1726,7 @@ pub(crate) async fn recall_group_memory_bundle(
 ) -> MemoryBundle {
     let mut bundle = MemoryBundle::default();
     let limit = 6usize;
-    let actor = state.engine.store.load_actor(speaker_id).ok();
+    let actor = load_optional_actor(&state.engine.store, speaker_id);
     let faction = actor.as_ref().and_then(|actor| actor.faction.as_deref());
     let policy = actor
         .as_ref()

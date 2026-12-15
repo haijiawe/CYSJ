@@ -165,7 +165,7 @@ pub(crate) async fn update_message(
         .store
         .load_regex_rules()
         .map_err(ApiError::from_store)?;
-    let card = state.engine.store.load_character(&character).ok();
+    let card = load_optional_character(&state.engine.store, &character);
     let (message, total) = state
         .engine
         .store
@@ -232,7 +232,7 @@ pub(crate) async fn batch_update_messages(
         .store
         .load_regex_rules()
         .map_err(ApiError::from_store)?;
-    let card = state.engine.store.load_character(&character).ok();
+    let card = load_optional_character(&state.engine.store, &character);
     for update in &body.updates {
         let Some(message) = chat.messages.get_mut(update.index) else {
             return Err(ApiError::new(

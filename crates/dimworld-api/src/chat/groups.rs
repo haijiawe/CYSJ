@@ -526,7 +526,7 @@ pub(crate) async fn update_group_message(
                 .and_then(|message| message.speaker_id())
                 .map(ToOwned::to_owned)
         })
-        .and_then(|speaker_id| state.engine.store.load_character(&speaker_id).ok());
+        .and_then(|speaker_id| load_optional_character(&state.engine.store, &speaker_id));
     let (message, total) = state
         .engine
         .store
@@ -1308,7 +1308,7 @@ pub(crate) async fn generate_group(
     let roster_note = group
         .members
         .iter()
-        .filter_map(|member| state.engine.store.load_character(member).ok())
+        .filter_map(|member| load_optional_character(&state.engine.store, member))
         .map(|card| match super::beat::group_latest(&chat, &card.id) {
             Some(contract) if !contract.want.trim().is_empty() => {
                 format!("- {}：{}", card.name.trim(), contract.want.trim())
@@ -1876,7 +1876,7 @@ async fn commit_group_reply(
     if let Some(contract) = turn.beat_contract.as_ref() {
         super::beat::record_group(&mut chat, turn.speaker_id, contract, text);
     }
-    let actor_profile = engine.store.load_actor(turn.speaker_id).ok();
+    let actor_profile = load_optional_actor(&engine.store, turn.speaker_id);
     let actor_goal = actor_profile
         .as_ref()
         .map(|actor| actor.goal.trim().to_string())

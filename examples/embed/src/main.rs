@@ -63,7 +63,8 @@ async fn main() -> anyhow::Result<()> {
         providers: None,
     });
 
-    let app = router(state);
+    let app = router(state.clone());
+    dimworld_api::spawn_watch_worker(state);
     let host = Router::new()
         .route("/host/ping", get(|| async { "pong" }))
         // axum 的 nest 把 `/Dimworld` 映射到内层 `/`，但 `/Dimworld/` 不会自动落到内层首页；

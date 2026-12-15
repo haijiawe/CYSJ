@@ -68,6 +68,43 @@ use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
+/// 可选加载角色卡：不存在时按“无角色卡”继续；损坏/IO 失败记告警，不再静默吞掉。
+pub(crate) fn load_optional_character(
+    store: &dimworld_store::Store,
+    id: &str,
+) -> Option<CharacterCard> {
+    match store.load_character(id) {
+        Ok(card) => Some(card),
+        Err(StoreError::NotFound(_)) => None,
+        Err(err) => {
+            tracing::warn!(character = %id, error = %err, "加载角色卡失败，按无角色卡继续");
+            None
+        }
+    }
+}
+
+pub(crate) fn load_optional_actor(store: &dimworld_store::Store, id: &str) -> Option<ActorProfile> {
+    match store.load_actor(id) {
+        Ok(actor) => Some(actor),
+        Err(StoreError::NotFound(_)) => None,
+        Err(err) => {
+            tracing::warn!(actor = %id, error = %err, "加载角色设定失败，按默认设定继续");
+            None
+        }
+    }
+}
+
+pub(crate) fn load_optional_group(store: &dimworld_store::Store, id: &str) -> Option<Group> {
+    match store.load_group(id) {
+        Ok(group) => Some(group),
+        Err(StoreError::NotFound(_)) => None,
+        Err(err) => {
+            tracing::warn!(group = %id, error = %err, "加载群聊场景失败，按缺省继续");
+            None
+        }
+    }
+}
+
 /// 媒体/记忆能力集合。任一端口为 `None` 时对应接口返回 503，
 /// 不会让核心聊天因为没配 TTS key 而启动失败。
 #[derive(Clone)]

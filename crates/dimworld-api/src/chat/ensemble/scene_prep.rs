@@ -602,7 +602,7 @@ pub(crate) async fn prepare_scene(
         // 每个角色可以单独指定模型和思路强度；没指定才回落全局演员模型/
         // 会话预设。这里不再强制 low，也不补全局 high——思考强度交给
         // 角色自己选；未选时不发送 reasoning_effort。
-        let actor_profile = state.engine.store.load_actor(&speaker_id).ok();
+        let actor_profile = load_optional_actor(&state.engine.store, &speaker_id);
         let selected_model = actor_profile
             .as_ref()
             .and_then(|actor| actor.model.clone())

@@ -108,7 +108,7 @@ pub(super) async fn prepare_offscreen_tick(
     target: OffscreenTarget,
 ) -> Option<PreparedOffscreen> {
     let chat = state.engine.store.load_group_chat(group_id, chat_id).ok()?;
-    let card = state.engine.store.load_character(&target.actor_id).ok()?;
+    let card = load_optional_character(&state.engine.store, &target.actor_id)?;
     let mut target = target;
     target.actor_name = card.name.clone();
     // 角色卡的“场景”写的是主场景（例如齿轮室、怀表、死者），分线角色
@@ -209,7 +209,7 @@ pub(super) async fn prepare_offscreen_tick(
             present_ids: Some(&local_present),
         })
         .ok()?;
-    let actor_profile = state.engine.store.load_actor(&target.actor_id).ok();
+    let actor_profile = load_optional_actor(&state.engine.store, &target.actor_id);
     let selected_model = actor_profile
         .as_ref()
         .and_then(|actor| actor.model.clone())
@@ -294,7 +294,7 @@ pub(super) fn mind_job_for_reply(
     actor_name: &str,
     text: &str,
 ) -> MindJob {
-    let actor = state.engine.store.load_actor(actor_id).ok();
+    let actor = load_optional_actor(&state.engine.store, actor_id);
     let model = actor
         .as_ref()
         .and_then(|actor| actor.model.as_deref())
@@ -581,7 +581,7 @@ pub(super) async fn commit_actor_reply(
         .filter(|value| !value.is_empty())
         .unwrap_or(actor_location.as_str())
         .to_string();
-    let actor_profile = engine.store.load_actor(speaker_id).ok();
+    let actor_profile = load_optional_actor(&engine.store, speaker_id);
     let display_name = actor_profile
         .as_ref()
         .map(|actor| actor.display_name.trim().to_string())
