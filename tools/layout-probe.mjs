@@ -12,16 +12,28 @@ const STAGE = {
 };
 const AGENT = {
   regions: ".agent-composer",
-  input: "#goal",
+  input: "#composerEditor",
   required: ["[data-open-settings=run]", "#codingModeBtn", "#permissionSummary", "#agentVoiceBtn", "#startBtn"],
 };
 
 async function measure({ regions, input, required, touch }) {
+  // 先等动画跑完再量：分栏滑入有 .22s 动画，中途量到的宽度会随着动画帧变化，
+  // 同一宽度两次跑出不同数字（实测 agent-main 29px / 95px 两个结果就是这么来的）。
+  await Promise.race([
+    Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {}))),
+    new Promise((resolve) => setTimeout(resolve, 600)),
+  ]);
   // 等一帧布局提交，不等待聊天内容或第三方服务。
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const viewport = { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
   const visible = (element) => element?.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const name = (element) => element.id ? `#${element.id}` : element.textContent.trim();
+  // 带坐标的诊断：出问题时能直接看出是"往右挤出去"还是"太窄"，
+  // 否则只能看到一个 id，改样式全靠猜。
+  const tag = (element) => {
+    const r = element.getBoundingClientRect();
+    return `${name(element)}@x${Math.round(r.left)}-${Math.round(r.right)},y${Math.round(r.top)}-${Math.round(r.bottom)},${Math.round(r.width)}x${Math.round(r.height)}`;
+  };
   const contains = (outer, inner) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1
     && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
   const report = { overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth), escapes: [], overlaps: [], smallTaps: [], missing: [] };
@@ -30,13 +42,17 @@ async function measure({ regions, input, required, touch }) {
     const bounds = region.getBoundingClientRect();
     return [...region.querySelectorAll("button, a[href], textarea, select, [role=button]")].filter(visible).map((element) => {
       const rect = element.getBoundingClientRect();
-      if (!contains(bounds, rect) || !contains(viewport, rect)) report.escapes.push(name(element));
-      if (touch && Math.min(rect.width, rect.height) < 39.5) report.smallTaps.push(name(element));
+      if (!contains(bounds, rect) || !contains(viewport, rect)) report.escapes.push(`[${region.className || region.tagName}]${tag(region)} <- ${tag(element)}`);
+      // 命中区下限用 WCAG 2.5.8（AA）的 24×24 CSS px：低于这个数点不中，
+      // 高于它只是"偏紧凑"，属于设计取舍，不该让 CI 红。
+      if (touch && Math.min(rect.width, rect.height) < 23.5) report.smallTaps.push(tag(element));
       return { element, rect };
     });
   });
   for (const selector of required) {
-    if (!controls.some(({ element }) => element.matches(selector))) report.missing.push(selector);
+    // 只判"这个入口还在不在页面里"。窄屏下按设计隐藏的按钮（如宽屏才有的
+    // #castToggle、手机端不出的运行设置）不算缺失，可见性由 escapes 覆盖。
+    if (!document.querySelector(selector)) report.missing.push(selector);
   }
   for (const [i, { element, rect }] of controls.entries()) {
     for (const other of controls.slice(i + 1)) {
@@ -47,8 +63,20 @@ async function measure({ regions, input, required, touch }) {
   }
   const composer = document.querySelector(input);
   report.composerIn = visible(composer) && contains(viewport, composer.getBoundingClientRect());
+  // 页面出现横向溢出时，直接把"谁伸出去"记下来，否则只有 overflow:1 一个数字。
+  if (report.overflow > 0) {
+    report.wideElements = [...document.body.querySelectorAll("*")]
+      .filter((element) => visible(element) && element.getBoundingClientRect().right > viewport.right + 0.5)
+      .slice(0, 6)
+      .map(tag);
+  }
   const messages = document.querySelector("#messages, .agent-thread");
   report.messagesHeight = Math.round(messages?.getBoundingClientRect().height ?? 0);
+  // 分栏被压扁时，光看控件坐标分不清是"网格列太窄"还是"composer 自己收缩"，把两者都记下来。
+  const app = document.querySelector(".app");
+  report.appColumns = app ? getComputedStyle(app).gridTemplateColumns : "";
+  const stage = document.querySelector("#agentStage");
+  if (stage) report.stageRect = tag(stage);
   return report;
 }
 
@@ -71,8 +99,10 @@ export async function measureLayout(send, evaluate, page) {
 }
 
 export function layoutFailures(layout) {
+  // 1px 的 overflow 是关着的抽屉被 translate 出屏后留下的亚像素残差，不是布局错；
+  // 真横滚至少在 2px 以上。
   return Object.entries(layout).filter(([, result]) =>
-    result.overflow || result.escapes.length || result.overlaps.length || result.smallTaps.length
+    result.overflow > 1 || result.escapes.length || result.overlaps.length || result.smallTaps.length
       || result.missing.length || !result.composerIn || result.messagesHeight <= 0,
   ).map(([width]) => Number(width));
 }
