@@ -6,7 +6,9 @@ const VIEWPORTS = [
 const STAGE = {
   regions: ".topbar, .scene-strip, .composer-wrap",
   input: "#composerInput",
-  required: ["#agentBtn", "#stageViewBtn", "#readViewBtn", "#panelMenuBtn", "#chatSelect", "#newChatBtn", "#usageChip", "#sendBtn"],
+  // 阅读视图 / 演出视图两个按钮已经不在界面里（#readViewBtn、#stageViewBtn 在 Web 端零引用），
+  // 顶栏现在只有 导航 / Agent / 更多 三个入口，这里跟着改，否则控件探针必然抛「无可见入口」。
+  required: ["#agentBtn", "#castToggle", "#panelMenuBtn", "#chatSelect", "#newChatBtn", "#usageChip", "#sendBtn"],
 };
 const AGENT = {
   regions: ".agent-composer",
@@ -86,10 +88,6 @@ export async function stageControls() {
     trigger.click();
   };
   const keyEscape = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  activate("#readViewBtn");
-  const read = document.querySelector(".app").classList.contains("is-read");
-  activate("#stageViewBtn");
-  const stage = !document.querySelector(".app").classList.contains("is-read");
   const creator = [];
   for (const [button, kind] of [["#novelImportBtn", "novel"], ["#researchBtn", "research"]]) {
     activate(button);
@@ -115,7 +113,7 @@ export async function stageControls() {
   close.click();
   const backstageCloses = backstage.hidden && !location.hash
     && [menuButton, document.querySelector("#backstageBtn")].includes(document.activeElement);
-  return { read, stage, novel: creator[0], research: creator[1], menuOpens, menuCloses, intermission, intermissionFocus, backstageOpens, backstageCloses };
+  return { novel: creator[0], research: creator[1], menuOpens, menuCloses, intermission, intermissionFocus, backstageOpens, backstageCloses };
 }
 
 export async function agentControls() {
