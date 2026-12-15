@@ -245,6 +245,46 @@ paths:
                 items:
                   type: string
       x-dimworld-contract-level: core
+  /api/characters/{id}/chat-lineage:
+    get:
+      tags:
+      - 路由清单
+      summary: 列出角色名下所有会话的分支谱系
+      description: 主会话与全部分支的节点（chat_id、branch_name、parent、branch_at、messages、children）。
+      operationId: chat_lineage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 分支谱系节点数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    chat_id:
+                      type: string
+                    branch_name:
+                      type: string
+                    parent:
+                      type: string
+                      nullable: true
+                    branch_at:
+                      type: integer
+                      nullable: true
+                    messages:
+                      type: integer
+                    children:
+                      type: integer
+        default:
+          description: 错误
+      x-dimworld-contract-level: inventory
   /api/chats/{character}/{chat}/state:
     get:
       summary: 读取单聊的场景状态与角色认知
@@ -367,6 +407,84 @@ paths:
               schema:
                 $ref: '#/components/schemas/Timeline'
       x-dimworld-contract-level: core
+  /api/chats/{character}/{chat}/rollback:
+    post:
+      tags:
+      - 路由清单
+      summary: 原位回滚到某条消息
+      description: 保留到指定消息（含这条）并截掉后面全部消息；回滚前自动留一份快照。`message_index` 与 `message_id` 二选一。
+      operationId: rollback_chat
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message_index:
+                  type: integer
+                  minimum: 0
+                message_id:
+                  type: string
+      responses:
+        '200':
+          description: 回滚后的会话消息列表与剩余条数
+        default:
+          description: 错误
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/snapshots:
+    get:
+      tags:
+      - 路由清单
+      summary: 列出这条会话留下的快照
+      description: 删除、回滚、导入、恢复前都会自动留一份快照。
+      operationId: list_chat_snapshots
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
+      responses:
+        '200':
+          description: 快照数组（id、created_at_ms、bytes）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    created_at_ms:
+                      type: integer
+                    bytes:
+                      type: integer
+        default:
+          description: 错误
+      x-dimworld-contract-level: inventory
+  /api/chats/{character}/{chat}/snapshots/{snapshot}/restore:
+    post:
+      tags:
+      - 路由清单
+      summary: 用某份快照覆盖回会话
+      description: 原地换内容，不新建会话；覆盖前先给当前状态留一份快照。
+      operationId: restore_chat_snapshot
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ChatId'
+      - name: snapshot
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 恢复后的会话
+        default:
+          description: 错误
+      x-dimworld-contract-level: inventory
   /api/chats/{character}/{chat}/bookmarks:
     get:
       summary: 书签列表
@@ -1028,6 +1146,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-dimworld-contract-level: core
+  /api/agent/sessions/{id}:
+    get:
+      tags:
+      - 路由清单
+      summary: 读取一个 Agent 会话的轨迹
+      description: 按会话 id 聚合该会话下的运行记录（最多 50 条）；会话不存在返回 404。
+      operationId: get_session
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 会话轨迹
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-dimworld-contract-level: inventory
   /api/expressions:
     get:
       summary: 列出所有角色的表情差分集
