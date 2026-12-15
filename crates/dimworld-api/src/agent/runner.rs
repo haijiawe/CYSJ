@@ -565,7 +565,7 @@ pub(super) fn register_agent_cancellation(
     state
         .agent_cancellations
         .lock()
-        .expect("agent cancellation registry poisoned")
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .insert(run_id.to_string(), cancellation);
     AgentCancellationGuard {
         state: Arc::clone(state),
@@ -596,7 +596,7 @@ pub(super) fn register_agent_steer(
     state
         .agent_steers
         .lock()
-        .expect("agent steer registry poisoned")
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .insert(run_id.to_string(), steer);
     AgentSteerGuard {
         state: Arc::clone(state),

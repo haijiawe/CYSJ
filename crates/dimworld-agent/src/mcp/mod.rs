@@ -1517,7 +1517,9 @@ impl McpClient {
                     } else {
                         Some((-32601, "dimworld-agent 未绑定 MCP 反向请求处理器".into()))
                     };
-                    let (code, message) = error.expect("反向请求失败必须带错误");
+                    let Some((code, message)) = error else {
+                        continue;
+                    };
                     let reply = json!({
                         "jsonrpc": "2.0",
                         "id": request_id.clone(),
