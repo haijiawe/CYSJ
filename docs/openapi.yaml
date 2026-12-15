@@ -6,8 +6,8 @@ info:
     Axum router 的全部 path 和 method；核心路由有详细请求/响应 schema，其余路由的 operation 标记为 `x-dimworld-contract-level: inventory`，只保证路径和方法存在，具体
     schema 仍需按源码补齐。可用 `node tools/check-openapi-routes.mjs` 检查漂移。'
   x-route-inventory:
-    paths: 201
-    operations: 249
+    paths: 208
+    operations: 257
     source: crates/dimworld-api/src/lib.rs + browser/ui.rs
 servers:
 - url: http://127.0.0.1:8000
@@ -234,7 +234,7 @@ paths:
     get:
       summary: 列出角色的会话 id
       parameters:
-      - $ref: '#/components/parameters/CharacterId'
+      - $ref: '#/components/parameters/ExpressionCharacterId'
       responses:
         '200':
           description: 会话 id 数组
@@ -1350,7 +1350,7 @@ paths:
       - 路由清单
       summary: GET /admin.html
       description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
-      operationId: legacy_admin_page
+      operationId: legacy_admin_page_html
       responses:
         '200':
           description: HTML 页面
@@ -1384,7 +1384,7 @@ paths:
       - 路由清单
       summary: GET /agent.html
       description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
-      operationId: agent_page
+      operationId: agent_page_html
       responses:
         '200':
           description: HTML 页面
@@ -3179,7 +3179,7 @@ paths:
       - 路由清单
       summary: POST /api/presets/{name}
       description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
-      operationId: save_preset
+      operationId: save_named_preset
       responses:
         '200':
           description: 成功
@@ -3410,7 +3410,7 @@ paths:
       - 路由清单
       summary: GET /backstage.html
       description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
-      operationId: backstage_page
+      operationId: backstage_page_html
       responses:
         '200':
           description: HTML 页面
@@ -3444,7 +3444,7 @@ paths:
       - 路由清单
       summary: GET /browser.html
       description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
-      operationId: browser_page
+      operationId: browser_page_html
       responses:
         '200':
           description: HTML 页面
@@ -3461,7 +3461,7 @@ paths:
       - 路由清单
       summary: GET /index.html
       description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
-      operationId: index_page
+      operationId: index_page_html
       responses:
         '200':
           description: HTML 页面
