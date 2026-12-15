@@ -343,6 +343,7 @@ fn group_smart_respects_cooldown_but_never_blocks_everyone() {
         GroupMemberConfig {
             weight: 10,
             cooldown: 2,
+            ..Default::default()
         },
     );
     let profiles = vec![
@@ -372,6 +373,7 @@ fn group_smart_respects_cooldown_but_never_blocks_everyone() {
         GroupMemberConfig {
             weight: 1,
             cooldown: 2,
+            ..Default::default()
         },
     );
     chat.messages.push(ChatMessage {
@@ -397,12 +399,105 @@ fn group_member_config_round_trips_and_weights_are_clamped() {
         GroupMemberConfig {
             weight: 0,
             cooldown: 3,
+            ..Default::default()
         },
     );
     let json = serde_json::to_value(&group).unwrap();
     assert_eq!(json["speaker_strategy"], "smart");
     assert_eq!(json["member_config"]["Lyra"]["cooldown"], 3);
     assert_eq!(group.member_config["Lyra"].normalized_weight(), 1);
+}
+
+#[test]
+fn group_natural_strategy_honours_talkativeness_and_rerolls() {
+    let mut group = Group::new("inn", "北境旅店");
+    group.members = vec!["Lyra".into(), "Rowan".into(), "Mute".into()];
+    group.speaker_strategy = GroupSpeakerStrategy::Natural;
+    group.member_config.insert(
+        "Lyra".into(),
+        GroupMemberConfig {
+            talkativeness: 100,
+            ..Default::default()
+        },
+    );
+    group.member_config.insert(
+        "Rowan".into(),
+        GroupMemberConfig {
+            talkativeness: 50,
+            ..Default::default()
+        },
+    );
+    group.member_config.insert(
+        "Mute".into(),
+        GroupMemberConfig {
+            talkativeness: 0,
+            ..Default::default()
+        },
+    );
+    let chat = ChatFile::default();
+    let mut seen = std::collections::BTreeSet::new();
+    for roll in 1..=64u64 {
+        let picked = group
+            .pick_speaker_rolled(&chat, "", &[], roll)
+            .expect("natural 策略必须给出一个发言者");
+        assert_ne!(picked, "Mute", "talkativeness = 0 的人不该被自动选中");
+        seen.insert(picked);
+    }
+    assert!(seen.contains("Lyra"), "100% 的成员必须出现过");
+    assert!(seen.len() >= 2, "不同重掷应换人，至少出现两个不同发言者");
+    assert_eq!(
+        group.pick_speaker_rolled(&chat, "", &[], 7),
+        group.pick_speaker_rolled(&chat, "", &[], 7),
+        "同一个 roll 必须可复现"
+    );
+}
+
+#[test]
+fn group_natural_strategy_still_speaks_when_nobody_volunteers() {
+    let mut group = Group::new("inn", "北境旅店");
+    group.members = vec!["Lyra".into(), "Rowan".into()];
+    group.speaker_strategy = GroupSpeakerStrategy::Natural;
+    for member in ["Lyra", "Rowan"] {
+        group.member_config.insert(
+            member.into(),
+            GroupMemberConfig {
+                talkativeness: 0,
+                ..Default::default()
+            },
+        );
+    }
+    let chat = ChatFile::default();
+    let picked = group.pick_speaker_rolled(&chat, "", &[], 3);
+    assert!(
+        picked.as_deref() == Some("Lyra") || picked.as_deref() == Some("Rowan"),
+        "全员 talkativeness = 0 时仍要有人开口，避免群聊卡死"
+    );
+}
+
+#[test]
+fn group_member_talkativeness_defaults_and_round_trips() {
+    let config = GroupMemberConfig::default();
+    assert_eq!(config.activation_percent(), 50);
+    let clamped = GroupMemberConfig {
+        talkativeness: 250,
+        ..Default::default()
+    };
+    assert_eq!(clamped.activation_percent(), 100);
+    let mut group = Group::new("inn", "北境旅店");
+    group.speaker_strategy = GroupSpeakerStrategy::Natural;
+    group.members = vec!["Lyra".into()];
+    group.member_config.insert(
+        "Lyra".into(),
+        GroupMemberConfig {
+            talkativeness: 80,
+            ..Default::default()
+        },
+    );
+    let json = serde_json::to_value(&group).unwrap();
+    assert_eq!(json["speaker_strategy"], "natural");
+    assert_eq!(json["member_config"]["Lyra"]["talkativeness"], 80);
+    let back: Group = serde_json::from_value(json).unwrap();
+    assert_eq!(back, group);
 }
 
 #[test]
@@ -845,4 +940,39 @@ fn scene_clock_labels_cover_periods() {
     assert_eq!(clock_label(0), "第 1 天 深夜 0:00");
     assert_eq!(clock_label(6 * 60), "第 1 天 清晨 6:00");
     assert_eq!(clock_label(1440 + 20 * 60 + 5), "第 2 天 夜晚 20:05");
+}
+
+#[test]
+fn chat_message_ids_are_stable_and_backward_compatible() {
+    // 新消息自带 id，连发两条不重复。
+    let first = ChatMessage::user("Traveler", "推门进去。");
+    let second = ChatMessage::assistant("Lyra", "门后是雪。");
+    assert!(!first.id.is_empty());
+    assert_ne!(first.id, second.id);
+    assert_eq!(first.resolve_id(0), first.id);
+
+    // 老 JSONL 没有 id 列：解析出来是空串，取的时候按下标兜底。
+    let legacy: ChatMessage =
+        serde_json::from_str(r#"{"name":"Lyra","mes":"旧消息","is_user":false}"#).unwrap();
+    assert!(legacy.id.is_empty());
+    assert_eq!(legacy.resolve_id(3), "idx-3");
+    assert!(legacy.matches_id("idx-3", 3));
+    assert!(!legacy.matches_id("idx-4", 3));
+    assert!(!legacy.matches_id(&first.id, 3));
+
+    // 有 id 的消息按 id 认，不受位置影响。
+    assert!(first.matches_id(&first.id, 7));
+    assert!(!first.matches_id("idx-0", 0));
+
+    // 缺 id 时补一个新的；已有 id 不会被覆盖。
+    let mut missing = legacy.clone();
+    assert!(missing.ensure_id());
+    let filled = missing.id.clone();
+    assert!(!filled.is_empty());
+    assert!(!missing.ensure_id());
+    assert_eq!(missing.id, filled);
+
+    // 空 id 不写进文件，旧文件重写后才会带上。
+    let json = serde_json::to_string(&legacy).unwrap();
+    assert!(!json.contains("\"id\""));
 }

@@ -622,6 +622,12 @@ pub struct SettingsResponse {
     pub reserved_tokens: usize,
     pub scan_depth: usize,
     pub world_info_budget_ratio: f32,
+    /// 世界书预算绝对上限（token）；0 表示不封顶。
+    #[serde(default)]
+    pub world_info_budget_cap: usize,
+    /// 是否每次生成重掷概率条目。
+    #[serde(default)]
+    pub world_info_random_each_generation: bool,
     pub tokenizer: String,
     pub tokenizer_exact: bool,
     /// 估算乘子；`tokenizer=estimate` 时表示"实测/估算"的当前取值。

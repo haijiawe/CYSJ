@@ -95,11 +95,20 @@ pub(crate) fn macro_value(inner: &str, ctx: &MacroContext<'_>) -> Option<String>
         "notchar" => ctx.settings.not_char.join(", "),
         "model" => ctx.settings.model.clone(),
         "isMobile" | "ismobile" => "false".into(),
-        "lastgenerationtype" => "normal".into(),
+        "lastgenerationtype" => {
+            let kind = ctx.settings.generation_type.trim();
+            if kind.is_empty() {
+                "normal".into()
+            } else {
+                kind.to_string()
+            }
+        }
         "hasextension" => "false".into(),
         "firstdisplayedmessageid" | "firstincludedmessageid" => "0".into(),
         "original" => String::new(),
-        "idleduration" | "timediff" => String::new(),
+        // 距最近一次用户发言多久；由 core 按 send_date 算好传进来。
+        "idleduration" | "idle_duration" => ctx.settings.idle_duration.clone(),
+        "timediff" => String::new(),
         "datetimeformat" | "datetimeformatdescription" => ctx.settings.now.isodate.clone(),
         // 变量宏：add/get/set/inc/dec/delete/has 及 key 版本。
         "getvar" => variable_get(rest, false, ctx),

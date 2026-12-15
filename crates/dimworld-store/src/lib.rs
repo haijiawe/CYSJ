@@ -15,6 +15,9 @@
 #[path = "cards/png.rs"]
 mod png_card;
 
+mod message_db;
+pub use message_db::{ChatKind, MessageDb};
+
 mod search_index;
 
 use std::collections::{BTreeMap, HashSet};
@@ -25,12 +28,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dimworld_domain::{
-    ActorProfile, CharacterCard, CharacterExpressions, ChatFile, ChatMessage, GenerationPreset,
-    Group, MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona,
-    QuickReply, RegexRule, VariableStore, WorldInfoBook,
+    ActorProfile, CharacterCard, CharacterExpressions, ChatFile, ChatLineageNode, ChatMessage,
+    GenerationPreset, Group, MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility,
+    Persona, QuickReply, RegexRule, VariableStore, WorldInfoBook,
 };
 pub use png_card::{read_card_json, update_card_json, write_card_png};
-use search_index::{ChatRef, ChatTextCache};
+use search_index::{ChatRef, ChatTextCache, Stamp};
 use serde::{Deserialize, Serialize};
 
 /// 记忆锁只负责同一进程内「先读后写」的顺序，持锁线程 panic 会让锁中毒，
@@ -237,6 +240,15 @@ pub struct BackupInfo {
     pub bytes: u64,
 }
 
+/// 某条会话的一份快照。`id` 是文件名主干，恢复时原样回传。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ChatSnapshotInfo {
+    pub id: String,
+    pub created_at_ms: u64,
+    pub bytes: u64,
+}
+
 /// 跨角色/群的聊天检索结果。只带一条命中摘要，避免把整段聊天塞给侧栏。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -255,6 +267,15 @@ pub struct ChatSearchHit {
     pub updated_at_ms: u64,
 }
 
+/// 会话的一段消息。给分页接口和前端虚拟滚动用：几万条的会话不该整份吐给前端。
+#[derive(Debug, Clone, Default)]
+pub struct ChatPage {
+    pub header: Value,
+    pub total: usize,
+    pub offset: usize,
+    pub messages: Vec<ChatMessage>,
+}
+
 /// 文件存储的唯一入口。
 ///
 /// 全部方法都是同步 `std::fs`，跑在调用方线程上。这是按“本地目录、单用户、单文件
@@ -269,8 +290,11 @@ pub struct Store {
     root: PathBuf,
     usage_lock: Arc<Mutex<()>>,
     memory_lock: Arc<Mutex<()>>,
-    /// 聊天正文的常驻索引。真源仍是 JSONL，这里只是省掉重复解析。
+    /// 聊天正文的常驻索引。真源是 JSONL 或消息库，这里只是省掉重复解析。
     search_cache: Arc<Mutex<ChatTextCache>>,
+    /// 可选的消息库。`None` 时聊天正文照旧走 `chats/**/*.jsonl`；
+    /// `Some` 时正文真源换成 SQLite，JSONL 退化成导入/导出格式。
+    messages: Option<Arc<MessageDb>>,
 }
 
 impl Store {
@@ -280,27 +304,53 @@ impl Store {
             usage_lock: Arc::new(Mutex::new(())),
             memory_lock: Arc::new(Mutex::new(())),
             search_cache: Arc::new(Mutex::new(ChatTextCache::default())),
+            messages: None,
         };
+        store.ensure_dirs()?;
+        Ok(store)
+    }
+
+    fn ensure_dirs(&self) -> Result<(), StoreError> {
         for dir in [
-            store.characters_dir(),
-            store.chats_dir_all(),
-            store.worlds_dir(),
-            store.novel_projects_dir(),
-            store.root.join("presets"),
-            store.groups_dir(),
-            store.group_chats_dir_all(),
-            store.root.join("media"),
-            store.root.join("vectors"),
-            store.usage_dir(),
-            store.memory_dir(),
-            store.memory_index_dir(),
-            store.actors_dir(),
-            store.backups_dir(),
-            store.locks_dir(),
+            self.characters_dir(),
+            self.chats_dir_all(),
+            self.worlds_dir(),
+            self.novel_projects_dir(),
+            self.root.join("presets"),
+            self.groups_dir(),
+            self.group_chats_dir_all(),
+            self.root.join("media"),
+            self.root.join("vectors"),
+            self.usage_dir(),
+            self.memory_dir(),
+            self.memory_index_dir(),
+            self.actors_dir(),
+            self.backups_dir(),
+            self.locks_dir(),
         ] {
             fs::create_dir_all(dir)?;
         }
+        Ok(())
+    }
+
+    /// 打开（或新建）消息库，把会话正文的真源切到 SQLite。
+    /// 老的 `chats/**/*.jsonl` 不会被删：第一次被读到时就地导入，
+    /// 之后只写库，文件留在原地当备份。
+    pub fn with_messages_db(
+        root: impl Into<PathBuf>,
+        db: Arc<MessageDb>,
+    ) -> Result<Self, StoreError> {
+        let mut store = Self::new(root)?;
+        store.messages = Some(db);
         Ok(store)
+    }
+
+    pub fn messages_db(&self) -> Option<&Arc<MessageDb>> {
+        self.messages.as_ref()
+    }
+
+    fn db(&self) -> Option<&MessageDb> {
+        self.messages.as_deref()
     }
 
     pub fn root(&self) -> &Path {
@@ -654,8 +704,32 @@ impl Store {
 
     // ---------- 聊天 ----------
 
-    pub fn list_chats(&self, character_id: &str) -> Result<Vec<String>, StoreError> {
-        let dir = self.chats_dir(character_id);
+    /// 逻辑地址 → 磁盘路径。消息库模式下这个路径只用来做导入和快照。
+    fn chat_file(&self, kind: ChatKind, owner_id: &str, chat_id: &str) -> PathBuf {
+        match kind {
+            ChatKind::Character => self.chat_path(owner_id, chat_id),
+            ChatKind::Group => self.group_chat_path(owner_id, chat_id),
+        }
+    }
+
+    fn kind_of_dir(kind: &str) -> ChatKind {
+        if kind == "groups" {
+            ChatKind::Group
+        } else {
+            ChatKind::Character
+        }
+    }
+
+    /// 对外（接口、缓存键）用的会话种类名。
+    fn kind_key(kind: ChatKind) -> &'static str {
+        match kind {
+            ChatKind::Character => "character",
+            ChatKind::Group => "group",
+        }
+    }
+
+    /// 列一个目录下的 `.jsonl` 会话名。
+    fn list_chat_files(&self, dir: &Path) -> Result<Vec<String>, StoreError> {
         if !dir.exists() {
             return Ok(Vec::new());
         }
@@ -675,12 +749,71 @@ impl Store {
         Ok(out)
     }
 
+    /// 消息库模式下读一份会话；库里没有就退回文件并**就地迁移**进库。
+    /// 迁移是「读一次、写一次库」，用户不用手动跑命令，老数据也照常打开。
+    fn load_chat_backed(
+        &self,
+        kind: ChatKind,
+        owner_id: &str,
+        chat_id: &str,
+    ) -> Result<ChatFile, StoreError> {
+        let owner = safe_id(owner_id);
+        let chat_id = safe_id(chat_id);
+        let Some(db) = self.db() else {
+            unreachable!("load_chat_backed 只在消息库模式下调用");
+        };
+        if let Some(chat) = db.load_chat(kind, &owner, &chat_id)? {
+            return Ok(chat);
+        }
+        let path = self.chat_file(kind, &owner, &chat_id);
+        match fs::read(&path) {
+            Ok(_) => {
+                // 用只读版本：迁移只往库里写，不去改写用户的 JSONL。
+                let chat = read_chat_file(&path)?;
+                db.replace_chat(kind, &owner, &chat_id, &chat)?;
+                Ok(chat)
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(ChatFile::default()),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// 消息库模式下写一份会话（整份覆盖）。
+    fn save_chat_backed(
+        &self,
+        kind: ChatKind,
+        owner_id: &str,
+        chat_id: &str,
+        chat: &ChatFile,
+    ) -> Result<(), StoreError> {
+        let Some(db) = self.db() else {
+            return write_chat_file(&self.chat_file(kind, owner_id, chat_id), chat);
+        };
+        db.replace_chat(kind, &safe_id(owner_id), &safe_id(chat_id), chat)
+    }
+
+    pub fn list_chats(&self, character_id: &str) -> Result<Vec<String>, StoreError> {
+        let mut out = self.list_chat_files(&self.chats_dir(character_id))?;
+        if let Some(db) = self.db() {
+            for id in db.list_chats(ChatKind::Character, &safe_id(character_id))? {
+                if !out.iter().any(|known| known == &id) {
+                    out.push(id);
+                }
+            }
+            out.sort();
+        }
+        Ok(out)
+    }
+
     pub fn load_chat(&self, character_id: &str, chat_id: &str) -> Result<ChatFile, StoreError> {
+        if self.db().is_some() {
+            return self.load_chat_backed(ChatKind::Character, character_id, chat_id);
+        }
         let path = self.chat_path(character_id, chat_id);
         // 直接读、按 NotFound 回退，避免 `exists()` 与 `read` 之间的窗口：
         // 并发写正在 rename 时，中间的“文件不存在”不能当成错误。
         match fs::read(&path) {
-            Ok(bytes) => parse_chat_bytes(&bytes),
+            Ok(_) => load_session_file(&path),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(ChatFile::default()),
             Err(err) => Err(err.into()),
         }
@@ -717,93 +850,333 @@ impl Store {
     ) -> Result<Vec<ChatSearchHit>, StoreError> {
         let mut hits = Vec::new();
         for card in self.list_characters()? {
-            for chat_id in self.list_chats(&card.id)? {
-                let path = self.chat_path(&card.id, &chat_id);
-                let updated_at_ms = file_mtime_ms(&path);
-                if let Some(query) = query {
-                    let owner = ChatRef {
-                        kind: "character",
-                        character_id: Some(card.id.clone()),
-                        group_id: None,
-                        chat_id: chat_id.clone(),
-                        owner_name: card.name.clone(),
-                        updated_at_ms,
-                    };
-                    if let Some(hit) = self.search_chat_index(&path, query, owner) {
-                        hits.push(hit);
-                    }
-                    continue;
-                }
-                // 最近会话列表只需要 header（标题、hidden）和文件时间；
-                // 搜索才需要读完整消息。旧实现连 recent 也逐条解析全文，
-                // 冷启动时要扫几百个会话文件。
-                let (header, hidden) = read_chat_header(&path)?;
-                if hidden {
-                    continue;
-                }
-                let title = chat_title(&header, &chat_id);
-                hits.push(ChatSearchHit {
-                    kind: "character".into(),
-                    character_id: Some(card.id.clone()),
-                    group_id: None,
-                    chat_id,
-                    title,
-                    owner_name: card.name.clone(),
-                    message_index: 0,
-                    matched_messages: 0,
-                    snippet: String::new(),
-                    updated_at_ms,
-                });
-                if hits.len() >= limit * 4 {
-                    continue;
-                }
-            }
+            hits.extend(self.owner_chat_hits(
+                ChatKind::Character,
+                &card.id,
+                &card.name,
+                query,
+                limit,
+            )?);
         }
         for group in self.list_groups()? {
-            for chat_id in self.list_group_chats(&group.id)? {
-                let path = self.group_chat_path(&group.id, &chat_id);
-                let updated_at_ms = file_mtime_ms(&path);
-                if let Some(query) = query {
-                    let owner = ChatRef {
-                        kind: "group",
-                        character_id: None,
-                        group_id: Some(group.id.clone()),
-                        chat_id: chat_id.clone(),
-                        owner_name: group.name.clone(),
-                        updated_at_ms,
-                    };
-                    if let Some(hit) = self.search_chat_index(&path, query, owner) {
-                        hits.push(hit);
-                    }
-                    continue;
-                }
-                let (header, hidden) = read_chat_header(&path)?;
-                if hidden {
-                    continue;
-                }
-                let title = chat_title(&header, &chat_id);
-                hits.push(ChatSearchHit {
-                    kind: "group".into(),
-                    character_id: None,
-                    group_id: Some(group.id.clone()),
-                    chat_id,
-                    title,
-                    owner_name: group.name.clone(),
-                    message_index: 0,
-                    matched_messages: 0,
-                    snippet: String::new(),
-                    updated_at_ms,
-                });
-            }
+            hits.extend(self.owner_chat_hits(
+                ChatKind::Group,
+                &group.id,
+                &group.name,
+                query,
+                limit,
+            )?);
         }
         Ok(hits)
     }
 
-    /// 走常驻正文索引检索一个会话。文件没了或解析不了就跳过，
-    /// 不让一个坏文件把整次检索带崩。
-    fn search_chat_index(&self, path: &Path, query: &str, owner: ChatRef) -> Option<ChatSearchHit> {
+    /// 一个角色/群下面的所有会话摘要。搜正文时走常驻索引，列最近会话时
+    /// 只读 header——两者都不需要把整份会话解析进内存。
+    fn owner_chat_hits(
+        &self,
+        kind: ChatKind,
+        owner_id: &str,
+        owner_name: &str,
+        query: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<ChatSearchHit>, StoreError> {
+        let chat_ids = match kind {
+            ChatKind::Character => self.list_chats(owner_id)?,
+            ChatKind::Group => self.list_group_chats(owner_id)?,
+        };
+        let kind_str = if kind == ChatKind::Group {
+            "group"
+        } else {
+            "character"
+        };
+        let mut hits = Vec::new();
+        for chat_id in chat_ids {
+            let path = self.chat_file(kind, owner_id, &chat_id);
+            let updated_at_ms = self.chat_updated_at(kind, owner_id, &chat_id, &path);
+            let owner = ChatRef {
+                kind: kind_str,
+                character_id: (kind == ChatKind::Character).then(|| owner_id.to_string()),
+                group_id: (kind == ChatKind::Group).then(|| owner_id.to_string()),
+                chat_id: chat_id.clone(),
+                owner_name: owner_name.to_string(),
+                updated_at_ms,
+            };
+            if let Some(query) = query {
+                if let Some(hit) = self.search_chat_index(kind, owner_id, &path, query, owner) {
+                    hits.push(hit);
+                }
+                continue;
+            }
+            // 最近会话列表只需要 header（标题、hidden）和时间；
+            // 搜索才需要读完整消息。旧实现连 recent 也逐条解析全文，
+            // 冷启动时要扫几百个会话文件。
+            let (header, hidden) = self.chat_header(kind, owner_id, &chat_id, &path)?;
+            if hidden {
+                continue;
+            }
+            let title = chat_title(&header, &chat_id);
+            if hits.len() >= limit.saturating_mul(4) {
+                break;
+            }
+            hits.push(ChatSearchHit {
+                kind: kind_str.to_string(),
+                character_id: owner.character_id.clone(),
+                group_id: owner.group_id.clone(),
+                chat_id,
+                title,
+                owner_name: owner_name.to_string(),
+                message_index: 0,
+                matched_messages: 0,
+                snippet: String::new(),
+                updated_at_ms,
+            });
+        }
+        Ok(hits)
+    }
+
+    /// 会话的更新时间：消息库写在 `chat_meta` 里，文件模式用 mtime。
+    fn chat_updated_at(&self, kind: ChatKind, owner_id: &str, chat_id: &str, path: &Path) -> u64 {
+        if let Some(db) = self.db()
+            && let Ok(Some((_, updated_at_ms, _))) =
+                db.meta(kind, &safe_id(owner_id), &safe_id(chat_id))
+        {
+            return updated_at_ms;
+        }
+        file_mtime_ms(path)
+    }
+
+    /// 分页的公共实现：消息库模式走 SQL，文件模式用调用方给的整份读取函数切片。
+    fn page_of(
+        &self,
+        kind: ChatKind,
+        owner_id: &str,
+        chat_id: &str,
+        offset: usize,
+        limit: usize,
+        load_file: impl FnOnce() -> Result<ChatFile, StoreError>,
+    ) -> Result<ChatPage, StoreError> {
+        let limit = limit.clamp(1, 2000);
+        if self.db().is_some() {
+            self.ensure_db_chat(kind, owner_id, chat_id)?;
+            let owner = safe_id(owner_id);
+            let chat = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            let (_, _, header) = db
+                .meta(kind, &owner, &chat)?
+                .ok_or_else(|| StoreError::NotFound(format!("会话 {chat_id}")))?;
+            let total = db.count(kind, &owner, &chat)?;
+            let offset = offset.min(total);
+            let rows = db.page(kind, &owner, &chat, offset, limit)?;
+            return Ok(ChatPage {
+                header,
+                total,
+                offset,
+                messages: rows.into_iter().map(|(_, message)| message).collect(),
+            });
+        }
+        let chat = load_file()?;
+        let total = chat.messages.len();
+        let offset = offset.min(total);
+        let messages = chat.messages.into_iter().skip(offset).take(limit).collect();
+        Ok(ChatPage {
+            header: chat.header,
+            total,
+            offset,
+            messages,
+        })
+    }
+
+    /// 最后 `limit` 条。首屏用它：不用先知道总数就能一次拿到位。
+    fn tail_of(
+        &self,
+        kind: ChatKind,
+        owner_id: &str,
+        chat_id: &str,
+        limit: usize,
+        load_file: impl FnOnce() -> Result<ChatFile, StoreError>,
+    ) -> Result<ChatPage, StoreError> {
+        let limit = limit.clamp(1, 2000);
+        if self.db().is_none() {
+            let chat = load_file()?;
+            let total = chat.messages.len();
+            let offset = total.saturating_sub(limit);
+            let messages = chat.messages.into_iter().skip(offset).collect();
+            return Ok(ChatPage {
+                header: chat.header,
+                total,
+                offset,
+                messages,
+            });
+        }
+        self.ensure_db_chat(kind, owner_id, chat_id)?;
+        let total = {
+            let db = self.db().expect("已确认在消息库模式");
+            db.count(kind, &safe_id(owner_id), &safe_id(chat_id))?
+        };
+        let offset = total.saturating_sub(limit);
+        self.page_of(kind, owner_id, chat_id, offset, limit, load_file)
+    }
+
+    /// 只读会话 header（标题、变量、`settings`）。消息库模式完全不碰消息行，
+    /// 文件模式只解析第一行。`memory_summary`、`vector_memory_enabled` 这类
+    /// 只在 settings 里的东西走这里——别为了一个开关把几十万条正文读一遍。
+    pub fn load_chat_header(&self, character_id: &str, chat_id: &str) -> Result<Value, StoreError> {
+        self.header_of(ChatKind::Character, character_id, chat_id)
+    }
+
+    /// 群会话的 header，语义同 `load_chat_header`。
+    pub fn load_group_chat_header(
+        &self,
+        group_id: &str,
+        chat_id: &str,
+    ) -> Result<Value, StoreError> {
+        self.header_of(ChatKind::Group, group_id, chat_id)
+    }
+
+    fn header_of(
+        &self,
+        kind: ChatKind,
+        owner_id: &str,
+        chat_id: &str,
+    ) -> Result<Value, StoreError> {
+        let path = self.chat_file(kind, owner_id, chat_id);
+        if let Some(db) = self.db() {
+            let owner = safe_id(owner_id);
+            let chat = safe_id(chat_id);
+            // 老会话还躺在 JSONL 里：先搬进库，和读消息时一个路子。
+            if db.meta(kind, &owner, &chat)?.is_none() {
+                self.load_chat_backed(kind, &owner, &chat)?;
+            }
+        }
+        let (header, _) = self.chat_header(kind, owner_id, chat_id, &path)?;
+        Ok(header)
+    }
+
+    /// 会话的一段消息，语义同 `load_chat_page`。
+    pub fn load_chat_page(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ChatPage, StoreError> {
+        self.page_of(
+            ChatKind::Character,
+            character_id,
+            chat_id,
+            offset,
+            limit,
+            || self.load_chat(character_id, chat_id),
+        )
+    }
+
+    /// 会话最后 `limit` 条。首屏就该用这个：不用先知道总数，一次请求就能
+    /// 把「最近的几百条」拿到，剩下的点“更早”再往前翻。
+    pub fn load_chat_tail(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        limit: usize,
+    ) -> Result<ChatPage, StoreError> {
+        self.tail_of(ChatKind::Character, character_id, chat_id, limit, || {
+            self.load_chat(character_id, chat_id)
+        })
+    }
+
+    /// 群会话的一段消息，语义同 `load_chat_page`。
+    pub fn load_group_chat_page(
+        &self,
+        group_id: &str,
+        chat_id: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ChatPage, StoreError> {
+        self.page_of(ChatKind::Group, group_id, chat_id, offset, limit, || {
+            self.load_group_chat(group_id, chat_id)
+        })
+    }
+
+    /// 群会话最后 `limit` 条。群聊首屏也走这个，不再整份读。
+    pub fn load_group_chat_tail(
+        &self,
+        group_id: &str,
+        chat_id: &str,
+        limit: usize,
+    ) -> Result<ChatPage, StoreError> {
+        self.tail_of(ChatKind::Group, group_id, chat_id, limit, || {
+            self.load_group_chat(group_id, chat_id)
+        })
+    }
+
+    /// 会话 header 与 hidden 标记。消息库模式直接读 `chat_meta.header`，
+    /// 不为了一个标题把几万条消息读出来。
+    fn chat_header(
+        &self,
+        kind: ChatKind,
+        owner_id: &str,
+        chat_id: &str,
+        path: &Path,
+    ) -> Result<(Value, bool), StoreError> {
+        if let Some(db) = self.db()
+            && let Some((_, _, header)) = db.meta(kind, &safe_id(owner_id), &safe_id(chat_id))?
+        {
+            let hidden = header
+                .get("settings")
+                .and_then(|settings| settings.get("hidden"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            return Ok((header, hidden));
+        }
+        read_chat_header(path)
+    }
+
+    /// 走常驻正文索引检索一个会话。会话没了或解析不了就跳过，
+    /// 不让一个坏会话把整次检索带崩。
+    fn search_chat_index(
+        &self,
+        kind: ChatKind,
+        owner_id: &str,
+        path: &Path,
+        query: &str,
+        owner: ChatRef,
+    ) -> Option<ChatSearchHit> {
         let mut cache = memory_guard(&self.search_cache);
-        cache.search(path, query, owner)
+        if let Some(db) = self.db() {
+            let owner_id = safe_id(owner_id);
+            let chat_id = safe_id(&owner.chat_id);
+            // 还没搬进库的老会话先就地迁移，否则搜索会「看不见」它。
+            let mut meta = db.meta(kind, &owner_id, &chat_id).ok().flatten();
+            if meta.is_none() {
+                self.load_chat_backed(kind, &owner_id, &chat_id).ok()?;
+                meta = db.meta(kind, &owner_id, &chat_id).ok().flatten();
+            }
+            let (revision, _, _) = meta?;
+            let count = db.count(kind, &owner_id, &chat_id).ok().unwrap_or(0) as u64;
+            let key = format!("{}:{owner_id}:{chat_id}", Self::kind_key(kind));
+            let db = self.messages.clone()?;
+            let chat_id_for_load = chat_id.clone();
+            return cache.search(
+                &key,
+                Stamp::new(revision, count),
+                move || {
+                    db.load_chat(kind, &owner_id, &chat_id_for_load)
+                        .ok()
+                        .flatten()
+                },
+                query,
+                owner,
+            );
+        }
+        let stamp = Stamp::of_file(path)?;
+        let key = path.display().to_string();
+        let path = path.to_path_buf();
+        cache.search(
+            &key,
+            stamp,
+            move || read_chat_file(&path).ok(),
+            query,
+            owner,
+        )
     }
 
     /// 缓存规模，供诊断接口读取（会话数、缓存字符数）。
@@ -817,7 +1190,7 @@ impl Store {
         chat_id: &str,
         chat: &ChatFile,
     ) -> Result<(), StoreError> {
-        write_chat_file(&self.chat_path(character_id, chat_id), chat)
+        self.save_chat_backed(ChatKind::Character, character_id, chat_id, chat)
     }
 
     /// 显式给当前会话留一份快照。批量改消息、覆盖整份会话前调用；
@@ -833,6 +1206,13 @@ impl Store {
         character_id: &str,
         chat_id: &str,
     ) -> Result<Vec<u8>, StoreError> {
+        if let Some(db) = self.db() {
+            let owner = safe_id(character_id);
+            let chat = safe_id(chat_id);
+            if let Some(text) = db.export_jsonl(ChatKind::Character, &owner, &chat)? {
+                return Ok(text.into_bytes());
+            }
+        }
         let path = self.chat_path(character_id, chat_id);
         if !path.exists() {
             return Err(StoreError::NotFound(format!("会话 {chat_id}")));
@@ -842,6 +1222,17 @@ impl Store {
 
     /// 会话文件是否已存在（按 safe_id 清洗后的名字算）。
     pub fn chat_exists(&self, character_id: &str, chat_id: &str) -> bool {
+        if let Some(db) = self.db()
+            && db
+                .exists(
+                    ChatKind::Character,
+                    &safe_id(character_id),
+                    &safe_id(chat_id),
+                )
+                .unwrap_or(false)
+        {
+            return true;
+        }
         self.chat_path(character_id, chat_id).exists()
     }
 
@@ -854,7 +1245,19 @@ impl Store {
         owner_id: &str,
         chat_id: &str,
     ) -> Result<(), StoreError> {
-        if !path.is_file() {
+        // 消息库模式下会话可能已经不在文件里（迁移后只写库），
+        // 直接 copy 会留一份过期内容，所以从库里导出一份 JSONL。
+        let exported = match self.db() {
+            Some(db) => db
+                .export_jsonl(
+                    Self::kind_of_dir(kind),
+                    &safe_id(owner_id),
+                    &safe_id(chat_id),
+                )?
+                .map(String::into_bytes),
+            None => None,
+        };
+        if exported.is_none() && !path.is_file() {
             return Ok(());
         }
         let dir = self
@@ -870,7 +1273,12 @@ impl Store {
             std::process::id(),
             Uuid::new_v4().simple()
         ));
-        fs::copy(path, &target)?;
+        match exported {
+            Some(bytes) => atomic_write(&target, &bytes)?,
+            None => {
+                fs::copy(path, &target)?;
+            }
+        }
         self.prune_chat_snapshots(&dir)?;
         Ok(())
     }
@@ -894,6 +1302,85 @@ impl Store {
         Ok(())
     }
 
+    /// 某条会话的快照目录：`chat-snapshots/<kind>/<owner>/`。
+    fn chat_snapshots_dir(&self, kind: &str, owner_id: &str) -> PathBuf {
+        self.root
+            .join("chat-snapshots")
+            .join(kind)
+            .join(safe_id(owner_id))
+    }
+
+    /// 列出一条会话留下的快照，按时间从新到旧。
+    ///
+    /// 快照是覆盖类操作（删除、回滚、导入、恢复）自动留的，文件名形如
+    /// `<会话>-<毫秒时间戳>-<进程号>-<uuid>.jsonl`，id 直接用文件主干。
+    pub fn list_chat_snapshots(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+    ) -> Result<Vec<ChatSnapshotInfo>, StoreError> {
+        let dir = self.chat_snapshots_dir("characters", character_id);
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let prefix = format!("{}-", safe_id(chat_id));
+        let mut out = Vec::new();
+        for entry in fs::read_dir(&dir)? {
+            let path = entry?.path();
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
+                continue;
+            }
+            // 只认属于这条会话的快照：同目录下还躺着别的会话的快照。
+            if !stem.starts_with(&prefix) {
+                continue;
+            }
+            let created_at_ms = stem[prefix.len()..]
+                .split('-')
+                .next()
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            out.push(ChatSnapshotInfo {
+                id: stem.to_string(),
+                created_at_ms,
+                bytes: fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0),
+            });
+        }
+        out.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms).then(b.id.cmp(&a.id)));
+        Ok(out)
+    }
+
+    /// 用某个快照覆盖回会话。覆盖前先给当前状态留一份快照，恢复本身也能反悔。
+    pub fn restore_chat_snapshot(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        snapshot_id: &str,
+    ) -> Result<ChatFile, StoreError> {
+        let id = snapshot_id.trim();
+        if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
+            return Err(StoreError::NotFound(format!("快照 {snapshot_id}")));
+        }
+        let prefix = format!("{}-", safe_id(chat_id));
+        if !id.starts_with(&prefix) {
+            return Err(StoreError::NotFound(format!("快照 {snapshot_id}")));
+        }
+        let source = self
+            .chat_snapshots_dir("characters", character_id)
+            .join(format!("{id}.jsonl"));
+        if !source.is_file() {
+            return Err(StoreError::NotFound(format!("快照 {snapshot_id}")));
+        }
+        let path = self.chat_path(character_id, chat_id);
+        self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
+        // 复用写入路径：先落到临时文件再 rename，中途断电不会留下半截会话。
+        let chat = parse_chat_bytes(&fs::read(&source)?)?;
+        self.save_chat_backed(ChatKind::Character, character_id, chat_id, &chat)?;
+        Ok(chat)
+    }
+
     /// 导入 JSONL 聊天记录；`overwrite=false` 时拒绝覆盖已有会话。
     pub fn import_chat_bytes(
         &self,
@@ -903,14 +1390,16 @@ impl Store {
         overwrite: bool,
     ) -> Result<ChatFile, StoreError> {
         let path = self.chat_path(character_id, chat_id);
-        if path.exists() && !overwrite {
+        let exists = self.chat_exists(character_id, chat_id);
+        if exists && !overwrite {
             return Err(StoreError::Conflict(format!("会话 {chat_id}")));
         }
-        let chat = ensure_importable_chat(parse_chat_bytes(bytes)?)?;
-        if path.exists() {
+        let mut chat = ensure_importable_chat(parse_chat_bytes(bytes)?)?;
+        backfill_message_ids(&mut chat);
+        if exists {
             self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
         }
-        write_chat_file(&path, &chat)?;
+        self.save_chat_backed(ChatKind::Character, character_id, chat_id, &chat)?;
         Ok(chat)
     }
     /// 重命名会话文件，返回清洗后的新 id。已有同名会话时拒绝覆盖。
@@ -920,13 +1409,26 @@ impl Store {
         chat_id: &str,
         new_name: &str,
     ) -> Result<String, StoreError> {
-        let from = self.chat_path(character_id, chat_id);
-        if !from.exists() {
-            return Err(StoreError::NotFound(format!("会话 {chat_id}")));
-        }
         let new_id = safe_id(new_name);
         if new_id.is_empty() {
             return Err(StoreError::Card("会话名不能为空".into()));
+        }
+        if let Some(db) = self.db() {
+            let owner = safe_id(character_id);
+            let old = safe_id(chat_id);
+            if !db.exists(ChatKind::Character, &owner, &old)? {
+                return Err(StoreError::NotFound(format!("会话 {chat_id}")));
+            }
+            if new_id != old && db.exists(ChatKind::Character, &owner, &new_id)? {
+                return Err(StoreError::Conflict(format!("会话 {new_id}")));
+            }
+            db.rename_chat(ChatKind::Character, &owner, &old, &new_id)?;
+            self.after_rename(character_id, &old, &new_id)?;
+            return Ok(new_id);
+        }
+        let from = self.chat_path(character_id, chat_id);
+        if !from.exists() {
+            return Err(StoreError::NotFound(format!("会话 {chat_id}")));
         }
         let to = self.chat_path(character_id, &new_id);
         if to.exists() && from != to {
@@ -935,6 +1437,17 @@ impl Store {
         fs::rename(&from, &to)?;
         // 向量索引和对话记忆跟着会话走；这两类副产物损坏或不存在都不影响
         // 主聊天文件重命名，但记忆必须改 scope，否则会继续写到旧会话下。
+        self.after_rename(character_id, chat_id, &new_id)?;
+        Ok(new_id)
+    }
+
+    /// 会话改名后，把跟着它走的副产物（向量索引、chat scope 记忆）搬到新名字下。
+    fn after_rename(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        new_id: &str,
+    ) -> Result<(), StoreError> {
         let old_vector = self
             .vectors_dir()
             .join(safe_id(character_id))
@@ -942,23 +1455,33 @@ impl Store {
         let new_vector = self
             .vectors_dir()
             .join(safe_id(character_id))
-            .join(format!("{}.json", safe_id(&new_id)));
+            .join(format!("{}.json", safe_id(new_id)));
         if old_vector.exists() {
             let _ = fs::rename(old_vector, new_vector);
         }
-        self.move_chat_memory(character_id, chat_id, &new_id)?;
-        Ok(new_id)
+        self.move_chat_memory(character_id, chat_id, new_id)?;
+        Ok(())
     }
 
     /// 删除会话及其向量索引和 chat scope 记忆；索引/记忆删除失败不阻塞
     /// 会话删除，因为主聊天文件才是用户看到的真源。
     pub fn delete_chat(&self, character_id: &str, chat_id: &str) -> Result<(), StoreError> {
         let path = self.chat_path(character_id, chat_id);
-        if !path.exists() {
+        let exists = self.chat_exists(character_id, chat_id);
+        if !exists {
             return Err(StoreError::NotFound(format!("会话 {chat_id}")));
         }
         self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
-        fs::remove_file(path)?;
+        if let Some(db) = self.db() {
+            db.delete_chat(
+                ChatKind::Character,
+                &safe_id(character_id),
+                &safe_id(chat_id),
+            )?;
+        }
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
         let vector = self
             .vectors_dir()
             .join(safe_id(character_id))
@@ -982,6 +1505,30 @@ impl Store {
         Ok(chat)
     }
 
+    /// 消息库模式下追加/改单条之前，先确认库里已经有这个会话的元数据：
+    /// 老会话还躺在 JSONL 里时先就地迁移，全新会话则补一条默认 header。
+    fn ensure_db_chat(
+        &self,
+        kind: ChatKind,
+        owner_id: &str,
+        chat_id: &str,
+    ) -> Result<(), StoreError> {
+        let Some(db) = self.db() else {
+            return Ok(());
+        };
+        let owner = safe_id(owner_id);
+        let chat_id = safe_id(chat_id);
+        if db.exists(kind, &owner, &chat_id)? {
+            return Ok(());
+        }
+        let path = self.chat_file(kind, &owner, &chat_id);
+        if path.is_file() {
+            let chat = read_chat_file(&path)?;
+            return db.replace_chat(kind, &owner, &chat_id, &chat);
+        }
+        db.put_header(kind, &owner, &chat_id, &ChatFile::default().header)
+    }
+
     /// 只追加一条消息行。聊天文件本身是 JSONL，追加一行就是合法文件：
     /// 不重读历史、不重写已有内容，单轮落盘成本与历史长度无关。
     /// header 不受影响，所以变量/计时世界书这类 header 变更仍走 `save_chat`。
@@ -991,6 +1538,12 @@ impl Store {
         chat_id: &str,
         message: &ChatMessage,
     ) -> Result<(), StoreError> {
+        if let Some(db) = self.db() {
+            let kind = ChatKind::Character;
+            self.ensure_db_chat(kind, character_id, chat_id)?;
+            db.append(kind, &safe_id(character_id), &safe_id(chat_id), message)?;
+            return Ok(());
+        }
         let path = self.chat_path(character_id, chat_id);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -1009,6 +1562,50 @@ impl Store {
         Ok(())
     }
 
+    /// 改一条，只回改完的这一条和改动后的总条数。
+    ///
+    /// `update_message` 为了兼容老调用方会整份读回来；前端改一个字只要那一条，
+    /// 这里在库模式下是「读一行、写一行、数一下」，不再把几万条重读一遍。
+    ///
+    /// 改写正文、切候选项这类操作**不留快照**：删掉/回滚才是真丢数据，改字改坏了
+    /// 重新打一遍就行。会话上万条以后，一份快照等于导一次整份 JSONL，为改错字
+    /// 写一份上 G 的备份不划算。
+    pub fn update_message_one<F>(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        index: usize,
+        update: F,
+    ) -> Result<(ChatMessage, usize), StoreError>
+    where
+        F: FnOnce(&mut ChatMessage),
+    {
+        if self.db().is_some() {
+            let kind = ChatKind::Character;
+            self.ensure_db_chat(kind, character_id, chat_id)?;
+            let owner = safe_id(character_id);
+            let chat = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            let Some(mut message) = db.message_at(kind, &owner, &chat, index)? else {
+                return Err(StoreError::NotFound(format!("消息 {index}")));
+            };
+            update(&mut message);
+            db.put_at(kind, &owner, &chat, index, &message)?;
+            let total = db.count(kind, &owner, &chat)?;
+            return Ok((message, total));
+        }
+        let mut chat = self.load_chat(character_id, chat_id)?;
+        let message = chat
+            .messages
+            .get_mut(index)
+            .ok_or_else(|| StoreError::NotFound(format!("消息 {index}")))?;
+        update(message);
+        let updated = message.clone();
+        let total = chat.messages.len();
+        self.save_chat(character_id, chat_id, &chat)?;
+        Ok((updated, total))
+    }
+
     pub fn update_message<F>(
         &self,
         character_id: &str,
@@ -1019,13 +1616,24 @@ impl Store {
     where
         F: FnOnce(&mut ChatMessage),
     {
+        if self.db().is_some() {
+            let kind = ChatKind::Character;
+            self.ensure_db_chat(kind, character_id, chat_id)?;
+            let owner = safe_id(character_id);
+            let chat = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            let Some(mut message) = db.message_at(kind, &owner, &chat, index)? else {
+                return Err(StoreError::NotFound(format!("消息 {index}")));
+            };
+            update(&mut message);
+            db.put_at(kind, &owner, &chat, index, &message)?;
+            return self.load_chat(character_id, chat_id);
+        }
         let mut chat = self.load_chat(character_id, chat_id)?;
         if index >= chat.messages.len() {
             return Err(StoreError::NotFound(format!("消息 {index}")));
         }
-        // 先留旧文件快照，再改内存并落盘；快照失败就不写，避免误改不可回滚。
-        let path = self.chat_path(character_id, chat_id);
-        self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
+        // 改字不留快照：真丢数据的是删除和回滚，那里才留。
         let message = chat
             .messages
             .get_mut(index)
@@ -1041,6 +1649,20 @@ impl Store {
         chat_id: &str,
         index: usize,
     ) -> Result<ChatFile, StoreError> {
+        if self.db().is_some() {
+            let kind = ChatKind::Character;
+            self.ensure_db_chat(kind, character_id, chat_id)?;
+            let owner = safe_id(character_id);
+            let chat = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            if db.message_at(kind, &owner, &chat, index)?.is_none() {
+                return Err(StoreError::NotFound(format!("消息 {index}")));
+            }
+            let path = self.chat_path(character_id, chat_id);
+            self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
+            db.delete_at(kind, &owner, &chat, index)?;
+            return self.load_chat(character_id, chat_id);
+        }
         let mut chat = self.load_chat(character_id, chat_id)?;
         if index >= chat.messages.len() {
             return Err(StoreError::NotFound(format!("消息 {index}")));
@@ -1048,6 +1670,88 @@ impl Store {
         let path = self.chat_path(character_id, chat_id);
         self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
         chat.messages.remove(index);
+        self.save_chat(character_id, chat_id, &chat)?;
+        Ok(chat)
+    }
+
+    /// 按消息 id 找下标。`raw` 也接受旧数据的 `idx-<下标>` 兜底写法；
+    /// 找不到返回 `None`，由调用方决定是 400 还是 404。
+    pub fn message_index_by_id(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        raw: &str,
+    ) -> Result<Option<usize>, StoreError> {
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        if self.db().is_some() {
+            let kind = ChatKind::Character;
+            let owner = safe_id(character_id);
+            let chat = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            if let Some(index) = db.index_of_id(kind, &owner, &chat, raw)? {
+                return Ok(Some(index));
+            }
+            // 旧数据的 `idx-<下标>` 兜底：只在真的存在这个下标时才算命中。
+            let Some(rest) = raw.strip_prefix("idx-") else {
+                return Ok(None);
+            };
+            let Some(index) = rest.parse::<usize>().ok() else {
+                return Ok(None);
+            };
+            if db.message_at(kind, &owner, &chat, index)?.is_some() {
+                return Ok(Some(index));
+            }
+            return Ok(None);
+        }
+        let chat = self.load_chat(character_id, chat_id)?;
+        Ok(chat
+            .messages
+            .iter()
+            .enumerate()
+            .find(|(index, message)| message.matches_id(raw, *index))
+            .map(|(index, _)| index))
+    }
+
+    /// 回到第 `keep_through` 条消息（含），后面的消息全部丢弃。
+    /// 落盘前先留快照，快照失败就中止，不能为了回滚把原会话静默截掉。
+    /// 已经在末尾时原样返回，不写盘也不产生快照。
+    pub fn rollback_chat(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        keep_through: usize,
+    ) -> Result<ChatFile, StoreError> {
+        if self.db().is_some() {
+            let kind = ChatKind::Character;
+            self.ensure_db_chat(kind, character_id, chat_id)?;
+            let owner = safe_id(character_id);
+            let chat = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            let len = db.count(kind, &owner, &chat)?;
+            if keep_through >= len {
+                return Err(StoreError::NotFound(format!("消息 {keep_through}")));
+            }
+            if keep_through + 1 == len {
+                return self.load_chat(character_id, chat_id);
+            }
+            let path = self.chat_path(character_id, chat_id);
+            self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
+            db.truncate_after(kind, &owner, &chat, keep_through)?;
+            return self.load_chat(character_id, chat_id);
+        }
+        let mut chat = self.load_chat(character_id, chat_id)?;
+        if keep_through >= chat.messages.len() {
+            return Err(StoreError::NotFound(format!("消息 {keep_through}")));
+        }
+        if keep_through + 1 == chat.messages.len() {
+            return Ok(chat);
+        }
+        let path = self.chat_path(character_id, chat_id);
+        self.snapshot_chat_file(&path, "characters", character_id, chat_id)?;
+        chat.messages.truncate(keep_through + 1);
         self.save_chat(character_id, chat_id, &chat)?;
         Ok(chat)
     }
@@ -1089,16 +1793,13 @@ impl Store {
             n += 1;
         }
 
-        let mut branch = ChatFile {
-            header: chat.header.clone(),
-            messages: chat.messages[..=message_index].to_vec(),
-            ..Default::default()
-        };
-        if !branch.header.is_object() {
-            branch.header = serde_json::json!({});
+        // 分支 header 在源 header 上加三条标记：主会话、完整性校验、分叉点。
+        let mut header = chat.header.clone();
+        if !header.is_object() {
+            header = serde_json::json!({});
         }
-        let header = branch.header.as_object_mut().expect("header 已确保为对象");
-        let metadata = header
+        let header_obj = header.as_object_mut().expect("header 已确保为对象");
+        let metadata = header_obj
             .entry("chat_metadata")
             .or_insert_with(|| serde_json::json!({}));
         if !metadata.is_object() {
@@ -1113,6 +1814,8 @@ impl Store {
             serde_json::json!(Uuid::new_v4().to_string()),
         );
         metadata.insert("branch_name".into(), serde_json::json!(name));
+        // 记下分叉点，前端画检查点链时不用靠"分支当前长度"倒推（分支之后还会变长）。
+        metadata.insert("branch_index".into(), serde_json::json!(message_index));
         // 先把能确定在分支点之前的记忆复制到新会话；没有消息范围的旧记忆
         // 只在从最后一条分支时复制，避免把“未来事实”带进早期分支。
         let branch_is_at_tail = message_index + 1 == chat.messages.len();
@@ -1123,11 +1826,61 @@ impl Store {
             message_index,
             branch_is_at_tail,
         )?;
-        if let Err(err) = self.save_chat(character_id, &name, &branch) {
+        let branch = match self.db() {
+            // 库里直接复制前缀，不用把整份会话读进内存再写一遍。
+            Some(db) => {
+                let kind = ChatKind::Character;
+                let owner = safe_id(character_id);
+                match db.clone_prefix(kind, &owner, &safe_id(chat_id), &name, Some(message_index)) {
+                    Ok(mut branch) => {
+                        branch.header = header;
+                        branch
+                    }
+                    Err(err) => {
+                        if copied > 0 {
+                            let _ = self.delete_chat_memory(character_id, &name);
+                        }
+                        return Err(err);
+                    }
+                }
+            }
+            None => ChatFile {
+                header,
+                messages: chat.messages[..=message_index].to_vec(),
+                ..Default::default()
+            },
+        };
+        if let Err(err) = self.save_chat_backed(ChatKind::Character, character_id, &name, &branch) {
             if copied > 0 {
                 let _ = self.delete_chat_memory(character_id, &name);
             }
             return Err(err);
+        }
+
+        // 源消息上记一笔分支名，检查点链从这里长出去。
+        if self.db().is_some() {
+            let kind = ChatKind::Character;
+            let owner = safe_id(character_id);
+            let source = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            if let Some(mut message) = db.message_at(kind, &owner, &source, message_index)? {
+                if !message.extra.is_object() {
+                    message.extra = serde_json::json!({});
+                }
+                let extra = message.extra.as_object_mut().expect("extra 已确保为对象");
+                let branches = extra
+                    .entry("branches")
+                    .or_insert_with(|| serde_json::json!([]));
+                if !branches.is_array() {
+                    *branches = serde_json::json!([]);
+                }
+                branches
+                    .as_array_mut()
+                    .expect("branches 已确保为数组")
+                    .push(serde_json::json!(name));
+                db.put_at(kind, &owner, &source, message_index, &message)?;
+            }
+            return Ok(name);
         }
 
         let mut source = chat;
@@ -1151,6 +1904,52 @@ impl Store {
             .push(serde_json::json!(name));
         self.save_chat(character_id, chat_id, &source)?;
         Ok(name)
+    }
+
+    /// 分支谱系：把该角色下所有会话汇总成一层节点，前端据此画"检查点链"。
+    ///
+    /// 主会话 `parent` 为空；分支从 `chat_metadata.main_chat` / `branch_index`
+    /// 取父会话和分叉点。老分支没有 `branch_index` 时 `branch_at` 为 `None`，
+    /// 仍然能挂到父会话下面。
+    pub fn chat_lineage(&self, character_id: &str) -> Result<Vec<ChatLineageNode>, StoreError> {
+        let mut nodes = Vec::new();
+        for chat_id in self.list_chats(character_id)? {
+            let Ok(chat) = self.load_chat(character_id, &chat_id) else {
+                continue;
+            };
+            let metadata = chat.header.get("chat_metadata");
+            let text = |key: &str| {
+                metadata
+                    .and_then(|value| value.get(key))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string)
+            };
+            nodes.push(ChatLineageNode {
+                chat_id,
+                branch_name: text("branch_name").unwrap_or_default(),
+                parent: text("main_chat"),
+                branch_at: metadata
+                    .and_then(|value| value.get("branch_index"))
+                    .and_then(Value::as_u64)
+                    .map(|index| index as usize),
+                messages: chat.messages.len(),
+                children: 0,
+            });
+        }
+        let parents: Vec<String> = nodes
+            .iter()
+            .filter_map(|node| node.parent.clone())
+            .collect();
+        for node in &mut nodes {
+            node.children = parents
+                .iter()
+                .filter(|parent| **parent == node.chat_id)
+                .count();
+        }
+        nodes.sort_by(|a, b| a.chat_id.cmp(&b.chat_id));
+        Ok(nodes)
     }
 
     // ---------- 群聊 ----------
@@ -1262,32 +2061,27 @@ impl Store {
     }
 
     pub fn list_group_chats(&self, group_id: &str) -> Result<Vec<String>, StoreError> {
-        let dir = self.group_chats_dir_all().join(safe_id(group_id));
-        if !dir.exists() {
-            return Ok(Vec::new());
-        }
-        let mut out = Vec::new();
-        for entry in fs::read_dir(dir)? {
-            let path = entry?.path();
-            if path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("jsonl"))
-                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-            {
-                out.push(stem.to_string());
+        let mut out = self.list_chat_files(&self.group_chats_dir_all().join(safe_id(group_id)))?;
+        if let Some(db) = self.db() {
+            for id in db.list_chats(ChatKind::Group, &safe_id(group_id))? {
+                if !out.iter().any(|known| known == &id) {
+                    out.push(id);
+                }
             }
+            out.sort();
         }
-        out.sort();
         Ok(out)
     }
 
     pub fn load_group_chat(&self, group_id: &str, chat_id: &str) -> Result<ChatFile, StoreError> {
+        if self.db().is_some() {
+            return self.load_chat_backed(ChatKind::Group, group_id, chat_id);
+        }
         let path = self.group_chat_path(group_id, chat_id);
         if !path.exists() {
             return Ok(ChatFile::default());
         }
-        read_chat_file(&path)
+        load_session_file(&path)
     }
 
     pub fn save_group_chat(
@@ -1296,13 +2090,120 @@ impl Store {
         chat_id: &str,
         chat: &ChatFile,
     ) -> Result<(), StoreError> {
-        write_chat_file(&self.group_chat_path(group_id, chat_id), chat)
+        self.save_chat_backed(ChatKind::Group, group_id, chat_id, chat)
     }
 
-    /// 整份覆盖群会话前留快照；群聊没有单条消息 API，编辑/删除都走全量保存。
+    /// 整份覆盖群会话前留快照；群聊单独改一条走下面的单条方法，不必整份重写。
     pub fn snapshot_group_chat(&self, group_id: &str, chat_id: &str) -> Result<(), StoreError> {
         let path = self.group_chat_path(group_id, chat_id);
         self.snapshot_chat_file(&path, "groups", group_id, chat_id)
+    }
+
+    /// 改群聊的一条，只回这一条和总条数。语义同 `update_message_one`：
+    /// 消息库模式下是读一行、写一行；改字不留快照（删除和回滚才留）。
+    pub fn update_group_message_one<F>(
+        &self,
+        group_id: &str,
+        chat_id: &str,
+        index: usize,
+        update: F,
+    ) -> Result<(ChatMessage, usize), StoreError>
+    where
+        F: FnOnce(&mut ChatMessage),
+    {
+        if self.db().is_some() {
+            let kind = ChatKind::Group;
+            self.ensure_db_chat(kind, group_id, chat_id)?;
+            let owner = safe_id(group_id);
+            let chat = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            let Some(mut message) = db.message_at(kind, &owner, &chat, index)? else {
+                return Err(StoreError::NotFound(format!("消息 {index}")));
+            };
+            update(&mut message);
+            db.put_at(kind, &owner, &chat, index, &message)?;
+            let total = db.count(kind, &owner, &chat)?;
+            return Ok((message, total));
+        }
+        let mut chat = self.load_group_chat(group_id, chat_id)?;
+        let message = chat
+            .messages
+            .get_mut(index)
+            .ok_or_else(|| StoreError::NotFound(format!("消息 {index}")))?;
+        update(message);
+        let updated = message.clone();
+        let total = chat.messages.len();
+        self.save_group_chat(group_id, chat_id, &chat)?;
+        Ok((updated, total))
+    }
+
+    /// 删掉群聊的一条，只回删完还剩多少条。返回轻量结果，避免为了一个数字
+    /// 把整份会话重新读一遍（一万条以上就是几百毫秒）。
+    pub fn delete_group_message(
+        &self,
+        group_id: &str,
+        chat_id: &str,
+        index: usize,
+    ) -> Result<usize, StoreError> {
+        if self.db().is_some() {
+            let kind = ChatKind::Group;
+            self.ensure_db_chat(kind, group_id, chat_id)?;
+            let owner = safe_id(group_id);
+            let chat = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            if db.message_at(kind, &owner, &chat, index)?.is_none() {
+                return Err(StoreError::NotFound(format!("消息 {index}")));
+            }
+            self.snapshot_group_chat(group_id, chat_id)?;
+            db.delete_at(kind, &owner, &chat, index)?;
+            return db.count(kind, &owner, &chat);
+        }
+        let mut chat = self.load_group_chat(group_id, chat_id)?;
+        if index >= chat.messages.len() {
+            return Err(StoreError::NotFound(format!("消息 {index}")));
+        }
+        self.snapshot_group_chat(group_id, chat_id)?;
+        chat.messages.remove(index);
+        let total = chat.messages.len();
+        self.save_group_chat(group_id, chat_id, &chat)?;
+        Ok(total)
+    }
+
+    /// 群聊就地回滚到第 `keep_through` 条（含），后面的截掉；只回剩余条数。
+    pub fn rollback_group_chat(
+        &self,
+        group_id: &str,
+        chat_id: &str,
+        keep_through: usize,
+    ) -> Result<usize, StoreError> {
+        if self.db().is_some() {
+            let kind = ChatKind::Group;
+            self.ensure_db_chat(kind, group_id, chat_id)?;
+            let owner = safe_id(group_id);
+            let chat = safe_id(chat_id);
+            let db = self.db().expect("已确认在消息库模式");
+            let len = db.count(kind, &owner, &chat)?;
+            if keep_through >= len {
+                return Err(StoreError::NotFound(format!("消息 {keep_through}")));
+            }
+            if keep_through + 1 == len {
+                return Ok(len);
+            }
+            self.snapshot_group_chat(group_id, chat_id)?;
+            db.truncate_after(kind, &owner, &chat, keep_through)?;
+            return Ok(keep_through + 1);
+        }
+        let mut chat = self.load_group_chat(group_id, chat_id)?;
+        if keep_through >= chat.messages.len() {
+            return Err(StoreError::NotFound(format!("消息 {keep_through}")));
+        }
+        if keep_through + 1 == chat.messages.len() {
+            return Ok(chat.messages.len());
+        }
+        self.snapshot_group_chat(group_id, chat_id)?;
+        chat.messages.truncate(keep_through + 1);
+        self.save_group_chat(group_id, chat_id, &chat)?;
+        Ok(keep_through + 1)
     }
 
     pub fn export_group_chat_bytes(
@@ -1310,6 +2211,13 @@ impl Store {
         group_id: &str,
         chat_id: &str,
     ) -> Result<Vec<u8>, StoreError> {
+        if let Some(db) = self.db() {
+            let owner = safe_id(group_id);
+            let chat = safe_id(chat_id);
+            if let Some(text) = db.export_jsonl(ChatKind::Group, &owner, &chat)? {
+                return Ok(text.into_bytes());
+            }
+        }
         let path = self.group_chat_path(group_id, chat_id);
         if !path.exists() {
             return Err(StoreError::NotFound(format!("群会话 {chat_id}")));
@@ -1318,6 +2226,13 @@ impl Store {
     }
 
     pub fn group_chat_exists(&self, group_id: &str, chat_id: &str) -> bool {
+        if let Some(db) = self.db()
+            && db
+                .exists(ChatKind::Group, &safe_id(group_id), &safe_id(chat_id))
+                .unwrap_or(false)
+        {
+            return true;
+        }
         self.group_chat_path(group_id, chat_id).exists()
     }
 
@@ -1329,14 +2244,16 @@ impl Store {
         overwrite: bool,
     ) -> Result<ChatFile, StoreError> {
         let path = self.group_chat_path(group_id, chat_id);
-        if path.exists() && !overwrite {
+        let exists = self.group_chat_exists(group_id, chat_id);
+        if exists && !overwrite {
             return Err(StoreError::Conflict(format!("群会话 {chat_id}")));
         }
-        let chat = ensure_importable_chat(parse_chat_bytes(bytes)?)?;
-        if path.exists() {
+        let mut chat = ensure_importable_chat(parse_chat_bytes(bytes)?)?;
+        backfill_message_ids(&mut chat);
+        if exists {
             self.snapshot_chat_file(&path, "groups", group_id, chat_id)?;
         }
-        write_chat_file(&path, &chat)?;
+        self.save_chat_backed(ChatKind::Group, group_id, chat_id, &chat)?;
         Ok(chat)
     }
 
@@ -1346,13 +2263,25 @@ impl Store {
         chat_id: &str,
         new_name: &str,
     ) -> Result<String, StoreError> {
-        let from = self.group_chat_path(group_id, chat_id);
-        if !from.exists() {
-            return Err(StoreError::NotFound(format!("群会话 {chat_id}")));
-        }
         let new_id = safe_id(new_name);
         if new_id.is_empty() {
             return Err(StoreError::Card("会话名不能为空".into()));
+        }
+        if let Some(db) = self.db() {
+            let owner = safe_id(group_id);
+            let old = safe_id(chat_id);
+            if !db.exists(ChatKind::Group, &owner, &old)? {
+                return Err(StoreError::NotFound(format!("群会话 {chat_id}")));
+            }
+            if new_id != old && db.exists(ChatKind::Group, &owner, &new_id)? {
+                return Err(StoreError::Conflict(format!("群会话 {new_id}")));
+            }
+            db.rename_chat(ChatKind::Group, &owner, &old, &new_id)?;
+            return Ok(new_id);
+        }
+        let from = self.group_chat_path(group_id, chat_id);
+        if !from.exists() {
+            return Err(StoreError::NotFound(format!("群会话 {chat_id}")));
         }
         let to = self.group_chat_path(group_id, &new_id);
         if to.exists() && from != to {
@@ -1364,11 +2293,16 @@ impl Store {
 
     pub fn delete_group_chat(&self, group_id: &str, chat_id: &str) -> Result<(), StoreError> {
         let path = self.group_chat_path(group_id, chat_id);
-        if !path.exists() {
+        if !self.group_chat_exists(group_id, chat_id) {
             return Err(StoreError::NotFound(format!("群会话 {chat_id}")));
         }
         self.snapshot_chat_file(&path, "groups", group_id, chat_id)?;
-        fs::remove_file(path)?;
+        if let Some(db) = self.db() {
+            db.delete_chat(ChatKind::Group, &safe_id(group_id), &safe_id(chat_id))?;
+        }
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
         Ok(())
     }
 
@@ -2320,10 +3254,11 @@ fn parse_chat_bytes(bytes: &[u8]) -> Result<ChatFile, StoreError> {
     }
 
     // 先接受完整的 ChatFile JSON；JSONL 不是单个 JSON，解析失败后再按行解析。
-    if let Ok(chat) = serde_json::from_str::<ChatFile>(text) {
+    if let Ok(mut chat) = serde_json::from_str::<ChatFile>(text) {
         if !chat.header.is_object() {
             return Err(StoreError::Import("聊天 header 必须是 JSON 对象".into()));
         }
+        backfill_message_ids(&mut chat);
         return Ok(chat);
     }
 
@@ -2414,8 +3349,22 @@ fn read_chat_header(path: &Path) -> Result<(Value, bool), StoreError> {
     Ok((header, chat.settings().hidden))
 }
 
+/// 读一份会话文件（单聊/群聊都走这里）：缺 id 的消息当场补，并且把补好的
+/// 结果写回文件——否则同一份文件每读一次都会拿到新 id，前端和书签攥着的
+/// id 立刻失效。写失败不影响本次读取，只是下次会再生成一批。
+fn load_session_file(path: &Path) -> Result<ChatFile, StoreError> {
+    let mut chat = parse_chat_bytes(&fs::read(path)?)?;
+    if backfill_message_ids(&mut chat) {
+        let _ = write_chat_file(path, &chat);
+    }
+    Ok(chat)
+}
+
 fn read_chat_file(path: &Path) -> Result<ChatFile, StoreError> {
-    parse_chat_bytes(&fs::read(path)?)
+    let mut chat = parse_chat_bytes(&fs::read(path)?)?;
+    // 只读场景（搜索、导演视图）也要能拿到 id，这里补在内存里，不动文件。
+    backfill_message_ids(&mut chat);
+    Ok(chat)
 }
 
 /// 全局记忆和群共享记忆只属于导演/舞台层。旧 actor sidecar 里可能还写着
@@ -2461,10 +3410,24 @@ fn write_chat_file(path: &Path, chat: &ChatFile) -> Result<(), StoreError> {
     out.push_str(&serde_json::to_string(&chat.header)?);
     out.push('\n');
     for msg in &chat.messages {
-        out.push_str(&serde_json::to_string(msg)?);
+        // 旧会话没有消息 id：落盘时补上，之后下标变了 id 也不变。
+        let mut msg = msg.clone();
+        msg.ensure_id();
+        out.push_str(&serde_json::to_string(&msg)?);
         out.push('\n');
     }
     atomic_write(path, out.as_bytes())
+}
+
+/// 读出来的消息都保证带 id：旧文件缺这一列时补一个。返回是否补过，
+/// 补过就顺手写回文件——否则同一份文件每读一次都会拿到新 id，前端和
+/// 书签攥着的 id 立刻失效。
+fn backfill_message_ids(chat: &mut ChatFile) -> bool {
+    let mut filled = false;
+    for message in chat.messages.iter_mut() {
+        filled |= message.ensure_id();
+    }
+    filled
 }
 
 /// 文件名清洗：保留字母/数字/CJK，其它字符变 `_`，限制长度避免 Windows 路径炸掉。

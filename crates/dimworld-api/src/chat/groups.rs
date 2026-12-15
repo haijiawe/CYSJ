@@ -1,6 +1,7 @@
 //! 群聊：群定义、成员、群会话、开场白，以及多角色轮流发言的生成。
 
 use super::*;
+use crate::messages::{ChatPageQuery, ChatPageResponse, MessageWriteResponse};
 
 pub(crate) async fn list_groups(
     State(state): State<Arc<ApiState>>,
@@ -402,15 +403,62 @@ pub(crate) async fn create_group_chat(
 pub(crate) async fn get_group_chat(
     State(state): State<Arc<ApiState>>,
     Path((id, chat_id)): Path<(String, String)>,
-) -> Result<Json<ChatFile>, ApiError> {
-    let mut chat = state
-        .engine
-        .store
-        .load_group_chat(&id, &chat_id)
-        .map_err(ApiError::from_store)?;
+    Query(query): Query<ChatPageQuery>,
+) -> Result<Response, ApiError> {
+    // 取窗口：`?tail=` 优先，其次 `?offset=&limit=`，都不给就整份（导出和老客户端）。
+    let (page, windowed) = match (query.tail, query.offset, query.limit) {
+        (Some(tail), _, _) => (
+            state
+                .engine
+                .store
+                .load_group_chat_tail(&id, &chat_id, tail)
+                .map_err(ApiError::from_store)?,
+            true,
+        ),
+        (None, offset, limit) if offset.is_some() || limit.is_some() => (
+            state
+                .engine
+                .store
+                .load_group_chat_page(&id, &chat_id, offset.unwrap_or(0), limit.unwrap_or(200))
+                .map_err(ApiError::from_store)?,
+            true,
+        ),
+        _ => {
+            let chat = state
+                .engine
+                .store
+                .load_group_chat(&id, &chat_id)
+                .map_err(ApiError::from_store)?;
+            let total = chat.messages.len();
+            (
+                dimworld_store::ChatPage {
+                    header: chat.header,
+                    total,
+                    offset: 0,
+                    messages: chat.messages,
+                },
+                false,
+            )
+        }
+    };
+    let total = page.total;
+    let offset = page.offset;
+    let mut chat = ChatFile {
+        header: page.header,
+        messages: page.messages,
+        timing_len_hint: None,
+    };
     if let Ok(group) = state.engine.store.load_group(&id) {
         backfill_group_speakers(&state, &group, &mut chat);
-        if ensure_group_narrator_opening(&group, &mut chat) {
+        // 只有窗口正好是整份（从头开始、且没被截断）时才补旁白开场：
+        // 窗口看不到开头，补进去会随每次翻页重复多一条。
+        let whole = offset == 0 && chat.messages.len() == total;
+        // 而且只在会话还短的时候补。补一条要整份重写，几十万条的会话上
+        // 那是几十秒到几分钟的单核满载，期间同库的 tail / PATCH 全被堵住；
+        // 而尾巴本来也看不到开场，补了没意义。大群会话的 speaker 回填
+        // 因此只在内存里生效，不落盘——每次打开重算一遍，代价是线性的内存操作。
+        let short_enough = total <= NARRATOR_BACKFILL_MAX;
+        if whole && short_enough && ensure_group_narrator_opening(&group, &mut chat) {
             // 旧群会话可能是在“旁白开场”之前建的：打开时补一次并落盘。
             // 失败不回滚内存里的修复，下次打开仍会再试。
             if let Err(err) = state.engine.store.save_group_chat(&id, &chat_id, &chat) {
@@ -418,7 +466,95 @@ pub(crate) async fn get_group_chat(
             }
         }
     }
-    Ok(Json(chat))
+    if windowed {
+        return Ok(Json(ChatPageResponse {
+            header: chat.header,
+            total,
+            offset,
+            messages: chat.messages,
+        })
+        .into_response());
+    }
+    Ok(Json(chat).into_response())
+}
+
+/// 群聊一条消息的改动请求，字段与单聊 `MessageUpdate` 一致。
+#[derive(Debug, Deserialize)]
+pub(crate) struct GroupMessageUpdate {
+    mes: String,
+    #[serde(default)]
+    hidden: Option<bool>,
+}
+
+/// 群聊路径里的消息定位：数字下标，或旧数据的 `idx-N`。群消息没有 uuid 索引，
+/// 前端一直按窗口下标操作。
+fn group_message_index(raw: &str) -> Result<usize, ApiError> {
+    let raw = raw.trim();
+    let digits = raw.strip_prefix("idx-").unwrap_or(raw);
+    digits
+        .parse::<usize>()
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, format!("消息定位看不懂：{raw}")))
+}
+
+/// 改群聊的一条消息。只回改动的那条和总条数，前端就地替换，不用重拉窗口。
+pub(crate) async fn update_group_message(
+    State(state): State<Arc<ApiState>>,
+    Path((id, chat_id, index)): Path<(String, String, String)>,
+    Json(body): Json<GroupMessageUpdate>,
+) -> Result<Json<MessageWriteResponse>, ApiError> {
+    let index = group_message_index(&index)?;
+    let (message, total) = state
+        .engine
+        .store
+        .update_group_message_one(&id, &chat_id, index, |message| {
+            message.mes = body.mes.clone();
+            if let Some(slot) = message.swipes.get_mut(message.swipe_id) {
+                *slot = body.mes.clone();
+            }
+            if let Some(hidden) = body.hidden {
+                message.set_hidden(hidden);
+            }
+            message.set_emotion_from_text();
+        })
+        .map_err(ApiError::from_store)?;
+    invalidate_group_chat_vectors(&state, &id, &chat_id);
+    Ok(Json(MessageWriteResponse::one(message, total)))
+}
+
+/// 删群聊的一条，只回删完剩多少条。
+pub(crate) async fn delete_group_message(
+    State(state): State<Arc<ApiState>>,
+    Path((id, chat_id, index)): Path<(String, String, String)>,
+) -> Result<Json<MessageWriteResponse>, ApiError> {
+    let index = group_message_index(&index)?;
+    let total = state
+        .engine
+        .store
+        .delete_group_message(&id, &chat_id, index)
+        .map_err(ApiError::from_store)?;
+    invalidate_group_chat_vectors(&state, &id, &chat_id);
+    Ok(Json(MessageWriteResponse::removed_total(total)))
+}
+
+/// 群聊专用回滚请求：只认下标（前端拿的就是窗口里的绝对下标）。
+#[derive(Debug, Deserialize)]
+pub(crate) struct GroupRollbackRequest {
+    message_index: usize,
+}
+
+/// 群聊就地回滚到某条（含），后面的从会话里截掉。截之前 store 会留快照。
+pub(crate) async fn rollback_group_chat(
+    State(state): State<Arc<ApiState>>,
+    Path((id, chat_id)): Path<(String, String)>,
+    Json(body): Json<GroupRollbackRequest>,
+) -> Result<Json<MessageWriteResponse>, ApiError> {
+    let total = state
+        .engine
+        .store
+        .rollback_group_chat(&id, &chat_id, body.message_index)
+        .map_err(ApiError::from_store)?;
+    invalidate_group_chat_vectors(&state, &id, &chat_id);
+    Ok(Json(MessageWriteResponse::removed_total(total)))
 }
 
 /// 群场景的旁白开场。结构化场景只取场景名，不把“原场景/入口/道具”
@@ -492,6 +628,11 @@ fn looks_like_scene_summary(text: &str, group: &Group) -> bool {
 /// - 第一句是角色开场白，则在前面补一条场景旁白。
 ///
 /// 返回是否修改了会话。
+///
+/// 只在短会话上调用：补一条要整份回写，几十万条的会话上要按分钟计。
+/// 阈值取 2000，比任何“还在看开头”的会话都宽。
+const NARRATOR_BACKFILL_MAX: usize = 2000;
+
 fn ensure_group_narrator_opening(group: &Group, chat: &mut ChatFile) -> bool {
     if chat
         .messages
@@ -808,7 +949,12 @@ pub(crate) fn resolve_group_turn(
                 id.to_string()
             }
             None => auto_group
-                .pick_speaker_profiled(chat, user_input, &auto_profiles)
+                .pick_speaker_rolled(
+                    chat,
+                    user_input,
+                    &auto_profiles,
+                    dimworld_core::roll_nonce(),
+                )
                 .filter(|id| !id.is_empty())
                 .ok_or_else(|| {
                     ApiError::new(
@@ -842,6 +988,7 @@ pub(crate) fn resolve_group_turn(
 pub(crate) async fn group_context_preview(
     State(state): State<Arc<ApiState>>,
     Path((group_id, chat_id)): Path<(String, String)>,
+    Query(query): Query<ContextPreviewQuery>,
     Json(request): Json<GroupGenerateRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let group = state
@@ -849,11 +996,21 @@ pub(crate) async fn group_context_preview(
         .store
         .load_group(&group_id)
         .map_err(ApiError::from_store)?;
-    let mut chat = state
+    // 预览只读尾巴：真实生成也只用最近的若干条，没必要整份读再序列化。
+    let window = query.tail.unwrap_or(2000).clamp(1, 2000);
+    let page = state
         .engine
         .store
-        .load_group_chat(&group_id, &chat_id)
+        .load_group_chat_tail(&group_id, &chat_id, window)
         .map_err(ApiError::from_store)?;
+    let total = page.total;
+    let offset = page.offset;
+    let shown = page.messages.len();
+    let mut chat = ChatFile {
+        header: page.header,
+        messages: page.messages,
+        timing_len_hint: None,
+    };
     backfill_group_speakers(&state, &group, &mut chat);
     let rules = state
         .engine
@@ -892,6 +1049,11 @@ pub(crate) async fn group_context_preview(
             user_input: &user_input,
             author_note: None,
             continue_mode: request.continue_group,
+            generation_type: if request.continue_group {
+                "continue"
+            } else {
+                "normal"
+            },
             extra_memory: &[],
             vectorized_world_info: &[],
             memory: Some(&memory),
@@ -933,6 +1095,12 @@ pub(crate) async fn group_context_preview(
         "stats": build.plan.stats,
         "budget_tokens": build.plan.budget_tokens,
         "activated_world_info": activated,
+        "preview_window": {
+            "total": total,
+            "offset": offset,
+            "shown": shown,
+            "truncated": offset > 0,
+        },
         "memory": memory_hits_json(&state, &build.memory),
         "settings": {
             "temperature": build.settings.temperature,
@@ -1203,6 +1371,7 @@ pub(crate) async fn generate_group(
             user_input: &user_input,
             author_note: author_note.as_deref(),
             continue_mode: is_continue,
+            generation_type: if is_continue { "continue" } else { "normal" },
             extra_memory: &[],
             vectorized_world_info: &[],
             memory: Some(&memory),

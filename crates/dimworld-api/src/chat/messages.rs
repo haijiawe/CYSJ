@@ -9,15 +9,99 @@ pub(crate) struct MessageUpdate {
     hidden: Option<bool>,
 }
 
+/// 单条消息改动的回执：只回改动的这一条和改动后的总条数。
+///
+/// 以前这些接口一律回整份 `ChatFile`，前端改一个字就要收一份完整会话，
+/// 一万条以上光传输和序列化就几百毫秒。现在前端就地更新列表，不必再重拉。
+#[derive(Debug, Serialize)]
+pub(crate) struct MessageWriteResponse {
+    ok: bool,
+    total: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<ChatMessage>,
+}
+
+impl MessageWriteResponse {
+    /// 改动没碰消息列表本身（改正文、改 swipes、切候选项）。
+    fn touched(chat: &ChatFile, index: usize) -> Self {
+        Self {
+            ok: true,
+            total: chat.messages.len(),
+            message: chat.messages.get(index).cloned(),
+        }
+    }
+
+    /// 删掉一条之后，`index` 位置上已经是下一条，所以两边都只回条数。
+    fn removed(chat: &ChatFile) -> Self {
+        Self::removed_total(chat.messages.len())
+    }
+
+    /// 已经知道删完剩多少条时用这个，省掉把整份会话读回来的开销。
+    pub(crate) fn removed_total(total: usize) -> Self {
+        Self {
+            ok: true,
+            total,
+            message: None,
+        }
+    }
+
+    /// 只改了一条：给前端那一条本身，让它就地替换。
+    pub(crate) fn one(message: ChatMessage, total: usize) -> Self {
+        Self {
+            ok: true,
+            total,
+            message: Some(message),
+        }
+    }
+}
+
+/// 路径里的 `{index}` 既可以是下标（`3`），也可以是消息 id（uuid 或旧数据的
+/// `idx-3`）。纯数字一律当下标，保持老客户端不变；其余按 id 查，查不到 404。
+pub(crate) fn resolve_message_index(
+    state: &ApiState,
+    character: &str,
+    chat_id: &str,
+    raw: &str,
+) -> Result<usize, ApiError> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "消息定位不能为空"));
+    }
+    if let Ok(index) = raw.parse::<usize>() {
+        return Ok(index);
+    }
+    state
+        .engine
+        .store
+        .message_index_by_id(character, chat_id, raw)
+        .map_err(ApiError::from_store)?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, format!("没有这条消息: {raw}")))
+}
+
+/// body 里既能传 `message_index` 也能传 `message_id`；两个都没给是 400。
+pub(crate) fn resolve_request_index(
+    state: &ApiState,
+    character: &str,
+    chat_id: &str,
+    index: Option<usize>,
+    id: Option<&str>,
+) -> Result<usize, ApiError> {
+    if let Some(id) = id.map(str::trim).filter(|id| !id.is_empty()) {
+        return resolve_message_index(state, character, chat_id, id);
+    }
+    index.ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "需要 message_index 或 message_id"))
+}
+
 /// 手改某条消息的故事内时间。`day` 传 null 表示清掉标记、让它重新参与规则打标。
 ///
 /// 只改这一条：不联动平移后面的消息。联动看似方便，但用户改一条的意图
 /// 通常是「这条被判错了」，而不是「整段剧情往后挪一天」。
 pub(crate) async fn set_message_story_day(
     State(state): State<Arc<ApiState>>,
-    Path((character, chat, index)): Path<(String, String, usize)>,
+    Path((character, chat, index)): Path<(String, String, String)>,
     Json(body): Json<StoryDayUpdate>,
 ) -> Result<Json<ChatFile>, ApiError> {
+    let index = resolve_message_index(&state, &character, &chat, &index)?;
     let chat = state
         .engine
         .store
@@ -36,14 +120,15 @@ pub(crate) struct StoryDayUpdate {
 
 pub(crate) async fn update_message(
     State(state): State<Arc<ApiState>>,
-    Path((character, chat, index)): Path<(String, String, usize)>,
+    Path((character, chat, index)): Path<(String, String, String)>,
     Json(body): Json<MessageUpdate>,
-) -> Result<Json<ChatFile>, ApiError> {
+) -> Result<Json<MessageWriteResponse>, ApiError> {
     let chat_id = chat.clone();
-    let chat = state
+    let index = resolve_message_index(&state, &character, &chat_id, &index)?;
+    let (message, total) = state
         .engine
         .store
-        .update_message(&character, &chat_id, index, |message| {
+        .update_message_one(&character, &chat_id, index, |message| {
             message.mes = body.mes.clone();
             if let Some(slot) = message.swipes.get_mut(message.swipe_id) {
                 *slot = body.mes.clone();
@@ -55,7 +140,7 @@ pub(crate) async fn update_message(
         })
         .map_err(ApiError::from_store)?;
     invalidate_chat_vectors(&state, &character, &chat_id);
-    Ok(Json(chat))
+    Ok(Json(MessageWriteResponse::one(message, total)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -124,13 +209,76 @@ pub(crate) async fn batch_update_messages(
 
 pub(crate) async fn delete_message(
     State(state): State<Arc<ApiState>>,
-    Path((character, chat, index)): Path<(String, String, usize)>,
+    Path((character, chat, index)): Path<(String, String, String)>,
+) -> Result<Json<MessageWriteResponse>, ApiError> {
+    let chat_id = chat.clone();
+    let index = resolve_message_index(&state, &character, &chat_id, &index)?;
+    let chat = state
+        .engine
+        .store
+        .delete_message(&character, &chat_id, index)
+        .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat_id);
+    Ok(Json(MessageWriteResponse::removed(&chat)))
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct RollbackRequest {
+    /// 保留到第几条（0 起算，含这条）。等价于酒馆"回到这个检查点"。
+    #[serde(default)]
+    message_index: Option<usize>,
+    /// 也可以直接给消息 id（uuid 或旧数据的 `idx-N`），比下标抗插入删除。
+    #[serde(default)]
+    message_id: Option<String>,
+}
+
+/// 原位回滚到某条消息：后面的消息直接从当前会话里截掉，不新建会话。
+/// 与 `branch` 互补——分支留旧线，回滚就地覆盖；覆盖前 store 会留快照。
+pub(crate) async fn rollback_chat(
+    State(state): State<Arc<ApiState>>,
+    Path((character, chat)): Path<(String, String)>,
+    Json(body): Json<RollbackRequest>,
+) -> Result<Json<MessageWriteResponse>, ApiError> {
+    let chat_id = chat.clone();
+    let index = resolve_request_index(
+        &state,
+        &character,
+        &chat_id,
+        body.message_index,
+        body.message_id.as_deref(),
+    )?;
+    let chat = state
+        .engine
+        .store
+        .rollback_chat(&character, &chat_id, index)
+        .map_err(ApiError::from_store)?;
+    invalidate_chat_vectors(&state, &character, &chat_id);
+    Ok(Json(MessageWriteResponse::removed(&chat)))
+}
+
+/// 列出这条会话留下的快照（删除、回滚、导入、恢复前都会自动留一份）。
+pub(crate) async fn list_chat_snapshots(
+    State(state): State<Arc<ApiState>>,
+    Path((character, chat)): Path<(String, String)>,
+) -> Result<Json<Vec<dimworld_store::ChatSnapshotInfo>>, ApiError> {
+    let items = state
+        .engine
+        .store
+        .list_chat_snapshots(&character, &chat)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(items))
+}
+
+/// 用某份快照覆盖回会话。覆盖前会先给当前状态留一份快照，所以恢复也能反悔。
+pub(crate) async fn restore_chat_snapshot(
+    State(state): State<Arc<ApiState>>,
+    Path((character, chat, snapshot)): Path<(String, String, String)>,
 ) -> Result<Json<ChatFile>, ApiError> {
     let chat_id = chat.clone();
     let chat = state
         .engine
         .store
-        .delete_message(&character, &chat_id, index)
+        .restore_chat_snapshot(&character, &chat_id, &snapshot)
         .map_err(ApiError::from_store)?;
     invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(chat))
@@ -152,7 +300,7 @@ pub(crate) async fn append_system_message(
     State(state): State<Arc<ApiState>>,
     Path((character, chat_id)): Path<(String, String)>,
     Json(body): Json<SystemMessageRequest>,
-) -> Result<Json<ChatFile>, ApiError> {
+) -> Result<Json<MessageWriteResponse>, ApiError> {
     if body.text.trim().is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "旁白正文不能为空"));
     }
@@ -167,12 +315,13 @@ pub(crate) async fn append_system_message(
     );
     message.set_visibility(body.private, &body.visible_to);
     chat.messages.push(message);
+    let index = chat.messages.len() - 1;
     state
         .engine
         .store
         .save_chat(&character, &chat_id, &chat)
         .map_err(ApiError::from_store)?;
-    Ok(Json(chat))
+    Ok(Json(MessageWriteResponse::touched(&chat, index)))
 }
 
 pub(crate) async fn append_group_system_message(
@@ -209,14 +358,15 @@ pub(crate) struct SwipeUpdate {
 
 pub(crate) async fn set_swipe(
     State(state): State<Arc<ApiState>>,
-    Path((character, chat, index)): Path<(String, String, usize)>,
+    Path((character, chat, index)): Path<(String, String, String)>,
     Json(body): Json<SwipeUpdate>,
-) -> Result<Json<ChatFile>, ApiError> {
+) -> Result<Json<MessageWriteResponse>, ApiError> {
     let chat_id = chat.clone();
-    let chat = state
+    let index = resolve_message_index(&state, &character, &chat_id, &index)?;
+    let (message, total) = state
         .engine
         .store
-        .update_message(&character, &chat_id, index, |message| {
+        .update_message_one(&character, &chat_id, index, |message| {
             if let Some(text) = message.swipes.get(body.swipe_id).cloned() {
                 message.swipe_id = body.swipe_id;
                 message.mes = text;
@@ -225,7 +375,7 @@ pub(crate) async fn set_swipe(
         })
         .map_err(ApiError::from_store)?;
     invalidate_chat_vectors(&state, &character, &chat_id);
-    Ok(Json(chat))
+    Ok(Json(MessageWriteResponse::one(message, total)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -235,17 +385,18 @@ pub(crate) struct NewSwipe {
 
 pub(crate) async fn add_swipe(
     State(state): State<Arc<ApiState>>,
-    Path((character, chat, index)): Path<(String, String, usize)>,
+    Path((character, chat, index)): Path<(String, String, String)>,
     Json(body): Json<NewSwipe>,
-) -> Result<Json<ChatFile>, ApiError> {
+) -> Result<Json<MessageWriteResponse>, ApiError> {
     if body.text.trim().is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "swipe 正文不能为空"));
     }
     let chat_id = chat.clone();
-    let chat = state
+    let index = resolve_message_index(&state, &character, &chat_id, &index)?;
+    let (message, total) = state
         .engine
         .store
-        .update_message(&character, &chat_id, index, |message| {
+        .update_message_one(&character, &chat_id, index, |message| {
             if message.swipes.is_empty() {
                 message.swipes.push(message.mes.clone());
             }
@@ -256,18 +407,19 @@ pub(crate) async fn add_swipe(
         })
         .map_err(ApiError::from_store)?;
     invalidate_chat_vectors(&state, &character, &chat_id);
-    Ok(Json(chat))
+    Ok(Json(MessageWriteResponse::one(message, total)))
 }
 
 pub(crate) async fn delete_swipe(
     State(state): State<Arc<ApiState>>,
-    Path((character, chat, index, swipe)): Path<(String, String, usize, usize)>,
-) -> Result<Json<ChatFile>, ApiError> {
+    Path((character, chat, index, swipe)): Path<(String, String, String, usize)>,
+) -> Result<Json<MessageWriteResponse>, ApiError> {
     let chat_id = chat.clone();
-    let chat = state
+    let index = resolve_message_index(&state, &character, &chat_id, &index)?;
+    let (message, total) = state
         .engine
         .store
-        .update_message(&character, &chat_id, index, |message| {
+        .update_message_one(&character, &chat_id, index, |message| {
             if message.swipes.len() <= 1 || swipe >= message.swipes.len() {
                 return;
             }
@@ -284,12 +436,16 @@ pub(crate) async fn delete_swipe(
         })
         .map_err(ApiError::from_store)?;
     invalidate_chat_vectors(&state, &character, &chat_id);
-    Ok(Json(chat))
+    Ok(Json(MessageWriteResponse::one(message, total)))
 }
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct NewBookmark {
-    message_index: usize,
+    #[serde(default)]
+    message_index: Option<usize>,
+    /// 也可以给消息 id：书签跟着消息走，后面删了别的消息也不会指错。
+    #[serde(default)]
+    message_id: Option<String>,
     #[serde(default)]
     label: String,
 }
@@ -322,6 +478,13 @@ pub(crate) async fn add_bookmark(
     Path((character, chat_id)): Path<(String, String)>,
     Json(body): Json<NewBookmark>,
 ) -> Result<Json<BookmarksResponse>, ApiError> {
+    let index = resolve_request_index(
+        &state,
+        &character,
+        &chat_id,
+        body.message_index,
+        body.message_id.as_deref(),
+    )?;
     let mut chat = state
         .engine
         .store
@@ -329,7 +492,7 @@ pub(crate) async fn add_bookmark(
         .map_err(ApiError::from_store)?;
     let message = chat
         .messages
-        .get(body.message_index)
+        .get(index)
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "书签指向的消息不存在"))?;
     let preview: String = message
         .active_text()
@@ -346,7 +509,8 @@ pub(crate) async fn add_bookmark(
     );
     let entry = json!({
         "id": id,
-        "message_index": body.message_index,
+        "message_index": index,
+        "message_id": message.resolve_id(index),
         "label": if body.label.trim().is_empty() { preview.clone() } else { body.label.trim().to_string() },
         "preview": preview,
         "created_at": std::time::SystemTime::now()
@@ -415,16 +579,66 @@ pub(crate) async fn remove_bookmark(
     }))
 }
 
+/// 会话分页参数。都不给时保持老行为（整份返回）。
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct ChatPageQuery {
+    pub(crate) offset: Option<usize>,
+    pub(crate) limit: Option<usize>,
+    /// 只要最后 N 条。首屏用这个：一次请求就拿到最近的几百条，
+    /// 不必先问总数再翻到尾部。
+    pub(crate) tail: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ChatPageResponse {
+    pub(crate) header: serde_json::Value,
+    /// 整份会话有多少条，前端据此算滚动高度。
+    pub(crate) total: usize,
+    pub(crate) offset: usize,
+    pub(crate) messages: Vec<dimworld_domain::ChatMessage>,
+}
+
 pub(crate) async fn get_chat(
     State(state): State<Arc<ApiState>>,
     Path((character, chat)): Path<(String, String)>,
-) -> Result<Json<ChatFile>, ApiError> {
+    Query(page): Query<ChatPageQuery>,
+) -> Result<Response, ApiError> {
+    if let Some(tail) = page.tail {
+        let page = state
+            .engine
+            .store
+            .load_chat_tail(&character, &chat, tail)
+            .map_err(ApiError::from_store)?;
+        return Ok(Json(ChatPageResponse {
+            header: page.header,
+            total: page.total,
+            offset: page.offset,
+            messages: page.messages,
+        })
+        .into_response());
+    }
+    if page.offset.is_some() || page.limit.is_some() {
+        let offset = page.offset.unwrap_or(0);
+        let limit = page.limit.unwrap_or(200);
+        let page = state
+            .engine
+            .store
+            .load_chat_page(&character, &chat, offset, limit)
+            .map_err(ApiError::from_store)?;
+        return Ok(Json(ChatPageResponse {
+            header: page.header,
+            total: page.total,
+            offset: page.offset,
+            messages: page.messages,
+        })
+        .into_response());
+    }
     let chat = state
         .engine
         .store
         .load_chat(&character, &chat)
         .map_err(ApiError::from_store)?;
-    Ok(Json(chat))
+    Ok(Json(chat).into_response())
 }
 
 pub(crate) async fn save_chat(
@@ -660,7 +874,11 @@ pub(crate) async fn list_worlds(
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct BranchRequest {
-    message_index: usize,
+    #[serde(default)]
+    message_index: Option<usize>,
+    /// 也可以直接给消息 id，分叉点按 id 认，不受后面增删消息影响。
+    #[serde(default)]
+    message_id: Option<String>,
     #[serde(default)]
     name: Option<String>,
 }
@@ -671,15 +889,22 @@ pub(crate) async fn branch_chat(
     Json(body): Json<BranchRequest>,
 ) -> Result<Json<BranchChatResponse>, ApiError> {
     require_extension(&state, "branch")?;
+    let index = resolve_request_index(
+        &state,
+        &character,
+        &chat,
+        body.message_index,
+        body.message_id.as_deref(),
+    )?;
     let branch_id = state
         .engine
         .store
-        .create_branch(&character, &chat, body.message_index, body.name.as_deref())
+        .create_branch(&character, &chat, index, body.name.as_deref())
         .map_err(ApiError::from_store)?;
     Ok(Json(BranchChatResponse {
         ok: true,
         chat_id: branch_id,
         source_chat: chat,
-        message_index: body.message_index,
+        message_index: index,
     }))
 }

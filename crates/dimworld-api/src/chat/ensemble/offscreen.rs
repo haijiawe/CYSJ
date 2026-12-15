@@ -202,6 +202,7 @@ pub(super) async fn prepare_offscreen_tick(
             user_input: "",
             author_note: Some(&note),
             continue_mode: true,
+            generation_type: "continue",
             extra_memory: &local_memory,
             vectorized_world_info: &[],
             memory: None,

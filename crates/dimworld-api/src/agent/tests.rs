@@ -118,6 +118,7 @@ impl AgentPlanner for ReadObservationPlanner {
 fn test_run(id: &str) -> AgentRun {
     AgentRun {
         id: id.into(),
+        session_id: String::new(),
         goal: "读取完整 observation".into(),
         status: AgentStatus::Running,
         answer: None,
@@ -177,6 +178,94 @@ async fn observation_read_returns_full_step_for_current_run() {
         .await
         .expect_err("不存在的步骤应报错");
     assert!(matches!(missing, ToolError::Failed(_)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn subagent_read_returns_child_session_and_respects_catalog() {
+    let dir = std::env::temp_dir().join(format!(
+        "dimworld-subagent-read-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or_default()
+    ));
+    let store = FileAgentRunStore::new(&dir);
+    let parent_id = "parent-run";
+    let child_id = "child-run-1";
+
+    let parent = test_run(parent_id);
+    store.save(&parent).unwrap();
+    let mut child = test_run(child_id);
+    child.session_id = "session-child".into();
+    child.goal = "查北境的雪线".into();
+    child.status = AgentStatus::Completed;
+    child.answer = Some("雪线在北坡".into());
+    child.steps[0].thought = Some("先看地图".into());
+    store.save(&child).unwrap();
+    // 目录（子代理家谱）由 subagent 工具写进父 run 的日志。
+    store
+        .journal_for(parent_id)
+        .unwrap()
+        .append_subagent(
+            parent_id,
+            dimworld_agent::SubagentCatalog {
+                name: "agent-1".into(),
+                child_run_id: child_id.into(),
+                session_id: "session-child".into(),
+                label: Some("查北境".into()),
+            },
+        )
+        .unwrap();
+
+    let tool = SubagentReadTool {
+        store: store.clone(),
+    };
+    let context = ToolContext {
+        run_id: parent_id.into(),
+        ..Default::default()
+    };
+
+    let by_run = tool
+        .call(json!({"id": child_id}), &context)
+        .await
+        .expect("按 child_run_id 应能读");
+    assert_eq!(by_run["child_run_id"], json!(child_id));
+    assert_eq!(by_run["session_id"], json!("session-child"));
+    assert_eq!(by_run["name"], json!("agent-1"));
+    assert_eq!(by_run["answer"], json!("雪线在北坡"));
+    assert_eq!(by_run["steps"][0]["thought"], json!("先看地图"));
+
+    let by_session = tool
+        .call(json!({"id": "session-child"}), &context)
+        .await
+        .expect("按 session_id 也应能读");
+    assert_eq!(by_session["child_run_id"], json!(child_id));
+
+    let step_two = tool
+        .call(json!({"id": child_id, "step": 2}), &context)
+        .await
+        .expect_err("只有 1 步时第 2 步应报错");
+    assert!(matches!(step_two, ToolError::Failed(_)));
+
+    // 不是本次运行派出去的 child：拒绝，避免拿别人的轨迹当上下文。
+    let foreign = tool
+        .call(json!({"id": "parent-run"}), &context)
+        .await
+        .expect_err("目录里没有的 id 应拒绝");
+    assert!(matches!(foreign, ToolError::Failed(_)));
+
+    let other_parent = ToolContext {
+        run_id: "another-parent".into(),
+        ..Default::default()
+    };
+    let cross = tool
+        .call(json!({"id": child_id}), &other_parent)
+        .await
+        .expect_err("别的父 run 不该读到这个 child");
+    assert!(matches!(cross, ToolError::Failed(_)));
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -368,6 +368,7 @@ impl SubagentTool {
         parent_id: &str,
         name: &str,
         child_id: &str,
+        session_id: &str,
         label: Option<&str>,
     ) -> Option<String> {
         let store = self.store.as_ref()?;
@@ -385,6 +386,7 @@ impl SubagentTool {
                 SubagentCatalog {
                     name: name.to_string(),
                     child_run_id: child_id.to_string(),
+                    session_id: session_id.to_string(),
                     label: label.map(str::to_string),
                 },
             )
@@ -456,7 +458,7 @@ impl Tool for SubagentTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec::read(
             TOOL_NAME,
-            "把一个自包含的子任务交给独立子代理执行；子代理看不到父对话，只返回最后答复、子运行 id 和可选结构化结果。传 resume 可冷续跑同一个 child。",
+            "把一个自包含的子任务交给独立子代理执行；子代理看不到父对话，只返回最后答复、子运行 id、会话 id 和可选结构化结果。要读它的过程和中间观察，用 subagent.read 传 child_run_id 或 session_id。传 resume 可冷续跑同一个 child（同一段会话）。",
             json!({
                 "type": "object",
                 "properties": {
@@ -556,10 +558,19 @@ impl Tool for SubagentTool {
             } else {
                 outcome.child_id.clone()
             };
-            let catalog_error =
-                self.record_catalog(&context.run_id, &name, &actual_child, label.as_deref());
+            // 跨进程 child 不落父进程轨迹，会话就用 child 自己的 id：
+            // 同一个 child 反复 resume 就是同一段对话。
+            let session_id = actual_child.clone();
+            let catalog_error = self.record_catalog(
+                &context.run_id,
+                &name,
+                &actual_child,
+                &session_id,
+                label.as_deref(),
+            );
             return Ok(json!({
                 "child_run_id": actual_child,
+                "session_id": session_id,
                 "parent_run_id": context.run_id,
                 "name": name,
                 "label": label,
@@ -612,7 +623,14 @@ impl Tool for SubagentTool {
             None
         };
         drop(permit);
-        let catalog_error = self.record_catalog(&context.run_id, &name, &run.id, label.as_deref());
+        let session_id = run.session().to_string();
+        let catalog_error = self.record_catalog(
+            &context.run_id,
+            &name,
+            &run.id,
+            &session_id,
+            label.as_deref(),
+        );
 
         let structured = structured_slot.and_then(|slot| {
             slot.lock()
@@ -628,6 +646,7 @@ impl Tool for SubagentTool {
 
         Ok(json!({
             "child_run_id": run.id,
+            "session_id": session_id,
             "parent_run_id": context.run_id,
             "name": name,
             "label": label,

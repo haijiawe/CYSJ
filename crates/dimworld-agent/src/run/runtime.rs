@@ -42,6 +42,8 @@ pub struct AgentRuntime {
 
 struct RunSeed {
     id: String,
+    /// 续跑出来的执行落回原来那段对话；空串表示老数据，按 id 兜底。
+    session_id: String,
     started_at_ms: u64,
     steps: Vec<AgentStep>,
     usage: AgentUsage,
@@ -211,8 +213,10 @@ impl AgentRuntime {
         limits.max_steps = limits
             .max_steps
             .max(prior.steps.len().saturating_add(self.policy.max_steps));
+        let session_id = prior.session().to_string();
         let seed = RunSeed {
             id: prior.id,
+            session_id,
             started_at_ms: prior.started_at_ms,
             steps: prior.steps,
             usage: prior.usage,
@@ -249,8 +253,10 @@ impl AgentRuntime {
             tool_profile: self.policy.tool_profile,
         });
         request.goal = prior.goal.clone();
+        let session_id = prior.session().to_string();
         let seed = RunSeed {
             id: prior.id,
+            session_id,
             started_at_ms: prior.started_at_ms,
             steps: prior.steps,
             usage: prior.usage,
@@ -271,6 +277,7 @@ impl AgentRuntime {
     ) -> AgentRun {
         let (
             run_id,
+            session_id,
             mut steps,
             mut usage,
             mut tool_calls,
@@ -283,6 +290,7 @@ impl AgentRuntime {
         ) = match seed {
             Some(seed) => (
                 seed.id,
+                seed.session_id,
                 seed.steps,
                 seed.usage,
                 seed.tool_calls,
@@ -293,32 +301,43 @@ impl AgentRuntime {
                 seed.compacted_steps,
                 seed.child_usage,
             ),
-            None => (
-                request
+            None => {
+                let run_id = request
                     .run_id
                     .clone()
                     .filter(|id| !id.trim().is_empty())
-                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-                Vec::new(),
-                AgentUsage::default(),
-                0,
-                now_ms(),
-                AgentRunLimits {
-                    max_steps: self.policy.max_steps,
-                    max_tool_calls: self.policy.max_tool_calls,
-                    allow_write: self.policy.allow_write,
-                    allow_network: self.policy.sandbox.allow_network,
-                    allow_process: self.policy.sandbox.allow_process,
-                    allow_filesystem: self.policy.sandbox.allow_filesystem,
-                    auto_repair: self.policy.auto_repair,
-                    max_repair_attempts: self.policy.max_repair_attempts,
-                    tool_profile: self.policy.tool_profile,
-                },
-                false,
-                None,
-                0,
-                None,
-            ),
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                // 没指定会话就自成一段：session == run，老行为不变。
+                let session_id = request
+                    .session_id
+                    .clone()
+                    .map(|id| id.trim().to_string())
+                    .filter(|id| !id.is_empty())
+                    .unwrap_or_else(|| run_id.clone());
+                (
+                    run_id,
+                    session_id,
+                    Vec::new(),
+                    AgentUsage::default(),
+                    0,
+                    now_ms(),
+                    AgentRunLimits {
+                        max_steps: self.policy.max_steps,
+                        max_tool_calls: self.policy.max_tool_calls,
+                        allow_write: self.policy.allow_write,
+                        allow_network: self.policy.sandbox.allow_network,
+                        allow_process: self.policy.sandbox.allow_process,
+                        allow_filesystem: self.policy.sandbox.allow_filesystem,
+                        auto_repair: self.policy.auto_repair,
+                        max_repair_attempts: self.policy.max_repair_attempts,
+                        tool_profile: self.policy.tool_profile,
+                    },
+                    false,
+                    None,
+                    0,
+                    None,
+                )
+            }
         };
         compacted_steps = compacted_steps.min(steps.len());
         let started = Instant::now();
@@ -351,6 +370,7 @@ impl AgentRuntime {
             AgentEvent::Checkpoint {
                 run: snapshot_run(
                     &run_id,
+                    &session_id,
                     &request.goal,
                     started_at_ms,
                     &limits,
@@ -364,6 +384,7 @@ impl AgentRuntime {
         if request.goal.trim().is_empty() {
             let run = finish_run(
                 run_id,
+                session_id,
                 request.goal,
                 started_at_ms,
                 AgentStatus::Failed,
@@ -633,6 +654,7 @@ impl AgentRuntime {
                             duration_ms: step_started.elapsed().as_millis() as u64,
                         },
                         &run_id,
+                        &session_id,
                         &request.goal,
                         started_at_ms,
                         &limits,
@@ -690,6 +712,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -712,6 +735,7 @@ impl AgentRuntime {
                             duration_ms: step_started.elapsed().as_millis() as u64,
                         },
                         &run_id,
+                        &session_id,
                         &request.goal,
                         started_at_ms,
                         &limits,
@@ -786,6 +810,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -825,6 +850,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -850,6 +876,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -884,6 +911,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -914,6 +942,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -938,6 +967,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -971,6 +1001,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -995,6 +1026,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -1028,6 +1060,7 @@ impl AgentRuntime {
                                 duration_ms: step_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -1086,6 +1119,7 @@ impl AgentRuntime {
                                     duration_ms: step_started.elapsed().as_millis() as u64,
                                 },
                                 &run_id,
+                                &session_id,
                                 &request.goal,
                                 started_at_ms,
                                 &limits,
@@ -1140,6 +1174,7 @@ impl AgentRuntime {
                                     duration_ms: step_started.elapsed().as_millis() as u64,
                                 },
                                 &run_id,
+                                &session_id,
                                 &request.goal,
                                 started_at_ms,
                                 &limits,
@@ -1190,6 +1225,7 @@ impl AgentRuntime {
                                 duration_ms: tool_started.elapsed().as_millis() as u64,
                             },
                             &run_id,
+                            &session_id,
                             &request.goal,
                             started_at_ms,
                             &limits,
@@ -1247,6 +1283,7 @@ impl AgentRuntime {
                                     duration_ms: tool_started.elapsed().as_millis() as u64,
                                 },
                                 &run_id,
+                                &session_id,
                                 &request.goal,
                                 started_at_ms,
                                 &limits,
@@ -1345,6 +1382,7 @@ impl AgentRuntime {
                                     duration_ms: tool_started.elapsed().as_millis() as u64,
                                 },
                                 &run_id,
+                                &session_id,
                                 &request.goal,
                                 started_at_ms,
                                 &limits,
@@ -1374,6 +1412,7 @@ impl AgentRuntime {
                                     duration_ms: tool_started.elapsed().as_millis() as u64,
                                 },
                                 &run_id,
+                                &session_id,
                                 &request.goal,
                                 started_at_ms,
                                 &limits,
@@ -1627,6 +1666,7 @@ impl AgentRuntime {
                             duration_ms: batch_started.elapsed().as_millis() as u64,
                         },
                         &run_id,
+                        &session_id,
                         &request.goal,
                         started_at_ms,
                         &limits,
@@ -1643,6 +1683,7 @@ impl AgentRuntime {
         }
         let run = finish_run(
             run_id,
+            session_id,
             request.goal,
             started_at_ms,
             status,
@@ -1830,6 +1871,7 @@ fn push_step(
     events: &Option<UnboundedSender<AgentEvent>>,
     step: AgentStep,
     run_id: &str,
+    session_id: &str,
     goal: &str,
     started_at_ms: u64,
     limits: &AgentRunLimits,
@@ -1845,6 +1887,7 @@ fn push_step(
         AgentEvent::Checkpoint {
             run: snapshot_run(
                 run_id,
+                session_id,
                 goal,
                 started_at_ms,
                 limits,
@@ -1914,8 +1957,10 @@ fn sanitize_file_stem(tool: &str) -> String {
     stem.trim_matches('-').to_string()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn snapshot_run(
     id: &str,
+    session_id: &str,
     goal: &str,
     started_at_ms: u64,
     limits: &AgentRunLimits,
@@ -1925,6 +1970,7 @@ fn snapshot_run(
 ) -> AgentRun {
     AgentRun {
         id: id.to_string(),
+        session_id: session_id.to_string(),
         goal: goal.to_string(),
         status: AgentStatus::Running,
         answer: None,
@@ -1946,6 +1992,7 @@ fn snapshot_run(
 #[allow(clippy::too_many_arguments)]
 fn finish_run(
     id: String,
+    session_id: String,
     goal: String,
     started_at_ms: u64,
     status: AgentStatus,
@@ -1961,6 +2008,7 @@ fn finish_run(
 ) -> AgentRun {
     AgentRun {
         id,
+        session_id,
         goal,
         status,
         answer,

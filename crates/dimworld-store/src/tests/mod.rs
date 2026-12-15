@@ -260,6 +260,132 @@ fn branch_copies_prefix_and_marks_source() {
 }
 
 #[test]
+fn rollback_truncates_in_place_and_keeps_a_snapshot() {
+    let root = std::env::temp_dir().join(format!("dimworld-rollback-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    let mut chat = ChatFile::default();
+    for text in ["one", "two", "three", "four"] {
+        chat.messages.push(ChatMessage::user("U", text));
+    }
+    store.save_chat("c", "default", &chat).unwrap();
+
+    let cut = store.rollback_chat("c", "default", 1).unwrap();
+    assert_eq!(cut.messages.len(), 2);
+    assert_eq!(cut.messages[1].mes, "two");
+    assert_eq!(store.load_chat("c", "default").unwrap().messages.len(), 2);
+
+    // 截断前必须留一份快照：原始 4 条还能从快照里捞回来。
+    let snapshot_dir = root.join("chat-snapshots").join("characters").join("c");
+    let snapshots: Vec<_> = fs::read_dir(&snapshot_dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .collect();
+    assert_eq!(snapshots.len(), 1);
+    let raw = fs::read_to_string(snapshots[0].path()).unwrap();
+    assert_eq!(
+        raw.lines().filter(|line| !line.trim().is_empty()).count(),
+        5
+    );
+
+    // 已经在末尾：原样返回，且不再产生快照。
+    let same = store.rollback_chat("c", "default", 1).unwrap();
+    assert_eq!(same.messages.len(), 2);
+    assert_eq!(fs::read_dir(&snapshot_dir).unwrap().count(), 1);
+
+    // 越界要报错，不能悄悄把会话清空。
+    let err = store.rollback_chat("c", "default", 9).unwrap_err();
+    assert!(matches!(err, StoreError::NotFound(_)), "实际: {err:?}");
+    assert_eq!(store.load_chat("c", "default").unwrap().messages.len(), 2);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn chat_snapshots_can_be_listed_and_restored() {
+    let root = std::env::temp_dir().join(format!("dimworld-snap-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    let mut chat = ChatFile::default();
+    for text in ["one", "two", "three", "four"] {
+        chat.messages.push(ChatMessage::user("U", text));
+    }
+    store.save_chat("c", "default", &chat).unwrap();
+    assert!(
+        store
+            .list_chat_snapshots("c", "default")
+            .unwrap()
+            .is_empty()
+    );
+
+    // 回滚会先留一份快照，这份快照就是"反悔"的入口。
+    store.rollback_chat("c", "default", 1).unwrap();
+    let snapshots = store.list_chat_snapshots("c", "default").unwrap();
+    assert_eq!(snapshots.len(), 1);
+    assert!(snapshots[0].id.starts_with("default-"));
+    assert!(snapshots[0].bytes > 0);
+
+    let restored = store
+        .restore_chat_snapshot("c", "default", &snapshots[0].id)
+        .unwrap();
+    assert_eq!(restored.messages.len(), 4);
+    assert_eq!(restored.messages[3].mes, "four");
+    // 恢复本身也留了一份快照（内容是回滚后的两条），不会把可反悔的路径焊死。
+    assert_eq!(store.list_chat_snapshots("c", "default").unwrap().len(), 2);
+
+    // 不属于这条会话的快照、带路径分隔符的 id 都要拒绝。
+    let err = store
+        .restore_chat_snapshot("c", "default", "../evil")
+        .unwrap_err();
+    assert!(matches!(err, StoreError::NotFound(_)), "实际: {err:?}");
+    let err = store
+        .restore_chat_snapshot("c", "default", "other-123-1-abc")
+        .unwrap_err();
+    assert!(matches!(err, StoreError::NotFound(_)), "实际: {err:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn chat_lineage_links_branches_to_their_fork_point() {
+    let root = std::env::temp_dir().join(format!("dimworld-lineage-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    let mut chat = ChatFile::default();
+    for text in ["one", "two", "three", "four"] {
+        chat.messages.push(ChatMessage::user("U", text));
+    }
+    store.save_chat("c", "default", &chat).unwrap();
+    store.create_branch("c", "default", 1, Some("alt")).unwrap();
+    // 分支之后再长出两条消息，分叉点仍应停在 1，而不是跟着当前长度走。
+    let mut alt = store.load_chat("c", "alt").unwrap();
+    alt.messages.push(ChatMessage::user("U", "five"));
+    alt.messages.push(ChatMessage::user("U", "six"));
+    store.save_chat("c", "alt", &alt).unwrap();
+    store
+        .create_branch("c", "alt", 3, Some("alt_deep"))
+        .unwrap();
+
+    let nodes = store.chat_lineage("c").unwrap();
+    let main = nodes.iter().find(|node| node.chat_id == "default").unwrap();
+    assert_eq!(main.parent, None);
+    assert_eq!(main.branch_at, None);
+    assert_eq!(main.children, 1);
+    assert_eq!(main.messages, 4);
+
+    let branch = nodes.iter().find(|node| node.chat_id == "alt").unwrap();
+    assert_eq!(branch.parent.as_deref(), Some("default"));
+    assert_eq!(branch.branch_at, Some(1));
+    assert_eq!(branch.branch_name, "alt");
+    assert_eq!(branch.children, 1);
+    assert_eq!(branch.messages, 4);
+
+    let deep = nodes
+        .iter()
+        .find(|node| node.chat_id == "alt_deep")
+        .unwrap();
+    assert_eq!(deep.parent.as_deref(), Some("alt"));
+    assert_eq!(deep.branch_at, Some(3));
+    assert_eq!(deep.children, 0);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn memory_lifecycle_moves_branches_and_cleans() {
     let root = std::env::temp_dir().join(format!("dimworld-memory-life-{}", Uuid::new_v4()));
     let store = Store::new(&root).unwrap();
@@ -625,7 +751,8 @@ fn message_update_and_delete() {
     let snapshot_count = fs::read_dir(&snapshots)
         .map(|entries| entries.filter_map(Result::ok).count())
         .unwrap_or(0);
-    assert_eq!(snapshot_count, 2, "单条消息改写和删除都应各留一份会话快照");
+    // 改字不留快照（会话上万条时一份快照等于导一次整份 JSONL），删除才留。
+    assert_eq!(snapshot_count, 1, "只有删除该留快照，改写不留");
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -696,6 +823,7 @@ fn quick_replies_and_regex_rules_roundtrip() {
             replacement: String::new(),
             enabled: true,
             target: RegexTarget::Both,
+            ..Default::default()
         }])
         .unwrap();
     assert_eq!(store.load_regex_rules().unwrap()[0].name, "去掉旁白");
@@ -1132,4 +1260,1057 @@ fn corrupt_chat_line_surfaces_error_instead_of_panicking() {
     let result = store.load_chat("hero", "broken");
     assert!(result.is_err(), "残缺行必须报错，而不是静默返回半条历史");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn legacy_chat_gets_message_ids_on_read_and_keeps_them_on_write() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    let path = store.chat_path("hero", "legacy");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // 老文件：header + 两条没有 id 的消息。
+    let raw = concat!(
+        "{\"user_name\":\"User\",\"character_name\":\"Hero\"}\n",
+        "{\"name\":\"User\",\"is_user\":true,\"mes\":\"第一条\"}\n",
+        "{\"name\":\"Hero\",\"is_user\":false,\"mes\":\"第二条\"}\n"
+    );
+    std::fs::write(&path, raw).unwrap();
+
+    let chat = store.load_chat("hero", "legacy").unwrap();
+    assert_eq!(chat.messages.len(), 2);
+    assert!(
+        chat.messages.iter().all(|m| !m.id.is_empty()),
+        "读出来必须带 id"
+    );
+    let ids: Vec<String> = chat.messages.iter().map(|m| m.id.clone()).collect();
+    assert_ne!(ids[0], ids[1]);
+
+    // 按下标找：旧数据也能用 idx-N 兜底写法定位。
+    assert_eq!(
+        store
+            .message_index_by_id("hero", "legacy", &ids[1])
+            .unwrap(),
+        Some(1)
+    );
+    assert_eq!(
+        store
+            .message_index_by_id("hero", "legacy", &ids[0])
+            .unwrap(),
+        Some(0)
+    );
+    assert_eq!(
+        store
+            .message_index_by_id("hero", "legacy", "ghost-id")
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        store
+            .message_index_by_id("hero", "legacy", "idx-1")
+            .unwrap(),
+        None,
+        "有真 id 后不再认 idx-N"
+    );
+
+    // 任何一次落盘都会把 id 写回文件，之后 id 不再变化。
+    store
+        .update_message("hero", "legacy", 0, |message| {
+            message.mes = "第一条（改过）".into();
+        })
+        .unwrap();
+    let body = std::fs::read_to_string(&path).unwrap();
+    assert!(body.contains(&ids[0]), "落盘后文件里要有 id");
+    assert!(body.contains(&ids[1]));
+    let reloaded = store.load_chat("hero", "legacy").unwrap();
+    assert_eq!(reloaded.messages[0].id, ids[0]);
+    assert_eq!(reloaded.messages[0].mes, "第一条（改过）");
+
+    // 群聊会话走的是另一条读路径，老文件同样要补 id 并落盘。
+    let group_path = store.group_chat_path("party", "legacy");
+    std::fs::create_dir_all(group_path.parent().unwrap()).unwrap();
+    std::fs::write(&group_path, raw).unwrap();
+    let group = store.load_group_chat("party", "legacy").unwrap();
+    assert!(group.messages.iter().all(|m| !m.id.is_empty()));
+    let group_body = std::fs::read_to_string(&group_path).unwrap();
+    assert!(
+        group_body.contains(&group.messages[0].id),
+        "群聊文件也要写回 id"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn message_db_keeps_order_and_ids_across_delete() {
+    let db = MessageDb::in_memory().unwrap();
+    let mut chat = ChatFile::default();
+    for text in ["one", "two", "three", "four"] {
+        chat.messages.push(ChatMessage::user("Traveler", text));
+    }
+    // 老式消息没有 id，进库时要补上，并且 id 不随下标变化。
+    db.replace_chat(ChatKind::Character, "hero", "main", &chat)
+        .unwrap();
+
+    let loaded = db
+        .load_chat(ChatKind::Character, "hero", "main")
+        .unwrap()
+        .expect("会话存在");
+    assert_eq!(loaded.messages.len(), 4);
+    assert!(loaded.messages.iter().all(|m| !m.id.is_empty()));
+    let ids: Vec<String> = loaded.messages.iter().map(|m| m.id.clone()).collect();
+    assert_eq!(loaded.messages[2].mes, "three");
+
+    // 按 id 找下标走唯一索引，不用整份读。
+    assert_eq!(
+        db.index_of_id(ChatKind::Character, "hero", "main", &ids[2])
+            .unwrap(),
+        Some(2)
+    );
+    assert_eq!(
+        db.index_of_id(ChatKind::Character, "hero", "main", "ghost")
+            .unwrap(),
+        None
+    );
+
+    // 改一条：内容变、下标和 id 都不动。
+    let mut edited = loaded.messages[1].clone();
+    edited.mes = "two（改）".into();
+    db.put_at(ChatKind::Character, "hero", "main", 1, &edited)
+        .unwrap();
+    let after = db
+        .load_chat(ChatKind::Character, "hero", "main")
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.messages[1].mes, "two（改）");
+    assert_eq!(after.messages[1].id, ids[1]);
+
+    // 删中间一条：后面的下标整体前移，id 还是各自原来那个。
+    assert!(
+        db.delete_at(ChatKind::Character, "hero", "main", 1)
+            .unwrap()
+    );
+    let trimmed = db
+        .load_chat(ChatKind::Character, "hero", "main")
+        .unwrap()
+        .unwrap();
+    assert_eq!(trimmed.messages.len(), 3);
+    assert_eq!(trimmed.messages[0].id, ids[0]);
+    assert_eq!(trimmed.messages[1].id, ids[2]);
+    assert_eq!(trimmed.messages[1].mes, "three");
+    assert_eq!(
+        db.index_of_id(ChatKind::Character, "hero", "main", &ids[2])
+            .unwrap(),
+        Some(1)
+    );
+
+    // 越界删除返回 false，不报错、不乱删。
+    assert!(
+        !db.delete_at(ChatKind::Character, "hero", "main", 99)
+            .unwrap()
+    );
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 3);
+}
+
+#[test]
+fn message_db_appends_pages_truncates_and_branches() {
+    let db = MessageDb::in_memory().unwrap();
+    let mut chat = ChatFile::default();
+    chat.set_variables(&BTreeMap::from([("mood".to_string(), json!("cozy"))]));
+    db.replace_chat(ChatKind::Character, "hero", "main", &chat)
+        .unwrap();
+
+    for index in 0..10 {
+        let written = db
+            .append(
+                ChatKind::Character,
+                "hero",
+                "main",
+                &ChatMessage::user("Traveler", format!("第 {index} 条")),
+            )
+            .unwrap();
+        assert_eq!(written, index);
+    }
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 10);
+
+    // 分页：从 3 起取 2 条，带真实下标。
+    let page = db.page(ChatKind::Character, "hero", "main", 3, 2).unwrap();
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0].0, 3);
+    assert_eq!(page[0].1.mes, "第 3 条");
+    assert_eq!(page[1].0, 4);
+
+    // 单条读取：越界是 None 而不是错。
+    assert_eq!(
+        db.message_at(ChatKind::Character, "hero", "main", 9)
+            .unwrap()
+            .map(|m| m.mes),
+        Some("第 9 条".into())
+    );
+    assert!(
+        db.message_at(ChatKind::Character, "hero", "main", 10)
+            .unwrap()
+            .is_none()
+    );
+
+    // 分叉到第 4 条：新会话 5 条，源会话不动，header 一起搬过去。
+    let branch = db
+        .clone_prefix(ChatKind::Character, "hero", "main", "main_alt", Some(4))
+        .unwrap();
+    assert_eq!(branch.messages.len(), 5);
+    assert_eq!(branch.messages[4].mes, "第 4 条");
+    assert_eq!(
+        branch
+            .header
+            .get("chat_metadata")
+            .and_then(|m| m.get("variables")),
+        Some(&json!({"mood": "cozy"}))
+    );
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 10);
+    assert_eq!(
+        db.list_chats(ChatKind::Character, "hero").unwrap(),
+        vec!["main".to_string(), "main_alt".to_string()]
+    );
+    assert_eq!(db.chat_count().unwrap(), 2);
+
+    // 回滚：留 0..=3，后面全删。
+    assert_eq!(
+        db.truncate_after(ChatKind::Character, "hero", "main", 3)
+            .unwrap(),
+        6
+    );
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 4);
+
+    // 群聊和角色单聊是两个命名空间，同名的 chat_id 不会互相污染。
+    db.append(
+        ChatKind::Group,
+        "hero",
+        "main",
+        &ChatMessage::user("Traveler", "群里的一句"),
+    )
+    .unwrap();
+    assert_eq!(db.count(ChatKind::Group, "hero", "main").unwrap(), 1);
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 4);
+}
+
+/// 缓存的条数必须跟着每一条写路径走。写漏一处，翻页和「还有 N 条」就会
+/// 整体偏移，所以这里把增、删、截断、分叉、整份覆盖、改 header、删会话全走一遍。
+#[test]
+fn message_count_cache_tracks_every_write_path() {
+    let db = MessageDb::in_memory().unwrap();
+    let mut chat = ChatFile::default();
+    for index in 0..10 {
+        chat.messages
+            .push(ChatMessage::user("Traveler", format!("第 {index} 条")));
+    }
+    db.replace_chat(ChatKind::Character, "hero", "main", &chat)
+        .unwrap();
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 10);
+
+    // 单条追加：+1
+    db.append(
+        ChatKind::Character,
+        "hero",
+        "main",
+        &ChatMessage::user("Traveler", "第十条"),
+    )
+    .unwrap();
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 11);
+
+    // 批量追加：+n
+    db.append_batch(
+        ChatKind::Character,
+        "hero",
+        "main",
+        &[
+            ChatMessage::assistant("Lyra", "a"),
+            ChatMessage::assistant("Lyra", "b"),
+            ChatMessage::assistant("Lyra", "c"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 14);
+
+    // 删中间一条（打墓碑）：−1
+    assert!(
+        db.delete_at(ChatKind::Character, "hero", "main", 2)
+            .unwrap()
+    );
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 13);
+    // 删尾巴（物理删行）：−1
+    assert!(
+        db.delete_at(ChatKind::Character, "hero", "main", 12)
+            .unwrap()
+    );
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 12);
+    // 越界删除不动计数
+    assert!(
+        !db.delete_at(ChatKind::Character, "hero", "main", 99)
+            .unwrap()
+    );
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 12);
+
+    // 新会话只写 header：0 条
+    db.put_header(
+        ChatKind::Character,
+        "hero",
+        "fresh",
+        &json!({"chat_metadata": {}}),
+    )
+    .unwrap();
+    assert_eq!(db.count(ChatKind::Character, "hero", "fresh").unwrap(), 0);
+    // 老会话改 header：计数不能被清掉
+    db.put_header(
+        ChatKind::Character,
+        "hero",
+        "main",
+        &json!({"chat_metadata": {"variables": {"mood": "cozy"}}}),
+    )
+    .unwrap();
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 12);
+
+    // 分叉 0..=4：新会话 5 条，源会话不变
+    let branch = db
+        .clone_prefix(ChatKind::Character, "hero", "main", "alt", Some(4))
+        .unwrap();
+    assert_eq!(branch.messages.len(), 5);
+    assert_eq!(db.count(ChatKind::Character, "hero", "alt").unwrap(), 5);
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 12);
+
+    // 回滚到第 2 条：剩 3 条
+    assert_eq!(
+        db.truncate_after(ChatKind::Character, "hero", "main", 2)
+            .unwrap(),
+        9
+    );
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 3);
+
+    // 整份覆盖成空会话
+    db.replace_chat(ChatKind::Character, "hero", "main", &ChatFile::default())
+        .unwrap();
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 0);
+
+    // 删整个会话后不再有这个会话的条目
+    db.delete_chat(ChatKind::Character, "hero", "alt").unwrap();
+    assert_eq!(db.count(ChatKind::Character, "hero", "alt").unwrap(), 0);
+}
+
+/// 升级路径：老库没有 `message_count` 列，打开时要自动补列并回填，
+/// 否则第一次 `count()` 全是 0，翻页会直接错位。
+#[test]
+fn old_message_db_without_message_count_is_backfilled_on_open() {
+    let dir = std::env::temp_dir().join(format!(
+        "dimworld-mdb-backfill-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("messages.db");
+    {
+        // 老版本 schema：没有 revision，也没有 message_count。
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE chat_meta (
+                 kind TEXT NOT NULL, owner_id TEXT NOT NULL, chat_id TEXT NOT NULL,
+                 header TEXT NOT NULL, updated_at_ms INTEGER NOT NULL,
+                 tombstones INTEGER NOT NULL DEFAULT 0,
+                 PRIMARY KEY (kind, owner_id, chat_id));
+             CREATE TABLE messages (
+                 kind TEXT NOT NULL, owner_id TEXT NOT NULL, chat_id TEXT NOT NULL,
+                 seq INTEGER NOT NULL, id TEXT NOT NULL, message TEXT NOT NULL,
+                 deleted INTEGER NOT NULL DEFAULT 0,
+                 PRIMARY KEY (kind, owner_id, chat_id, seq));",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO chat_meta (kind, owner_id, chat_id, header, updated_at_ms, tombstones)
+             VALUES ('character', 'hero', 'main', '{\"chat_metadata\":{}}', 0, 0)",
+            [],
+        )
+        .unwrap();
+        for seq in 0..7i64 {
+            conn.execute(
+                "INSERT INTO messages (kind, owner_id, chat_id, seq, id, message, deleted)
+                 VALUES ('character', 'hero', 'main', ?1, ?2, ?3, ?4)",
+                rusqlite::params![
+                    seq,
+                    format!("m{seq}"),
+                    format!(
+                        "{{\"name\":\"Lyra\",\"is_user\":false,\"is_system\":false,\"mes\":\"第 {seq} 条\"}}"
+                    ),
+                    if seq == 5 { 1 } else { 0 }
+                ],
+            )
+            .unwrap();
+        }
+    }
+
+    let db = MessageDb::open(&path).unwrap();
+    // 7 行里有一条是墓碑，可用的是 6 条。
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 6);
+    let loaded = db
+        .load_chat(ChatKind::Character, "hero", "main")
+        .unwrap()
+        .unwrap();
+    assert_eq!(loaded.messages.len(), 6);
+
+    // 回填后继续写，缓存接着涨。
+    db.append(
+        ChatKind::Character,
+        "hero",
+        "main",
+        &ChatMessage::user("Traveler", "新的一条"),
+    )
+    .unwrap();
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 7);
+    drop(db);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn message_db_export_round_trips_through_the_jsonl_parser() {
+    let db = MessageDb::in_memory().unwrap();
+    let mut chat = ChatFile::default();
+    chat.set_variables(&BTreeMap::from([("mood".to_string(), json!("cozy"))]));
+    chat.messages.push(ChatMessage::user("Traveler", "第一句"));
+    chat.messages.push(ChatMessage::assistant("Lyra", "第二句"));
+    db.replace_chat(ChatKind::Character, "hero", "main", &chat)
+        .unwrap();
+
+    // 导出的 JSONL 还要能被原来的解析器读回去：导入接口、下载、快照都靠这一点。
+    let text = db
+        .export_jsonl(ChatKind::Character, "hero", "main")
+        .unwrap()
+        .expect("会话存在");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "一行 header + 两条消息");
+    let parsed = parse_chat_bytes(text.as_bytes()).unwrap();
+    assert_eq!(parsed.messages.len(), 2);
+    assert_eq!(parsed.messages[0].mes, "第一句");
+    assert_eq!(
+        parsed
+            .header
+            .get("chat_metadata")
+            .and_then(|m| m.get("variables")),
+        Some(&json!({"mood": "cozy"}))
+    );
+    assert!(!parsed.messages[0].id.is_empty(), "导出也要带 id");
+
+    // 不存在的会话导出是 None，不是空字符串。
+    assert!(
+        db.export_jsonl(ChatKind::Character, "hero", "nope")
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// 墓碑模型：删中间一条只打墓碑、不搬后面的行，对外下标仍然连续。
+#[test]
+fn message_db_tombstones_keep_indices_contiguous() {
+    let db = MessageDb::in_memory().unwrap();
+    let mut chat = ChatFile::default();
+    for index in 0..6 {
+        chat.messages
+            .push(ChatMessage::user("Traveler", format!("第 {index} 条")));
+    }
+    db.replace_chat(ChatKind::Character, "hero", "main", &chat)
+        .unwrap();
+    let ids: Vec<String> = db
+        .load_chat(ChatKind::Character, "hero", "main")
+        .unwrap()
+        .unwrap()
+        .messages
+        .into_iter()
+        .map(|message| message.id)
+        .collect();
+
+    // 删中间两条（下标 1 和 2：第二次删的是删完第一条之后的第 2 条，即原来的第 3 条）。
+    assert!(
+        db.delete_at(ChatKind::Character, "hero", "main", 1)
+            .unwrap()
+    );
+    assert!(
+        db.delete_at(ChatKind::Character, "hero", "main", 2)
+            .unwrap()
+    );
+
+    // 对外还是连续下标 0..=3，内容按原顺序留下。
+    let left = db
+        .load_chat(ChatKind::Character, "hero", "main")
+        .unwrap()
+        .unwrap();
+    assert_eq!(left.messages.len(), 4);
+    let texts: Vec<&str> = left.messages.iter().map(|m| m.mes.as_str()).collect();
+    assert_eq!(texts, vec!["第 0 条", "第 2 条", "第 4 条", "第 5 条"]);
+    for (index, message) in left.messages.iter().enumerate() {
+        assert_eq!(
+            db.message_at(ChatKind::Character, "hero", "main", index)
+                .unwrap()
+                .map(|m| m.id),
+            Some(message.id.clone()),
+            "第 {index} 条要能按下标取到"
+        );
+    }
+
+    // 按 id 找下标：跨过墓碑后要正确折算。
+    assert_eq!(
+        db.index_of_id(ChatKind::Character, "hero", "main", &ids[5])
+            .unwrap(),
+        Some(3)
+    );
+    assert_eq!(
+        db.index_of_id(ChatKind::Character, "hero", "main", &ids[1])
+            .unwrap(),
+        None,
+        "删掉的消息不能再按 id 定位"
+    );
+
+    // 分页在有墓碑时也按对外下标给。
+    let page = db.page(ChatKind::Character, "hero", "main", 1, 2).unwrap();
+    assert_eq!(page.iter().map(|(i, _)| *i).collect::<Vec<_>>(), vec![1, 2]);
+    assert_eq!(page[0].1.mes, "第 2 条");
+    assert_eq!(page[1].1.mes, "第 4 条");
+
+    // 追加：排到最后，下标是 4。
+    let appended = db
+        .append(
+            ChatKind::Character,
+            "hero",
+            "main",
+            &ChatMessage::user("Traveler", "新的一条"),
+        )
+        .unwrap();
+    assert_eq!(appended, 4);
+    assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 5);
+
+    // 分叉出去的子会话把 seq 压平：没有墓碑，下标 0..n-1。
+    let branch = db
+        .clone_prefix(ChatKind::Character, "hero", "main", "main_alt", Some(2))
+        .unwrap();
+    assert_eq!(branch.messages.len(), 3);
+    assert_eq!(branch.messages[2].mes, "第 4 条");
+    let branch_page = db
+        .page(ChatKind::Character, "hero", "main_alt", 0, 10)
+        .unwrap();
+    assert_eq!(
+        branch_page.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+        vec![0, 1, 2]
+    );
+
+    // 回滚到第 1 条：后面全删，墓碑标记跟着清掉。
+    assert_eq!(
+        db.truncate_after(ChatKind::Character, "hero", "main", 1)
+            .unwrap(),
+        3
+    );
+    let tail = db
+        .load_chat(ChatKind::Character, "hero", "main")
+        .unwrap()
+        .unwrap();
+    assert_eq!(tail.messages.len(), 2);
+    assert_eq!(tail.messages[1].mes, "第 2 条");
+    assert_eq!(
+        db.index_of_id(ChatKind::Character, "hero", "main", &ids[5])
+            .unwrap(),
+        None
+    );
+}
+
+/// 打开消息库模式的 Store：数据根 + `<root>/messages.db`。
+fn store_with_db(root: &std::path::Path) -> Store {
+    let db = Arc::new(MessageDb::open(root.join("messages.db")).unwrap());
+    Store::with_messages_db(root, db).unwrap()
+}
+
+/// 消息库模式接管单聊：写、读、追加、改、删、回滚、分叉、改名、删除全走库，
+/// 并且 JSONL 不再是真源（旧文件不会被顺手改掉）。
+/// 只读 header 不该把正文一起读出来：`memory_summary` / `vector_memory_enabled`
+/// 全靠这个。顺带验证「老 JSONL 还没进库」时读 header 会先迁移。
+#[test]
+fn chat_header_is_readable_without_reading_messages() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-header-{}", Uuid::new_v4()));
+
+    // 先用文件模式写一份会话，再换消息库模式打开同一个目录：
+    // 此时 header 还只在 JSONL 里。
+    {
+        let file_store = Store::new(&root).unwrap();
+        let mut chat = ChatFile::default();
+        chat.set_variables(&BTreeMap::from([("mood".to_string(), json!("cozy"))]));
+        chat.messages.push(ChatMessage::user("Traveler", "第一句"));
+        chat.messages.push(ChatMessage::assistant("Lyra", "第二句"));
+        file_store.save_chat("hero", "main", &chat).unwrap();
+        file_store.save_group_chat("inn", "night", &chat).unwrap();
+    }
+
+    let store = store_with_db(&root);
+    // 单聊：header 读得到，settings 里的东西也在。
+    let header = store.load_chat_header("hero", "main").unwrap();
+    let as_chat = ChatFile {
+        header,
+        messages: Vec::new(),
+        timing_len_hint: None,
+    };
+    assert_eq!(as_chat.variables().get("mood"), Some(&json!("cozy")));
+    // 读 header 顺带把老会话迁进了库，正文一条不少。
+    assert!(store.chat_exists("hero", "main"));
+    assert_eq!(store.load_chat("hero", "main").unwrap().messages.len(), 2);
+
+    // 群聊同一条路。
+    let group_header = store.load_group_chat_header("inn", "night").unwrap();
+    assert!(group_header.get("chat_metadata").is_some());
+    assert_eq!(
+        store
+            .load_group_chat("inn", "night")
+            .unwrap()
+            .messages
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn store_with_message_db_takes_over_single_chats() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-db-{}", Uuid::new_v4()));
+    let store = store_with_db(&root);
+
+    let mut chat = ChatFile::default();
+    chat.messages.push(ChatMessage::user("Traveler", "第一句"));
+    chat.messages.push(ChatMessage::assistant("Lyra", "第二句"));
+    store.save_chat("hero", "main", &chat).unwrap();
+    assert!(!root.join("chats/hero/main.jsonl").exists(), "不再写文件");
+
+    let back = store.load_chat("hero", "main").unwrap();
+    assert_eq!(back.messages.len(), 2);
+    assert_eq!(store.list_chats("hero").unwrap(), vec!["main"]);
+    assert!(store.chat_exists("hero", "main"));
+
+    // 追加一条：只入库，不重读历史。
+    store
+        .append_chat_line("hero", "main", &ChatMessage::user("Traveler", "第三句"))
+        .unwrap();
+    assert_eq!(store.load_chat("hero", "main").unwrap().messages.len(), 3);
+
+    // 改一条：按下标命中，id 保持不变。
+    let before = store.load_chat("hero", "main").unwrap();
+    let keep_id = before.messages[1].id.clone();
+    let updated = store
+        .update_message("hero", "main", 1, |message| {
+            message.mes = "改过的第二句".into();
+        })
+        .unwrap();
+    assert_eq!(updated.messages[1].mes, "改过的第二句");
+    assert_eq!(updated.messages[1].id, keep_id);
+
+    // 按 id 找下标：库模式是唯一索引定位，不扫全表。
+    assert_eq!(
+        store.message_index_by_id("hero", "main", &keep_id).unwrap(),
+        Some(1)
+    );
+    assert_eq!(
+        store.message_index_by_id("hero", "main", "idx-2").unwrap(),
+        Some(2)
+    );
+    assert_eq!(
+        store.message_index_by_id("hero", "main", "idx-9").unwrap(),
+        None
+    );
+
+    // 删中间一条：后面不搬行，下标仍然连续。
+    let after_delete = store.delete_message("hero", "main", 1).unwrap();
+    assert_eq!(after_delete.messages.len(), 2);
+    assert_eq!(after_delete.messages[1].mes, "第三句");
+
+    // 改 header 的整份保存也走库。
+    let mut renamed = after_delete.clone();
+    renamed.header = json!({"chat_metadata": {"title": "新标题"}});
+    store.save_chat("hero", "main", &renamed).unwrap();
+    assert_eq!(
+        store.load_chat("hero", "main").unwrap().header,
+        json!({"chat_metadata": {"title": "新标题"}})
+    );
+
+    // 导出仍然是 JSONL，能被解析器读回。
+    let bytes = store.export_chat_bytes("hero", "main").unwrap();
+    let parsed = parse_chat_bytes(&bytes).unwrap();
+    assert_eq!(parsed.messages.len(), 2);
+
+    // 分叉：前缀复制 + 源消息记分支名。
+    let branch = store.create_branch("hero", "main", 0, None).unwrap();
+    let branch_chat = store.load_chat("hero", &branch).unwrap();
+    assert_eq!(branch_chat.messages.len(), 1);
+    let source = store.load_chat("hero", "main").unwrap();
+    assert_eq!(
+        source.messages[0]
+            .extra
+            .get("branches")
+            .and_then(|b| b.as_array())
+            .map(|b| b.len()),
+        Some(1)
+    );
+
+    // 回滚到第 1 条：后面全删。
+    let rolled = store.rollback_chat("hero", "main", 0).unwrap();
+    assert_eq!(rolled.messages.len(), 1);
+    assert_eq!(rolled.messages[0].mes, "第一句");
+
+    // 改名、删除。
+    let new_id = store.rename_chat("hero", "main", "改名后").unwrap();
+    assert!(
+        store.list_chats("hero").unwrap().contains(&new_id),
+        "改名的会话还在列表里"
+    );
+    assert!(store.chat_exists("hero", &new_id));
+    store.delete_chat("hero", &new_id).unwrap();
+    assert!(!store.chat_exists("hero", &new_id));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// 老数据懒迁移：先只有 JSONL，开了消息库以后第一次读就搬进库；
+/// 之后的写入只进库，磁盘上那份旧文件原样留着当备份。
+#[test]
+fn legacy_jsonl_is_migrated_on_first_read() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-mig-{}", Uuid::new_v4()));
+    // 手写一份没有 id 的老会话：迁移只往库里搬，不能顺手把用户的文件改写掉。
+    let path = root.join("chats/hero/old.jsonl");
+    fs::create_dir_all(path.parent().expect("会话目录")).unwrap();
+    fs::write(
+        &path,
+        "{\"chat_metadata\":{}}\n{\"name\":\"Traveler\",\"is_user\":true,\"mes\":\"旧的一句\"}\n",
+    )
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+
+    let store = store_with_db(&root);
+    // 列表里老会话和新会话都能看见。
+    assert_eq!(store.list_chats("hero").unwrap(), vec!["old"]);
+    let migrated = store.load_chat("hero", "old").unwrap();
+    assert_eq!(migrated.messages.len(), 1);
+    assert!(!migrated.messages[0].id.is_empty(), "迁移时在内存里补 id");
+    assert!(
+        store
+            .messages_db()
+            .unwrap()
+            .exists(ChatKind::Character, "hero", "old")
+            .unwrap()
+    );
+
+    store
+        .append_chat_line("hero", "old", &ChatMessage::user("Traveler", "新的一句"))
+        .unwrap();
+    assert_eq!(store.load_chat("hero", "old").unwrap().messages.len(), 2);
+    assert_eq!(fs::read(&path).unwrap(), original, "迁移后旧文件不再被改写");
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// 群聊也走消息库，读写/改名/删除都成立。
+#[test]
+fn store_with_message_db_takes_over_group_chats() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-gdb-{}", Uuid::new_v4()));
+    let store = store_with_db(&root);
+
+    let mut chat = ChatFile::default();
+    chat.messages
+        .push(ChatMessage::assistant("Lyra", "群里第一句"));
+    store.save_group_chat("team", "night", &chat).unwrap();
+    assert!(!root.join("group_chats/team/night.jsonl").exists());
+
+    assert_eq!(
+        store
+            .load_group_chat("team", "night")
+            .unwrap()
+            .messages
+            .len(),
+        1
+    );
+    assert_eq!(store.list_group_chats("team").unwrap(), vec!["night"]);
+    assert!(store.group_chat_exists("team", "night"));
+    let exported = store.export_group_chat_bytes("team", "night").unwrap();
+    assert_eq!(parse_chat_bytes(&exported).unwrap().messages.len(), 1);
+
+    let renamed = store.rename_group_chat("team", "night", "白天").unwrap();
+    assert_eq!(
+        store.list_group_chats("team").unwrap(),
+        vec![renamed.clone()]
+    );
+    store.delete_group_chat("team", &renamed).unwrap();
+    assert!(!store.group_chat_exists("team", &renamed));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// 搜索与最近会话：库模式下不读文件也能命中正文，改一条之后缓存会失效。
+#[test]
+fn search_uses_message_db_and_invalidates_on_write() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-search-{}", Uuid::new_v4()));
+    // 建一张角色卡，搜索只在角色下面找会话。
+    let seeded = Store::new(&root).unwrap();
+    let card_json = serde_json::json!({
+        "spec": "chara_card_v2",
+        "spec_version": "2.0",
+        "data": {"name": "Lyra", "description": "A bard."}
+    });
+    let png = write_card_png(&card_json.to_string(), 1).unwrap();
+    seeded.import_png(&png, Some("lyra")).unwrap();
+
+    let store = store_with_db(&root);
+    let mut chat = ChatFile::default();
+    chat.messages
+        .push(ChatMessage::user("Traveler", "北坡的雪线还在往下压"));
+    store.save_chat("lyra", "main", &chat).unwrap();
+
+    let hits = store.search_chats("雪线", 10).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].chat_id, "main");
+
+    // 改掉正文：版本号变了，缓存必须重新读库。
+    let updated = store
+        .update_message("lyra", "main", 0, |message| {
+            message.mes = "雪线退了，风把脚印埋了一半".into();
+        })
+        .unwrap();
+    assert_eq!(updated.messages[0].mes, "雪线退了，风把脚印埋了一半");
+    let hits = store.search_chats("脚印", 10).unwrap();
+    assert_eq!(hits.len(), 1);
+
+    // 最近会话列表读得到标题和更新时间。
+    let recent = store.recent_chats(10).unwrap();
+    assert_eq!(recent.len(), 1);
+    assert!(recent[0].updated_at_ms > 0);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// 快照与恢复在库模式下也成立：快照是导出的 JSONL，恢复后回写进库。
+#[test]
+fn snapshots_round_trip_in_message_db_mode() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-snap-{}", Uuid::new_v4()));
+    let store = store_with_db(&root);
+
+    let mut chat = ChatFile::default();
+    chat.messages
+        .push(ChatMessage::user("Traveler", "要保住的一句"));
+    chat.messages
+        .push(ChatMessage::user("Traveler", "要被删掉的一句"));
+    store.save_chat("hero", "main", &chat).unwrap();
+
+    // 快照是靠破坏性写入自动留的：删一条就会留一份（改字不留，见上面那条测试）。
+    store.delete_message("hero", "main", 1).unwrap();
+    let snapshots = store.list_chat_snapshots("hero", "main").unwrap();
+    assert_eq!(snapshots.len(), 1, "删一条留一份快照");
+    assert!(snapshots[0].bytes > 0, "快照里要有内容");
+
+    let restored = store
+        .restore_chat_snapshot("hero", "main", &snapshots[0].id)
+        .unwrap();
+    assert_eq!(restored.messages.len(), 2);
+    assert_eq!(restored.messages[1].mes, "要被删掉的一句");
+    assert_eq!(
+        store.load_chat("hero", "main").unwrap().messages[0].mes,
+        "要保住的一句"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// 首屏取尾巴：文件模式和消息库模式都得给「最后 N 条」，
+/// `offset` 指向这一段在整份会话里的起点，前端靠它算全局下标。
+#[test]
+fn chat_tail_returns_last_page_in_both_modes() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-tail-{}", Uuid::new_v4()));
+    let file_store = Store::new(&root).unwrap();
+    let mut chat = ChatFile::default();
+    for i in 0..10 {
+        chat.messages
+            .push(ChatMessage::user("Traveler", format!("第 {i} 条")));
+    }
+    file_store.save_chat("hero", "main", &chat).unwrap();
+
+    let page = file_store.load_chat_tail("hero", "main", 4).unwrap();
+    assert_eq!((page.total, page.offset, page.messages.len()), (10, 6, 4));
+    assert_eq!(page.messages[0].mes, "第 6 条");
+    assert_eq!(page.messages[3].mes, "第 9 条");
+
+    // 要的比总数还多时给全部，起点归零，不是报错。
+    let all = file_store.load_chat_tail("hero", "main", 50).unwrap();
+    assert_eq!((all.total, all.offset, all.messages.len()), (10, 0, 10));
+
+    // 消息库模式同一份内容，结果必须一致。
+    let db_root = std::env::temp_dir().join(format!("dimworld-store-tail-db-{}", Uuid::new_v4()));
+    let db_store = store_with_db(&db_root);
+    db_store.save_chat("hero", "main", &chat).unwrap();
+    let paged = db_store.load_chat_tail("hero", "main", 4).unwrap();
+    assert_eq!(
+        (paged.total, paged.offset, paged.messages.len()),
+        (10, 6, 4)
+    );
+    assert_eq!(paged.messages[0].mes, "第 6 条");
+    assert_eq!(paged.messages[3].mes, "第 9 条");
+
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&db_root);
+}
+
+#[test]
+fn group_chat_window_and_single_message_ops() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-group-{}", Uuid::new_v4()));
+    let file_store = Store::new(&root).unwrap();
+    let mut chat = ChatFile::default();
+    for i in 0..10 {
+        chat.messages
+            .push(ChatMessage::user("A", format!("群第 {i} 条")));
+    }
+    file_store.save_group_chat("g1", "main", &chat).unwrap();
+
+    let tail = file_store.load_group_chat_tail("g1", "main", 4).unwrap();
+    assert_eq!((tail.total, tail.offset, tail.messages.len()), (10, 6, 4));
+    assert_eq!(tail.messages[0].mes, "群第 6 条");
+
+    let page = file_store.load_group_chat_page("g1", "main", 2, 3).unwrap();
+    assert_eq!((page.offset, page.messages.len()), (2, 3));
+    assert_eq!(page.messages[0].mes, "群第 2 条");
+
+    // 消息库模式：同一份内容，窗口与单条操作结果必须和文件模式一致。
+    let db_root = std::env::temp_dir().join(format!("dimworld-store-group-db-{}", Uuid::new_v4()));
+    let db_store = store_with_db(&db_root);
+    db_store.save_group_chat("g1", "main", &chat).unwrap();
+
+    for store in [&file_store, &db_store] {
+        let tail = store.load_group_chat_tail("g1", "main", 4).unwrap();
+        assert_eq!((tail.total, tail.offset, tail.messages.len()), (10, 6, 4));
+
+        let (message, total) = store
+            .update_group_message_one("g1", "main", 7, |message| {
+                message.mes = "改过的".to_string();
+            })
+            .unwrap();
+        assert_eq!((message.mes.as_str(), total), ("改过的", 10));
+        assert_eq!(
+            store.load_group_chat("g1", "main").unwrap().messages[7].mes,
+            "改过的"
+        );
+
+        assert_eq!(store.delete_group_message("g1", "main", 0).unwrap(), 9);
+        assert_eq!(
+            store.load_group_chat("g1", "main").unwrap().messages[0].mes,
+            "群第 1 条"
+        );
+
+        assert_eq!(store.rollback_group_chat("g1", "main", 3).unwrap(), 4);
+        assert_eq!(
+            store.load_group_chat("g1", "main").unwrap().messages.len(),
+            4
+        );
+        // 已经是末尾时回滚是空操作，不是错误。
+        assert_eq!(store.rollback_group_chat("g1", "main", 3).unwrap(), 4);
+        // 越界删除要报错，不能静默忽略。
+        assert!(store.delete_group_message("g1", "main", 99).is_err());
+        assert!(
+            store
+                .update_group_message_one("g1", "main", 99, |_| {})
+                .is_err()
+        );
+    }
+
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&db_root);
+}
+
+/// 整份读是分批取行的：跨过一批的边界后，条数、顺序、id 都不能错。
+#[test]
+fn message_db_load_chat_reads_across_batch_boundaries() {
+    let db = MessageDb::in_memory().unwrap();
+    let chat = ChatFile::default();
+    // 批大小是 20000，这里刚好多 5 条，逼出「第二批不满整批」的收尾分支。
+    let total = 20_005usize;
+    let mut seed = Vec::with_capacity(total);
+    for index in 0..total {
+        seed.push(ChatMessage::user("Traveler", format!("第 {index} 条")));
+    }
+    db.replace_chat(ChatKind::Character, "hero", "big", &chat)
+        .unwrap();
+    db.append_batch(ChatKind::Character, "hero", "big", &seed)
+        .unwrap();
+    assert_eq!(db.count(ChatKind::Character, "hero", "big").unwrap(), total);
+
+    let loaded = db
+        .load_chat(ChatKind::Character, "hero", "big")
+        .unwrap()
+        .unwrap();
+    assert_eq!(loaded.messages.len(), total);
+    assert_eq!(loaded.messages[0].mes, "第 0 条");
+    assert_eq!(loaded.messages[19_999].mes, "第 19999 条");
+    assert_eq!(loaded.messages[20_000].mes, "第 20000 条");
+    assert_eq!(
+        loaded.messages[total - 1].mes,
+        format!("第 {} 条", total - 1)
+    );
+    // 每条都有 id，且互不相同（分叉/按 id 定位都靠这个）。
+    let mut ids: Vec<String> = loaded
+        .messages
+        .iter()
+        .map(|message| message.resolve_id(0))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), total);
+
+    // 删掉第 20002 条（在第二批里）后，整份读仍然少一条、顺序不断。
+    assert!(
+        db.delete_at(ChatKind::Character, "hero", "big", 20_002)
+            .unwrap()
+    );
+    let after = db
+        .load_chat(ChatKind::Character, "hero", "big")
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.messages.len(), total - 1);
+    assert_eq!(after.messages[20_001].mes, "第 20001 条");
+    assert_eq!(after.messages[20_002].mes, "第 20003 条");
+}
+
+/// 文件库的整份读走独立读连接：它读得到主连接刚提交的字，跨批也不丢。
+/// （主连接一把锁管到底时，1 GB 会话整份读会把同一时刻的 tail 压到几十秒以上。）
+#[test]
+fn message_db_load_chat_on_a_file_store_reads_through_its_own_connection() {
+    let root = std::env::temp_dir().join(format!("dimworld-store-reader-{}", Uuid::new_v4()));
+    let db = MessageDb::open(root.join("messages.db")).unwrap();
+    db.replace_chat(ChatKind::Character, "hero", "big", &ChatFile::default())
+        .unwrap();
+    let total = 25_000usize;
+    let seed: Vec<ChatMessage> = (0..total)
+        .map(|index| ChatMessage::user("Traveler", format!("第 {index} 条")))
+        .collect();
+    db.append_batch(ChatKind::Character, "hero", "big", &seed)
+        .unwrap();
+
+    let loaded = db
+        .load_chat(ChatKind::Character, "hero", "big")
+        .unwrap()
+        .unwrap();
+    assert_eq!(loaded.messages.len(), total);
+    assert_eq!(loaded.messages[0].mes, "第 0 条");
+    assert_eq!(
+        loaded.messages[total - 1].mes,
+        format!("第 {} 条", total - 1)
+    );
+
+    // 读连接是另开的，之后主连接再写，下一读仍然是最新的。
+    db.append(
+        ChatKind::Character,
+        "hero",
+        "big",
+        &ChatMessage::user("Traveler", "后来的"),
+    )
+    .unwrap();
+    let loaded = db
+        .load_chat(ChatKind::Character, "hero", "big")
+        .unwrap()
+        .unwrap();
+    assert_eq!(loaded.messages.len(), total + 1);
+    assert_eq!(loaded.messages[total].mes, "后来的");
+
+    drop(db);
+    let _ = fs::remove_dir_all(&root);
 }

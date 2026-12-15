@@ -576,7 +576,8 @@ pub(super) async fn editing_or_deleting_message_drops_its_vector_index() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["messages"][0]["mes"], "编辑后的新正文");
+    assert_eq!(body["message"]["mes"], "编辑后的新正文");
+    assert_eq!(body["total"], 1);
     assert!(!vector.exists(), "编辑消息后旧向量索引必须删除");
 
     std::fs::write(&vector, b"[]").unwrap();
@@ -713,4 +714,283 @@ pub(super) async fn quota_reservation_blocks_concurrent_overcommit() {
         Ok(reservation) => reservation.settle().await,
         Err(err) => panic!("首笔释放后应可重新预扣: {}", err.message),
     }
+}
+
+#[tokio::test]
+pub(super) async fn rollback_endpoint_cuts_chat_in_place() {
+    let app = test_app();
+    let mut chat = ChatFile::default();
+    for text in ["one", "two", "three", "four"] {
+        chat.messages.push(ChatMessage::user("Traveler", text));
+    }
+    app.store.save_chat("lyra", "default", &chat).unwrap();
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/chats/lyra/default/rollback",
+        Some(serde_json::json!({ "message_index": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["total"], 2);
+    assert_eq!(
+        app.store
+            .load_chat("lyra", "default")
+            .unwrap()
+            .messages
+            .len(),
+        2
+    );
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/chats/lyra/default/rollback",
+        Some(serde_json::json!({ "message_index": 7 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(
+        app.store
+            .load_chat("lyra", "default")
+            .unwrap()
+            .messages
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+pub(super) async fn snapshots_endpoint_lists_and_restores() {
+    let app = test_app();
+    let mut chat = ChatFile::default();
+    for text in ["one", "two", "three"] {
+        chat.messages.push(ChatMessage::user("Traveler", text));
+    }
+    app.store.save_chat("lyra", "default", &chat).unwrap();
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/chats/lyra/default/rollback",
+        Some(serde_json::json!({ "message_index": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = call(&app, Method::GET, "/api/chats/lyra/default/snapshots", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let list = body.as_array().expect("返回快照数组");
+    assert_eq!(list.len(), 1);
+    let id = list[0]["id"].as_str().unwrap().to_string();
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/api/chats/lyra/default/snapshots/{id}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["messages"].as_array().map(Vec::len), Some(3));
+    assert_eq!(
+        app.store
+            .load_chat("lyra", "default")
+            .unwrap()
+            .messages
+            .len(),
+        3
+    );
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/api/chats/lyra/default/snapshots/default-1-2-nope/restore",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+pub(super) async fn chat_lineage_endpoint_lists_branch_tree() {
+    let app = test_app();
+    let mut chat = ChatFile::default();
+    for text in ["one", "two", "three"] {
+        chat.messages.push(ChatMessage::user("Traveler", text));
+    }
+    app.store.save_chat("lyra", "default", &chat).unwrap();
+    app.store
+        .create_branch("lyra", "default", 1, Some("alt"))
+        .unwrap();
+    app.store
+        .create_branch("lyra", "alt", 1, Some("alt_deep"))
+        .unwrap();
+
+    let (status, body) = call(&app, Method::GET, "/api/characters/lyra/chat-lineage", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let nodes = body.as_array().expect("返回节点数组");
+    assert_eq!(nodes.len(), 3);
+    let main = nodes
+        .iter()
+        .find(|node| node["chat_id"] == "default")
+        .unwrap();
+    assert_eq!(main["parent"], serde_json::Value::Null);
+    assert_eq!(main["children"], 1);
+    let alt = nodes.iter().find(|node| node["chat_id"] == "alt").unwrap();
+    assert_eq!(alt["parent"], "default");
+    assert_eq!(alt["branch_at"], 1);
+    assert_eq!(alt["branch_name"], "alt");
+    assert_eq!(alt["children"], 1);
+    let deep = nodes
+        .iter()
+        .find(|node| node["chat_id"] == "alt_deep")
+        .unwrap();
+    assert_eq!(deep["parent"], "alt");
+    assert_eq!(deep["children"], 0);
+
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/api/characters/unknown/chat-lineage",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.as_array().map(Vec::len), Some(0));
+}
+
+/// 消息级 id：读出来要带、且互不相同；改/删/回滚/分叉都能按 id 定位；
+/// 认不出的 id 一律 404，纯数字下标照旧。
+#[tokio::test]
+pub(super) async fn messages_can_be_addressed_by_id() {
+    let app = test_app();
+    let mut chat = ChatFile::default();
+    for text in ["one", "two", "three"] {
+        chat.messages.push(ChatMessage::user("Traveler", text));
+    }
+    app.store.save_chat("lyra", "default", &chat).unwrap();
+
+    let (status, body) = call(&app, Method::GET, "/api/chats/lyra/default", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ids: Vec<String> = body["messages"]
+        .as_array()
+        .expect("返回消息数组")
+        .iter()
+        .map(|message| message["id"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    assert!(ids.iter().all(|id| !id.is_empty()), "{body}");
+    assert_ne!(ids[0], ids[1]);
+    assert_ne!(ids[1], ids[2]);
+
+    // 改：按 id 命中第 2 条。
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &format!("/api/chats/lyra/default/messages/{}", ids[1]),
+        Some(serde_json::json!({ "mes": "two（改）" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["message"]["mes"], "two（改）");
+    assert_eq!(body["message"]["id"], ids[1]);
+    assert_eq!(body["total"], 3);
+
+    // 分叉：按 id 定位，返回的 message_index 要对得上。
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/chats/lyra/default/branch",
+        Some(serde_json::json!({ "message_id": ids[1], "name": "by-id" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["message_index"], 1);
+    assert_eq!(body["source_chat"], "default");
+    assert_eq!(body["chat_id"], "by-id");
+
+    // 删除：按 id 删掉第 3 条，剩下的还是那两条。
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/chats/lyra/default/messages/{}", ids[2]),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["total"], 2);
+    // 回读整份，确认删掉的确实是第 3 条，不是别的。
+    let (status, body) = call(&app, Method::GET, "/api/chats/lyra/default", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let left: Vec<String> = body["messages"]
+        .as_array()
+        .expect("返回消息数组")
+        .iter()
+        .map(|message| message["id"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(left, vec![ids[0].clone(), ids[1].clone()]);
+
+    // 认不出的 id：改、删、回滚都是 404，不能悄悄改到别的消息上。
+    for (method, path, body) in [
+        (
+            Method::PATCH,
+            "/api/chats/lyra/default/messages/ghost-id".to_string(),
+            Some(serde_json::json!({ "mes": "不该落地" })),
+        ),
+        (
+            Method::DELETE,
+            "/api/chats/lyra/default/messages/ghost-id".to_string(),
+            None,
+        ),
+    ] {
+        let (status, body) = call(&app, method, &path, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path} -> {body}");
+    }
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/chats/lyra/default/rollback",
+        Some(serde_json::json!({ "message_id": "ghost-id" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    // 回滚：按 id 留到第 1 条为止。
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/chats/lyra/default/rollback",
+        Some(serde_json::json!({ "message_id": ids[0] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["total"], 1);
+
+    // 纯数字下标还必须能用（老客户端不变）。
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        "/api/chats/lyra/default/messages/0",
+        Some(serde_json::json!({ "mes": "one（改）" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["message"]["mes"], "one（改）");
+
+    // 书签也按 id 定位：消息被截掉之后书签仍能说清自己指的是哪一条。
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/chats/lyra/default/bookmarks",
+        Some(serde_json::json!({ "message_id": ids[0], "label": "开场" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let bookmarks = body["bookmarks"].as_array().expect("返回书签数组");
+    assert_eq!(bookmarks.len(), 1);
+    assert_eq!(bookmarks[0]["message_index"], 0);
+    assert_eq!(bookmarks[0]["message_id"], ids[0]);
+    assert_eq!(bookmarks[0]["label"], "开场");
 }

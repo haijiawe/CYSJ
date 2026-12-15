@@ -669,6 +669,7 @@ fn regex_rules_respect_target_and_skip_invalid_patterns() {
             replacement: String::new(),
             enabled: true,
             target: RegexTarget::Assistant,
+            ..Default::default()
         },
         RegexRule {
             id: "space".into(),
@@ -677,6 +678,7 @@ fn regex_rules_respect_target_and_skip_invalid_patterns() {
             replacement: " ".into(),
             enabled: true,
             target: RegexTarget::Both,
+            ..Default::default()
         },
         RegexRule {
             id: "broken".into(),
@@ -685,6 +687,7 @@ fn regex_rules_respect_target_and_skip_invalid_patterns() {
             replacement: "x".into(),
             enabled: true,
             target: RegexTarget::Both,
+            ..Default::default()
         },
     ];
     let assistant = apply_regex_rules(&rules, "你好（OOC：测试）  世界", RegexTarget::Assistant);
@@ -693,6 +696,138 @@ fn regex_rules_respect_target_and_skip_invalid_patterns() {
     assert_eq!(user, "你好（OOC：保留） 世界");
     assert!(validate_regex("(").is_err());
     assert!(validate_regex(r"（OOC：.*?）").is_ok());
+}
+
+#[test]
+fn history_regex_only_touches_messages_inside_depth_window() {
+    let rules = vec![RegexRule {
+        id: "think".into(),
+        name: "剥 think".into(),
+        pattern: r"(?s)<!--think-->.*?<!--/think-->".into(),
+        replacement: String::new(),
+        enabled: true,
+        target: RegexTarget::Assistant,
+        min_depth: 0,
+        max_depth: 2,
+        display_only: false,
+    }];
+    let think = |tag: &str| format!("正文{tag}<!--think-->内心{tag}<!--/think-->");
+    let messages = vec![
+        ChatMessage::assistant("Lyra", think("A")),
+        ChatMessage::user("Traveler", think("B")),
+        ChatMessage::assistant("Lyra", think("C")),
+        ChatMessage::assistant("Lyra", think("D")),
+    ];
+    let rewritten = rewrite_history_with_regex(&rules, &messages);
+    // 深度 1、2 由近到远是 D、C；只改 assistant，且不写回原切片。
+    assert_eq!(rewritten[3].mes, "正文D");
+    assert_eq!(rewritten[2].mes, "正文C");
+    assert_eq!(
+        rewritten[1].mes,
+        think("B"),
+        "user 消息不受 assistant 规则影响"
+    );
+    assert_eq!(rewritten[0].mes, think("A"), "深度 3 超出窗口");
+    assert_eq!(messages[3].mes, think("D"), "原消息不被改写");
+}
+
+#[test]
+fn history_regex_skips_rules_without_depth_and_system_messages() {
+    let plain = vec![
+        RegexRule {
+            id: "strip".into(),
+            name: "去星号".into(),
+            pattern: r"\*".into(),
+            replacement: String::new(),
+            enabled: true,
+            target: RegexTarget::Both,
+            min_depth: 0,
+            max_depth: 0,
+            display_only: false,
+        },
+        RegexRule {
+            id: "off".into(),
+            name: "关掉的".into(),
+            pattern: r"#".into(),
+            replacement: String::new(),
+            enabled: false,
+            target: RegexTarget::Both,
+            min_depth: 0,
+            max_depth: 5,
+            display_only: false,
+        },
+    ];
+    let messages = vec![
+        ChatMessage::assistant("Lyra", "*笑*"),
+        ChatMessage::system("旁白", "*灯亮*"),
+    ];
+    let rewritten = rewrite_history_with_regex(&plain, &messages);
+    assert_eq!(rewritten[0].mes, "*笑*", "max_depth=0 不碰历史");
+    assert_eq!(rewritten[1].mes, "*灯亮*", "系统消息不被改写");
+
+    // 深度下限：min_depth=2 时不改最近一条。
+    let deep = vec![RegexRule {
+        id: "old".into(),
+        name: "只改旧消息".into(),
+        pattern: r"\*".into(),
+        replacement: String::new(),
+        enabled: true,
+        target: RegexTarget::Both,
+        min_depth: 2,
+        max_depth: 4,
+        display_only: false,
+    }];
+    let messages = vec![
+        ChatMessage::assistant("Lyra", "*旧*"),
+        ChatMessage::assistant("Lyra", "*新*"),
+    ];
+    let rewritten = rewrite_history_with_regex(&deep, &messages);
+    assert_eq!(rewritten[0].mes, "旧");
+    assert_eq!(rewritten[1].mes, "*新*");
+}
+
+#[test]
+fn display_only_rules_never_touch_prompt_or_saved_text() {
+    let rules = vec![
+        RegexRule {
+            id: "display".into(),
+            name: "只改显示".into(),
+            pattern: r"\*".into(),
+            replacement: String::new(),
+            enabled: true,
+            target: RegexTarget::Both,
+            min_depth: 0,
+            max_depth: 0,
+            display_only: true,
+        },
+        RegexRule {
+            id: "deep-display".into(),
+            name: "只改显示（历史）".into(),
+            pattern: r"#".into(),
+            replacement: String::new(),
+            enabled: true,
+            target: RegexTarget::Both,
+            min_depth: 0,
+            max_depth: 5,
+            display_only: true,
+        },
+    ];
+    // 两个端点都不套：display_only 留着给前端渲染层。
+    assert_eq!(
+        apply_regex_rules(&rules, "*笑* #tag", RegexTarget::Assistant),
+        "*笑* #tag"
+    );
+    assert_eq!(
+        apply_regex_rules(&rules, "*笑* #tag", RegexTarget::UserInput),
+        "*笑* #tag"
+    );
+    let messages = vec![
+        ChatMessage::assistant("Lyra", "*笑*"),
+        ChatMessage::assistant("Lyra", "#尾"),
+    ];
+    let rewritten = rewrite_history_with_regex(&rules, &messages);
+    assert_eq!(rewritten[0].mes, "*笑*");
+    assert_eq!(rewritten[1].mes, "#尾");
 }
 
 #[test]
@@ -813,6 +948,7 @@ fn group_append_merges_member_fields_and_global_variables_persist() {
             user_input: "Hello",
             author_note: None,
             continue_mode: false,
+            generation_type: "normal",
             extra_memory: &[],
             vectorized_world_info: &[],
             memory: None,
@@ -866,6 +1002,7 @@ fn group_second_person_scenario_tells_actor_the_player_is_you() {
             user_input: "你们是谁？",
             author_note: None,
             continue_mode: false,
+            generation_type: "normal",
             extra_memory: &[],
             vectorized_world_info: &[],
             memory: None,
@@ -921,6 +1058,7 @@ fn group_actor_prompt_does_not_receive_the_shared_chat_summary() {
             user_input: "井底有什么？",
             author_note: None,
             continue_mode: false,
+            generation_type: "normal",
             extra_memory: &[],
             vectorized_world_info: &[],
             memory: None,
@@ -973,6 +1111,7 @@ fn group_third_person_scenario_does_not_invent_a_player_persona() {
             user_input: "Hello",
             author_note: None,
             continue_mode: false,
+            generation_type: "normal",
             extra_memory: &[],
             vectorized_world_info: &[],
             memory: None,
@@ -1046,6 +1185,7 @@ fn roleplay_contract_benchmark_keeps_identity_memory_and_recent_turns() {
             user_input: "我回来了",
             author_note: None,
             continue_mode: false,
+            generation_type: "normal",
             memory: &memory,
             extra_memory: &[],
             vectorized_world_info: &[],
@@ -1110,6 +1250,7 @@ fn group_presence_filter_hides_messages_from_absent_members() {
             user_input: "Hello",
             author_note: None,
             continue_mode: false,
+            generation_type: "normal",
             extra_memory: &[],
             vectorized_world_info: &[],
             memory: None,
@@ -1180,6 +1321,7 @@ fn group_prompt_keeps_speaker_names_and_floor_summary() {
             user_input: "Hello",
             author_note: None,
             continue_mode: false,
+            generation_type: "normal",
             extra_memory: &[],
             vectorized_world_info: &[],
             memory: None,
@@ -1256,4 +1398,67 @@ fn location_summary_visibility_ignores_other_places() {
     let mut legacy = ChatMessage::assistant("福斯", "钟停了。");
     legacy.extra = serde_json::json!({});
     assert!(message_visible_in_location(&legacy, "锅炉房"));
+}
+
+#[test]
+fn humanize_duration_formats_units() {
+    assert_eq!(humanize_duration(30), "不到 1 分钟");
+    assert_eq!(humanize_duration(600), "10 分钟");
+    assert_eq!(humanize_duration(5_400), "1 小时");
+    assert_eq!(humanize_duration(3 * 86_400), "3 天");
+}
+
+#[test]
+fn send_date_parsing_handles_utc_local_and_offset() {
+    let day = days_from_civil(2026, 12, 15) * 86_400;
+    assert_eq!(
+        parse_send_date_text("2026-12-15T10:00:00Z"),
+        Some(SendStamp::Utc(day + 36_000))
+    );
+    assert_eq!(
+        parse_send_date_text("2026-12-15 10:00:00"),
+        Some(SendStamp::Local(day + 36_000))
+    );
+    // +08:00 的 18:00 就是 UTC 10:00。
+    assert_eq!(
+        parse_send_date_text("2026-12-15T18:00:00+08:00"),
+        Some(SendStamp::Utc(day + 36_000))
+    );
+    assert_eq!(parse_send_date_text("不是日期"), None);
+}
+
+#[test]
+fn idle_duration_reads_last_answered_user_turn() {
+    let now_ms = now_epoch_seconds() * 1_000;
+    let mut answered = ChatMessage::user("User", "在吗");
+    answered.send_date = serde_json::json!(now_ms - 2 * 86_400_000);
+    let chat = ChatFile {
+        header: serde_json::json!({}),
+        timing_len_hint: None,
+        messages: vec![answered, ChatMessage::assistant("Lyra", "在。")],
+    };
+    assert_eq!(idle_duration_label(&chat), "2 天");
+
+    // 最后一条用户消息还没被接，不算“上次说话”。
+    let mut pending = ChatMessage::user("User", "又来了");
+    pending.send_date = serde_json::json!(now_ms);
+    let mut messages = chat.messages.clone();
+    messages.push(pending);
+    let chat = ChatFile {
+        header: serde_json::json!({}),
+        timing_len_hint: None,
+        messages,
+    };
+    assert_eq!(idle_duration_label(&chat), "2 天");
+
+    // 没有时间戳就返回空串，不编数字。
+    let chat = ChatFile {
+        header: serde_json::json!({}),
+        timing_len_hint: None,
+        messages: vec![
+            ChatMessage::user("User", "早"),
+            ChatMessage::assistant("Lyra", "早。"),
+        ],
+    };
+    assert_eq!(idle_duration_label(&chat), "");
 }

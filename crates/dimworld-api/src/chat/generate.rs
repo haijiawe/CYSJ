@@ -477,7 +477,16 @@ async fn prepare_normal(
         },
     );
     let vectorized = crate::vectorized::recall(state, round.character_id, &user_input, &[]).await;
-    let build = compile(state, round, chat, &user_input, false, &memory, &vectorized)?;
+    let build = compile(
+        state,
+        round,
+        chat,
+        &user_input,
+        false,
+        "normal",
+        &memory,
+        &vectorized,
+    )?;
     // 用户消息在开流前落盘，上游挂掉也不会丢输入。
     let pending_user = Some((build.settings.user_name.clone(), user_input));
     Ok(PreparedTurn {
@@ -543,6 +552,7 @@ async fn prepare_regenerate(
         &history,
         &user_input,
         false,
+        "regenerate",
         &memory,
         &vectorized,
     )?;
@@ -578,7 +588,16 @@ async fn prepare_continue(
         .unwrap_or_default();
     let memory = recall_memory_bundle(state, round.character_id, round.chat_id, query).await;
     let vectorized = crate::vectorized::recall(state, round.character_id, query, &[]).await;
-    let build = compile(state, round, chat, "", true, &memory, &vectorized)?;
+    let build = compile(
+        state,
+        round,
+        chat,
+        "",
+        true,
+        "continue",
+        &memory,
+        &vectorized,
+    )?;
     Ok(PreparedTurn {
         build,
         finish: FinishMode::Continue,
@@ -594,12 +613,15 @@ fn sanitize_user_input(round: &Round<'_>, text: &str) -> String {
 }
 
 /// 三个模式只有历史、user_input 和 continue_mode 不同，编译入口收在这里。
+/// `generation_type` 只喂给 `{{lastGenerationType}}`，不参与预算与截断。
+#[allow(clippy::too_many_arguments)]
 fn compile(
     state: &ApiState,
     round: &Round<'_>,
     chat: &ChatFile,
     user_input: &str,
     continue_mode: bool,
+    generation_type: &str,
     memory: &MemoryBundle,
     vectorized_world_info: &[u64],
 ) -> Result<dimworld_core::PromptBuild, ApiError> {
@@ -611,6 +633,7 @@ fn compile(
             user_input,
             author_note: round.author_note,
             continue_mode,
+            generation_type,
             memory,
             extra_memory: &[],
             vectorized_world_info,

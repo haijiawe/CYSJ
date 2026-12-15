@@ -171,6 +171,11 @@ impl FileAgentRunStore {
             return Err(RunStoreError::NoCheckpoint(source_id.to_string()));
         };
         run.id = new_id.to_string();
+        // 分叉出来的是同一段对话的另一条执行线，会话跟着走；
+        // 旧轨迹没有 session_id，按源 run 的 id 兜底。
+        if run.session_id.is_empty() {
+            run.session_id = source_id.to_string();
+        }
         run.status = AgentStatus::Running;
         run.answer = None;
         run.error = None;
@@ -200,6 +205,32 @@ impl FileAgentRunStore {
 
     pub fn count(&self) -> Result<usize, RunStoreError> {
         Ok(self.read_all()?.len())
+    }
+
+    /// 同一段对话里的全部执行线（正常一条，分叉后会多几条），按开始时间倒序。
+    /// 旧轨迹没有 `session_id`，按 run id 计入自己的会话。
+    pub fn runs_in_session(
+        &self,
+        session_id: &str,
+        limit: usize,
+    ) -> Result<Vec<AgentRun>, RunStoreError> {
+        let wanted = session_id.trim();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let limit = limit.clamp(1, 100);
+        let mut runs: Vec<AgentRun> = self
+            .read_all()?
+            .into_iter()
+            .filter(|run| run.session() == wanted)
+            .collect();
+        runs.sort_by(|a, b| {
+            b.started_at_ms
+                .cmp(&a.started_at_ms)
+                .then_with(|| b.finished_at_ms.cmp(&a.finished_at_ms))
+        });
+        runs.truncate(limit);
+        Ok(runs)
     }
 
     /// 在目标、答复和每一步的思考/动作/观察里做大小写不敏感的子串搜索。
@@ -404,6 +435,7 @@ mod tests {
     fn run(id: &str, started_at_ms: u64, status: AgentStatus) -> AgentRun {
         AgentRun {
             id: id.into(),
+            session_id: String::new(),
             goal: format!("goal-{id}"),
             status,
             answer: None,
@@ -418,6 +450,34 @@ mod tests {
             compacted_steps: 0,
             child_usage: None,
         }
+    }
+
+    #[test]
+    fn session_id_survives_fork_and_groups_runs() {
+        let root = std::env::temp_dir().join(format!("dimworld-session-{}", uuid::Uuid::new_v4()));
+        let store = FileAgentRunStore::new(&root);
+        let mut source = run("session-source", 1, AgentStatus::Completed);
+        source.session_id = "session-a".into();
+        store.save(&source).unwrap();
+
+        let forked = store
+            .fork("session-source", "session-forked", None)
+            .unwrap();
+        assert_eq!(forked.session(), "session-a");
+        assert_eq!(forked.id, "session-forked");
+
+        // 老轨迹没有 session_id：session() 回退成 run id，只算自己一段。
+        let legacy = run("legacy-run", 2, AgentStatus::Completed);
+        store.save(&legacy).unwrap();
+        assert_eq!(legacy.session(), "legacy-run");
+        assert_eq!(store.runs_in_session("legacy-run", 10).unwrap().len(), 1);
+
+        let grouped = store.runs_in_session("session-a", 10).unwrap();
+        assert_eq!(grouped.len(), 2, "源和分叉应归在同一段会话");
+        assert!(grouped.iter().all(|item| item.session() == "session-a"));
+        assert!(store.runs_in_session("  ", 10).unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

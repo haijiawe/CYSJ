@@ -30,6 +30,9 @@ pub const COMPACTION_KIND: &str = "agent/run.compaction";
 pub struct SubagentCatalog {
     pub name: String,
     pub child_run_id: String,
+    /// 这个 child 所属的会话。旧日志没有，读出来是空串，按 child_run_id 兜底。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
 }
@@ -586,6 +589,7 @@ mod tests {
     fn run(id: &str, answer: &str, started_at_ms: u64) -> AgentRun {
         AgentRun {
             id: id.into(),
+            session_id: String::new(),
             goal: format!("goal-{answer}"),
             status: AgentStatus::Completed,
             answer: Some(answer.into()),

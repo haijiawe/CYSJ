@@ -313,6 +313,8 @@ pub(crate) async fn get_settings(State(state): State<Arc<ApiState>>) -> Json<Set
         reserved_tokens: config.reserved_tokens,
         scan_depth: config.scan_depth,
         world_info_budget_ratio: config.world_info_budget_ratio,
+        world_info_budget_cap: config.world_info_budget_cap,
+        world_info_random_each_generation: config.world_info_random_each_generation,
         tokenizer: config.tokenizer.label().to_string(),
         tokenizer_exact: config.tokenizer.is_exact(),
         estimate_scale: config.estimate_scale,

@@ -1660,8 +1660,16 @@ pub(crate) async fn recall_memory_bundle(
         character_id: character_id.to_string(),
         chat_id: chat_id.to_string(),
     };
-    if let Ok(chat) = state.engine.store.load_chat(character_id, chat_id)
-        && let Some(summary) = chat.settings().memory_summary
+    // `memory_summary` 只存在 header 的 settings 里：读 header 就够，
+    // 四十万条的会话整份读一遍要好几秒。
+    if let Ok(header) = state.engine.store.load_chat_header(character_id, chat_id)
+        && let Some(summary) = (ChatFile {
+            header,
+            messages: Vec::new(),
+            timing_len_hint: None,
+        })
+        .settings()
+        .memory_summary
     {
         let _ = state
             .engine
@@ -1824,16 +1832,36 @@ pub(crate) async fn recall_group_memory_bundle(
 
 /// 调试接口：`stats` 跟着提示词分段策略走，字段随版本变，所以刻意保持
 /// `Value`——把它钉死等于每次调 prompt 都要改一次契约。
+/// `/context` 的查询参数：预览读多少条尾巴。
+///
+/// 真实生成只用得上最近的若干条（被 `max_context` 的 token 预算卡住），
+/// 没必要为了看一眼预览把一万条会话整份读出来再序列化。
+#[derive(Debug, Deserialize)]
+pub(crate) struct ContextPreviewQuery {
+    /// 预览窗口上限，默认 2000 条；会话比它短时就是整份，与真实生成一致。
+    pub(crate) tail: Option<usize>,
+}
+
 pub(crate) async fn context_preview(
     State(state): State<Arc<ApiState>>,
     Path((character, chat)): Path<(String, String)>,
+    Query(query): Query<ContextPreviewQuery>,
     Json(body): Json<ContextRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let chat_file = state
+    let window = query.tail.unwrap_or(2000).clamp(1, 2000);
+    let page = state
         .engine
         .store
-        .load_chat(&character, &chat)
+        .load_chat_tail(&character, &chat, window)
         .map_err(ApiError::from_store)?;
+    let total = page.total;
+    let offset = page.offset;
+    let shown = page.messages.len();
+    let chat_file = ChatFile {
+        header: page.header,
+        messages: page.messages,
+        timing_len_hint: None,
+    };
     let memory = recall_memory_bundle(&state, &character, &chat, &body.user_input).await;
     let build = state
         .engine
@@ -1843,6 +1871,7 @@ pub(crate) async fn context_preview(
             user_input: &body.user_input,
             author_note: body.author_note.as_deref(),
             continue_mode: false,
+            generation_type: "normal",
             memory: &memory,
             extra_memory: &[],
             vectorized_world_info: &[],
@@ -1874,6 +1903,12 @@ pub(crate) async fn context_preview(
         "budget_tokens": build.plan.budget_tokens,
         "activated_world_info": activated,
         "messages": build.plan.messages,
+        "preview_window": {
+            "total": total,
+            "offset": offset,
+            "shown": shown,
+            "truncated": offset > 0,
+        },
         "memory": memory_hits_json(&state, &build.memory),
         "vector_memory": memory.chat.iter().filter(|hit| hit.reason == "向量").map(|hit| hit.record.text.clone()).collect::<Vec<_>>(),
         "settings": {
@@ -1896,8 +1931,12 @@ pub(crate) async fn recall_memory(
     if query.is_empty() {
         return Vec::new();
     }
-    let chat = match state.engine.store.load_chat(character, chat_id) {
-        Ok(chat) => chat,
+    let chat = match state.engine.store.load_chat_header(character, chat_id) {
+        Ok(header) => ChatFile {
+            header,
+            messages: Vec::new(),
+            timing_len_hint: None,
+        },
         Err(_) => return Vec::new(),
     };
     if !chat.settings().vector_memory_enabled.unwrap_or(true) {
@@ -1941,8 +1980,12 @@ pub(crate) async fn recall_group_chat_memory(
     if query.is_empty() {
         return Vec::new();
     }
-    let chat = match state.engine.store.load_group_chat(group_id, chat_id) {
-        Ok(chat) => chat,
+    let chat = match state.engine.store.load_group_chat_header(group_id, chat_id) {
+        Ok(header) => ChatFile {
+            header,
+            messages: Vec::new(),
+            timing_len_hint: None,
+        },
         Err(_) => return Vec::new(),
     };
     if !chat.settings().vector_memory_enabled.unwrap_or(true) {

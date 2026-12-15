@@ -24,6 +24,23 @@ pub enum RegexTarget {
     Both,
 }
 
+/// 一条会话在分支谱系里的位置。主会话 `parent` 为空，分支记录父会话与其分叉点。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ChatLineageNode {
+    pub chat_id: String,
+    /// 分支名；主会话为空串。
+    pub branch_name: String,
+    /// 父会话 id；主会话为 `None`。
+    pub parent: Option<String>,
+    /// 从父会话第几条消息分出（0 起算）。老分支没记过这个字段时为 `None`。
+    pub branch_at: Option<usize>,
+    /// 当前消息条数。
+    pub messages: usize,
+    /// 直接从这个会话分出去的子会话数。
+    pub children: usize,
+}
+
 /// 角色卡自带的 regex script。`placement` 1=用户输入，2=AI 输出。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -46,6 +63,12 @@ pub struct RegexRule {
     pub replacement: String,
     pub enabled: bool,
     pub target: RegexTarget,
+    /// 起作用的最近深度，1 = 倒数第一条历史消息。0 与 `max_depth` 同为 0 时只作用于当前这条消息。
+    pub min_depth: usize,
+    /// 起作用的最远深度。0 = 不碰历史消息，保持旧行为；>0 时同时改写送入 prompt 的历史副本。
+    pub max_depth: usize,
+    /// 只影响前端显示：后端既不改写落盘正文，也不把它套进 prompt，由界面渲染时执行。
+    pub display_only: bool,
 }
 
 /// 自定义提示词相对内置区块的位置。

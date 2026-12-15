@@ -177,6 +177,113 @@ fn macros_are_replaced() {
 }
 
 #[test]
+fn generation_type_and_idle_duration_macros_render() {
+    let card = card();
+    let preset = GenerationPreset {
+        system_prompt: "type={{lastGenerationType}} idle={{idleDuration}}".into(),
+        ..Default::default()
+    };
+    let mut settings = settings();
+    settings.generation_type = "swipe".into();
+    settings.idle_duration = "12 分钟".into();
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &[],
+        world_info: &[],
+        preset: &preset,
+        user_input: "Hi",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings,
+    });
+    let system = &plan.messages[0].content;
+    assert!(system.contains("type=swipe"), "{system}");
+    assert!(system.contains("idle=12 分钟"), "{system}");
+}
+
+#[test]
+fn last_generation_type_defaults_to_normal() {
+    let card = card();
+    let preset = GenerationPreset {
+        system_prompt: "type={{lastGenerationType}}".into(),
+        ..Default::default()
+    };
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &[],
+        world_info: &[],
+        preset: &preset,
+        user_input: "Hi",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: settings(),
+    });
+    assert!(plan.messages[0].content.contains("type=normal"));
+}
+
+#[test]
+fn world_info_budget_cap_trims_activation() {
+    let card = card();
+    let entries = vec![
+        WorldInfoEntry {
+            uid: 90,
+            key: vec!["dragon".into()],
+            content: "Dragon lore one two three four five six seven eight nine ten.".into(),
+            ..Default::default()
+        },
+        WorldInfoEntry {
+            uid: 91,
+            key: vec!["dragon".into()],
+            content:
+                "Dragon lore eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen."
+                    .into(),
+            ..Default::default()
+        },
+    ];
+    let base = PromptSettings {
+        max_context: 400,
+        reserved_tokens: 0,
+        world_info_budget_ratio: 0.25,
+        tokenizer: TokenizerKind::Estimate,
+        ..Default::default()
+    };
+    let compile_with = |settings: PromptSettings| {
+        compile(&PromptInput {
+            character: &card,
+            persona_name: "Traveler",
+            persona_description: "",
+            chat: &[],
+            world_info: &entries,
+            preset: &GenerationPreset::default(),
+            user_input: "dragon",
+            author_note: None,
+            author_note_depth: 0,
+            author_note_interval: 1,
+            author_note_position: 0,
+            author_note_role: 0,
+            settings,
+        })
+        .activated_world_info
+    };
+    assert_eq!(compile_with(base.clone()), vec![90, 91]);
+    let capped = PromptSettings {
+        world_info_budget_cap: 1,
+        ..base
+    };
+    assert_eq!(compile_with(capped), vec![90]);
+}
+
+#[test]
 fn variable_macros_write_back_local_and_global_values() {
     let card = card();
     let preset = GenerationPreset {
@@ -1075,6 +1182,47 @@ fn world_info_probability_gates_activation() {
     });
     assert!(!plan.activated_world_info.contains(&40));
     assert!(plan.activated_world_info.contains(&41));
+}
+
+#[test]
+fn world_info_probability_rerolls_only_when_nonce_changes() {
+    let card = card();
+    let entries: Vec<WorldInfoEntry> = (0..6)
+        .map(|index| WorldInfoEntry {
+            uid: 50 + index,
+            key: vec!["relic".into()],
+            probability: 50,
+            use_probability: true,
+            content: format!("Half chance {index}."),
+            ..Default::default()
+        })
+        .collect();
+    let compile_with = |nonce: u64| {
+        compile(&PromptInput {
+            character: &card,
+            persona_name: "Traveler",
+            persona_description: "",
+            chat: &[],
+            world_info: &entries,
+            preset: &GenerationPreset::default(),
+            user_input: "relic",
+            author_note: None,
+            author_note_depth: 0,
+            author_note_interval: 1,
+            author_note_position: 0,
+            author_note_role: 0,
+            settings: PromptSettings {
+                tokenizer: TokenizerKind::Estimate,
+                world_info_roll_nonce: nonce,
+                ..settings()
+            },
+        })
+        .activated_world_info
+    };
+    assert_eq!(compile_with(0), compile_with(0), "nonce=0 必须可复现");
+    let base = compile_with(0);
+    let differs = (1..=12).any(|nonce| compile_with(nonce) != base);
+    assert!(differs, "重 roll 打开后，12 次里应至少换出一组不同结果");
 }
 
 #[test]

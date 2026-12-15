@@ -585,6 +585,7 @@ pub(crate) async fn prepare_scene(
                 user_input: &actor_input,
                 author_note: Some(&actor_note),
                 continue_mode: false,
+                generation_type: "normal",
                 extra_memory: &local_memory,
                 vectorized_world_info: &[],
                 memory: if reaction_only { None } else { Some(&memory) },

@@ -11,18 +11,40 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use super::{ChatSearchHit, clip_snippet, read_chat_file};
+use super::{ChatFile, ChatSearchHit, clip_snippet};
 
 /// 缓存正文的总字符预算。超过后按最近使用时间淘汰，避免长跑进程吃满内存。
 const CACHE_BUDGET_CHARS: usize = 48 * 1024 * 1024;
 
+/// 缓存的失效戳。文件模式是 (mtime, 长度)，消息库模式是 (版本号, 条数)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Stamp {
-    mtime_ms: u64,
+    stamp: u64,
     len: u64,
+}
+
+impl Stamp {
+    pub(super) fn new(stamp: u64, len: u64) -> Self {
+        Self { stamp, len }
+    }
+
+    /// 文件模式的戳：mtime 精确到毫秒，再加长度兜住「同一毫秒内改短又改长」。
+    pub(super) fn of_file(path: &Path) -> Option<Self> {
+        let meta = fs::metadata(path).ok()?;
+        let mtime_ms = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as u64)
+            .unwrap_or(0);
+        Some(Self {
+            stamp: mtime_ms,
+            len: meta.len(),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -59,28 +81,32 @@ struct CachedChat {
 
 #[derive(Debug, Default)]
 pub(super) struct ChatTextCache {
-    entries: HashMap<PathBuf, CachedChat>,
+    /// 键是「存储位置」而不是磁盘路径：JSONL 模式用文件路径，消息库模式用
+    /// `character/<角色>/<会话>` 这种逻辑键，两种模式共用同一份缓存。
+    entries: HashMap<String, CachedChat>,
     clock: u64,
     chars: usize,
 }
 
 impl ChatTextCache {
+    /// `load` 只在戳变了的时候才会被调用：拿到旧缓存就直接比对正文。
     pub(super) fn search(
         &mut self,
-        path: &Path,
+        key: &str,
+        stamp: Stamp,
+        load: impl FnOnce() -> Option<ChatFile>,
         query: &str,
         owner: ChatRef,
     ) -> Option<ChatSearchHit> {
-        let stamp = stamp_of(path)?;
         self.clock += 1;
         let clock = self.clock;
         let needs_reload = self
             .entries
-            .get(path)
+            .get(key)
             .map(|entry| entry.stamp != stamp)
             .unwrap_or(true);
         if needs_reload {
-            let chat = read_chat_file(path).ok()?;
+            let chat = load()?;
             let hidden = chat.settings().hidden;
             let title = super::chat_title(&chat.header, &owner.chat_id);
             let mut messages = Vec::new();
@@ -110,13 +136,13 @@ impl ChatTextCache {
                 messages,
                 chars,
             };
-            if let Some(old) = self.entries.insert(path.to_path_buf(), entry) {
+            if let Some(old) = self.entries.insert(key.to_string(), entry) {
                 self.chars = self.chars.saturating_sub(old.chars);
             }
             self.chars += chars;
             self.evict();
         }
-        let entry = self.entries.get_mut(path)?;
+        let entry = self.entries.get_mut(key)?;
         entry.last_used = clock;
         entry.updated_at_ms = owner.updated_at_ms;
         if entry.hidden {
@@ -173,20 +199,6 @@ impl ChatTextCache {
     pub(super) fn stats(&self) -> (usize, usize) {
         (self.entries.len(), self.chars)
     }
-}
-
-fn stamp_of(path: &Path) -> Option<Stamp> {
-    let meta = fs::metadata(path).ok()?;
-    let mtime_ms = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|duration| duration.as_millis() as u64)
-        .unwrap_or(0);
-    Some(Stamp {
-        mtime_ms,
-        len: meta.len(),
-    })
 }
 
 /// 大小写不敏感的字节包含判断。查询串已经小写化，这里只折叠 ASCII；

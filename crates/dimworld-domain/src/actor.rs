@@ -108,6 +108,9 @@ pub struct GroupMemberConfig {
     pub weight: u32,
     /// 发言后至少隔多少条 assistant 消息才再次自动候选；0 表示不冷却。
     pub cooldown: u32,
+    /// 酒馆 `talkativeness` 对齐：每轮主动接话的概率（0–100）。0 = 从不主动，
+    /// 100 = 每轮都抢着说。只在 `natural` 策略下参与选人。
+    pub talkativeness: u32,
 }
 
 impl Default for GroupMemberConfig {
@@ -115,6 +118,7 @@ impl Default for GroupMemberConfig {
         Self {
             weight: 1,
             cooldown: 0,
+            talkativeness: 50,
         }
     }
 }
@@ -122,6 +126,11 @@ impl Default for GroupMemberConfig {
 impl GroupMemberConfig {
     pub fn normalized_weight(&self) -> u32 {
         self.weight.clamp(1, 100)
+    }
+
+    /// 激活概率，按百分比返回；未配置时与默认值一致。
+    pub fn activation_percent(&self) -> u32 {
+        self.talkativeness.min(100)
     }
 }
 
@@ -162,6 +171,10 @@ pub enum GroupSpeakerStrategy {
     Random,
     /// 先看点名，再按角色资料与用户输入的语义重合度、成员权重和冷却选人。
     Smart,
+    /// 酒馆 `NATURAL` 对齐：每人先按 `talkativeness` 掷一次"想不想说"，
+    /// 想说的人里按权重挑一位；没人想说时从 talkativeness > 0 的人里挑。
+    /// 每轮重新掷（与酒馆一致），所以同一条消息重新生成可能换人。
+    Natural,
 }
 
 /// `group_generation_mode`：Swap=只换发言者角色卡，Append=合并所有成员卡，

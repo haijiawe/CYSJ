@@ -585,6 +585,51 @@ async fn auto_repair_guard_blocks_finish_until_tests_pass() {
 }
 
 #[tokio::test]
+async fn resumed_runs_stay_in_the_same_session() {
+    // 新 run 自成一段会话。
+    let runtime = auto_repair_runtime(
+        vec![AgentDecision::Finish {
+            answer: "第一轮".into(),
+            thought: None,
+        }],
+        3,
+        0,
+    );
+    let first = runtime.run(AgentRunRequest::new("第一轮")).await;
+    assert_eq!(first.session(), first.id, "新 run 的会话就是它自己");
+
+    // 冷续跑沿用会话，不另起一段。
+    let runtime = auto_repair_runtime(
+        vec![AgentDecision::Finish {
+            answer: "第二轮".into(),
+            thought: None,
+        }],
+        3,
+        0,
+    );
+    let mut request = AgentRunRequest::new("第二轮");
+    request.session_id = Some(first.session().to_string());
+    let second = runtime.continue_run(request, first.clone()).await.unwrap();
+    assert_eq!(second.id, first.id, "冷续跑复用同一条 run");
+    assert_eq!(second.session(), first.session(), "会话 id 应保持不变");
+
+    // 调用方显式指定会话：新 run 也落进那段对话（分叉用）。
+    let runtime = auto_repair_runtime(
+        vec![AgentDecision::Finish {
+            answer: "分叉".into(),
+            thought: None,
+        }],
+        3,
+        0,
+    );
+    let mut request = AgentRunRequest::new("分叉");
+    request.session_id = Some(first.session().to_string());
+    let forked = runtime.run(request).await;
+    assert_ne!(forked.id, first.id);
+    assert_eq!(forked.session(), first.session());
+}
+
+#[tokio::test]
 async fn auto_repair_guard_fails_after_attempts_are_exhausted() {
     let runtime = auto_repair_runtime(
         vec![

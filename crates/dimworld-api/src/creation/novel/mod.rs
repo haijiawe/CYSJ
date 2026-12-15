@@ -912,6 +912,7 @@ pub(crate) async fn adopt(
                         "character_name": saved.name,
                     }),
                     messages: vec![ChatMessage {
+                        id: ChatMessage::new_id(),
                         name: speaker_display,
                         is_user: false,
                         is_system: false,

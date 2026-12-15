@@ -146,7 +146,8 @@ impl CompileEnv<'_, '_> {
 }
 
 /// 世界书：先按触发词筛，再按 order 排序；递归开启时把激活内容作为下一轮扫描文本。
-/// 预算按 `world_info_budget_ratio` 切一块，超出的条目让位；`ignore_budget` 的不吃预算。
+/// 预算按 `world_info_budget_ratio` 切一块，再用 `world_info_budget_cap` 封顶；
+/// 超出的条目让位，`ignore_budget` 的不吃预算。
 pub(crate) fn scan_world_budgeted(input: &PromptInput<'_>, env: &CompileEnv<'_, '_>) -> WorldScan {
     let world_extra = WorldInfoExtra::from_input(input);
     let mut timed = input.settings.timed_world_info.clone();
@@ -164,9 +165,14 @@ pub(crate) fn scan_world_budgeted(input: &PromptInput<'_>, env: &CompileEnv<'_, 
     );
     activated.sort_by_key(|entry| entry.order);
 
-    let world_budget = ((input.settings.max_context as f32 - input.settings.reserved_tokens as f32)
+    // 先按比例切，再被绝对上限压住：`world_info_budget_cap = 0` 时保持旧行为。
+    let mut world_budget = ((input.settings.max_context as f32
+        - input.settings.reserved_tokens as f32)
         * input.settings.world_info_budget_ratio)
         .max(0.0) as usize;
+    if input.settings.world_info_budget_cap > 0 {
+        world_budget = world_budget.min(input.settings.world_info_budget_cap);
+    }
     let mut buckets = WorldBuckets::default();
     let mut depth: Vec<(usize, String, String)> = Vec::new();
     let mut uids: Vec<u64> = Vec::new();

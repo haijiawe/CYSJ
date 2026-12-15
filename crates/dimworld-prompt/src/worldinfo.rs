@@ -177,9 +177,17 @@ pub(crate) fn entry_groups(entry: &WorldInfoEntry) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn probability_seed(base: &str, entries: &[WorldInfoEntry]) -> u64 {
-    // 用 FNV-1a 固定种子，保证同一轮输入可复现；概率仍会随聊天推进变化。
+/// 固定种子 + 可选 nonce。
+/// `nonce = 0` 时同一轮输入可复现；`nonce != 0` 时每次生成换一组概率结果，
+/// 对应酒馆那种"每次重新掷一次"的手感。
+pub(crate) fn probability_seed(base: &str, entries: &[WorldInfoEntry], nonce: u64) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
+    if nonce != 0 {
+        for byte in nonce.to_le_bytes() {
+            hash ^= byte as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+    }
     for byte in base.bytes() {
         hash ^= byte as u64;
         hash = hash.wrapping_mul(0x100000001b3);
@@ -457,7 +465,11 @@ pub(crate) fn scan_world_info<'a>(
         settings,
         ..
     } = input;
-    let seed = probability_seed(&scan_text(chat, settings.scan_depth, user_input), entries);
+    let seed = probability_seed(
+        &scan_text(chat, settings.scan_depth, user_input),
+        entries,
+        settings.world_info_roll_nonce,
+    );
     let base_timed = timed.clone();
     let mut best_timed = base_timed.clone();
     let mut best = scan_world_info_once(&input, settings.scan_depth, seed, &mut best_timed);

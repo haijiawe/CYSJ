@@ -391,6 +391,7 @@ fn case(id: &'static str, goal: &'static str, script: Vec<ScriptItem>) -> EvalTa
 fn prior_running_run() -> AgentRun {
     AgentRun {
         id: "bench-resume".into(),
+        session_id: String::new(),
         goal: "继续查北境".into(),
         status: AgentStatus::Running,
         answer: None,

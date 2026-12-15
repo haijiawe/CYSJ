@@ -7,6 +7,11 @@ use super::*;
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct ChatMessage {
+    /// 消息 id。旧 `.jsonl` 没有这一列，读出来是空串；取的时候用
+    /// [`ChatMessage::resolve_id`] 按位置兜底成 `idx-<下标>`，不会因为缺列报错。
+    /// 一旦落盘过一次就会补上真实 id，此后下标变了 id 也不变。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
     pub name: String,
     pub is_user: bool,
     pub is_system: bool,
@@ -19,8 +24,44 @@ pub struct ChatMessage {
 }
 
 impl ChatMessage {
+    pub fn new_id() -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+
+    /// 缺 id 时补一个；返回是否真的补了（调用方据此决定要不要重写文件）。
+    pub fn ensure_id(&mut self) -> bool {
+        if !self.id.trim().is_empty() {
+            return false;
+        }
+        self.id = Self::new_id();
+        true
+    }
+
+    /// 对外用的 id：有 id 用 id，旧数据退化成 `idx-<下标>`。
+    pub fn resolve_id(&self, index: usize) -> String {
+        if self.id.trim().is_empty() {
+            format!("idx-{index}")
+        } else {
+            self.id.clone()
+        }
+    }
+
+    /// 这条消息是不是 `raw` 指的那条。`raw` 既可以是真 id，也可以是旧数据的
+    /// `idx-<下标>` 兜底形式。
+    pub fn matches_id(&self, raw: &str, index: usize) -> bool {
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return false;
+        }
+        if !self.id.trim().is_empty() {
+            return self.id == raw;
+        }
+        raw == format!("idx-{index}")
+    }
+
     pub fn user(name: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
+            id: Self::new_id(),
             name: name.into(),
             is_user: true,
             mes: text.into(),
@@ -30,6 +71,7 @@ impl ChatMessage {
 
     pub fn assistant(name: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
+            id: Self::new_id(),
             name: name.into(),
             mes: text.into(),
             ..Default::default()
@@ -39,6 +81,7 @@ impl ChatMessage {
     /// `/sys` 或旁白：显示在聊天里，并以 system 角色进入后续上下文。
     pub fn system(name: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
+            id: Self::new_id(),
             name: name.into(),
             is_system: true,
             mes: text.into(),
@@ -95,6 +138,14 @@ impl ChatMessage {
             .get(self.swipe_id)
             .map(String::as_str)
             .unwrap_or(&self.mes)
+    }
+
+    /// 改写当前选中 swipe 的文本；没有 swipe 时写 `mes`。与 `active_text` 同一口径。
+    pub fn set_active_text(&mut self, text: String) {
+        match self.swipes.get_mut(self.swipe_id) {
+            Some(swipe) => *swipe = text,
+            None => self.mes = text,
+        }
     }
 
     /// 服务端把本轮表情写进消息，前端优先读这个字段，读不到才走关键词推断。

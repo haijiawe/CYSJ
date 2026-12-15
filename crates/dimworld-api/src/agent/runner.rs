@@ -826,6 +826,7 @@ pub(super) async fn prepare_run(
             actor_id: body.actor_id,
             chat_id: body.chat_id,
             run_id: Some(run_id.clone()),
+            session_id: None,
             steer: Some(AgentSteer::default()),
         },
         run_id,
@@ -1117,6 +1118,7 @@ pub(super) async fn prepare_resume(
         actor_id: body.actor_id,
         chat_id: body.chat_id,
         run_id: None,
+        session_id: Some(prior.session().to_string()),
         steer: Some(steer),
     };
     Ok(PreparedResume {
@@ -1300,6 +1302,7 @@ pub(super) async fn prepare_continue(
         actor_id: body.actor_id,
         chat_id: body.chat_id,
         run_id: None,
+        session_id: Some(prior.session().to_string()),
         steer: Some(steer),
     };
     Ok(PreparedResume {

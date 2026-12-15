@@ -648,6 +648,11 @@ pub struct AgentStep {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentRun {
     pub id: String,
+    /// 会话 id：同一段对话的多次执行共用一个。新建 run 等于自己的 id；
+    /// 冷续跑、恢复、分叉沿用被续跑那次的 session_id。旧轨迹没有这个字段，
+    /// 读出来是空串，用 [`AgentRun::session`] 取会回退到 run id。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session_id: String,
     pub goal: String,
     pub status: AgentStatus,
     pub answer: Option<String>,
@@ -670,6 +675,18 @@ pub struct AgentRun {
     /// 子代理消耗的 token 合计。父 run 的 usage 只算自己的规划调用。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_usage: Option<AgentUsage>,
+}
+
+impl AgentRun {
+    /// 这段对话的会话 id。旧轨迹没有 `session_id`，回退成 run id，
+    /// 让"一个 run 就是一段新对话"的老数据也能被同一套接口读。
+    pub fn session(&self) -> &str {
+        if self.session_id.is_empty() {
+            &self.id
+        } else {
+            &self.session_id
+        }
+    }
 }
 
 /// 运行过程中可流式转发的事件。
@@ -750,6 +767,9 @@ pub struct AgentRunRequest {
     /// 可选：由调用方预分配 run id。HTTP 层用它先注册取消令牌；
     /// 普通调用留空时由运行层生成 uuid。
     pub run_id: Option<String>,
+    /// 可选：调用方指定的会话 id。续跑/分叉时传进来，让新一步执行
+    /// 落在同一段对话里；留空表示"自成一段新对话"。
+    pub session_id: Option<String>,
     /// 可选：运行中插话的收件箱；每步开始前取空并入 `history`。
     pub steer: Option<AgentSteer>,
 }
@@ -763,6 +783,7 @@ impl AgentRunRequest {
             actor_id: None,
             chat_id: None,
             run_id: None,
+            session_id: None,
             steer: None,
         }
     }

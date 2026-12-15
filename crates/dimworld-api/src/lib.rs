@@ -552,6 +552,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/agent/runs", get(agent::list_runs))
         .route("/api/agent/runs/search", get(agent::search_runs))
         .route("/api/agent/runs/{id}/subagents", get(agent::subagent_tree))
+        .route("/api/agent/sessions/{id}", get(agent::get_session))
         .route(
             "/api/agent/runs/{id}",
             get(agent::get_run).delete(agent::delete_run),
@@ -689,6 +690,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             delete(expressions::delete_expression),
         )
         .route("/api/characters/{id}/chats", get(list_chats))
+        .route("/api/characters/{id}/chat-lineage", get(chat_lineage))
         .route("/api/characters/{id}/world-info", get(list_world_info))
         .route("/api/backups", get(list_backups).post(create_backup))
         .route("/api/backups/{id}/restore", post(restore_backup))
@@ -726,6 +728,18 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/memory/purge", post(purge_memory))
         .route("/api/memory/{id}", axum::routing::put(update_memory))
         .route("/api/chats/{character}/{chat}/branch", post(branch_chat))
+        .route(
+            "/api/chats/{character}/{chat}/rollback",
+            post(rollback_chat),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/snapshots",
+            get(list_chat_snapshots),
+        )
+        .route(
+            "/api/chats/{character}/{chat}/snapshots/{snapshot}/restore",
+            post(restore_chat_snapshot),
+        )
         .route(
             "/api/chats/{character}/{chat}/vectors/index",
             post(index_vectors),
@@ -870,6 +884,14 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/groups/{id}/chats/{chat}/messages/system",
             post(append_group_system_message),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/messages/{index}",
+            patch(update_group_message).delete(delete_group_message),
+        )
+        .route(
+            "/api/groups/{id}/chats/{chat}/rollback",
+            post(rollback_group_chat),
         )
         .route(
             "/api/groups/{id}/chats/{chat}/vectors/index",

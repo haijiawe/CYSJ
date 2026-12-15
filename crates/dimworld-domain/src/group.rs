@@ -122,6 +122,18 @@ impl Group {
         user_input: &str,
         profiles: &[GroupMemberProfile],
     ) -> Option<String> {
+        self.pick_speaker_rolled(chat, user_input, profiles, 0)
+    }
+
+    /// 带重掷参数的选人版本。`roll` 只影响 `Natural`：每次生成换一个值，
+    /// 就会重新掷一遍"谁想说话"，与酒馆每次生成重 roll 的行为一致。
+    pub fn pick_speaker_rolled(
+        &self,
+        chat: &ChatFile,
+        user_input: &str,
+        profiles: &[GroupMemberProfile],
+        roll: u64,
+    ) -> Option<String> {
         if self.enabled_members().is_empty() {
             return None;
         }
@@ -138,6 +150,11 @@ impl Group {
             GroupSpeakerStrategy::Random => {
                 Some(self.avoid_repeating_speaker(self.random_speaker(chat), chat, profiles))
             }
+            GroupSpeakerStrategy::Natural => Some(self.avoid_repeating_speaker(
+                self.natural_speaker(chat, user_input, profiles, roll),
+                chat,
+                profiles,
+            )),
             GroupSpeakerStrategy::Smart => {
                 if let Some(member) = self.mentioned_member(user_input, profiles) {
                     return Some(member);
@@ -395,35 +412,98 @@ impl Group {
     }
 
     fn weighted_pick(&self, candidates: &[&String], seed: u64) -> String {
+        self.weighted_pick_by(candidates, seed, |member| {
+            self.member_config
+                .get(member)
+                .map(GroupMemberConfig::normalized_weight)
+                .unwrap_or(1)
+        })
+    }
+
+    /// 按调用方给的权重挑选；权重至少按 1 计，避免某个候选人权重为 0 后永远拿不到。
+    fn weighted_pick_by(
+        &self,
+        candidates: &[&String],
+        seed: u64,
+        weight_of: impl Fn(&str) -> u32,
+    ) -> String {
         if candidates.is_empty() {
             return String::new();
         }
-        let total: u64 = candidates
+        let weights: Vec<u64> = candidates
             .iter()
-            .map(|member| {
-                self.member_config
-                    .get((*member).as_str())
-                    .map(GroupMemberConfig::normalized_weight)
-                    .unwrap_or(1) as u64
-            })
-            .sum();
+            .map(|member| u64::from(weight_of(member.as_str()).max(1)))
+            .collect();
+        let total: u64 = weights.iter().sum();
         if total == 0 {
             return (*candidates[0]).clone();
         }
         let mut point = seed % total;
-        for member in candidates {
-            let weight = self
-                .member_config
-                .get((*member).as_str())
-                .map(GroupMemberConfig::normalized_weight)
-                .unwrap_or(1) as u64;
-            if point < weight {
+        for (member, weight) in candidates.iter().zip(weights.iter()) {
+            if point < *weight {
                 return (*member).clone();
             }
-            point -= weight;
+            point -= *weight;
         }
         (*candidates.last().expect("non-empty candidates")).clone()
     }
+
+    /// 成员每轮想说话的概率；没有配置时按默认 50%。
+    fn talkativeness_of(&self, member: &str) -> u32 {
+        self.member_config
+            .get(member)
+            .map(GroupMemberConfig::activation_percent)
+            .unwrap_or(GroupMemberConfig::default().activation_percent())
+    }
+
+    /// 酒馆 `NATURAL` 的选人口径：
+    /// 1. 每个可用成员按 `talkativeness` 掷一次，掷中的进"想说话"集合；
+    /// 2. 集合非空时按 talkativeness 加权挑一位先说；
+    /// 3. 没人掷中时退回到 talkativeness > 0 的成员里挑，保证这一轮有人接话。
+    fn natural_speaker(
+        &self,
+        chat: &ChatFile,
+        user_input: &str,
+        profiles: &[GroupMemberProfile],
+        roll: u64,
+    ) -> String {
+        let eligible = self.eligible_members(chat, profiles);
+        if eligible.is_empty() {
+            return String::new();
+        }
+        let mut state =
+            event_seed(chat, user_input, &self.members) ^ roll.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut activated: Vec<&String> = Vec::new();
+        for member in &eligible {
+            let (value, next) = splitmix(state);
+            state = next;
+            if value % 100 < u64::from(self.talkativeness_of(member)) {
+                activated.push(*member);
+            }
+        }
+        if !activated.is_empty() {
+            return self
+                .weighted_pick_by(&activated, state, |member| self.talkativeness_of(member));
+        }
+        let talkative: Vec<&String> = eligible
+            .iter()
+            .copied()
+            .filter(|member| self.talkativeness_of(member) > 0)
+            .collect();
+        if talkative.is_empty() {
+            return self.weighted_pick(&eligible, state);
+        }
+        self.weighted_pick_by(&talkative, state, |member| self.talkativeness_of(member))
+    }
+}
+
+/// 一个 splitmix64 步进：返回掷点和新状态，用来在确定种子上取一串相互独立的掷点。
+fn splitmix(state: u64) -> (u64, u64) {
+    let state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    (z ^ (z >> 31), state)
 }
 
 fn event_seed(chat: &ChatFile, user_input: &str, members: &[String]) -> u64 {

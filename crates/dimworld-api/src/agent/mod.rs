@@ -101,6 +101,48 @@ pub struct ForkAgentRunRequest {
     pub at_seq: Option<u64>,
 }
 
+/// 一段对话里的全部执行线。正常只有一条；分叉过会有多条，按开始时间倒序。
+pub async fn get_session(
+    State(state): State<Arc<ApiState>>,
+    Path(session_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = agent_run_store(&state);
+    let wanted = session_id.clone();
+    let runs = tokio::task::spawn_blocking(move || store.runs_in_session(&wanted, 50))
+        .await
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("读取会话轨迹失败: {err}"),
+            )
+        })?
+        .map_err(run_store_error)?;
+    if runs.is_empty() {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "会话不存在"));
+    }
+    let runs: Vec<Value> = runs
+        .into_iter()
+        .map(|run| {
+            json!({
+                "run_id": run.id,
+                "session_id": run.session().to_string(),
+                "goal": run.goal,
+                "status": run.status,
+                "steps": run.steps.len(),
+                "tool_calls": run.tool_calls,
+                "started_at_ms": run.started_at_ms,
+                "finished_at_ms": run.finished_at_ms,
+                "answer": run.answer.map(|answer| clip_text(&answer, 400)),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "session_id": session_id,
+        "count": runs.len(),
+        "runs": runs,
+    })))
+}
+
 pub async fn list_runs(
     State(state): State<Arc<ApiState>>,
     Query(query): Query<ListRunsQuery>,
@@ -188,6 +230,7 @@ pub async fn subagent_tree(
             }
             nodes.push(json!({
                 "run_id": run_id.clone(),
+                "session_id": run.as_ref().map(|run| run.session().to_string()),
                 "parent_run_id": parent,
                 "name": name,
                 "label": label,

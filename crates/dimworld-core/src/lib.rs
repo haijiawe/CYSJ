@@ -9,6 +9,7 @@
 //! 不需要自己拼 prompt，也不需要知道文件怎么落盘。
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dimworld_domain::{
     ActorBelief, CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER,
@@ -197,6 +198,198 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (y + i64::from(m <= 2), m as u32, d as u32)
 }
 
+/// 一条 send_date 的时间基准：带时区（Z/±HH:MM）或数字时间戳按 UTC 理解，
+/// 裸写“年月日时分秒”按本地墙钟理解。两条路径各自和自己的“现在”相减，
+/// 这样不用在进程里推算本地偏移。
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SendStamp {
+    Utc(i64),
+    Local(i64),
+}
+
+/// 「每次生成重掷」用的单调计数：从 1 开始，0 保留给“固定种子”。
+static ROLL_NONCE: AtomicU64 = AtomicU64::new(0);
+
+fn next_roll_nonce() -> u64 {
+    ROLL_NONCE.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// 供 API 层复用同一套单调计数：群聊 `natural` 策略每次生成也要重掷一次。
+pub fn roll_nonce() -> u64 {
+    next_roll_nonce()
+}
+
+/// 距最近一次用户发言的可读时长，供 `{{idleDuration}}`。
+/// 找不到“已经有人接过的用户发言”、或时间戳不可解析时返回空串——
+/// 依赖这个宏的卡看到空值，比看到一个编出来的数字安全。
+pub(crate) fn idle_duration_label(chat: &ChatFile) -> String {
+    let Some(message) = last_answered_user_message(chat) else {
+        return String::new();
+    };
+    let Some(stamp) = send_date_stamp(&message.send_date) else {
+        return String::new();
+    };
+    let seconds = match stamp {
+        SendStamp::Utc(seconds) => now_epoch_seconds() - seconds,
+        SendStamp::Local(seconds) => local_now_seconds() - seconds,
+    };
+    humanize_duration(seconds)
+}
+
+/// 与酒馆一致：找最近一条“后面还有非系统消息”的用户发言，
+/// 而不是最后一条消息（那一轮还没被角色接上）。
+fn last_answered_user_message(chat: &ChatFile) -> Option<&ChatMessage> {
+    let mut take_next = false;
+    for message in chat.messages.iter().rev() {
+        if message.is_system {
+            continue;
+        }
+        if message.is_user && take_next {
+            return Some(message);
+        }
+        take_next = true;
+    }
+    None
+}
+
+fn send_date_stamp(value: &serde_json::Value) -> Option<SendStamp> {
+    match value {
+        serde_json::Value::Number(number) => {
+            let raw = number.as_f64()?;
+            if !raw.is_finite() || raw <= 0.0 {
+                return None;
+            }
+            // 本项目写毫秒时间戳；旧数据里也有秒。
+            let seconds = if raw >= 1e11 {
+                (raw / 1000.0) as i64
+            } else {
+                raw as i64
+            };
+            Some(SendStamp::Utc(seconds))
+        }
+        serde_json::Value::String(text) => parse_send_date_text(text),
+        _ => None,
+    }
+}
+
+pub(crate) fn parse_send_date_text(text: &str) -> Option<SendStamp> {
+    let text = text.trim();
+    if text.len() < 10 {
+        return None;
+    }
+    let (year, month, day) = parse_ymd(text.get(0..10)?)?;
+    let days = days_from_civil(year, month, day);
+    let rest = text
+        .get(10..)
+        .unwrap_or("")
+        .trim_start_matches(['T', 't', ' ']);
+    if rest.is_empty() {
+        return Some(SendStamp::Local(days * 86_400));
+    }
+    let hour: i64 = rest.get(0..2)?.parse().ok()?;
+    let minute: i64 = rest.get(3..5)?.parse().ok()?;
+    if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
+        return None;
+    }
+    let mut second = 0i64;
+    let mut tail = rest.get(5..).unwrap_or("");
+    if let Some(stripped) = tail.strip_prefix(':') {
+        second = stripped.get(0..2)?.parse().ok()?;
+        if second > 60 {
+            return None;
+        }
+        tail = stripped.get(2..).unwrap_or("");
+    }
+    if let Some(stripped) = tail.strip_prefix('.') {
+        let digits = stripped.chars().take_while(char::is_ascii_digit).count();
+        tail = stripped.get(digits..).unwrap_or("");
+    }
+    let base = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    let tail = tail.trim();
+    if tail.is_empty() {
+        return Some(SendStamp::Local(base));
+    }
+    if tail.eq_ignore_ascii_case("z") {
+        return Some(SendStamp::Utc(base));
+    }
+    let sign = match tail.as_bytes().first() {
+        Some(b'+') => 1,
+        Some(b'-') => -1,
+        _ => return None,
+    };
+    let offset = tail.get(1..)?;
+    let (offset_hour, offset_minute) = match offset.split_once(':') {
+        Some((hour, minute)) => (hour.parse::<i64>().ok()?, minute.parse::<i64>().ok()?),
+        None if offset.len() == 4 => (
+            offset.get(0..2)?.parse().ok()?,
+            offset.get(2..4)?.parse().ok()?,
+        ),
+        None => return None,
+    };
+    Some(SendStamp::Utc(
+        base - sign * (offset_hour * 3_600 + offset_minute * 60),
+    ))
+}
+
+fn parse_ymd(text: &str) -> Option<(i64, u32, u32)> {
+    let mut parts = text.split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: u32 = parts.next()?.parse().ok()?;
+    let day: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some((year, month, day))
+}
+
+/// 公历日期到 1970-01-01 的天数（Howard Hinnant 算法）。
+pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let yoe = year - era * 400;
+    let mp = i64::from((month + 9) % 12);
+    let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+pub(crate) fn now_epoch_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn local_now_seconds() -> i64 {
+    let now = macro_time_now();
+    let Some((year, month, day)) = parse_ymd(&now.date) else {
+        return now_epoch_seconds();
+    };
+    let seconds_of_day = now
+        .time
+        .split_once(':')
+        .and_then(|(hour, minute)| {
+            Some(hour.parse::<i64>().ok()? * 3_600 + minute.parse::<i64>().ok()? * 60)
+        })
+        .unwrap_or(0);
+    days_from_civil(year, month, day) * 86_400 + seconds_of_day
+}
+
+pub(crate) fn humanize_duration(seconds: i64) -> String {
+    if seconds < 60 {
+        return "不到 1 分钟".into();
+    }
+    let minutes = seconds / 60;
+    if minutes < 60 {
+        return format!("{minutes} 分钟");
+    }
+    let hours = minutes / 60;
+    if hours < 24 {
+        return format!("{hours} 小时");
+    }
+    format!("{} 天", hours / 24)
+}
+
 /// 世界书里给小说/开局用的“主线大纲”“开场钩子”不属于当前群场景。
 /// 这些条目写的是另一幕的冲突（例如丹房炸炉），留在演员上下文里会
 /// 让演员把别幕当成正在发生的事。场景模式只排除这一类“剧情调度”条目。
@@ -321,7 +514,8 @@ fn compile_card_regex(find: &str) -> Option<regex::Regex> {
 pub fn apply_regex_rules(rules: &[RegexRule], text: &str, target: RegexTarget) -> String {
     let mut out = text.to_string();
     for rule in rules {
-        if !rule.enabled {
+        // 只影响显示的规则交给前端渲染层，后端一个字都不改。
+        if !rule.enabled || rule.display_only {
             continue;
         }
         let applies = rule.target == target || rule.target == RegexTarget::Both;
@@ -332,6 +526,60 @@ pub fn apply_regex_rules(rules: &[RegexRule], text: &str, target: RegexTarget) -
             continue;
         };
         out = re.replace_all(&out, rule.replacement.as_str()).into_owned();
+    }
+    out
+}
+
+/// 历史正则：把带深度范围的规则套到历史消息副本上，返回送进 prompt 的文本。
+///
+/// 深度 1 = 倒数第一条历史消息，2 = 再往前一条。`max_depth = 0` 的规则不参与，
+/// 它们仍然只在用户输入 / AI 输出两个端点上生效（旧行为）。只改副本，不写回聊天文件，
+/// 所以同一句话在不同轮次看到的改写结果一致，也不会污染存档。
+pub fn rewrite_history_with_regex(
+    rules: &[RegexRule],
+    messages: &[ChatMessage],
+) -> Vec<ChatMessage> {
+    let prepared: Vec<(&RegexRule, regex::Regex)> = rules
+        .iter()
+        .filter(|rule| rule.enabled && rule.max_depth > 0 && !rule.display_only)
+        .filter_map(|rule| regex::Regex::new(&rule.pattern).ok().map(|re| (rule, re)))
+        .collect();
+    let mut out = messages.to_vec();
+    if prepared.is_empty() {
+        return out;
+    }
+    let total = out.len();
+    for (index, message) in out.iter_mut().enumerate() {
+        // 旁白 / 系统消息是舞台记录，不被正则改写。
+        if message.is_system || message.is_hidden() {
+            continue;
+        }
+        let depth = total - index;
+        let target = if message.is_user {
+            RegexTarget::UserInput
+        } else {
+            RegexTarget::Assistant
+        };
+        let mut text = message.active_text().to_string();
+        let mut changed = false;
+        for (rule, re) in &prepared {
+            if depth > rule.max_depth || depth < rule.min_depth.max(1) {
+                continue;
+            }
+            if rule.target != target && rule.target != RegexTarget::Both {
+                continue;
+            }
+            let next = re
+                .replace_all(&text, rule.replacement.as_str())
+                .into_owned();
+            if next != text {
+                text = next;
+                changed = true;
+            }
+        }
+        if changed {
+            message.set_active_text(text);
+        }
     }
     out
 }
@@ -419,6 +667,10 @@ pub struct EngineConfig {
     pub max_context: usize,
     pub reserved_tokens: usize,
     pub world_info_budget_ratio: f32,
+    /// 世界书预算的绝对上限（token）；0 表示不封顶，只按比例。
+    pub world_info_budget_cap: usize,
+    /// 每次生成重掷世界书概率条目。关闭时同一轮输入结果固定，便于回放与评测。
+    pub world_info_random_each_generation: bool,
     pub scan_depth: usize,
     /// 预算计数方式；默认模型 gpt-4o-mini 对应 o200k_base。
     pub tokenizer: TokenizerKind,
@@ -464,6 +716,8 @@ impl Default for EngineConfig {
             max_context: 524_288,
             reserved_tokens: 512,
             world_info_budget_ratio: 0.25,
+            world_info_budget_cap: 0,
+            world_info_random_each_generation: false,
             scan_depth: 2,
             tokenizer: TokenizerKind::O200k,
             estimate_scale: 1.0,
@@ -727,6 +981,9 @@ pub struct ChatContextInput<'a> {
     pub user_input: &'a str,
     pub author_note: Option<&'a str>,
     pub continue_mode: bool,
+    /// 本轮生成类型（normal / continue / regenerate / swipe / quiet），
+    /// 只影响 `{{lastGenerationType}}`。空串按 normal。
+    pub generation_type: &'a str,
     pub memory: &'a MemoryBundle,
     pub extra_memory: &'a [String],
     /// API 层语义召回命中的世界书 UID，编译时强制激活。
@@ -743,6 +1000,8 @@ pub struct GroupContextInput<'a> {
     pub user_input: &'a str,
     pub author_note: Option<&'a str>,
     pub continue_mode: bool,
+    /// 本轮生成类型，透传给 `{{lastGenerationType}}`。
+    pub generation_type: &'a str,
     pub extra_memory: &'a [String],
     /// API 层语义召回命中的世界书 UID，编译时强制激活。
     pub vectorized_world_info: &'a [u64],
@@ -1267,6 +1526,7 @@ impl Engine {
             user_input,
             author_note,
             continue_mode,
+            generation_type: if continue_mode { "continue" } else { "normal" },
             memory: &MemoryBundle::default(),
             extra_memory,
             vectorized_world_info: &[],
@@ -1321,6 +1581,7 @@ impl Engine {
             user_input,
             author_note,
             continue_mode,
+            generation_type,
             extra_memory,
             vectorized_world_info,
             memory,
@@ -1468,6 +1729,7 @@ impl Engine {
                 user_input,
                 author_note: author_note_with_floor.as_deref(),
                 continue_mode,
+                generation_type,
                 memory,
                 extra_memory,
                 vectorized_world_info,
@@ -1488,6 +1750,7 @@ impl Engine {
             user_input,
             author_note,
             continue_mode,
+            generation_type,
             memory,
             extra_memory,
             vectorized_world_info,
@@ -1589,6 +1852,12 @@ impl Engine {
             max_context: preset.max_context.max(1),
             reserved_tokens: self.config.reserved_tokens,
             world_info_budget_ratio: self.config.world_info_budget_ratio,
+            world_info_budget_cap: self.config.world_info_budget_cap,
+            world_info_roll_nonce: if self.config.world_info_random_each_generation {
+                next_roll_nonce()
+            } else {
+                0
+            },
             scan_depth: self.config.scan_depth,
             tokenizer: self.config.tokenizer,
             estimate_scale: self.config.estimate_scale,
@@ -1617,6 +1886,8 @@ impl Engine {
             custom_prompts: settings.custom_prompts.clone(),
             variables,
             model: self.config.model.clone(),
+            generation_type: generation_type.to_string(),
+            idle_duration: idle_duration_label(chat),
             group_name: String::new(),
             group_members: Vec::new(),
             group_not_muted: Vec::new(),
@@ -1662,11 +1933,23 @@ impl Engine {
             .or_else(|| settings.author_note.clone());
         let author_note = author_note.as_deref();
 
+        // 带深度范围的正则只改这次送进 prompt 的历史副本，聊天文件保持原样。
+        let history_messages = match self.store.load_regex_rules() {
+            Ok(rules)
+                if rules
+                    .iter()
+                    .any(|rule| rule.enabled && rule.max_depth > 0 && !rule.display_only) =>
+            {
+                rewrite_history_with_regex(&rules, &chat.messages)
+            }
+            _ => chat.messages.clone(),
+        };
+
         let input = PromptInput {
             character: &effective_character,
             persona_name: &settings.user_name,
             persona_description: &settings.persona_description,
-            chat: &chat.messages,
+            chat: &history_messages,
             world_info: &entries,
             preset: &preset,
             user_input,

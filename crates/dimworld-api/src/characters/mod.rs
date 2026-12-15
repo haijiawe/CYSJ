@@ -1,6 +1,7 @@
 //! 角色资产：卡片 CRUD、头像、演员档案、导入导出、会话列表与搜索。
 
 use super::*;
+use dimworld_domain::ChatLineageNode;
 
 pub(crate) async fn list_world_info(
     State(state): State<Arc<ApiState>>,
@@ -420,6 +421,19 @@ pub(crate) async fn list_chats(
         .list_chats(&character)
         .map_err(ApiError::from_store)?;
     Ok(Json(chats))
+}
+
+/// 会话的分支谱系：主会话 + 所有从它分出去的检查点，供前端画检查点链。
+pub(crate) async fn chat_lineage(
+    State(state): State<Arc<ApiState>>,
+    Path(character): Path<String>,
+) -> Result<Json<Vec<ChatLineageNode>>, ApiError> {
+    let nodes = state
+        .engine
+        .store
+        .chat_lineage(&character)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(nodes))
 }
 
 #[derive(Debug, Deserialize)]

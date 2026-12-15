@@ -69,6 +69,8 @@ struct Args {
     tokenizer: String,
     recursive_world_info: bool,
     max_recursion_steps: usize,
+    world_info_budget_cap: usize,
+    world_info_random_each_generation: bool,
     world_info_min_activations: usize,
     world_info_min_activations_depth_max: usize,
     world_info_group_scoring: bool,
@@ -111,6 +113,9 @@ struct Args {
     rate_limit_per_minute: u32,
     /// 运行历史最多保留多少条；0 表示不自动清理。
     agent_run_retention: usize,
+    /// 会话正文存进 SQLite（`<data_dir>/messages.db`）而不是每个会话一个 JSONL。
+    /// 默认关闭：老数据照旧，想换存储的人显式打开。
+    messages_db: bool,
     /// 访问令牌。空串表示不校验。
     token: String,
     /// 允许用户在页面内置浏览器中打开回环/私网地址；Agent 工具始终只读公网。
@@ -172,6 +177,14 @@ impl Default for Args {
             world_info_min_activations: env_parse(
                 &["DIMWORLD_WI_MIN_ACTIVATIONS", "dimworld_WI_MIN_ACTIVATIONS"],
                 0usize,
+            ),
+            world_info_budget_cap: env_parse(
+                &["DIMWORLD_WI_BUDGET_CAP", "dimworld_WI_BUDGET_CAP"],
+                0usize,
+            ),
+            world_info_random_each_generation: env_flag(
+                &["DIMWORLD_WI_REROLL", "dimworld_WI_REROLL"],
+                false,
             ),
             world_info_min_activations_depth_max: env_parse(
                 &[
@@ -279,6 +292,7 @@ impl Default for Args {
                 ],
                 500usize,
             ),
+            messages_db: env_flag(&["DIMWORLD_MESSAGES_DB", "dimworld_MESSAGES_DB"], false),
             token: env_any(&["DIMWORLD_TOKEN", "dimworld_TOKEN"]).unwrap_or_default(),
             allow_browser_local: env_flag(
                 &[
@@ -364,6 +378,12 @@ fn parse_args() -> anyhow::Result<Args> {
                 args.world_info_min_activations =
                     value()?.parse().context("--wi-min-activations 需要数字")?
             }
+            "--wi-budget-cap" => {
+                args.world_info_budget_cap =
+                    value()?.parse().context("--wi-budget-cap 需要 token 数")?
+            }
+            "--wi-reroll" => args.world_info_random_each_generation = true,
+            "--no-wi-reroll" => args.world_info_random_each_generation = false,
             "--wi-min-activations-depth-max" => {
                 args.world_info_min_activations_depth_max = value()?
                     .parse()
@@ -374,6 +394,8 @@ fn parse_args() -> anyhow::Result<Args> {
             "--allow-browser-local" => args.allow_browser_local = true,
             "--no-allow-browser-local" => args.allow_browser_local = false,
             "--allow-insecure-remote" => args.allow_insecure_remote = true,
+            "--messages-db" => args.messages_db = true,
+            "--no-messages-db" => args.messages_db = false,
             "--mcp-config" => args.mcp_config = Some(PathBuf::from(value()?)),
             "--director" => args.director = true,
             "--no-director" => args.director = false,
@@ -461,6 +483,7 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--tokenizer auto|estimate|cl100k|o200k]\n\
                      \x20             [--wi-recursive] [--wi-max-recursion-steps 3]\n\
                      \x20             [--wi-min-activations 0] [--wi-min-activations-depth-max 0]\n\
+                     \x20             [--wi-budget-cap 0] [--wi-reroll|--no-wi-reroll]\n\
                      \x20             [--wi-group-scoring|--no-wi-group-scoring]\n\
                      \x20             [--user-name User] [--persona TEXT] [--author-note-depth 4]\n\
                      \x20             [--tts-base URL] [--tts-key KEY] [--tts-model NAME] [--tts-voice alloy]\n\
@@ -475,7 +498,8 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20             [--mcp-config PATH]\n\
                      \x20             [--director|--no-director] [--director-mode full|economy|off]\n\
                      \x20             [--beat-plan|--no-beat-plan]\n\
-                     \x20             [--cors-origin http://localhost:5173 ...]\n\n\
+                     \x20             [--cors-origin http://localhost:5173 ...]\n\
+                     \x20             [--messages-db|--no-messages-db]  # 会话正文存 SQLite\n\n\
                      环境变量（大写优先，小写 dimworld_* 兼容）:\n\
                      \x20         DIMWORLD_API_KEY / DIMWORLD_API_BASE / OPENAI_API_KEY / OPENAI_BASE_URL /\n\
                      \x20         DIMWORLD_MODEL / DIMWORLD_PROVIDER / DIMWORLD_MAX_CONTEXT /\n\
@@ -485,6 +509,7 @@ fn parse_args() -> anyhow::Result<Args> {
                      \x20         DIMWORLD_DAILY_TOKEN_LIMIT / DIMWORLD_RATE_LIMIT_PER_MINUTE /\n\
                      \x20         DIMWORLD_AGENT_RUN_RETENTION / DIMWORLD_TOKEN / DIMWORLD_CORS_ORIGIN /\n\
                      \x20         DIMWORLD_ALLOW_BROWSER_LOCAL / DIMWORLD_ALLOW_INSECURE_REMOTE /\n\
+                     \x20         DIMWORLD_MESSAGES_DB /\n\
                      \x20         DIMWORLD_AGENT_WORKSPACE / DIMWORLD_MCP_CONFIG /\n\
                      \x20         DIMWORLD_DIRECTOR / DIMWORLD_DIRECTOR_MODE / DIMWORLD_BEAT_PLAN /\n\
                      \x20         DIMWORLD_TTS_* / DIMWORLD_IMAGE_* / DIMWORLD_FREE_IMAGE_* / DIMWORLD_EMBEDDING_*\n\n\
@@ -525,8 +550,19 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("未设置 OPENAI_API_KEY，生成请求会被上游拒绝（服务仍可启动）");
     }
 
-    let store = Store::new(&args.data_dir)
-        .with_context(|| format!("无法初始化数据目录 {}", args.data_dir.display()))?;
+    let store = if args.messages_db {
+        let db_path = args.data_dir.join("messages.db");
+        let db = std::sync::Arc::new(
+            dimworld_store::MessageDb::open(&db_path)
+                .with_context(|| format!("无法打开消息库 {}", db_path.display()))?,
+        );
+        tracing::info!("会话正文使用消息库 {}", db_path.display());
+        Store::with_messages_db(&args.data_dir, db)
+            .with_context(|| format!("无法初始化数据目录 {}", args.data_dir.display()))?
+    } else {
+        Store::new(&args.data_dir)
+            .with_context(|| format!("无法初始化数据目录 {}", args.data_dir.display()))?
+    };
     // 本地插件钩子：只读 data/hooks.json，没配置就是空表。
     dimworld_api::hooks::init(&args.data_dir);
 
@@ -593,6 +629,8 @@ async fn main() -> anyhow::Result<()> {
             .unwrap_or_else(|| TokenizerKind::detect(&args.model)),
         recursive_world_info: args.recursive_world_info,
         max_recursion_steps: args.max_recursion_steps.max(1),
+        world_info_budget_cap: args.world_info_budget_cap,
+        world_info_random_each_generation: args.world_info_random_each_generation,
         world_info_min_activations: args.world_info_min_activations,
         world_info_min_activations_depth_max: args.world_info_min_activations_depth_max,
         world_info_use_group_scoring: args.world_info_group_scoring,

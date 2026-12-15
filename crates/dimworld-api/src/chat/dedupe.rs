@@ -581,6 +581,7 @@ mod tests {
             dimworld_domain::GroupMemberConfig {
                 weight: 7,
                 cooldown: 2,
+                ..Default::default()
             },
         );
         store.save_group(&group).unwrap();

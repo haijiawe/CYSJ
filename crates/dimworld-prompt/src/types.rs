@@ -84,6 +84,11 @@ pub struct PromptSettings {
     pub max_context: usize,
     pub reserved_tokens: usize,
     pub world_info_budget_ratio: f32,
+    /// 世界书预算的绝对上限（token）；0 表示只按比例，不封顶。
+    /// 大窗口下 25% 可能是十几万 token，一本大书会把历史挤掉，所以留一个硬顶。
+    pub world_info_budget_cap: usize,
+    /// 概率条目的随机种子偏移。0 = 固定种子（同轮可复现）；非 0 = 每次生成重 roll。
+    pub world_info_roll_nonce: u64,
     pub scan_depth: usize,
     pub tokenizer: TokenizerKind,
     /// 估算乘子（见 `TokenizerCalibration`）；1.0 表示未校准。
@@ -111,6 +116,11 @@ pub struct PromptSettings {
     pub variables: VariableStore,
     /// 当前模型名，供 `{{model}}` 使用。
     pub model: String,
+    /// 本轮生成类型：normal / continue / regenerate / swipe / quiet。
+    /// 只给 `{{lastGenerationType}}` 用；空串按 `normal` 处理。
+    pub generation_type: String,
+    /// 距最近一次用户发言的可读时长（如「5 分钟」）；算不出来时为空。
+    pub idle_duration: String,
     /// 群聊名；单聊为空。`{{group}}` / `{{groupNotMuted}}` 使用。
     pub group_name: String,
     /// 群成员名（不含当前发言者）；`{{notChar}}` 使用。
@@ -131,6 +141,8 @@ impl Default for PromptSettings {
             max_context: 327_680,
             reserved_tokens: 512,
             world_info_budget_ratio: 0.25,
+            world_info_budget_cap: 0,
+            world_info_roll_nonce: 0,
             scan_depth: 2,
             tokenizer: TokenizerKind::O200k,
             estimate_scale: 1.0,
@@ -147,6 +159,8 @@ impl Default for PromptSettings {
             custom_prompts: Vec::new(),
             variables: VariableStore::default(),
             model: String::new(),
+            generation_type: String::new(),
+            idle_duration: String::new(),
             group_name: String::new(),
             group_members: Vec::new(),
             group_not_muted: Vec::new(),
