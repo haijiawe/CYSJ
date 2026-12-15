@@ -2614,6 +2614,44 @@ paths:
         default:
           description: 错误；具体状态码和结构见核心路由或源码
       x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/messages/{index}:
+    patch:
+      tags:
+      - 路由清单
+      summary: PATCH /api/groups/{id}/chats/{chat}/messages/{index}
+      description: 改群聊的一条消息，只回改动的那条和总条数（`{ok,total,message}`）；改字不留快照。
+      operationId: update_group_message
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/groups/{id}/chats/{chat}/messages/{index}
+      description: 删群聊的一条消息，只回 `{ok,total}`。
+      operationId: delete_group_message
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
+  /api/groups/{id}/chats/{chat}/rollback:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/groups/{id}/chats/{chat}/rollback
+      description: 群聊就地回滚到 `message_index`（含），截掉后面的消息；回滚前留快照，只回 `{ok,total}`。
+      operationId: rollback_group_chat
+      responses:
+        '200':
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: inventory
   /api/groups/{id}/chats/{chat}/rename:
     post:
       tags:
