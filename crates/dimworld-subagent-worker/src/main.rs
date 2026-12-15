@@ -9,10 +9,11 @@
 //! - `CYSJ_WORKER_API_KEY`：可选
 //! - `CYSJ_WORKER_MODEL`：默认模型 id
 //! - `CYSJ_WORKER_STATE_DIR`：会话目录，默认 `<temp>/dimworld-subagent-worker`
+//! - `CYSJ_WORKER_TIMEOUT_SECS`：整次模型请求与流读取超时秒数，默认 180（范围 5–3600）
 
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use dimworld_llm::{
     ChatDelta, ChatRequest, InMessage, ModelPort, RetryPolicy, RetryingModel, create_provider,
@@ -93,29 +94,65 @@ fn safe_id(raw: &str) -> String {
     }
 }
 
-fn session_path(child_id: &str) -> PathBuf {
-    state_dir().join(format!("{}.json", safe_id(child_id)))
-}
-
-fn load_session(child_id: &str) -> SavedSession {
-    let path = session_path(child_id);
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
-}
-
-fn save_session(child_id: &str, session: &SavedSession) {
-    let path = session_path(child_id);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+fn load_session_at(dir: &Path, child_id: &str) -> Result<SavedSession, String> {
+    let path = dir.join(format!("{}.json", safe_id(child_id)));
+    match std::fs::read_to_string(&path) {
+        Ok(raw) => serde_json::from_str(&raw)
+            .map_err(|error| format!("会话文件损坏 {}: {error}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(SavedSession::default()),
+        Err(error) => Err(format!("读取会话失败 {}: {error}", path.display())),
     }
-    let Ok(raw) = serde_json::to_vec_pretty(session) else {
-        return;
-    };
+}
+
+fn save_session_at(dir: &Path, child_id: &str, session: &SavedSession) -> Result<(), String> {
+    let path = dir.join(format!("{}.json", safe_id(child_id)));
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("创建会话目录失败 {}: {error}", parent.display()))?;
+    }
+    let raw =
+        serde_json::to_vec_pretty(session).map_err(|error| format!("序列化会话失败: {error}"))?;
     let temp = path.with_extension(format!("tmp-{}", std::process::id()));
-    if std::fs::write(&temp, raw).is_ok() {
-        let _ = std::fs::rename(&temp, &path);
+    if let Err(error) = std::fs::write(&temp, raw) {
+        return Err(format!("写入会话临时文件失败 {}: {error}", temp.display()));
+    }
+    if let Err(error) = std::fs::rename(&temp, &path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("替换会话文件失败 {}: {error}", path.display()));
+    }
+    Ok(())
+}
+
+fn load_session(child_id: &str) -> Result<SavedSession, String> {
+    load_session_at(&state_dir(), child_id)
+}
+
+fn save_session(child_id: &str, session: &SavedSession) -> Result<(), String> {
+    save_session_at(&state_dir(), child_id, session)
+}
+
+fn parse_timeout_secs(raw: Option<&str>) -> Duration {
+    let secs = raw
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(180)
+        .clamp(5, 3600);
+    Duration::from_secs(secs)
+}
+
+fn request_timeout() -> Duration {
+    parse_timeout_secs(std::env::var("CYSJ_WORKER_TIMEOUT_SECS").ok().as_deref())
+}
+
+fn rollback_and_fail(
+    child_id: &str,
+    session: &mut SavedSession,
+    message: impl Into<String>,
+) -> WorkerOutcome {
+    let message = message.into();
+    session.messages.pop();
+    match save_session(child_id, session) {
+        Ok(()) => fail(child_id, message),
+        Err(error) => fail(child_id, format!("{message}；保存会话失败: {error}")),
     }
 }
 
@@ -237,7 +274,10 @@ async fn run_request(request: WorkerRequest) -> WorkerOutcome {
         return fail(&child_id, "resume 需要 child_id");
     }
     let mut session = if resume {
-        load_session(&child_id)
+        match load_session(&child_id) {
+            Ok(session) => session,
+            Err(error) => return fail(&child_id, error),
+        }
     } else {
         SavedSession::default()
     };
@@ -291,41 +331,46 @@ async fn run_request(request: WorkerRequest) -> WorkerOutcome {
         max_tokens: Some(1_500),
         ..ChatRequest::default()
     };
-    let mut stream = match port.stream_chat(chat).await {
-        Ok(stream) => stream,
-        Err(error) => {
-            session.messages.pop();
-            save_session(&child_id, &session);
-            return fail(&child_id, format!("调用模型失败: {error}"));
+    let deadline = tokio::time::Instant::now() + request_timeout();
+    let mut stream = match tokio::time::timeout_at(deadline, port.stream_chat(chat)).await {
+        Ok(Ok(stream)) => stream,
+        Ok(Err(error)) => {
+            return rollback_and_fail(&child_id, &mut session, format!("调用模型失败: {error}"));
+        }
+        Err(_) => {
+            return rollback_and_fail(&child_id, &mut session, "调用模型超时");
         }
     };
     let mut answer = String::new();
-    while let Some(chunk) = stream.next().await {
-        match chunk {
-            Ok(ChatDelta::Content(text)) => answer.push_str(&text),
-            Ok(_) => {}
-            Err(error) => {
-                session.messages.pop();
-                save_session(&child_id, &session);
-                return fail(&child_id, format!("读取模型流失败: {error}"));
+    loop {
+        match tokio::time::timeout_at(deadline, stream.next()).await {
+            Ok(Some(Ok(ChatDelta::Content(text)))) => answer.push_str(&text),
+            Ok(Some(Ok(_))) => {}
+            Ok(Some(Err(error))) => {
+                return rollback_and_fail(
+                    &child_id,
+                    &mut session,
+                    format!("读取模型流失败: {error}"),
+                );
+            }
+            Ok(None) => break,
+            Err(_) => {
+                return rollback_and_fail(&child_id, &mut session, "读取模型流超时");
             }
         }
     }
     let answer = answer.trim().to_string();
     if answer.is_empty() {
-        session.messages.pop();
-        save_session(&child_id, &session);
-        return fail(&child_id, "模型没有返回内容");
+        return rollback_and_fail(&child_id, &mut session, "模型没有返回内容");
     }
 
     let structured = match request.schema.as_ref() {
         Some(schema) => match parse_structured(&answer, Some(schema)) {
             Some(value) => Some(value),
             None => {
-                session.messages.pop();
-                save_session(&child_id, &session);
-                return fail(
+                return rollback_and_fail(
                     &child_id,
+                    &mut session,
                     "模型没有交回符合 schema 的 JSON；已保留原文供父层排查",
                 );
             }
@@ -336,7 +381,9 @@ async fn run_request(request: WorkerRequest) -> WorkerOutcome {
         role: "assistant".into(),
         content: answer.clone(),
     });
-    save_session(&child_id, &session);
+    if let Err(error) = save_session(&child_id, &session) {
+        return fail(&child_id, format!("回答已生成但保存会话失败: {error}"));
+    }
     WorkerOutcome {
         v: PROTOCOL_VERSION,
         ok: true,
@@ -421,5 +468,56 @@ mod tests {
         assert_eq!(safe_id("../../etc/passwd"), "etcpasswd");
         assert_eq!(safe_id(""), "child");
         assert_eq!(safe_id("a-b_c"), "a-b_c");
+    }
+
+    fn temp_state_dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "dimworld-worker-{name}-{}-{}",
+            std::process::id(),
+            now_ms()
+        ))
+    }
+
+    #[test]
+    fn session_round_trip_and_missing_session_starts_empty() {
+        let dir = temp_state_dir("roundtrip");
+        let missing = load_session_at(&dir, "child-1").expect("缺失会话应返回空历史");
+        assert!(missing.messages.is_empty());
+        let session = SavedSession {
+            messages: vec![SavedMessage {
+                role: "user".into(),
+                content: "你好".into(),
+            }],
+        };
+        save_session_at(&dir, "child-1", &session).expect("保存会话");
+        let loaded = load_session_at(&dir, "child-1").expect("读取会话");
+        assert_eq!(loaded.messages.len(), 1);
+        assert_eq!(loaded.messages[0].content, "你好");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "保存成功后不应遗留临时文件");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_session_is_reported_instead_of_silently_reset() {
+        let dir = temp_state_dir("corrupt");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("child-1.json"), "{not json").unwrap();
+        let error = load_session_at(&dir, "child-1").expect_err("损坏会话必须报错");
+        assert!(error.contains("会话文件损坏"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn timeout_seconds_are_parsed_and_clamped() {
+        assert_eq!(parse_timeout_secs(None), Duration::from_secs(180));
+        assert_eq!(parse_timeout_secs(Some("30")), Duration::from_secs(30));
+        assert_eq!(parse_timeout_secs(Some("0")), Duration::from_secs(5));
+        assert_eq!(parse_timeout_secs(Some("99999")), Duration::from_secs(3600));
+        assert_eq!(parse_timeout_secs(Some("abc")), Duration::from_secs(180));
     }
 }
