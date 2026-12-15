@@ -102,7 +102,7 @@
   .chipbtn:hover { border-color: rgba(178, 58, 99, .35); color: var(--wine); }
   .chipbtn.hot { background: var(--wine); color: #fff; border-color: transparent; }
 
-  .msgs { flex: 1; overflow: auto; padding: 18px 22px 8px; }
+  .msgs { flex: 1; overflow: auto; padding: 18px 30px 8px 22px; }
   .msg { margin-bottom: 16px; position: relative; }
   .msg .who-line { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; font-size: 11px; color: var(--muted); }
   .msg .bubble {
@@ -222,14 +222,14 @@
   .ctxmenu button:hover { background: #fdeef2; color: var(--wine); }
 
   /* toast / 状态条 */
+  /* 提示条落在窗口底栏里，不遮挡内容 */
   .toast {
-    position: absolute; left: 50%; top: 46px; transform: translateX(-50%) translateY(-10px);
-    padding: 8px 16px; border-radius: 999px; font-size: 12.5px;
-    background: rgba(28, 20, 36, .95); color: #f0e8f2;
-    border: 1px solid rgba(255, 92, 158, .4);
-    opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none; z-index: 60;
+    display: none; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 2px 10px; border-radius: 999px; font-size: 11px;
+    background: rgba(255, 92, 158, .16); color: #ffd0e0;
+    border: 1px solid rgba(255, 92, 158, .42);
   }
-  .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.on { display: inline-block; }
 
   /* 状态条放在窗口内侧底部，不压在输入区上 */
   .winfoot {
@@ -237,7 +237,8 @@
     padding: 6px 14px; font-size: 11px; color: #8d7a8c;
     background: #120c18; border-top: 1px solid rgba(255, 255, 255, .07);
   }
-  .winfoot b { color: var(--pink); font-weight: 600; }
+  .winfoot b { color: var(--pink); font-weight: 600; white-space: nowrap; }
+  .winfoot > span { white-space: nowrap; }
   .winfoot .grow { flex: 1; }
 
   /* 改造标注 */
@@ -255,6 +256,7 @@
     border: 1px solid rgba(217, 178, 106, .7); box-shadow: 0 12px 30px rgba(0, 0, 0, .28);
     display: none; font-weight: 400; text-align: left;
   }
+  .note .num { font-style: normal; }
   .note:hover .tipbox { display: block; }
 
   .toggle-notes {
@@ -264,8 +266,34 @@
     font-size: 11px; color: #d9c39a;
   }
   .toggle-notes input { accent-color: #b8934a; }
-@media (max-width: 1040px) {
-    /* 窄窗口时侧栏改为浮层，不挤压舞台 */
+/* ===== 现在 / 改后 切换 ===== */
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; flex: none;
+    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14); }
+  .seg button { border: 0; background: transparent; color: #cbbfd6; font-family: inherit;
+    font-size: 11px; padding: 3px 11px; border-radius: 999px; cursor: pointer; }
+  .seg button.on { background: rgba(255, 92, 158, .9); color: #fff; }
+
+  .beforebar { display: none; }
+  body.mode-before .beforebar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 6px 14px; font-size: 11.5px; color: #ffc0b8; flex: none;
+    background: #3a1512; border-bottom: 1px solid rgba(255, 104, 90, .35);
+  }
+  body.mode-before .beforebar b { color: #ff6a58; }
+
+  /* 改造前：分栏不能拖、没有命令面板、标注变红 */
+  body.mode-before .resizer { display: none !important; }
+  body.mode-before .dock.open { width: 340px; }
+  body.mode-before #openPalette2 { display: none; }
+  body.mode-before .note { background: #b8392f; color: #fff; border-color: rgba(255, 255, 255, .5); }
+  body.mode-before .note .num { display: none; }
+  body.mode-before .note::before { content: "✕"; font-weight: 700; }
+  .when-now { display: none; }
+  body.mode-before .when-now { display: inline; color: #ffb3ab; }
+  body.mode-before .send.wait { background: #6f5560; cursor: default; }
+
+@media (max-width: 880px) {
+    /* 更窄的窗口才把侧栏改成浮层，避免舞台被挤到只剩一列字 */
     .drawer, .dock {
       position: absolute; top: 0; right: 0; bottom: 0; z-index: 18;
       box-shadow: -24px 0 50px rgba(20, 10, 24, .55);
@@ -284,6 +312,10 @@
     <span class="wt">次元世界 · Win 端交互原型（点着玩）</span>
     <span class="grow"></span>
     <span class="keys"><b>Ctrl+K</b> 命令面板 · <b>← →</b> 调分栏 · <b>Esc</b> 逐层关</span>
+    <div class="seg" id="modeSeg">
+      <button type="button" data-mode="before">现在</button>
+      <button type="button" data-mode="after" class="on">改后</button>
+    </div>
     <label class="toggle-notes"><input type="checkbox" id="notesToggle"><span>标注改造点</span></label>
   </div>
 
@@ -309,6 +341,10 @@
         <span class="chipbtn" id="openDrawer">后台</span>
         <span class="chipbtn" id="openDock">Agent</span>
         <span class="chipbtn" id="openPalette2">⌘ 命令</span>
+      </div>
+
+      <div class="beforebar">
+        <b>这是现在</b>入口散在各处、分栏拖不了、卡住只能等 —— 点右上「改后」对照
       </div>
 
       <div class="msgs" id="msgs"></div>
@@ -355,16 +391,17 @@
       </div>
     </section>
 
-    <span class="note" style="left: 300px; top: 6px;">①<span class="tipbox">命令面板：把所有入口收成一条可搜命令。Ctrl+K 随时唤起，↑↓ 选，Enter 执行。</span></span>
-    <span class="note" style="right: 40px; top: 252px;">②<span class="tipbox">分栏：拖动改宽、←→ 微调、双击复位。这套交互产品里已经有了，缺的是「双击复位」和宽度提示。</span></span>
-    <span class="note" style="right: 26px; bottom: 132px;">③<span class="tipbox">忙碌态把「发送」换成「停止」。现在只能等，网关慢或模型卡住时没有任何中止手段。</span></span>
+    <span class="note n1" style="left: 340px; top: 8px;"><i class="num">①</i><span class="tipbox">命令面板：把所有入口收成一条可搜命令。Ctrl+K 随时唤起，↑↓ 选，Enter 执行。<br><span class="when-now">现在：入口散在场景条 + 菜单里，只能一个个找。</span></span></span>
+    <span class="note n2" style="right: 6px; top: 44%;"><i class="num">②</i><span class="tipbox">分栏：拖动改宽、←→ 微调、双击复位。这套交互产品里已经有了，缺的是「双击复位」和宽度提示。<br><span class="when-now">现在：宽度写死在 CSS 里（45 / 55%~72% clamp），用户改不了。</span></span></span>
+    <span class="note n3" style="right: 6px; bottom: 108px;"><i class="num">③</i><span class="tipbox">忙碌态把「发送」换成「停止」。现在只能等，网关慢或模型卡住时没有任何中止手段。<br><span class="when-now">现在：按钮变灰，没有任何中止入口，只能等它自己结束。</span></span></span>
 
   </div>
 
   <div class="winfoot">
     <span>现在的 Esc 会关：<b id="escTarget">无（已经是最外层）</b></span>
     <span class="grow"></span>
-    <span>金色 ①②③ 是这次要改的地方，勾上「标注改造点」看说明</span>
+    <span class="toast" id="toast"></span>
+    <span class="fh">①②③ 是本次改造点</span>
   </div>
 </div>
 
@@ -378,9 +415,6 @@
 
 <!-- 右键菜单 -->
 <div class="ctxmenu" id="ctxmenu"></div>
-
-<div class="toast" id="toast"></div>
-
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -483,14 +517,40 @@ function stopStream(byUser) {
 }
 
 function setBusy(on) {
+  if (isBefore()) {
+    /* 改造前：忙碌态只是变灰，没有任何中止入口 */
+    sendBtn.classList.toggle("wait", on);
+    sendBtn.innerHTML = on ? "<span>生成中…</span>" : "<span>发送</span>";
+    $("#tip").textContent = on ? "生成中… 只能等（没有停止按钮，Esc 也关不掉）" : "Enter 发送 · Shift+Enter 换行";
+    return;
+  }
   sendBtn.classList.toggle("stop", on);
   sendBtn.innerHTML = on ? "<span>■ 停止</span>" : "<span>发送</span>";
   $("#tip").textContent = on ? "生成中… 点「停止」可以中断" : "Enter 发送 · Shift+Enter 换行";
 }
 
+/* ===== 现在 / 改后 ===== */
+function isBefore() { return document.body.classList.contains("mode-before"); }
+$$("#modeSeg button").forEach((b) => b.addEventListener("click", () => {
+  const before = b.dataset.mode === "before";
+  document.body.classList.toggle("mode-before", before);
+  $$("#modeSeg button").forEach((x) => x.classList.toggle("on", x === b));
+  if (before) {
+    setDockWidth(340);
+    toast("现在：入口散着、分栏拖不动、卡住只能等", 2600);
+  } else {
+    toast("改后：Ctrl+K、拖分栏、Esc 逐层关、能停", 2600);
+  }
+  updateEscHint();
+}));
+
 sendBtn.addEventListener("click", () => {
-  if (streaming) stopStream(true);
-  else startStream();
+  if (streaming) {
+    if (isBefore()) { toast("现在没有中止入口：按钮是灰的，只能等它自己跑完", 2400); return; }
+    stopStream(true);
+    return;
+  }
+  startStream();
 });
 
 $("#input").addEventListener("keydown", (e) => {
@@ -521,7 +581,7 @@ $("#openDock").addEventListener("click", () => {
   if (next && narrowWin()) setDrawer(false);
   setDock(next);
 });
-function narrowWin() { return matchMedia("(max-width: 1040px)").matches; }
+function narrowWin() { return matchMedia("(max-width: 880px)").matches; }
 
 /* 分栏宽度：拖动 + 键盘 + 双击复位 + 记忆 */
 const DOCK_MIN = 300, DOCK_MAX = 560;
@@ -537,6 +597,7 @@ function setDockWidth(w) {
 }
 let drag = null;
 $("#resizer").addEventListener("pointerdown", (e) => {
+  if (isBefore()) { toast("现在分栏宽度写死在 CSS 里，拖不动", 2200); return; }
   drag = { x: e.clientX, w: getDockWidth() || 340 };
   $("#resizer").setPointerCapture?.(e.pointerId);
   document.body.style.cursor = "col-resize";
@@ -617,12 +678,14 @@ $("#openPalette2").addEventListener("click", openPalette);
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K" || e.key === "p" || e.key === "P")) {
     e.preventDefault();
+    if (isBefore()) { toast("现在没有命令面板 —— 只能去右上角一个个点按钮", 2200); return; }
     $("#palette").classList.contains("on") ? closePalette() : openPalette();
   }
 });
 
 /* ===== Esc 阶梯（顺序对齐产品 shell.ts）===== */
 function escTargetName() {
+  if (isBefore()) return "说不准（11 处各抢各的）";
   if ($("#palette").classList.contains("on")) return "命令面板";
   if ($("#ctxmenu").classList.contains("on")) return "右键菜单";
   if (drawer.classList.contains("open")) return "后台抽屉";
@@ -666,12 +729,12 @@ document.addEventListener("click", () => { if (ctx.classList.contains("on")) clo
 
 /* ===== toast ===== */
 let toastTimer = null;
-function toast(text) {
+function toast(text, ms) {
   const t = $("#toast");
   t.textContent = text;
   t.classList.add("on");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("on"), 1900);
+  toastTimer = setTimeout(() => t.classList.remove("on"), ms || 1900);
 }
 
 /* ===== 标注开关 ===== */
@@ -680,10 +743,21 @@ $("#notesToggle").addEventListener("change", (e) => {
   if (e.target.checked) toast("金色①②③是这次的改造点，悬停看说明");
 });
 
-/* ===== 启动 ===== */
+/* ===== 启动：默认改后 + 打开标注，先让人看见差别 ===== */
 renderChat("c1");
 updateEscHint();
-setTimeout(() => toast("Ctrl+K 试命令面板；拖分栏左边缘改宽；按 Esc 看逐层关闭"), 500);
+$("#notesToggle").checked = true;
+document.body.classList.add("notes");
+/* 支持 ?mode=before / ?mode=after 直接进对照 */
+if (new URLSearchParams(location.search).get("mode") === "before") {
+  document.body.classList.add("mode-before");
+  $$("#modeSeg button").forEach((x) => x.classList.toggle("on", x.dataset.mode === "before"));
+  updateEscHint();
+}
+if (new URLSearchParams(location.search).get("dock") === "1") setDock(true);
+setTimeout(() => toast(document.body.classList.contains("mode-before")
+  ? "这是改造前；点右上「改后」看改完的样子"
+  : "点右上「现在」看改造前的样子，再点回来对比", 5200), 400);
 </script>
 </body>
 </html>
