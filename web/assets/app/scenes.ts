@@ -313,13 +313,16 @@ export function renderSceneNav() {
     const chainable = Boolean(state.sceneMode === "group" && state.scene?.group && (state.scene.castIds?.length || 0) > 1);
     chainBtn.hidden = !chainable;
   }
+  // 代写只开放单聊；群聊演出链路暂不支持以玩家口吻代写。
+  const impersonateBtn = $("#impersonateBtn");
+  if (impersonateBtn) impersonateBtn.hidden = state.sceneMode === "group";
   syncComposerControls();
 }
 
 function syncComposerControls() {
   const hasScene = Boolean(state.scene && sceneMatchesWorld(state.scene, state.activeWorld));
   const disabled = !hasScene || Boolean(state.streaming);
-  for (const id of ["#composerInput", "#sendBtn", "#narrateBtn", "#continueBtn", "#chainBtn", "#nextSceneBtn", "#distillSceneBtn", "#newChatBtn"]) {
+  for (const id of ["#composerInput", "#sendBtn", "#narrateBtn", "#impersonateBtn", "#continueBtn", "#chainBtn", "#nextSceneBtn", "#distillSceneBtn", "#newChatBtn"]) {
     const node = $(id);
     if (node) node.disabled = disabled;
   }

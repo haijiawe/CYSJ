@@ -199,7 +199,7 @@ export interface RegexRuleRecord {
   pattern: string;
   replacement: string;
   enabled?: boolean;
-  target?: "user_input" | "assistant" | "both";
+  target?: "user_input" | "assistant" | "both" | "world_info" | "reasoning";
   min_depth?: number;
   max_depth?: number;
   display_only?: boolean;

@@ -50,7 +50,7 @@ import {
   updateMemoryMeta,
 } from "./memory.ts";
 import { refreshContext, renderContext } from "./context.ts";
-import { insertNarration, send, stopGeneration } from "./generate.ts";
+import { impersonate, insertNarration, send, stopGeneration } from "./generate.ts";
 import { loadPersonas, loadQuickReplies, openDataModal, openPersonaManager } from "./data.ts";
 import { runQuickReply } from "./quick.ts";
 import { initShell } from "./shell.ts";
@@ -136,6 +136,9 @@ export function bind() {
       return;
     }
     insertNarration();
+  });
+  $("#impersonateBtn").addEventListener("click", () => {
+    impersonate().catch((err: unknown) => toast(errorMessage(err), true));
   });
   $("#continueBtn").addEventListener("click", () => {
     if (state.sceneMode === "group" && (state.scene?.castIds?.length || 0) > 1) {

@@ -42,10 +42,12 @@ export function setStreaming(value: boolean) {
   const stop = $("#stopBtn");
   const cont = $("#continueBtn");
   const narrate = $("#narrateBtn");
+  const impersonate = $("#impersonateBtn");
   if (send) send.hidden = value;
   if (stop) stop.hidden = !value;
   if (cont) cont.disabled = value;
   if (narrate) narrate.disabled = value;
+  if (impersonate) impersonate.disabled = value;
   $("#composerInput").disabled = value;
   $("#chatSelect").disabled = value || !state.character;
   $("#newChatBtn").disabled = value;
@@ -215,6 +217,79 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
     if (failedTarget && !failedTarget.textContent?.trim()) failedTarget.textContent = "（生成失败）";
     toast(`生成失败：${errorMessage(err)}`, true);
     await loadChat(state.character!.id, state.chatId).catch((err: unknown) => console.warn("后台操作失败", err));
+  } finally {
+    state.controller = null;
+    if (!$("#stopBtn").hidden) setStreaming(false);
+    refreshUsage().catch((err: unknown) => console.warn("后台操作失败", err));
+  }
+}
+
+// 对齐酒馆 /impersonate：AI 以玩家口吻代写下一句。结果不写进聊天记录，
+// 生成完成后塞进输入框，让玩家改完自己发。
+export async function impersonate(instruction: string | null = null) {
+  if (state.streaming || state.memoryGenerating || !state.character || !state.chatId || !state.chatReady) return;
+  if (state.sceneMode === "group") {
+    toast("群聊场景暂不支持代写。", true);
+    return;
+  }
+  if (state.composerMode === "novel") {
+    toast("互动小说模式不支持代写。", true);
+    return;
+  }
+  if (!(await persistSettings(false))) return;
+  const input = $("#composerInput");
+  state.controller = new AbortController();
+  setStreaming(true);
+  setStatus("代写中…", false);
+  let draft = "";
+  try {
+    const res = await fetch(
+      apiUrl("api/generate"),
+      withToken({
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          character_id: state.character.id,
+          chat_id: state.chatId,
+          user_input: "",
+          mode: "impersonate",
+          regenerate_index: null,
+          impersonate_instruction: instruction,
+          // 不带输入区的临时舞台指令，只沿用会话里保存的作者注。
+          author_note: null,
+          novel: false,
+        }),
+        signal: state.controller.signal,
+      }),
+    );
+    if (res.status === 401) {
+      clearToken();
+      if (askToken()) throw new Error("令牌已填好，请再点一次代写");
+      throw new Error("需要访问令牌");
+    }
+    if (!res.ok) {
+      let message = `${res.status} ${res.statusText}`;
+      try { message = (await res.json()).error || message; } catch {}
+      throw new Error(message);
+    }
+    await readSSE<GenerationEvent>(res, (event) => {
+      if (event.type === "done") {
+        draft = event.text || "";
+      } else if (event.type === "error") {
+        throw new Error(event.message || "代写失败");
+      }
+    });
+    setStreaming(false);
+    if (draft.trim()) {
+      input.value = draft;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      toast("已代写，改完点发送");
+    }
+  } catch (err: unknown) {
+    setStreaming(false);
+    if (isAbortError(err)) return;
+    toast(`代写失败：${errorMessage(err)}`, true);
   } finally {
     state.controller = null;
     if (!$("#stopBtn").hidden) setStreaming(false);
