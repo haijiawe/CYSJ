@@ -1135,6 +1135,7 @@ impl ApiError {
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
             }
             ServiceError::Protocol(_) => Self::new(StatusCode::BAD_GATEWAY, err.to_string()),
+            ServiceError::Timeout(_) => Self::new(StatusCode::GATEWAY_TIMEOUT, err.to_string()),
             ServiceError::Unavailable(_) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, err.to_string())
             }

@@ -564,3 +564,53 @@ async fn routed_image_without_local_uses_cloud() {
     assert_eq!(result.backend.as_deref(), Some("cloud"));
     assert_eq!(*cloud_calls.lock().unwrap(), 1);
 }
+
+#[test]
+fn timeout_configuration_parses_and_clamps() {
+    use std::time::Duration;
+    assert_eq!(
+        parse_timeout_secs(None, 600, 5, 7200),
+        Duration::from_secs(600)
+    );
+    assert_eq!(
+        parse_timeout_secs(Some(" 30 "), 600, 5, 7200),
+        Duration::from_secs(30)
+    );
+    assert_eq!(
+        parse_timeout_secs(Some("0"), 600, 5, 7200),
+        Duration::from_secs(5)
+    );
+    assert_eq!(
+        parse_timeout_secs(Some("99999"), 600, 5, 7200),
+        Duration::from_secs(7200)
+    );
+    assert_eq!(
+        parse_timeout_secs(Some("abc"), 600, 5, 7200),
+        Duration::from_secs(600)
+    );
+}
+
+#[tokio::test]
+async fn command_output_times_out_and_kills_child() {
+    let mut command = if cfg!(windows) {
+        let mut command = tokio::process::Command::new("cmd");
+        command.args(["/C", "ping -n 6 127.0.0.1 > nul"]);
+        command
+    } else {
+        let mut command = tokio::process::Command::new("sh");
+        command.args(["-c", "sleep 5"]);
+        command
+    };
+    let started = std::time::Instant::now();
+    let result = command_output_with_timeout(
+        &mut command,
+        std::time::Duration::from_millis(200),
+        "测试命令",
+    )
+    .await;
+    assert!(matches!(result, Err(ServiceError::Timeout(_))));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(4),
+        "超时必须及时返回而不是等子进程自然结束"
+    );
+}

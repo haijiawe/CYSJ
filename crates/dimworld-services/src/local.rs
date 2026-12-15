@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 pub struct LocalSkillMedia {
     pub(crate) skills_root: PathBuf,
     powershell: String,
+    timeout: std::time::Duration,
     image_lock: tokio::sync::Mutex<()>,
 }
 
@@ -31,6 +32,7 @@ impl LocalSkillMedia {
         Ok(Self {
             skills_root,
             powershell: std::env::var("DIMWORLD_POWERSHELL").unwrap_or_else(|_| "pwsh".into()),
+            timeout: env_timeout_secs("DIMWORLD_LOCAL_SKILL_TIMEOUT_SECS", 600, 5, 7200),
             image_lock: tokio::sync::Mutex::new(()),
         })
     }
@@ -59,7 +61,8 @@ impl LocalSkillMedia {
         if !platform.is_file() {
             return Ok(false);
         }
-        let output = tokio::process::Command::new(&self.powershell)
+        let mut command = tokio::process::Command::new(&self.powershell);
+        command
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -68,9 +71,9 @@ impl LocalSkillMedia {
                 "-File",
             ])
             .arg(&platform)
-            .arg("--is-aipc")
-            .output()
-            .await?;
+            .arg("--is-aipc");
+        let label = format!("本地技能 {skill} AIPC 探测");
+        let output = command_output_with_timeout(&mut command, self.timeout, &label).await?;
         Ok(output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "1")
     }
 
@@ -102,7 +105,7 @@ impl LocalSkillMedia {
         {
             command.arg("--voice").arg(voice);
         }
-        let output = command.output().await?;
+        let output = command_output_with_timeout(&mut command, self.timeout, "本地 TTS").await?;
         if !output.status.success() {
             let _ = tokio::fs::remove_file(&output_path).await;
             return Err(ServiceError::Protocol(format!(
@@ -158,7 +161,8 @@ impl LocalSkillMedia {
         if source.is_none() {
             command.arg("-ImageSize").arg(size.unwrap_or("512x512"));
         }
-        let output = command.output().await?;
+        let label = format!("本地{skill}");
+        let output = command_output_with_timeout(&mut command, self.timeout, &label).await?;
         if !output.status.success() {
             return Err(ServiceError::Protocol(format!(
                 "本地{skill}失败（exit {}）: {}",
@@ -242,7 +246,8 @@ impl LocalSkillMedia {
         for arg in extra_args {
             command.arg(arg);
         }
-        let output = command.output().await?;
+        let label = format!("本地{skill}");
+        let output = command_output_with_timeout(&mut command, self.timeout, &label).await?;
         if !output.status.success() {
             return Err(ServiceError::Protocol(format!(
                 "本地{skill}失败（exit {}）: {}",

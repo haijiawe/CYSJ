@@ -21,6 +21,9 @@ pub struct WindowsSpeechMedia {
     helper: PathBuf,
 }
 
+const SPEECH_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const SPEECH_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
 #[derive(Debug, Clone, Copy)]
 pub struct WindowsSpeechCapabilities {
     pub tts: bool,
@@ -94,7 +97,11 @@ impl WindowsSpeechMedia {
     }
 
     pub async fn probe(&self) -> Result<WindowsSpeechCapabilities, ServiceError> {
-        let output = self.command().arg("probe").output().await?;
+        let mut command = self.command();
+        command.arg("probe");
+        let output =
+            command_output_with_timeout(&mut command, SPEECH_PROBE_TIMEOUT, "Windows 语音探测")
+                .await?;
         if !output.status.success() {
             return Err(ServiceError::Protocol(format!(
                 "Windows 语音探测失败（exit {}）: {}",
@@ -127,7 +134,11 @@ impl WindowsSpeechMedia {
     }
 
     async fn run(&self, args: &[&std::ffi::OsStr]) -> Result<std::process::Output, ServiceError> {
-        let output = self.command().args(args).output().await?;
+        let mut command = self.command();
+        command.args(args);
+        let output =
+            command_output_with_timeout(&mut command, SPEECH_COMMAND_TIMEOUT, "Windows 离线语音")
+                .await?;
         if !output.status.success() {
             return Err(ServiceError::Protocol(format!(
                 "Windows 离线语音失败（exit {}）: {}",

@@ -15,4 +15,7 @@ pub enum ServiceError {
     /// 后端没有配置或暂时不可用；与“上游协议错误”区分，API 层应返回 503。
     #[error("服务不可用: {0}")]
     Unavailable(String),
+    /// 外部步骤或子进程超过约定时限；API 层按 504 返回。
+    #[error("服务超时: {0}")]
+    Timeout(String),
 }

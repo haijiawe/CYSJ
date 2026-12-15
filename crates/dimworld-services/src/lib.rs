@@ -40,6 +40,46 @@ pub(crate) fn client() -> reqwest::Client {
         .unwrap_or_else(|_| reqwest::Client::new())
 }
 
+/// 解析外部命令/脚本的超时配置；非法值回退默认，过小/过大值夹到边界。
+pub(crate) fn parse_timeout_secs(
+    raw: Option<&str>,
+    default: u64,
+    min: u64,
+    max: u64,
+) -> std::time::Duration {
+    let secs = raw
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(default)
+        .clamp(min, max);
+    std::time::Duration::from_secs(secs)
+}
+
+pub(crate) fn env_timeout_secs(
+    name: &str,
+    default: u64,
+    min: u64,
+    max: u64,
+) -> std::time::Duration {
+    let raw = std::env::var(name).ok();
+    parse_timeout_secs(raw.as_deref(), default, min, max)
+}
+
+/// 带总超时的子进程执行；超时会 kill_on_drop 掉子进程并以 ServiceError::Timeout 返回。
+pub(crate) async fn command_output_with_timeout(
+    command: &mut tokio::process::Command,
+    timeout: std::time::Duration,
+    label: &str,
+) -> Result<std::process::Output, ServiceError> {
+    command.kill_on_drop(true);
+    match tokio::time::timeout(timeout, command.output()).await {
+        Ok(result) => result.map_err(ServiceError::Io),
+        Err(_) => Err(ServiceError::Timeout(format!(
+            "{label}超时（{} 秒）",
+            timeout.as_secs()
+        ))),
+    }
+}
+
 pub(crate) fn trim_base(base_url: &str) -> String {
     base_url.trim_end_matches('/').to_string()
 }
