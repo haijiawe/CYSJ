@@ -37,12 +37,14 @@ const DIGEST = argOf("digest", "");
 
 // 样式契约：只取「由 CSS 决定、与字体渲染无关」的属性，跨机器也能对齐。
 // 不比较宽高和滚动尺寸，那些会随系统字体变化。
+// 也不比较 line-height：声明成 normal 的元素，它被解析成的 px 取决于本机字体度量，
+// Windows 与 CI 的 ubuntu 之间必然不同，会让基线永远差一条；行高由 CSS 侧的声明负责。
 const DIGEST_TARGETS = [
   ".app", ".topbar", "#charList", ".char", ".chat", "#messages", ".msg.user", ".msg:not(.user)", ".msg-body",
   "#composerInput", "#sendBtn", "#statusPill", ".right", ".empty-state",
 ];
 const DIGEST_PROPS = [
-  "background-color", "color", "font-family", "font-size", "font-weight", "line-height",
+  "background-color", "color", "font-family", "font-size", "font-weight",
   "border-radius", "display", "padding", "gap", "grid-template-columns", "flex-direction",
 ];
 
