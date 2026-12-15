@@ -154,7 +154,7 @@ function cardHtml(id: number, data: CreatorCardData) {
     data.kind === "ensemble"
       ? ensembleFields(draft)
       : data.kind === "novel"
-        ? novelFields(draft, id, data.ignoredReviewKeys || [])
+        ? novelFields(draft, id, data.ignoredReviewKeys || [], data.acceptedReviewKeys || [])
         : data.kind === "world"
           ? worldFields(draft)
           : data.kind === "plot"
@@ -219,6 +219,9 @@ function appendCard(response: CreatorResponse, brief = "", note = "", options: A
   if (data.kind === "novel") {
     data.ignoredReviewKeys = Array.isArray(options.ignoredReviewKeys)
       ? options.ignoredReviewKeys.map(String)
+      : [];
+    data.acceptedReviewKeys = Array.isArray(options.acceptedReviewKeys)
+      ? options.acceptedReviewKeys.map(String)
       : [];
   }
   if (data.kind === "ensemble" && data.draft) {
@@ -502,6 +505,9 @@ async function openNovelProject(id: string) {
       ignoredReviewKeys: Object.entries(project.review_state || {})
         .filter(([, status]) => status === "ignored")
         .map(([key]) => key),
+      acceptedReviewKeys: Object.entries(project.review_state || {})
+        .filter(([, status]) => status === "accepted")
+        .map(([key]) => key),
     });
     novelProjectId = project.id || id;
     renderNovelVersions(project);
@@ -565,7 +571,7 @@ async function persistNovelProject(data: CreatorCardData, note = "导入", adopt
     const payload: { draft: CreatorDraft; note: string; review_state: Record<string, string>; id?: string; adopted_world?: string } = {
       draft: data.draft,
       note,
-      review_state: novelReviewStatePayload(data.ignoredReviewKeys),
+      review_state: novelReviewStatePayload(data.ignoredReviewKeys, data.acceptedReviewKeys),
     };
     if (data.projectId) payload.id = data.projectId;
     if (adoptedWorld) payload.adopted_world = adoptedWorld;
@@ -593,6 +599,7 @@ async function remixNovel(data: CreatorCardData, instruction: string) {
     appendCard(response, instruction, `改编：${instruction}`, {
       projectId: data.projectId || "",
       ignoredReviewKeys: data.ignoredReviewKeys || [],
+      acceptedReviewKeys: data.acceptedReviewKeys || [],
     });
   } catch (err: unknown) {
     toast(`改编没写成：${errorMessage(err)}`, true);
@@ -1040,6 +1047,22 @@ export function initCreator() {
       const adoptId = adoptButton.dataset.adopt;
       return;
     }
+    const acceptReviewButton = (event.target as HTMLElement).closest("[data-review-accept]");
+    if (acceptReviewButton) {
+      const id = Number(acceptReviewButton.dataset.reviewAccept);
+      const data = drafts.get(id);
+      const key = acceptReviewButton.dataset.reviewKey || "";
+      if (!data?.draft || !key) return;
+      const accepted = new Set(Array.isArray(data.acceptedReviewKeys) ? data.acceptedReviewKeys : []);
+      if (accepted.has(key)) accepted.delete(key);
+      else accepted.add(key);
+      data.acceptedReviewKeys = [...accepted];
+      data.ignoredReviewKeys = (Array.isArray(data.ignoredReviewKeys) ? data.ignoredReviewKeys : []).filter((item) => item !== key);
+      const card = acceptReviewButton.closest(".draft-card");
+      if (card) card.outerHTML = cardHtml(id, data);
+      await persistNovelProject(data, "审稿状态");
+      return;
+    }
     const ignoreReviewButton = (event.target as HTMLElement).closest("[data-review-ignore]");
     if (ignoreReviewButton) {
       const id = Number(ignoreReviewButton.dataset.reviewIgnore);
@@ -1050,6 +1073,9 @@ export function initCreator() {
       if (ignored.has(key)) ignored.delete(key);
       else ignored.add(key);
       data.ignoredReviewKeys = [...ignored];
+      if (ignored.has(key)) {
+        data.acceptedReviewKeys = (Array.isArray(data.acceptedReviewKeys) ? data.acceptedReviewKeys : []).filter((item) => item !== key);
+      }
       const card = ignoreReviewButton.closest(".draft-card");
       if (card) card.outerHTML = cardHtml(id, data);
       await persistNovelProject(data, "审稿状态");

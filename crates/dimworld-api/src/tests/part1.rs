@@ -475,6 +475,17 @@ pub(super) async fn novel_scene_advance_marks_current_and_returns_next() {
     assert_eq!(advanced["position"], 1);
     assert_eq!(advanced["total"], 2);
     assert_eq!(advanced["next"]["id"], second);
+    let suggestion = advanced["next"]["suggestion"].as_str().unwrap();
+    assert!(suggestion.contains("乘务室"), "{suggestion}");
+    assert!(
+        suggestion.contains("本场目标：在列车长敲门之前决定关不关灯"),
+        "{suggestion}"
+    );
+    assert!(
+        suggestion.contains("开场切入：查票结束后回到乘务室"),
+        "{suggestion}"
+    );
+    assert!(suggestion.contains("结束信号：灯绳被拉动"), "{suggestion}");
     let current = app.store.load_group(&first).unwrap();
     assert!(
         current.metadata["novel"]["completed_at_ms"]
@@ -518,7 +529,7 @@ pub(super) async fn novel_project_restore_keeps_current_draft_as_version() {
             "id": project_id,
             "draft": changed,
             "note": "改编",
-            "review_state": { "角色|林晚|description": "ignored" }
+            "review_state": { "角色|林晚|description": "ignored", "角色|阿萤|description": "accepted" }
         })),
     )
     .await;
@@ -534,6 +545,23 @@ pub(super) async fn novel_project_restore_keeps_current_draft_as_version() {
     assert_eq!(status, StatusCode::OK, "{restored}");
     assert_eq!(restored["draft"]["title"], "长夜列车");
     assert_eq!(restored["review_state"]["角色|林晚|description"], "ignored");
+    assert_eq!(
+        restored["review_state"]["角色|阿萤|description"],
+        "accepted"
+    );
+
+    let (status, rejected) = call(
+        &app,
+        Method::POST,
+        "/api/creator/novel/projects",
+        Some(json!({
+            "id": project_id,
+            "draft": draft.clone(),
+            "review_state": { "角色|林晚|description": "maybe" }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{rejected}");
     assert_eq!(restored["versions"].as_array().unwrap().len(), 2);
     assert_eq!(restored["versions"][1]["note"], "回滚前自动保存");
 
@@ -626,7 +654,8 @@ pub(super) async fn novel_scene_facts_merge_into_worldbook_with_evidence() {
                 "kind": "item",
                 "evidence": "票呢？别告诉我你又坐过站了。",
                 "priority": 70
-            }]
+            }],
+            "message_count": 9
         })),
     )
     .await;
@@ -650,6 +679,11 @@ pub(super) async fn novel_scene_facts_merge_into_worldbook_with_evidence() {
             .as_i64()
             .is_some()
     );
+    assert_eq!(
+        saved_group.metadata["novel"]["facts_synced_message_count"],
+        9
+    );
+    assert_eq!(applied["message_count"], 9);
 
     let (status, merged) = call(
         &app,

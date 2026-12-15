@@ -729,6 +729,7 @@ async function distillScene(
   const button = $("#distillSceneBtn");
   if (button) button.disabled = true;
   try {
+    const messageCount = Array.isArray(state.groupChat?.messages) ? state.groupChat.messages.length : 0;
     const result = await postJSON<{ entries?: WorldEntry[]; dropped?: number }>(`api/groups/${encodeURIComponent(group.id)}/novel/distill`, {
       chat_id: chatIdArg || "",
     });
@@ -770,12 +771,14 @@ async function distillScene(
           .map((box) => Number(box.dataset.factPick))
           .filter((index) => Number.isInteger(index) && entries[index]);
         if (!picked.length) throw new Error("至少勾选一条要写入的事实");
-        const applied = await postJSON(`api/groups/${encodeURIComponent(group.id)}/novel/distill/apply`, {
+        const applied = await postJSON<{ added?: number; updated?: number; message_count?: number | null }>(`api/groups/${encodeURIComponent(group.id)}/novel/distill/apply`, {
           entries: picked.map((index) => entries[index]),
+          message_count: messageCount,
         });
         group.metadata = group.metadata || {};
         group.metadata.novel = group.metadata.novel || {};
         group.metadata.novel.facts_synced_at_ms = Date.now();
+        group.metadata.novel.facts_synced_message_count = Number(applied.message_count ?? messageCount);
         toast(`已写入世界书：新增 ${applied.added || 0} 条，补充 ${applied.updated || 0} 条`);
         options.onDone?.();
       },
@@ -811,12 +814,28 @@ async function goNextScene() {
         toast("这一场已走完，本世界暂时没有下一场");
         return;
       }
-      toast(`进入下一场：${result.next.title || result.next.name}`);
-      await openScene(`group:${result.next.id}`);
+      const next = result.next;
+      const enterNext = async () => {
+        toast(`进入下一场：${next.title || next.name}`);
+        await openScene(`group:${next.id}`);
+      };
+      const suggestion = String(next.suggestion || "").trim();
+      if (suggestion) {
+        openModal({
+          title: `下一场：${next.title || next.name}`,
+          body: `<div class="novel-facts"><p class="creator-note">下一场剧情建议</p><p>${escapeHtml(suggestion)}</p></div>`,
+          confirmText: "进入下一场",
+          onConfirm: enterNext,
+        });
+        return;
+      }
+      await enterNext();
     };
     const novel = saved?.metadata?.novel || group.metadata?.novel || {};
     const messages = Array.isArray(state.groupChat?.messages) ? state.groupChat.messages : [];
-    if (!novel.facts_synced_at_ms && messages.length > 1) {
+    const syncedCount = Number(novel.facts_synced_message_count || 0);
+    const needsDistill = messages.length > 1 && (!novel.facts_synced_at_ms || messages.length > syncedCount);
+    if (needsDistill) {
       await distillScene(group, state.groupChatId || "", {
         auto: true,
         title: "本场结束 · 沉淀预览",

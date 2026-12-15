@@ -585,12 +585,14 @@
 .novel-review-pick{display:flex;align-items:center;gap:4px;margin-bottom:2px;color:var(--t-dim);font-size:8.5px;cursor:pointer}
 .novel-review-pick input{accent-color:#b8895b;width:11px;height:11px;margin:0}
 .novel-review-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
-.novel-review-ignore{
+.novel-review-actions{display:flex;align-items:center;gap:4px}
+.novel-review-ignore,.novel-review-accept{
   padding:1px 6px;border:1px solid rgba(184,137,91,.35);border-radius:4px;
   background:transparent;color:var(--t-dim);font-size:8.5px;cursor:pointer;
 }
-.novel-review-ignore:hover{color:#e2d1b5;border-color:var(--brass)}
+.novel-review-ignore:hover,.novel-review-accept:hover{color:#e2d1b5;border-color:var(--brass)}
 .novel-review-item.is-ignored{opacity:.52}
+.novel-review-item.is-accepted{opacity:.72;border-left-color:var(--brass)}
 .novel-review-item.is-ignored b,.novel-review-item.is-ignored span{text-decoration:line-through}
 .novel-search{display:flex;gap:6px;margin:0 0 10px}
 .novel-search input{

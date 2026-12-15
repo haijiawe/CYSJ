@@ -185,8 +185,15 @@ export function novelIssueKey(issue: CreatorReviewIssue) {
     .join("|");
 }
 
-export function novelReviewStatePayload(keys: string[] = []) {
-  return Object.fromEntries((Array.isArray(keys) ? keys : []).map((key) => [key, "ignored"]));
+export function novelReviewStatePayload(ignoredKeys: string[] = [], acceptedKeys: string[] = []) {
+  const state: Record<string, string> = {};
+  for (const key of Array.isArray(acceptedKeys) ? acceptedKeys : []) {
+    if (key) state[String(key)] = "accepted";
+  }
+  for (const key of Array.isArray(ignoredKeys) ? ignoredKeys : []) {
+    if (key) state[String(key)] = "ignored";
+  }
+  return state;
 }
 
 export function novelGraphFields(draft: CreatorDraft) {
@@ -216,10 +223,15 @@ export function novelGraphFields(draft: CreatorDraft) {
     </div>`;
 }
 
-export function novelReviewFields(draft: CreatorDraft, id = 0, ignoredKeys: string[] = []) {
+export function novelReviewFields(draft: CreatorDraft, id = 0, ignoredKeys: string[] = [], acceptedKeys: string[] = []) {
   const review = novelReview(draft);
   if (!review.length) return "";
   const ignoredSet = new Set(Array.isArray(ignoredKeys) ? ignoredKeys : []);
+  const acceptedSet = new Set(Array.isArray(acceptedKeys) ? acceptedKeys : []);
+  const pendingCount = review.filter((issue) => {
+    const key = novelIssueKey(issue);
+    return !ignoredSet.has(key) && !acceptedSet.has(key);
+  }).length;
   const kindLabel: Record<string, string> = {
     missing_character: "漏角色",
     wrong_identity: "认错人",
@@ -228,7 +240,7 @@ export function novelReviewFields(draft: CreatorDraft, id = 0, ignoredKeys: stri
     contradiction: "前后矛盾",
     worldbook_gap: "世界书缺口",
   };
-  return `<div class="novel-section-head">审稿<span>${review.length} 处待确认${ignoredSet.size ? ` · 已忽略 ${ignoredSet.size} 处` : ""} · 默认接受，可勾选或忽略</span></div>
+  return `<div class="novel-section-head">审稿<span>${review.length} 处 · 待确认 ${pendingCount} · 已接受 ${acceptedSet.size} · 已忽略 ${ignoredSet.size} · 接受/忽略都会单独保存</span></div>
     <div class="novel-review">${review
       .map((issue, index) => {
         const severity = ["high", "medium", "low"].includes(String(issue.severity || "")) ? String(issue.severity) : "low";
@@ -240,10 +252,16 @@ export function novelReviewFields(draft: CreatorDraft, id = 0, ignoredKeys: stri
           .join(" / ");
         const key = novelIssueKey(issue);
         const ignored = ignoredSet.has(key);
-        return `<div class="novel-review-item is-${severity}${ignored ? " is-ignored" : ""}">
+        const accepted = !ignored && acceptedSet.has(key);
+        const locked = ignored || accepted;
+        const status = ignored ? " · 已忽略" : accepted ? " · 已接受" : "";
+        return `<div class="novel-review-item is-${severity}${ignored ? " is-ignored" : ""}${accepted ? " is-accepted" : ""}">
           <div class="novel-review-tools">
-            <label class="novel-review-pick"><input type="checkbox" data-review-pick="${id}" data-review-index="${index}" ${ignored ? "disabled" : "checked"}><span>修这条</span></label>
-            <button class="novel-review-ignore" type="button" data-review-ignore="${id}" data-review-key="${escapeHtml(key)}">${ignored ? "恢复" : "忽略"}</button>
+            <label class="novel-review-pick"><input type="checkbox" data-review-pick="${id}" data-review-index="${index}" ${locked ? "disabled" : "checked"}><span>修这条${status}</span></label>
+            <span class="novel-review-actions">
+              <button class="novel-review-accept" type="button" data-review-accept="${id}" data-review-key="${escapeHtml(key)}">${accepted ? "取消接受" : "接受"}</button>
+              <button class="novel-review-ignore" type="button" data-review-ignore="${id}" data-review-key="${escapeHtml(key)}">${ignored ? "恢复" : "忽略"}</button>
+            </span>
           </div>
           <div><b>${escapeHtml(kind)}</b><span>${escapeHtml(String(issue.detail || ""))}</span></div>
           ${target ? `<p>定位：${escapeHtml(target)}</p>` : ""}
@@ -339,7 +357,7 @@ export function novelStartFields(draft: CreatorDraft) {
     </div>`;
 }
 
-export function novelFields(draft: CreatorDraft, id = 0, ignoredKeys: string[] = []) {
+export function novelFields(draft: CreatorDraft, id = 0, ignoredKeys: string[] = [], acceptedKeys: string[] = []) {
   const title = String(draft?.title || "未命名小说");
   const logline = String(draft?.logline || "");
   const genre = Array.isArray(draft?.genre) ? draft.genre.filter(Boolean) : [];
@@ -371,7 +389,7 @@ export function novelFields(draft: CreatorDraft, id = 0, ignoredKeys: string[] =
     })
     .join("");
   const graphHtml = novelGraphFields(draft);
-  const reviewHtml = novelReviewFields(draft, id, ignoredKeys);
+  const reviewHtml = novelReviewFields(draft, id, ignoredKeys, acceptedKeys);
   return `<div class="novel-preview">
     <div class="novel-hero">
       <div class="novel-kicker">小说改编 · 文本世界入口</div>

@@ -55,7 +55,7 @@ pub(crate) struct NovelProjectSaveRequest {
     /// 版本备注：首次导入填“导入”，改编填用户要求。
     #[serde(default)]
     pub(crate) note: Option<String>,
-    /// 审稿状态：{问题指纹: "ignored"}；只影响前端展示和“修复选中”，不改草稿正文。
+    /// 审稿状态：{问题指纹: "accepted" | "ignored"}；不改草稿正文，只记录用户是否确认过每条问题。
     #[serde(default)]
     pub(crate) review_state: Option<Value>,
 }
@@ -104,6 +104,9 @@ pub(crate) struct NovelFactEntry {
 pub(crate) struct NovelFactApplyRequest {
     #[serde(default)]
     pub(crate) entries: Vec<NovelFactEntry>,
+    /// 写入时对应会话的消息条数，用于判断沉淀后是否又聊了新内容。
+    #[serde(default)]
+    pub(crate) message_count: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1599,11 +1602,19 @@ pub(crate) async fn save_project(
         project["adopted_world"] = json!(world);
     }
     if let Some(review_state) = body.review_state {
-        if !review_state.is_object() {
+        let Some(map) = review_state.as_object() else {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "review_state 必须是对象",
             ));
+        };
+        for (key, value) in map {
+            if key.trim().is_empty() || !matches!(value.as_str(), Some("accepted" | "ignored")) {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "review_state 的值只能是 accepted 或 ignored",
+                ));
+            }
         }
         project["review_state"] = review_state;
     }
@@ -1865,6 +1876,9 @@ pub(crate) async fn apply_scene_facts(
         .save_world(&world, &book)
         .map_err(ApiError::from_store)?;
     group.metadata["novel"]["facts_synced_at_ms"] = json!(now);
+    if let Some(message_count) = body.message_count {
+        group.metadata["novel"]["facts_synced_message_count"] = json!(message_count);
+    }
     store.save_group(&group).map_err(ApiError::from_store)?;
     Ok(Json(json!({
         "ok": true,
@@ -1872,6 +1886,10 @@ pub(crate) async fn apply_scene_facts(
         "added": added,
         "updated": updated,
         "total": book.entries.len(),
+        "message_count": group.metadata["novel"]
+            .get("facts_synced_message_count")
+            .cloned()
+            .unwrap_or(Value::Null),
     })))
 }
 
@@ -2098,10 +2116,46 @@ fn novel_scene_row(group: &Group) -> Value {
         "chapter_index": novel.get("chapter_index").cloned().unwrap_or(Value::Null),
         "chapter_title": novel.get("chapter_title").cloned().unwrap_or(Value::Null),
         "scene_index": novel.get("scene_index").cloned().unwrap_or(Value::Null),
+        "place": novel.get("place").cloned().unwrap_or(Value::Null),
         "entry": novel.get("entry").cloned().unwrap_or(Value::Null),
         "exit": novel.get("exit").cloned().unwrap_or(Value::Null),
+        "goal": novel.get("goal").cloned().unwrap_or(Value::Null),
+        "suggestion": novel_scene_suggestion(group),
         "completed_at_ms": novel.get("completed_at_ms").cloned().unwrap_or(Value::Null),
     })
+}
+
+/// 根据下一场已有的地点、目标、入场/退场条件拼出可直接开演的剧情提示。
+/// 只复用导入时确定的设定，不让模型临时改剧情。
+fn novel_scene_suggestion(group: &Group) -> String {
+    let novel = &group.metadata["novel"];
+    let text = |key: &str| {
+        novel
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let title = group
+        .scene_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(group.name.as_str());
+    let mut parts = vec![format!("进入「{title}」。")];
+    if let Some(place) = text("place") {
+        parts.push(format!("地点：{place}。"));
+    }
+    if let Some(goal) = text("goal") {
+        parts.push(format!("本场目标：{goal}"));
+    }
+    if let Some(entry) = text("entry") {
+        parts.push(format!("开场切入：{entry}。"));
+    }
+    if let Some(exit) = text("exit") {
+        parts.push(format!("结束信号：{exit}。"));
+    }
+    parts.join("")
 }
 
 fn build_book(draft: &Value) -> WorldInfoBook {

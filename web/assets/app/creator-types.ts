@@ -162,6 +162,7 @@ export interface CreatorCardData {
   projectId?: string;
   issues?: unknown[];
   ignoredReviewKeys?: string[];
+  acceptedReviewKeys?: string[];
   persistPromise?: Promise<unknown>;
   [key: string]: unknown;
 }
@@ -178,6 +179,7 @@ export interface CreatorResponse {
 export interface AppendOptions {
   projectId?: string;
   ignoredReviewKeys?: unknown[];
+  acceptedReviewKeys?: unknown[];
   persist?: boolean;
   [key: string]: unknown;
 }
