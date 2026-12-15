@@ -1,4 +1,4 @@
-﻿/* ─────────────────────────────────────────────────────────────
+/* ─────────────────────────────────────────────────────────────
    人类阅读版 · 可换主题的剧场
    版式与字号先为阅读服务；纸、墨、幕布由 themes.css 的四套主题接管。
    ───────────────────────────────────────────────────────────── */
@@ -12,9 +12,9 @@ body.human[data-theme] {
   --forest-soft: #2b4038;
   --ink: #2b261f;
   --ink-soft: #4f473b;
-  --muted: #776b5b;
+  --muted: #766a5a;
   --t-strong:var(--ink);--t-body:var(--ink);--t-soft:var(--ink-soft,var(--muted));--t-quote:var(--ink-soft,var(--muted));--t-meta:var(--muted);--t-dim:var(--muted);--t-mute:var(--muted);--t-danger-soft:var(--rust,#c26445);--t-accent:var(--brass,#d3a566);
-  --faint: #9c8d79;
+  --faint: #786c5c;
   --wine: #934451;
   --wine-deep: #783541;
   --wine-soft: rgba(var(--wine-rgb), .09);
@@ -125,7 +125,7 @@ body.human[data-theme] .brand-mark {
   transform: none;
 }
 body.human[data-theme] .brand-word {
-  color: #f8f0e3;
+  color: var(--sidebar-ink, var(--ink));
   font-family: var(--serif);
   font-size: 18px;
   font-weight: 700;
@@ -234,7 +234,7 @@ body.human[data-theme] .cast .eyebrow {
   letter-spacing: .18em;
 }
 body.human[data-theme] .cast-title {
-  color: #f8f0e3;
+  color: var(--sidebar-ink, var(--ink));
   font-family: var(--serif);
   font-size: 25px;
   font-weight: 600;
@@ -1719,7 +1719,7 @@ body.human[data-theme] .app:not(.is-read) .brand-mark {
   transform: none;
 }
 body.human[data-theme] .app:not(.is-read) .brand-word {
-  color: #f8f0e3;
+  color: var(--sidebar-ink, var(--ink));
   font-family: var(--serif);
   font-weight: 700;
   text-shadow: none;

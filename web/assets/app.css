@@ -16,7 +16,7 @@
   --radius-m:11px;
   --radius-l:16px;
   --ui:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
-  --serif:"Iowan Old Style","Palatino Linotype","Songti SC","SimSun",Georgia,serif;
+  --serif:"Iowan Old Style","Palatino Linotype","Songti SC","SimSun",Georgia,serif;
   /* 文本色角色层：组件只允许读 --t-*，主题覆盖这一层即可整体换色。
    * 默认值就是夜场色板现在的取值，因此默认主题视觉不变。 */
   --t-strong:#ece3d4;
