@@ -1057,3 +1057,35 @@ textarea.field-input{resize:vertical;min-height:60px}
   display:inline-flex;align-items:center;padding:1px 6px;border:1px solid rgba(143,130,112,.3);
   border-radius:999px;color:var(--t-dim);font-family:var(--ui);font-size:9px;letter-spacing:.08em;
 }
+
+/* 分支谱系面板：主线在上，子会话按分叉点缩进；只用左边一条细线表示层级。 */
+.lineage-hint{color:var(--t-dim);font-size:11px;line-height:1.7;margin:0 0 12px}
+.lineage-tree,.lineage-kids{list-style:none;margin:0;padding:0}
+.lineage-kids{margin-left:14px;border-left:1px solid rgba(143,130,112,.25);padding-left:10px}
+.lineage-node{margin:2px 0}
+.lineage-open{
+  display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;
+  padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;
+  color:inherit;font:inherit;cursor:pointer;
+}
+.lineage-open:hover{border-color:rgba(143,130,112,.3);background:rgba(143,130,112,.06)}
+.lineage-open[aria-current="true"]{border-color:rgba(143,130,112,.4);background:rgba(143,130,112,.1)}
+.lineage-name{font-size:13px}
+.lineage-meta{color:var(--t-dim);font-size:10px;letter-spacing:.04em}
+.lineage-now{
+  display:inline-block;margin-left:6px;padding:0 5px;border-radius:999px;
+  border:1px solid rgba(143,130,112,.35);color:var(--t-dim);font-size:9px;letter-spacing:.08em;
+}
+.lineage-empty{color:var(--t-dim);font-size:12px}
+
+/* 会话快照列表：一行一份，右侧标体积。 */
+.snapshot-list{list-style:none;margin:0;padding:0}
+.snapshot-row{margin:2px 0}
+.snapshot-open{
+  display:flex;align-items:center;justify-content:space-between;width:100%;
+  padding:7px 10px;border:1px solid transparent;border-radius:6px;background:transparent;
+  color:inherit;font:inherit;text-align:left;cursor:pointer;
+}
+.snapshot-open:hover{border-color:rgba(143,130,112,.3);background:rgba(143,130,112,.06)}
+.snapshot-when{font-size:13px}
+.snapshot-size{color:var(--t-dim);font-size:10px;letter-spacing:.04em}

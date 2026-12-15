@@ -198,6 +198,11 @@ interface RegexRule {
   replacement?: string;
   enabled?: boolean;
   target?: string;
+  /// 历史深度范围：1 = 最近一条历史消息；max_depth = 0 表示只作用于当前消息。
+  min_depth?: number;
+  max_depth?: number;
+  /// 只影响显示：后端既不套进 prompt，也不改写落盘正文，由前端渲染时执行。
+  display_only?: boolean;
   [key: string]: unknown;
 }
 
@@ -1207,7 +1212,7 @@ function renderActions(panel: HTMLElement) {
           <div><h3>正则规则</h3><span class="sub">${actions.regexRules.length} 条 · 生成前后替换</span></div>
           <div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="regex-save">保存</button></div>
         </div>
-        <p class="bsx-note">数组项：id / name / pattern / replacement / enabled / target。</p>
+        <p class="bsx-note">数组项：id / name / pattern / replacement / enabled / target / min_depth / max_depth / display_only。depth 省略或为 0 时只改当前这条消息；填 3 表示连同最近三条历史一起改（只改送进 prompt 的副本，不动聊天文件）。display_only 设为 true 时后端完全不碰它，只在工作台渲染消息时执行——适合"把星号换成动作描写""把 OOC 隐藏起来"这类只想换个看法、不想改存档的规则。</p>
         <textarea class="bsx-json" id="bsx-regex-json" name="regex-json" aria-label="正则规则 JSON" style="min-height:260px" data-role="regex-json" spellcheck="false">${esc(JSON.stringify(actions.regexRules, null, 2))}</textarea>
       </section>
     </div>`;

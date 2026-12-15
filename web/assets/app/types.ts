@@ -192,7 +192,23 @@ export interface MessageExtra {
   [key: string]: unknown;
 }
 
+/** 后端 /api/regex-rules 的一条规则。display_only 的规则由前端渲染时执行。 */
+export interface RegexRuleRecord {
+  id: string;
+  name: string;
+  pattern: string;
+  replacement: string;
+  enabled?: boolean;
+  target?: "user_input" | "assistant" | "both";
+  min_depth?: number;
+  max_depth?: number;
+  display_only?: boolean;
+  [key: string]: unknown;
+}
+
 export interface ChatMessage {
+  /** 消息级 id，服务端给的；老文件可能是 `idx-<下标>`，缺了只能退回用下标定位。 */
+  id?: string;
   name?: string;
   is_user?: boolean;
   is_system?: boolean;
@@ -302,6 +318,27 @@ export interface ChatRecord {
   user_name?: string;
   world_id?: string;
   [key: string]: unknown;
+}
+
+/**
+ * 分页读会话的响应：带 `?tail=` / `?offset=&limit=` 时服务端回这个，
+ * 不再是整份 `ChatRecord`。`total` 是整份会话的条数，`messages` 只是这一段。
+ */
+export interface ChatPage {
+  header?: ChatHeader;
+  total: number;
+  offset: number;
+  messages: ChatMessage[];
+}
+
+/**
+ * 改一条消息的回执：服务端只回改动的那条和改动后的总条数，
+ * 前端据此就地替换，不必把整份会话重新拉一遍。
+ */
+export interface MessageWriteResponse {
+  ok: boolean;
+  total: number;
+  message?: ChatMessage;
 }
 
 export interface ChatSettings {
@@ -446,6 +483,13 @@ export interface ContextInfo {
   activated_world_info?: ActivatedWorldInfo[];
   messages?: Array<{ role?: string; content?: string }>;
   memory?: MemoryHit[];
+  /** 预览实际读了会话的哪一段。长会话只读尾巴，`truncated` 说明前面还有没算进去的。 */
+  preview_window?: {
+    total: number;
+    offset: number;
+    shown: number;
+    truncated: boolean;
+  };
   [key: string]: unknown;
 }
 

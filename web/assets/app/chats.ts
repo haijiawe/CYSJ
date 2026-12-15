@@ -7,13 +7,13 @@ import { errorMessage, escapeHtml,
   putJSONWithMeta,
   toast, } from "./api.ts";
 import { state } from "./state.ts";
-import type { ChatMessage, ChatRecord, ChatSettings, CharacterCard, ChatSearchHit, RecentChatHit } from "./types.ts";
+import type { ChatMessage, ChatPage, ChatRecord, ChatSettings, CharacterCard, ChatSearchHit, RecentChatHit } from "./types.ts";
 import { $ } from "./dom.ts";
 import { chatPath, dateLabel, settingsPath } from "./format.ts";
 import { buildSettingsFromForm } from "./settings.ts";
 import { renderCharacters, selectCharacter } from "./characters.ts";
 import { renderAll, renderChatHeader } from "./render.ts";
-import { scrollMessagesToBottom } from "./messages.ts";
+import { renderMessages, scrollMessagesToBottom } from "./messages.ts";
 import { refreshContext } from "./context.ts";
 
 interface Greeting {
@@ -108,6 +108,14 @@ export function currentAgentContext() {
   };
 }
 
+/**
+ * 首屏只拉最后这么多条。
+ *
+ * 会话上万条时整份读会把「打开会话」和「生成完刷新」都拖成几百毫秒甚至几十秒，
+ * 所以这里只要窗口；更早的消息点列表顶上的「加载更早」再往前翻。
+ */
+export const CHAT_WINDOW = 300;
+
 export async function loadChat(characterId: string | null, chatId: string | null) {
   if (!state.character || !characterId) return;
   state.chatReady = false;
@@ -116,7 +124,9 @@ export async function loadChat(characterId: string | null, chatId: string | null
   if (!nextChatId) return;
   localStorage.setItem(`Dimworld.chat.${state.character.id}`, nextChatId);
 
-  const { data: chat, response } = await getJSONWithMeta<ChatRecord>(chatPath(characterId, state.chatId));
+  const { data: page, response } = await getJSONWithMeta<ChatPage>(
+    `${chatPath(characterId, state.chatId)}?tail=${CHAT_WINDOW}`,
+  );
   state.chatRevision = response.headers.get("etag");
   const settingsResult = await getJSONWithMeta<ChatSettings>(settingsPath(characterId, state.chatId)).catch(() => ({
     data: {} as ChatSettings,
@@ -124,7 +134,10 @@ export async function loadChat(characterId: string | null, chatId: string | null
   }));
   const chatSettings = settingsResult.data;
   state.chatSettingsRevision = settingsResult.response?.headers.get("etag") || null;
-  state.chat = await ensureGreeting(chat);
+  const loaded: ChatRecord = { header: page.header, messages: page.messages };
+  state.chat = await ensureGreeting(loaded);
+  state.chatBase = page.offset;
+  state.chatTotal = Math.max(page.total, state.chat?.messages?.length ?? 0);
   state.chatSettings = chatSettings || {};
   state.promptOrderDraft = null;
   state.customPromptDraft = null;
@@ -145,6 +158,23 @@ export async function loadChat(characterId: string | null, chatId: string | null
   document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
   refreshContext(true);
   loadRecentChats().catch((err: unknown) => console.warn("刷新最近会话失败", err));
+}
+
+/**
+ * 往上翻一屏：把更早的一页插到当前窗口最前面。
+ * 返回还有没有更早的（`chatBase` 到 0 就是到顶了）。
+ */
+export async function loadEarlierMessages(): Promise<boolean> {
+  const characterId = state.character?.id;
+  if (!characterId || !state.chat || state.chatBase <= 0) return false;
+  const limit = Math.min(CHAT_WINDOW, state.chatBase);
+  const offset = state.chatBase - limit;
+  const page = await getJSON<ChatPage>(`${chatPath(characterId, state.chatId)}?offset=${offset}&limit=${limit}`);
+  state.chat.messages = [...page.messages, ...(state.chat.messages || [])];
+  state.chatBase = offset;
+  state.chatTotal = page.total;
+  renderMessages({ keepScroll: true });
+  return state.chatBase > 0;
 }
 
 export async function renameCurrentChat() {

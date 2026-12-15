@@ -7,6 +7,9 @@ import { chatPath, contextWorldActivation } from "./format.ts";
 import { renderChatHeader } from "./render.ts";
 import { renderMemoryInjected } from "./memory.ts";
 
+/** 上下文预览只读最后这么多条：长会话整份读要一秒多，而预览只是估算。 */
+const CONTEXT_PREVIEW_TAIL = 600;
+
 export function renderRailContext() {
   const entries = state.worldEntries || [];
   const disabled = new Set((state.chatSettings?.disabled_world_info || []).map(Number));
@@ -67,6 +70,9 @@ export function renderContext() {
   }
   if (hint) {
     const notes = [];
+    if (data.preview_window?.truncated) {
+      notes.push(`预览只看最后 ${data.preview_window.shown} 条（共 ${data.preview_window.total} 条）`);
+    }
     if (stats.dropped_history) notes.push(`已裁剪 ${stats.dropped_history} 条最旧历史`);
     if (stats.examples_trimmed) notes.push(`示例超预算，已丢 ${stats.examples_trimmed} 段`);
     hint.textContent = notes.length ? notes.join("；") : "按当前聊天历史估算";
@@ -114,7 +120,9 @@ export async function refreshContext(immediate = false) {
       return;
     }
     try {
-      const context = await postJSON<ContextInfo>(`${chatPath()}/context`, {
+      // 长会话整份读要一秒多，而预览只是“这一轮大概会送什么”。
+      // 只读最后 600 条，窗口外的部分在提示里标出来。
+      const context = await postJSON<ContextInfo>(`${chatPath()}/context?tail=${CONTEXT_PREVIEW_TAIL}`, {
         user_input: $("#composerInput")?.value || "",
         author_note: $("#setAuthorNote")?.value?.trim() || null,
       });

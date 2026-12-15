@@ -12,6 +12,7 @@ import { readSSE } from "../sse.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { chatPath, effective, formatMessage } from "./format.ts";
+import { applyDisplayRules } from "./display-regex.ts";
 import { refreshUsage } from "./presets.ts";
 
 interface GenerationEvent {
@@ -22,6 +23,7 @@ interface GenerationEvent {
 }
 import { persistSettings } from "./settings.ts";
 import { loadChat } from "./chats.ts";
+import type { MessageWriteResponse } from "./types.ts";
 import { composerInstruction } from "./composer-controls.ts";
 import {
   appendDelta,
@@ -72,7 +74,12 @@ export async function insertNarration() {
   }
   if (!(await persistSettings(false))) return;
   try {
-    state.chat = await postJSON(`${chatPath()}/messages/system`, { text });
+    const written = await postJSON<MessageWriteResponse>(`${chatPath()}/messages/system`, { text });
+    // 旁白只往列表尾部追加一条，不回整份会话：会话上万条时整份回传会明显卡一下。
+    if (written?.message && state.chat) {
+      state.chat.messages = [...(state.chat.messages || []), written.message];
+      state.chatTotal = written.total;
+    }
     input.value = "";
     renderMessages();
     refreshContext(true);
@@ -107,7 +114,7 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
       if (page) {
         const userRow = document.createElement("div");
         userRow.className = "novel-user";
-        userRow.innerHTML = `<span class="novel-user-label">你</span><div class="novel-user-text">${formatMessage(text)}</div>`;
+        userRow.innerHTML = `<span class="novel-user-label">你</span><div class="novel-user-text">${formatMessage(applyDisplayRules(text, true))}</div>`;
         page.insertBefore(userRow, page.querySelector(".novel-choices"));
       }
     } else {
@@ -117,7 +124,7 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
           <span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>
           <div class="msg-body">
             <div class="msg-top"><span class="msg-time">刚刚</span><span class="msg-name">${escapeHtml(effective("user_name") || "User")}</span></div>
-            <div class="bubble"><span class="bubble-content">${formatMessage(text)}</span></div>
+            <div class="bubble"><span class="bubble-content">${formatMessage(applyDisplayRules(text, true))}</span></div>
           </div>`;
       $("#messages").appendChild(userRow);
     }

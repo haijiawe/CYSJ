@@ -158,6 +158,12 @@
         <span id="sceneWorld">世界书 —</span>
         <div class="scene-right">
           <select id="chatSelect" class="chat-select" aria-label="切换会话"></select>
+          <button class="icon-btn" id="lineageBtn" title="分支谱系：这张卡开过哪些线" aria-label="分支谱系">
+            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a40,40,0,1,0-48,39.2V112a8,8,0,0,1-8,8H80a24,24,0,0,0-24,24v8.8a40,40,0,1,0,16,0V144a8,8,0,0,1,8-8H176a24,24,0,0,0,24-24V103.2A40,40,0,0,0,232,64ZM56,192a24,24,0,1,1,24-24A24,24,0,0,1,56,192Zm144-104a24,24,0,1,1,24-24A24,24,0,0,1,200,88Z"/></svg>
+          </button>
+          <button class="icon-btn" id="snapshotsBtn" title="会话快照：把这条会话恢复到某次改动之前" aria-label="会话快照">
+            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128A104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,192,128Z" opacity="0"/><path d="M128,24A104,104,0,1,0,232,128A104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM184,132a8,8,0,0,1-8,8H130l24,24a8,8,0,0,1-11.31,11.31l-38-38a8,8,0,0,1,0-11.32l38-38A8,8,0,0,1,154,99.31l-24,24h46A8,8,0,0,1,184,132Z"/></svg>
+          </button>
           <button class="icon-btn new-chat-btn" id="newChatBtn" title="新建对话" aria-label="新对话">
             <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm48-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,176,128Z"/></svg>
             <span class="new-chat-label">新对话</span>
@@ -213,6 +219,7 @@
               <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg>
               <span id="continueLabel">继续</span>
             </button>
+            <button class="continue-btn" id="chainBtn" type="button" title="连说 3 句：逐条生成，每句由不同角色接（会自动跳过刚说过的人）" hidden>连说 3 句</button>
             <button class="send-btn" id="sendBtn">
               <svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
               发送

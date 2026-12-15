@@ -16,6 +16,8 @@ import {
 import { persistSettings, saveActorSettings } from "./settings.ts";
 import { loadCharacters, renderCharacters, selectCharacter } from "./characters.ts";
 import { loadExpressions } from "./expressions.ts";
+import { openLineagePanel } from "./lineage.ts";
+import { openSnapshotsPanel } from "./snapshots.ts";
 import {
   initScenes,
   insertSceneNarration,
@@ -26,6 +28,7 @@ import {
   runFreeScene,
   selectSceneSpeaker,
   sendSceneMessage,
+  sendSceneChain,
 } from "./scenes.ts";
 import {
   deleteCurrentChat,
@@ -146,6 +149,9 @@ export function bind() {
     send("continue");
   });
   $("#stopBtn").addEventListener("click", stopGeneration);
+  $("#chainBtn").addEventListener("click", () => {
+    sendSceneChain(3).catch((err: unknown) => toast(errorMessage(err), true));
+  });
   $("#composerInput").addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -215,6 +221,12 @@ export function bind() {
   });
   $("#newChatBtn").addEventListener("click", () => {
     newSceneChat().catch((err: unknown) => toast(errorMessage(err), true));
+  });
+  $("#lineageBtn").addEventListener("click", () => {
+    openLineagePanel().catch((err: unknown) => toast(errorMessage(err), true));
+  });
+  $("#snapshotsBtn").addEventListener("click", () => {
+    openSnapshotsPanel().catch((err: unknown) => toast(errorMessage(err), true));
   });
   $("#quickStrip").addEventListener("click", (event: MouseEvent) => {
     const chip = (event.target as HTMLElement).closest("[data-quick-index]");
@@ -297,7 +309,7 @@ export function bind() {
       title: "当前会话",
       body: `<div><b>角色</b>：${escapeHtml(state.character?.name || "—")}</div>
           <div><b>会话 ID</b>：${escapeHtml(state.chatId || "—")}</div>
-          <div><b>消息数</b>：${state.chat?.messages?.length ?? 0}</div>
+          <div><b>消息数</b>：${state.chatTotal || state.chat?.messages?.length || 0}</div>
           <div class="chat-action-row">
             <button class="ghost-btn" id="renameChatAction">重命名会话</button>
             <button class="ghost-btn danger" id="deleteChatAction">删除会话</button>
@@ -408,6 +420,8 @@ export async function boot() {
     state.presets = presets;
     setStatus(`${server.model} · 已连接`);
     await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats(), loadModelCatalog()]);
+    // 显示正则要在第一条消息渲染前就位，否则首屏会闪一下原文。
+    state.regexRules = await getJSON("api/regex-rules").catch(() => []);
     await loadExpressions().catch((err: unknown) => console.warn("表情差分读取失败", err));
     window.addEventListener("dimworld:expressions-changed", () => {
       loadExpressions().catch((err: unknown) => console.warn("表情差分刷新失败", err));

@@ -14,13 +14,23 @@ import {
   firstChar,
   getJSON,
   postJSON,
-  putJSON,
   toast,
   withToken,
 } from "./api.ts";
+import { chainTurns } from "./chain.ts";
 import { readSSE } from "../sse.ts";
 import { state } from "./state.ts";
-import type { CharacterCard, ChatRecord, GroupRecord, SceneCamera, SceneRecord, WorldEntry } from "./types.ts";
+import type {
+  CharacterCard,
+  ChatMessage,
+  ChatPage,
+  ChatRecord,
+  GroupRecord,
+  MessageWriteResponse,
+  SceneCamera,
+  SceneRecord,
+  WorldEntry,
+} from "./types.ts";
 import { $, $$ } from "./dom.ts";
 import {
   avatarUrl,
@@ -33,11 +43,11 @@ import {
 import { renderAll, renderChatHeader } from "./render.ts";
 import { loadCharacters, renderCharacters, selectCharacter } from "./characters.ts";
 import { loadDuplicateHint, mergeDuplicates } from "./scene-duplicates.ts";
-import { loadChat, newChat } from "./chats.ts";
+import { CHAT_WINDOW, loadChat, newChat } from "./chats.ts";
 import { setStreaming } from "./generate.ts";
 import { composerInstruction, composerPerspective } from "./composer-controls.ts";
 import { closeModal, openModal } from "./actions.ts";
-import { renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom, cameraHtml } from "./messages.ts";
+import { patchMessageRow, renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom, cameraHtml } from "./messages.ts";
 import { renderMindPanel } from "./mind.ts";
 
 const SCENE_KEY = "Dimworld.scene";
@@ -297,13 +307,19 @@ export function renderSceneNav() {
   }
   const newChat = $("#newSceneChatBtn");
   if (newChat) newChat.disabled = !state.scene;
+  // "连说"只在多人群聊里有意义：单聊没有第二个人可换。
+  const chainBtn = $("#chainBtn");
+  if (chainBtn) {
+    const chainable = Boolean(state.sceneMode === "group" && state.scene?.group && (state.scene.castIds?.length || 0) > 1);
+    chainBtn.hidden = !chainable;
+  }
   syncComposerControls();
 }
 
 function syncComposerControls() {
   const hasScene = Boolean(state.scene && sceneMatchesWorld(state.scene, state.activeWorld));
   const disabled = !hasScene || Boolean(state.streaming);
-  for (const id of ["#composerInput", "#sendBtn", "#narrateBtn", "#continueBtn", "#nextSceneBtn", "#distillSceneBtn", "#newChatBtn"]) {
+  for (const id of ["#composerInput", "#sendBtn", "#narrateBtn", "#continueBtn", "#chainBtn", "#nextSceneBtn", "#distillSceneBtn", "#newChatBtn"]) {
     const node = $(id);
     if (node) node.disabled = disabled;
   }
@@ -443,11 +459,17 @@ export async function loadGroupChat(groupId: string, chatId: string, { render = 
   state.chatId = chatId;
   state.chatReady = false;
   try {
-    const data = await getJSON(`api/groups/${encodeURIComponent(groupId)}/chats/${encodeURIComponent(chatId)}`);
-    const chats = await getJSON(`api/groups/${encodeURIComponent(groupId)}/chats`).catch(() => state.sceneChats);
+    // 群聊和单聊一样只拉最后几百条：一万条的群聊整份拉下来要好几秒，
+    // 而屏幕上永远只看得到最后几条。更早的点顶部按钮再往前翻。
+    const data = await getJSON<ChatPage>(
+      `api/groups/${encodeURIComponent(groupId)}/chats/${encodeURIComponent(chatId)}?tail=${CHAT_WINDOW}`,
+    );
+    const chats = await getJSON<string[]>(`api/groups/${encodeURIComponent(groupId)}/chats`).catch(() => state.sceneChats);
     // 切换会话时旧请求可能后返回；只让最后一次点击的响应落到 state。
     if (loadSeq !== groupChatLoadSeq) return;
-    state.groupChat = data;
+    state.groupChat = { header: data.header, messages: data.messages };
+    state.groupChatBase = data.offset;
+    state.groupChatTotal = Math.max(data.total, data.messages.length);
     state.sceneChats = chats;
     state.chatReady = true;
     window.__dimworldAgentContext = null;
@@ -465,6 +487,25 @@ export async function loadGroupChat(groupId: string, chatId: string, { render = 
     state.groupChat = null;
     if (render) renderAll();
   }
+}
+
+/**
+ * 群聊往上翻一屏：把更早的一页插到窗口最前面。
+ * 返回还有没有更早的（`groupChatBase` 到 0 就是到顶了）。
+ */
+export async function loadEarlierGroupMessages(): Promise<boolean> {
+  const group = state.scene?.group;
+  if (!group || !state.groupChat || state.groupChatBase <= 0) return false;
+  const limit = Math.min(CHAT_WINDOW, state.groupChatBase);
+  const offset = state.groupChatBase - limit;
+  const page = await getJSON<ChatPage>(
+    `api/groups/${encodeURIComponent(group.id)}/chats/${encodeURIComponent(state.groupChatId)}?offset=${offset}&limit=${limit}`,
+  );
+  state.groupChat.messages = [...page.messages, ...(state.groupChat.messages || [])];
+  state.groupChatBase = page.offset;
+  state.groupChatTotal = Math.max(page.total, state.groupChat.messages.length);
+  renderGroupMessages({ keepScroll: true });
+  return state.groupChatBase > 0;
 }
 
 let mindRefreshSeq = 0;
@@ -1080,6 +1121,72 @@ export async function sendSceneMessage(mode: string = "normal", speakerId: strin
   }
 }
 
+/**
+ * 群聊"连说"：同一轮里让 N 位角色各回一条。
+ *
+ * 不复用 `sendSceneMessage("continue")`，因为它会带上当前下拉选中的 speaker_id，
+ * 连点几次都是同一个人在说。这里刻意不传 speaker_id，交给服务端按群策略选人
+ * （策略本身会跳过刚说过的人），每一条都要等上一句落盘再发下一条。
+ */
+export async function sendSceneChain(count: number) {
+  const scene = state.scene;
+  const group = scene?.group;
+  if (!scene || !group) return;
+  if (!state.groupChatId) {
+    await newSceneChat();
+    if (!state.groupChatId) return;
+  }
+  const result = await chainTurns(count, async (index) => {
+    if (!state.groupChatId) return;
+    state.controller = new AbortController();
+    setStreaming(true);
+    const placeholder: CharacterCard = { id: "", name: `第 ${index + 1} 位接话` } as CharacterCard;
+    const row = appendSpeakerStreaming(placeholder);
+    const target = row?.querySelector(".bubble-content");
+    try {
+      const response = await groupRequest(
+        group.id,
+        state.groupChatId,
+        "generate",
+        {
+          speaker_id: null,
+          user_input: "",
+          continue_group: true,
+          author_note: composerInstruction() || null,
+        },
+        state.controller.signal,
+      );
+      await readSSE(response, (event) => {
+        if (event.type === "reasoning") {
+          renderReasoning(row, event.text || "");
+        } else if (event.type === "delta") {
+          revealStreaming(row, true);
+          if (target) target.appendChild(document.createTextNode(event.text));
+          scrollMessagesToBottom();
+        } else if (event.type === "error") {
+          throw new Error(event.message || "生成失败");
+        }
+      });
+    } finally {
+      setStreaming(false);
+    }
+    // 说话人只有落盘后才知道，整表重载一次既拿到正文也拿到头像和身份。
+    await loadGroupChat(group.id, state.groupChatId);
+    scheduleMindRefresh(group.id, state.groupChatId);
+  });
+  if (result.stop === "aborted") {
+    await loadGroupChat(group.id, state.groupChatId).catch(() => {});
+    toast(`已停止，连说完成 ${result.done} 句`);
+    return;
+  }
+  if (result.stop === "error") {
+    await loadGroupChat(group.id, state.groupChatId).catch(() => {});
+    toast(`第 ${result.done + 1} 句失败：${errorMessage(result.error)}（已停，前面 ${result.done} 句保留）`, true);
+    return;
+  }
+  toast(`已连说 ${result.done} 句`);
+}
+
 export async function runFreeScene() {
   const scene = state.scene;
   const group = scene?.group;
@@ -1293,6 +1400,9 @@ function currentNarratorSceneKey() {
 
 function hasSceneNarrator() {
   const key = currentNarratorSceneKey();
+  // 窗口前面还有消息：说明这个场景早就开演了，不能因为窗口里看不到开场旁白
+  // 就再补一条。
+  if (state.groupChatBase > 0) return true;
   return (state.groupChat?.messages || []).some((msg) => {
     if (msg.extra?.narrator !== true) return false;
     const tagged = msg.extra?.scene || "";
@@ -1351,19 +1461,23 @@ function groupChatPath() {
   return `api/groups/${encodeURIComponent(group.id)}/chats/${encodeURIComponent(state.groupChatId)}`;
 }
 
-function cloneGroupChat() {
-  if (!state.groupChat) throw new Error("群聊消息还没加载");
-  return JSON.parse(JSON.stringify(state.groupChat));
-}
-
-async function saveGroupChatState(chat: ChatRecord) {
-  await putJSON(groupChatPath(), chat);
-  state.groupChat = chat;
-  renderGroupMessages();
+/** 群聊一条改动的回执：只替换这一条，不重拉整个窗口。 */
+function applyGroupWritten(index: number, written: MessageWriteResponse) {
+  const at = index - state.groupChatBase;
+  if (written.message && at >= 0 && state.groupChat?.messages?.[at]) {
+    state.groupChat.messages[at] = written.message;
+  }
+  if (typeof written.total === "number") state.groupChatTotal = written.total;
+  // 只重画这一行；行不在窗口里（用户已经往上翻走了）才退化成整表重绘。
+  if (!written.message || !patchMessageRow(index, written.message)) {
+    renderGroupMessages({ keepScroll: true });
+  }
 }
 
 export async function groupMessageAction(action: string, index: number) {
-  const current = state.groupChat?.messages?.[index];
+  const group = state.scene?.group;
+  const at = index - state.groupChatBase;
+  const current = at >= 0 ? state.groupChat?.messages?.[at] : undefined;
   if (!current) return;
   if (action === "edit") {
     openModal({
@@ -1374,16 +1488,12 @@ export async function groupMessageAction(action: string, index: number) {
       onConfirm: async () => {
         const value = $("#modalEditor").value.trim();
         if (!value) throw new Error("消息不能为空");
-        const chat = cloneGroupChat();
-        const message = chat.messages[index];
-        message.mes = value;
-        // 文本变了，旧的显式表情就不再对应当前这句；让前端按新文本重新推断。
-        if (message.extra && typeof message.extra === "object") delete message.extra.dimworld_emotion;
-        if (Array.isArray(message.swipes) && message.swipes.length) {
-          const slot = Math.min(message.swipe_id || 0, message.swipes.length - 1);
-          message.swipes[slot] = value;
-        }
-        await saveGroupChatState(chat);
+        const written = await getJSON<MessageWriteResponse>(`${groupChatPath()}/messages/${index}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ mes: value }),
+        });
+        applyGroupWritten(index, written);
         toast("群聊消息已更新");
       },
     });
@@ -1396,22 +1506,27 @@ export async function groupMessageAction(action: string, index: number) {
       confirmText: "删除",
       danger: true,
       onConfirm: async () => {
-        const chat = cloneGroupChat();
-        chat.messages.splice(index, 1);
-        await saveGroupChatState(chat);
+        await getJSON(`${groupChatPath()}/messages/${index}`, { method: "DELETE" });
+        if (at >= 0) state.groupChat?.messages?.splice(at, 1);
+        // 删掉窗格里的一条后尾巴会空一格，重新拉一页把最后几条补齐。
+        if (group) await loadGroupChat(group.id, state.groupChatId, { render: false });
+        renderGroupMessages();
         toast("群聊消息已删除");
       },
     });
     return;
   }
   if (action === "hide") {
-    const chat = cloneGroupChat();
-    const message = chat.messages[index];
-    if (!message.extra || typeof message.extra !== "object") message.extra = {};
-    if (message.extra.dimworld_hidden) delete message.extra.dimworld_hidden;
-    else message.extra.dimworld_hidden = true;
-    await saveGroupChatState(chat);
-    toast(message.extra.dimworld_hidden ? "已隐藏，不进入上下文" : "已取消隐藏");
+    const written = await getJSON<MessageWriteResponse>(`${groupChatPath()}/messages/${index}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        mes: String(current.mes || ""),
+        hidden: !current.extra?.dimworld_hidden,
+      }),
+    });
+    applyGroupWritten(index, written);
+    toast(current.extra?.dimworld_hidden ? "已取消隐藏" : "已隐藏，不进入上下文");
     return;
   }
   if (action === "regenerate") {
@@ -1421,11 +1536,11 @@ export async function groupMessageAction(action: string, index: number) {
       confirmText: "重新生成",
       danger: true,
       onConfirm: async () => {
-        const chat = cloneGroupChat();
-        const target = chat.messages[index];
-        const speakerId = target?.extra?.speaker_id || state.sceneSpeakerId;
-        chat.messages = chat.messages.slice(0, index);
-        await saveGroupChatState(chat);
+        const speakerId = current?.extra?.speaker_id || state.sceneSpeakerId;
+        await postJSON(`${groupChatPath()}/rollback`, { message_index: index });
+        // 回滚会把窗口尾部整段截掉，重新拉一页再继续生成。
+        if (group) await loadGroupChat(group.id, state.groupChatId, { render: false });
+        renderGroupMessages();
         await sendSceneMessage("continue", speakerId);
       },
     });

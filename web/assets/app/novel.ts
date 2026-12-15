@@ -5,7 +5,8 @@
 // 确定性解析器回退。正文、选项、角色名都留在原消息里，切回对话模式不丢内容。
 import { escapeAttr, escapeHtml, toast } from "./api.ts";
 import { $ } from "./dom.ts";
-import { formatMessage, messageText, timeLabel } from "./format.ts";
+import { formatMessage, timeLabel } from "./format.ts";
+import { displayText } from "./display-regex.ts";
 import { setComposerMode } from "./composer-controls.ts";
 import { state } from "./state.ts";
 import type { ChatMessage, NovelStory, StoryBlock } from "./types.ts";
@@ -150,7 +151,7 @@ export function parseNovelText(raw: string): NovelStory {
 function storyFor(msg: ChatMessage): NovelStory {
   const stored = msg.extra?.dimworld_story;
   if (isNovelStory(stored)) return stored;
-  return parseNovelText(messageText(msg));
+  return parseNovelText(displayText(msg));
 }
 
 function castNames() {
@@ -213,7 +214,7 @@ function userHtml(msg: ChatMessage, index: number) {
   return `
     <div class="novel-user" data-index="${index}">
       <span class="novel-user-label">你</span>
-      <div class="novel-user-text">${formatMessage(messageText(msg))}</div>
+      <div class="novel-user-text">${formatMessage(displayText(msg))}</div>
     </div>`;
 }
 
@@ -254,11 +255,11 @@ export function renderNovelMessages() {
   const rows = messages.map((msg, index) => {
     if (msg.is_system) {
       if (String(msg.mes || "").startsWith("[场景]")) return "";
-      return `<div class="novel-interlude" data-index="${index}">${formatMessage(messageText(msg))}</div>`;
+      return `<div class="novel-interlude" data-index="${index}">${formatMessage(displayText(msg))}</div>`;
     }
     if (msg.is_user) return userHtml(msg, index);
     if (msg.extra?.narrator) {
-      return `<div class="novel-narration" data-index="${index}">${formatMessage(messageText(msg))}</div>`;
+      return `<div class="novel-narration" data-index="${index}">${formatMessage(displayText(msg))}</div>`;
     }
     return assistantHtml(msg, index);
   }).join("");

@@ -18,6 +18,7 @@ import type {
   PresetRecord,
   QuickReply,
   RecentChatHit,
+  RegexRuleRecord,
   SceneRecord,
   ServerInfo,
   Usage,
@@ -52,12 +53,20 @@ export interface AppState {
   activeWorld: string;
   groupChat: ChatRecord | null;
   groupChatId: string;
+  /** `groupChat.messages[0]` 在整份群聊里的下标。群聊首屏同样只拉最后几百条。 */
+  groupChatBase: number;
+  /** 整份群聊一共多少条。`groupChat.messages.length` 只是当前窗口。 */
+  groupChatTotal: number;
   chats: string[];
   chatId: string | null;
   chatReady: boolean;
   chatRevision: string | null;
   chatSettingsRevision: string | null;
   chat: ChatRecord | null;
+  /** `chat.messages[0]` 在整份会话里的下标。首屏只拉最后几百条，往上翻时这个数会减小。 */
+  chatBase: number;
+  /** 整份会话一共多少条。`chat.messages.length` 只是当前窗口，别拿它当总数。 */
+  chatTotal: number;
   server: ServerInfo | null;
   globalSettings: GlobalSettings | null;
   presets: PresetRecord[];
@@ -85,6 +94,8 @@ export interface AppState {
   greetingIndex: number;
   promptOrderDraft: string[] | null;
   quickReplies: QuickReply[];
+  /** 后端正则规则；其中 display_only 的那几条只在渲染时生效。 */
+  regexRules: RegexRuleRecord[];
   personas: Persona[];
   recentChats: RecentChatHit[];
   chatSearchHits: ChatSearchHit[];
@@ -111,12 +122,16 @@ export const state: AppState = {
   /// 多人场景的群会话；单聊场景继续使用 chat / chatId。
   groupChat: null,
   groupChatId: "",
+  groupChatBase: 0,
+  groupChatTotal: 0,
   chats: [],
   chatId: null,
   chatReady: false,
   chatRevision: null,
   chatSettingsRevision: null,
   chat: null,
+  chatBase: 0,
+  chatTotal: 0,
   server: null,
   globalSettings: null,
   presets: [],
@@ -148,6 +163,7 @@ export const state: AppState = {
   greetingIndex: 0,
   promptOrderDraft: null,
   quickReplies: [],
+  regexRules: [],
   personas: [],
   recentChats: [],
   chatSearchHits: [],

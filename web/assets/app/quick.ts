@@ -21,7 +21,8 @@ function lastAssistantIndex() {
   const messages = state.chat?.messages || [];
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (!message?.is_user && !message?.is_system) return index;
+    // 列表只装最近一段，换候选要的是整份会话里的下标。
+    if (!message?.is_user && !message?.is_system) return state.chatBase + index;
   }
   return null;
 }

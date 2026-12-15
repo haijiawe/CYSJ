@@ -139,7 +139,7 @@ function renderGroupChatHeader(group: GroupRecord) {
   $("#crumbCharacter").textContent = group.world_id || "未绑定世界";
   $("#crumbChat").textContent = state.groupChatId ? groupChatLabel(state.groupChatId) : "未选择对话";
   const strategy = cast.length > 1
-    ? (({ manual: "手动点名", round_robin: "轮转", mention: "点名/轮转", random: "随机", smart: "语义" } as Record<string, string>)[group.speaker_strategy || "manual"] || "手动点名")
+    ? (({ manual: "手动点名", round_robin: "轮转", mention: "点名/轮转", random: "随机", smart: "语义", natural: "自然接话" } as Record<string, string>)[group.speaker_strategy || "manual"] || "手动点名")
     : "单人场景";
   $("#chatSub").innerHTML = [
     currentLocation ? `当前位置 · ${currentLocation}` : "",

@@ -3,6 +3,7 @@ import { escapeAttr, escapeHtml, firstChar } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.ts";
+import { displayText } from "./display-regex.ts";
 import { emotionForMessage, expressionUrl } from "./expressions.ts";
 import { renderNovelMessages } from "./novel.ts";
 import type { CharacterCard, ChatMessage, SceneCamera } from "./types.ts";
@@ -65,17 +66,19 @@ export function lastAssistantIndex() {
   if (!state.chat?.messages) return -1;
   for (let i = state.chat.messages.length - 1; i >= 0; i -= 1) {
     const msg = state.chat.messages[i];
-    if (!msg.is_user && !msg.is_system) return i;
+    // 返回的是整份会话里的下标：列表只装最近一段，regenerate 要发给服务端。
+    if (!msg.is_user && !msg.is_system) return state.chatBase + i;
   }
   return -1;
 }
 
 export function canRegenerateMessage(index: number) {
   const messages = state.chat?.messages || [];
-  if (!Number.isInteger(index) || !messages[index] || messages[index].is_user || messages[index].is_system) {
+  const offset = index - state.chatBase;
+  if (!Number.isInteger(index) || offset < 0 || !messages[offset] || messages[offset].is_user || messages[offset].is_system) {
     return false;
   }
-  for (let i = index - 1; i >= 0; i -= 1) {
+  for (let i = offset - 1; i >= 0; i -= 1) {
     if (messages[i].is_system) continue;
     if (messages[i].is_user) return true;
     if (!messages[i].is_user) return false;
@@ -98,6 +101,7 @@ export function messageActions(index: number, msg: ChatMessage) {
         <button class="msg-action" data-action="bookmark" title="加书签">★</button>
         <button class="msg-action" data-action="hide" title="${msg.extra?.dimworld_hidden ? "取消隐藏" : "隐藏这条消息"}">${msg.extra?.dimworld_hidden ? "◉" : "◌"}</button>
         <button class="msg-action" data-action="branch" title="从这条消息创建分支"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a40,40,0,1,0-48,39.2V112a8,8,0,0,1-8,8H80a24,24,0,0,0-24,24v8.8a40,40,0,1,0,16,0V144a8,8,0,0,1,8-8H176a24,24,0,0,0,24-24V103.2A40,40,0,0,0,232,64ZM56,192a24,24,0,1,1,24-24A24,24,0,0,1,56,192Zm144-104a24,24,0,1,1,24-24A24,24,0,0,1,200,88Z"/></svg></button>
+        <button class="msg-action" data-action="rollback" title="回到这条消息（截掉后面的）"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a96,96,0,0,1-96,96H96a8,8,0,0,1,0-16h32a80,80,0,0,0,0-160H61.66l27.17,27.17a8,8,0,0,1-11.32,11.32l-40-40a8,8,0,0,1,0-11.32l40-40A8,8,0,0,1,88.83,36.83L61.66,64H128A96,96,0,0,1,224,128Z"/></svg></button>
         <button class="msg-action" data-action="delete" title="删除"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></svg></button>
         ${!msg.is_user ? `
           <span class="swipe">
@@ -151,7 +155,7 @@ function messageVisibleHere(msg: ChatMessage, currentLocation: string) {
     && also.some((value) => sameScenePlace(String(value || ""), currentLocation));
 }
 
-export function renderGroupMessages() {
+export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
   const container = $("#messages");
   if (!container) return;
   container.classList.remove("novel-mode");
@@ -161,6 +165,13 @@ export function renderGroupMessages() {
     container.innerHTML = `<div class="empty-state"><strong>这个场景还没有对话</strong>${escapeHtml(state.scene?.subtitle || "点左下角「新对话」，或者直接在下方写第一句。")}</div>`;
     return;
   }
+  // 窗口化之后列表里只有最近的一段，`data-index` 必须是整份群聊里的下标。
+  const base = state.groupChatBase;
+  const earlier = base > 0
+    ? `<button class="load-earlier" type="button" data-action="load-earlier">↑ 加载更早的消息（还有 <b>${base}</b> 条）</button>`
+    : "";
+  const prevHeight = container.scrollHeight;
+  const prevTop = container.scrollTop;
   const cast = (state.characters || []).filter((card) => (state.scene?.castIds || []).includes(card.id));
   const findSpeaker = (msg: ChatMessage) => {
     const id = msg.extra?.speaker_id;
@@ -177,7 +188,8 @@ export function renderGroupMessages() {
   const currentLocation = String(
     state.groupChat?.header?.chat_metadata?.dimworld_scene_state?.location || "",
   ).trim();
-  const rows = messages.map((msg, index) => {
+  const rows = messages.map((msg, offset) => {
+    const index = base + offset;
     if (!messageVisibleHere(msg, currentLocation)) return "";
     if (msg.is_system) {
       // [场景] 是导演落盘的舞台元数据，不是角色台词；它既不该由角色说，
@@ -225,13 +237,17 @@ export function renderGroupMessages() {
             ${quoteHtml}
             ${isNarrator ? cameraHtml(msg.extra?.dimworld_camera) : ""}
             ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
-            <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
+            <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(displayText(msg))}</span></div>
           </div>
           ${groupMessageActions(index, msg)}
         </div>`;
   }).join("");
-  container.innerHTML = rows;
-  scrollMessagesToBottom();
+  container.innerHTML = earlier + rows;
+  if (options.keepScroll) {
+    container.scrollTop = prevTop + (container.scrollHeight - prevHeight);
+  } else {
+    scrollMessagesToBottom();
+  }
 }
 
 function assistantGroupAvatar(character: CharacterCard | null, fallbackName: string, msg: ChatMessage) {
@@ -247,7 +263,7 @@ function assistantGroupAvatar(character: CharacterCard | null, fallbackName: str
   return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
 }
 
-export function renderMessages() {
+export function renderMessages(options: { keepScroll?: boolean } = {}) {
   if (state.composerMode === "novel") {
     renderNovelMessages();
     return;
@@ -269,8 +285,17 @@ export function renderMessages() {
     showEmptyChat("这个会话还没有消息", "在下方写下动作或对白，或者点“继续”让角色先开口。");
     return;
   }
+  // 窗口化之后列表里只有最近的一段，`data-index` 必须是整份会话里的下标，
+  // 否则编辑/删除会打到错的消息上。
+  const base = state.chatBase;
+  const earlier = base > 0
+    ? `<button class="load-earlier" type="button" data-action="load-earlier">↑ 加载更早的消息（还有 <b>${base}</b> 条）</button>`
+    : "";
+  const prevHeight = container.scrollHeight;
+  const prevTop = container.scrollTop;
 
-  container.innerHTML = messages.map((msg, index) => {
+  container.innerHTML = earlier + messages.map((msg, offset) => {
+    const index = base + offset;
     if (msg.is_system) {
       return `<div class="memory" data-index="${index}"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div>${messageActions(index, msg)}</div>`;
     }
@@ -285,12 +310,53 @@ export function renderMessages() {
           <div class="msg-body">
             <div class="msg-top"><span class="msg-name">${escapeHtml(msg.name || (isUser ? effective("user_name") || "User" : state.character?.name || ""))}</span><span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
             ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
-            <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(messageText(msg))}</span></div>
+            <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(displayText(msg))}</span></div>
             ${messageActions(index, msg)}
           </div>
         </div>`;
   }).join("");
-  scrollMessagesToBottom();
+  if (options.keepScroll) {
+    // 往上翻时用户正看着中间某条：把新增的高度补进 scrollTop，视线不跳。
+    container.scrollTop = prevTop + (container.scrollHeight - prevHeight);
+  } else {
+    scrollMessagesToBottom();
+  }
+}
+
+/**
+ * 就地更新一行：改正文、切隐藏只碰这一行的气泡，不重建整个列表。
+ * 300 条窗口整表重建一次要几十毫秒，还会把滚动位置和展开的思考过程一起冲掉。
+ * 行不在当前窗口（用户已经往上翻走了）时返回 false，调用方回退到整表重绘。
+ */
+export function patchMessageRow(index: number, msg: ChatMessage): boolean {
+  const container = $("#messages");
+  if (!container) return false;
+  const row = container.querySelector<HTMLElement>(`[data-index="${index}"]`);
+  if (!row) return false;
+  const hidden = !!msg.extra?.dimworld_hidden;
+  row.classList.toggle("hidden-msg", hidden);
+  const bubble = row.querySelector<HTMLElement>(".bubble-content");
+  if (!bubble) return false;
+  bubble.innerHTML = hidden
+    ? '<span class="hidden-note">已隐藏，不进入上下文</span>'
+    : formatMessage(displayText(msg));
+  return true;
+}
+
+/** 删掉一行，并把后面几行的 `data-index` 往前挪一位，保证还能对上真实下标。 */
+export function removeMessageRow(index: number): boolean {
+  const container = $("#messages");
+  if (!container) return false;
+  const row = container.querySelector<HTMLElement>(`[data-index="${index}"]`);
+  if (!row) return false;
+  row.remove();
+  container.querySelectorAll<HTMLElement>("[data-index]").forEach((item) => {
+    const value = Number(item.dataset.index);
+    if (Number.isFinite(value) && value > index) {
+      item.dataset.index = String(value - 1);
+    }
+  });
+  return true;
 }
 
 export function showEmptyChat(title: string, body: string) {
