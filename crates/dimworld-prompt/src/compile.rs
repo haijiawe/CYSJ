@@ -3,26 +3,54 @@
 
 use super::*;
 
+/// 酒馆 `default_impersonation_prompt` 原文；预设未配置 `impersonation_prompt` 时兜底。
+pub const DEFAULT_IMPERSONATION_PROMPT: &str = "[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Don't write as {{char}} or system. Don't describe actions of {{char}}. ]";
+
+/// 提示词末尾怎么收：
+/// - `User`：正常回合，把本轮用户输入作为 user 消息追加；
+/// - `Continue`：续写，不追加用户输入，可选追加 `continue_nudge_prompt`；
+/// - `Impersonate`：代写玩家发言，不追加用户输入也不加续写提醒，改为在最后追加
+///   system 控制提示（impersonation_prompt，随后是 `/impersonate <提示>` 的附加要求）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TailMode {
+    User,
+    Continue,
+    Impersonate,
+}
+
 pub fn compile(input: &PromptInput<'_>) -> PromptPlan {
-    compile_impl(input, true, None)
+    compile_impl(input, TailMode::User, None)
 }
 
 /// 带手动剧情摘要的编译。摘要作为独立的 system 消息放在示例之后、历史之前，
 /// 不替代原始消息，也不改角色卡内容。
 pub fn compile_with_memory(input: &PromptInput<'_>, memory_summary: Option<&str>) -> PromptPlan {
-    compile_impl(input, true, memory_summary)
+    compile_impl(input, TailMode::User, memory_summary)
 }
 
 /// continue 生成：不追加空的 user 消息，让模型从最后一条 assistant 接着写。
 pub fn compile_continue(input: &PromptInput<'_>) -> PromptPlan {
-    compile_impl(input, false, None)
+    compile_impl(input, TailMode::Continue, None)
 }
 
 pub fn compile_continue_with_memory(
     input: &PromptInput<'_>,
     memory_summary: Option<&str>,
 ) -> PromptPlan {
-    compile_impl(input, false, memory_summary)
+    compile_impl(input, TailMode::Continue, memory_summary)
+}
+
+/// impersonate 生成（AI 代写玩家下一句）：历史照旧，末尾追加 system 控制提示；
+/// `input.user_input` 在这里当附加要求用，不作为玩家消息追加。
+pub fn compile_impersonate(input: &PromptInput<'_>) -> PromptPlan {
+    compile_impl(input, TailMode::Impersonate, None)
+}
+
+pub fn compile_impersonate_with_memory(
+    input: &PromptInput<'_>,
+    memory_summary: Option<&str>,
+) -> PromptPlan {
+    compile_impl(input, TailMode::Impersonate, memory_summary)
 }
 
 pub(crate) fn normalized_order(order: &[PromptSection]) -> Vec<PromptSection> {
@@ -145,6 +173,13 @@ impl CompileEnv<'_, '_> {
     }
 }
 
+/// 世界书条目正文在拼进提示词前过 `target = world_info` 的全局规则和角色卡
+/// placement 5 的脚本；`display_only` 规则留给前端显示，后端不碰。
+fn apply_world_info_regex(text: &str, rules: &[RegexRule], card: &CharacterCard) -> String {
+    let text = apply_regex_rules(rules, text, RegexTarget::WorldInfo);
+    apply_character_regex_scripts(card, &text, RegexTarget::WorldInfo)
+}
+
 /// 世界书：先按触发词筛，再按 order 排序；递归开启时把激活内容作为下一轮扫描文本。
 /// 预算按 `world_info_budget_ratio` 切一块，再用 `world_info_budget_cap` 封顶；
 /// 超出的条目让位，`ignore_budget` 的不吃预算。
@@ -180,6 +215,13 @@ pub(crate) fn scan_world_budgeted(input: &PromptInput<'_>, env: &CompileEnv<'_, 
 
     for entry in activated {
         let content = env.text(&entry.content);
+        // 对齐酒馆：世界书正则只在拼提示词时套到条目正文上，不改条目本身；
+        // 改完为空就和酒馆一样整条跳过。
+        let content = apply_world_info_regex(
+            &content,
+            &input.settings.world_info_regex_rules,
+            input.character,
+        );
         if content.trim().is_empty() {
             continue;
         }
@@ -839,9 +881,10 @@ pub(crate) fn trim_examples_to_budget(
 
 pub(crate) fn compile_impl(
     input: &PromptInput<'_>,
-    append_user: bool,
+    tail: TailMode,
     memory_summary: Option<&str>,
 ) -> PromptPlan {
+    let append_user = matches!(tail, TailMode::User);
     let variables = Rc::new(RefCell::new(input.settings.variables.clone()));
     let token_cache = Rc::new(RefCell::new(HashMap::new()));
     let empty_world = WorldBuckets::default();
@@ -1022,14 +1065,32 @@ pub(crate) fn compile_impl(
     );
 
     let mut messages = assemble_messages(&order, sections, pre_messages);
-    if append_user {
-        messages.push(PromptMessage::new("user", user_message_content));
-    } else {
-        // continue 模式：可选地把“接着写”的提醒放在最后一条 assistant 后面。
-        // 空配置保持旧行为，让模型直接从最后一条 assistant 续写。
-        let nudge = input.preset.continue_nudge_prompt.trim();
-        if !nudge.is_empty() {
-            messages.push(PromptMessage::new("user", nudge));
+    match tail {
+        TailMode::User => messages.push(PromptMessage::new("user", user_message_content)),
+        TailMode::Continue => {
+            // continue 模式：可选地把“接着写”的提醒放在最后一条 assistant 后面。
+            // 空配置保持旧行为，让模型直接从最后一条 assistant 续写。
+            let nudge = input.preset.continue_nudge_prompt.trim();
+            if !nudge.is_empty() {
+                messages.push(PromptMessage::new("user", nudge));
+            }
+        }
+        TailMode::Impersonate => {
+            // 对齐酒馆：impersonation_prompt 作为最后一条 system 控制提示；没配置时用
+            // 内置默认。`/impersonate <提示>` 的附加要求排在它后面。
+            let raw = if input.preset.impersonation_prompt.trim().is_empty() {
+                DEFAULT_IMPERSONATION_PROMPT
+            } else {
+                input.preset.impersonation_prompt.as_str()
+            };
+            let prompt = base.text(raw);
+            if !prompt.trim().is_empty() {
+                messages.push(PromptMessage::new("system", prompt));
+            }
+            let instruction = input.user_input.trim();
+            if !instruction.is_empty() {
+                messages.push(PromptMessage::new("system", base.text(instruction)));
+            }
         }
     }
     if input.settings.instruct.enabled {

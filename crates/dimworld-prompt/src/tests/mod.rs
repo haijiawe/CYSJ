@@ -2276,3 +2276,153 @@ fn custom_chat_and_example_markers_are_used() {
     assert!(plan.messages.iter().any(|m| m.content == "[[NEW]]"));
     assert!(plan.messages.iter().any(|m| m.content == "[[EX]]"));
 }
+
+#[test]
+fn impersonate_appends_control_prompt_and_skips_user_message() {
+    let card = card();
+    let preset = GenerationPreset {
+        continue_nudge_prompt: "接着写".into(),
+        ..Default::default()
+    };
+    let chat = vec![
+        ChatMessage::user("Traveler", "I push the door open."),
+        ChatMessage::assistant("Seraphina", "Well met, traveler."),
+    ];
+    let mut s = settings();
+    s.generation_type = "impersonate".into();
+    let plan = compile_impersonate(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &chat,
+        world_info: &[],
+        preset: &preset,
+        user_input: "",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: s,
+    });
+
+    // 不追加玩家消息，也不追加续写提醒；最后一条是 system 的 impersonation 控制提示。
+    let last = plan.messages.last().unwrap();
+    assert_eq!(last.role, "system");
+    assert!(last.content.contains("from the point of view of Traveler"));
+    assert!(last.content.contains("Don't write as Seraphina"));
+    assert!(!plan.messages.iter().any(|m| m.content == "接着写"));
+    // 附加要求为空时不额外追加 user/system；最后一条就是 impersonation 提示。
+}
+
+#[test]
+fn impersonate_uses_preset_prompt_and_trailing_instruction() {
+    let card = card();
+    let preset = GenerationPreset {
+        impersonation_prompt: "以 {{user}} 的身份回复，别替 {{char}} 说话。".into(),
+        ..Default::default()
+    };
+    let chat = vec![ChatMessage::assistant("Seraphina", "Well met, traveler.")];
+    let plan = compile_impersonate(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &chat,
+        world_info: &[],
+        preset: &preset,
+        user_input: "让语气更冷一点",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: settings(),
+    });
+
+    let len = plan.messages.len();
+    assert_eq!(plan.messages[len - 2].role, "system");
+    assert_eq!(
+        plan.messages[len - 2].content,
+        "以 Traveler 的身份回复，别替 Seraphina 说话。"
+    );
+    assert_eq!(plan.messages[len - 1].role, "system");
+    assert_eq!(plan.messages[len - 1].content, "让语气更冷一点");
+}
+#[test]
+fn world_info_regex_rewrites_prompt_content_and_skips_emptied_entries() {
+    let card = card();
+    let preset = GenerationPreset::default();
+    let chat = vec![ChatMessage::user("Traveler", "你好。")];
+    let entries = vec![
+        WorldInfoEntry {
+            uid: 1,
+            key: vec!["龙".into()],
+            content: "这里有龙。".into(),
+            constant: true,
+            ..Default::default()
+        },
+        WorldInfoEntry {
+            uid: 2,
+            content: "整条都要被删掉。".into(),
+            constant: true,
+            ..Default::default()
+        },
+    ];
+    let mut s = settings();
+    s.world_info_regex_rules = vec![
+        RegexRule {
+            id: "wi-swap".into(),
+            pattern: "龙".into(),
+            replacement: "蛟".into(),
+            enabled: true,
+            target: RegexTarget::WorldInfo,
+            ..Default::default()
+        },
+        RegexRule {
+            id: "wi-drop".into(),
+            pattern: "^整条.*$".into(),
+            replacement: String::new(),
+            enabled: true,
+            target: RegexTarget::WorldInfo,
+            ..Default::default()
+        },
+        // both 规则不该碰世界书。
+        RegexRule {
+            id: "both".into(),
+            pattern: "你好".into(),
+            replacement: "您好".into(),
+            enabled: true,
+            target: RegexTarget::Both,
+            ..Default::default()
+        },
+    ];
+    let plan = compile(&PromptInput {
+        character: &card,
+        persona_name: "Traveler",
+        persona_description: "",
+        chat: &chat,
+        world_info: &entries,
+        preset: &preset,
+        user_input: "在吗",
+        author_note: None,
+        author_note_depth: 0,
+        author_note_interval: 1,
+        author_note_position: 0,
+        author_note_role: 0,
+        settings: s,
+    });
+    assert!(
+        plan.messages
+            .iter()
+            .any(|m| m.content.contains("这里有蛟。"))
+    );
+    assert!(
+        !plan
+            .messages
+            .iter()
+            .any(|m| m.content.contains("这里有龙。"))
+    );
+    assert!(!plan.activated_world_info.contains(&2));
+    // 原始条目不被改写（编译只改提示词里的副本）。
+    assert_eq!(entries[0].content, "这里有龙。");
+}

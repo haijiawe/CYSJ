@@ -1462,3 +1462,69 @@ fn idle_duration_reads_last_answered_user_turn() {
     };
     assert_eq!(idle_duration_label(&chat), "");
 }
+
+#[test]
+fn regex_both_does_not_leak_into_world_info_or_reasoning() {
+    let both = RegexRule {
+        id: "both".into(),
+        name: "两端点".into(),
+        pattern: "龙".into(),
+        replacement: "蛟".into(),
+        enabled: true,
+        target: RegexTarget::Both,
+        ..Default::default()
+    };
+    // 旧的 both 只覆盖用户输入 + AI 输出；世界书和推理不能被顺带改写。
+    assert_eq!(
+        apply_regex_rules(std::slice::from_ref(&both), "龙", RegexTarget::UserInput),
+        "蛟"
+    );
+    assert_eq!(
+        apply_regex_rules(std::slice::from_ref(&both), "龙", RegexTarget::Assistant),
+        "蛟"
+    );
+    assert_eq!(
+        apply_regex_rules(std::slice::from_ref(&both), "龙", RegexTarget::WorldInfo),
+        "龙"
+    );
+    assert_eq!(
+        apply_regex_rules(std::slice::from_ref(&both), "龙", RegexTarget::Reasoning),
+        "龙"
+    );
+
+    let world = RegexRule {
+        id: "wi".into(),
+        target: RegexTarget::WorldInfo,
+        ..both.clone()
+    };
+    assert_eq!(
+        apply_regex_rules(std::slice::from_ref(&world), "龙", RegexTarget::WorldInfo),
+        "蛟"
+    );
+    assert_eq!(
+        apply_regex_rules(std::slice::from_ref(&world), "龙", RegexTarget::Assistant),
+        "龙"
+    );
+
+    let reasoning = RegexRule {
+        id: "rs".into(),
+        target: RegexTarget::Reasoning,
+        ..both
+    };
+    assert_eq!(
+        apply_regex_rules(
+            std::slice::from_ref(&reasoning),
+            "龙",
+            RegexTarget::Reasoning
+        ),
+        "蛟"
+    );
+    assert_eq!(
+        apply_regex_rules(
+            std::slice::from_ref(&reasoning),
+            "龙",
+            RegexTarget::UserInput
+        ),
+        "龙"
+    );
+}

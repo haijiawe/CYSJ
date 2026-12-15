@@ -133,6 +133,8 @@ pub struct PromptSettings {
     pub extra_depth_prompts: Vec<DepthPrompt>,
     /// API 层语义召回预先命中的世界书 UID；这些条目即使没有关键词也强制激活。
     pub vectorized_world_info: Vec<u64>,
+    /// `target = world_info` 的正则规则：只在拼提示词时替换条目正文，不改条目本身。
+    pub world_info_regex_rules: Vec<RegexRule>,
 }
 
 impl Default for PromptSettings {
@@ -167,6 +169,7 @@ impl Default for PromptSettings {
             not_char: Vec::new(),
             extra_depth_prompts: Vec::new(),
             vectorized_world_info: Vec::new(),
+            world_info_regex_rules: Vec::new(),
         }
     }
 }

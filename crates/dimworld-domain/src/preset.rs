@@ -108,7 +108,7 @@ pub struct GenerationPreset {
     pub continue_nudge_prompt: String,
     /// 群聊单发言者提醒；空表示沿用内置地板控制文案。
     pub group_nudge_prompt: String,
-    /// 代写用户时使用的系统提示；当前只保存，供后续 impersonate 入口读取。
+    /// 代写玩家发言（impersonate）时的系统提示；空表示用酒馆默认文案。
     pub impersonation_prompt: String,
 }
 

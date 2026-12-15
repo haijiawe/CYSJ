@@ -19,7 +19,8 @@ use dimworld_domain::{
 use dimworld_llm::{ChatDelta, ChatRequest, InMessage, LlmError, ModelPort};
 use dimworld_prompt::{
     MacroTime, PromptInput, PromptPlan, PromptSettings, TokenizerKind, WorldInfoTiming,
-    compile_continue_with_memory, compile_with_memory, count_tokens_scaled,
+    compile_continue_with_memory, compile_impersonate_with_memory, compile_with_memory,
+    count_tokens_scaled,
 };
 use dimworld_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
@@ -457,78 +458,8 @@ pub fn strip_leading_assistant_tag(text: &str) -> String {
     }
 }
 
-/// 角色卡自带 regex：placement 1=用户输入，2=AI 输出。
-/// 正则写成 `/pattern/flags` 或裸 pattern；坏规则跳过，不影响整轮生成。
-pub fn apply_character_regex_scripts(
-    card: &CharacterCard,
-    text: &str,
-    target: RegexTarget,
-) -> String {
-    let mut out = text.to_string();
-    for script in &card.regex_scripts {
-        if !script.enabled {
-            continue;
-        }
-        let placement = match target {
-            RegexTarget::UserInput => 1,
-            RegexTarget::Assistant => 2,
-            // Both 是为了给测试/调用方一个不区分端点的入口；按全部脚本执行。
-            RegexTarget::Both => 0,
-        };
-        if placement != 0 && !script.placement.is_empty() && !script.placement.contains(&placement)
-        {
-            continue;
-        }
-        let Some(pattern) = compile_card_regex(&script.find) else {
-            continue;
-        };
-        out = pattern
-            .replace_all(&out, script.replace.as_str())
-            .into_owned();
-    }
-    out
-}
-
-fn compile_card_regex(find: &str) -> Option<regex::Regex> {
-    let find = find.trim();
-    let (body, flags) = if find.starts_with('/') {
-        find.rfind('/')
-            .map(|end| (&find[1..end], &find[end + 1..]))?
-    } else {
-        (find, "")
-    };
-    let mut prefix = String::new();
-    if flags.contains('i') {
-        prefix.push_str("(?i)");
-    }
-    if flags.contains('m') {
-        prefix.push_str("(?m)");
-    }
-    if flags.contains('s') {
-        prefix.push_str("(?s)");
-    }
-    regex::Regex::new(&format!("{prefix}{body}")).ok()
-}
-
-/// 按作用位置套用规则。单条坏规则直接跳过，不影响其它规则和整轮生成。
-pub fn apply_regex_rules(rules: &[RegexRule], text: &str, target: RegexTarget) -> String {
-    let mut out = text.to_string();
-    for rule in rules {
-        // 只影响显示的规则交给前端渲染层，后端一个字都不改。
-        if !rule.enabled || rule.display_only {
-            continue;
-        }
-        let applies = rule.target == target || rule.target == RegexTarget::Both;
-        if !applies {
-            continue;
-        }
-        let Ok(re) = regex::Regex::new(&rule.pattern) else {
-            continue;
-        };
-        out = re.replace_all(&out, rule.replacement.as_str()).into_owned();
-    }
-    out
-}
+// 文本正则是领域层的纯规则，prompt 拼世界书正文和本层改写输入/输出/推理共用一套。
+pub use dimworld_domain::{apply_character_regex_scripts, apply_regex_rules};
 
 /// 历史正则：把带深度范围的规则套到历史消息副本上，返回送进 prompt 的文本。
 ///
@@ -1847,6 +1778,8 @@ impl Engine {
             )
         });
         let variables = self.store.load_variable_store(chat)?;
+        // 正则规则本轮只读一次：世界书拼装（prompt 层）与历史副本改写共用。
+        let regex_rules = self.store.load_regex_rules().unwrap_or_default();
 
         let prompt_settings = PromptSettings {
             max_context: preset.max_context.max(1),
@@ -1894,6 +1827,7 @@ impl Engine {
             not_char: Vec::new(),
             extra_depth_prompts: Vec::new(),
             vectorized_world_info: vectorized_world_info.to_vec(),
+            world_info_regex_rules: regex_rules.clone(),
         };
         let mut prompt_settings = prompt_settings;
         if let Some(group) = group {
@@ -1934,15 +1868,13 @@ impl Engine {
         let author_note = author_note.as_deref();
 
         // 带深度范围的正则只改这次送进 prompt 的历史副本，聊天文件保持原样。
-        let history_messages = match self.store.load_regex_rules() {
-            Ok(rules)
-                if rules
-                    .iter()
-                    .any(|rule| rule.enabled && rule.max_depth > 0 && !rule.display_only) =>
-            {
-                rewrite_history_with_regex(&rules, &chat.messages)
-            }
-            _ => chat.messages.clone(),
+        let history_messages = if regex_rules
+            .iter()
+            .any(|rule| rule.enabled && rule.max_depth > 0 && !rule.display_only)
+        {
+            rewrite_history_with_regex(&regex_rules, &chat.messages)
+        } else {
+            chat.messages.clone()
         };
 
         let input = PromptInput {
@@ -1972,7 +1904,11 @@ impl Engine {
         };
         let plan = {
             let memory = memory_text.as_deref();
-            if continue_mode {
+            if generation_type == "impersonate" {
+                // 代写玩家发言：历史照旧，末尾追加 impersonation 控制提示；
+                // user_input 是 `/impersonate <提示>` 的附加要求，不是玩家消息。
+                compile_impersonate_with_memory(&input, memory)
+            } else if continue_mode {
                 compile_continue_with_memory(&input, memory)
             } else {
                 compile_with_memory(&input, memory)

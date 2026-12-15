@@ -14,7 +14,12 @@ const UPSTREAM_TOTAL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub(crate) enum FinishMode {
     Append,
     Continue,
-    Swipe { index: usize, previous: String },
+    Swipe {
+        index: usize,
+        previous: String,
+    },
+    /// 对齐酒馆 impersonate：结果不写进聊天，只随 done 交给前端填进输入框。
+    Discard,
 }
 
 /// 开流前就确定的东西：编译好的上下文、怎么收尾、要不要先把用户消息落盘。
@@ -44,6 +49,8 @@ struct Generation {
     regex_rules: Vec<RegexRule>,
     card: CharacterCard,
     chat: ChatFile,
+    /// 本轮生效的玩家名（persona 绑定优先），代写时用来剪掉 `{{user}}:` 前缀。
+    user_name: String,
     finish: FinishMode,
     /// 这一拍的导演调度；生成后写进 header 的变化卡也用它。
     beat_contract: Option<super::beat::BeatContract>,
@@ -135,6 +142,9 @@ pub(crate) async fn generate(
         regex_rules: &regex_rules,
         card: &card,
     };
+    // 代写玩家发言时，导演、演员目标、心智卡、节拍这些“角色侧”注入都不该出现：
+    // 酒馆 impersonate 只带常规上下文 + impersonation 控制提示。
+    let impersonate = request.mode == GenerateMode::Impersonate;
     let (director_note, mut director_changed) = if request.mode == GenerateMode::Normal {
         let director_input = sanitize_user_input(&base_round, request.user_input.trim());
         if director_input.is_empty() {
@@ -153,12 +163,18 @@ pub(crate) async fn generate(
     } else {
         (None, false)
     };
-    let mut combined_author_note =
-        merge_director_note(request.author_note.as_deref(), director_note.as_deref());
-    if let Some(goal) = actor_goal_note(&state, &character_id) {
+    let mut combined_author_note = if impersonate {
+        request.author_note.clone()
+    } else {
+        merge_director_note(request.author_note.as_deref(), director_note.as_deref())
+    };
+    if !impersonate && let Some(goal) = actor_goal_note(&state, &character_id) {
         combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&goal));
     }
-    combined_author_note = director::merge_offscreen_note(combined_author_note, &chat, &card.name);
+    if !impersonate {
+        combined_author_note =
+            director::merge_offscreen_note(combined_author_note, &chat, &card.name);
+    }
     // 单聊也维护一份软账本：事实、未结问题、因果和角色计划都留下来，
     // 但渲染时不要求“必须正面回答”。它补的是连续性和后果，不是自由度。
     if request.mode == GenerateMode::Normal
@@ -197,7 +213,9 @@ pub(crate) async fn generate(
     // 单聊的一拍调度：先让导演定“谁先动、要什么、挡着什么、用什么手段、
     // 哪句话不说、这一拍改变什么”，再交给演员演。重生成/续写沿用上一拍
     // 已存的同一张牌，避免换一张牌把人物动机洗掉。
-    let beat_contract = if state.engine.config.beat_plan
+    let beat_contract = if impersonate {
+        None
+    } else if state.engine.config.beat_plan
         && request.mode == GenerateMode::Normal
         && !request.novel
         && !request.user_input.trim().is_empty()
@@ -221,13 +239,15 @@ pub(crate) async fn generate(
     }
     // 心智卡把账本里散着的信息变成“这个角色此刻怕什么、藏着什么、
     // 对谁是什么态度”。它只给角色本人，不进世界书，也不进旁白。
-    if let Some(mind) = super::mind::actor_note(
-        &chat,
-        &character_id,
-        &card.name,
-        beat_contract.as_ref(),
-        actor_goal.as_deref(),
-    ) {
+    if !impersonate
+        && let Some(mind) = super::mind::actor_note(
+            &chat,
+            &character_id,
+            &card.name,
+            beat_contract.as_ref(),
+            actor_goal.as_deref(),
+        )
+    {
         combined_author_note = append_author_note(combined_author_note.as_deref(), Some(&mind));
     }
 
@@ -248,14 +268,17 @@ pub(crate) async fn generate(
     // QuotaReservation 的 Drop 会退回预扣，不会把额度永久吃掉。
     let estimated = (build.plan.stats.total_tokens as u64).saturating_add(1_024);
     let quota = reserve_token_quota_for(&state, estimated).await?;
-    persist_opening_turn(
-        &state,
-        &round,
-        &mut chat,
-        &build,
-        pending_user,
-        director_changed || scene_changed,
-    )?;
+    // 代写只是起草玩家的下一句话，不产生回合：变量/时间轴/用户消息都不落盘。
+    if !impersonate {
+        persist_opening_turn(
+            &state,
+            &round,
+            &mut chat,
+            &build,
+            pending_user,
+            director_changed || scene_changed,
+        )?;
+    }
 
     let mut chat_request = state.engine.chat_request_for(&build);
     // 单聊也用角色自己配的模型和思路强度，没配才回落全局。之前只有群聊认
@@ -280,7 +303,9 @@ pub(crate) async fn generate(
     }
     // 台词吃的是手感，不是分析精度：温度别顶到 1.0，轻惩罚压复读和套话；
     // 再补一小段“怎么写”的正向约束。互动小说有自己的分镜格式，不动它。
-    if !request.novel {
+    // 代写玩家发言也不加 PLAY_CRAFT：那段强调“不替玩家决定、以角色口吻演”，
+    // 和 impersonation 的控制提示互相打架。
+    if !request.novel && !impersonate {
         apply_play_sampling(&mut chat_request);
         append_play_craft(&mut chat_request, &chat, &character_id);
     }
@@ -320,6 +345,7 @@ pub(crate) async fn generate(
         timed_world_info: build.plan.timed_world_info.clone(),
         activated_world_info: build.plan.activated_world_info.clone(),
         prompt_tokens: build.plan.stats.total_tokens,
+        user_name: build.settings.user_name.clone(),
         chat,
         finish,
         beat_contract,
@@ -445,6 +471,7 @@ async fn prepare_turn(
         GenerateMode::Normal => prepare_normal(state, round, chat, request).await,
         GenerateMode::Regenerate => prepare_regenerate(state, round, chat, request).await,
         GenerateMode::Continue => prepare_continue(state, round, chat).await,
+        GenerateMode::Impersonate => prepare_impersonate(state, round, chat, request).await,
     }
 }
 
@@ -605,6 +632,54 @@ async fn prepare_continue(
     })
 }
 
+/// 对齐酒馆 `/impersonate [prompt]`：以玩家口吻代写下一句。
+/// 历史照旧（不追加用户消息、不推进时间笔画）；`impersonate_instruction` 是附加要求，
+/// 经 `user_input` 槽位传进 compile，由 prompt 层作为最后一条 system 控制提示注入。
+async fn prepare_impersonate(
+    state: &std::sync::Arc<ApiState>,
+    round: &Round<'_>,
+    chat: &ChatFile,
+    request: &GenerateRequest,
+) -> Result<PreparedTurn, ApiError> {
+    if request.novel {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "互动小说模式不支持 AI 代写玩家发言",
+        ));
+    }
+    let instruction = request
+        .impersonate_instruction
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("");
+    // 没有附加要求时拿最后一条消息当召回查询；对齐 continue 的做法。
+    let query = if instruction.is_empty() {
+        chat.messages
+            .last()
+            .map(|message| message.active_text().to_string())
+            .unwrap_or_default()
+    } else {
+        instruction.to_string()
+    };
+    let memory = recall_memory_bundle(state, round.character_id, round.chat_id, &query).await;
+    let vectorized = crate::vectorized::recall(state, round.character_id, &query, &[]).await;
+    let build = compile(
+        state,
+        round,
+        chat,
+        instruction,
+        true,
+        "impersonate",
+        &memory,
+        &vectorized,
+    )?;
+    Ok(PreparedTurn {
+        build,
+        finish: FinishMode::Discard,
+        pending_user: None,
+    })
+}
+
 /// 用户输入先过全局正则，再过角色卡脚本。顺序不能换：角色脚本常依赖全局规则
 /// 清过之后的样子（比如先去掉 OOC 括号，再替换称呼）。
 fn sanitize_user_input(round: &Round<'_>, text: &str) -> String {
@@ -735,7 +810,16 @@ async fn run_generation(
         let Some(reply) = pump(&mut stream, &tx).await else {
             return;
         };
-        let text = finalize_text(&generation.regex_rules, &generation.card, &reply.text);
+        let text = match generation.finish {
+            // 代写玩家发言按酒馆走“用户输入”一路清洗：USER_INPUT 正则 + 名字前缀修剪。
+            FinishMode::Discard => finalize_impersonation_text(
+                &generation.regex_rules,
+                &generation.card,
+                &generation.user_name,
+                &reply.text,
+            ),
+            _ => finalize_text(&generation.regex_rules, &generation.card, &reply.text),
+        };
         // 上游可能只吐推理或直接空流。空正文不能当成一条 assistant 消息落盘，
         // 否则会话里会留下一个永远无法继续的空回合；明确报错让客户端重试。
         if text.trim().is_empty() {
@@ -751,7 +835,13 @@ async fn run_generation(
                 dimworld_agent::metrics::bump("chat.generate.retry.empty_text");
                 continue;
             }
-            let message = if reply.reasoning.trim().is_empty() {
+            let message = if matches!(generation.finish, FinishMode::Discard) {
+                if reply.reasoning.trim().is_empty() {
+                    "模型没有写出代写内容，请重试"
+                } else {
+                    "模型只返回了推理、没有代写正文；请重试"
+                }
+            } else if reply.reasoning.trim().is_empty() {
                 "模型没有返回正文，本轮未保存"
             } else {
                 "模型只返回了推理、没有正文，本轮未保存；请重试"
@@ -807,7 +897,11 @@ async fn run_generation(
         }
         break (reply, text);
     };
-    let mut reasoning = reply.reasoning;
+    let mut reasoning = match generation.finish {
+        // 代写不落盘，推理只用于日志，不做正则清洗。
+        FinishMode::Discard => reply.reasoning,
+        _ => finalize_reasoning(&generation.regex_rules, &generation.card, &reply.reasoning),
+    };
     let advance_world_info = matches!(
         &generation.finish,
         FinishMode::Append | FinishMode::Continue
@@ -858,7 +952,8 @@ async fn run_generation(
     )
     .await;
     // 本地插件钩子：只在真正落盘成功后发，失败不阻塞、不回滚。
-    if settled {
+    // 代写不落盘，也就不发 message_created。
+    if settled && !matches!(generation.finish, FinishMode::Discard) {
         timing.ok();
         crate::hooks::emit(
             "message_created",
@@ -949,6 +1044,61 @@ pub(crate) fn finalize_text(rules: &[RegexRule], card: &CharacterCard, text: &st
     let text = apply_regex_rules(rules, &text, RegexTarget::Assistant);
     let text = apply_character_regex_scripts(card, &text, RegexTarget::Assistant);
     strip_leading_assistant_tag(&text)
+}
+
+/// 推理文本清洗：对齐酒馆 `regex_placement.REASONING`，只套 `target = reasoning`
+/// 的全局规则和角色卡 placement 6 脚本；不改正文，也不动 display_only 规则。
+pub(crate) fn finalize_reasoning(rules: &[RegexRule], card: &CharacterCard, text: &str) -> String {
+    if text.trim().is_empty() {
+        return String::new();
+    }
+    let text = apply_regex_rules(rules, text, RegexTarget::Reasoning);
+    apply_character_regex_scripts(card, &text, RegexTarget::Reasoning)
+}
+
+/// 代写玩家发言的清洗：对齐酒馆 `cleanUpMessage` 的 impersonate 分支——走
+/// `USER_INPUT` 正则与角色卡脚本，再按 trimWrongNames / trimNames 修剪名字前缀。
+pub(crate) fn finalize_impersonation_text(
+    rules: &[RegexRule],
+    card: &CharacterCard,
+    user_name: &str,
+    text: &str,
+) -> String {
+    let text = strip_think_blocks(text);
+    let text = apply_regex_rules(rules, &text, RegexTarget::UserInput);
+    let text = apply_character_regex_scripts(card, &text, RegexTarget::UserInput);
+    trim_impersonation_names(card.name.trim(), user_name.trim(), &text)
+}
+
+/// 酒馆 trimWrongNames / trimNames 的 impersonate 版：
+/// - 开头就是 `{{char}}:`（半角或全角冒号）说明模型替角色开口了，整段作废；
+/// - 行首出现 `{{char}}:` 的尾段截掉，别让用户台词里混进角色发言；
+/// - 开头的 `{{user}}:` 去掉，只留玩家要说的内容。
+fn trim_impersonation_names(char_name: &str, user_name: &str, text: &str) -> String {
+    let mut text = text.to_string();
+    if !char_name.is_empty() {
+        for sep in [":", "："] {
+            let wrong_start = format!("{char_name}{sep}");
+            if text.trim_start().starts_with(&wrong_start) {
+                return String::new();
+            }
+            let wrong_line = format!("\n{char_name}{sep}");
+            if let Some(index) = text.find(&wrong_line) {
+                text.truncate(index);
+            }
+        }
+    }
+    if !user_name.is_empty() {
+        let trimmed = text.trim_start();
+        for sep in [":", "："] {
+            let own_start = format!("{user_name}{sep}");
+            if let Some(rest) = trimmed.strip_prefix(&own_start) {
+                text = rest.to_string();
+                break;
+            }
+        }
+    }
+    text.trim().to_string()
 }
 
 /// 去掉模型偶发写进正文的 `<think...>...</think>` 推理块。
@@ -1160,6 +1310,8 @@ async fn commit_reply(
             .await;
             Ok(Some(done))
         }
+        // 代写结果只随 done 交给前端填进输入框：不写聊天、不动账本和心智卡。
+        FinishMode::Discard => Ok(None),
     }
 }
 
@@ -1181,7 +1333,8 @@ async fn settle(
         if !reasoning.trim().is_empty() {
             let index = match &generation.finish {
                 FinishMode::Swipe { index, .. } => *index,
-                FinishMode::Append | FinishMode::Continue => {
+                // Discard 的 completed 恒为 None，走不到这里；给个安全下标兜底。
+                FinishMode::Append | FinishMode::Continue | FinishMode::Discard => {
                     done_chat.messages.len().saturating_sub(1)
                 }
             };
@@ -1250,6 +1403,10 @@ async fn settle(
     // 回复已经落盘，先释放生成租约，后台自动状态更新才能拿到锁写回；
     // 它自己落盘前还会再抢一次租约，避免和下一轮生成互相覆盖。
     generation._lease.take();
+    // 代写没有产生消息：不触发 chat.done 事件代理，也不跑摘要/抽取/场景更新。
+    if matches!(generation.finish, FinishMode::Discard) {
+        return true;
+    }
     let event_user_input = generation
         .chat
         .messages
@@ -1428,8 +1585,11 @@ fn card_latin_words(card: &CharacterCard) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{append_play_craft, apply_play_sampling, latin_leak_tokens, strip_think_blocks};
-    use dimworld_domain::{CharacterCard, ChatFile};
+    use super::{
+        append_play_craft, apply_play_sampling, finalize_impersonation_text, finalize_reasoning,
+        latin_leak_tokens, strip_think_blocks,
+    };
+    use dimworld_domain::{CharacterCard, ChatFile, RegexRule, RegexTarget};
     use dimworld_llm::{ChatRequest, InMessage};
 
     #[test]
@@ -1534,5 +1694,98 @@ mod tests {
             strip_think_blocks("没有推理块的正常台词。"),
             "没有推理块的正常台词。"
         );
+    }
+
+    #[test]
+    fn impersonation_text_trims_names_like_tavern() {
+        let card = CharacterCard {
+            name: "沈砚".into(),
+            ..Default::default()
+        };
+        // 开头的“旅人：”去掉。
+        assert_eq!(
+            finalize_impersonation_text(&[], &card, "旅人", "旅人：我推开门。\n你们在吗？"),
+            "我推开门。\n你们在吗？"
+        );
+        // 开头就替角色开口：整段作废（半角、全角冒号都算）。
+        assert_eq!(
+            finalize_impersonation_text(&[], &card, "旅人", "沈砚: 你来了。"),
+            ""
+        );
+        assert_eq!(
+            finalize_impersonation_text(&[], &card, "旅人", "沈砚：你来了。"),
+            ""
+        );
+        // 行首出现角色名：后面的角色台词截掉。
+        assert_eq!(
+            finalize_impersonation_text(&[], &card, "旅人", "我后退一步。\n沈砚：别走。"),
+            "我后退一步。"
+        );
+    }
+
+    #[test]
+    fn impersonation_text_uses_user_input_regex_not_assistant() {
+        let card = CharacterCard {
+            name: "沈砚".into(),
+            ..Default::default()
+        };
+        let rules = vec![RegexRule {
+            id: "user-only".into(),
+            name: "只洗用户输入".into(),
+            pattern: "（停顿）".into(),
+            replacement: String::new(),
+            enabled: true,
+            target: RegexTarget::UserInput,
+            ..Default::default()
+        }];
+        // USER_INPUT 规则生效；同时推理块被剥掉、末尾按 trim 处理。
+        assert_eq!(
+            finalize_impersonation_text(
+                &rules,
+                &card,
+                "旅人",
+                "<think>想想</think>（停顿）我试试。 "
+            ),
+            "我试试。"
+        );
+    }
+
+    #[test]
+    fn reasoning_regex_only_touches_reasoning_target() {
+        let card = CharacterCard::default();
+        let rules = vec![
+            RegexRule {
+                id: "rs".into(),
+                pattern: "秘密".into(),
+                replacement: "…".into(),
+                enabled: true,
+                target: RegexTarget::Reasoning,
+                ..Default::default()
+            },
+            // both 只覆盖用户输入和 AI 输出，不改推理。
+            RegexRule {
+                id: "both".into(),
+                pattern: "内容".into(),
+                replacement: "X".into(),
+                enabled: true,
+                target: RegexTarget::Both,
+                ..Default::default()
+            },
+            // display_only 留给前端，后端不改。
+            RegexRule {
+                id: "display".into(),
+                pattern: "草稿".into(),
+                replacement: String::new(),
+                enabled: true,
+                target: RegexTarget::Reasoning,
+                display_only: true,
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            finalize_reasoning(&rules, &card, "这里是秘密，内容草稿。"),
+            "这里是…，内容草稿。"
+        );
+        assert_eq!(finalize_reasoning(&rules, &card, "  "), "");
     }
 }

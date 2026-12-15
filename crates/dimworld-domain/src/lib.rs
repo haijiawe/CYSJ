@@ -25,6 +25,8 @@ mod worldinfo;
 pub use worldinfo::*;
 mod preset;
 pub use preset::*;
+mod regex;
+pub use regex::*;
 
 #[cfg(test)]
 mod tests;

@@ -14,12 +14,18 @@ pub struct QuickReply {
     pub automation_id: String,
 }
 
-/// 正则规则作用位置。
+/// 正则规则作用位置。对齐酒馆 regex_placement：
+/// `user_input`=1、`assistant`=2、`world_info`=5、`reasoning`=6；`both` 是旧口径的
+/// 用户输入 + AI 输出，不包含世界书和推理。
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RegexTarget {
     UserInput,
     Assistant,
+    /// 世界书条目正文：只在拼提示词时替换，不改写条目本身。
+    WorldInfo,
+    /// 模型推理文本：生成结束后在落盘/展示前替换，不改正文。
+    Reasoning,
     #[default]
     Both,
 }

@@ -603,7 +603,12 @@ pub(super) async fn commit_actor_reply(
     assistant.set_speaker_id(speaker_id);
     assistant.set_emotion_from_text();
     if !reasoning.trim().is_empty() {
-        assistant.set_reasoning(reasoning);
+        // 推理文本走 target = reasoning 的正则与角色卡 placement 6 脚本。
+        let rules = engine.store.load_regex_rules().unwrap_or_default();
+        let card = engine.store.load_character(speaker_id).unwrap_or_default();
+        assistant.set_reasoning(crate::generate::finalize_reasoning(
+            &rules, &card, &reasoning,
+        ));
     }
     if let Some(target) = private_to {
         assistant.set_visibility(true, &[target.to_string()]);

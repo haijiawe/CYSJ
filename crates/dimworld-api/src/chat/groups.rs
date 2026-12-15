@@ -1501,6 +1501,8 @@ pub(crate) async fn generate_group(
         let Reply {
             reasoning, usage, ..
         } = reply;
+        // 推理文本走 target = reasoning 的正则与角色卡 placement 6 脚本。
+        let reasoning = finalize_reasoning(&rules, &card_regex, &reasoning);
         let turn = GroupTurn {
             group_id: &group_id,
             chat_id: &chat_id,
