@@ -227,29 +227,42 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
 // 对齐酒馆 /impersonate：AI 以玩家口吻代写下一句。结果不写进聊天记录，
 // 生成完成后塞进输入框，让玩家改完自己发。
 export async function impersonate(instruction: string | null = null) {
-  if (state.streaming || state.memoryGenerating || !state.character || !state.chatId || !state.chatReady) return;
-  if (state.sceneMode === "group") {
-    toast("群聊场景暂不支持代写。", true);
-    return;
-  }
+  if (state.streaming || state.memoryGenerating) return;
   if (state.composerMode === "novel") {
     toast("互动小说模式不支持代写。", true);
     return;
   }
-  if (!(await persistSettings(false))) return;
+  const group = state.sceneMode === "group" ? state.scene?.group : null;
+  if (group) {
+    if (!state.groupChatId) {
+      const { newSceneChat } = await import("./scenes.ts");
+      await newSceneChat();
+      if (!state.groupChatId) return;
+    }
+  } else if (!state.character || !state.chatId || !state.chatReady) {
+    return;
+  }
+  if (!group && !(await persistSettings(false))) return;
   const input = $("#composerInput");
   state.controller = new AbortController();
   setStreaming(true);
   setStatus("代写中…", false);
   let draft = "";
   try {
-    const res = await fetch(
-      apiUrl("api/generate"),
-      withToken({
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          character_id: state.character.id,
+    const endpoint = group
+      ? apiUrl(`api/groups/${encodeURIComponent(group.id)}/chats/${encodeURIComponent(state.groupChatId)}/generate`)
+      : apiUrl("api/generate");
+    const payload = group
+      ? {
+          speaker_id: null,
+          user_input: "",
+          continue_group: false,
+          author_note: null,
+          impersonate: true,
+          impersonate_instruction: instruction,
+        }
+      : {
+          character_id: state.character!.id,
           chat_id: state.chatId,
           user_input: "",
           mode: "impersonate",
@@ -258,7 +271,13 @@ export async function impersonate(instruction: string | null = null) {
           // 不带输入区的临时舞台指令，只沿用会话里保存的作者注。
           author_note: null,
           novel: false,
-        }),
+        };
+    const res = await fetch(
+      endpoint,
+      withToken({
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
         signal: state.controller.signal,
       }),
     );

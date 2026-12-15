@@ -1064,25 +1064,55 @@ pub(crate) fn finalize_impersonation_text(
     user_name: &str,
     text: &str,
 ) -> String {
+    finalize_impersonation_text_with_names(
+        rules,
+        card,
+        user_name,
+        std::slice::from_ref(&card.name),
+        text,
+    )
+}
+
+/// 群聊代写用：错误名字集合是群内所有成员名，任一成员开口都整段作废/截断。
+pub(crate) fn finalize_impersonation_text_with_names(
+    rules: &[RegexRule],
+    card: &CharacterCard,
+    user_name: &str,
+    wrong_names: &[String],
+    text: &str,
+) -> String {
     let text = strip_think_blocks(text);
     let text = apply_regex_rules(rules, &text, RegexTarget::UserInput);
     let text = apply_character_regex_scripts(card, &text, RegexTarget::UserInput);
-    trim_impersonation_names(card.name.trim(), user_name.trim(), &text)
+    trim_impersonation_names(wrong_names, user_name.trim(), &text)
 }
 
 /// 酒馆 trimWrongNames / trimNames 的 impersonate 版：
 /// - 开头就是 `{{char}}:`（半角或全角冒号）说明模型替角色开口了，整段作废；
 /// - 行首出现 `{{char}}:` 的尾段截掉，别让用户台词里混进角色发言；
 /// - 开头的 `{{user}}:` 去掉，只留玩家要说的内容。
-fn trim_impersonation_names(char_name: &str, user_name: &str, text: &str) -> String {
+fn trim_impersonation_names(wrong_names: &[String], user_name: &str, text: &str) -> String {
     let mut text = text.to_string();
-    if !char_name.is_empty() {
+    let trimmed_start = text.trim_start().to_string();
+    for wrong_name in wrong_names {
+        let wrong_name = wrong_name.trim();
+        if wrong_name.is_empty() {
+            continue;
+        }
         for sep in [":", "："] {
-            let wrong_start = format!("{char_name}{sep}");
-            if text.trim_start().starts_with(&wrong_start) {
+            let wrong_start = format!("{wrong_name}{sep}");
+            if trimmed_start.starts_with(&wrong_start) {
                 return String::new();
             }
-            let wrong_line = format!("\n{char_name}{sep}");
+        }
+    }
+    for wrong_name in wrong_names {
+        let wrong_name = wrong_name.trim();
+        if wrong_name.is_empty() {
+            continue;
+        }
+        for sep in [":", "："] {
+            let wrong_line = format!("\n{wrong_name}{sep}");
             if let Some(index) = text.find(&wrong_line) {
                 text.truncate(index);
             }
@@ -1586,8 +1616,9 @@ fn card_latin_words(card: &CharacterCard) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        append_play_craft, apply_play_sampling, finalize_impersonation_text, finalize_reasoning,
-        latin_leak_tokens, strip_think_blocks,
+        append_play_craft, apply_play_sampling, finalize_impersonation_text,
+        finalize_impersonation_text_with_names, finalize_reasoning, latin_leak_tokens,
+        strip_think_blocks,
     };
     use dimworld_domain::{CharacterCard, ChatFile, RegexRule, RegexTarget};
     use dimworld_llm::{ChatRequest, InMessage};
@@ -1779,6 +1810,7 @@ mod tests {
                 enabled: true,
                 target: RegexTarget::Reasoning,
                 display_only: true,
+                prompt_only: false,
                 ..Default::default()
             },
         ];
@@ -1787,5 +1819,34 @@ mod tests {
             "这里是…，内容草稿。"
         );
         assert_eq!(finalize_reasoning(&rules, &card, "  "), "");
+    }
+
+    #[test]
+    fn group_impersonation_text_rejects_any_member_name() {
+        let card = CharacterCard {
+            name: "Kai".into(),
+            ..Default::default()
+        };
+        let names = vec!["Lyra".to_string(), "Kai".to_string()];
+        // 任一成员开口都作废。
+        assert_eq!(
+            finalize_impersonation_text_with_names(&[], &card, "旅人", &names, "Lyra：谁呀？"),
+            ""
+        );
+        assert_eq!(
+            finalize_impersonation_text_with_names(&[], &card, "旅人", &names, "Kai: 我看看。"),
+            ""
+        );
+        // 行首出现任意成员名，截掉后面；开头玩家名照旧去掉。
+        assert_eq!(
+            finalize_impersonation_text_with_names(
+                &[],
+                &card,
+                "旅人",
+                &names,
+                "旅人：我推门。\nLyra：是你？"
+            ),
+            "我推门。"
+        );
     }
 }
