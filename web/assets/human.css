@@ -831,8 +831,8 @@ body.human[data-theme] .history-item[aria-current="true"] {
   background: rgba(var(--gold-rgb), .1);
   box-shadow: inset 2px 0 0 var(--gold);
 }
-body.human[data-theme] .history-goal { color: #eee4d5; font-size: 10.5px; }
-body.human[data-theme] .history-meta { color: rgba(var(--sidebar-ink-rgb), .36); }
+body.human[data-theme] .history-goal { color: var(--ink); font-size: var(--text-sm, 11.5px); }
+body.human[data-theme] .history-meta { color: var(--muted); }
 body.human[data-theme] .history-dot { background: rgba(var(--sidebar-ink-rgb), .35); }
 body.human[data-theme] .history-dot.completed { background: #97b39a; }
 body.human[data-theme] .history-dot.running { background: var(--gold); box-shadow: none; }

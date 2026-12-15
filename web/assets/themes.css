@@ -4829,3 +4829,25 @@ body.human[data-theme] .composer-add-menu button:hover { background: rgba(var(--
 body.human[data-theme] .composer-add-icon { color: var(--ink-soft); background: var(--paper-deep); }
 body.human[data-theme] .composer-add-copy b { color: var(--ink); }
 body.human[data-theme] .composer-add-copy small { color: var(--muted); }
+
+/* Agent 侧栏在浅色主题下是浅底，但 human.css 里整批 secondary 文字用的是
+ * rgba(var(--sidebar-ink-rgb), .26–.62)（给深色侧栏的奶油白）。这里把侧栏作用域内的
+ * sidebar-ink 指回本主题的 ink，让那批规则一次转向，再给真正的正文类文本一个达标色。 */
+body.human[data-theme] .agent-sidebar {
+  --sidebar-ink: var(--ink);
+  --sidebar-ink-rgb: var(--ink-rgb);
+}
+
+body.human[data-theme] .agent-sidebar .history-goal,
+body.human[data-theme] .agent-sidebar .history-item .history-copy strong {
+  color: var(--ink);
+}
+
+body.human[data-theme] .agent-sidebar .history-meta,
+body.human[data-theme] .agent-sidebar .history-end,
+body.human[data-theme] .agent-sidebar .sidebar-foot span,
+body.human[data-theme] .agent-sidebar .scene-sub,
+body.human[data-theme] .agent-sidebar .char-sub,
+body.human[data-theme] .agent-sidebar .side-link {
+  color: var(--muted);
+}
