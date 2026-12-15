@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CYSJ · Win 端交互原型</title>
+<style>
+  :root {
+    --dark: #17101d;
+    --dark-2: #1f1527;
+    --dark-3: #2a1b33;
+    --paper: #f7ebe7;
+    --paper-2: #fff;
+    --wine: #b23a63;
+    --pink: #ff5c9e;
+    --ink: #2b1b2a;
+    --ink-soft: #6b5563;
+    --muted: #9b8794;
+    --line: rgba(43, 27, 42, .12);
+    --gold: #d9b26a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font: 13.5px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    background: radial-gradient(1200px 700px at 50% -10%, #22162b 0%, #0b0810 70%);
+    color: var(--ink);
+    display: flex; align-items: center; justify-content: center;
+    padding: 18px; height: 100dvh; overflow: hidden;
+  }
+
+  /* ===== 窗口外壳 ===== */
+  .win {
+    width: min(1240px, 100%); height: min(780px, calc(100dvh - 36px));
+    display: flex; flex-direction: column;
+    background: var(--dark);
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, .1);
+    box-shadow: 0 30px 90px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 92, 158, .08);
+    overflow: hidden;
+  }
+  .winbar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 14px; flex: none;
+    background: linear-gradient(180deg, #241a2f, #1a1224);
+    border-bottom: 1px solid rgba(255, 255, 255, .07);
+  }
+  .winbar i.dot { width: 10px; height: 10px; border-radius: 50%; background: #4a3a52; flex: none; }
+  .winbar i.dot.r { background: #8d4a5e; }
+  .winbar .wt { font-size: 12px; color: #cbb9c6; letter-spacing: .02em; }
+  .winbar .grow { flex: 1; }
+  .winbar .keys { font-size: 11px; color: #8d7a8c; }
+  .winbar .keys b { color: var(--pink); font-weight: 600; }
+
+  /* ===== 三栏 + 分栏 ===== */
+  .app { flex: 1; display: flex; min-height: 0; position: relative; }
+
+  /* 左：场景与人物 */
+  .cast {
+    width: 208px; flex: none; display: flex; flex-direction: column;
+    background: var(--dark-2); border-right: 1px solid rgba(255, 255, 255, .07);
+    color: #e6dae4;
+  }
+  .cast .head { padding: 12px 14px 8px; }
+  .cast .head b { display: block; font-size: 13px; }
+  .cast .head span { font-size: 10.5px; color: #8d7a8c; }
+  .cast .group { padding: 8px 8px 4px; }
+  .cast .group small { display: block; padding: 0 6px 6px; font-size: 10px; letter-spacing: .12em; color: #7b6879; }
+  .who {
+    display: flex; gap: 9px; align-items: center;
+    padding: 7px 8px; border-radius: 8px; cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .who:hover { background: rgba(255, 255, 255, .05); }
+  .who.on { background: rgba(255, 92, 158, .14); border-color: rgba(255, 92, 158, .35); }
+  .who .ava {
+    width: 26px; height: 26px; border-radius: 7px; flex: none;
+    display: grid; place-items: center; font-size: 11px; color: #fff;
+    background: linear-gradient(135deg, #7a2b46, #b23a63);
+  }
+  .who .txt { min-width: 0; }
+  .who .txt b { display: block; font-size: 12px; font-weight: 600; }
+  .who .txt span { display: block; font-size: 10px; color: #8d7a8c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cast .foot { margin-top: auto; padding: 10px 12px; border-top: 1px solid rgba(255, 255, 255, .07); }
+  .cast .foot span { font-size: 10.5px; color: #8d7a8c; }
+
+  /* 中：舞台 */
+  .stage { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--paper); }
+  .strip {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none;
+    padding: 7px 16px; border-bottom: 1px solid var(--line);
+    color: var(--ink-soft); font-size: 11.5px; background: rgba(255, 255, 255, .4);
+  }
+  .strip .dotline { width: 20px; height: 1px; background: var(--line); }
+  .strip .grow { flex: 1; }
+  .chipbtn {
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    padding: 3px 9px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .7);
+    font-size: 11px; color: var(--ink-soft);
+  }
+  .chipbtn:hover { border-color: rgba(178, 58, 99, .35); color: var(--wine); }
+  .chipbtn.hot { background: var(--wine); color: #fff; border-color: transparent; }
+
+  .msgs { flex: 1; overflow: auto; padding: 18px 22px 8px; }
+  .msg { margin-bottom: 16px; position: relative; }
+  .msg .who-line { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; font-size: 11px; color: var(--muted); }
+  .msg .bubble {
+    max-width: 82%; padding: 11px 14px; border-radius: 10px;
+    background: var(--paper-2); border: 1px solid rgba(178, 58, 99, .12);
+    font-size: 13px; line-height: 1.85; color: var(--ink);
+    white-space: pre-wrap;
+  }
+  .msg.user { display: flex; flex-direction: column; align-items: flex-end; }
+  .msg.user .bubble { background: #fdeef2; border-color: rgba(178, 58, 99, .22); }
+  .tools {
+    display: flex; gap: 4px; margin-top: 5px; opacity: 0; transition: opacity .12s;
+  }
+  .msg:hover .tools { opacity: 1; }
+  .tools button {
+    padding: 2px 7px; font-size: 10.5px; border-radius: 5px; cursor: pointer;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .8); color: var(--ink-soft);
+  }
+  .tools button:hover { color: var(--wine); border-color: rgba(178, 58, 99, .35); }
+
+  .composer { flex: none; padding: 10px 16px 14px; border-top: 1px solid var(--line); background: rgba(255, 255, 255, .5); }
+  .composer .chips { display: flex; gap: 6px; margin-bottom: 7px; }
+  .box {
+    border: 1px solid rgba(43, 27, 42, .16); border-radius: 10px; background: var(--paper-2);
+    padding: 9px 11px;
+  }
+  .box .input { min-height: 38px; outline: none; font-size: 13px; line-height: 1.7; }
+  .box .input:empty::before { content: "写下你的动作或对白…"; color: #b8a6b1; }
+  .box .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .box .row .grow { flex: 1; }
+  .box .row .tip { font-size: 10.5px; color: var(--muted); }
+  .send {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 16px; border-radius: 8px; cursor: pointer; border: 0;
+    background: var(--wine); color: #fff; font-size: 12.5px; font-weight: 600;
+  }
+  .send.stop { background: #4a2b36; }
+  .send:disabled { opacity: .5; cursor: default; }
+
+  /* 右栏抽屉 */
+  .drawer {
+    width: 0; flex: none; overflow: hidden; background: #fbf3f0;
+    border-left: 1px solid var(--line); transition: width .16s ease;
+    display: flex; flex-direction: column;
+  }
+  .drawer.open { width: 252px; }
+  .drawer .dhead { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .drawer .dhead b { font-size: 12.5px; }
+  .drawer .dhead .x { margin-left: auto; cursor: pointer; color: var(--muted); font-size: 15px; line-height: 1; padding: 2px 5px; }
+  .drawer .dbody { padding: 10px 12px; font-size: 12px; color: var(--ink-soft); }
+  .drawer .dbody p { margin: 0 0 8px; }
+
+  /* Agent 分栏 */
+  .dock {
+    width: 0; flex: none; overflow: hidden; position: relative;
+    background: linear-gradient(180deg, #0a1022, #070b17 60%, #05070f);
+    color: #d9d4e4; border-left: 1px solid rgba(255, 92, 158, .45);
+  }
+  .dock.open { width: var(--dock-w, 340px); }
+  .dock .resizer {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 9px; cursor: col-resize;
+    display: grid; place-items: center;
+  }
+  .dock .resizer::after { content: ""; width: 3px; height: 46px; border-radius: 3px; background: rgba(255, 92, 158, .35); }
+  .dock .resizer:hover::after { background: var(--pink); }
+  .dock .dinner { padding: 12px 14px 12px 20px; display: flex; flex-direction: column; height: 100%; }
+  .dock .dtop { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .dock .dtop b { font-size: 12.5px; }
+  .dock .dtop .pill { margin-left: auto; font-size: 10px; padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .16); color: #a99fb8; }
+  .dock .log { flex: 1; overflow: auto; font-size: 12px; line-height: 1.8; color: #b8b0c6; }
+  .dock .log .me { color: #ffd0e0; }
+  .dock .agbox { border: 1px solid rgba(255, 255, 255, .13); border-radius: 9px; padding: 8px 10px; font-size: 12px; color: #8f87a0; }
+  .dock .agbox span { color: #6f6880; font-size: 11px; }
+
+  /* ===== 命令面板 ===== */
+  .scrim {
+    position: fixed; inset: 0; background: rgba(6, 4, 9, .55);
+    backdrop-filter: blur(2px); display: none; z-index: 40;
+  }
+  .scrim.on { display: block; }
+  .palette {
+    position: fixed; left: 50%; top: 14vh; transform: translateX(-50%);
+    width: min(560px, 92vw); background: #1c1424;
+    border: 1px solid rgba(255, 92, 158, .3); border-radius: 12px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .7); display: none; z-index: 41;
+    overflow: hidden; color: #ece5ee;
+  }
+  .palette.on { display: block; }
+  .palette .pinput { display: flex; align-items: center; gap: 9px; padding: 12px 14px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+  .palette .pinput span { color: var(--pink); font-size: 13px; }
+  .palette .pinput input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: #fff; font: inherit; font-size: 14px; }
+  .palette .plist { max-height: 320px; overflow: auto; padding: 6px; }
+  .pitem {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  }
+  .pitem .ic { width: 20px; text-align: center; color: #9b8ea8; font-size: 12px; }
+  .pitem .nm { flex: 1; font-size: 13px; }
+  .pitem .sc { font-size: 10.5px; color: #7f7489; }
+  .pitem.on { background: rgba(255, 92, 158, .18); }
+  .pitem.on .ic, .pitem.on .nm { color: #fff; }
+  .palette .pfoot { display: flex; gap: 14px; padding: 8px 14px; border-top: 1px solid rgba(255, 255, 255, .08); }
+  .palette .pfoot span { font-size: 10.5px; color: #7f7489; }
+
+  /* 右键菜单 */
+  .ctxmenu {
+    position: fixed; display: none; z-index: 45; min-width: 138px;
+    background: #fff; border: 1px solid var(--line); border-radius: 9px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, .28); padding: 5px;
+  }
+  .ctxmenu.on { display: block; }
+  .ctxmenu button {
+    display: block; width: 100%; text-align: left; padding: 6px 9px;
+    border: 0; background: transparent; border-radius: 6px; cursor: pointer;
+    font-size: 12px; color: var(--ink);
+  }
+  .ctxmenu button:hover { background: #fdeef2; color: var(--wine); }
+
+  /* toast / 状态条 */
+  .toast {
+    position: absolute; left: 50%; top: 46px; transform: translateX(-50%) translateY(-10px);
+    padding: 8px 16px; border-radius: 999px; font-size: 12.5px;
+    background: rgba(28, 20, 36, .95); color: #f0e8f2;
+    border: 1px solid rgba(255, 92, 158, .4);
+    opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none; z-index: 60;
+  }
+  .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* 状态条放在窗口内侧底部，不压在输入区上 */
+  .winfoot {
+    flex: none; display: flex; align-items: center; gap: 12px;
+    padding: 6px 14px; font-size: 11px; color: #8d7a8c;
+    background: #120c18; border-top: 1px solid rgba(255, 255, 255, .07);
+  }
+  .winfoot b { color: var(--pink); font-weight: 600; }
+  .winfoot .grow { flex: 1; }
+
+  /* 改造标注 */
+  .note {
+    position: absolute; z-index: 35; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--gold); color: #2b1b2a; font-size: 11px; font-weight: 700;
+    display: none; place-items: center; cursor: help;
+    box-shadow: 0 0 0 3px rgba(217, 178, 106, .25);
+  }
+  body.notes .note { display: grid; }
+  .note .tipbox {
+    position: absolute; top: 24px; left: 50%; transform: translateX(-50%);
+    width: 210px; padding: 8px 10px; border-radius: 8px;
+    background: #fffdf6; color: #3a2a1e; font-size: 11.5px; line-height: 1.65;
+    border: 1px solid rgba(217, 178, 106, .7); box-shadow: 0 12px 30px rgba(0, 0, 0, .28);
+    display: none; font-weight: 400; text-align: left;
+  }
+  .note:hover .tipbox { display: block; }
+
+  .toggle-notes {
+    display: flex; align-items: center; gap: 6px; flex: none;
+    padding: 3px 9px; border-radius: 999px; cursor: pointer;
+    background: rgba(255, 255, 255, .08); border: 1px solid rgba(217, 178, 106, .45);
+    font-size: 11px; color: #d9c39a;
+  }
+  .toggle-notes input { accent-color: #b8934a; }
+@media (max-width: 1040px) {
+    /* 窄窗口时侧栏改为浮层，不挤压舞台 */
+    .drawer, .dock {
+      position: absolute; top: 0; right: 0; bottom: 0; z-index: 18;
+      box-shadow: -24px 0 50px rgba(20, 10, 24, .55);
+    }
+    .drawer.open { width: min(var(--drawer-w, 300px), 86%); }
+    .dock.open { width: min(var(--dock-w, 340px), 86%); }
+    .resizer { display: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="win" id="win">
+  <div class="winbar">
+    <i class="dot r"></i><i class="dot"></i><i class="dot"></i>
+    <span class="wt">次元世界 · Win 端交互原型（点着玩）</span>
+    <span class="grow"></span>
+    <span class="keys"><b>Ctrl+K</b> 命令面板 · <b>← →</b> 调分栏 · <b>Esc</b> 逐层关</span>
+    <label class="toggle-notes"><input type="checkbox" id="notesToggle"><span>标注改造点</span></label>
+  </div>
+
+  <div class="app" id="app">
+    <!-- 左：场景与人物 -->
+    <aside class="cast">
+      <div class="head"><b>场景与人物</b><span>3 个场景 · 2 位出场</span></div>
+      <div class="group">
+        <small>出场人物</small>
+        <div class="who on" data-chat="c1"><span class="ava">岚</span><span class="txt"><b>岚</b><span>远古时代 · 1 个 Agent</span></span></div>
+        <div class="who" data-chat="c2"><span class="ava">柘</span><span class="txt"><b>柘</b><span>远古时代 · 单人</span></span></div>
+        <div class="who" data-chat="c3"><span class="ava">群</span><span class="txt"><b>龙骨峡营地</b><span>多人 · 2 个 Agent</span></span></div>
+      </div>
+      <div class="foot"><span>切会话时滚动位置会被记住 —— 这是建议里的小改动之一</span></div>
+    </aside>
+
+    <!-- 中：舞台 -->
+    <main class="stage">
+      <div class="strip">
+        <span>码头</span><i class="dotline"></i><span id="chatLabel">对话 17</span>
+        <span class="grow"></span>
+        <span class="chipbtn" id="newChat">＋ 新对话</span>
+        <span class="chipbtn" id="openDrawer">后台</span>
+        <span class="chipbtn" id="openDock">Agent</span>
+        <span class="chipbtn" id="openPalette2">⌘ 命令</span>
+      </div>
+
+      <div class="msgs" id="msgs"></div>
+
+      <div class="composer">
+        <div class="chips">
+          <span class="chipbtn">叙事模式</span>
+          <span class="chipbtn">单人场景 · 1 个 Agent</span>
+          <span class="chipbtn">中文</span>
+        </div>
+        <div class="box">
+          <div class="input" id="input" contenteditable="true"></div>
+          <div class="row">
+            <span class="tip" id="tip">Enter 发送 · Shift+Enter 换行</span>
+            <span class="grow"></span>
+            <button class="send" id="send"><span>发送</span></button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 右栏抽屉 -->
+    <section class="drawer" id="drawer">
+      <div class="dhead"><b>后台 · 角色卡</b><span class="x" id="closeDrawer">×</span></div>
+      <div class="dbody">
+        <p>这里就是抽屉。开着它时按 <b>Esc</b>，先关它，不关别的东西。</p>
+        <p>建议：抽屉的开关只留一个状态源，遮罩和按钮都跟着它变，避免两处各关各的。</p>
+      </div>
+    </section>
+
+    <!-- Agent 分栏 -->
+    <section class="dock" id="dock">
+      <div class="resizer" id="resizer" title="拖动改宽 · 双击复位"></div>
+      <div class="dinner">
+        <div class="dtop">
+          <b>Agent</b>
+          <span class="pill" id="dockWidth">340px</span>
+        </div>
+        <div class="log" id="agentLog">
+          <p class="me">给 Agent 一个目标…</p>
+          <p>已经在这个会话里了。分栏宽度会被记住，下次打开还是这么宽。</p>
+        </div>
+        <div class="agbox">给 Agent 一个目标… <br><span>Enter 发送 · 拖左边这条线改宽</span></div>
+      </div>
+    </section>
+
+    <span class="note" style="left: 300px; top: 6px;">①<span class="tipbox">命令面板：把所有入口收成一条可搜命令。Ctrl+K 随时唤起，↑↓ 选，Enter 执行。</span></span>
+    <span class="note" style="right: 40px; top: 252px;">②<span class="tipbox">分栏：拖动改宽、←→ 微调、双击复位。这套交互产品里已经有了，缺的是「双击复位」和宽度提示。</span></span>
+    <span class="note" style="right: 26px; bottom: 132px;">③<span class="tipbox">忙碌态把「发送」换成「停止」。现在只能等，网关慢或模型卡住时没有任何中止手段。</span></span>
+
+  </div>
+
+  <div class="winfoot">
+    <span>现在的 Esc 会关：<b id="escTarget">无（已经是最外层）</b></span>
+    <span class="grow"></span>
+    <span>金色 ①②③ 是这次要改的地方，勾上「标注改造点」看说明</span>
+  </div>
+</div>
+
+<!-- 命令面板 -->
+<div class="scrim" id="scrim"></div>
+<div class="palette" id="palette">
+  <div class="pinput"><span>⌘</span><input id="pquery" placeholder="搜场景、角色、动作…"></div>
+  <div class="plist" id="plist"></div>
+  <div class="pfoot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span></div>
+</div>
+
+<!-- 右键菜单 -->
+<div class="ctxmenu" id="ctxmenu"></div>
+
+<div class="toast" id="toast"></div>
+
+
+<script>
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+
+/* ===== 数据 ===== */
+const CHATS = {
+  c1: {
+    label: "对话 17",
+    msgs: [
+      { role: "岚", text: "压舱的货别让人动。”喊声从木桩缝里挤出来，被水面折回一半。\n\n我赤足跟下去，骨片连响两下。手伸到你腰侧，把哨子拨正，哨口朝外。“走慢点。”" },
+      { role: "你", me: true, text: "我站在栈桥边，问身边的人：现在是什么时候？天怎么样？" },
+      { role: "岚", text: "我没答。脚尖已经朝码头偏了，骨片在水汽里响得比刚才急。\n\n“问天做什么，天又不替你数船。”抬手把额前那缕乱辫拨到耳后，眼睛钉在木桩后那截树皮上。" }
+    ]
+  },
+  c2: {
+    label: "对话 04",
+    msgs: [
+      { role: "柘", text: "火塘里的柴塌了一角，红灰翻上来。\n\n“你要是半夜听见敲木头的声音，别应。”" },
+      { role: "你", me: true, text: "为什么不应的？" }
+    ]
+  },
+  c3: {
+    label: "对话 09",
+    msgs: [
+      { role: "岚", text: "营地里三个人，只有两个在说话。第三个一直背对着火。" },
+      { role: "柘", text: "“别管他。”" }
+    ]
+  }
+};
+
+let current = "c1";
+const scrollMemo = {};
+
+/* ===== 消息渲染 ===== */
+function renderChat(id) {
+  current = id;
+  const chat = CHATS[id];
+  $("#chatLabel").textContent = chat.label;
+  $$(".who").forEach((w) => w.classList.toggle("on", w.dataset.chat === id));
+  const box = $("#msgs");
+  box.innerHTML = chat.msgs.map((m, i) => `
+    <div class="msg ${m.me ? "user" : ""}" data-i="${i}">
+      <div class="who-line"><span>${m.role}</span></div>
+      <div class="bubble">${escapeHtml(m.text)}</div>
+      <div class="tools">
+        <button data-act="edit">编辑</button>
+        <button data-act="swipe">换版本 1/3</button>
+        <button data-act="branch">分支</button>
+        <button data-act="save">收藏</button>
+      </div>
+    </div>`).join("");
+  /* 恢复该会话上次的滚动位置 —— 建议项之一 */
+  requestAnimationFrame(() => { box.scrollTop = scrollMemo[id] || 0; });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+$$(".who").forEach((who) => who.addEventListener("click", () => {
+  scrollMemo[current] = $("#msgs").scrollTop;
+  renderChat(who.dataset.chat);
+  toast("切到 " + CHATS[who.dataset.chat].label + "，滚动位置已记住");
+}));
+
+/* ===== 发送 / 停止 ===== */
+let streaming = null;
+const sendBtn = $("#send");
+
+function startStream() {
+  const text = $("#input").innerText.trim();
+  if (!text) { toast("先写点什么"); return; }
+  const box = $("#msgs");
+  const node = document.createElement("div");
+  node.className = "msg";
+  node.innerHTML = '<div class="who-line"><span>岚</span></div><div class="bubble"></div>';
+  box.appendChild(node);
+  const bubble = node.querySelector(".bubble");
+  box.scrollTop = box.scrollHeight;
+
+  $("#input").innerText = "";
+  setBusy(true);
+
+  const full = "（流式回复示意）哨子在掌心转了个向，金属凉得不像话。她没回头，只把肩往下压了半分——“跟着我，别看水面。”\n\n木桩外有东西在换气，一下，两下，第三下没接上。";
+  let i = 0;
+  streaming = setInterval(() => {
+    i += 3;
+    bubble.textContent = full.slice(0, i);
+    box.scrollTop = box.scrollHeight;
+    if (i >= full.length) stopStream(false);
+  }, 24);
+}
+
+function stopStream(byUser) {
+  if (streaming) clearInterval(streaming);
+  streaming = null;
+  setBusy(false);
+  if (byUser) toast("已停止 —— 已生成的内容保留，可以直接接着写");
+}
+
+function setBusy(on) {
+  sendBtn.classList.toggle("stop", on);
+  sendBtn.innerHTML = on ? "<span>■ 停止</span>" : "<span>发送</span>";
+  $("#tip").textContent = on ? "生成中… 点「停止」可以中断" : "Enter 发送 · Shift+Enter 换行";
+}
+
+sendBtn.addEventListener("click", () => {
+  if (streaming) stopStream(true);
+  else startStream();
+});
+
+$("#input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!streaming) startStream(); }
+});
+
+/* ===== 抽屉 / 分栏 ===== */
+const drawer = $("#drawer"), dock = $("#dock");
+
+function setDrawer(open) {
+  drawer.classList.toggle("open", open);
+  updateEscHint();
+}
+function setDock(open) {
+  if (open && !getDockWidth()) setDockWidth(340);
+  dock.classList.toggle("open", open);
+  updateEscHint();
+}
+
+$("#openDrawer").addEventListener("click", () => {
+  const next = !drawer.classList.contains("open");
+  if (next && narrowWin()) setDock(false);   /* 窄窗口里两个浮层不叠加，只留一个 */
+  setDrawer(next);
+});
+$("#closeDrawer").addEventListener("click", () => setDrawer(false));
+$("#openDock").addEventListener("click", () => {
+  const next = !dock.classList.contains("open");
+  if (next && narrowWin()) setDrawer(false);
+  setDock(next);
+});
+function narrowWin() { return matchMedia("(max-width: 1040px)").matches; }
+
+/* 分栏宽度：拖动 + 键盘 + 双击复位 + 记忆 */
+const DOCK_MIN = 300, DOCK_MAX = 560;
+function getDockWidth() {
+  const w = parseInt(getComputedStyle(dock).getPropertyValue("--dock-w"), 10);
+  return Number.isFinite(w) ? w : 0;
+}
+function setDockWidth(w) {
+  const next = Math.max(DOCK_MIN, Math.min(DOCK_MAX, Math.round(w)));
+  dock.style.setProperty("--dock-w", next + "px");
+  $("#dockWidth").textContent = next + "px";
+  return next;
+}
+let drag = null;
+$("#resizer").addEventListener("pointerdown", (e) => {
+  drag = { x: e.clientX, w: getDockWidth() || 340 };
+  $("#resizer").setPointerCapture?.(e.pointerId);
+  document.body.style.cursor = "col-resize";
+});
+window.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  setDockWidth(drag.w + (drag.x - e.clientX));
+});
+window.addEventListener("pointerup", () => {
+  if (!drag) return;
+  drag = null;
+  document.body.style.cursor = "";
+  toast("分栏宽度已记住：" + getDockWidth() + "px");
+});
+$("#resizer").addEventListener("dblclick", () => { setDockWidth(340); toast("宽度已复位 340px"); });
+$("#resizer").addEventListener("keydown", (e) => {
+  const step = e.shiftKey ? 48 : 16;
+  if (e.key === "ArrowLeft") { setDockWidth(getDockWidth() + step); e.preventDefault(); }
+  else if (e.key === "ArrowRight") { setDockWidth(getDockWidth() - step); e.preventDefault(); }
+  else if (e.key === "Home") { setDockWidth(340); e.preventDefault(); }
+});
+$("#resizer").setAttribute("tabindex", "0");
+
+/* ===== 命令面板 ===== */
+const COMMANDS = [
+  { icon: "◎", name: "切到 岚 · 对话 17", hint: "会话", run: () => { scrollMemo[current] = $("#msgs").scrollTop; renderChat("c1"); } },
+  { icon: "◎", name: "切到 柘 · 对话 04", hint: "会话", run: () => { scrollMemo[current] = $("#msgs").scrollTop; renderChat("c2"); } },
+  { icon: "◎", name: "切到 龙骨峡营地 · 对话 09", hint: "会话", run: () => { scrollMemo[current] = $("#msgs").scrollTop; renderChat("c3"); } },
+  { icon: "＋", name: "新建对话", hint: "动作", run: () => toast("新对话（原型示意）") },
+  { icon: "▤", name: "打开后台抽屉", hint: "视图", run: () => setDrawer(true) },
+  { icon: "◫", name: "打开 / 收起 Agent 分栏", hint: "视图", run: () => setDock(!dock.classList.contains("open")) },
+  { icon: "◷", name: "打开幕间", hint: "视图", run: () => toast("幕间（原型示意）") },
+  { icon: "✦", name: "切换主题：樱花日和", hint: "设置", run: () => toast("主题（原型示意）") },
+  { icon: "⌗", name: "查看这次改造清单", hint: "帮助", run: () => toast("5 项：Esc 收敛 / is-read / 滚动位置 / 停止按钮 / 命令面板") }
+];
+
+let pIndex = 0, pShown = [];
+
+function openPalette() {
+  $("#scrim").classList.add("on");
+  $("#palette").classList.add("on");
+  $("#pquery").value = "";
+  pIndex = 0;
+  renderPalette("");
+  setTimeout(() => $("#pquery").focus(), 30);
+  updateEscHint();
+}
+function closePalette() {
+  $("#scrim").classList.remove("on");
+  $("#palette").classList.remove("on");
+  updateEscHint();
+}
+function renderPalette(q) {
+  const word = q.trim().toLowerCase();
+  pShown = COMMANDS.filter((c) => !word || (c.name + c.hint).toLowerCase().includes(word));
+  pIndex = Math.min(pIndex, Math.max(0, pShown.length - 1));
+  $("#plist").innerHTML = pShown.length
+    ? pShown.map((c, i) => `<div class="pitem ${i === pIndex ? "on" : ""}" data-i="${i}"><span class="ic">${c.icon}</span><span class="nm">${c.name}</span><span class="sc">${c.hint}</span></div>`).join("")
+    : '<div class="pitem"><span class="nm">没有匹配的命令</span></div>';
+  $$("#plist .pitem").forEach((el) => el.addEventListener("click", () => runCommand(Number(el.dataset.i))));
+}
+function runCommand(i) {
+  const cmd = pShown[i];
+  closePalette();
+  if (cmd) { cmd.run(); }
+}
+$("#pquery").addEventListener("input", (e) => { pIndex = 0; renderPalette(e.target.value); });
+$("#pquery").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { pIndex = Math.min(pIndex + 1, pShown.length - 1); renderPalette($("#pquery").value); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { pIndex = Math.max(pIndex - 1, 0); renderPalette($("#pquery").value); e.preventDefault(); }
+  else if (e.key === "Enter") { runCommand(pIndex); }
+  else if (e.key === "Escape") { closePalette(); }
+});
+$("#scrim").addEventListener("click", closePalette);
+$("#openPalette2").addEventListener("click", openPalette);
+
+/* 顶栏没做按钮，用 Ctrl+K / Ctrl+P 唤起 */
+window.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K" || e.key === "p" || e.key === "P")) {
+    e.preventDefault();
+    $("#palette").classList.contains("on") ? closePalette() : openPalette();
+  }
+});
+
+/* ===== Esc 阶梯（顺序对齐产品 shell.ts）===== */
+function escTargetName() {
+  if ($("#palette").classList.contains("on")) return "命令面板";
+  if ($("#ctxmenu").classList.contains("on")) return "右键菜单";
+  if (drawer.classList.contains("open")) return "后台抽屉";
+  if (dock.classList.contains("open")) return "Agent 分栏";
+  return "无（已经是最外层）";
+}
+function updateEscHint() { $("#escTarget").textContent = escTargetName(); }
+
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if ($("#palette").classList.contains("on")) { closePalette(); return; }
+  if ($("#ctxmenu").classList.contains("on")) { closeCtx(); return; }
+  if (drawer.classList.contains("open")) { setDrawer(false); toast("Esc：关掉后台抽屉"); return; }
+  if (dock.classList.contains("open")) { setDock(false); toast("Esc：收起 Agent 分栏"); return; }
+});
+
+/* ===== 消息右键菜单 ===== */
+const ctx = $("#ctxmenu");
+function openCtx(x, y) {
+  ctx.innerHTML = ["编辑这条", "换一个版本", "从这里分支", "收藏为书签"]
+    .map((t) => `<button>${t}</button>`).join("");
+  ctx.style.left = Math.min(x, innerWidth - 150) + "px";
+  ctx.style.top = Math.min(y, innerHeight - 150) + "px";
+  ctx.classList.add("on");
+  $$("#ctxmenu button").forEach((b) => b.addEventListener("click", () => { closeCtx(); toast("右键菜单：" + b.textContent); }));
+  updateEscHint();
+}
+function closeCtx() { ctx.classList.remove("on"); updateEscHint(); }
+$("#msgs").addEventListener("contextmenu", (e) => {
+  const msg = e.target.closest(".msg");
+  if (!msg) return;
+  e.preventDefault();
+  openCtx(e.clientX, e.clientY);
+});
+$("#msgs").addEventListener("click", (e) => {
+  const btn = e.target.closest(".tools button");
+  if (!btn) return;
+  toast("消息动作：" + btn.dataset.act + "（原型示意）");
+});
+document.addEventListener("click", () => { if (ctx.classList.contains("on")) closeCtx(); });
+
+/* ===== toast ===== */
+let toastTimer = null;
+function toast(text) {
+  const t = $("#toast");
+  t.textContent = text;
+  t.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("on"), 1900);
+}
+
+/* ===== 标注开关 ===== */
+$("#notesToggle").addEventListener("change", (e) => {
+  document.body.classList.toggle("notes", e.target.checked);
+  if (e.target.checked) toast("金色①②③是这次的改造点，悬停看说明");
+});
+
+/* ===== 启动 ===== */
+renderChat("c1");
+updateEscHint();
+setTimeout(() => toast("Ctrl+K 试命令面板；拖分栏左边缘改宽；按 Esc 看逐层关闭"), 500);
+</script>
+</body>
+</html>
