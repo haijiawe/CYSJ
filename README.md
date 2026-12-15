@@ -117,7 +117,9 @@ node tests/agent-history-label.test.mjs
 node tests/html-escape.test.mjs
 node --experimental-vm-modules tools/check-esm.mjs
 node tools/check-boundary.mjs
+node tools/check-unsafe-comments.mjs
 node tools/check-openapi-routes.mjs
+node tools/check-css-colors.mjs
 cargo deny check
 ```
 

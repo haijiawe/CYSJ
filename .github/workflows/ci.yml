@@ -79,6 +79,9 @@ jobs:
       - name: Check license boundary
         run: node tools/check-boundary.mjs
 
+      - name: Check unsafe comments
+        run: node tools/check-unsafe-comments.mjs
+
       - name: Check OpenAPI route coverage
         run: node tools/check-openapi-routes.mjs
 
