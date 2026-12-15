@@ -2833,65 +2833,92 @@ paths:
   /api/creator/novel/projects:
     get:
       tags:
-      - 路由清单
-      summary: GET /api/creator/novel/projects
-      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      - 小说
+      summary: 列出小说项目草稿箱
+      description: 返回项目摘要（不含完整草稿正文），用于草稿箱列表。
       operationId: novel_list_projects
       responses:
         '200':
-          description: 成功
+          description: 小说项目摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - projects
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NovelProjectSummary'
         default:
-          description: 错误；具体状态码和结构见核心路由或源码
-      x-dimworld-contract-level: inventory
+          description: 错误
+      x-dimworld-contract-level: core
     post:
       tags:
-      - 路由清单
-      summary: POST /api/creator/novel/projects
-      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      - 小说
+      summary: 保存小说项目草稿与审稿状态
+      description: 新建或更新项目；草稿变化时旧版进入版本历史（最多 8 版）。review_state 的值只能是 accepted 或 ignored。
       operationId: novel_save_project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NovelProjectSaveRequest'
       responses:
         '200':
-          description: 成功
+          description: 保存后的项目标识
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NovelProjectSaveResponse'
         default:
-          description: 错误；具体状态码和结构见核心路由或源码
-      x-dimworld-contract-level: inventory
+          description: 错误
+      x-dimworld-contract-level: core
   /api/creator/novel/projects/{id}:
     get:
       tags:
-      - 路由清单
-      summary: GET /api/creator/novel/projects/{id}
-      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      - 小说
+      summary: 读取小说项目完整草稿
       operationId: novel_get_project
-      responses:
-        '200':
-          description: 成功
-        default:
-          description: 错误；具体状态码和结构见核心路由或源码
-      x-dimworld-contract-level: inventory
       parameters:
       - name: id
         in: path
         required: true
         schema:
           type: string
+      responses:
+        '200':
+          description: 小说项目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NovelProject'
+        default:
+          description: 错误
+      x-dimworld-contract-level: core
     delete:
       tags:
-      - 路由清单
-      summary: DELETE /api/creator/novel/projects/{id}
-      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      - 小说
+      summary: 删除小说项目
       operationId: novel_delete_project
-      responses:
-        '200':
-          description: 成功
-        default:
-          description: 错误；具体状态码和结构见核心路由或源码
-      x-dimworld-contract-level: inventory
       parameters:
       - name: id
         in: path
         required: true
         schema:
           type: string
+      responses:
+        '200':
+          description: 已删除
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: 错误
+      x-dimworld-contract-level: core
   /api/creator/novel/projects/{id}/restore:
     post:
       tags:
@@ -3695,60 +3722,84 @@ paths:
   /api/groups/{id}/next-scene:
     post:
       tags:
-      - 路由清单
-      summary: POST /api/groups/{id}/next-scene
-      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      - 小说
+      summary: 标记当前小说场景已走完并返回下一场及剧情建议
+      description: 按章节/场景顺序找下一场；next 里带 suggestion（地点、目标、入场/退场提示）。只提示，不自动切换场景或改剧情。
       operationId: novel_next_novel_scene
-      responses:
-        '200':
-          description: 成功
-        default:
-          description: 错误；具体状态码和结构见核心路由或源码
-      x-dimworld-contract-level: inventory
       parameters:
       - name: id
         in: path
         required: true
         schema:
           type: string
+      responses:
+        '200':
+          description: 当前场景与下一场
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NovelNextSceneResponse'
+        default:
+          description: 错误（非小说场景、未绑定世界或场景不存在）
+      x-dimworld-contract-level: core
   /api/groups/{id}/novel/distill:
     post:
       tags:
-      - 路由清单
-      summary: POST /api/groups/{id}/novel/distill
-      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      - 小说
+      summary: 分析当前小说场景会话并提取候选事实
+      description: 只提取有原句证据的新事实，不写世界书；第二步由 distill/apply 确认写入。
       operationId: novel_distill_scene
-      responses:
-        '200':
-          description: 成功
-        default:
-          description: 错误；具体状态码和结构见核心路由或源码
-      x-dimworld-contract-level: inventory
       parameters:
       - name: id
         in: path
         required: true
         schema:
           type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NovelDistillRequest'
+      responses:
+        '200':
+          description: 候选事实与丢弃计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NovelDistillResponse'
+        default:
+          description: 错误
+      x-dimworld-contract-level: core
   /api/groups/{id}/novel/distill/apply:
     post:
       tags:
-      - 路由清单
-      summary: POST /api/groups/{id}/novel/distill/apply
-      description: 由 `tools/list-api-routes.mjs` 从 Axum router 自动收录的路径占位；该路由已存在，但请求体和响应 schema 尚未逐项补齐。
+      - 小说
+      summary: 将确认后的本场事实写入世界书
+      description: 合并已有条目或新增条目，并记录 facts_synced_at_ms / facts_synced_message_count，供下次判断是否需要再次沉淀。
       operationId: novel_apply_scene_facts
-      responses:
-        '200':
-          description: 成功
-        default:
-          description: 错误；具体状态码和结构见核心路由或源码
-      x-dimworld-contract-level: inventory
       parameters:
       - name: id
         in: path
         required: true
         schema:
           type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NovelFactApplyRequest'
+      responses:
+        '200':
+          description: 写入统计与已同步消息条数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NovelFactApplyResponse'
+        default:
+          description: 错误（无有效事实或场景不合法）
+      x-dimworld-contract-level: core
   /api/groups/import:
     post:
       tags:
@@ -5427,5 +5478,278 @@ components:
         started_at_ms:
           type: integer
         finished_at_ms:
+          type: integer
+    NovelSceneRow:
+      type: object
+      required:
+      - id
+      - name
+      - title
+      - suggestion
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        title:
+          type: string
+        world:
+          type:
+          - string
+          - 'null'
+        members:
+          type: array
+          items:
+            type: string
+        chapter_index:
+          type:
+          - integer
+          - 'null'
+        chapter_title:
+          type:
+          - string
+          - 'null'
+        scene_index:
+          type:
+          - integer
+          - 'null'
+        place:
+          type:
+          - string
+          - 'null'
+        entry:
+          type:
+          - string
+          - 'null'
+        exit:
+          type:
+          - string
+          - 'null'
+        goal:
+          type:
+          - string
+          - 'null'
+        suggestion:
+          type: string
+          description: 根据地点、目标、入场/退场条件拼出的下一场剧情提示。
+        completed_at_ms:
+          type:
+          - integer
+          - 'null'
+    NovelNextSceneResponse:
+      type: object
+      required:
+      - world
+      - current
+      - next
+      - position
+      - total
+      properties:
+        world:
+          type: string
+        current:
+          $ref: '#/components/schemas/NovelSceneRow'
+        next:
+          oneOf:
+          - $ref: '#/components/schemas/NovelSceneRow'
+          - type: 'null'
+        position:
+          type: integer
+        total:
+          type: integer
+    NovelDistillRequest:
+      type: object
+      properties:
+        chat_id:
+          type: string
+          description: 要沉淀的群会话；留空取该场景的第一条会话。
+    NovelFactEntry:
+      type: object
+      required:
+      - comment
+      - keys
+      - content
+      - evidence
+      properties:
+        comment:
+          type: string
+        keys:
+          type: array
+          items:
+            type: string
+        content:
+          type: string
+        kind:
+          type: string
+        evidence:
+          type: string
+        priority:
+          type:
+          - integer
+          - 'null'
+        constant:
+          type: boolean
+    NovelDistillResponse:
+      type: object
+      required:
+      - world
+      - chat_id
+      - entries
+      - count
+      - dropped
+      properties:
+        world:
+          type: string
+        chat_id:
+          type: string
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/NovelFactEntry'
+        count:
+          type: integer
+        dropped:
+          type: integer
+    NovelFactApplyRequest:
+      type: object
+      required:
+      - entries
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/NovelFactEntry'
+        message_count:
+          type:
+          - integer
+          - 'null'
+          description: 写入时对应会话的消息条数，用于下次判断是否又有新内容需要沉淀。
+    NovelFactApplyResponse:
+      type: object
+      required:
+      - ok
+      - world
+      - added
+      - updated
+      - total
+      properties:
+        ok:
+          type: boolean
+        world:
+          type: string
+        added:
+          type: integer
+        updated:
+          type: integer
+        total:
+          type: integer
+        message_count:
+          type:
+          - integer
+          - 'null'
+    NovelProjectSummary:
+      type: object
+      required:
+      - id
+      - title
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        updated_at_ms:
+          type:
+          - integer
+          - 'null'
+        adopted_world:
+          type:
+          - string
+          - 'null'
+        chapter_count:
+          type: integer
+        source_chars:
+          type:
+          - integer
+          - 'null'
+    NovelProjectSaveRequest:
+      type: object
+      required:
+      - draft
+      properties:
+        id:
+          type:
+          - string
+          - 'null'
+        draft:
+          type: object
+          additionalProperties: true
+        adopted_world:
+          type:
+          - string
+          - 'null'
+        note:
+          type:
+          - string
+          - 'null'
+        review_state:
+          type: object
+          description: '{问题指纹: accepted | ignored}'
+          additionalProperties:
+            type: string
+            enum:
+            - accepted
+            - ignored
+    NovelProjectSaveResponse:
+      type: object
+      required:
+      - ok
+      - id
+      - updated_at_ms
+      properties:
+        ok:
+          type: boolean
+        id:
+          type: string
+        title:
+          type:
+          - string
+          - 'null'
+        updated_at_ms:
+          type: integer
+    NovelProject:
+      type: object
+      required:
+      - id
+      - draft
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        draft:
+          type: object
+          additionalProperties: true
+        adopted_world:
+          type: string
+        versions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        chapters:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        review_state:
+          type: object
+          additionalProperties:
+            type: string
+            enum:
+            - accepted
+            - ignored
+        created_at_ms:
+          type: integer
+        updated_at_ms:
           type: integer
 
