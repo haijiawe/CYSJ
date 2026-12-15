@@ -32,6 +32,7 @@ import {
 } from "./format.ts";
 import { renderAll, renderChatHeader } from "./render.ts";
 import { loadCharacters, renderCharacters, selectCharacter } from "./characters.ts";
+import { loadDuplicateHint, mergeDuplicates } from "./scene-duplicates.ts";
 import { loadChat, newChat } from "./chats.ts";
 import { setStreaming } from "./generate.ts";
 import { composerInstruction, composerPerspective } from "./composer-controls.ts";
@@ -46,96 +47,6 @@ let groupChatLoadSeq = 0;
 let navigationBound = false;
 
 // 同名成员：同一个名字在群里有两张卡时，先提示，用户点“整理”才落盘。
-interface DuplicateGroupInfo {
-  name: string;
-  kept_id: string;
-  duplicate_ids: string[];
-}
-
-interface DuplicateScanInfo {
-  group_id: string;
-  group_name: string;
-  duplicate_groups: DuplicateGroupInfo[];
-}
-
-let duplicateScans: DuplicateScanInfo[] = [];
-
-function duplicateCounts(scans: DuplicateScanInfo[]) {
-  let groups = 0;
-  let cards = 0;
-  for (const scan of scans) {
-    groups += scan.duplicate_groups.length;
-    for (const duplicate of scan.duplicate_groups) cards += duplicate.duplicate_ids.length;
-  }
-  return { groups, cards };
-}
-
-/** 读取“哪些群有同名成员”，只更新提示条，不改任何数据。 */
-export async function loadDuplicateHint() {
-  const bar = $("#sceneDupes");
-  const text = $("#sceneDupesText");
-  if (!bar || !text) return;
-  try {
-    const scans = await getJSON("api/groups/duplicates");
-    duplicateScans = Array.isArray(scans) ? scans : [];
-  } catch {
-    duplicateScans = [];
-  }
-  if (!duplicateScans.length) {
-    bar.hidden = true;
-    return;
-  }
-  const { groups, cards } = duplicateCounts(duplicateScans);
-  text.textContent = `${groups} 组同名成员 · ${cards} 张重复卡`;
-  bar.title = duplicateScans
-    .map((scan) =>
-      `${scan.group_name}：${scan.duplicate_groups.map((item) => item.name).join("、")}`,
-    )
-    .join("\n");
-  bar.hidden = false;
-}
-
-async function mergeDuplicates() {
-  if (!duplicateScans.length) return;
-  const detail = duplicateScans
-    .map((scan) => `${scan.group_name}：${scan.duplicate_groups.map((item) => item.name).join("、")}`)
-    .join("\n");
-  if (
-    !window.confirm(
-      `合并同名成员？每个名字只保留一张卡，历史消息里的引用会改到保留者，原始文件先备份到 data/backups。\n\n${detail}`,
-    )
-  ) {
-    return;
-  }
-  const button = $("#sceneDupesBtn") as HTMLButtonElement | null;
-  if (button) button.disabled = true;
-  try {
-    let removed = 0;
-    let rewritten = 0;
-    for (const scan of duplicateScans) {
-      const report = await postJSON(
-        `api/groups/${encodeURIComponent(scan.group_id)}/merge-duplicates`,
-        {},
-      );
-      removed += Number(report?.removed_members) || 0;
-      rewritten += Number(report?.rewritten_chats) || 0;
-    }
-    toast(`已合并 ${removed} 个重复成员，修正 ${rewritten} 个会话`);
-    await loadSceneCatalog();
-    await loadCharacters(false);
-    const sceneId = state.scene?.id;
-    if (sceneId) {
-      const refreshed = state.scenes.find((item) => item.id === sceneId);
-      if (refreshed) state.scene = refreshed;
-    }
-    renderSceneNav();
-    await loadDuplicateHint();
-  } catch (err: unknown) {
-    toast(`合并失败：${(err as Error).message || err}`, true);
-  } finally {
-    if (button) button.disabled = false;
-  }
-}
 
 function visibleScenes() {
   const world = state.activeWorld || UNBOUND;
@@ -1520,3 +1431,4 @@ export async function groupMessageAction(action: string, index: number) {
     });
   }
 }
+

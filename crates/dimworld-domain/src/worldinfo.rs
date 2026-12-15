@@ -1,0 +1,234 @@
+// 从 lib.rs 拆出：世界书条目与定时世界信息。
+// 类型与函数原样搬移，use super::* 继承 crate 根的导入，对外路径不变。
+
+use super::*;
+
+/// 聊天页快捷回复。点击后填入输入框，不直接发送。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WorldInfoEntry {
+    pub uid: u64,
+    pub key: Vec<String>,
+    pub keysecondary: Vec<String>,
+    pub comment: String,
+    pub content: String,
+    pub constant: bool,
+    pub vectorized: bool,
+    #[serde(default = "default_true")]
+    pub selective: bool,
+    #[serde(rename = "selectiveLogic")]
+    pub selective_logic: i64,
+    #[serde(rename = "addMemo")]
+    pub add_memo: bool,
+    pub order: i64,
+    /// 0=角色定义前 1=角色定义后 2=作者注释前 3=作者注释后 4=指定深度
+    pub position: Value,
+    pub disable: bool,
+    #[serde(rename = "excludeRecursion")]
+    pub exclude_recursion: bool,
+    #[serde(rename = "preventRecursion")]
+    pub prevent_recursion: bool,
+    /// 允许布尔或数字：`true` 等价于层级 1，数字表示首次参与递归的层级。
+    #[serde(rename = "delayUntilRecursion")]
+    pub delay_until_recursion: Value,
+    /// 以下六个开关控制按哪些文本触发：条目可以只按 persona、角色描述、人格、
+    /// 深度提示、场景或作者注触发，而不是只能扫聊天记录。
+    #[serde(rename = "matchPersonaDescription")]
+    pub match_persona_description: bool,
+    #[serde(rename = "matchCharacterDescription")]
+    pub match_character_description: bool,
+    #[serde(rename = "matchCharacterPersonality")]
+    pub match_character_personality: bool,
+    #[serde(rename = "matchCharacterDepthPrompt")]
+    pub match_character_depth_prompt: bool,
+    #[serde(rename = "matchScenario")]
+    pub match_scenario: bool,
+    #[serde(rename = "matchCreatorNotes")]
+    pub match_creator_notes: bool,
+    #[serde(default = "default_probability")]
+    pub probability: i64,
+    #[serde(rename = "useProbability", default = "default_true")]
+    pub use_probability: bool,
+    pub depth: i64,
+    pub group: String,
+    #[serde(rename = "groupOverride")]
+    pub group_override: bool,
+    #[serde(rename = "groupWeight", default = "default_group_weight")]
+    pub group_weight: i64,
+    #[serde(rename = "scanDepth")]
+    pub scan_depth: Option<Value>,
+    /// 该条目不计入世界书预算，但仍会正常计数、注入。
+    #[serde(rename = "ignoreBudget")]
+    pub ignore_budget: bool,
+    #[serde(rename = "caseSensitive")]
+    pub case_sensitive: Option<Value>,
+    #[serde(rename = "matchWholeWords")]
+    pub match_whole_words: Option<Value>,
+    #[serde(rename = "useGroupScoring")]
+    pub use_group_scoring: Option<Value>,
+    #[serde(rename = "automationId")]
+    pub automation_id: String,
+    pub role: i64,
+    pub sticky: i64,
+    pub cooldown: i64,
+    pub delay: i64,
+    /// `outletName`：position=7 时把内容送到命名 outlet。
+    #[serde(rename = "outletName")]
+    pub outlet_name: String,
+    /// 条目的 `extensions` 容器；保存时原样写回，避免丢三方扩展字段。
+    #[serde(default = "default_world_extensions")]
+    pub extensions: Value,
+    /// `characterFilter`：按角色名/标签包含或排除本条目。
+    #[serde(rename = "characterFilter")]
+    pub character_filter: Option<Value>,
+    /// `triggers`：自动化扩展使用的触发描述，当前原样保留。
+    #[serde(default)]
+    pub triggers: Vec<Value>,
+}
+
+fn default_world_extensions() -> Value {
+    serde_json::json!({})
+}
+
+impl WorldInfoEntry {
+    pub fn position_number(&self) -> i64 {
+        let direct = match &self.position {
+            Value::Number(n) => n.as_i64(),
+            Value::String(s) => s.parse().ok(),
+            _ => None,
+        };
+        direct
+            .or_else(|| self.extensions.get("position").and_then(Value::as_i64))
+            .unwrap_or(0)
+    }
+
+    /// 世界书角色：0=system 1=user 2=assistant。只对 `atDepth` 有意义。
+    pub fn role_name(&self) -> &'static str {
+        match self.role {
+            1 => "user",
+            2 => "assistant",
+            _ => "system",
+        }
+    }
+
+    /// `characterFilter` 语义：names/tags 命中才包含；`isExclude=true` 时命中就排除。
+    /// 没有过滤器或过滤器为空表示对所有角色生效。
+    pub fn applies_to_character(&self, id: &str, name: &str, tags: &[String]) -> bool {
+        let Some(filter) = self.character_filter.as_ref().and_then(Value::as_object) else {
+            return true;
+        };
+        let names: Vec<&str> = filter
+            .get("names")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let filter_tags: Vec<&str> = filter
+            .get("tags")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if names.is_empty() && filter_tags.is_empty() {
+            return true;
+        }
+        let name_hit = names
+            .iter()
+            .any(|item| item.eq_ignore_ascii_case(id) || item.eq_ignore_ascii_case(name));
+        let tag_hit = tags.iter().any(|tag| {
+            filter_tags
+                .iter()
+                .any(|item| item.eq_ignore_ascii_case(tag))
+        });
+        let hit = name_hit || tag_hit;
+        let exclude = filter
+            .get("isExclude")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if exclude { !hit } else { hit }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        !self.disable
+    }
+
+    /// `delayUntilRecursion` 兼容旧布尔值和数字层级；0 / false 表示关闭。
+    pub fn delay_until_recursion_level(&self) -> usize {
+        match &self.delay_until_recursion {
+            Value::Bool(true) => 1,
+            Value::Number(n) => n.as_u64().unwrap_or(0) as usize,
+            Value::String(s) => s.parse().unwrap_or(0),
+            _ => 0,
+        }
+    }
+}
+
+/// 世界书文件：`{ "entries": { "0": {...}, ... } }`。
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct WorldInfoBook {
+    pub entries: BTreeMap<String, WorldInfoEntry>,
+}
+
+/// 聊天内的世界书计时状态。`start/end` 都是“聊天气泡条数”的快照；
+/// `end > 当前条数` 表示仍然生效。只存 uid，旧聊天没有这个字段时视为空。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct TimedWorldEffect {
+    pub start: usize,
+    pub end: usize,
+}
+
+/// `chat_metadata.timedWorldInfo` 的 Rust 形态。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TimedWorldInfo {
+    pub sticky: BTreeMap<u64, TimedWorldEffect>,
+    pub cooldown: BTreeMap<u64, TimedWorldEffect>,
+}
+
+impl TimedWorldInfo {
+    /// 清掉已经到期的效果，避免聊天越久 metadata 越大。
+    pub fn prune(&mut self, chat_len: usize) {
+        self.sticky.retain(|_, effect| effect.end > chat_len);
+        self.cooldown.retain(|_, effect| effect.end > chat_len);
+    }
+
+    pub fn is_sticky(&self, uid: u64, chat_len: usize) -> bool {
+        self.sticky
+            .get(&uid)
+            .is_some_and(|effect| effect.end > chat_len)
+    }
+
+    pub fn is_cooling(&self, uid: u64, chat_len: usize) -> bool {
+        self.cooldown
+            .get(&uid)
+            .is_some_and(|effect| effect.end > chat_len)
+    }
+
+    /// 生成成功后推进计时。`start_len` 是回复落盘后的消息条数；
+    /// 已经在计时中的条目不会因为再次触发被无限续期。
+    pub fn record(&mut self, entries: &[WorldInfoEntry], activated: &[u64], start_len: usize) {
+        for uid in activated {
+            let Some(entry) = entries.iter().find(|entry| entry.uid == *uid) else {
+                continue;
+            };
+            if entry.sticky > 0 && !self.sticky.contains_key(uid) {
+                self.sticky.insert(
+                    *uid,
+                    TimedWorldEffect {
+                        start: start_len,
+                        end: start_len.saturating_add(entry.sticky as usize),
+                    },
+                );
+            }
+            if entry.cooldown > 0 && !self.cooldown.contains_key(uid) {
+                self.cooldown.insert(
+                    *uid,
+                    TimedWorldEffect {
+                        start: start_len,
+                        end: start_len.saturating_add(entry.cooldown as usize),
+                    },
+                );
+            }
+        }
+    }
+}

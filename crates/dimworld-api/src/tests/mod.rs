@@ -588,4 +588,9 @@ async fn call_with_headers(
 }
 
 mod part1;
+mod part1b;
+mod part1c;
+
 mod part2;
+mod part3;
+mod part4;
