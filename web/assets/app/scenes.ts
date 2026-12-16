@@ -47,7 +47,7 @@ import { CHAT_WINDOW, loadChat, newChat } from "./chats.ts";
 import { setStreaming } from "./generate.ts";
 import { composerInstruction, composerPerspective } from "./composer-controls.ts";
 import { closeModal, openModal } from "./actions.ts";
-import { patchMessageRow, renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom, cameraHtml } from "./messages.ts";
+import { patchMessageRow, renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom, followStreamingScroll, cameraHtml } from "./messages.ts";
 import { renderMindPanel } from "./mind.ts";
 
 const SCENE_KEY = "Dimworld.scene";
@@ -446,7 +446,7 @@ async function openGroupScene(scene: SceneRecord, { render = true }: { render?: 
   const target = saved && state.sceneChats.includes(saved)
     ? saved
     : state.sceneChats[0] || "";
-  if (target) await loadGroupChat(group.id, target, { render: false });
+  if (target) await loadGroupChat(group.id, target, { render: false, skipChatList: true });
   if (render) {
     renderSceneNav();
     renderAll();
@@ -454,7 +454,11 @@ async function openGroupScene(scene: SceneRecord, { render = true }: { render?: 
   document.dispatchEvent(new CustomEvent("dimworld:scene-changed", { detail: { sceneId: scene.id } }));
 }
 
-export async function loadGroupChat(groupId: string, chatId: string, { render = true }: { render?: boolean } = {}) {
+export async function loadGroupChat(
+  groupId: string,
+  chatId: string,
+  { render = true, skipChatList = false }: { render?: boolean; skipChatList?: boolean } = {},
+) {
   const scene = state.scene;
   if (!scene?.group || scene.group.id !== groupId) return;
   const loadSeq = ++groupChatLoadSeq;
@@ -467,7 +471,9 @@ export async function loadGroupChat(groupId: string, chatId: string, { render = 
     const data = await getJSON<ChatPage>(
       `api/groups/${encodeURIComponent(groupId)}/chats/${encodeURIComponent(chatId)}?tail=${CHAT_WINDOW}`,
     );
-    const chats = await getJSON<string[]>(`api/groups/${encodeURIComponent(groupId)}/chats`).catch(() => state.sceneChats);
+    const chats = skipChatList
+      ? state.sceneChats
+      : await getJSON<string[]>(`api/groups/${encodeURIComponent(groupId)}/chats`).catch(() => state.sceneChats);
     // 切换会话时旧请求可能后返回；只让最后一次点击的响应落到 state。
     if (loadSeq !== groupChatLoadSeq) return;
     state.groupChat = { header: data.header, messages: data.messages };
@@ -974,7 +980,7 @@ function appendNarratorRow(text: string, anchor: HTMLElement | null, camera?: Sc
   const container = $("#messages");
   if (anchor && anchor.parentNode === container) anchor.before(row);
   else container.appendChild(row);
-  scrollMessagesToBottom();
+  followStreamingScroll();
   return row;
 }
 
@@ -990,7 +996,7 @@ function appendSideSceneHeader(location: string) {
   row.className = "scene-side-divider";
   row.innerHTML = `<span>另一条线 · ${escapeHtml(location || "别处")} · 回去才看得到</span>`;
   $("#messages").appendChild(row);
-  scrollMessagesToBottom();
+  followStreamingScroll();
   return row;
 }
 
@@ -1005,7 +1011,7 @@ function appendSpeakerStreaming(speaker: CharacterCard) {
     </div>`;
   const container = $("#messages");
   container.appendChild(row);
-  scrollMessagesToBottom();
+  followStreamingScroll();
   return row;
 }
 
@@ -1120,7 +1126,7 @@ export async function sendSceneMessage(mode: string = "normal", speakerId: strin
       } else if (event.type === "delta") {
         revealStreaming(row, true);
         if (target) target.appendChild(document.createTextNode(event.text));
-        scrollMessagesToBottom();
+        followStreamingScroll();
       } else if (event.type === "error") {
         throw new Error(event.message || "生成失败");
       }
@@ -1184,7 +1190,7 @@ export async function sendSceneChain(count: number) {
         } else if (event.type === "delta") {
           revealStreaming(row, true);
           if (target) target.appendChild(document.createTextNode(event.text));
-          scrollMessagesToBottom();
+          followStreamingScroll();
         } else if (event.type === "error") {
           throw new Error(event.message || "生成失败");
         }
@@ -1284,7 +1290,7 @@ export async function runFreeScene() {
           revealStreaming(row, true);
           const target = row.querySelector(".bubble-content");
           if (target) target.appendChild(document.createTextNode(event.text || ""));
-          scrollMessagesToBottom();
+          followStreamingScroll();
         }
       } else if (event.type === "actor_replace") {
         if (sideMode) return;
@@ -1295,7 +1301,7 @@ export async function runFreeScene() {
           revealStreaming(row, true);
           const target = row.querySelector(".bubble-content");
           if (target) target.textContent = event.text || "";
-          scrollMessagesToBottom();
+          followStreamingScroll();
         }
       } else if (event.type === "actor_done") {
         if (sideMode) return;
@@ -1309,7 +1315,7 @@ export async function runFreeScene() {
           if (target) target.textContent = event.text || "";
           drafts.delete(key);
           actorDone += 1;
-          scrollMessagesToBottom();
+          followStreamingScroll();
         }
       } else if (event.type === "actor_pass") {
         if (sideMode) return;

@@ -116,7 +116,11 @@ export function currentAgentContext() {
  */
 export const CHAT_WINDOW = 300;
 
-export async function loadChat(characterId: string | null, chatId: string | null) {
+export async function loadChat(
+  characterId: string | null,
+  chatId: string | null,
+  { skipChatList = false }: { skipChatList?: boolean } = {},
+) {
   if (!state.character || !characterId) return;
   state.chatReady = false;
   state.chatId = chatId || "default";
@@ -142,7 +146,9 @@ export async function loadChat(characterId: string | null, chatId: string | null
   state.promptOrderDraft = null;
   state.customPromptDraft = null;
   state.context = null;
-  state.chats = await getJSON<string[]>(`api/characters/${encodeURIComponent(characterId)}/chats`).catch(() => state.chats);
+  if (!skipChatList) {
+    state.chats = await getJSON<string[]>(`api/characters/${encodeURIComponent(characterId)}/chats`).catch(() => state.chats);
+  }
   if (state.scene?.type === "character" && state.scene.characterId === characterId) {
     state.sceneChats = state.chats;
   }

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 use axum::body::Bytes;
-use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{delete, get, patch, post, put};
@@ -60,10 +60,12 @@ use dimworld_store::{
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::sync::RwLock as AsyncRwLock;
 
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
+use tower_http::compression::CompressionLayer;
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
@@ -1023,6 +1025,35 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .with_state(state)
         .fallback_service(ServeDir::new(web_dir))
         .layer(middleware::from_fn(security_headers))
+        .layer(middleware::from_fn(cache_headers))
+        .layer(CompressionLayer::new())
+}
+
+/// 静态资源缓存策略：
+/// - 带 `?v=` 版本参数的前端资源可以长期强缓存；
+/// - 其余静态文件和页面每次都向服务端校验（配合 Last-Modified / ETag 走 304），
+///   这样动态 import 没有版本串也不会读到旧 bundle；
+/// - `/api/`、`/media/` 不套用静态缓存，保留各自语义（SSE、鉴权、媒体数据）。
+async fn cache_headers(request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
+    let versioned = request
+        .uri()
+        .query()
+        .is_some_and(|query| query.split('&').any(|pair| pair.starts_with("v=")));
+    let mut response = next.run(request).await;
+    if path.starts_with("/api/") || path.starts_with("/media/") {
+        return response;
+    }
+    let cache = if versioned && path.starts_with("/assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    response
+        .headers_mut()
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static(cache));
+    response
 }
 
 /// 给所有响应补一组不改变功能的安全头。
@@ -1656,20 +1687,32 @@ async fn metrics(State(state): State<Arc<ApiState>>) -> Json<serde_json::Value> 
 
 /// 显式给 `/` 一个 handler：`nest` 之后内层 fallback 不保证生效，
 /// 首页由这里读文件，静态资源仍交给 ServeDir。
-async fn index_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
-    page_with_versions(&state.web_dir, "index.html").await
+async fn index_page(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    page_with_versions(&state.web_dir, "index.html", &headers).await
 }
 
-async fn backstage_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
-    page_with_versions(&state.web_dir, "backstage.html").await
+async fn backstage_page(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    page_with_versions(&state.web_dir, "backstage.html", &headers).await
 }
 
-async fn agent_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
-    page_with_versions(&state.web_dir, "agent.html").await
+async fn agent_page(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    page_with_versions(&state.web_dir, "agent.html", &headers).await
 }
 
-async fn browser_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
-    page_with_versions(&state.web_dir, "browser.html").await
+async fn browser_page(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    page_with_versions(&state.web_dir, "browser.html", &headers).await
 }
 
 /// 旧管理台入口只做永久跳转；后台已并入舞台内的 `#admin` 模式。
@@ -1684,15 +1727,20 @@ async fn legacy_admin_page() -> Redirect {
     Redirect::permanent("./#admin/characters")
 }
 
-async fn layout_page(State(state): State<Arc<ApiState>>) -> Result<Html<String>, ApiError> {
-    page_with_versions(&state.web_dir, "ui-layout.html").await
+async fn layout_page(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    page_with_versions(&state.web_dir, "ui-layout.html", &headers).await
 }
 
 /// 读一个页面，并给里面引用的本地 js/css 拼上 mtime 版本号。
+/// 页面响应带 ETag 与 Last-Modified，命中 If-None-Match / If-Modified-Since 时返回 304。
 async fn page_with_versions(
     web_dir: &std::path::Path,
     file: &str,
-) -> Result<Html<String>, ApiError> {
+    request_headers: &HeaderMap,
+) -> Result<Response, ApiError> {
     let path = web_dir.join(file);
     let html = tokio::fs::read_to_string(&path).await.map_err(|e| {
         ApiError::new(
@@ -1700,7 +1748,63 @@ async fn page_with_versions(
             format!("读取 {} 失败: {e}", path.display()),
         )
     })?;
-    Ok(Html(versioned_html(web_dir, &html).await))
+    let modified = tokio::fs::metadata(&path)
+        .await
+        .ok()
+        .and_then(|meta| meta.modified().ok());
+    let body = versioned_html(web_dir, &html).await;
+    let digest = Sha256::digest(body.as_bytes());
+    let etag_hex: String = digest[..12]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let etag = format!("\"{etag_hex}\"");
+    let last_modified = modified.map(httpdate::fmt_http_date);
+    let not_modified = request_headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| etag_matches(value, &etag))
+        || (request_headers.get(header::IF_NONE_MATCH).is_none()
+            && modified.is_some_and(|modified| {
+                request_headers
+                    .get(header::IF_MODIFIED_SINCE)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| httpdate::parse_http_date(value).ok())
+                    .is_some_and(|since| {
+                        modified
+                            .duration_since(since)
+                            .is_ok_and(|elapsed| elapsed <= std::time::Duration::from_secs(1))
+                    })
+            }));
+    let mut response = if not_modified {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        Html(body).into_response()
+    };
+    let headers = response.headers_mut();
+    if let Ok(value) = HeaderValue::from_str(&etag) {
+        headers.insert(header::ETAG, value);
+    }
+    if let Some(value) = last_modified
+        && let Ok(value) = HeaderValue::from_str(&value)
+    {
+        headers.insert(header::LAST_MODIFIED, value);
+    }
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-cache"));
+    Ok(response)
+}
+
+fn etag_matches(header_value: &str, etag: &str) -> bool {
+    header_value.split(',').any(|candidate| {
+        let candidate = candidate.trim();
+        candidate == "*"
+            || candidate == etag
+            || candidate
+                .strip_prefix("W/")
+                .is_some_and(|weak| weak == etag)
+    })
 }
 
 /// 把 `href="assets/app.css"` 改写成 `assets/app.css?v=<mtime 秒>`。

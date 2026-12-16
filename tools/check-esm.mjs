@@ -25,9 +25,6 @@ const ENTRIES = [
   "web/assets/theme-boot.ts",
   "web/assets/browser-embed.ts",
   "web/assets/backstage-redirect.ts",
-  "web/assets/shared.ts",
-  "web/assets/sse.ts",
-  "web/assets/agent-media-status.ts",
 ];
 
 const SCAN_DIRS = ["web/assets"];
@@ -96,13 +93,20 @@ for (const file of files) {
   if (!referenced.has(file)) problems.push(`${relative(ROOT, file)}: 没有任何入口引用它`);
 }
 
-// HTML 里的静态资源不要手写 ?v=：服务端 versioned_html() 会按文件 mtime 追版本，
+// HTML 与 TS 里的静态资源不要手写 ?v=：服务端 versioned_html() 会按文件 mtime 追版本，
 // 手写的串会把这条路堵掉——改了 bundle 浏览器还在读旧缓存，而且每次发版都要人去改数字。
+const VERSIONED_ASSET_RE = /(?:assets|dist)\/[^"'\s>)]+\.(?:js|css)\?v=[^"'\s>)]*/g;
+for (const file of files) {
+  const text = readFileSync(file, "utf8");
+  for (const match of text.matchAll(VERSIONED_ASSET_RE)) {
+    problems.push(`${relative(ROOT, file)}: 手写了版本串 ${match[0]}，删掉 ?v= 交给服务端按 mtime 注入/协商缓存`);
+  }
+}
 const htmlDir = join(ROOT, "web");
 for (const name of readdirSync(htmlDir)) {
   if (!name.endsWith(".html")) continue;
   const text = readFileSync(join(htmlDir, name), "utf8");
-  for (const match of text.matchAll(/assets\/[^"'\s>]+\.(?:js|css)\?v=/g)) {
+  for (const match of text.matchAll(VERSIONED_ASSET_RE)) {
     problems.push(`web/${name}: 手写了版本串 ${match[0]}，删掉 ?v= 交给服务端按 mtime 注入`);
   }
 }

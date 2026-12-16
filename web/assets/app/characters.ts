@@ -136,7 +136,7 @@ export async function selectCharacter(id: string) {
   state.groupChat = null;
   state.groupChatId = "";
   renderCharacters();
-  await loadChat(id, targetChat);
+  await loadChat(id, targetChat, { skipChatList: true });
   document.dispatchEvent(new CustomEvent("dimworld:scene-changed", {
     detail: { sceneId, reason: "character" },
   }));

@@ -169,7 +169,7 @@ export function openPersonaManager() {
     body: bodyFor(),
     confirmText: "保存",
     onOpen: () => {
-      $("#modalBody").addEventListener("click", (event: MouseEvent) => {
+      $("#modalBody").onclick = (event: MouseEvent) => {
         if (!(event.target instanceof Element)) return;
         const remove = event.target.closest("[data-remove-persona]");
         if (remove) {
@@ -181,7 +181,7 @@ export function openPersonaManager() {
           rows.push(...current, { id: `persona-${Date.now()}`, name: "", description: "" });
           $("#modalBody").innerHTML = bodyFor();
         }
-      });
+      };
     },
     onConfirm: async () => {
       const items = collectRows();

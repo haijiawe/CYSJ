@@ -396,6 +396,117 @@ async fn versioned_html_only_stamps_real_assets() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+#[tokio::test]
+async fn static_pages_cache_validation_and_compression() {
+    let app = test_app();
+    let web = app.state.web_dir.clone();
+    std::fs::create_dir_all(web.join("assets/dist")).unwrap();
+    std::fs::write(
+        web.join("index.html"),
+        "<!doctype html><script src=\"assets/dist/app.js\"></script>",
+    )
+    .unwrap();
+    std::fs::write(
+        web.join("assets/dist/app.js"),
+        "console.log('dimworld compression probe');\n".repeat(20),
+    )
+    .unwrap();
+
+    let response = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/")
+                .header("accept-encoding", "gzip")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-cache"
+    );
+    assert_eq!(
+        response.headers().get(header::CONTENT_ENCODING).unwrap(),
+        "gzip"
+    );
+    assert!(
+        response
+            .headers()
+            .get_all(header::VARY)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .any(|value| value.to_ascii_lowercase().contains("accept-encoding")),
+        "missing Vary: Accept-Encoding in {:?}",
+        response.headers()
+    );
+    let etag = response.headers().get(header::ETAG).unwrap().clone();
+    let last_modified = response
+        .headers()
+        .get(header::LAST_MODIFIED)
+        .unwrap()
+        .clone();
+    assert!(!etag.to_str().unwrap().is_empty());
+    assert!(!last_modified.to_str().unwrap().is_empty());
+
+    let response = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/")
+                .header("if-none-match", etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-cache"
+    );
+
+    let versioned = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/dist/app.js?v=123")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(versioned.status(), StatusCode::OK);
+    assert_eq!(
+        versioned.headers().get(header::CACHE_CONTROL).unwrap(),
+        "public, max-age=31536000, immutable"
+    );
+
+    let unversioned = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/dist/app.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unversioned.status(), StatusCode::OK);
+    assert_eq!(
+        unversioned.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-cache"
+    );
+
+    std::fs::remove_dir_all(web).ok();
+}
+
 struct RuntimeMcpTool;
 
 #[async_trait::async_trait]

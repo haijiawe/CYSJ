@@ -62,18 +62,7 @@ Invoke-Esbuild @(
     '--charset=utf8', '--legal-comments=none',
     '--outfile=assets/dist/backstage-redirect.js'
 )
-# 后台旧页仍是直载 JS，用构建后的共享模块承接 shared/sse。
-Invoke-Esbuild @(
-    'assets/shared.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
-    '--charset=utf8', '--legal-comments=none',
-    '--outfile=assets/dist/shared.js'
-)
-Invoke-Esbuild @(
-    'assets/sse.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
-    '--charset=utf8', '--legal-comments=none',
-    '--outfile=assets/dist/sse.js'
-)
-
+# 三个必须在页面解析早期执行的极小脚本，也走 TS 源码 + 构建。
 # 基础样式必须保持原 HTML 的加载顺序：app -> tokens -> stage -> anime。
 $baseCss = Join-Path $dist 'base.css'
 $order = @('app.css', 'tokens.css', 'stage.css', 'anime.css')
@@ -99,6 +88,14 @@ try {
     Invoke-Esbuild @(
         'assets/deck.css', '--minify', '--charset=utf8', '--legal-comments=none',
         '--outfile=assets/dist/deck.bundle.css'
+    )
+    Invoke-Esbuild @(
+        'assets/browser.css', '--minify', '--charset=utf8', '--legal-comments=none',
+        '--outfile=assets/dist/browser.bundle.css'
+    )
+    Invoke-Esbuild @(
+        'assets/backstage.css', '--minify', '--charset=utf8', '--legal-comments=none',
+        '--outfile=assets/dist/backstage.bundle.css'
     )
 }
 finally {

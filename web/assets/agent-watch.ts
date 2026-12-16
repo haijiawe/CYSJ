@@ -317,6 +317,9 @@ const state: {
   autoTried: Set<string>;
   lastApprovalKey: string;
   pollTimer: number;
+  pollInFlight: boolean;
+  listSig: string;
+  detailSig: string;
 } = {
   initialized: false,
   tasks: [],
@@ -336,6 +339,9 @@ const state: {
   autoTried: new Set(),
   lastApprovalKey: "",
   pollTimer: 0,
+  pollInFlight: false,
+  listSig: "",
+  detailSig: "",
 };
 
 const AUTO_APPROVE_KEY = "dimworld.watch.autoApprove";
@@ -576,18 +582,51 @@ function setMode(mode: WatchMode) {
   }
 }
 
+const ACTIVE_POLL_MS = 3000;
+const IDLE_POLL_MS = 12000;
+
+function hasActiveWatchWork(): boolean {
+  return (
+    state.tasks.some((task) => task.status === "queued" || task.status === "running") ||
+    Boolean(state.detail?.approvals?.length) ||
+    state.detail?.task?.status === "running" ||
+    state.detail?.task?.status === "queued" ||
+    state.creating ||
+    state.askingHelp
+  );
+}
+
+async function pollOnce() {
+  if (!el.dialog || el.dialog.hidden || document.hidden || state.pollInFlight) return;
+  state.pollInFlight = true;
+  try {
+    await loadList({ quiet: true });
+    if (state.selectedId) await loadDetail(state.selectedId, { quiet: true });
+  } finally {
+    state.pollInFlight = false;
+    if (el.dialog && !el.dialog.hidden && !document.hidden) {
+      schedulePoll(hasActiveWatchWork() ? ACTIVE_POLL_MS : IDLE_POLL_MS);
+    }
+  }
+}
+
+function schedulePoll(delay: number) {
+  stopPolling();
+  if (!el.dialog || el.dialog.hidden || document.hidden) return;
+  state.pollTimer = window.setTimeout(() => {
+    state.pollTimer = 0;
+    void pollOnce();
+  }, delay);
+}
+
 function startPolling() {
   stopPolling();
-  state.pollTimer = window.setInterval(() => {
-    if (el.dialog?.hidden) return;
-    void loadList({ quiet: true });
-    if (state.selectedId) void loadDetail(state.selectedId, { quiet: true });
-  }, 3000);
+  schedulePoll(ACTIVE_POLL_MS);
 }
 
 function stopPolling() {
   if (state.pollTimer) {
-    window.clearInterval(state.pollTimer);
+    window.clearTimeout(state.pollTimer);
     state.pollTimer = 0;
   }
 }
@@ -930,14 +969,19 @@ async function loadList({ quiet = false }: { quiet?: boolean } = {}) {
     const data = await getJSON<WatchTaskList>("/api/agent/watch/tasks");
     state.tasks = Array.isArray(data.tasks) ? data.tasks : [];
     state.workspace = String(data.workspace || "");
-    if (el.workspace) {
-      el.workspace.textContent = state.workspace ? `工作区 ${state.workspace}` : "工作区未配置";
-      el.workspace.title = state.workspace;
+    const sig = JSON.stringify({ tasks: state.tasks, workspace: state.workspace, active: data.active });
+    const changed = !quiet || sig !== state.listSig;
+    state.listSig = sig;
+    if (changed) {
+      if (el.workspace) {
+        el.workspace.textContent = state.workspace ? `工作区 ${state.workspace}` : "工作区未配置";
+        el.workspace.title = state.workspace;
+      }
+      if (state.selectedId && !state.tasks.some((task) => task.id === state.selectedId)) {
+        clearSelection();
+      }
+      renderList();
     }
-    if (state.selectedId && !state.tasks.some((task) => task.id === state.selectedId)) {
-      clearSelection();
-    }
-    renderList();
     if (!quiet) {
       setStatus(
         data.active > 0
@@ -965,12 +1009,15 @@ async function loadDetail(id: string, { quiet = false }: { quiet?: boolean } = {
     );
     if (state.selectedId !== id) return;
     state.detail = data;
+    const sig = JSON.stringify(data);
+    const changed = !quiet || sig !== state.detailSig;
+    state.detailSig = sig;
     if (data.workspace && el.workspace) {
       state.workspace = data.workspace;
       el.workspace.textContent = `工作区 ${data.workspace}`;
       el.workspace.title = data.workspace;
     }
-    renderDetail();
+    if (changed) renderDetail();
     setStatus(
       data.approvals?.length
         ? "等待你批准写/执行动作"
@@ -991,6 +1038,7 @@ async function loadDetail(id: string, { quiet = false }: { quiet?: boolean } = {
 function selectTask(id: string) {
   state.selectedId = id;
   state.detail = null;
+  state.detailSig = "";
   state.autoTried.clear();
   state.lastApprovalKey = "";
   el.tasksPane?.classList.add("has-detail");
@@ -1004,6 +1052,7 @@ function selectTask(id: string) {
 function clearSelection() {
   state.selectedId = "";
   state.detail = null;
+  state.detailSig = "";
   state.lastApprovalKey = "";
   el.tasksPane?.classList.remove("has-detail");
   if (el.back) el.back.hidden = true;
@@ -1033,6 +1082,7 @@ async function submitTask(
     if (options.clearStuck && el.stuckInput) el.stuckInput.value = "";
     state.selectedId = data.task.id;
     state.detail = null;
+    state.detailSig = "";
     state.lastApprovalKey = "";
     el.tasksPane?.classList.add("has-detail");
     if (el.back) el.back.hidden = false;
@@ -1285,6 +1335,13 @@ export function initAgentWatch() {
   );
   document.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Escape" && el.dialog && !el.dialog.hidden) closeDock();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopPolling();
+    } else if (el.dialog && !el.dialog.hidden && state.pollTimer === 0) {
+      startPolling();
+    }
   });
   el.list?.addEventListener("click", (event: MouseEvent) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-watch-id]");

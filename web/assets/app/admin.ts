@@ -91,7 +91,7 @@ function loadStyles() {
   stylePromise = new Promise<void>((resolve, reject) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("../backstage.css", import.meta.url).href;
+    link.href = new URL("../dist/backstage.bundle.css", import.meta.url).href;
     link.dataset.backstageStyle = "";
     link.addEventListener("load", () => resolve(), { once: true });
     link.addEventListener("error", () => {
@@ -108,7 +108,7 @@ function loadStyles() {
 
 function loadModule() {
   if (!modulePromise) {
-    const moduleUrl = new URL("../dist/backstage.js?v=20261210ui2", import.meta.url).href;
+    const moduleUrl = new URL("../dist/backstage.js", import.meta.url).href;
     modulePromise = (import(moduleUrl) as Promise<BackstageModule>).catch((error: unknown) => {
       modulePromise = null;
       throw error;

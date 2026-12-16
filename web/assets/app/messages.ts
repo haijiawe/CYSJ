@@ -376,9 +376,39 @@ export function showEmptyChat(title: string, body: string) {
   container.innerHTML = `<div class="empty-state"><strong>${escapeHtml(title)}</strong>${escapeHtml(body)}${state.character ? "" : '<button class="empty-action" type="button" data-action="import-empty">导入角色卡</button>'}</div>`;
 }
 
+let streamingScrollFrame = 0;
+let followStreamingBottom = true;
+const scrollTracked = new WeakSet<HTMLElement>();
+
+function bindScrollTracking(container: HTMLElement) {
+  if (scrollTracked.has(container)) return;
+  scrollTracked.add(container);
+  container.addEventListener("scroll", () => {
+    const distance = container.scrollHeight - container.scrollTop - container.clientHeight;
+    if (distance <= 80) followStreamingBottom = true;
+    else if (distance > 140) followStreamingBottom = false;
+  }, { passive: true });
+}
+
 export function scrollMessagesToBottom() {
   const container = $("#messages");
-  if (container) container.scrollTop = container.scrollHeight;
+  if (!container) return;
+  followStreamingBottom = true;
+  container.scrollTop = container.scrollHeight;
+}
+
+/** 流式输出专用：合并到单帧滚动；用户上翻后不再强行拉回底部。 */
+export function followStreamingScroll() {
+  const container = $("#messages");
+  if (!container) return;
+  bindScrollTracking(container);
+  if (!followStreamingBottom || streamingScrollFrame) return;
+  streamingScrollFrame = window.requestAnimationFrame(() => {
+    streamingScrollFrame = 0;
+    const target = $("#messages");
+    if (!target || !followStreamingBottom) return;
+    target.scrollTop = target.scrollHeight;
+  });
 }
 
 /** 流式生成时按需建立“思考过程”；已有则复用。 */
@@ -405,7 +435,7 @@ export function renderReasoning(target: Element | null, text: string) {
   const content = ensureReasoning(target);
   if (!content) return;
   content.textContent += text;
-  scrollMessagesToBottom();
+  followStreamingScroll();
 }
 
 export function appendStreamingBubble() {
@@ -427,7 +457,7 @@ export function appendStreamingBubble() {
           <div class="bubble" style="display:none"><span class="bubble-content"></span></div>
         </div>`;
     host.appendChild(row);
-    scrollMessagesToBottom();
+    followStreamingScroll();
     return row;
   }
   row.className = "msg streaming";
@@ -438,7 +468,7 @@ export function appendStreamingBubble() {
         <div class="bubble" style="display:none"><span class="bubble-content"></span></div>
       </div>`;
   container.appendChild(row);
-  scrollMessagesToBottom();
+  followStreamingScroll();
   return row;
 }
 
@@ -477,6 +507,6 @@ export function appendDelta(target: Element, text: string) {
   const row = target.closest(".msg");
   if (row) revealStreaming(row as HTMLElement);
   target.appendChild(document.createTextNode(text));
-  scrollMessagesToBottom();
+  followStreamingScroll();
 }
 

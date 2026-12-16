@@ -70,6 +70,7 @@ interface VoiceSession {
 
 let active = false;
 let starting = false;
+let startGeneration = 0;
 let phase = "idle";
 
 let micStream: MediaStream | null = null;
@@ -706,6 +707,7 @@ function stopAudioGraph() {
 
 async function startVoice() {
   if (active || starting) return;
+  const generation = ++startGeneration;
   starting = true;
   if (button) button.disabled = true;
   try {
@@ -713,6 +715,7 @@ async function startVoice() {
       throw new Error("当前浏览器不支持麦克风录音");
     }
     const settings = await getJSON("api/settings");
+    if (generation !== startGeneration) return;
     if (!settings?.services?.asr) throw new Error("这个实例没有配置语音转写服务");
     if (!settings?.services?.tts) throw new Error("这个实例没有配置语音合成服务");
     if (!bridge) throw new Error("语音桥接没有初始化");
@@ -726,6 +729,7 @@ async function startVoice() {
         autoGainControl: true,
       },
     }).catch(async (err: unknown) => {
+      if (generation !== startGeneration) return null;
       if (!selectedInputId()) throw err;
       toast(`所选麦克风不可用，改用系统默认：${errorMessage(err)}`, true);
       saveDeviceId(INPUT_DEVICE_KEY, "");
@@ -734,10 +738,19 @@ async function startVoice() {
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     });
+    if (generation !== startGeneration || !micStream) {
+      micStream?.getTracks().forEach((track) => track.stop());
+      micStream = null;
+      return;
+    }
     // 授权后再枚举一次，浏览器这时才允许显示“蓝牙耳机”等真实设备名。
     void refreshVoiceDevices();
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
     if (audioContext.state === "suspended") await audioContext.resume();
+    if (generation !== startGeneration) {
+      stopAudioGraph();
+      return;
+    }
     const source = audioContext.createMediaStreamSource(micStream);
     analyser = audioContext.createAnalyser();
     analyser.fftSize = 1024;
@@ -760,20 +773,30 @@ async function startVoice() {
     setPhase("listening", "正在听…");
     toast("语音对话已开启：说完停顿约 1 秒自动提交，朗读时开口可打断");
   } catch (err: unknown) {
+    if (generation !== startGeneration) return;
     stopAudioGraph();
     active = false;
     phase = "idle";
     setPhase("idle", "语音");
     toast(errorMessage(err) || "无法开启语音", true);
   } finally {
-    starting = false;
-    if (button) button.disabled = false;
+    if (generation === startGeneration) {
+      starting = false;
+      if (button) button.disabled = false;
+    }
   }
 }
 
 function stopVoice(message = "") {
-  if (!active && !starting) return;
+  startGeneration += 1;
+  const wasWorking = active || starting;
   active = false;
+  starting = false;
+  if (button) button.disabled = false;
+  if (!wasWorking && !recorder && !audioContext && !meterTimer) {
+    if (message) toast(message);
+    return;
+  }
   window.clearTimeout(submitGuardTimer);
   submitGuardTimer = 0;
   voiceTurn = false;
@@ -861,5 +884,11 @@ export function initAgentVoice(agentBridge: AgentVoiceBridge) {
   window.addEventListener("cysj:agent-approval", onAgentApproval);
   window.addEventListener("cysj:agent-finished", (event) => onAgentFinished(event as unknown as CustomEvent<AgentRunVoiceEvent>));
   window.addEventListener("cysj:agent-error", (event) => onAgentError(event as unknown as CustomEvent<AgentRunVoiceEvent>));
+  const releaseVoice = () => stopVoice();
+  window.addEventListener("pagehide", releaseVoice);
+  window.addEventListener("beforeunload", releaseVoice);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") releaseVoice();
+  });
   setPhase("idle", "语音");
 }
