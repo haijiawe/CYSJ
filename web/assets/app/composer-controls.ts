@@ -396,7 +396,7 @@ function handleMenuClick(event: MouseEvent) {
   }
   if (target.dataset.composerAction === "preset") {
     closeMenu();
-    $("#topSettingsBtn")?.click();
+    document.querySelector<HTMLElement>('.right-tabs .tab[data-tab="preset"]')?.click();
   }
 }
 

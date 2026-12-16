@@ -13,8 +13,13 @@ const STYLES_ID = "agentStyles";
 // 不能直接 import agent.ts：生产目录只发布 dist，不发布源码，动态 import 会 404。
 const AGENT_JS_VERSION = "20261211theme5";
 const DOCK_WIDTH_KEY = "dimworld.agentDockWidth";
-const DOCK_MIN_WIDTH = 420;
-const DOCK_MAX_WIDTH = 820;
+const DOCK_MIN_WIDTH = 300;
+const DOCK_MAX_WIDTH = 640;
+const DESKTOP_QUERY = "(min-width: 961px)";
+
+function isDesktopLayout() {
+  return typeof window.matchMedia === "function" && window.matchMedia(DESKTOP_QUERY).matches;
+}
 
 let stage: HTMLElement | null = null;
 let agentBtn: HTMLButtonElement | null = null;
@@ -151,11 +156,17 @@ function setStyles(active: boolean) {
 
 function setAgentButton(active: boolean) {
   if (!agentBtn) return;
+  const desktop = isDesktopLayout();
   agentBtn.classList.toggle("on", active);
   agentBtn.setAttribute("aria-expanded", String(active));
-  agentBtn.setAttribute("title", active ? "收起 Agent 工作台" : "进入 Agent 工作台");
-  if (active) agentBtn.setAttribute("aria-current", "page");
-  else agentBtn.removeAttribute("aria-current");
+  if (desktop) {
+    agentBtn.setAttribute("title", active ? "Agent 已停靠在右侧" : "打开 Agent 工作台");
+    agentBtn.removeAttribute("aria-current");
+  } else {
+    agentBtn.setAttribute("title", active ? "收起 Agent 工作台" : "进入 Agent 工作台");
+    if (active) agentBtn.setAttribute("aria-current", "page");
+    else agentBtn.removeAttribute("aria-current");
+  }
 }
 
 function showLoading() {
@@ -330,13 +341,16 @@ export function initAgentStage() {
   });
 
   agentBtn.addEventListener("click", (event: MouseEvent) => {
+    event.preventDefault();
+    // 桌面端 Agent 常驻右侧：按钮只负责聚焦，不再关闭面板。
+    if (isDesktopLayout()) {
+      openAgent();
+      return;
+    }
     if (!stage?.hidden) {
-      event.preventDefault();
       closeAgent();
       return;
     }
-    // 没有脚本兜底时，保留 href 的独立页入口。
-    event.preventDefault();
     openAgent();
   });
   $("#drawerAgentBtn")?.addEventListener("click", (event: MouseEvent) => {
@@ -344,13 +358,16 @@ export function initAgentStage() {
     openAgent();
   });
 
-  $("#panelMenuBtn")?.addEventListener("click", closeAgent, { capture: true });
+  $("#panelMenuBtn")?.addEventListener("click", () => {
+    if (!isDesktopLayout()) closeAgent();
+  }, { capture: true });
   document.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key !== "Escape" || stage?.hidden) return;
     if (document.querySelector(".app.creator-from-agent")) {
       document.dispatchEvent(new CustomEvent("dimworld:close-creator"));
       return;
     }
+    if (isDesktopLayout()) return;
     closeAgent();
   });
   document.addEventListener("dimworld:open-creator", () => {
@@ -366,6 +383,22 @@ export function initAgentStage() {
   if (new URLSearchParams(location.search).get("agent") === "1") {
     history.replaceState(null, "", `${location.pathname}${location.hash}`);
     openAgent();
+  } else if (isDesktopLayout()) {
+    // 桌面端进入即常驻右侧；移动端仍按需打开。
+    openAgent();
+  }
+  if (typeof window.matchMedia === "function") {
+    const mq = window.matchMedia(DESKTOP_QUERY);
+    const syncDock = () => {
+      if (mq.matches) {
+        $("#appRoot")?.classList.remove("agent-collapsed");
+        openAgent();
+      } else if (stage && !stage.hidden) {
+        closeAgent();
+      }
+    };
+    if (typeof mq.addEventListener === "function") mq.addEventListener("change", syncDock);
+    else mq.addListener(syncDock);
   }
   warmShell();
 }

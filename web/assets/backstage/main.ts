@@ -1370,7 +1370,7 @@ export function mountBackstage(
   }).catch((err) => console.warn("后台 server 信息读取失败", err));
 
   getJSON<{ provider?: string; api_base?: string; services?: { embedding_model?: string } }>("api/settings").then((settings) => {
-    const provider = root.querySelector("#providerName");
+    const provider = root.querySelector("#adminProviderName");
     const tokenizer = root.querySelector("#tokenizerName");
     if (provider) provider.textContent = providerDisplayName(settings.provider, settings.api_base);
     if (tokenizer) tokenizer.textContent = settings.services?.embedding_model || "hash";

@@ -257,7 +257,7 @@ export function bind() {
     button.addEventListener("click", () => setTab(button.dataset.tabJump || ""));
   });
   $$(".tab").forEach((tab) => tab.addEventListener("click", () => setTab((tab as HTMLElement).dataset.tab || "")));
-  $("#topSettingsBtn").addEventListener("click", () => setTab("preset"));
+
   $("#rightCloseBtn")?.addEventListener("click", () => $(".right")?.classList.remove("open"));
   $("#personaEditBtn").addEventListener("click", () => {
     // 手机上单独打开预设面板很容易找不到“备用显示名”；这里直接改当前会话的“你”。
@@ -397,6 +397,7 @@ export function bind() {
 export function setTab(name: string) {
   state.activeTab = name;
   $$(".tab").forEach((tab) => (tab as HTMLElement).classList.toggle("active", (tab as HTMLElement).dataset.tab === name));
+  $$<HTMLElement>(".right-tabs .tab").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.tab === name)));
   $$(".panel").forEach((panel) => (panel as HTMLElement).classList.toggle("active", (panel as HTMLElement).dataset.panel === name));
   $(".right")?.classList.add("open");
 }

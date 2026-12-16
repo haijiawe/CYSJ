@@ -11,18 +11,33 @@
   <link id="agentStyles" rel="stylesheet" href="assets/dist/agent.bundle.css" media="not all">
   <link rel="stylesheet" href="assets/dist/human.bundle.css">
   <link rel="stylesheet" href="assets/dist/themes.bundle.css">
+  <link rel="stylesheet" href="assets/dist/deck.bundle.css">
   </head>
-<body class="theme-sakura human" data-theme="sakura">
+<body class="theme-sakura human deck-ui" data-theme="sakura">
   <script src="assets/dist/theme-boot.js"></script>
-  <div class="app">
-    <header class="topbar stage-topbar">
+  <div class="app deck-app" id="appRoot">
+
+    <nav class="deck-rail" id="deckRail" aria-label="功能导航">
+      <button class="on" type="button" data-deck-rail="chat" data-tip="对话" title="对话" aria-label="对话" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg></button>
+      <button type="button" data-deck-rail="scene" data-tip="本场目录" title="本场目录" aria-label="本场目录" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></button>
+      <button type="button" data-deck-rail="inspector" data-tip="场景信息" title="场景信息" aria-label="场景信息" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></button>
+      <span class="deck-rail-sep"></span>
+      <span class="deck-rail-gap"></span>
+      <button type="button" data-deck-rail="admin" data-tip="后台" title="后台" aria-label="后台" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+      <button type="button" data-deck-rail="settings" data-tip="内容与设置" title="内容与设置" aria-label="内容与设置" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M4 6h5M15 6h5M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg></button>
+    </nav>
+    <div class="deck-main" id="deckMain">
+      <header class="topbar stage-topbar deck-top">
       <div class="topbar-brand">
         <div class="brand-mark">次</div>
-        <div>
+        <div class="deck-brand-text">
           <div class="brand-word">次元世界</div>
-          <div class="brand-tag">赛璐璐剧场</div>
+          <div class="brand-tag">STAR DECK</div>
         </div>
       </div>
+      <button class="deck-search" id="deckCmdBtn" type="button" aria-label="打开命令面板">
+        <span class="deck-search-ico">⌕</span><span class="deck-search-label">搜索或运行命令…</span><kbd>⌘K</kbd>
+      </button>
       <div class="topbar-scene">
         <span class="scene-kicker">本场</span>
         <span class="scene-title" id="sceneTitle">未选择角色</span>
@@ -34,33 +49,197 @@
         </span>
       </div>
       <div class="topbar-actions">
-        <button class="tb-btn cast-toggle" id="castToggle" type="button" title="打开本场目录">导航</button>
-        <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="进入 Agent 工作台" aria-expanded="false">Agent</a>
-        <button class="tb-btn" id="panelMenuBtn" type="button" title="更多功能" aria-expanded="false" aria-controls="backstageMenu">更多</button>
         <span class="status" id="statusPill"><i class="dot" id="statusDot"></i><span id="statusText">连接中…</span></span>
+        <button class="tb-btn cast-toggle" id="castToggle" type="button" title="打开本场目录（角色与场景）">本场</button>
+        <button class="clean-top-btn" id="cleanInspectorBtn" type="button" title="打开场景信息面板">场景信息</button>
+        <button class="clean-top-btn" id="topCreatorBtn" type="button" title="打开设定师：成团、角色、世界、场景、小说与考证">设定师</button>
+        <button class="tb-btn" id="panelMenuBtn" type="button" title="更多工具" aria-expanded="false" aria-controls="backstageMenu">更多</button>
+        <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="Agent 已停靠在右侧" aria-expanded="true"><span class="agent-entry-dot" aria-hidden="true"></span>Agent<span class="agent-entry-extra"> 在线</span></a>
+        <div class="backstage-menu" id="backstageMenu" hidden role="group" aria-label="更多工具">
+          <section class="menu-group">
+            <div class="menu-group-label"><span>回顾与数据</span><small>不常驻在舞台上的工具</small></div>
+            <div class="menu-actions">
+              <button id="compactCreatorBtn" class="menu-narrow-only" type="button" title="打开设定师"><span>设定师</span><small>成团、角色、世界、小说与考证</small></button>
+              <button id="interBtn" type="button" aria-haspopup="dialog" title="回看、书签、时间线与分支"><span>幕间</span><small>回看、书签、时间线与分支</small></button>
+              <button type="button" id="topMoreBtn" title="导入导出、备份与数据管理"><span>数据管理</span><small>导入导出、备份与数据</small></button>
+            </div>
+          </section>
+        </div>
+            </div>
+      </header>
+      <div class="deck-workspace" id="deckWorkspace">
+        <div class="deck-grid" id="deckGrid">
+          <main class="main deck-card chat" data-deck-card="chat">
+      <div class="chat-head">
+        <img class="chat-avatar" id="chatAvatar" alt="" hidden>
+        <span class="chat-avatar chat-avatar-fallback" id="chatAvatarFallback" hidden>R</span>
+        <div>
+          <div class="chat-title" id="chatTitle">未选择角色</div>
+          <div class="chat-sub" id="chatSub"><span>先从左侧选择一张角色卡</span></div>
+        </div>
+        <div class="chat-actions">
+          <button class="ghost-btn" data-tab-jump="world">
+            <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg>
+            世界书
+          </button>
+          <button class="ghost-btn" data-tab-jump="preset">
+            <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1-16,16A16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0H216a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></svg>
+            预设
+          </button>
+          <button class="dk-max deck-max" type="button" data-deck-max title="放大 / 还原" aria-label="放大或还原卡片">⤢</button>
+          <button class="icon-btn" id="chatMoreBtn" title="会话操作" aria-label="会话操作">
+            <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z"/></svg>
+          </button>
+        </div>
+      </div>
 
-        <div class="backstage-menu" id="backstageMenu" hidden role="group" aria-label="更多功能">
-          <div class="menu-group-label">创作与舞台</div>
-          <div class="menu-actions">
-            <button id="novelImportBtn" type="button" title="把一章小说拆成世界观、大纲、角色和场景">小说导入</button>
-            <button id="researchBtn" type="button" title="查人物、地点、年代和术语的公开资料">考证</button>
-            <button id="interBtn" type="button" aria-haspopup="dialog">幕间</button>
+      <div class="scene-strip">
+        <span class="place" id="scenePlace">未设置场景</span><span class="rule"></span>
+        <span id="sceneChat">—</span><span class="rule"></span>
+        <span id="sceneWorld">世界书 —</span>
+        <div class="scene-right">
+          <select id="chatSelect" class="chat-select" aria-label="切换会话"></select>
+          <button class="icon-btn" id="lineageBtn" title="分支谱系：这张卡开过哪些线" aria-label="分支谱系">
+            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a40,40,0,1,0-48,39.2V112a8,8,0,0,1-8,8H80a24,24,0,0,0-24,24v8.8a40,40,0,1,0,16,0V144a8,8,0,0,1,8-8H176a24,24,0,0,0,24-24V103.2A40,40,0,0,0,232,64ZM56,192a24,24,0,1,1,24-24A24,24,0,0,1,56,192Zm144-104a24,24,0,1,1,24-24A24,24,0,0,1,200,88Z"/></svg>
+          </button>
+          <button class="icon-btn" id="snapshotsBtn" title="会话快照：把这条会话恢复到某次改动之前" aria-label="会话快照">
+            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128A104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,192,128Z" opacity="0"/><path d="M128,24A104,104,0,1,0,232,128A104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM184,132a8,8,0,0,1-8,8H130l24,24a8,8,0,0,1-11.31,11.31l-38-38a8,8,0,0,1,0-11.32l38-38A8,8,0,0,1,154,99.31l-24,24h46A8,8,0,0,1,184,132Z"/></svg>
+          </button>
+          <button class="icon-btn new-chat-btn" id="newChatBtn" title="新建对话" aria-label="新对话">
+            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm48-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,176,128Z"/></svg>
+            <span class="new-chat-label">新对话</span>
+          </button>
+          <button class="continue-btn next-scene-btn" id="distillSceneBtn" type="button" title="从本场对话提取有证据的新事实，预览后写入世界书" hidden>沉淀本场</button>
+          <button class="continue-btn next-scene-btn" id="nextSceneBtn" type="button" title="当前场景走完后，进入本章下一场" hidden>下一场</button>
+          <span class="usage-chip" id="usageChip" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="usagePopover" aria-expanded="false" title="统计日 token 用量，点击查看完整明细">Token —</span>
+          <span class="weather" id="sceneModel">—</span>
+        </div>
+
+        <div class="usage-popover" id="usagePopover" role="dialog" aria-label="Token 用量明细" hidden>
+          <div class="usage-pop-head"><strong>Token 用量</strong><button type="button" class="icon-btn" id="usageClose" aria-label="关闭用量详情">×</button></div>
+          <div class="usage-pop-body" id="usagePopBody"></div>
+        </div>
+      </div>
+
+      <div class="messages" id="messages" aria-live="polite"></div>
+
+      <div class="composer-wrap">
+        <div class="composer">
+          <div class="composer-top">
+            <button class="mode mode-button" id="composerModeBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="切换叙事/对话模式">
+              <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M197.58,129.06L146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144Z"/></svg>
+              <span id="composerModeLabel">叙事模式</span>
+            </button>
+            <button class="mode scene-mode-chip mode-button" id="sceneModeChip" type="button" aria-haspopup="menu" aria-expanded="false" title="切换场景">单人场景</button>
+            <label class="mode speaker-mode" id="sceneSpeakerWrap" hidden>
+              本轮
+              <select id="sceneSpeaker" aria-label="选择本轮发言者"></select>
+            </label>
+            <button class="mode mode-button" id="composerLanguageBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="切换回复语言">
+              <span id="composerLanguageLabel">中文</span>
+            </button>
+            <span class="spacer"></span>
+            <span class="composer-hint" style="font-size:10px;color:var(--faint)">Enter 发送 · Shift+Enter 换行</span>
           </div>
-          <div class="menu-group-label">后台与设置</div>
-          <div class="menu-actions">
-            <a id="backstageBtn" href="#admin/characters">后台</a>
-            <button type="button" data-backstage-tab="character">角色档案</button>
-            <button type="button" data-backstage-tab="world">世界书</button>
-            <button type="button" data-backstage-tab="memory">记忆摘要</button>
-            <button type="button" data-backstage-tab="mind">角色心智</button>
-            <button type="button" id="topSettingsBtn">预设与采样</button>
-            <button type="button" data-backstage-tab="tools">工具与服务</button>
-            <button type="button" id="topMoreBtn">数据与服务</button>
+          <div class="composer-menu" id="composerMenu" role="menu" hidden></div>
+          <div class="quick-strip" id="quickStrip" hidden></div>
+          <textarea id="composerInput" rows="1" placeholder="写下你的动作或对白…" aria-label="输入消息"></textarea>
+          <div class="composer-bottom">
+            <div class="token-meter">
+              <span class="meter"><span id="meterFill"></span></span>
+              <span id="tokenText">上下文 —</span>
+            </div>
+            <span class="spacer"></span>
+            <button class="continue-btn" id="textExpressionBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="插入文字表情（Emoji / 颜文字）">表情</button>
+            <button class="continue-btn voice-btn" id="voiceBtn" type="button" title="免提语音：点击开启麦克风，说完自动发送并朗读回复" aria-pressed="false">
+              语音
+            </button>
+            <button class="continue-btn" id="narrateBtn" title="输入为空时让独立旁白 Agent 写当前场景；有内容时作为手动 system 旁白插入">
+              旁白
+            </button>
+            <button class="continue-btn" id="impersonateBtn" type="button" title="让 AI 以你的口吻代写下一句，填进输入框，改完再发送">
+              代写
+            </button>
+            <button class="continue-btn" id="continueBtn" title="让角色接着上一句继续">
+              <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg>
+              <span id="continueLabel">继续</span>
+            </button>
+            <button class="continue-btn" id="chainBtn" type="button" title="连说 3 句：逐条生成，每句由不同角色接（会自动跳过刚说过的人）" hidden>连说 3 句</button>
+            <button class="send-btn" id="sendBtn">
+              <svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+              发送
+            </button>
+            <button class="stop-btn" id="stopBtn" hidden>
+              <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM160,88H96a8,8,0,0,0-8,8v64a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V96A8,8,0,0,0,160,88Zm-8,64H104V104h48Z"/></svg>
+              停止
+            </button>
           </div>
         </div>
       </div>
-    </header>
+    </main>
+          <aside class="clean-inspector" id="cleanInspector" aria-label="场景信息面板" aria-hidden="true">
+            <header class="clean-insp-head">
+              <span class="clean-insp-title" aria-hidden="true">场景信息</span>
+              <div class="clean-insp-tabs" id="cleanInspTabs" role="tablist" aria-label="场景信息">
+                <button class="on" type="button" role="tab" data-clean-tab="scene" aria-selected="true">场景</button>
+                <button type="button" role="tab" data-clean-tab="memory" aria-selected="false">记忆</button>
+                <button type="button" role="tab" data-clean-tab="world" aria-selected="false">世界书</button>
+                <button type="button" role="tab" data-clean-tab="runtime" aria-selected="false">运行</button>
+              </div>
+              <button class="clean-insp-close" id="cleanInspClose" type="button" aria-label="关闭场景信息">×</button>
+            </header>
+            <aside class="deck-side" id="deckSide" aria-label="场景面板">
+      <section class="dk-card scene" data-deck-card="scene">
+        <header class="dk-card-head"><span class="dk-ico">▣</span><b>场景状态</b><span class="dk-count" id="deckSceneMeta">实时注入</span><button class="dk-max" type="button" data-deck-max title="放大 / 还原" aria-label="放大或还原卡片">⤢</button></header>
+        <div class="dk-card-body">
+          <div class="dk-kv"><span>地点</span><b id="deckScenePlace">—</b></div>
+          <div class="dk-kv"><span>会话 / 场次</span><b id="deckSceneChat">—</b></div>
+          <div class="dk-kv"><span>世界</span><b id="deckSceneWorld">—</b></div>
+          <div class="dk-chips" id="deckSceneChips"></div>
+          <div class="dk-actions">
+            <button class="dk-mini" type="button" data-deck-go="scene" title="进入后台编辑场景状态">编辑状态</button>
+          </div>
+        </div>
+      </section>
+      <section class="dk-card memory" data-deck-card="memory">
+        <header class="dk-card-head"><span class="dk-ico">◈</span><b>记忆召回</b><span class="dk-count" id="deckMemoryBadge">—</span><button class="dk-max" type="button" data-deck-max title="放大 / 还原" aria-label="放大或还原卡片">⤢</button></header>
+        <div class="dk-card-body">
+          <div class="dk-kv"><span>剧情摘要</span><b id="deckMemorySummary">—</b></div>
+          <div class="dk-kv"><span>本轮注入</span><b id="deckMemoryInjected">—</b></div>
+          <div class="dk-bar"><i id="deckMemoryBar" style="width:0%"></i></div>
+          <div class="dk-actions">
+            <button class="dk-mini" type="button" data-deck-go="memory">记忆面板</button>
+          </div>
+        </div>
+      </section>
+      <section class="dk-card world" data-deck-card="world">
+        <header class="dk-card-head"><span class="dk-ico">✦</span><b>世界书命中</b><span class="dk-count" id="deckWorldCount">—</span><button class="dk-max" type="button" data-deck-max title="放大 / 还原" aria-label="放大或还原卡片">⤢</button></header>
+        <div class="dk-card-body">
+          <div class="dk-kv"><span>当前世界书</span><b id="deckWorldActive">—</b></div>
+          <div class="dk-chips" id="deckWorldChips"></div>
+          <div class="dk-actions">
+            <button class="dk-mini" type="button" data-deck-go="world">世界书面板</button>
+          </div>
+        </div>
+      </section>
+      <section class="dk-card runtime" data-deck-card="runtime">
+        <header class="dk-card-head"><span class="dk-ico">◉</span><b>运行占用</b><span class="dk-count" id="deckUsage">—</span><button class="dk-max" type="button" data-deck-max title="放大 / 还原" aria-label="放大或还原卡片">⤢</button></header>
+        <div class="dk-card-body">
+          <div class="dk-kv"><span>上下文</span><b id="deckContextText">—</b></div>
+          <div class="dk-bar"><i id="deckContextBar" style="width:0%"></i></div>
+          <div class="dk-kv"><span>模型</span><b id="deckModel">—</b></div>
+          <div class="dk-kv"><span>上下文占比</span><b id="deckContextPct">—</b></div>
+        </div>
+      </section>
+            </aside>
+          </aside>
+          <div class="clean-insp-scrim" id="cleanInspScrim" hidden></div>
+        </div>
+        <section class="agent-stage agent-page" id="agentStage" hidden aria-label="Agent 工作台"></section>
+        <button class="deck-agent-stub" id="deckAgentStub" type="button" title="展开 Agent 窗口" aria-label="展开 Agent 窗口"><span>Agent</span></button>
+      </div>
 
+    </div>
     <div class="scrim" id="castScrim" hidden></div>
     <aside class="left cast stage-nav">
       <button class="icon-btn cast-close" id="castCloseBtn" type="button" aria-label="收起本场目录">×</button>
@@ -129,128 +308,22 @@
       </div>
     </aside>
 
-    <main class="main">
-      <div class="chat-head">
-        <img class="chat-avatar" id="chatAvatar" alt="" hidden>
-        <span class="chat-avatar chat-avatar-fallback" id="chatAvatarFallback" hidden>R</span>
-        <div>
-          <div class="chat-title" id="chatTitle">未选择角色</div>
-          <div class="chat-sub" id="chatSub"><span>先从左侧选择一张角色卡</span></div>
-        </div>
-        <div class="chat-actions">
-          <button class="ghost-btn" data-tab-jump="world">
-            <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg>
-            世界书
-          </button>
-          <button class="ghost-btn" data-tab-jump="preset">
-            <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1-16,16A16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0H216a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></svg>
-            预设
-          </button>
-          <button class="icon-btn" id="chatMoreBtn" title="会话操作" aria-label="会话操作">
-            <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z"/></svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="scene-strip">
-        <span class="place" id="scenePlace">未设置场景</span><span class="rule"></span>
-        <span id="sceneChat">—</span><span class="rule"></span>
-        <span id="sceneWorld">世界书 —</span>
-        <div class="scene-right">
-          <select id="chatSelect" class="chat-select" aria-label="切换会话"></select>
-          <button class="icon-btn" id="lineageBtn" title="分支谱系：这张卡开过哪些线" aria-label="分支谱系">
-            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a40,40,0,1,0-48,39.2V112a8,8,0,0,1-8,8H80a24,24,0,0,0-24,24v8.8a40,40,0,1,0,16,0V144a8,8,0,0,1,8-8H176a24,24,0,0,0,24-24V103.2A40,40,0,0,0,232,64ZM56,192a24,24,0,1,1,24-24A24,24,0,0,1,56,192Zm144-104a24,24,0,1,1,24-24A24,24,0,0,1,200,88Z"/></svg>
-          </button>
-          <button class="icon-btn" id="snapshotsBtn" title="会话快照：把这条会话恢复到某次改动之前" aria-label="会话快照">
-            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128A104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,192,128Z" opacity="0"/><path d="M128,24A104,104,0,1,0,232,128A104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM184,132a8,8,0,0,1-8,8H130l24,24a8,8,0,0,1-11.31,11.31l-38-38a8,8,0,0,1,0-11.32l38-38A8,8,0,0,1,154,99.31l-24,24h46A8,8,0,0,1,184,132Z"/></svg>
-          </button>
-          <button class="icon-btn new-chat-btn" id="newChatBtn" title="新建对话" aria-label="新对话">
-            <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm48-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,176,128Z"/></svg>
-            <span class="new-chat-label">新对话</span>
-          </button>
-          <button class="continue-btn next-scene-btn" id="distillSceneBtn" type="button" title="从本场对话提取有证据的新事实，预览后写入世界书" hidden>沉淀本场</button>
-          <button class="continue-btn next-scene-btn" id="nextSceneBtn" type="button" title="当前场景走完后，进入本章下一场" hidden>下一场</button>
-          <span class="usage-chip" id="usageChip" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="usagePopover" aria-expanded="false" title="统计日 token 用量，点击查看完整明细">Token —</span>
-          <span class="weather" id="sceneModel">—</span>
-        </div>
-
-        <div class="usage-popover" id="usagePopover" role="dialog" aria-label="Token 用量明细" hidden>
-          <div class="usage-pop-head"><strong>Token 用量</strong><button type="button" class="icon-btn" id="usageClose" aria-label="关闭用量详情">×</button></div>
-          <div class="usage-pop-body" id="usagePopBody"></div>
-        </div>
-      </div>
-
-      <div class="messages" id="messages" aria-live="polite"></div>
-
-      <div class="composer-wrap">
-        <div class="composer">
-          <div class="composer-top">
-            <button class="mode mode-button" id="composerModeBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="切换叙事/对话模式">
-              <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M197.58,129.06L146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144Z"/></svg>
-              <span id="composerModeLabel">叙事模式</span>
-            </button>
-            <button class="mode scene-mode-chip mode-button" id="sceneModeChip" type="button" aria-haspopup="menu" aria-expanded="false" title="切换场景">单人场景</button>
-            <label class="mode speaker-mode" id="sceneSpeakerWrap" hidden>
-              本轮
-              <select id="sceneSpeaker" aria-label="选择本轮发言者"></select>
-            </label>
-            <button class="mode mode-button" id="composerLanguageBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="切换回复语言">
-              <span id="composerLanguageLabel">中文</span>
-            </button>
-            <span class="spacer"></span>
-            <span class="composer-hint" style="font-size:10px;color:var(--faint)">Enter 发送 · Shift+Enter 换行</span>
-          </div>
-          <div class="composer-menu" id="composerMenu" role="menu" hidden></div>
-          <div class="quick-strip" id="quickStrip" hidden></div>
-          <textarea id="composerInput" placeholder="写下你的动作或对白…" aria-label="输入消息"></textarea>
-          <div class="composer-bottom">
-            <div class="token-meter">
-              <span class="meter"><span id="meterFill"></span></span>
-              <span id="tokenText">上下文 —</span>
-            </div>
-            <span class="spacer"></span>
-            <button class="continue-btn" id="textExpressionBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="插入文字表情（Emoji / 颜文字）">表情</button>
-            <button class="continue-btn voice-btn" id="voiceBtn" type="button" title="免提语音：点击开启麦克风，说完自动发送并朗读回复" aria-pressed="false">
-              语音
-            </button>
-            <button class="continue-btn" id="narrateBtn" title="输入为空时让独立旁白 Agent 写当前场景；有内容时作为手动 system 旁白插入">
-              旁白
-            </button>
-            <button class="continue-btn" id="impersonateBtn" type="button" title="让 AI 以你的口吻代写下一句，填进输入框，改完再发送">
-              代写
-            </button>
-            <button class="continue-btn" id="continueBtn" title="让角色接着上一句继续">
-              <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg>
-              <span id="continueLabel">继续</span>
-            </button>
-            <button class="continue-btn" id="chainBtn" type="button" title="连说 3 句：逐条生成，每句由不同角色接（会自动跳过刚说过的人）" hidden>连说 3 句</button>
-            <button class="send-btn" id="sendBtn">
-              <svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-              发送
-            </button>
-            <button class="stop-btn" id="stopBtn" hidden>
-              <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM160,88H96a8,8,0,0,0-8,8v64a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V96A8,8,0,0,0,160,88Zm-8,64H104V104h48Z"/></svg>
-              停止
-            </button>
-          </div>
-        </div>
-      </div>
-    </main>
-
-    <section class="agent-stage agent-page" id="agentStage" hidden aria-label="Agent 工作台"></section>
-
+    
     <div class="scrim" id="backstageScrim" hidden></div>
     <aside class="right" id="backstagePanel">
       <div class="right-head">
-        <div class="tabs" role="tablist">
-          <button class="tab active" data-tab="character" role="tab">角色</button>
-          <button class="tab" data-tab="world" role="tab">世界</button>
-          <button class="tab" data-tab="memory" role="tab">记忆</button>
-          <button class="tab" data-tab="mind" role="tab">心智</button>
-          <button class="tab" data-tab="preset" role="tab">预设</button>
-          <button class="tab" data-tab="tools" role="tab">工具</button>
+        <div class="tabs right-tabs" role="tablist" aria-label="编辑面板">
+          <span class="tab-cat" role="presentation">内容</span>
+          <button class="tab active" data-tab="character" role="tab" aria-selected="true" title="角色卡与上下文预算">角色</button>
+          <button class="tab" data-tab="world" role="tab" aria-selected="false" title="世界书与扫描参数">世界</button>
+          <button class="tab" data-tab="memory" role="tab" aria-selected="false" title="剧情摘要与记忆召回">记忆</button>
+          <button class="tab" data-tab="mind" role="tab" aria-selected="false" title="角色心智">心智</button>
+          <span class="tab-sep" role="presentation"></span>
+          <span class="tab-cat" role="presentation">系统</span>
+          <button class="tab" data-tab="preset" role="tab" aria-selected="false" title="模型、采样与提示词顺序">预设</button>
+          <button class="tab" data-tab="tools" role="tab" aria-selected="false" title="工具、语音、图像与向量服务">工具</button>
         </div>
-        <button class="icon-btn right-close" id="rightCloseBtn" title="关闭设置" aria-label="关闭设置">×</button>
+        <button class="icon-btn right-close" id="rightCloseBtn" title="关闭内容与设置" aria-label="关闭内容与设置">×</button>
       </div>
       <div class="right-scroll">
         <section class="panel active" data-panel="character">
@@ -529,6 +602,7 @@
       </div>
     </aside>
 
+    
     <aside class="creator" id="creatorPanel" aria-label="设定师" aria-hidden="true" inert>
       <div class="creator-head">
         <div class="creator-head-main">
@@ -571,7 +645,9 @@
         </div>
       </div>
     </aside>
-  </div>
+
+  
+</div>
 
   <section class="admin-view" id="adminView" hidden role="dialog" aria-modal="true" aria-labelledby="adminHeading" tabindex="-1">
     <header class="manage-top">
@@ -583,7 +659,7 @@
         </div>
       </div>
       <div class="manage-runtime">
-        <span class="manage-pill">模型商 <b id="providerName">—</b></span>
+        <span class="manage-pill">模型商 <b id="adminProviderName">—</b></span>
         <span class="manage-pill">embedding <b id="tokenizerName">—</b></span>
         <span class="manage-pill">data <b id="serverData">—</b></span>
         <span class="manage-pill model">model <b id="serverModel">—</b></span>
@@ -592,23 +668,23 @@
     <div class="backstage-shell">
       <nav class="backstage-nav" aria-label="后台分区">
         <section class="bs-group" data-group="people">
-          <div class="bs-label"><span>人</span><small>Cast</small></div>
+          <div class="bs-label"><span>人物</span><small>CAST</small></div>
           <button class="bs-item active" type="button" data-tab="characters"><span>角色库</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="groups"><span>群像</span><i>→</i></button>
         </section>
         <section class="bs-group" data-group="world">
-          <div class="bs-label"><span>世界</span><small>World</small></div>
+          <div class="bs-label"><span>世界与记忆</span><small>LORE</small></div>
           <button class="bs-item" type="button" data-tab="worlds"><span>世界书</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="memory"><span>记忆</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="scene"><span>场景状态</span><i>→</i></button>
         </section>
         <section class="bs-group" data-group="tone">
-          <div class="bs-label"><span>腔调</span><small>Tone</small></div>
+          <div class="bs-label"><span>预设与规则</span><small>RULES</small></div>
           <button class="bs-item" type="button" data-tab="presets"><span>预设</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="actions"><span>快捷与规则</span><i>→</i></button>
         </section>
         <section class="bs-group" data-group="gear">
-          <div class="bs-label"><span>装置</span><small>Gear</small></div>
+          <div class="bs-label"><span>扩展</span><small>EXT</small></div>
           <button class="bs-item" type="button" data-tab="extensions"><span>扩展</span><i>→</i></button>
         </section>
         <div class="bs-foot">
@@ -660,6 +736,12 @@
     </div>
   </div>
 
+  <div class="deck-palette" id="deckPalette" hidden role="dialog" aria-modal="true" aria-label="命令面板">
+    <div class="deck-palette-box">
+      <div class="deck-palette-input"><span>⌕</span><input id="deckPaletteInput" type="search" placeholder="搜索功能、命令、面板…" autocomplete="off" aria-label="搜索命令"><kbd>Esc</kbd></div>
+      <div class="deck-palette-list" id="deckPaletteList"></div>
+    </div>
+  </div>
   <div class="toast" id="toast" hidden></div>
   <input id="cardFile" type="file" accept="image/png" hidden>
   <script type="module" src="assets/dist/app.bundle.js"></script>

@@ -18,7 +18,7 @@ const cssDir = join(root, "web/assets");
 const budgetPath = join(root, "tests/css-color-budget.json");
 
 // 主题定义文件本来就要写色值，但仍计入总量；只是单独列出便于看趋势。
-const THEME_FILES = new Set(["themes.css", "human.css", "anime.css"]);
+const THEME_FILES = new Set(["themes.css", "human.css", "anime.css", "deck.css"]);
 
 const files = readdirSync(cssDir).filter((f) => f.endsWith(".css")).sort();
 

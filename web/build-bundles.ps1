@@ -96,6 +96,10 @@ try {
         'assets/themes.css', '--minify', '--charset=utf8', '--legal-comments=none',
         '--outfile=assets/dist/themes.bundle.css'
     )
+    Invoke-Esbuild @(
+        'assets/deck.css', '--minify', '--charset=utf8', '--legal-comments=none',
+        '--outfile=assets/dist/deck.bundle.css'
+    )
 }
 finally {
     Remove-Item -LiteralPath $baseCss -Force -ErrorAction SilentlyContinue

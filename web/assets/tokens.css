@@ -29,9 +29,40 @@
   --text-lg:16.5px;
   --text-xl:21px;
 
+  /* 圆角 */
+  --r-xs:6px;
+  --r-sm:8px;
+  --r-md:10px;
+  --r-lg:14px;
+  --r-pill:999px;
+
+  /* 控件高度与触控 */
+  --control-xs:24px;
+  --control-sm:28px;
+  --control-md:32px;
+  --control-lg:36px;
+  --tap-min:34px;
+
+  /* 阴影 */
+  --shadow-sm:0 2px 8px rgba(0,0,0,.18);
+  --shadow-md:0 12px 36px rgba(0,0,0,.24);
+  --shadow-lg:0 24px 70px rgba(0,0,0,.5);
+
+  /* 层级 */
+  --z-drawer:30;
+  --z-rail:60;
+  --z-cast:64;
+  --z-topbar:70;
+  --z-creator:82;
+  --z-palette:120;
+
   /* 动效 */
-  --ease:.18s ease;
-  --ease-panel:.22s ease;
+  --dur-fast:.14s;
+  --dur-base:.18s;
+  --dur-panel:.22s;
+  --ease-standard:cubic-bezier(.2,.7,.2,1);
+  --ease:.18s var(--ease-standard);
+  --ease-panel:.22s var(--ease-standard);
 }
 
 ::selection{background:rgba(211,165,102,.28);color:#fff5e6}
