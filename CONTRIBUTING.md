@@ -99,7 +99,7 @@ node tools/verify-release.mjs
 
 `tools/verify-release.mjs` 会先真实执行 `cargo build --release --offline`（日志写 `<target>/release-build.log`），再启动隔离数据目录跑 `tools/smoke-workflows.mjs`；没有可用模型端点时用 `--skip-llm` 跳过真实生成步骤，有本地媒体技能时加 `--local-skills <技能根目录>`。多构建并行或默认目标盘文件锁冲突时，可先设 `CARGO_TARGET_DIR` 指向独立目录。
 
-本次基线：OpenAPI 210 path / 259 operation 全部 `core`，无 inventory 占位；前端 `typecheck`、`check-esm` 与 Rust 测试以当次输出为准。
+本次基线：OpenAPI 205 path / 253 operation 全部 `core`，无 inventory 占位；前端 `typecheck`、`check-esm` 与 Rust 测试以当次输出为准。
 
 只改文档也要至少跑 `cargo fmt --check` 和链接检查；只改前端也要跑 `check-esm` 和对应页面手测。
 

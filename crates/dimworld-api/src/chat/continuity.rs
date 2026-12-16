@@ -80,7 +80,7 @@ pub(crate) struct SceneLedger {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub(crate) struct MoodState {
-    /// 情绪 id，沿用表情差分的固定集合。
+    /// 情绪 id，沿用文字表情的固定集合。
     pub label: String,
     /// 1–5；0 表示已经平复。
     pub intensity: u8,

@@ -61,39 +61,9 @@ import {
   saveScene,
   bindScene,
 } from "./scene-panel.ts";
-import {
-  ExpressionSetRecord,
-  ExpressionCard,
-  ExpressionStyle,
-  ExpressionGeneratePayload,
-  ExpressionDisplayItem,
-  EXPRESSION_ITEMS,
-  EXPRESSION_DEFAULT_PALETTE,
-  expression,
-  expressionPath,
-  expressionCurrentSet,
-  expressionCurrentCard,
-  expressionGeneratedCount,
-  safeColor,
-  expressionRows,
-  expressionPalette,
-  expressionCard,
-  expressionDetail,
-  renderExpressions,
-  loadExpressionAdmin,
-  collectExpressionStyle,
-  cacheExpressionSet,
-  broadcastExpressions,
-  saveExpressionPalette,
-  generateExpressions,
-  clearExpression,
-  uploadExpression,
-  bindExpressions,
-} from "./fx-panel.ts";
 import type {
   CharacterCard,
   DepthPrompt,
-  ExpressionItem,
   GroupRecord,
   PresetRecord,
   QuickReply,
@@ -239,7 +209,7 @@ function characterForm(card: CharacterDraft) {
         <span class="bsx-avatar" data-role="char-avatar-preview">${avatar}</span>
         <div class="bsx-avatar-copy">
           <b>角色主头像</b>
-          <small>${isNew ? "先保存角色，再上传头像。" : "支持 PNG/JPEG/WebP，浏览器会转成 1024 以内的 PNG；上传后聊天头像优先用主头像，清空后回到表情差分。"}</small>
+          <small>${isNew ? "先保存角色，再上传头像。" : "支持 PNG/JPEG/WebP，浏览器会转成 1024 以内的 PNG；上传后聊天使用主头像，清空后回到默认头像。"}</small>
           <div class="bsx-avatar-actions">
             <button class="bsx-btn" type="button" data-act="char-avatar-pick" ${isNew ? "disabled" : ""}>选择图片</button>
             <button class="bsx-btn danger" type="button" data-act="char-avatar-clear" ${card.has_custom_avatar && !isNew ? "" : "hidden"}>恢复默认</button>
@@ -1320,7 +1290,6 @@ function bindExtensions(panel: HTMLElement) {
 // ── 外壳 ────────────────────────────────────────────────────────────
 const panelsOf = (root: HTMLElement): Record<string, HTMLElement | null> => ({
   characters: root.querySelector("#panel-characters"),
-  expressions: root.querySelector("#panel-expressions"),
   worlds: root.querySelector("#panel-worlds"),
   memory: root.querySelector("#panel-memory"),
   scene: root.querySelector("#panel-scene"),
@@ -1332,7 +1301,6 @@ const panelsOf = (root: HTMLElement): Record<string, HTMLElement | null> => ({
 
 const loaders: Record<string, (panel: HTMLElement) => Promise<void> | void> = {
   characters: loadCharacters,
-  expressions: loadExpressionAdmin,
   worlds: loadWorlds,
   memory: loadMemory,
   scene: loadScene,
@@ -1344,7 +1312,6 @@ const loaders: Record<string, (panel: HTMLElement) => Promise<void> | void> = {
 
 const binders: Record<string, (panel: HTMLElement) => void> = {
   characters: bindCharacters,
-  expressions: bindExpressions,
   worlds: bindWorlds,
   memory: bindMemory,
   scene: bindScene,

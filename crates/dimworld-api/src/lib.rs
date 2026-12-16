@@ -712,23 +712,6 @@ pub fn router(state: Arc<ApiState>) -> Router {
             get(get_avatar).put(put_avatar).delete(delete_avatar),
         )
         .route("/api/characters/{id}/export", get(export_character))
-        .route("/api/expressions", get(expressions::list_all))
-        .route(
-            "/api/characters/{id}/expressions",
-            get(expressions::get_expressions).put(expressions::put_expressions),
-        )
-        .route(
-            "/api/characters/{id}/expressions/generate",
-            post(expressions::generate_expressions),
-        )
-        .route(
-            "/api/characters/{id}/expressions/{emotion}/upload",
-            post(expressions::upload_expression),
-        )
-        .route(
-            "/api/characters/{id}/expressions/{emotion}",
-            delete(expressions::delete_expression),
-        )
         .route("/api/characters/{id}/chats", get(list_chats))
         .route("/api/characters/{id}/chat-lineage", get(chat_lineage))
         .route("/api/characters/{id}/world-info", get(list_world_info))
@@ -1764,8 +1747,6 @@ mod characters;
 mod dedupe;
 #[path = "chat/director.rs"]
 mod director;
-#[path = "characters/expressions.rs"]
-mod expressions;
 #[path = "chat/generate.rs"]
 mod generate;
 #[path = "chat/groups.rs"]

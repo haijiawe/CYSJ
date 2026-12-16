@@ -15,7 +15,6 @@ import {
 } from "./presets.ts";
 import { persistSettings, saveActorSettings } from "./settings.ts";
 import { loadCharacters, renderCharacters, selectCharacter } from "./characters.ts";
-import { loadExpressions } from "./expressions.ts";
 import { openLineagePanel } from "./lineage.ts";
 import { openSnapshotsPanel } from "./snapshots.ts";
 import {
@@ -425,10 +424,6 @@ export async function boot() {
     await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats(), loadModelCatalog()]);
     // 显示正则要在第一条消息渲染前就位，否则首屏会闪一下原文。
     state.regexRules = await getJSON("api/regex-rules").catch(() => []);
-    await loadExpressions().catch((err: unknown) => console.warn("表情差分读取失败", err));
-    window.addEventListener("dimworld:expressions-changed", () => {
-      loadExpressions().catch((err: unknown) => console.warn("表情差分刷新失败", err));
-    });
     window.addEventListener("dimworld:character-avatar-changed", async (event: Event) => {
       const id = (event as CustomEvent<{ id?: string }>).detail?.id;
       if (!id) return;

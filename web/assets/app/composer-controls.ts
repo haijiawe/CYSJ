@@ -6,6 +6,7 @@
 import { $ } from "./dom.ts";
 import { escapeAttr, escapeHtml, toast } from "./api.ts";
 import { state } from "./state.ts";
+import { TEXT_EXPRESSION_LIST } from "./expressions.ts";
 
 const STORE_PREFIX = "Dimworld.composer.";
 interface ComposerOption {
@@ -229,6 +230,20 @@ function renderLanguageMenu() {
     ).join("")}`;
 }
 
+function renderExpressionMenu() {
+  return `
+    <div class="composer-menu-head">文字表情</div>
+    <p class="composer-menu-note">点击插入输入框；角色回复也会在名字旁按情绪自动显示 Emoji + 颜文字。</p>
+    <div class="composer-expression-grid">
+      ${TEXT_EXPRESSION_LIST.map((item) => `
+        <div class="composer-expression-row">
+          <span class="composer-expression-label">${escapeHtml(item.label)}</span>
+          <button type="button" data-composer-insert="${escapeAttr(item.emoji)}" title="插入 Emoji">${escapeHtml(item.emoji)}</button>
+          <button type="button" data-composer-insert="${escapeAttr(item.kaomoji)}" title="插入颜文字">${escapeHtml(item.kaomoji)}</button>
+        </div>`).join("")}
+    </div>`;
+}
+
 function positionMenu() {
   const menu = $("#composerMenu");
   if (!menu || !activeButton) return;
@@ -269,6 +284,7 @@ function openMenu(kind: string, button: HTMLElement) {
   activeButton = button;
   if (kind === "scene") menu.innerHTML = renderSceneMenu();
   else if (kind === "language") menu.innerHTML = renderLanguageMenu();
+  else if (kind === "expression") menu.innerHTML = renderExpressionMenu();
   else menu.innerHTML = renderModeMenu();
   menu.hidden = false;
   menu.style.visibility = "hidden";
@@ -313,6 +329,22 @@ function handleMenuClick(event: MouseEvent) {
   if (!(event.target instanceof Element)) return;
   const target = event.target.closest("button");
   if (!target) return;
+  const insert = target.dataset.composerInsert;
+  if (insert !== undefined) {
+    const input = $("#composerInput");
+    if (input instanceof HTMLTextAreaElement) {
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? start;
+      input.value = input.value.slice(0, start) + insert + input.value.slice(end);
+      const caret = start + insert.length;
+      input.selectionStart = caret;
+      input.selectionEnd = caret;
+      input.focus();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    closeMenu();
+    return;
+  }
   if (target.dataset.composerMode) {
     setComposerMode(target.dataset.composerMode);
     return;
@@ -349,6 +381,7 @@ export function initComposerControls() {
   const modeButton = $("#composerModeBtn");
   const sceneButton = $("#sceneModeChip");
   const languageButton = $("#composerLanguageBtn");
+  const expressionButton = $("#textExpressionBtn");
   const menu = $("#composerMenu");
   if (!modeButton || !languageButton || !menu) return;
   loadComposerState();
@@ -365,11 +398,15 @@ export function initComposerControls() {
     event.stopPropagation();
     openMenu("language", languageButton as HTMLElement);
   });
+  expressionButton?.addEventListener("click", (event: MouseEvent) => {
+    event.stopPropagation();
+    openMenu("expression", expressionButton as HTMLElement);
+  });
   menu.addEventListener("click", handleMenuClick);
   document.addEventListener("pointerdown", (event: PointerEvent) => {
     if (menu.hidden) return;
     if (!(event.target instanceof Element)) return;
-    if (menu.contains(event.target) || event.target.closest(".mode-button")) return;
+    if (menu.contains(event.target) || event.target.closest(".mode-button, #textExpressionBtn")) return;
     closeMenu();
   });
   document.addEventListener("keydown", (event: KeyboardEvent) => {

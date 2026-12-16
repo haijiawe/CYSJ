@@ -11,7 +11,7 @@ HTTP/SSE 层。这个 crate 只做协议适配、路由和请求/响应编排；
 | `src/agent/` | Agent HTTP 入口、审批、规划辅助、通用工具、代码工具、创作工具、MCP 管理、Agent 媒体工具 | 不实现 Agent 运行循环；权限由 `dimworld-agent` 决定 |
 | `src/browser/` | 内置浏览器页面与 CDP 展示接口 | 浏览器进程和 CDP 适配在 `dimworld-services` |
 | `src/chat/` | 单聊生成、群聊、消息、场景、导演、群聊接话 | 不直接读写 JSONL；通过 `dimworld-store` |
-| `src/characters/` | 角色卡 CRUD、头像、演员档案、导入导出、表情差分 | 角色领域类型在 `dimworld-domain` |
+| `src/characters/` | 角色卡 CRUD、头像、演员档案、导入导出 | 角色领域类型在 `dimworld-domain` |
 | `src/creation/` | 驻团设定师、小说导入/改编、设定考证与草稿箱 | 创作管线不直接改用户原稿 |
 | `src/media/` | TTS、翻译、生图等媒体路由 | 具体后端在 `dimworld-services` |
 | `src/memory/` | 记忆 CRUD、召回算法、向量索引路由 | 召回打分是纯函数；向量存储在 `dimworld-services` |

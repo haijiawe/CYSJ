@@ -160,56 +160,6 @@ export const CSS = `
 #adminView .bsx-ext code{font-size:9px;color:var(--faint)}
 #adminView .bsx-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
 #adminView .bsx-two .bsx-detail{min-height:0}
-#adminView .expr-palette{
-  display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) 150px;gap:8px;
-  padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.12);
-}
-#adminView .expr-color{display:flex;flex-direction:column;gap:4px;min-width:0}
-#adminView .expr-color span{font-size:8.5px;letter-spacing:.12em;color:var(--faint);text-transform:uppercase}
-#adminView .expr-color input[type=color]{
-  width:100%;height:26px;padding:0;border:1px solid var(--line);border-radius:5px;
-  background:transparent;cursor:pointer;
-}
-#adminView .expr-color code{font-size:8.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#adminView .expr-color select{
-  width:100%;box-sizing:border-box;height:26px;padding:2px 5px;border:1px solid var(--line);
-  border-radius:5px;background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:10.5px;
-}
-#adminView .expr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:9px;margin-top:11px}
-#adminView .expr-card{
-  display:flex;flex-direction:column;gap:6px;padding:7px;border:1px solid var(--line);
-  border-radius:9px;background:rgba(0,0,0,.14);min-width:0;
-}
-#adminView .expr-card.busy{opacity:.55}
-#adminView .expr-thumb{
-  position:relative;display:grid;place-items:center;aspect-ratio:1;overflow:hidden;
-  border:1px solid rgba(236,227,212,.08);border-radius:7px;
-  background:radial-gradient(circle at 50% 38%,rgba(211,165,102,.13),rgba(0,0,0,.24));
-}
-#adminView .expr-thumb img{width:100%;height:100%;object-fit:cover;display:block}
-#adminView .expr-thumb span{font-size:9.5px;color:var(--faint);letter-spacing:.08em}
-#adminView .expr-thumb em{
-  position:absolute;left:5px;top:5px;padding:1px 5px;border-radius:999px;
-  background:rgba(12,10,8,.7);border:1px solid rgba(236,227,212,.14);
-  color:#e2c692;font-style:normal;font-size:8px;letter-spacing:.08em;
-}
-#adminView .expr-meta{display:flex;align-items:baseline;justify-content:space-between;gap:5px;min-width:0}
-#adminView .expr-meta b{font-family:var(--serif);font-size:12px;font-weight:500;color:var(--ink)}
-#adminView .expr-meta small{font-size:8px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#adminView .expr-actions{display:flex;flex-wrap:wrap;gap:3px}
-#adminView .expr-actions button{
-  flex:1;padding:3px 2px;border:1px solid var(--line);border-radius:4px;
-  background:rgba(0,0,0,.16);color:var(--muted);font:inherit;font-size:8.5px;cursor:pointer;white-space:nowrap;
-}
-#adminView .expr-actions button:hover{color:var(--ink);border-color:rgba(211,165,102,.45)}
-#adminView .expr-actions button:disabled{opacity:.4;cursor:default}
-#adminView .expr-busy{
-  padding:8px 10px;margin:0 0 10px;border:1px solid rgba(211,165,102,.3);border-radius:7px;
-  background:rgba(211,165,102,.08);font-size:10px;color:#e2c692;
-}
-@media (max-width:1100px){
-  #adminView .expr-palette{grid-template-columns:repeat(3,minmax(0,1fr))}
-}
 @media (max-width:1100px){
   #adminView .bsx{grid-template-columns:240px minmax(0,1fr)}
   #adminView .manage-runtime{display:none}
@@ -232,8 +182,6 @@ export const CSS = `
   #adminView .bsx-detail{min-width:0;width:100%;padding:11px}
   #adminView .bsx-detail-head{flex-wrap:wrap;align-items:flex-start}
   #adminView .bsx-actions{width:100%;justify-content:flex-start}
-  #adminView .expr-palette{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #adminView .expr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   #adminView .bsx-rows{max-height:210px}
   #adminView .bsx-grid,#adminView .bsx-two{grid-template-columns:1fr}
   #adminView .bsx-detail{padding:11px}

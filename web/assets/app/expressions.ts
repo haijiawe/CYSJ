@@ -1,6 +1,4 @@
-// 工作台 · 表情差分：情绪推断、消息到图标 URL 的映射
-import { assetUrl, getJSON } from "./api.ts";
-import { state } from "./state.ts";
+// 工作台 · 文字表情：情绪推断与 Emoji / 颜文字映射
 import type { ChatMessage } from "./types.ts";
 
 export const EXPRESSION_EMOTIONS = [
@@ -16,7 +14,7 @@ export const EXPRESSION_EMOTIONS = [
   "smug",
 ];
 
-export const EXPRESSION_LABELS = {
+export const EXPRESSION_LABELS: Record<string, string> = {
   neutral: "平静",
   smile: "微笑",
   laugh: "大笑",
@@ -28,6 +26,34 @@ export const EXPRESSION_LABELS = {
   sleepy: "困倦",
   smug: "得意",
 };
+
+export interface TextExpression {
+  emotion: string;
+  label: string;
+  emoji: string;
+  kaomoji: string;
+}
+
+/** 十种情绪对应的文字表情：小黄脸 Emoji + 颜文字。 */
+export const TEXT_EXPRESSIONS: Record<string, { emoji: string; kaomoji: string }> = {
+  neutral: { emoji: "😐", kaomoji: "(￣_￣)" },
+  smile: { emoji: "😊", kaomoji: "(＾▽＾)" },
+  laugh: { emoji: "😂", kaomoji: "(≧▽≦)" },
+  shy: { emoji: "😳", kaomoji: "(*/ω＼*)" },
+  sad: { emoji: "😢", kaomoji: "(T_T)" },
+  angry: { emoji: "😠", kaomoji: "(｀Д´)" },
+  surprised: { emoji: "😲", kaomoji: "(°o°)" },
+  thinking: { emoji: "🤔", kaomoji: "(・_・?)" },
+  sleepy: { emoji: "😴", kaomoji: "(－_－) zzZ" },
+  smug: { emoji: "😏", kaomoji: "(￣▽￣)" },
+};
+
+export const TEXT_EXPRESSION_LIST: TextExpression[] = EXPRESSION_EMOTIONS.map((emotion) => ({
+  emotion,
+  label: EXPRESSION_LABELS[emotion],
+  emoji: TEXT_EXPRESSIONS[emotion].emoji,
+  kaomoji: TEXT_EXPRESSIONS[emotion].kaomoji,
+}));
 
 // 先匹配强特征，再看弱特征；同一句里得分最高的情绪胜出。
 // 这不是“懂语义”，但稳定、离线、零成本，弱模型也不会把标签漏给用户。
@@ -63,8 +89,20 @@ export function inferEmotion(text: unknown) {
   return best;
 }
 
-export function isEmotion(value: unknown) {
+export function isEmotion(value: unknown): value is string {
   return typeof value === "string" && EXPRESSION_EMOTIONS.includes(value);
+}
+
+export function textExpression(emotion: unknown): TextExpression | null {
+  if (!isEmotion(emotion)) return null;
+  const display = TEXT_EXPRESSIONS[emotion];
+  if (!display) return null;
+  return {
+    emotion,
+    label: EXPRESSION_LABELS[emotion] || emotion,
+    emoji: display.emoji,
+    kaomoji: display.kaomoji,
+  };
 }
 
 export function emotionForMessage(msg: ChatMessage) {
@@ -75,19 +113,6 @@ export function emotionForMessage(msg: ChatMessage) {
   return inferEmotion(text);
 }
 
-export function expressionSet(characterId: string | undefined) {
-  return (state.expressions || []).find((item) => item.character_id === characterId) || null;
-}
-
-export function expressionUrl(characterId: string | undefined, emotion: unknown) {
-  if (!characterId || !isEmotion(emotion)) return "";
-  const set = expressionSet(characterId);
-  const asset = set?.items?.find((item) => item.emotion === emotion && item.url);
-  return asset?.url ? assetUrl(asset.url) : "";
-}
-
-export async function loadExpressions() {
-  const sets = await getJSON("api/expressions");
-  state.expressions = Array.isArray(sets) ? sets : [];
-  return state.expressions;
+export function textExpressionForMessage(msg: ChatMessage) {
+  return textExpression(emotionForMessage(msg));
 }

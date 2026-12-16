@@ -4,7 +4,7 @@ import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.ts";
 import { displayText } from "./display-regex.ts";
-import { emotionForMessage, expressionUrl } from "./expressions.ts";
+import { textExpressionForMessage } from "./expressions.ts";
 import { renderNovelMessages } from "./novel.ts";
 import type { CharacterCard, ChatMessage, SceneCamera } from "./types.ts";
 
@@ -33,16 +33,18 @@ export function cameraHtml(camera?: SceneCamera | null): string {
   return `<div class="narrator-camera">${fields.join('<span class="nc-sep">/</span>')}</div>`;
 }
 
-function assistantAvatar(character: CharacterCard | null, msg: ChatMessage) {
-  const emotionUrl = character?.has_custom_avatar
-    ? ""
-    : character?.id
-      ? expressionUrl(character.id, emotionForMessage(msg))
-      : "";
-  const url = emotionUrl || avatarUrl(character);
+function assistantAvatar(character: CharacterCard | null) {
+  const url = avatarUrl(character);
   const initial = escapeHtml(firstChar(character?.name || "角"));
   if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;
   return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
+}
+
+/** 文字表情标记：角色名后面的小黄脸 Emoji + 颜文字；平静时不打扰正文。 */
+function expressionBadge(msg: ChatMessage) {
+  const info = textExpressionForMessage(msg);
+  if (!info || info.emotion === "neutral") return "";
+  return `<span class="msg-expression" title="情绪：${escapeAttr(info.label)}"><span class="msg-expression-emoji" aria-hidden="true">${escapeHtml(info.emoji)}</span><span class="msg-expression-kaomoji">${escapeHtml(info.kaomoji)}</span></span>`;
 }
 
 function tokenCount(value: unknown) {
@@ -211,7 +213,7 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
       : "";
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
-      : assistantGroupAvatar(speaker, name, msg);
+      : assistantGroupAvatar(speaker, name);
     // 群聊里的“回 X”不能只有一个名字。把被回的那条消息带一小段出来，
     // 才看得出这是两条并行的对话，而不是所有人都在回答最后一句。
     const replyTarget = msg.extra?.dimworld_aside_to || msg.extra?.dimworld_reply_to || "";
@@ -233,7 +235,7 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
         <div class="msg${isUser ? " user" : ""}${isNarrator ? " narrator" : ""}${hidden ? " hidden-msg" : ""}${turnClass}${threadClass}" data-index="${index}" data-turn-type="${escapeAttr(turnType)}" data-thread="${escapeAttr(threadId)}">
           ${avatar}
           <div class="msg-body">
-            <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${sideTag}${msg.extra?.dimworld_aside_to ? relationLabel("低声给", msg.extra.dimworld_aside_to) : (msg.extra?.dimworld_reply_to ? relationLabel("回", msg.extra.dimworld_reply_to) : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${isUser || isNarrator ? "" : expressionBadge(msg)}${sideTag}${msg.extra?.dimworld_aside_to ? relationLabel("低声给", msg.extra.dimworld_aside_to) : (msg.extra?.dimworld_reply_to ? relationLabel("回", msg.extra.dimworld_reply_to) : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
             ${quoteHtml}
             ${isNarrator ? cameraHtml(msg.extra?.dimworld_camera) : ""}
             ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
@@ -250,15 +252,12 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
   }
 }
 
-function assistantGroupAvatar(character: CharacterCard | null, fallbackName: string, msg: ChatMessage) {
+function assistantGroupAvatar(character: CharacterCard | null, fallbackName: string) {
   if (!character) {
     return `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(fallbackName || "角"))}</span>`;
   }
-  // 用户主动上传的主头像优先于自动表情差分：换图后聊天里立刻能看到，
-  // 清空自定义头像再回到表情差分。
-  const emotionUrl = character.has_custom_avatar ? "" : expressionUrl(character.id, emotionForMessage(msg));
-  const url = emotionUrl || avatarUrl(character);
   const initial = escapeHtml(firstChar(character.name || fallbackName || "角"));
+  const url = avatarUrl(character);
   if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;
   return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
 }
@@ -303,12 +302,12 @@ export function renderMessages(options: { keepScroll?: boolean } = {}) {
     const hidden = !!msg.extra?.dimworld_hidden;
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
-      : assistantAvatar(state.character, msg);
+      : assistantAvatar(state.character);
     return `
         <div class="msg${isUser ? " user" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
           ${avatar}
           <div class="msg-body">
-            <div class="msg-top"><span class="msg-name">${escapeHtml(msg.name || (isUser ? effective("user_name") || "User" : state.character?.name || ""))}</span><span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            <div class="msg-top"><span class="msg-name">${escapeHtml(msg.name || (isUser ? effective("user_name") || "User" : state.character?.name || ""))}</span>${isUser ? "" : expressionBadge(msg)}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
             ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(displayText(msg))}</span></div>
             ${messageActions(index, msg)}
@@ -340,6 +339,13 @@ export function patchMessageRow(index: number, msg: ChatMessage): boolean {
   bubble.innerHTML = hidden
     ? '<span class="hidden-note">已隐藏，不进入上下文</span>'
     : formatMessage(displayText(msg));
+  const name = row.querySelector<HTMLElement>(".msg-top .msg-name");
+  if (name) {
+    row.querySelector(".msg-expression")?.remove();
+    if (!row.classList.contains("user") && !row.classList.contains("narrator")) {
+      name.insertAdjacentHTML("afterend", hidden ? "" : expressionBadge(msg));
+    }
+  }
   return true;
 }
 

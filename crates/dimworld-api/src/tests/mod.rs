@@ -37,43 +37,6 @@ impl ModelPort for EmptyModel {
     }
 }
 
-struct FakeImage {
-    prompt: Arc<std::sync::Mutex<String>>,
-    bytes: Vec<u8>,
-}
-
-#[async_trait::async_trait]
-impl ImagePort for FakeImage {
-    async fn generate(
-        &self,
-        request: ImageRequest,
-    ) -> Result<dimworld_services::ImageResult, ServiceError> {
-        *self.prompt.lock().unwrap() = request.prompt;
-        Ok(dimworld_services::ImageResult {
-            bytes: Some(self.bytes.clone()),
-            url: None,
-            revised_prompt: None,
-            backend: Some("test".into()),
-        })
-    }
-
-    async fn edit(
-        &self,
-        request: dimworld_services::ImageEditRequest,
-    ) -> Result<dimworld_services::ImageResult, ServiceError> {
-        if request.image.is_empty() {
-            return Err(ServiceError::Protocol("empty reference image".into()));
-        }
-        *self.prompt.lock().unwrap() = request.prompt;
-        Ok(dimworld_services::ImageResult {
-            bytes: Some(self.bytes.clone()),
-            url: None,
-            revised_prompt: None,
-            backend: Some("test-edit".into()),
-        })
-    }
-}
-
 struct FakeTranscription {
     seen: Arc<std::sync::Mutex<(String, Vec<u8>)>>,
 }
@@ -373,17 +336,6 @@ fn test_app_with_mcp_config(path: std::path::PathBuf) -> TestApp {
         None,
         Vec::new(),
         Some(path),
-    )
-}
-
-fn test_app_with_image(image: Arc<dyn ImagePort>) -> TestApp {
-    test_app_full_services(
-        Arc::new(EmptyModel),
-        ApiLimits::default(),
-        None,
-        Vec::new(),
-        None,
-        Some(image),
     )
 }
 

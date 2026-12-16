@@ -37,7 +37,7 @@ fn append_chat_line_keeps_header_and_round_trips() {
 }
 
 #[test]
-fn expression_files_do_not_show_up_as_characters() {
+fn legacy_expression_files_do_not_show_up_as_characters() {
     let root = std::env::temp_dir().join(format!("dimworld-store-{}", Uuid::new_v4()));
     let store = Store::new(&root).unwrap();
     store
@@ -47,13 +47,14 @@ fn expression_files_do_not_show_up_as_characters() {
             ..Default::default()
         })
         .unwrap();
-    let set = CharacterExpressions::empty("白石凛");
-    store.save_expressions(&set).unwrap();
+    std::fs::write(
+        store.characters_dir().join("白石凛.expressions.json"),
+        b"{}",
+    )
+    .unwrap();
     let cards = store.list_characters().unwrap();
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0].name, "白石凛");
-    let loaded = store.load_expressions("白石凛").unwrap();
-    assert_eq!(loaded.items.len(), 10);
     let _ = std::fs::remove_dir_all(&root);
 }
 

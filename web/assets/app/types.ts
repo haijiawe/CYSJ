@@ -442,18 +442,6 @@ export interface QuickReply {
   [key: string]: unknown;
 }
 
-export interface ExpressionItem {
-  emotion?: string;
-  url?: string;
-  [key: string]: unknown;
-}
-
-export interface ExpressionSet {
-  character_id?: string;
-  items?: ExpressionItem[];
-  [key: string]: unknown;
-}
-
 export interface ContextStats {
   total_tokens?: number;
   system_tokens?: number;

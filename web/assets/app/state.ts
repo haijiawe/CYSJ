@@ -8,7 +8,6 @@ import type {
   ChatSettings,
   ContextInfo,
   CustomPromptEntry,
-  ExpressionSet,
   GlobalSettings,
   GroupRecord,
   GroupSession,
@@ -75,7 +74,6 @@ export interface AppState {
   modelCatalogDefault: string;
   modelCatalogCurrent: string;
   usage: Usage | null;
-  expressions: ExpressionSet[];
   readonly groupSession: GroupSession | null;
   chatSettings: ChatSettings;
   customPromptDraft: CustomPromptEntry[] | null;
@@ -139,8 +137,6 @@ export const state: AppState = {
   modelCatalogDefault: "",
   modelCatalogCurrent: "",
   usage: null,
-  /// 每个角色的表情差分集；启动时一次拉全，聊天头像按消息情绪取图。
-  expressions: [],
   /// 后台群聊最近载入的会话快照；由共享 group-session 模块写入。
   get groupSession() {
     return getGroupSession();
