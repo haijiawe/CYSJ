@@ -504,6 +504,32 @@ async fn static_pages_cache_validation_and_compression() {
         "no-cache"
     );
 
+    // 静态资源支持 Range，可被音频/视频和断点读取复用。
+    let ranged = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/dist/app.js")
+                .header("range", "bytes=0-9")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ranged.status(), StatusCode::PARTIAL_CONTENT);
+    let content_range = ranged
+        .headers()
+        .get(header::CONTENT_RANGE)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(content_range.starts_with("bytes 0-9/"), "{content_range}");
+    assert_eq!(
+        ranged.headers().get(header::ACCEPT_RANGES).unwrap(),
+        "bytes"
+    );
+
     // 源码文件可以被构建读取，但不能从静态目录直接下发。
     std::fs::write(web.join("assets/app.ts"), "export const probe = 1;\n").unwrap();
     for uri in ["/assets/app.ts", "/assets/app.ts?v=1", "/assets/app%2Ets"] {

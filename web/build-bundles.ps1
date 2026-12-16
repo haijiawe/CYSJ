@@ -105,4 +105,29 @@ finally {
     Remove-Item -LiteralPath $baseCss -Force -ErrorAction SilentlyContinue
 }
 
-Get-ChildItem $dist -File | Sort-Object Name | Select-Object Name, Length
+Add-Type -AssemblyName System.IO.Compression
+
+function Get-GzipBytes {
+    param([byte[]]$Bytes)
+    $memory = [System.IO.MemoryStream]::new()
+    $gzip = [System.IO.Compression.GZipStream]::new($memory, [System.IO.Compression.CompressionMode]::Compress, $true)
+    $gzip.Write($Bytes, 0, $Bytes.Length)
+    $gzip.Dispose()
+    try { return $memory.Length } finally { $memory.Dispose() }
+}
+
+$totalRaw = 0L
+$totalGzip = 0L
+$summary = foreach ($file in Get-ChildItem $dist -Recurse -File | Sort-Object FullName) {
+    $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+    $gzipBytes = Get-GzipBytes -Bytes $bytes
+    $totalRaw += $bytes.Length
+    $totalGzip += $gzipBytes
+    [pscustomobject]@{
+        Name = $file.FullName.Substring($dist.Length + 1).Replace('\', '/')
+        RawKB = [math]::Round($bytes.Length / 1KB, 1)
+        GzipKB = [math]::Round($gzipBytes / 1KB, 1)
+    }
+}
+$summary | Format-Table -AutoSize | Out-String | Write-Output
+"Total: raw {0:N1} KB, gzip {1:N1} KB" -f ($totalRaw / 1KB), ($totalGzip / 1KB) | Write-Output

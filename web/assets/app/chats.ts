@@ -1,5 +1,5 @@
 // 工作台 · 会话列表、搜索、加载与增删改
-import { errorMessage, escapeHtml,
+import { errorMessage, escapeAttr, escapeHtml,
   getJSON,
   getJSONWithMeta,
   postJSON,
@@ -15,6 +15,7 @@ import { renderCharacters, selectCharacter } from "./characters.ts";
 import { renderAll, renderChatHeader } from "./render.ts";
 import { renderMessages, scrollMessagesToBottom } from "./messages.ts";
 import { refreshContext } from "./context.ts";
+import { openModal } from "./modal.ts";
 
 interface Greeting {
   label: string;
@@ -189,30 +190,59 @@ export async function loadEarlierMessages(): Promise<boolean> {
 
 export async function renameCurrentChat() {
   if (!state.character || !state.chatId) return;
-  const name = prompt("新的会话名", state.chatId);
-  if (!name?.trim() || name.trim() === state.chatId) return;
-  try {
-    const result = await postJSON<{ chat_id: string }>(
-      `api/chats/${encodeURIComponent(state.character.id)}/${encodeURIComponent(state.chatId)}/rename`,
-      { name: name.trim() },
-    );
-    await loadChat(state.character.id, result.chat_id);
-    toast("会话已重命名");
-  } catch (err: unknown) { toast(`重命名失败：${err instanceof Error ? errorMessage(err) : String(err)}`, true); }
+  const currentId = state.chatId;
+  const characterId = state.character.id;
+  openModal({
+    title: "重命名会话",
+    body: `<label class="field"><span>新的会话名</span><input id="renameChatInput" type="text" value="${escapeAttr(currentId)}" maxlength="80" autocomplete="off"></label>`,
+    confirmText: "重命名",
+    onOpen: () => {
+      const input = $("#renameChatInput") as HTMLInputElement | null;
+      input?.focus();
+      input?.select();
+    },
+    onConfirm: async () => {
+      const input = $("#renameChatInput") as HTMLInputElement | null;
+      const name = input?.value.trim() || "";
+      if (!name) throw new Error("会话名不能为空");
+      if (name === currentId) return;
+      try {
+        const result = await postJSON<{ chat_id: string }>(
+          `api/chats/${encodeURIComponent(characterId)}/${encodeURIComponent(currentId)}/rename`,
+          { name },
+        );
+        await loadChat(characterId, result.chat_id);
+        toast("会话已重命名");
+      } catch (err: unknown) {
+        throw new Error(`重命名失败：${errorMessage(err)}`);
+      }
+    },
+  });
 }
 
 export async function deleteCurrentChat() {
   if (!state.character || !state.chatId) return;
-  if (!confirm(`删除会话「${state.chatId}」？消息和向量索引都会移除，且不可恢复。`)) return;
-  try {
-    await getJSON(
-      `api/chats/${encodeURIComponent(state.character.id)}/${encodeURIComponent(state.chatId)}`,
-      { method: "DELETE" },
-    );
-    const remaining = (state.chats || []).filter((id) => id !== state.chatId);
-    await loadChat(state.character.id, remaining[0] || "default");
-    toast("会话已删除");
-  } catch (err: unknown) { toast(`删除失败：${err instanceof Error ? errorMessage(err) : String(err)}`, true); }
+  const currentId = state.chatId;
+  const characterId = state.character.id;
+  openModal({
+    title: "删除会话",
+    body: `<p>删除会话「${escapeHtml(currentId)}」？消息和向量索引都会移除，且不可恢复。</p>`,
+    confirmText: "删除",
+    danger: true,
+    onConfirm: async () => {
+      try {
+        await getJSON(
+          `api/chats/${encodeURIComponent(characterId)}/${encodeURIComponent(currentId)}`,
+          { method: "DELETE" },
+        );
+        const remaining = (state.chats || []).filter((id) => id !== currentId);
+        await loadChat(characterId, remaining[0] || "default");
+        toast("会话已删除");
+      } catch (err: unknown) {
+        throw new Error(`删除失败：${errorMessage(err)}`);
+      }
+    },
+  });
 }
 
 export async function toggleHiddenChat() {
