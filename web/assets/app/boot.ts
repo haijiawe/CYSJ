@@ -14,7 +14,8 @@ import {
   resetPromptOrder,
 } from "./presets.ts";
 import { persistSettings, saveActorSettings } from "./settings.ts";
-import { loadCharacters, renderCharacters, selectCharacter } from "./characters.ts";
+import { loadCharacters, renderCharacters, selectCharacter, CHARACTER_PAGE_SIZE } from "./characters.ts";
+import { expandPage } from "./list-paging.ts";
 import { openLineagePanel } from "./lineage.ts";
 import { openSnapshotsPanel } from "./snapshots.ts";
 import {
@@ -38,8 +39,9 @@ import {
   renameCurrentChat,
 } from "./chats.ts";
 import { showEmptyChat, renderMessages } from "./messages.ts";
-import { closeModal, handleMessageAction, openModal } from "./actions.ts";
-import { renderCharacterInspector, refreshActorModelMeta, toggleWorld, openWorldbookForCurrentSession } from "./inspector.ts";
+import { handleMessageAction } from "./actions.ts";
+import { closeModal, openModal } from "./modal.ts";
+import { renderCharacterInspector, renderWorld, refreshActorModelMeta, toggleWorld, openWorldbookForCurrentSession } from "./inspector.ts";
 import { openCharacterCardEditor } from "./card-editor.ts";
 import { loadModelCatalog } from "./models.ts";
 import { renderAll } from "./render.ts";
@@ -111,7 +113,13 @@ export function bind() {
     if (cardButton) openCharacterCardEditor().catch((err: unknown) => toast(errorMessage(err), true));
   });
   $("#charList").addEventListener("click", (event: MouseEvent) => {
-    const card = (event.target as HTMLElement).closest(".char");
+    const target = event.target as HTMLElement;
+    if (target.closest("[data-more-list='characters']")) {
+      expandPage("characters", CHARACTER_PAGE_SIZE);
+      renderCharacters();
+      return;
+    }
+    const card = target.closest(".char");
     if (!card) return;
     if (state.sceneMode === "group") {
       selectSceneSpeaker(card.dataset.characterId || "");
@@ -339,7 +347,13 @@ export function bind() {
   $("#managePersonaBtn").addEventListener("click", openPersonaManager);
 
   $("#worldList").addEventListener("click", (event: MouseEvent) => {
-    const toggle = (event.target as HTMLElement).closest("[data-world-toggle]");
+    const target = event.target as HTMLElement;
+    if (target.closest("[data-more-list='world-entries']")) {
+      expandPage("world-entries", 30);
+      renderWorld();
+      return;
+    }
+    const toggle = target.closest("[data-world-toggle]");
     if (toggle) toggleWorld(Number(toggle.dataset.worldToggle)).catch((err: unknown) => toast(errorMessage(err), true));
   });
   $("#worldEditorBtn")?.addEventListener("click", () => openWorldbookForCurrentSession());

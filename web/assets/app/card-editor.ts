@@ -6,7 +6,7 @@
 import { errorMessage, escapeAttr, escapeHtml, getJSON, putJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { openModal } from "./actions.ts";
+import { openModal } from "./modal.ts";
 import { renderCharacterInspector } from "./inspector.ts";
 import { renderCharacters } from "./characters.ts";
 import { refreshContext } from "./context.ts";

@@ -9,6 +9,7 @@ import { greetingList } from "./chats.ts";
 import { renderChatHeader } from "./render.ts";
 import { refreshContext, renderRailContext } from "./context.ts";
 import { openWorldbookEditor } from "./worldbook.ts";
+import { pageItems } from "./list-paging.ts";
 import type { WorldEntry, WorldRecord } from "./types.ts";
 
 const EFFORT_LABELS: Record<string, string> = {
@@ -261,7 +262,11 @@ export function renderWorld() {
     renderWorldParams();
     return;
   }
-  list.innerHTML = entries.map((entry) => {
+  const page = pageItems("world-entries", state.character.id, entries, 30);
+  const more = page.more
+    ? `<button class="ghost-btn list-more-btn" type="button" data-more-list="world-entries">显示更多（还有 ${page.more} 条）</button>`
+    : "";
+  list.innerHTML = page.visible.map((entry) => {
     const on = !entry.disable && !disabled.has(Number(entry.uid));
     const keys = (entry.key || []).join(" / ");
     const title = entry.comment || (entry.key || [])[0] || `条目 ${entry.uid}`;
@@ -274,7 +279,7 @@ export function renderWorld() {
           </div>
           ${entry.disable ? '<span class="world-badge">角色卡禁用</span>' : `<span class="switch${on ? " on" : ""}" role="switch" aria-checked="${on}" data-world-toggle="${entry.uid}"></span>`}
         </div>`;
-  }).join("");
+  }).join("") + more;
   renderWorldParams();
 }
 

@@ -7,7 +7,10 @@ import { loadChat } from "./chats.ts";
 import { renderAll } from "./render.ts";
 import { showEmptyChat } from "./messages.ts";
 import { stopGeneration } from "./generate.ts";
+import { pageItems } from "./list-paging.ts";
 import type { CharacterCard } from "./types.ts";
+
+const CHARACTER_PAGE_SIZE = 24;
 
 export function renderCharacters() {
   const list = $("#charList");
@@ -57,7 +60,18 @@ export function renderCharacters() {
   const activeId = state.sceneMode === "group"
     ? state.sceneSpeakerId
     : state.character?.id;
-  list.innerHTML = filtered.map((card) => {
+  const activeIndex = filtered.findIndex((card) => card.id === activeId);
+  const page = pageItems(
+    "characters",
+    `${scene?.id || ""}\u0000${query}`,
+    filtered,
+    CHARACTER_PAGE_SIZE,
+    activeIndex,
+  );
+  const more = page.more
+    ? `<button class="ghost-btn list-more-btn" type="button" data-more-list="characters">显示更多（还有 ${page.more} 位）</button>`
+    : "";
+  list.innerHTML = page.visible.map((card) => {
     const active = activeId === card.id ? " active" : "";
     const url = avatarUrl(card);
     const avatar = url
@@ -72,8 +86,10 @@ export function renderCharacters() {
           </span>
           <span class="char-meta">${escapeHtml((card.tags || [])[0] || "")}</span>
         </button>`;
-  }).join("");
+  }).join("") + more;
 }
+
+export { CHARACTER_PAGE_SIZE };
 
 export async function loadCharacters(autoSelect = true) {
   const cards = await getJSON<CharacterCard[]>("api/characters");

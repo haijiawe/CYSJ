@@ -1153,3 +1153,6 @@ textarea.field-input{resize:vertical;min-height:60px}
 .snapshot-open:hover{border-color:rgba(143,130,112,.3);background:rgba(143,130,112,.06)}
 .snapshot-when{font-size:13px}
 .snapshot-size{color:var(--t-dim);font-size:10px;letter-spacing:.04em}
+
+/* 长列表分批显示：贴在列表尾部，不抢列表本身的样式。 */
+.list-more-btn{width:100%;margin-top:8px;flex:0 0 auto}

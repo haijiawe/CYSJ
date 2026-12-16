@@ -7,6 +7,8 @@ $assets = Join-Path $root 'assets'
 $dist = Join-Path $assets 'dist'
 $esbuildVersion = '0.25.0'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
+$chunkDir = Join-Path $dist 'chunks'
+if (Test-Path -LiteralPath $chunkDir) { Remove-Item -LiteralPath $chunkDir -Recurse -Force }
 
 function Invoke-Esbuild {
     param([string[]]$Arguments)
@@ -23,10 +25,11 @@ Invoke-Esbuild @(
     '--external:../dist/backstage.js*', '--external:../dist/agent.bundle.js*',
     '--outfile=assets/dist/app.bundle.js'
 )
+# Agent 入口拆成主包 + 懒加载分块：语音、项目值守、团队工作板只在首次点击时加载。
 Invoke-Esbuild @(
-    'assets/agent.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
+    'assets/agent.ts', '--bundle', '--splitting', '--format=esm', '--minify', '--target=es2020',
     '--charset=utf8', '--legal-comments=none',
-    '--outfile=assets/dist/agent.bundle.js'
+    '--outdir=assets/dist', '--entry-names=[name].bundle', '--chunk-names=chunks/[name]-[hash]'
 )
 Invoke-Esbuild @(
     'assets/browser.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',

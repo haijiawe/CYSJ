@@ -15,7 +15,7 @@ import { renderPersona } from "./settings.ts";
 import { loadCharacters } from "./characters.ts";
 import { loadChat, loadRecentChats, toggleHiddenChat } from "./chats.ts";
 import { renderQuickStrip } from "./render.ts";
-import { closeModal, openModal } from "./actions.ts";
+import { closeModal, openModal } from "./modal.ts";
 import type { Persona } from "./types.ts";
 
 interface BackupRecord {

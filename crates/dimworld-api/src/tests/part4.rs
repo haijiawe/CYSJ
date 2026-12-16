@@ -504,6 +504,18 @@ async fn static_pages_cache_validation_and_compression() {
         "no-cache"
     );
 
+    // 源码文件可以被构建读取，但不能从静态目录直接下发。
+    std::fs::write(web.join("assets/app.ts"), "export const probe = 1;\n").unwrap();
+    for uri in ["/assets/app.ts", "/assets/app.ts?v=1", "/assets/app%2Ets"] {
+        let source = app
+            .router
+            .clone()
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(source.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+
     std::fs::remove_dir_all(web).ok();
 }
 

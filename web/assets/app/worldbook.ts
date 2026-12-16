@@ -3,7 +3,8 @@
 // 右栏的“世界”页负责本场开关；这里编辑的是某一本世界书的完整条目。
 // 表单只覆盖常用字段，条目上未知的扩展字段会在保存时原样带回。
 import { errorMessage, escapeAttr, escapeHtml, getJSON, postJSON, putJSON, toast } from "./api.ts";
-import { openModal } from "./actions.ts";
+import { openModal } from "./modal.ts";
+import { expandPage, pageItems } from "./list-paging.ts";
 import { $ } from "./dom.ts";
 import { state } from "./state.ts";
 import type { WorldEntry, WorldRecord } from "./types.ts";
@@ -254,7 +255,12 @@ function renderList(): void {
     list.innerHTML = `<div class="wb-empty"><b>没有匹配的条目</b><span>换个标题、关键词或正文词试试。</span></div>`;
     return;
   }
-  list.innerHTML = visible.map((draft) => {
+  const selectedIndex = visible.findIndex((draft) => draft.mapKey === editor!.selectedKey);
+  const page = pageItems("worldbook", `${editor.bookName}\u0000${query}`, visible, 50, selectedIndex);
+  const more = page.more
+    ? `<button class="ghost-btn list-more-btn" type="button" data-wb-more>显示更多（还有 ${page.more} 条）</button>`
+    : "";
+  list.innerHTML = page.visible.map((draft) => {
     const entry = draft.entry;
     const badges = [
       entry.constant ? '<span class="wb-badge">常驻</span>' : "",
@@ -267,7 +273,7 @@ function renderList(): void {
         <span class="wb-row-keys">${escapeHtml(entryKeys(entry))}</span>
         <span class="wb-row-meta">${escapeHtml(positionLabel(entry.position))}${badges}</span>
       </button>`;
-  }).join("");
+  }).join("") + more;
 }
 
 function updateRow(mapKey: string): void {
@@ -609,6 +615,11 @@ function bindEditorEvents(): void {
   root.addEventListener("click", (event: MouseEvent) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    if (target.closest("[data-wb-more]")) {
+      expandPage("worldbook", 50);
+      renderList();
+      return;
+    }
     const entryButton = target.closest<HTMLElement>("[data-wb-entry]");
     if (entryButton) {
       selectEntry(entryButton.dataset.wbEntry || "");

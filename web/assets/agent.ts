@@ -78,9 +78,6 @@ import {
   resolveImageSrc,
   stripImageTokens,
 } from "./agent-media.ts";
-import { initAgentVoice } from "./agent-voice.ts";
-import { initAgentWatch } from "./agent-watch.ts";
-import { initAgentBoard } from "./agent-board.ts";
 import { initThemePicker, THEMES, cycleTheme } from "./theme.ts";
 import "./agent-media-status.ts";
 import type {
@@ -516,9 +513,56 @@ function updatePermissionSummary() {
   renderSuggestionAvailability();
 }
 
+let mcpStatusPromise: Promise<void> | null = null;
+function ensureMcpStatusLoaded(): Promise<void> {
+  if (!mcpStatusPromise) mcpStatusPromise = loadMcpStatus();
+  return mcpStatusPromise;
+}
+
+/** 首次悬浮/聚焦时预取、首次点击时初始化；初始化完成后重放这次点击。 */
+function lazyClickInit(id: string, init: () => Promise<void>) {
+  const button = document.getElementById(id);
+  if (!button) return;
+  let ready = false;
+  let initPromise: Promise<void> | null = null;
+  let replaying = false;
+  const ensure = () => {
+    if (!initPromise) {
+      initPromise = init().catch((err: unknown) => {
+        initPromise = null;
+        throw err;
+      });
+    }
+    return initPromise;
+  };
+  const preload = () => {
+    if (!ready) void ensure().then(() => { ready = true; }).catch(() => {});
+  };
+  button.addEventListener("pointerenter", preload, { once: true });
+  button.addEventListener("focus", preload, { once: true });
+  button.addEventListener("click", (event) => {
+    if (ready) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (replaying) return;
+    replaying = true;
+    void ensure()
+      .then(() => {
+        ready = true;
+        replaying = false;
+        button.click();
+      })
+      .catch((err: unknown) => {
+        replaying = false;
+        toast(`模块加载失败：${err instanceof Error ? err.message : String(err)}`, true);
+      });
+  });
+}
+
 function openSettings(section: string) {
   if (!el.settingsDialog) return;
   if (!el.settingsDialog.open) el.settingsDialog.showModal();
+  if (section) void ensureMcpStatusLoaded();
   if (!section) return;
   const target = section === "tools"
     ? $("toolsSection")
@@ -1276,8 +1320,18 @@ async function init() {
   bind();
   initThemePicker();
   setPermissionMode(loadPermissionMode(), false);
-  initAgentWatch();
-initAgentBoard();
+  lazyClickInit("agentWatchBtn", async () => {
+    const mod = await import("./agent-watch.ts");
+    mod.initAgentWatch();
+  });
+  lazyClickInit("agentBoardBtn", async () => {
+    const mod = await import("./agent-board.ts");
+    mod.initAgentBoard();
+  });
+  lazyClickInit("agentVoiceBtn", async () => {
+    const mod = await import("./agent-voice.ts");
+    mod.initAgentVoice(agentVoiceBridge);
+  });
   if (new URLSearchParams(window.location.search).get("pane") === "browser") {
     setBrowserDock(true);
   }
@@ -1291,7 +1345,9 @@ initAgentBoard();
     composerObserver = new ResizeObserver(() => autosizeGoal());
     composerObserver.observe(el.composer);
   }
-  await Promise.all([loadTools(), loadMcpStatus(), loadHistory(), refreshRoleSettings()]);
+  await Promise.all([loadTools(), loadHistory(), refreshRoleSettings()]);
+  // MCP 状态不阻塞首屏；空闲后再补，打开设置时也会立即补拉。
+  window.setTimeout(() => void ensureMcpStatusLoaded(), 800);
 }
 
 const agentVoiceBridge = {
@@ -1310,6 +1366,5 @@ const agentVoiceBridge = {
 };
 
 window.__cysjAgentVoiceBridge = agentVoiceBridge;
-initAgentVoice(agentVoiceBridge);
 
 void init();

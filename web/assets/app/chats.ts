@@ -78,7 +78,8 @@ export async function performChatSearch(query: string) {
 export async function loadRecentChats() {
   try {
     state.recentChats = await getJSON<RecentChatHit[]>("api/chats/recent?limit=8");
-  } catch {
+  } catch (err: unknown) {
+    console.warn("读取最近会话失败，使用空列表", err);
     state.recentChats = [];
   }
   renderRecentChats();
@@ -132,10 +133,10 @@ export async function loadChat(
     `${chatPath(characterId, state.chatId)}?tail=${CHAT_WINDOW}`,
   );
   state.chatRevision = response.headers.get("etag");
-  const settingsResult = await getJSONWithMeta<ChatSettings>(settingsPath(characterId, state.chatId)).catch(() => ({
-    data: {} as ChatSettings,
-    response: null,
-  }));
+  const settingsResult = await getJSONWithMeta<ChatSettings>(settingsPath(characterId, state.chatId)).catch((err: unknown) => {
+    console.warn("读取聊天设置失败，使用默认设置", err);
+    return { data: {} as ChatSettings, response: null };
+  });
   const chatSettings = settingsResult.data;
   state.chatSettingsRevision = settingsResult.response?.headers.get("etag") || null;
   const loaded: ChatRecord = { header: page.header, messages: page.messages };
@@ -147,7 +148,10 @@ export async function loadChat(
   state.customPromptDraft = null;
   state.context = null;
   if (!skipChatList) {
-    state.chats = await getJSON<string[]>(`api/characters/${encodeURIComponent(characterId)}/chats`).catch(() => state.chats);
+    state.chats = await getJSON<string[]>(`api/characters/${encodeURIComponent(characterId)}/chats`).catch((err: unknown) => {
+      console.warn("读取会话列表失败，保留现有列表", err);
+      return state.chats;
+    });
   }
   if (state.scene?.type === "character" && state.scene.characterId === characterId) {
     state.sceneChats = state.chats;

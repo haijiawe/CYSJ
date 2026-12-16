@@ -46,7 +46,8 @@ import { loadDuplicateHint, mergeDuplicates } from "./scene-duplicates.ts";
 import { CHAT_WINDOW, loadChat, newChat } from "./chats.ts";
 import { setStreaming } from "./generate.ts";
 import { composerInstruction, composerPerspective } from "./composer-controls.ts";
-import { closeModal, openModal } from "./actions.ts";
+import { closeModal, openModal } from "./modal.ts";
+import { expandPage, pageItems } from "./list-paging.ts";
 import { patchMessageRow, renderGroupMessages, renderReasoning, revealStreaming, scrollMessagesToBottom, followStreamingScroll, cameraHtml } from "./messages.ts";
 import { renderMindPanel } from "./mind.ts";
 
@@ -184,7 +185,18 @@ function renderSceneList() {
     }</span></div>`;
     return;
   }
-  list.innerHTML = scenes.map((scene) => {
+  const activeIndex = scenes.findIndex((scene) => scene.id === state.scene?.id);
+  const page = pageItems(
+    "scenes",
+    state.activeWorld || UNBOUND,
+    scenes,
+    20,
+    activeIndex,
+  );
+  const more = page.more
+    ? `<button class="ghost-btn list-more-btn" type="button" data-more-list="scenes">显示更多（还有 ${page.more} 个）</button>`
+    : "";
+  list.innerHTML = page.visible.map((scene) => {
     const active = state.scene?.id === scene.id ? " active" : "";
     const kind = scene.mode === "group" ? "多人" : "单人";
     return `<button class="scene-item${active}" data-scene-id="${escapeAttr(scene.id)}" type="button">
@@ -195,7 +207,7 @@ function renderSceneList() {
       </span>
       <span class="scene-arrow" aria-hidden="true">${scene.completed ? '<span class="scene-done" title="已走完">✓</span>' : ""}›</span>
     </button>`;
-  }).join("");
+  }).join("") + more;
   requestAnimationFrame(() => {
     list.querySelector(".scene-item.active")?.scrollIntoView({ block: "nearest" });
   });
@@ -376,7 +388,10 @@ export async function refreshSceneCast() {
   if (scene.type === "group") state.sceneMode = "group";
   renderSceneNav();
   if ((scene.castIds?.length || 0) > previousCast) {
-    // 新来客追加在 cast 末尾；左栏可视区只放得下三四人，主动滚到新条目。
+    // 新来客追加在 cast 末尾，可能落在分页线以后；先展开再滚动过去。
+    expandPage("characters", 9999);
+    renderCharacters();
+    // 左栏可视区只放得下三四人，主动滚到新条目。
     requestAnimationFrame(() => {
       $("#charList .char:last-child")?.scrollIntoView({ block: "nearest" });
     });
@@ -877,6 +892,11 @@ function bindSceneNav() {
   $("#sceneList")?.addEventListener("click", (event: Event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    if (target.closest("[data-more-list='scenes']")) {
+      expandPage("scenes", 20);
+      renderSceneList();
+      return;
+    }
     const button = target.closest<HTMLElement>("[data-scene-id]");
     if (!button) return;
     openScene(button.dataset.sceneId || "").catch((err: unknown) => toast(errorMessage(err), true));

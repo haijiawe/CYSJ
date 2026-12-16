@@ -7,7 +7,7 @@ import { errorMessage, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { loadChat } from "./chats.ts";
-import { closeModal, openModal } from "./actions.ts";
+import { closeModal, openModal } from "./modal.ts";
 
 export interface ChatSnapshot {
   id: string;

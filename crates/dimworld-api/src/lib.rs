@@ -1024,9 +1024,34 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .merge(media)
         .with_state(state)
         .fallback_service(ServeDir::new(web_dir))
+        .layer(middleware::from_fn(reject_source_files))
         .layer(middleware::from_fn(security_headers))
         .layer(middleware::from_fn(cache_headers))
         .layer(CompressionLayer::new())
+}
+
+/// 静态目录里可能同时放着前端源码（`.ts` 等），只应作为构建输入，
+/// 不允许浏览器直接下载；命中源码扩展名时按不存在处理。
+fn is_source_asset_path(path: &str) -> bool {
+    if path.starts_with("/api/") || path.starts_with("/media/") {
+        return false;
+    }
+    let decoded = path.to_ascii_lowercase().replace("%2e", ".");
+    let name = decoded
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    [".ts", ".tsx", ".mts", ".cts"]
+        .iter()
+        .any(|ext| name.ends_with(ext))
+}
+
+async fn reject_source_files(request: Request, next: Next) -> Response {
+    if is_source_asset_path(request.uri().path()) {
+        return (StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
+    next.run(request).await
 }
 
 /// 静态资源缓存策略：
