@@ -60,10 +60,20 @@ pub struct RunSearchHit {
 
 /// 取命中位置前后各 60 个字符。按字符而不是字节切，避免把中文劈开。
 fn excerpt(text: &str, needle: &str) -> Option<String> {
-    let haystack = text.to_lowercase();
-    let at = haystack.find(needle)?;
-    let start = haystack[..at].chars().count().saturating_sub(60);
-    let end = start + needle.chars().count() + 120;
+    let needle_lower = needle.to_lowercase();
+    let mut folded = String::new();
+    let mut origin = Vec::new();
+    for (char_index, ch) in text.chars().enumerate() {
+        for lower in ch.to_lowercase() {
+            folded.push(lower);
+            origin.push(char_index);
+        }
+    }
+    let byte_index = folded.find(&needle_lower)?;
+    let folded_char_index = folded[..byte_index].chars().count();
+    let hit_char = origin.get(folded_char_index).copied()?;
+    let start = hit_char.saturating_sub(60);
+    let end = hit_char + needle.chars().count() + 120;
     let chars: Vec<char> = text.chars().collect();
     let from = start.min(chars.len());
     let to = end.min(chars.len());
@@ -450,6 +460,14 @@ mod tests {
             compacted_steps: 0,
             child_usage: None,
         }
+    }
+
+    #[test]
+    fn excerpt_handles_expanding_lowercase_characters() {
+        let text = format!("{}İ{}", "前文".repeat(40), "中文轨迹片段".repeat(30));
+        let result = excerpt(&text, "中文").expect("应命中");
+        assert!(result.contains("中文轨迹片段"));
+        assert!(result.starts_with('…'));
     }
 
     #[test]

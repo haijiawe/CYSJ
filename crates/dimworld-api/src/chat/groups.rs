@@ -509,6 +509,7 @@ pub(crate) async fn update_group_message(
     Path((id, chat_id, index)): Path<(String, String, String)>,
     Json(body): Json<GroupMessageUpdate>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_group_chat_idle(&state, &id, &chat_id)?;
     let index = group_message_index(&index)?;
     let rules = state
         .engine
@@ -552,6 +553,7 @@ pub(crate) async fn delete_group_message(
     State(state): State<Arc<ApiState>>,
     Path((id, chat_id, index)): Path<(String, String, String)>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_group_chat_idle(&state, &id, &chat_id)?;
     let index = group_message_index(&index)?;
     let total = state
         .engine
@@ -574,6 +576,7 @@ pub(crate) async fn rollback_group_chat(
     Path((id, chat_id)): Path<(String, String)>,
     Json(body): Json<GroupRollbackRequest>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_group_chat_idle(&state, &id, &chat_id)?;
     let total = state
         .engine
         .store
@@ -721,6 +724,7 @@ pub(crate) async fn save_group_chat(
     Path((id, chat_id)): Path<(String, String)>,
     Json(chat): Json<ChatFile>,
 ) -> Result<Json<ChatWriteResponse>, ApiError> {
+    ensure_group_chat_idle(&state, &id, &chat_id)?;
     // 同单聊：只有「新输入的名字被 safe_id 改写后又撞上已有会话」才拦。
     let canonical = safe_id(&chat_id);
     if canonical != chat_id && state.engine.store.group_chat_exists(&id, &chat_id) {
@@ -765,6 +769,7 @@ pub(crate) async fn save_group_chat_settings(
     Path((id, chat_id)): Path<(String, String)>,
     Json(settings): Json<ChatSettings>,
 ) -> Result<Json<ChatSettings>, ApiError> {
+    ensure_group_chat_idle(&state, &id, &chat_id)?;
     let mut chat = state
         .engine
         .store
@@ -789,6 +794,7 @@ pub(crate) async fn rename_group_chat(
     Path((id, chat)): Path<(String, String)>,
     Json(body): Json<RenameRequest>,
 ) -> Result<Json<ChatIdResponse>, ApiError> {
+    ensure_group_chat_idle(&state, &id, &chat)?;
     let new_id = state
         .engine
         .store
@@ -804,6 +810,7 @@ pub(crate) async fn delete_group_chat(
     State(state): State<Arc<ApiState>>,
     Path((id, chat)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    ensure_group_chat_idle(&state, &id, &chat)?;
     if !state.engine.store.group_chat_exists(&id, &chat) {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,

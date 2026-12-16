@@ -97,12 +97,8 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
 }
 
 fn snippet(text: &str, needle: &str, max_chars: usize) -> String {
-    let lower = text.to_lowercase();
-    let needle = needle.to_lowercase();
-    let byte_index = lower.find(&needle);
     let total = text.chars().count();
-    let start_char = byte_index
-        .map(|index| text[..index].chars().count())
+    let start_char = crate::search_text::lowercase_char_index(text, needle)
         .unwrap_or(0)
         .saturating_sub(max_chars / 4);
     let end_char = (start_char + max_chars).min(total);

@@ -504,6 +504,72 @@ fn memory_lifecycle_moves_branches_and_cleans() {
 }
 
 #[test]
+fn backup_restore_roundtrip_with_messages_db() {
+    let root = std::env::temp_dir().join(format!("dimworld-db-backup-{}", Uuid::new_v4()));
+    let db = Arc::new(MessageDb::open(root.join("messages.db")).unwrap());
+    let store = Store::with_messages_db(&root, db).unwrap();
+    let mut chat = ChatFile::default();
+    chat.messages.push(ChatMessage::user("U", "备份前内容"));
+    store.save_chat("c", "default", &chat).unwrap();
+
+    let backup = store.create_backup("db-manual").unwrap();
+    assert!(store.backup_path(&backup.id).join("messages.db").exists());
+
+    let mut changed = ChatFile::default();
+    changed.messages.push(ChatMessage::user("U", "修改后内容"));
+    store.save_chat("c", "default", &changed).unwrap();
+    store.save_chat("c", "after", &changed).unwrap();
+
+    let safety = store.restore_backup(&backup.id).unwrap();
+    assert_eq!(safety.label, "restore-safety");
+    assert!(store.messages_db().is_some(), "恢复后应重新打开消息库");
+    assert_eq!(
+        store.load_chat("c", "default").unwrap().messages[0].mes,
+        "备份前内容"
+    );
+    assert_eq!(store.list_chats("c").unwrap(), vec!["default".to_string()]);
+    assert!(
+        store
+            .messages_db()
+            .unwrap()
+            .exists(ChatKind::Character, "c", "default")
+            .unwrap()
+    );
+    assert!(
+        fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .all(|entry| !entry.file_name().to_string_lossy().starts_with(".restore-")),
+        "恢复完成后不应残留临时目录"
+    );
+
+    let mut newest = ChatFile::default();
+    newest.messages.push(ChatMessage::user("U", "恢复后继续写"));
+    store.save_chat("c", "default", &newest).unwrap();
+    assert_eq!(
+        store.load_chat("c", "default").unwrap().messages[0].mes,
+        "恢复后继续写"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn generation_active_detects_held_lease() {
+    let root = std::env::temp_dir().join(format!("dimworld-lease-active-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    assert!(!store.generation_active("chat", "c", "default").unwrap());
+    let lease = store
+        .try_lock_generation("chat", "c", "default")
+        .unwrap()
+        .expect("应拿到租约");
+    assert!(store.generation_active("chat", "c", "default").unwrap());
+    assert!(!store.generation_active("chat", "c", "other").unwrap());
+    drop(lease);
+    assert!(!store.generation_active("chat", "c", "default").unwrap());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn backup_restore_and_chat_import_roundtrip() {
     let root = std::env::temp_dir().join(format!("dimworld-backup-{}", Uuid::new_v4()));
     let store = Store::new(&root).unwrap();

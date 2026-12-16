@@ -2,6 +2,46 @@
 
 use super::*;
 
+/// 生成期间禁止改动会话正文/设置：流式收尾会基于生成开始时的整份会话回写，
+/// 中途编辑、删除或回滚会被旧快照覆盖。所有改会话的接口统一先过这道闸。
+pub(crate) fn ensure_chat_idle(
+    state: &ApiState,
+    character: &str,
+    chat_id: &str,
+) -> Result<(), ApiError> {
+    if state
+        .engine
+        .store
+        .generation_active("chat", character, chat_id)
+        .map_err(ApiError::from_store)?
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "这个会话正在生成，请等当前回复完成后再试",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn ensure_group_chat_idle(
+    state: &ApiState,
+    group_id: &str,
+    chat_id: &str,
+) -> Result<(), ApiError> {
+    if state
+        .engine
+        .store
+        .generation_active("group", group_id, chat_id)
+        .map_err(ApiError::from_store)?
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "这个群聊正在生成，请等当前回复完成后再试",
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct MessageUpdate {
     mes: String,
@@ -136,6 +176,7 @@ pub(crate) async fn set_message_story_day(
     Path((character, chat, index)): Path<(String, String, String)>,
     Json(body): Json<StoryDayUpdate>,
 ) -> Result<Json<ChatFile>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     let index = resolve_message_index(&state, &character, &chat, &index)?;
     let chat = state
         .engine
@@ -158,6 +199,7 @@ pub(crate) async fn update_message(
     Path((character, chat, index)): Path<(String, String, String)>,
     Json(body): Json<MessageUpdate>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     let chat_id = chat.clone();
     let index = resolve_message_index(&state, &character, &chat_id, &index)?;
     let rules = state
@@ -203,6 +245,7 @@ pub(crate) async fn batch_update_messages(
     Path((character, chat_id)): Path<(String, String)>,
     Json(body): Json<BatchMessageEdits>,
 ) -> Result<Json<ChatFile>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat_id)?;
     if body.updates.is_empty() || body.updates.len() > 200 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -260,6 +303,7 @@ pub(crate) async fn delete_message(
     State(state): State<Arc<ApiState>>,
     Path((character, chat, index)): Path<(String, String, String)>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     let chat_id = chat.clone();
     let index = resolve_message_index(&state, &character, &chat_id, &index)?;
     let chat = state
@@ -288,6 +332,7 @@ pub(crate) async fn rollback_chat(
     Path((character, chat)): Path<(String, String)>,
     Json(body): Json<RollbackRequest>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     let chat_id = chat.clone();
     let index = resolve_request_index(
         &state,
@@ -323,6 +368,7 @@ pub(crate) async fn restore_chat_snapshot(
     State(state): State<Arc<ApiState>>,
     Path((character, chat, snapshot)): Path<(String, String, String)>,
 ) -> Result<Json<ChatFile>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     let chat_id = chat.clone();
     let chat = state
         .engine
@@ -350,6 +396,7 @@ pub(crate) async fn append_system_message(
     Path((character, chat_id)): Path<(String, String)>,
     Json(body): Json<SystemMessageRequest>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat_id)?;
     if body.text.trim().is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "旁白正文不能为空"));
     }
@@ -378,6 +425,7 @@ pub(crate) async fn append_group_system_message(
     Path((group_id, chat_id)): Path<(String, String)>,
     Json(body): Json<SystemMessageRequest>,
 ) -> Result<Json<ChatFile>, ApiError> {
+    ensure_group_chat_idle(&state, &group_id, &chat_id)?;
     if body.text.trim().is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "旁白正文不能为空"));
     }
@@ -410,6 +458,7 @@ pub(crate) async fn set_swipe(
     Path((character, chat, index)): Path<(String, String, String)>,
     Json(body): Json<SwipeUpdate>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     let chat_id = chat.clone();
     let index = resolve_message_index(&state, &character, &chat_id, &index)?;
     let (message, total) = state
@@ -437,6 +486,7 @@ pub(crate) async fn add_swipe(
     Path((character, chat, index)): Path<(String, String, String)>,
     Json(body): Json<NewSwipe>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     if body.text.trim().is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "swipe 正文不能为空"));
     }
@@ -463,6 +513,7 @@ pub(crate) async fn delete_swipe(
     State(state): State<Arc<ApiState>>,
     Path((character, chat, index, swipe)): Path<(String, String, String, usize)>,
 ) -> Result<Json<MessageWriteResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     let chat_id = chat.clone();
     let index = resolve_message_index(&state, &character, &chat_id, &index)?;
     let (message, total) = state
@@ -527,6 +578,7 @@ pub(crate) async fn add_bookmark(
     Path((character, chat_id)): Path<(String, String)>,
     Json(body): Json<NewBookmark>,
 ) -> Result<Json<BookmarksResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat_id)?;
     let index = resolve_request_index(
         &state,
         &character,
@@ -602,6 +654,7 @@ pub(crate) async fn remove_bookmark(
     State(state): State<Arc<ApiState>>,
     Path((character, chat_id, bookmark)): Path<(String, String, String)>,
 ) -> Result<Json<BookmarksResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat_id)?;
     let mut chat = state
         .engine
         .store
@@ -695,6 +748,7 @@ pub(crate) async fn save_chat(
     Path((character, chat_id)): Path<(String, String)>,
     Json(chat): Json<ChatFile>,
 ) -> Result<Json<ChatWriteResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat_id)?;
     // 会话 ID 会过 safe_id：符号被丢掉、空格变下划线。前端回写的是磁盘上的
     // 名字，所以走进下面这个分支的一定是「人刚输入的新名字」——如果它清洗后
     // 撞上一个已存在的会话，就是在覆盖别人的记录，报冲突而不是闷头写。
@@ -735,6 +789,7 @@ pub(crate) async fn rename_chat(
     Path((character, chat)): Path<(String, String)>,
     Json(body): Json<RenameRequest>,
 ) -> Result<Json<ChatIdResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     let new_id = state
         .engine
         .store
@@ -750,6 +805,7 @@ pub(crate) async fn delete_chat(
     State(state): State<Arc<ApiState>>,
     Path((character, chat)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    ensure_chat_idle(&state, &character, &chat)?;
     state
         .engine
         .store

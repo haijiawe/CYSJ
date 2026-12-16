@@ -1374,3 +1374,96 @@ async fn generate_falls_back_when_upstream_rejects_expression_tool() {
         "工具不可用时退回关键词情绪推断"
     );
 }
+
+#[tokio::test]
+async fn chat_mutations_are_rejected_while_generation_lease_is_held() {
+    let app = new_lyra_app(Arc::new(EmptyModel));
+    seed_chat(
+        &app,
+        vec![dimworld_domain::ChatMessage::user("user", "原文")],
+    );
+    let chat_lease = app
+        .store
+        .try_lock_generation("chat", "lyra", "default")
+        .unwrap()
+        .expect("应拿到生成租约");
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        "/api/chats/lyra/default/messages/0",
+        Some(json!({ "mes": "生成期间修改" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        "/api/chats/lyra/default/messages/0",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/chats/lyra/default/rollback",
+        Some(json!({ "message_index": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    drop(chat_lease);
+
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        "/api/chats/lyra/default/messages/0",
+        Some(json!({ "mes": "生成结束后修改" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        app.store.load_chat("lyra", "default").unwrap().messages[0].mes,
+        "生成结束后修改"
+    );
+
+    app.store
+        .save_group(&dimworld_domain::Group {
+            id: "inn".into(),
+            name: "旅店".into(),
+            members: vec!["lyra".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    app.store
+        .save_group_chat(
+            "inn",
+            "night",
+            &dimworld_domain::ChatFile {
+                messages: vec![dimworld_domain::ChatMessage::user("user", "群聊原文")],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let group_lease = app
+        .store
+        .try_lock_generation("group", "inn", "night")
+        .unwrap()
+        .expect("应拿到群聊生成租约");
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        "/api/groups/inn/chats/night/messages/0",
+        Some(json!({ "mes": "群生成期间修改" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    drop(group_lease);
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        "/api/groups/inn/chats/night/messages/0",
+        Some(json!({ "mes": "群生成结束后修改" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

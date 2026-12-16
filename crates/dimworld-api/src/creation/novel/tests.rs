@@ -33,6 +33,13 @@ fn valid_draft() -> Value {
 }
 
 #[test]
+fn snippet_for_query_handles_expanding_lowercase_characters() {
+    let text = format!("İ{}", "中文段落内容用于测试检索".repeat(6));
+    let snippet = snippet_for_query(&text, "中文").expect("应能检索到中文片段");
+    assert!(snippet.contains("中文段落内容用于测试检索"));
+}
+
+#[test]
 fn remix_prompt_follows_user_without_presetting_plot() {
     let messages = remix_messages(&valid_draft(), "把大纲改成我穿越到三国，自带皇帝系统");
     let system = &messages[0].content;

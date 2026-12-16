@@ -417,6 +417,8 @@ mod performance;
 mod recall;
 #[path = "creation/research.rs"]
 mod research;
+#[path = "search_text.rs"]
+mod search_text;
 #[path = "tokenizer.rs"]
 pub mod tokenizer;
 

@@ -500,6 +500,11 @@ pub async fn start_oauth(
     }
     let authorization_url = authorization_url
         .ok_or_else(|| bad_request("MCP OAuth 缺少 authorization_url，自动发现也没有结果"))?;
+    let mut url = Url::parse(&authorization_url)
+        .map_err(|err| bad_request(format!("MCP authorization_url 无效: {err}")))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(bad_request("MCP authorization_url 只允许 http/https"));
+    }
     if token_url.is_none() {
         return Err(bad_request("MCP OAuth 缺少 token_url，自动发现也没有结果"));
     }
@@ -545,8 +550,6 @@ pub async fn start_oauth(
         );
     }
 
-    let mut url = Url::parse(&authorization_url)
-        .map_err(|err| bad_request(format!("MCP authorization_url 无效: {err}")))?;
     url.query_pairs_mut()
         .append_pair("response_type", "code")
         .append_pair("client_id", &client_id)

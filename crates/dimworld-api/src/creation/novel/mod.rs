@@ -1655,9 +1655,7 @@ fn joined_text(value: Option<&Value>) -> String {
 }
 
 fn snippet_for_query(text: &str, needle: &str) -> Option<String> {
-    let lower = text.to_lowercase();
-    let byte_index = lower.find(needle)?;
-    let char_index = text[..byte_index].chars().count();
+    let char_index = crate::search_text::lowercase_char_index(text, needle)?;
     let total = text.chars().count();
     let needle_chars = needle.chars().count();
     let start = char_index.saturating_sub(36);

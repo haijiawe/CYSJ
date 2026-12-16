@@ -266,6 +266,40 @@ impl MessageDb {
         })
     }
 
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// 把 WAL 里尚未落主文件的页压回 `messages.db`，并尽量截空 WAL，
+    /// 让后面拷贝/替换数据库文件时拿到一致快照。仍有其他连接占用时返回冲突。
+    pub fn checkpoint(&self) -> Result<(), StoreError> {
+        let conn = self.lock();
+        let busy: i64 = conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+            .map_err(db_error)?;
+        if busy != 0 {
+            return Err(StoreError::Conflict(
+                "消息库仍有其他连接在读，暂时无法完成检查点".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// 用 SQLite 自己的 `VACUUM INTO` 导出一份一致的单文件快照。
+    pub fn backup_to(&self, target: &Path) -> Result<(), StoreError> {
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if target.exists() {
+            std::fs::remove_file(target)?;
+        }
+        let conn = self.lock();
+        let target = target.to_string_lossy().into_owned();
+        conn.execute("VACUUM INTO ?1", params![target])
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     /// 另开一条连接读大块数据。WAL 下读不挡写，也不需要跟主连接排队；
     /// 没有文件路径时返回 `None`，调用方退回共用主连接。
     fn open_reader(&self) -> Result<Option<Connection>, StoreError> {
