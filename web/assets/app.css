@@ -1156,3 +1156,6 @@ textarea.field-input{resize:vertical;min-height:60px}
 
 /* 长列表分批显示：贴在列表尾部，不抢列表本身的样式。 */
 .list-more-btn{width:100%;margin-top:8px;flex:0 0 auto}
+
+/* 统一确认/输入对话框正文。 */
+.dialog-message{margin:0 0 10px;line-height:1.65;white-space:pre-line}

@@ -4,7 +4,7 @@ import { state } from "./state.ts";
 import type { ContextInfo } from "./types.ts";
 import { $ } from "./dom.ts";
 import { chatPath, contextWorldActivation } from "./format.ts";
-import { renderChatHeader } from "./render.ts";
+import { renderChatHeader } from "./chat-header.ts";
 import { renderMemoryInjected } from "./memory.ts";
 
 /** 上下文预览只读最后这么多条：长会话整份读要一秒多，而预览只是估算。 */

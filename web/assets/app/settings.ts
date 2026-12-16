@@ -5,7 +5,7 @@ import type { ActorRecord } from "./types.ts";
 import { $ } from "./dom.ts";
 import { effective, settingsPath } from "./format.ts";
 import { collectCustomPromptsFromDom, currentPromptOrder, renderPreset } from "./presets.ts";
-import { renderChatHeader } from "./render.ts";
+import { renderChatHeader } from "./chat-header.ts";
 import { renderCharacterInspector, renderWorld } from "./inspector.ts";
 import { renderMemory } from "./memory.ts";
 import { refreshContext, renderRailContext } from "./context.ts";

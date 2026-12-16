@@ -6,6 +6,7 @@ import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { chatPath, messageText } from "./format.ts";
 import { loadChat } from "./chats.ts";
+import { askConfirm } from "./dialogs.ts";
 import type { ChatMessage } from "./types.ts";
 
 interface Bookmark {
@@ -305,7 +306,7 @@ async function addBookmark(index: number) {
 
 async function removeBookmark(id: string | undefined) {
   if (!state.character || !state.chatId || !id) return;
-  if (!confirm("删除这条书签？")) return;
+  if (!(await askConfirm("删除这条书签？", { title: "删除书签", confirmLabel: "删除" }))) return;
   try {
     await deleteJSON(`${chatPath()}/bookmarks/${encodeURIComponent(id)}`);
     bookmarksCache = null;

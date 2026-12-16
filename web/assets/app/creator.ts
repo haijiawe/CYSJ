@@ -12,10 +12,12 @@ import { loadChat } from "./chats.ts";
 import { loadSceneCatalog, openScene } from "./scenes.ts";
 
 import { renderResearchHome, fetchResearchSource, runResearch, saveResearchNote } from "./creator-research.ts";
+import { bindCreatorKind, setBusy } from "./creator-busy.ts";
 import { characterFields, entryKeys, worldFields, plotFields, worldEntries, ensembleCharacters, ensembleOpening, ensembleFields, novelScenes, novelReview, novelReviewStatePayload, novelFields, checkNovel, checkEnsemble } from "./creator-fields.ts";
 import type { CreatorBeat, CreatorEntry, CreatorCharacter, CreatorScene, CreatorAct, CreatorReviewIssue, CreatorStart, CreatorMeta, CreatorDraft, ResearchResult, ResearchPage, CreatorCardData, CreatorResponse, AppendOptions, CreatorLastDraft, NovelChapter, NovelVersion, NovelProject, NovelSearchHit, AgentDraftEntry, AgentWorkspaceResponse, AgentFileResponse, CreatorSceneResult, CreatorCharacterResult, CreatorAdoptResult } from "./creator-types.ts";
 
 let kind = "ensemble";
+bindCreatorKind(() => kind);
 let last: CreatorLastDraft | null = null;
 let pendingPrevious: CreatorDraft | null = null;
 let draftSeq = 0;
@@ -249,29 +251,6 @@ function appendCard(response: CreatorResponse, brief = "", note = "", options: A
     thread.scrollTop = thread.scrollHeight;
   }
   return draftSeq;
-}
-
-export function setBusy(busy: boolean) {
-  const button = $("#creatorGo");
-  if (!button) return;
-  const label =
-    activeKind() === "research"
-      ? "查资料"
-      : activeKind() === "ensemble"
-        ? "生成一组"
-        : activeKind() === "novel"
-          ? "拆这一章"
-          : "写一版";
-  const working =
-    activeKind() === "research"
-      ? "查资料…"
-      : activeKind() === "ensemble"
-        ? "搭班底…"
-        : activeKind() === "novel"
-          ? "读这一章…"
-          : "写一版…";
-  button.disabled = busy;
-  button.textContent = busy ? working : label;
 }
 
 async function generate(brief: string, previous: CreatorDraft | null = null) {

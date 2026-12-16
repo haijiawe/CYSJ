@@ -5,8 +5,7 @@
 import { errorMessage, escapeAttr, escapeHtml, postJSON, toast } from "./api.ts";
 import { $ } from "./dom.ts";
 import type { ResearchPage, ResearchResult } from "./creator-types.ts";
-// setBusy 留在 creator.ts（它要读当前类型），此处只是调用方；运行时循环依赖安全。
-import { setBusy } from "./creator.ts";
+import { setBusy } from "./creator-busy.ts";
 
 let researchQuery = "";
 let researchResults: ResearchResult[] = [];

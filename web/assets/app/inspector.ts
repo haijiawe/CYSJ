@@ -6,7 +6,7 @@ import { avatarUrl, worldInfoPath } from "./format.ts";
 import { defaultReasoningEffort, modelDetail, modelHint, reasoningLevelsFor } from "./models.ts";
 import { persistSettings } from "./settings.ts";
 import { greetingList } from "./chats.ts";
-import { renderChatHeader } from "./render.ts";
+import { renderChatHeader } from "./chat-header.ts";
 import { refreshContext, renderRailContext } from "./context.ts";
 import { openWorldbookEditor } from "./worldbook.ts";
 import { pageItems } from "./list-paging.ts";

@@ -16,6 +16,7 @@ import { loadCharacters } from "./characters.ts";
 import { loadChat, loadRecentChats, toggleHiddenChat } from "./chats.ts";
 import { renderQuickStrip } from "./render.ts";
 import { closeModal, openModal } from "./modal.ts";
+import { askConfirm, askText } from "./dialogs.ts";
 import type { Persona } from "./types.ts";
 
 interface BackupRecord {
@@ -31,7 +32,13 @@ export function downloadFrom(path: string, filename: string) {
 }
 
 export async function createBackupNow() {
-  const label = prompt("备份备注（可留空）", "manual");
+  const label = await askText({
+    title: "新建备份",
+    message: "备份备注（可留空）",
+    defaultValue: "manual",
+    placeholder: "manual",
+    confirmLabel: "开始备份",
+  });
   if (label === null) return;
   try {
     const result = await postJSON("api/backups", { label: label.trim() || "manual" });
@@ -59,8 +66,8 @@ export function openBackupList() {
         $$("[data-restore-backup]").forEach((button) => {
           button.addEventListener("click", async () => {
             const id = button.dataset.restoreBackup;
-            if (!confirm(`恢复备份「${id}」会覆盖当前所有数据，继续？`)) return;
-            if (!confirm("恢复前会自动创建 restore-safety 备份，但仍会覆盖当前角色/聊天/记忆。确定恢复？")) return;
+            if (!(await askConfirm(`恢复备份「${id}」会覆盖当前所有数据，继续？`, { title: "恢复备份", confirmLabel: "继续" }))) return;
+            if (!(await askConfirm("恢复前会自动创建 restore-safety 备份，但仍会覆盖当前角色/聊天/记忆。确定恢复？", { title: "再次确认", confirmLabel: "确定恢复" }))) return;
             try {
               button.disabled = true;
               await postJSON(`api/backups/${encodeURIComponent(id || "")}/restore`, { confirm: true });
@@ -78,7 +85,7 @@ export function openBackupList() {
         $$("[data-delete-backup]").forEach((button) => {
           button.addEventListener("click", async () => {
             const id = button.dataset.deleteBackup;
-            if (!confirm(`删除备份「${id}」？`)) return;
+            if (!(await askConfirm(`删除备份「${id}」？`, { title: "删除备份", confirmLabel: "删除" }))) return;
             try {
               await deleteJSON(`api/backups/${encodeURIComponent(id || "")}`);
               button.closest(".backup-row")?.remove();
@@ -99,9 +106,14 @@ export function importChatFile() {
   input.onchange = async () => {
     const file = input.files?.[0];
     if (!file || !state.character) return;
-    const target = prompt("导入为新会话 ID（不要覆盖正在聊的会话）", `imported-${Date.now()}`);
-    if (!target?.trim()) return;
-    const id = target.trim();
+    const target = await askText({
+      title: "导入会话",
+      message: "导入为新会话 ID（不要覆盖正在聊的会话）",
+      defaultValue: `imported-${Date.now()}`,
+      confirmLabel: "导入",
+    });
+    if (!target) return;
+    const id = target;
     const body = await file.arrayBuffer();
     try {
       await getJSON(`api/chats/${encodeURIComponent(state.character!.id)}/${encodeURIComponent(id)}/import?overwrite=false`, {
@@ -110,7 +122,7 @@ export function importChatFile() {
         body,
       });
     } catch (err: unknown) {
-      if (!confirm(`导入失败：${errorMessage(err)}\n如果目标已存在，是否覆盖它？`)) return;
+      if (!(await askConfirm(`导入失败：${errorMessage(err)}\n如果目标已存在，是否覆盖它？`, { title: "导入失败", confirmLabel: "覆盖导入" }))) return;
       await getJSON(`api/chats/${encodeURIComponent(state.character!.id)}/${encodeURIComponent(id)}/import?overwrite=true`, {
         method: "POST",
         headers: { "content-type": "application/octet-stream" },

@@ -40,7 +40,8 @@ import {
   messageText,
   worldInfoPath,
 } from "./format.ts";
-import { renderAll, renderChatHeader } from "./render.ts";
+import { renderAll } from "./render.ts";
+import { renderChatHeader } from "./chat-header.ts";
 import { loadCharacters, renderCharacters, selectCharacter } from "./characters.ts";
 import { loadDuplicateHint, mergeDuplicates } from "./scene-duplicates.ts";
 import { CHAT_WINDOW, loadChat, newChat } from "./chats.ts";
