@@ -1,1 +1,0 @@
-{"A":{"consistency":0.88,"voice":0.88,"scene":0.82,"continuity":0.85,"freedom":0.91,"anti_ai":0.9,"total":0.87},"B":{"consistency":0.84,"voice":0.82,"scene":0.89,"continuity":0.88,"freedom":0.78,"anti_ai":0.78,"total":0.83},"winner":"A","reason":"A更克制留白，拒绝解释与讲价，动作简洁且道具呼应；B线索推进更足，但解释、交易和套路描写偏多。"}

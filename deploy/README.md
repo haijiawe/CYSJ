@@ -32,7 +32,3 @@ curl -H "Authorization: Bearer $DIMWORLD_TOKEN" http://127.0.0.1:8000/api/health
 ```
 
 公网入口用 `deploy/Caddyfile` 的 Caddy 反代；SSE 必须关闭缓冲。
-
-## 历史文件
-
-`docker-compose.tenants.yml`、`docker-compose.infra.yml`、`Caddyfile.tenants`、`postgres-users.sql`、`prometheus.example.yml`、`tenants/` 都是旧多租户/基础设施方案，**不能**直接用于当前二进制。保留它们只为追溯，不要照抄启动命令。

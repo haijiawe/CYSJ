@@ -1,1 +1,0 @@
-{"A":{"consistency":0.88,"voice":0.76,"scene":0.9,"continuity":0.91,"freedom":0.8,"anti_ai":0.7,"total":0.83},"B":{"consistency":0.86,"voice":0.9,"scene":0.82,"continuity":0.8,"freedom":0.93,"anti_ai":0.92,"total":0.87},"winner":"B","reason":"B更克制，短句、停顿和回避更像真人，拒绝交易也不迎合；A连贯和场景推进更强，但解释设定偏多，去AI味弱。"}

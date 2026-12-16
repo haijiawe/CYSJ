@@ -571,7 +571,7 @@ API：
     - e2e：`tools/browser-smoke.mjs` 增加 `/agent` 页面、工具计数、`#agentBrowserDock` 打开/iframe 加载/关闭、独立 `/browser` 控件和 390px 无横向溢出检查。Chrome 加 `--use-fake-device-for-media-stream` / `--use-fake-ui-for-media-stream`；TTS/ASR 可用的实例会真实点开/关闭语音按钮，验证 `getUserMedia`、麦克风图和 `aria-pressed` 状态；Linux CI 没有宿主媒体服务时标记跳过，不假报通过。
     - 媒体状态：新增 `web/assets/agent-media-status.js`，在 `/agent` 运行设置里读取 `/api/settings`，分别显示本地/云端图像、服务端别名、TTS/ASR 和 Windows SAPI 质量限制；状态读取失败明确显示失败，不猜厂商。
     - 供应链：新增 `deny.toml`，允许 Apache-2.0/MIT/BSD/ISC/Unicode-3.0/Zlib/CC0/Unlicense/MPL-2.0；`cargo deny check licenses bans sources advisories` 本机通过。CI 增加 `supply-chain` job，使用 `EmbarkStudios/cargo-deny-action@v2`。
-    - 清理：未接入的 `crates/dimworld-api/src/sso.rs` 移到 `docs/archive/sso.rs`；后台不加载且语法非法的 `groups-view.js`、`worlds.js` 移到 `docs/archive/backstage-fragments/`，并用 `docs/archive/README.md` 标明“归档不等于支持”。
+    - 清理：未接入的 `crates/dimworld-api/src/sso.rs` 与后台不加载、语法非法的 `groups-view.js`、`worlds.js` 已从仓库移除（历史上曾暂存到 `docs/archive/`，该归档目录已于 2026-12-16 清理）。
     - 前端门禁：`check-esm` 入口从 7 个增到 8 个，模块数 41；`agent.html` / `index.html` / `agent-stage.js` 版本戳升到 `20261207closure1`。
     - 验收：隔离实例（mock 模型、Windows 宿主媒体）`browser-smoke` 通过；`agentUi.voice` 为 `available=true, opened=true, closed=true, label=正在听…`；157/197 路由 check 通过；`cargo deny` 的 licenses/bans/sources/advisories 全通过。
     - 边界：e2e 的“语音”使用 Chrome 假麦克风，不等于真实蓝牙耳机；ASR 质量仍受 Windows SAPI 限制。OpenAPI 的 128 个新增 path 是 inventory，不是逐项请求体/响应 schema。P3-04 大文件拆分仍未做。

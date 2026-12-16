@@ -1,5 +1,0 @@
-{
-  "viewer": ["replace-with-alice-viewer-token"],
-  "editor": ["replace-with-alice-editor-token"],
-  "admin": ["replace-with-alice-second-admin-token"]
-}

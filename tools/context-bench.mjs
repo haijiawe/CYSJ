@@ -2,7 +2,7 @@
 // 干扰项抵抗、简单算术和角色口吻保持。
 //
 // 用法：
-//   node tools/context-bench.mjs --targets 32768,131072,327680,524288 --out docs/evidence/context-bench-20261213.json
+//   node tools/context-bench.mjs --targets 32768,131072,327680,524288 --out docs/evidence/context-bench-output.json
 //
 // 说明：
 // - target 是目标 prompt token 数；中文按约 1 token/字估算，实际以返回的 usage 为准。
@@ -21,7 +21,7 @@ function arg(name, fallback = '') {
 const apiBase = (arg('--api-base', 'http://127.0.0.1:3425/v1')).replace(/\/$/, '');
 const model = arg('--model', 'workbuddy-ai/deepseek-v4.1-flash');
 const apiKey = arg('--api-key', process.env.OPENAI_API_KEY || 'magpie');
-const outPath = arg('--out', 'docs/evidence/context-bench-20261213.json');
+const outPath = arg('--out', 'docs/evidence/context-bench-output.json');
 const timeoutMs = Number(arg('--timeout-ms', '600000')) || 600000;
 const targets = arg('--targets', '32768,131072,327680,524288')
   .split(',')

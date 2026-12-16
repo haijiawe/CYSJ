@@ -1,6 +1,6 @@
 # Dimworld · 次元世界
 
-一个本地优先的角色扮演工作台：单聊、群聊、世界书、长期记忆、向量召回、Agent 工作台和后台管理在同一个 Rust 服务里。后端是 Axum，前端是无框架的原生 ES module，数据落在本地文件目录，不依赖数据库。
+一个本地优先的角色扮演工作台：单聊、群聊、世界书、长期记忆、向量召回、Agent 工作台和后台管理在同一个 Rust 服务里。后端是 Axum，前端是无框架的原生 ES module；数据落在本地文件目录，会话正文默认 JSONL，可选启用内嵌 SQLite 消息库（`--messages-db`）。
 
 当前定位是**单用户、单实例**：一个 `dimworld-cli` 进程、一个数据目录、一个访问令牌。多租户网关、RBAC、`/api/admin/*`、`/metrics` 已从代码中移除。
 
@@ -30,7 +30,7 @@ crates/
   dimworld-core/      提示词编译、生成编排、群聊/记忆/摘要
   dimworld-agent/     Agent 运行时、工具、审批、运行轨迹
   dimworld-domain/    领域模型（角色卡、聊天、记忆、群像、预设）
-  dimworld-store/     文件存储、索引、备份、向量持久化
+  dimworld-store/     文件存储、SQLite 消息库、索引、备份、向量持久化
   dimworld-llm/       四种协议族的流式客户端
   dimworld-services/  TTS / 图像 / Embedding / 向量 / 浏览器 / 本地语音
   dimworld-prompt/    tokenizer 与预算
@@ -102,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File web/build-bundles.ps1
 node --experimental-vm-modules tools/check-esm.mjs
 ```
 
-`check-esm` 会从 `ENTRIES` 列表（当前 8 个，包含 `web/assets/browser.js` 和 `web/assets/agent-media-status.js`）遍历模块图，检查导入路径、循环依赖和未引用模块；说明符上的 `?v=` 查询串会先剥掉再解析。后台入口是 `web/backstage.html`，会跳到主舞台的 `#admin/characters`。
+`check-esm` 会从 `ENTRIES` 列表（当前 11 个入口，覆盖 79 个源文件，包含 `web/assets/browser.js` 和 `web/assets/agent-media-status.js`）遍历模块图，检查导入路径、循环依赖和未引用模块；说明符上的 `?v=` 查询串会先剥掉再解析。后台入口是 `web/backstage.html`，会跳到主舞台的 `#admin/characters`。
 
 ## 6. 测试与门禁
 
@@ -123,7 +123,7 @@ node tools/check-css-colors.mjs
 cargo deny check
 ```
 
-`tools/check-openapi-routes.mjs` 会从 Axum router 提取 path/method，和 `docs/openapi.yaml` 对比；当前 201 个 path、249 个 operation 全覆盖。`docs/openapi.yaml` 的核心路由有详细 schema，其余路由标记为 `x-dimworld-contract-level: inventory`，不把“路径存在”冒充“请求体已定型”。
+`tools/check-openapi-routes.mjs` 会从 Axum router 提取 path/method，和 `docs/openapi.yaml` 对比；当前 208 个 path、257 个 operation 全覆盖（55 个核心契约、202 个 inventory）。`docs/openapi.yaml` 的核心路由有详细 schema，其余路由标记为 `x-dimworld-contract-level: inventory`，不把“路径存在”冒充“请求体已定型”。
 
 `tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、媒体、`translate` / `image.edit` / `asr.transcribe` / `ocr.extract`、离线 TTS/ASR、流式 ASR WebSocket、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
 
@@ -155,8 +155,6 @@ node tools/smoke-workflows.mjs --local-skills <技能根目录>
 - Compose：`deploy/docker-compose.yml`
 - Caddy：`deploy/Caddyfile`
 - 环境变量：`deploy/.env.example`
-
-`deploy/` 下的 `docker-compose.tenants.yml`、`docker-compose.infra.yml`、`Caddyfile.tenants`、`postgres-users.sql`、`prometheus.example.yml`、`tenants/` 是历史多租户方案，当前二进制已不支持，不要照抄启动。
 
 ## 8. API 与嵌入
 

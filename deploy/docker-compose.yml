@@ -1,5 +1,5 @@
 # 当前单用户部署。旧的多租户 compose 文件（docker-compose.tenants.yml、
-# docker-compose.infra.yml、postgres-users.sql 等）仅作历史参考，不要直接启动。
+# docker-compose.infra.yml、postgres-users.sql 等）已移除，不再提供。
 #
 # 用法：
 #   cp .env.example .env
