@@ -38,7 +38,7 @@ impl DepthPrompt {
 
 /// 消息情绪集合。id 用于消息 `extra.dimworld_emotion`、情绪卡片和前端文字表情映射；
 /// 只允许 ASCII 小写；新增只能往后加，不能改旧 id。
-pub const EXPRESSION_EMOTIONS: [&str; 10] = [
+pub const EXPRESSION_EMOTIONS: [&str; 24] = [
     "neutral",
     "smile",
     "laugh",
@@ -49,7 +49,37 @@ pub const EXPRESSION_EMOTIONS: [&str; 10] = [
     "thinking",
     "sleepy",
     "smug",
+    "confused",
+    "nervous",
+    "scared",
+    "embarrassed",
+    "excited",
+    "affectionate",
+    "pout",
+    "cold",
+    "worried",
+    "relieved",
+    "bored",
+    "playful",
+    "touched",
+    "determined",
 ];
+
+/// 表情展示风格：默认颜文字，用户可在开局配置或设置里切成小黄脸 Emoji。
+pub const EXPRESSION_STYLES: [&str; 2] = ["kaomoji", "emoji"];
+pub const DEFAULT_EXPRESSION_STYLE: &str = "kaomoji";
+
+pub fn is_expression_style(style: &str) -> bool {
+    EXPRESSION_STYLES.contains(&style)
+}
+
+pub fn expression_style_label(style: &str) -> &'static str {
+    match style {
+        "emoji" => "小黄脸 Emoji",
+        "kaomoji" => "颜文字",
+        _ => "未知",
+    }
+}
 
 pub fn expression_label(emotion: &str) -> &'static str {
     match emotion {
@@ -63,6 +93,20 @@ pub fn expression_label(emotion: &str) -> &'static str {
         "thinking" => "思考",
         "sleepy" => "困倦",
         "smug" => "得意",
+        "confused" => "困惑",
+        "nervous" => "紧张",
+        "scared" => "害怕",
+        "embarrassed" => "尴尬",
+        "excited" => "兴奋",
+        "affectionate" => "温柔",
+        "pout" => "赌气",
+        "cold" => "冷淡",
+        "worried" => "担心",
+        "relieved" => "安心",
+        "bored" => "无聊",
+        "playful" => "调皮",
+        "touched" => "感动",
+        "determined" => "坚定",
         _ => "未知",
     }
 }
@@ -353,6 +397,155 @@ pub fn infer_emotion(text: &str) -> &'static str {
                 "也许",
                 "hmm",
                 "think",
+            ],
+        ),
+        (
+            "confused",
+            4,
+            &[
+                "困惑",
+                "不解",
+                "迷惑",
+                "什么意思",
+                "搞不懂",
+                "confused",
+                "puzzled",
+            ],
+        ),
+        (
+            "nervous",
+            4,
+            &[
+                "紧张",
+                "心跳",
+                "手心出汗",
+                "不安",
+                "局促",
+                "nervous",
+                "anxious",
+            ],
+        ),
+        (
+            "scared",
+            4,
+            &[
+                "害怕",
+                "恐惧",
+                "发抖",
+                "毛骨悚然",
+                "不敢",
+                "吓",
+                "scared",
+                "afraid",
+                "fearful",
+            ],
+        ),
+        (
+            "embarrassed",
+            4,
+            &["尴尬", "窘迫", "难为情", "社死", "embarrass"],
+        ),
+        (
+            "excited",
+            4,
+            &[
+                "兴奋",
+                "激动",
+                "迫不及待",
+                "眼睛发亮",
+                "excited",
+                "thrilled",
+            ],
+        ),
+        (
+            "affectionate",
+            3,
+            &[
+                "温柔",
+                "宠溺",
+                "轻声",
+                "柔声",
+                "亲昵",
+                "蹭了蹭",
+                "affection",
+                "tender",
+            ],
+        ),
+        (
+            "pout",
+            4,
+            &["赌气", "嘟嘴", "撇嘴", "不理你", "pout", "sulk"],
+        ),
+        (
+            "cold",
+            4,
+            &[
+                "冷淡",
+                "冷漠",
+                "面无表情",
+                "漠然",
+                "冷冰冰",
+                "cold",
+                "indifferent",
+            ],
+        ),
+        (
+            "worried",
+            4,
+            &["担心", "忧虑", "发愁", "放心不下", "worried", "concern"],
+        ),
+        (
+            "relieved",
+            4,
+            &[
+                "松了口气",
+                "松一口气",
+                "安心",
+                "放心了",
+                "如释重负",
+                "relieved",
+            ],
+        ),
+        (
+            "bored",
+            4,
+            &["无聊", "打不起精神", "兴致缺缺", "乏味", "bored"],
+        ),
+        (
+            "playful",
+            4,
+            &[
+                "调皮",
+                "恶作剧",
+                "眨眨眼",
+                "吐舌",
+                "坏心眼",
+                "playful",
+                "tease",
+            ],
+        ),
+        (
+            "touched",
+            4,
+            &[
+                "感动",
+                "鼻子一酸",
+                "眼眶发热",
+                "心头一暖",
+                "touched",
+                "moved",
+            ],
+        ),
+        (
+            "determined",
+            4,
+            &[
+                "坚定",
+                "下定决心",
+                "咬紧牙",
+                "绝不退缩",
+                "determined",
+                "resolved",
             ],
         ),
         ("angry", 2, &["闭嘴", "少来", "别碰", "可恶"]),

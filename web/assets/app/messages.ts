@@ -40,11 +40,11 @@ function assistantAvatar(character: CharacterCard | null) {
   return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
 }
 
-/** 文字表情标记：角色名后面的小黄脸 Emoji + 颜文字；平静时不打扰正文。 */
+/** 文字表情标记：角色名后面按用户选择的风格显示颜文字或小黄脸 Emoji；平静时不打扰正文。 */
 function expressionBadge(msg: ChatMessage) {
   const info = textExpressionForMessage(msg);
   if (!info || info.emotion === "neutral") return "";
-  return `<span class="msg-expression" title="情绪：${escapeAttr(info.label)}"><span class="msg-expression-emoji" aria-hidden="true">${escapeHtml(info.emoji)}</span><span class="msg-expression-kaomoji">${escapeHtml(info.kaomoji)}</span></span>`;
+  return `<span class="msg-expression" title="情绪：${escapeAttr(info.label)} · ${escapeAttr(info.styleLabel)}"><span class="msg-expression-text msg-expression-${info.style}" aria-hidden="true">${escapeHtml(info.text)}</span></span>`;
 }
 
 function tokenCount(value: unknown) {

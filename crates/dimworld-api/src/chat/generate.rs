@@ -308,6 +308,7 @@ pub(crate) async fn generate(
     if !request.novel && !impersonate {
         apply_play_sampling(&mut chat_request);
         append_play_craft(&mut chat_request, &chat, &character_id);
+        super::expression::apply_expression_tool(&mut chat_request);
     }
     // 互动小说要同时容纳场景/动作/对白/内心和三个选项，推理模型还会先花
     // 一段预算在想上；沿用聊天的 1024 预算会只出推理、不出正文。
@@ -773,9 +774,12 @@ async fn run_generation(
     // 上游偶尔只吐推理、没有正文。先静默重试一次，并给第二次更大的
     // token 预算；推理模型常把预算全花在 reasoning 上，预算翻倍后通常
     // 能留出正文空间。两次都没有正文才向客户端报错。
-    let mut attempt = 0;
+    let mut attempt: i32 = 0;
     let mut novel_retry = false;
     let mut leak_retry = false;
+    let mut expression_emotion: Option<String> = None;
+    let mut tool_rounds = 0;
+    let mut tool_fallback = false;
     let (reply, text) = loop {
         attempt += 1;
         let mut stream = match tokio::time::timeout(
@@ -786,6 +790,15 @@ async fn run_generation(
         {
             Ok(Ok(stream)) => stream,
             Ok(Err(err)) => {
+                // 部分角色模型/网关不认 tools 参数：自动去掉工具重试一次，
+                // 退回到关键词情绪推断，不因表情功能阻塞正文。
+                if !request.tools.is_empty() && !tool_fallback {
+                    tool_fallback = true;
+                    request.tools.clear();
+                    attempt = attempt.saturating_sub(1);
+                    tracing::warn!(error = %err, "上游拒绝工具请求，去工具重试一次");
+                    continue;
+                }
                 send_event(
                     &tx,
                     StreamEvent::Error {
@@ -810,6 +823,26 @@ async fn run_generation(
         let Some(reply) = pump(&mut stream, &tx).await else {
             return;
         };
+        if !reply.tool_calls.is_empty()
+            && tool_rounds < 2
+            && matches!(
+                generation.finish,
+                FinishMode::Append | FinishMode::Continue | FinishMode::Swipe { .. }
+            )
+        {
+            tool_rounds += 1;
+            super::expression::handle_expression_tool_calls(
+                &mut request,
+                &reply.tool_calls,
+                &mut expression_emotion,
+            );
+            if reply.text.trim().is_empty() {
+                // 模型这一轮只调用了表情工具；把结果塞回历史后继续写正文。
+                // 工具往返不占空正文重试次数。
+                attempt = attempt.saturating_sub(1);
+                continue;
+            }
+        }
         let text = match generation.finish {
             // 代写玩家发言按酒馆走“用户输入”一路清洗：USER_INPUT 正则 + 名字前缀修剪。
             FinishMode::Discard => finalize_impersonation_text(
@@ -931,14 +964,21 @@ async fn run_generation(
         ),
     };
 
-    let completed =
-        match commit_reply(&mut generation, &text, &mut reasoning, advance_world_info).await {
-            Ok(completed) => completed,
-            Err(err) => {
-                send_event(&tx, StreamEvent::Error { message: err }).await;
-                return;
-            }
-        };
+    let completed = match commit_reply(
+        &mut generation,
+        &text,
+        &mut reasoning,
+        advance_world_info,
+        expression_emotion.as_deref(),
+    )
+    .await
+    {
+        Ok(completed) => completed,
+        Err(err) => {
+            send_event(&tx, StreamEvent::Error { message: err }).await;
+            return;
+        }
+    };
     let settled = settle(
         &mut generation,
         &text,
@@ -973,6 +1013,7 @@ pub(crate) struct Reply {
     pub text: String,
     pub reasoning: String,
     pub usage: Option<dimworld_llm::ChatUsage>,
+    pub tool_calls: Vec<dimworld_llm::ChatToolCall>,
 }
 
 /// 泵完整个上游流：正文和推理分别累积、分别下发。单聊与群聊共用一条。
@@ -1019,7 +1060,9 @@ pub(crate) async fn pump(stream: &mut dimworld_llm::ChatStream, tx: &SseSender) 
                     return None;
                 }
             }
-            Ok(ChatDelta::ToolCall(_)) => {}
+            Ok(ChatDelta::ToolCall(call)) => {
+                super::expression::merge_tool_call(&mut reply.tool_calls, call);
+            }
             Ok(ChatDelta::Usage(usage)) => {
                 reply.usage = Some(usage);
             }
@@ -1176,6 +1219,7 @@ async fn commit_reply(
     text: &str,
     reasoning: &mut String,
     advance_world_info: bool,
+    expression: Option<&str>,
 ) -> Result<Option<ChatFile>, String> {
     let engine = generation.engine.clone();
     let character_id = generation.character_id.as_str();
@@ -1195,7 +1239,11 @@ async fn commit_reply(
             if generation.novel {
                 novel_turn::apply_to_message(&mut message, text);
             }
-            message.set_emotion_from_text();
+            if let Some(emotion) = expression {
+                message.set_emotion(emotion);
+            } else {
+                message.set_emotion_from_text();
+            }
             if !reasoning.trim().is_empty() {
                 message.set_reasoning(std::mem::take(reasoning));
             }
@@ -1258,7 +1306,7 @@ async fn commit_reply(
         }
         FinishMode::Continue => {
             let mut done = engine
-                .commit_continuation(character_id, chat_id, text)
+                .commit_continuation(character_id, chat_id, text, expression)
                 .map_err(|e| e.to_string())?;
             if generation.novel
                 && let Some(message) = done.messages.last_mut()
@@ -1314,7 +1362,11 @@ async fn commit_reply(
                     message.swipes.push(body.clone());
                     message.swipe_id = message.swipes.len() - 1;
                     message.mes = body;
-                    message.set_emotion_from_text();
+                    if let Some(emotion) = expression {
+                        message.set_emotion(emotion);
+                    } else {
+                        message.set_emotion_from_text();
+                    }
                 })
                 .map_err(|e| e.to_string())?;
             // Swipe 同样没有新增玩家回合：用新候选覆盖同一拍的变化卡。

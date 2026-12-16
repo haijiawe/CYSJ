@@ -2253,6 +2253,7 @@ impl Engine {
         character_id: &str,
         chat_id: &str,
         text: &str,
+        expression: Option<&str>,
     ) -> Result<ChatFile, EngineError> {
         let mut chat = self.store.load_chat(character_id, chat_id)?;
         let Some(index) = chat
@@ -2273,7 +2274,11 @@ impl Engine {
             *slot = merged.clone();
         }
         message.mes = merged;
-        message.set_emotion_from_text();
+        if let Some(emotion) = expression {
+            message.set_emotion(emotion);
+        } else {
+            message.set_emotion_from_text();
+        }
         self.store.save_chat(character_id, chat_id, &chat)?;
         Ok(chat)
     }

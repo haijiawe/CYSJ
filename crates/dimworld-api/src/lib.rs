@@ -1747,6 +1747,8 @@ mod characters;
 mod dedupe;
 #[path = "chat/director.rs"]
 mod director;
+#[path = "chat/expression.rs"]
+mod expression;
 #[path = "chat/generate.rs"]
 mod generate;
 #[path = "chat/groups.rs"]

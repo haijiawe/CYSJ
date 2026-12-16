@@ -1180,3 +1180,197 @@ async fn group_greetings_selector_and_chat_settings_roundtrip() {
     assert_eq!(settings.auto_summarize_after, Some(6));
     assert_eq!(settings.auto_vector_index, Some(false));
 }
+
+struct ExpressionToolModel {
+    requests: Arc<std::sync::Mutex<Vec<dimworld_llm::ChatRequest>>>,
+}
+
+#[async_trait::async_trait]
+impl ModelPort for ExpressionToolModel {
+    async fn stream_chat(
+        &self,
+        request: dimworld_llm::ChatRequest,
+    ) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
+        let has_tool_result = request
+            .messages
+            .iter()
+            .any(|message| message.role == "tool");
+        let has_expression_tool = request
+            .tools
+            .iter()
+            .any(|tool| tool.name == "expression.pick");
+        self.requests.lock().unwrap().push(request);
+        if has_expression_tool && !has_tool_result {
+            Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                ChatDelta::ToolCall(dimworld_llm::ChatToolCall {
+                    index: 0,
+                    id: "call_expr".into(),
+                    name: "expression.pick".into(),
+                    arguments: r#"{"emotion":"touched"}"#.into(),
+                }),
+            )])))
+        } else {
+            Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+                ChatDelta::Content("她轻轻点头。".into()),
+            )])))
+        }
+    }
+}
+
+#[tokio::test]
+async fn generate_uses_model_expression_tool_and_persists_emotion() {
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = new_lyra_app(Arc::new(ExpressionToolModel {
+        requests: requests.clone(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/generate",
+        Some(json!({
+            "character_id": "lyra",
+            "chat_id": "default",
+            "user_input": "我回来了。",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let raw = body["raw"].as_str().unwrap_or_default();
+    assert!(raw.contains("她轻轻点头。"), "{raw}");
+
+    let recorded = requests.lock().unwrap();
+    assert_eq!(recorded.len(), 2, "应该先调用工具，再补一轮正文");
+    assert_eq!(
+        recorded[0]
+            .tools
+            .iter()
+            .filter(|tool| tool.name == "expression.pick")
+            .count(),
+        1,
+        "首轮请求应带表情工具"
+    );
+    assert!(
+        recorded[0].messages.iter().any(|message| {
+            message.role == "system" && message.content.contains("【表情工具】")
+        }),
+        "系统提示应说明表情工具"
+    );
+    let tool_message = recorded[1]
+        .messages
+        .iter()
+        .find(|message| message.role == "tool")
+        .expect("第二轮应带工具结果");
+    assert!(
+        tool_message.content.contains("\"emotion\":\"touched\"")
+            && tool_message.content.contains("\"ok\":true"),
+        "{tool_message:?}"
+    );
+    drop(recorded);
+
+    let chat = app.store.load_chat("lyra", "default").unwrap();
+    assert_eq!(chat.messages.len(), 2);
+    let reply = &chat.messages[1];
+    assert_eq!(reply.active_text(), "她轻轻点头。");
+    assert_eq!(
+        reply.extra.get("dimworld_emotion").and_then(|v| v.as_str()),
+        Some("touched"),
+        "工具给出的情绪应写入消息 extra，而不是靠正文关键词"
+    );
+}
+
+#[tokio::test]
+async fn group_generate_uses_expression_tool_and_persists_emotion() {
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = super::part3::group_app(Arc::new(ExpressionToolModel {
+        requests: requests.clone(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/groups/inn/chats/night/generate",
+        Some(json!({ "speaker_id": "lyra", "user_input": "我回来了。" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let raw = body["raw"].as_str().unwrap_or_default();
+    assert!(raw.contains("她轻轻点头。"), "{raw}");
+
+    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    let reply = chat
+        .messages
+        .iter()
+        .rev()
+        .find(|message| !message.is_user && !message.is_system)
+        .expect("群聊应保存角色回复");
+    assert_eq!(reply.active_text(), "她轻轻点头。");
+    assert_eq!(
+        reply.extra.get("dimworld_emotion").and_then(|v| v.as_str()),
+        Some("touched"),
+        "群聊工具给出的情绪应写入消息 extra"
+    );
+    assert!(
+        requests.lock().unwrap().iter().any(|request| {
+            request
+                .messages
+                .iter()
+                .any(|message| message.role == "system" && message.content.contains("【表情工具】"))
+        }),
+        "群聊请求应带表情工具提示"
+    );
+}
+
+struct ToolRejectingModel {
+    successful: Arc<std::sync::Mutex<usize>>,
+}
+
+#[async_trait::async_trait]
+impl ModelPort for ToolRejectingModel {
+    async fn stream_chat(
+        &self,
+        request: dimworld_llm::ChatRequest,
+    ) -> Result<ChatStream, LlmError> {
+        if is_mind_self_edit(&request) {
+            return Ok(mind_self_edit_stream());
+        }
+        if !request.tools.is_empty() {
+            return Err(LlmError::Upstream(400, "tools are not supported".into()));
+        }
+        *self.successful.lock().unwrap() += 1;
+        Ok(ChatStream::new(futures_util::stream::iter(vec![Ok(
+            ChatDelta::Content("她温柔地笑了笑。".into()),
+        )])))
+    }
+}
+
+#[tokio::test]
+async fn generate_falls_back_when_upstream_rejects_expression_tool() {
+    let successful = Arc::new(std::sync::Mutex::new(0));
+    let app = new_lyra_app(Arc::new(ToolRejectingModel {
+        successful: successful.clone(),
+    }));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/generate",
+        Some(json!({
+            "character_id": "lyra",
+            "chat_id": "default",
+            "user_input": "你好。",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let raw = body["raw"].as_str().unwrap_or_default();
+    assert!(raw.contains("她温柔地笑了笑。"), "{raw}");
+    assert_eq!(*successful.lock().unwrap(), 1, "应去掉工具后重试成功");
+    let chat = app.store.load_chat("lyra", "default").unwrap();
+    let reply = &chat.messages[1];
+    assert_eq!(
+        reply.extra.get("dimworld_emotion").and_then(|v| v.as_str()),
+        Some("smile"),
+        "工具不可用时退回关键词情绪推断"
+    );
+}

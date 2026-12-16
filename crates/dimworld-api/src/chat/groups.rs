@@ -1468,6 +1468,7 @@ pub(crate) async fn generate_group(
     }
 
     let mut chat_request = state.engine.chat_request_for(&build);
+    super::expression::apply_expression_tool(&mut chat_request);
     let engine = state.engine.clone();
     let auto_extract = state
         .engine
@@ -1500,12 +1501,22 @@ pub(crate) async fn generate_group(
         let _generation_lease = generation_lease;
         // 上游偶尔只吐推理、没有正文。群聊和单聊一样先静默重试一次，
         // 第二次给更大的 token 预算；两次都没有正文才向客户端报错。
-        let mut attempt = 0;
+        let mut attempt: i32 = 0;
+        let mut expression_emotion: Option<String> = None;
+        let mut tool_rounds = 0;
+        let mut tool_fallback = false;
         let (reply, text) = loop {
             attempt += 1;
             let mut stream = match engine.model.stream_chat(chat_request.clone()).await {
                 Ok(stream) => stream,
                 Err(err) => {
+                    if !chat_request.tools.is_empty() && !tool_fallback {
+                        tool_fallback = true;
+                        chat_request.tools.clear();
+                        attempt = attempt.saturating_sub(1);
+                        tracing::warn!(error = %err, "群聊上游拒绝工具请求，去工具重试一次");
+                        continue;
+                    }
                     send_event(
                         &tx,
                         StreamEvent::Error {
@@ -1521,6 +1532,18 @@ pub(crate) async fn generate_group(
             let Some(reply) = pump(&mut stream, &tx).await else {
                 return;
             };
+            if !reply.tool_calls.is_empty() && tool_rounds < 2 {
+                tool_rounds += 1;
+                super::expression::handle_expression_tool_calls(
+                    &mut chat_request,
+                    &reply.tool_calls,
+                    &mut expression_emotion,
+                );
+                if reply.text.trim().is_empty() {
+                    attempt = attempt.saturating_sub(1);
+                    continue;
+                }
+            }
             let current_text = finalize_text(&rules, &card_regex, &reply.text);
             if !current_text.trim().is_empty() {
                 break (reply, current_text);
@@ -1565,6 +1588,7 @@ pub(crate) async fn generate_group(
             private_to: private_target.as_deref(),
             timed_world_info: &timed_world_info,
             beat_contract,
+            emotion: expression_emotion.as_deref(),
         };
         let chat = match commit_group_reply(&engine, &turn, &text, reasoning).await {
             Ok(chat) => chat,
@@ -1741,7 +1765,7 @@ async fn generate_group_impersonate(
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     tokio::spawn(async move {
         let _generation_lease = generation_lease;
-        let mut attempt = 0;
+        let mut attempt: i32 = 0;
         let (reply, text) = loop {
             attempt += 1;
             let mut stream = match engine.model.stream_chat(chat_request.clone()).await {
@@ -1851,6 +1875,7 @@ struct GroupTurn<'a> {
     private_to: Option<&'a str>,
     timed_world_info: &'a dimworld_domain::TimedWorldInfo,
     beat_contract: Option<super::beat::BeatContract>,
+    emotion: Option<&'a str>,
 }
 
 /// 流结束后重新读一遍群聊再追加：生成要几秒，期间可能有别的回合写进来。
@@ -1866,7 +1891,11 @@ async fn commit_group_reply(
         .map_err(|err| err.to_string())?;
     let mut assistant = ChatMessage::assistant(turn.speaker_name, text);
     assistant.set_speaker_id(turn.speaker_id);
-    assistant.set_emotion_from_text();
+    if let Some(emotion) = turn.emotion {
+        assistant.set_emotion(emotion);
+    } else {
+        assistant.set_emotion_from_text();
+    }
     assistant.set_reasoning(reasoning);
     if let Some(target) = turn.private_to {
         assistant.set_visibility(true, &[target.to_string()]);

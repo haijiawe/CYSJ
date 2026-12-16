@@ -440,6 +440,17 @@
 
         <section class="panel" data-panel="tools">
           <div class="field">
+            <div class="field-head"><span class="field-label">角色表情风格</span><span class="spacer"></span><span class="badge">本地偏好</span></div>
+            <div class="tool-row">
+              <select class="field-input" id="setExpressionStyle" aria-label="角色表情风格">
+                <option value="kaomoji">颜文字（默认）</option>
+                <option value="emoji">小黄脸 Emoji</option>
+              </select>
+              <span class="expression-style-preview" id="expressionStylePreview">(＾▽＾) (T_T) (≧▽≦)</span>
+            </div>
+            <div class="field-text dim">只影响界面里角色名旁的表情和输入区「表情」菜单，不影响聊天记录；模型只选择情绪 id，不直接写表情符号。</div>
+          </div>
+          <div class="field">
             <div class="field-head"><span class="field-label">语音朗读</span><span class="spacer"></span><span class="badge" id="ttsBadge">—</span></div>
             <div class="tool-row">
               <select class="field-input" id="ttsVoice">

@@ -228,7 +228,8 @@ a{color:inherit;text-decoration:none}
   border:1px solid rgba(201,169,113,.18);border-radius:999px;
   color:var(--t-meta);font-size:10px;line-height:1.45;white-space:nowrap;
 }
-.msg-expression-emoji{font-size:12px;line-height:1}
+.msg-expression-text{line-height:1.45}
+.msg-expression-emoji{font-size:12px;line-height:1;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif}
 .msg-expression-kaomoji{
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   font-size:9px;letter-spacing:.01em;
@@ -392,6 +393,12 @@ a{color:inherit;text-decoration:none}
 }
 .composer-menu-link:hover{color:var(--ink);background:rgba(211,165,102,.1)}
 .composer-expression-grid{display:flex;flex-direction:column;gap:3px;padding:2px 4px 4px}
+.composer-expression-styles{display:flex;gap:5px;padding:0 6px 5px}
+.composer-expression-styles button{
+  flex:1;padding:4px 6px;border:1px solid rgba(201,169,113,.18);border-radius:6px;
+  background:rgba(0,0,0,.12);color:var(--muted);font:inherit;font-size:10px;cursor:pointer;
+}
+.composer-expression-styles button.on{border-color:rgba(211,165,102,.5);color:var(--ink);background:rgba(211,165,102,.14)}
 .composer-expression-row{
   display:flex;align-items:center;gap:5px;padding:4px 6px;border:1px solid transparent;border-radius:6px;
   background:rgba(211,165,102,.04);
@@ -404,6 +411,40 @@ a{color:inherit;text-decoration:none}
 .composer-expression-row button:hover,.composer-expression-row button:focus-visible{
   border-color:rgba(211,165,102,.45);background:rgba(211,165,102,.12);outline:0;
 }
+@media (max-width: 360px) {
+  .composer-bottom { flex-wrap: wrap; row-gap: 6px; }
+  .composer-bottom .token-meter { flex: 1 1 100%; }
+  .composer-bottom > .spacer { display: none; }
+  .composer-bottom .send-btn, .composer-bottom .stop-btn { margin-left: auto; }
+}
+.expression-style-picker{position:relative;flex:0 0 auto}
+@media (max-width: 760px){.topbar .expression-style-picker{display:none}}
+.expression-style-picker.is-first-run .expression-style-trigger{box-shadow:0 0 0 1px rgba(211,165,102,.42)}
+.expression-style-trigger{white-space:nowrap}
+.expression-style-menu{
+  position:absolute;top:calc(100% + 9px);right:0;z-index:90;width:248px;padding:7px;
+  border:1px solid var(--line-strong);border-radius:12px;color:var(--ink);
+  background:var(--paper-raised);box-shadow:0 20px 48px -26px rgba(var(--shadow-rgb), .7);
+}
+.expression-style-menu[hidden]{display:none}
+.expression-style-menu-head{
+  display:flex;align-items:baseline;justify-content:space-between;padding:7px 9px 8px;
+  color:var(--ink);font-family:var(--serif);font-size:12px;letter-spacing:.08em;
+}
+.expression-style-menu-head small{color:var(--faint);font-family:var(--ui);font-size:8px;letter-spacing:.12em}
+.expression-style-option{
+  display:grid;grid-template-columns:minmax(0,1fr) 14px;align-items:center;gap:9px;width:100%;
+  min-height:54px;padding:7px 9px;border:1px solid transparent;border-radius:8px;color:var(--ink);
+  background:transparent;text-align:left;cursor:pointer;
+}
+.expression-style-option:hover,.expression-style-option.is-on{border-color:var(--line-strong);background:rgba(var(--wine-rgb),.06)}
+.expression-style-sample{grid-column:1 / -1;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px;line-height:1.35;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.expression-style-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.expression-style-copy b{font-family:var(--serif);font-size:12px;font-weight:600}
+.expression-style-copy small{color:var(--muted);font-size:9px}
+.expression-style-check{color:var(--wine);font-size:12px;opacity:0}
+.expression-style-option.is-on .expression-style-check{opacity:1}
+.expression-style-preview{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .composer-top .spacer{flex:1}
 .composer textarea{
   width:100%;min-height:56px;max-height:120px;resize:none;border:0;outline:0;background:none;

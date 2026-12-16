@@ -6,7 +6,13 @@
 import { $ } from "./dom.ts";
 import { escapeAttr, escapeHtml, toast } from "./api.ts";
 import { state } from "./state.ts";
-import { TEXT_EXPRESSION_LIST } from "./expressions.ts";
+import {
+  EXPRESSION_STYLES,
+  TEXT_EXPRESSION_LIST,
+  expressionStyleLabel,
+  getExpressionStyle,
+  setExpressionStyle,
+} from "./expressions.ts";
 
 const STORE_PREFIX = "Dimworld.composer.";
 interface ComposerOption {
@@ -231,16 +237,24 @@ function renderLanguageMenu() {
 }
 
 function renderExpressionMenu() {
+  const style = getExpressionStyle();
+  const styleLabel = expressionStyleLabel(style);
   return `
     <div class="composer-menu-head">文字表情</div>
-    <p class="composer-menu-note">点击插入输入框；角色回复也会在名字旁按情绪自动显示 Emoji + 颜文字。</p>
+    <div class="composer-expression-styles" role="group" aria-label="表情风格">
+      ${EXPRESSION_STYLES.map((item) => `
+        <button type="button" class="${item.id === style ? "on" : ""}" data-expression-style="${escapeAttr(item.id)}" aria-pressed="${item.id === style}" title="${escapeAttr(item.note)}">${escapeHtml(item.label)}</button>`).join("")}
+    </div>
+    <p class="composer-menu-note">当前风格：${escapeHtml(styleLabel)}。点击插入输入框；角色回复也会在名字旁按情绪显示${escapeHtml(styleLabel)}。</p>
     <div class="composer-expression-grid">
-      ${TEXT_EXPRESSION_LIST.map((item) => `
+      ${TEXT_EXPRESSION_LIST.map((item) => {
+        const text = style === "emoji" ? item.emoji : item.kaomoji;
+        return `
         <div class="composer-expression-row">
           <span class="composer-expression-label">${escapeHtml(item.label)}</span>
-          <button type="button" data-composer-insert="${escapeAttr(item.emoji)}" title="插入 Emoji">${escapeHtml(item.emoji)}</button>
-          <button type="button" data-composer-insert="${escapeAttr(item.kaomoji)}" title="插入颜文字">${escapeHtml(item.kaomoji)}</button>
-        </div>`).join("")}
+          <button type="button" data-composer-insert="${escapeAttr(text)}" title="插入${escapeAttr(styleLabel)}">${escapeHtml(text)}</button>
+        </div>`;
+      }).join("")}
     </div>`;
 }
 
@@ -329,6 +343,17 @@ function handleMenuClick(event: MouseEvent) {
   if (!(event.target instanceof Element)) return;
   const target = event.target.closest("button");
   if (!target) return;
+  if (target.dataset.expressionStyle) {
+    if (target.dataset.expressionStyle === "emoji" || target.dataset.expressionStyle === "kaomoji") {
+      setExpressionStyle(target.dataset.expressionStyle);
+      const menu = $("#composerMenu");
+      if (menu && activeKind === "expression") {
+        menu.innerHTML = renderExpressionMenu();
+        positionMenu();
+      }
+    }
+    return;
+  }
   const insert = target.dataset.composerInsert;
   if (insert !== undefined) {
     const input = $("#composerInput");

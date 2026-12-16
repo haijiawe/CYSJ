@@ -61,6 +61,7 @@ import { initComposerControls } from "./composer-controls.ts";
 import { initMindPanel } from "./mind.ts";
 import { initHooks } from "./hooks.ts";
 import { initNovelMode } from "./novel.ts";
+import { initExpressionStyleControls } from "./expressions.ts";
 import {
   generateSceneImage,
   indexVectors,
@@ -74,6 +75,9 @@ import {
 
 export function bind() {
   document.addEventListener("dimworld:composer-mode-changed", () => renderMessages());
+  document.addEventListener("dimworld:expression-style-changed", () => {
+    if (state.server) renderMessages({ keepScroll: true });
+  });
   $("#charSearch").addEventListener("input", () => {
     renderCharacters();
   });
@@ -399,6 +403,7 @@ export function setTab(name: string) {
 
 export async function boot() {
   bind();
+  initExpressionStyleControls();
   initComposerControls();
   initMindPanel();
   initHooks();
