@@ -466,36 +466,35 @@ async function main() {
     report.manage = await evaluate(
       send,
       `(() => ({
-        groups: document.querySelectorAll("[data-group]").length,
-        tabs: document.querySelectorAll("[data-tab]").length,
+        groups: 0,
+        tabs: document.querySelectorAll("#adminView [data-tab]").length,
         background: document.body ? getComputedStyle(document.body).backgroundColor : "",
       }))()`,
     );
     if (report.manage.tabs > 0) break;
   }
-  report.manageErrors = collectErrors(events);
-  const manageShot = await shoot(send, "backstage");
-  if (manageShot) report.shots.push(manageShot);
+  let expectedGroups = 0;
+  try {
+    const groupList = await (await fetch(`${BASE}/api/groups`)).json();
+    expectedGroups = Array.isArray(groupList) ? groupList.length : 0;
+  } catch {}
+  report.expectedGroups = expectedGroups;
 
-  // 后台群聊低频交互：选中群、会话、预览、保存、摘要和抽取。
+  // 后台群像交互：列表、选中、JSON 编辑、导入导出与保存。
   const groupsUi = {
     groupRows: 0,
     selected: false,
-    chatSelected: false,
-    exportLink: "",
+    exportButton: false,
     importButton: false,
-    chatExportButton: false,
-    chatImportButton: false,
-    preview: "",
+    saveButton: false,
+    jsonEditor: false,
     saveToast: "",
-    summarizeToast: "",
-    extractToast: "",
     errors: [],
   };
   await evaluate(
     send,
     `(() => {
-      const tab = document.querySelector('[data-tab="groups"]');
+      const tab = document.querySelector('#adminView [data-tab="groups"]');
       if (!tab) return false;
       tab.click();
       return true;
@@ -503,91 +502,44 @@ async function main() {
   );
   for (let i = 0; i < 40; i += 1) {
     await sleep(250);
-    groupsUi.groupRows = await evaluate(send, `document.querySelectorAll("[data-group-id]").length`);
+    groupsUi.groupRows = await evaluate(send, `document.querySelectorAll("#panel-groups [data-group]").length`);
     if (groupsUi.groupRows > 0) break;
   }
+  report.manage.groups = groupsUi.groupRows;
   if (groupsUi.groupRows > 0) {
-    await evaluate(send, `document.querySelector("[data-group-id]").click()`);
+    await evaluate(send, `document.querySelector("#panel-groups [data-group]").click()`);
     for (let i = 0; i < 40; i += 1) {
       await sleep(250);
-      groupsUi.selected = await evaluate(send, `!!document.querySelector('[data-action="save-group"]')`);
+      groupsUi.selected = await evaluate(send, `!!document.querySelector('#panel-groups [data-role="group-json"]')`);
       if (groupsUi.selected) break;
     }
   }
   if (groupsUi.selected) {
-    groupsUi.exportLink = await evaluate(
-      send,
-      `document.querySelector('a[href*="/api/groups/"][href$="/export"]')?.getAttribute("href") || ""`,
-    );
-    groupsUi.importButton = await evaluate(send, `!!document.querySelector('[data-action="import-group"]')`);
-    groupsUi.chatExportButton = await evaluate(send, `!!document.querySelector('[data-chat-action="export"]')`);
-    groupsUi.chatImportButton = await evaluate(send, `!!document.querySelector('[data-chat-action="import"]')`);
-
-    const chatTab = await evaluate(send, `document.querySelector("[data-group-chat]")?.dataset.groupChat || ""`);
-    if (chatTab) {
-      await evaluate(send, `document.querySelector("[data-group-chat]").click()`);
-      for (let i = 0; i < 40; i += 1) {
-        await sleep(250);
-        groupsUi.chatSelected = await evaluate(send, `!!document.querySelector('[data-action="preview-context"]')`);
-        if (groupsUi.chatSelected) break;
-      }
-    }
-    if (groupsUi.chatSelected) {
-      await evaluate(send, `document.querySelector('[data-action="preview-context"]').click()`);
-      for (let i = 0; i < 40; i += 1) {
-        await sleep(250);
-        groupsUi.preview = await evaluate(
-          send,
-          `(() => {
-            const box = document.querySelector("[data-group-context]");
-            return box && !box.hidden ? (box.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 160) : "";
-          })()`,
-        );
-        if (groupsUi.preview) break;
-      }
-    }
-
-    const savedName = `Smoke Inn · 冒烟`;
-    await evaluate(
+    groupsUi.exportButton = await evaluate(send, `!!document.querySelector('#panel-groups [data-act="group-export"]')`);
+    groupsUi.importButton = await evaluate(send, `!!document.querySelector('#panel-groups [data-act="group-import"]')`);
+    groupsUi.saveButton = await evaluate(send, `!!document.querySelector('#panel-groups [data-act="group-save"]')`);
+    groupsUi.jsonEditor = await evaluate(
       send,
       `(() => {
-        const input = document.querySelector("[data-group-field=name]");
-        if (!input) return false;
-        input.value = ${JSON.stringify(savedName)};
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        document.querySelector('[data-action="save-group"]').click();
-        return true;
+        const box = document.querySelector('#panel-groups [data-role="group-json"]');
+        if (!box) return false;
+        try { return !!JSON.parse(box.value); } catch { return false; }
       })()`,
     );
+    // 原样保存，不修改用户数据，只验证保存链路与提示。
+    await evaluate(send, `document.querySelector('#panel-groups [data-act="group-save"]').click()`);
     for (let i = 0; i < 40; i += 1) {
       await sleep(250);
       groupsUi.saveToast = await evaluate(
         send,
         `document.querySelector("#toast")?.hidden === false ? document.querySelector("#toast").textContent : ""`,
       );
-      if (groupsUi.saveToast) break;
-    }
-
-    await evaluate(send, `window.confirm = () => true`);
-    await evaluate(send, `document.querySelector('[data-action="summarize-group-memory"]').click()`);
-    for (let i = 0; i < 80; i += 1) {
-      await sleep(250);
-      groupsUi.summarizeToast = await evaluate(
-        send,
-        `document.querySelector("#toast")?.hidden === false ? document.querySelector("#toast").textContent : ""`,
-      );
-      if (/摘要已写入|失败|错误/.test(groupsUi.summarizeToast)) break;
-    }
-    await evaluate(send, `document.querySelector('[data-action="extract-group-memory"]').click()`);
-    for (let i = 0; i < 80; i += 1) {
-      await sleep(250);
-      groupsUi.extractToast = await evaluate(
-        send,
-        `document.querySelector("#toast")?.hidden === false ? document.querySelector("#toast").textContent : ""`,
-      );
-      if (groupsUi.extractToast && /抽取完成|失败|错误/.test(groupsUi.extractToast)) break;
+      if (/群像已保存|失败|错误/.test(groupsUi.saveToast)) break;
     }
   }
+  report.manageErrors = collectErrors(events);
+  const manageShot = await shoot(send, "backstage");
+  if (manageShot) report.shots.push(manageShot);
   groupsUi.errors = collectErrors(events);
   report.groupsUi = groupsUi;
   events.length = 0;
@@ -607,7 +559,14 @@ async function main() {
     report.send.messages <= startMessages ||
     /失败/.test(report.send.toast) ||
     report.persisted.messages !== report.send.messages ||
-    report.manage?.groups !== 4 ||
+    !report.expectedGroups ||
+    report.manage?.groups !== report.expectedGroups ||
+    !report.groupsUi?.selected ||
+    !report.groupsUi?.jsonEditor ||
+    !report.groupsUi?.exportButton ||
+    !report.groupsUi?.importButton ||
+    !report.groupsUi?.saveButton ||
+    !/群像已保存/.test(report.groupsUi?.saveToast || "") ||
     report.manage?.tabs < 6 ||
     report.digest?.status === "diff" ||
     !report.agentUi?.page?.body ||
