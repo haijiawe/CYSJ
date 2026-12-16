@@ -303,9 +303,10 @@ async function main() {
     const html = agent.bytes.toString('utf8');
     assert(agent.status === 200, 'agent 页面不是 200');
     assert(html.includes('id="agentProfile"'), 'agent 页面缺少 id="agentProfile"');
-    const script = await request('GET', '/assets/agent.js');
-    assert(script.status === 200 && script.bytes.length > 1000, 'agent.js 不可用');
-    return 'health + / + /agent + agent.js';
+    const script = await request('GET', '/assets/dist/agent.bundle.js');
+    assert(script.status === 200 && script.bytes.length > 1000, 'agent.bundle.js 不可用');
+    assert(html.includes('assets/dist/agent.bundle.js'), 'agent 页面未引用 agent.bundle.js');
+    return 'health + / + /agent + agent.bundle.js';
   });
 
   await step(`工具目录与画像${expectedTools ? `（期望 ${expectedTools}）` : ''}`, async () => {
@@ -421,11 +422,11 @@ async function main() {
 
   await step('场景状态写入/读取', async () => {
     assert(ids.characterA, '角色创建失败，无法继续场景');
-    const state = { day: 3, time_of_day: '夜晚', location: '北境灯塔', present: [ids.characterA], recent_events: ['风暴逼近'], notes: '灯油只剩半桶' };
+    const state = { location: '北境灯塔', present: [ids.characterA], recent_events: ['风暴逼近'], notes: '灯油只剩半桶' };
     await request('PUT', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/state`, { scene: state, beliefs: [] });
     const loaded = await request('GET', `/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}/state`);
-    assert(loaded.data.scene?.location === '北境灯塔' && loaded.data.scene?.day === 3, '场景状态未落盘');
-    return '第 3 天 · 北境灯塔';
+    assert(loaded.data.scene?.location === '北境灯塔' && loaded.data.scene?.notes === '灯油只剩半桶', '场景状态未落盘');
+    return '北境灯塔 · 风暴逼近';
   });
 
   await step('长期记忆写入/召回/更新/删除', async () => {
@@ -488,6 +489,7 @@ async function main() {
   });
 
   await step('群聊真实回合生成', async () => {
+    if (process.env.SMOKE_LLM === '0') return 'SMOKE_LLM=0，跳过';
     assert(ids.group && ids.groupChat && ids.characterA, '群聊创建失败，无法继续生成');
     const generated = await request('POST', `/api/groups/${encodeURIComponent(ids.group)}/chats/${ids.groupChat}/generate`, {
       speaker_id: ids.characterA, user_input: '风暴来了，谁去点灯？',
@@ -519,6 +521,26 @@ async function main() {
     const search = await request('GET', `/api/creator/novel/search?q=${encodeURIComponent('灯塔')}`);
     assert(search.status === 200, '小说搜索失败');
     return ids.novel;
+  });
+
+  await step('小说整本索引与全文检索', async () => {
+    const chapterOne = `第一章 灯塔\n${'夜色压在栈桥上。'.repeat(20)}雪夜密道藏在灯塔地窖。`;
+    const chapterTwo = `第二章 风暴\n${'浪头拍着旧码头。'.repeat(20)}守灯人敲响铜钟。`;
+    const indexed = await request('POST', '/api/creator/novel/books/index', {
+      title: `整本索引${suffix}`,
+      novel: `${chapterOne}\n${chapterTwo}`,
+    });
+    assert(indexed.status === 200, `整本索引失败: ${indexed.status}`);
+    const chapters = indexed.data.chapters || [];
+    assert(chapters.length === 2, `拆章数量=${chapters.length}`);
+    const first = chapters[0];
+    const source = await request('GET', `/api/creator/novel/sources/${encodeURIComponent(first.source_hash)}`);
+    assert(source.status === 200 && String(source.data.content || '').includes('雪夜密道'), '章节原文读取失败');
+    const search = await request('GET', `/api/creator/novel/search?q=${encodeURIComponent('雪夜密道')}`);
+    assert(search.status === 200, '整本检索失败');
+    const hits = search.data.results || [];
+    assert(hits.some((hit) => hit.source_hash === first.source_hash && hit.matched_in === '章节正文'), '全文检索未命中章节正文');
+    return `${chapters.length} 章 / ${indexed.data.total_chars} 字`;
   });
 
   await step('备份创建/列表/删除', async () => {
@@ -627,6 +649,7 @@ async function main() {
   });
 
   await step('真实模型单聊生成', async () => {
+    if (process.env.SMOKE_LLM === '0') return 'SMOKE_LLM=0，跳过';
     assert(ids.characterA, '角色创建失败，无法继续生成');
     const generated = await request('POST', '/api/generate', {
       character_id: ids.characterA, chat_id: ids.chat,
@@ -656,6 +679,7 @@ async function main() {
 
   await step('Agent 真实只读运行', async () => {
     if (!withAgent) return '--with-agent 0，跳过';
+    if (process.env.SMOKE_LLM === '0' || process.env.SMOKE_AGENT === '0') return 'SMOKE_LLM/SMOKE_AGENT=0，跳过';
     const run = await request('POST', '/api/agent/run', {
       goal: '只用 dice.roll 掷一颗六面骰，然后用一句话告诉我点数。不要调用任何写工具。',
       allow_write: false, allow_network: false, allow_process: false, allow_filesystem: false,
@@ -667,7 +691,7 @@ async function main() {
     const steps = run.data.steps || [];
     assert(steps.length >= 1, 'Agent 没有执行步骤');
     return `${run.data.id} / ${steps.length} steps / ${run.data.status}`;
-  }, { optional: process.env.SMOKE_AGENT === '0' });
+  }, { optional: process.env.SMOKE_AGENT === '0' || process.env.SMOKE_LLM === '0' });
 
   // 清理：失败也不影响临时目录删除。
   await step('清理测试数据', async () => {

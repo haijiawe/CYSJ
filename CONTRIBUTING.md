@@ -86,14 +86,20 @@ docs(contributing): 补充本地启动和门禁
 ```powershell
 cargo fmt --all -- --check
 cargo check --workspace --all-targets
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --offline -- -D warnings
+cargo test --workspace --offline
 node tests/sse.test.mjs
 node --experimental-vm-modules tools/check-esm.mjs
 node tools/check-boundary.mjs
+node tools/check-openapi-routes.mjs
+cd web; npm run typecheck; cd ..
+powershell -ExecutionPolicy Bypass -File web/build-bundles.ps1
+node tools/verify-release.mjs
 ```
 
-本次小说导入落地后的基线：`cargo test --workspace --release` 为 **343 passed / 0 failed / 1 ignored**，clippy `-D warnings` 通过。数字会随代码变化，以当次输出为准。
+`tools/verify-release.mjs` 会先真实执行 `cargo build --release --offline`（日志写 `<target>/release-build.log`），再启动隔离数据目录跑 `tools/smoke-workflows.mjs`；没有可用模型端点时用 `--skip-llm` 跳过真实生成步骤，有本地媒体技能时加 `--local-skills <技能根目录>`。多构建并行或默认目标盘文件锁冲突时，可先设 `CARGO_TARGET_DIR` 指向独立目录。
+
+本次基线：OpenAPI 210 path / 259 operation 全部 `core`，无 inventory 占位；前端 `typecheck`、`check-esm` 与 Rust 测试以当次输出为准。
 
 只改文档也要至少跑 `cargo fmt --check` 和链接检查；只改前端也要跑 `check-esm` 和对应页面手测。
 

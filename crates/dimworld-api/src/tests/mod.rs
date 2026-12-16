@@ -56,6 +56,22 @@ impl ImagePort for FakeImage {
             backend: Some("test".into()),
         })
     }
+
+    async fn edit(
+        &self,
+        request: dimworld_services::ImageEditRequest,
+    ) -> Result<dimworld_services::ImageResult, ServiceError> {
+        if request.image.is_empty() {
+            return Err(ServiceError::Protocol("empty reference image".into()));
+        }
+        *self.prompt.lock().unwrap() = request.prompt;
+        Ok(dimworld_services::ImageResult {
+            bytes: Some(self.bytes.clone()),
+            url: None,
+            revised_prompt: None,
+            backend: Some("test-edit".into()),
+        })
+    }
 }
 
 struct FakeTranscription {

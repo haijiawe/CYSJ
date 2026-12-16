@@ -10,6 +10,7 @@ use dimworld_domain::{
     CharacterCard, CharacterExpressions, EXPRESSION_EMOTIONS, ExpressionAsset, ExpressionPalette,
     expression_label, expression_prompt,
 };
+use dimworld_services::ImageEditRequest;
 
 const MAX_UPLOAD_BYTES: usize = 8 * 1024 * 1024;
 const SVG_SIZE: i32 = 512;
@@ -19,12 +20,15 @@ pub(crate) struct GenerateExpressionsRequest {
     /// 空数组 = 全部 10 个情绪。
     #[serde(default)]
     pub emotions: Vec<String>,
-    /// `svg`（默认）或 `image`。
+    /// `svg`（默认）、`image`（文生图）或 `image_edit`（基于参考立绘做表情编辑）。
     #[serde(default)]
     pub engine: String,
     /// 追加给生图模型的风格/服装提示；SVG 分支忽略。
     #[serde(default)]
     pub prompt: String,
+    /// image_edit 时作为角色一致性基准的已有表情；为空则用角色主头像。
+    #[serde(default)]
+    pub reference_emotion: Option<String>,
     /// 可选：本次生成前先落到表情集的配色与发型。
     #[serde(default)]
     pub palette: Option<ExpressionPalette>,
@@ -120,6 +124,7 @@ pub(crate) async fn generate_expressions(
     let engine = match body.engine.trim() {
         "" | "svg" => "svg",
         "image" => "image",
+        "image_edit" | "portrait" => "image_edit",
         other => {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
@@ -128,7 +133,7 @@ pub(crate) async fn generate_expressions(
         }
     };
     let emotions = selected_emotions(&body.emotions)?;
-    if engine == "image" {
+    if engine != "svg" {
         require_extension(&state, "image")?;
         if state.services.image.is_none() {
             return Err(ApiError::new(
@@ -137,6 +142,16 @@ pub(crate) async fn generate_expressions(
             ));
         }
     }
+    let reference = if engine == "image_edit" {
+        Some(load_reference_image(
+            &state,
+            &card,
+            &set,
+            body.reference_emotion.as_deref(),
+        )?)
+    } else {
+        None
+    };
     let mut changed = false;
     for emotion in emotions {
         if !body.overwrite && set.asset(&emotion).is_some() {
@@ -146,6 +161,17 @@ pub(crate) async fn generate_expressions(
             "svg" => {
                 let svg = render_svg(&set, &emotion);
                 save_asset_bytes(&state, &id, &emotion, "svg", svg.as_bytes())?
+            }
+            "image_edit" => {
+                let (reference_bytes, extension) = reference
+                    .as_ref()
+                    .expect("image_edit requires reference image");
+                let prompt = compose_edit_prompt(&card, &emotion, &body.prompt);
+                let bytes =
+                    edit_image_bytes(&state, reference_bytes.clone(), extension.clone(), prompt)
+                        .await?;
+                let ext = image_extension(&bytes)?;
+                save_asset_bytes(&state, &id, &emotion, ext, &bytes)?
             }
             _ => {
                 let prompt = compose_image_prompt(&card, &set, &emotion, &body.prompt);
@@ -159,7 +185,14 @@ pub(crate) async fn generate_expressions(
             emotion: emotion.clone(),
             label: expression_label(&emotion).into(),
             url: Some(saved),
-            source: if engine == "svg" { "svg" } else { "image" }.into(),
+            source: if engine == "svg" {
+                "svg"
+            } else if engine == "image_edit" {
+                "image_edit"
+            } else {
+                "image"
+            }
+            .into(),
             updated_at_ms: current_time_ms(),
         });
         remove_asset_file(&state, &id, old_url.as_deref());
@@ -301,7 +334,7 @@ fn normalize_asset(character_id: &str, item: ExpressionAsset) -> Option<Expressi
         return None;
     }
     let source = match item.source.as_str() {
-        "svg" | "image" | "upload" => item.source,
+        "svg" | "image" | "image_edit" | "upload" => item.source,
         _ => "upload".into(),
     };
     Some(ExpressionAsset {
@@ -408,6 +441,141 @@ async fn generate_image_bytes(state: &ApiState, prompt: String) -> Result<Vec<u8
     image
         .bytes
         .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "图像服务没有返回可落盘的 b64 数据"))
+}
+
+async fn edit_image_bytes(
+    state: &ApiState,
+    image: Vec<u8>,
+    extension: String,
+    prompt: String,
+) -> Result<Vec<u8>, ApiError> {
+    let service = state
+        .services
+        .image
+        .as_ref()
+        .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "未配置图像服务"))?;
+    let request = ImageEditRequest {
+        image,
+        extension,
+        prompt,
+        size: Some("1024x1024".into()),
+        model: Some(state.services.image_model.clone()),
+        provider: None,
+    };
+    let image = service
+        .edit(request)
+        .await
+        .map_err(|err| {
+            let message = err.to_string();
+            if message.contains("不支持图片编辑") {
+                ApiError::new(
+                    StatusCode::NOT_IMPLEMENTED,
+                    "当前图像服务不支持立绘编辑（image.edit）；请改用支持图片编辑的云端/ComfyUI 端点，或上传正式立绘",
+                )
+            } else {
+                ApiError::from_service(err)
+            }
+        })?;
+    image
+        .bytes
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "图像服务没有返回可落盘的 b64 数据"))
+}
+
+fn load_reference_image(
+    state: &ApiState,
+    card: &CharacterCard,
+    set: &CharacterExpressions,
+    reference_emotion: Option<&str>,
+) -> Result<(Vec<u8>, String), ApiError> {
+    if let Some(emotion) = reference_emotion
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        validate_emotion(emotion)?;
+        let url = set
+            .asset(emotion)
+            .and_then(|asset| asset.url.as_deref())
+            .ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    format!("参考表情「{emotion}」还没有图；先生成或上传这张表情"),
+                )
+            })?;
+        let prefix = format!("media/expressions/{}/", safe_id(&card.id));
+        let name = url.strip_prefix(&prefix).ok_or_else(|| {
+            ApiError::new(StatusCode::BAD_REQUEST, "参考表情路径不在角色表情目录内")
+        })?;
+        if name.is_empty() || name.contains('/') || name.contains("..") || name.contains('\\') {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "参考表情路径无效"));
+        }
+        let path = expression_dir(state, &card.id).join(name);
+        let bytes = std::fs::read(&path).map_err(|error| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                format!("参考表情文件读取失败：{error}"),
+            )
+        })?;
+        let extension = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("png")
+            .to_string();
+        if extension.eq_ignore_ascii_case("svg") {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "参考表情是 SVG 占位图，不能直接做立绘编辑；请先上传正式立绘或用模型生成一张 PNG 基准表情",
+            ));
+        }
+        return Ok((bytes, extension));
+    }
+    let safe = safe_id(&card.id);
+    let avatar = state.engine.store.character_avatar_path(&card.id);
+    let card_png = state
+        .engine
+        .store
+        .characters_dir()
+        .join(format!("{safe}.png"));
+    let bytes = if avatar.exists() {
+        std::fs::read(&avatar)
+            .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+    } else if card_png.exists() {
+        std::fs::read(&card_png)
+            .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+    } else {
+        state
+            .engine
+            .store
+            .export_character_png(&card.id)
+            .map_err(ApiError::from_store)?
+    };
+    Ok((bytes, "png".into()))
+}
+
+fn compose_edit_prompt(card: &CharacterCard, emotion: &str, extra: &str) -> String {
+    let description = clip(&card.description, 400);
+    let extra = clip(extra.trim(), 400);
+    let mut prompt = format!(
+        "Anime character expression portrait, keep the exact same character identity, face shape, \
+         hairstyle, hair color, eye color, outfit, framing, lighting and cel-shaded art style as the \
+         reference image. Change only the facial expression to match: {}. Character: {}. Description: {}. \
+         High quality, clean lineart, consistent character design, no text, no watermark.",
+        expression_prompt(emotion),
+        if card.name.trim().is_empty() {
+            "unnamed character"
+        } else {
+            card.name.trim()
+        },
+        if description.is_empty() {
+            "not specified"
+        } else {
+            &description
+        },
+    );
+    if !extra.is_empty() {
+        prompt.push_str(" Extra direction: ");
+        prompt.push_str(&extra);
+    }
+    prompt
 }
 
 fn compose_image_prompt(

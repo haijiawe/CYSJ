@@ -27,9 +27,10 @@ export interface ExpressionStyle {
 }
 
 export interface ExpressionGeneratePayload {
-  engine: "svg" | "image";
+  engine: "svg" | "image" | "image_edit";
   overwrite: boolean;
   emotions?: Array<string | undefined>;
+  reference_emotion?: string;
 }
 
 export interface ExpressionDisplayItem extends Omit<ExpressionItem, "url"> {
@@ -131,6 +132,7 @@ export function expressionCard(item: ExpressionDisplayItem, card: ExpressionCard
       <div class="expr-actions">
         <button type="button" data-act="expr-one-svg" ${expression.busy ? "disabled" : ""}>SVG</button>
         <button type="button" data-act="expr-one-image" ${expression.busy || !expression.imageReady ? "disabled" : ""}>模型</button>
+        <button type="button" data-act="expr-one-portrait" ${expression.busy || !expression.imageReady ? "disabled" : ""} title="基于角色参考图保持同一角色，只换表情">立绘</button>
         <button type="button" data-act="expr-upload" ${expression.busy ? "disabled" : ""}>上传</button>
         ${url ? `<button type="button" data-act="expr-clear" ${expression.busy ? "disabled" : ""}>清空</button>` : ""}
       </div>
@@ -159,13 +161,18 @@ export function expressionDetail() {
         <button class="bsx-btn primary" type="button" data-act="expr-missing" ${expression.busy ? "disabled" : ""}>补齐 SVG</button>
         <button class="bsx-btn" type="button" data-act="expr-redraw" ${expression.busy ? "disabled" : ""}>重绘 SVG</button>
         <button class="bsx-btn" type="button" data-act="expr-image" ${expression.busy || !expression.imageReady ? "disabled" : ""}>模型补缺</button>
+        <button class="bsx-btn" type="button" data-act="expr-portrait-all" ${expression.busy || !expression.imageReady ? "disabled" : ""}>立绘全套</button>
       </div>
     </div>
     ${expression.error ? `<div class="bsx-error" style="margin-bottom:10px">${esc(expression.error)}</div>` : ""}
     ${expression.busy ? `<div class="expr-busy">正在生成，十张图会逐张落盘，不要关页面。</div>` : ""}
     <div class="bsx-note">
       默认走自建 SVG 工作流：不依赖模型、十张图同一套发型与配色，适合先把角色立住。
-      配了 OpenAI 兼容生图端点后，可逐张“模型”重绘；重绘结果会替换该情绪，失败不会清掉旧图。
+      配了支持图片编辑的图像端点后，可用“立绘”基于角色主头像或已有 PNG 表情做一致性立绘重绘；
+      重绘结果会替换该情绪，失败不会清掉旧图。
+      ${(set?.items || []).some((item) => item.url && !String(item.url).endsWith(".svg"))
+        ? `<label class="expr-color" style="margin-top:6px"><span>立绘参考</span><select data-expr-reference><option value="">角色主头像</option>${(set?.items || []).filter((item) => item.url && !String(item.url).endsWith(".svg")).map((item) => `<option value="${esc(item.emotion || "")}">已有表情 · ${esc(item.label || item.emotion || "")}</option>`).join("")}</select><code>image_edit</code></label>`
+        : ""}
     </div>
     <form data-expr-palette autocomplete="off">${expressionPalette(set)}</form>
     <div class="expr-grid">${items.map((item) => expressionCard(item, card)).join("")}</div>`;
@@ -266,12 +273,14 @@ export async function generateExpressions(panel: HTMLElement, payload: Expressio
   const characterId = set.character_id;
   if (!characterId) return;
   const style = collectExpressionStyle(panel);
+  const referenceEmotion = panel.querySelector<HTMLSelectElement>("[data-expr-reference]")?.value || undefined;
+  const payloadWithReference = referenceEmotion ? { ...payload, reference_emotion: referenceEmotion } : payload;
   expression.busy = true;
   expression.error = "";
   renderExpressions(panel);
   try {
     const result = await send("POST", expressionPath(characterId, "/generate"), {
-      ...payload,
+      ...payloadWithReference,
       ...style,
     }) as ExpressionSetRecord;
     cacheExpressionSet(result);
@@ -390,6 +399,11 @@ export function bindExpressions(panel: HTMLElement) {
       await generateExpressions(panel, { engine: "image", overwrite: false }, "模型已补齐缺失表情");
       return;
     }
+    if (act === "expr-portrait-all") {
+      if (!window.confirm("用参考立绘重绘全部 10 张表情？会替换现有图片，失败不会清掉旧图。")) return;
+      await generateExpressions(panel, { engine: "image_edit", overwrite: true }, "十张立绘表情已重绘");
+      return;
+    }
     const card = target.closest<HTMLElement>("[data-emotion]");
     const emotion = card?.dataset.emotion;
     if (act === "expr-one-svg") {
@@ -398,6 +412,10 @@ export function bindExpressions(panel: HTMLElement) {
     }
     if (act === "expr-one-image") {
       await generateExpressions(panel, { engine: "image", overwrite: true, emotions: [emotion] }, "该表情已用模型重绘");
+      return;
+    }
+    if (act === "expr-one-portrait") {
+      await generateExpressions(panel, { engine: "image_edit", overwrite: true, emotions: [emotion] }, "该表情已用立绘编辑重绘");
       return;
     }
     if (act === "expr-upload") {

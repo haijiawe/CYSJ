@@ -666,6 +666,8 @@ pub fn router(state: Arc<ApiState>) -> Router {
             get(novel::list_projects).post(novel::save_project),
         )
         .route("/api/creator/novel/search", get(novel::search_projects))
+        .route("/api/creator/novel/books/index", post(novel::index_book))
+        .route("/api/creator/novel/sources/{hash}", get(novel::get_source))
         .route("/api/creator/research/search", post(research::search))
         .route("/api/creator/research/fetch", post(research::fetch))
         .route("/api/creator/research/note", post(research::save_note))

@@ -21,6 +21,9 @@ const CHUNK_TIMEOUT: Duration = Duration::from_secs(240);
 const FINAL_TIMEOUT: Duration = Duration::from_secs(420);
 /// 一次只导入一章。整本不在这里灌，避免按全书规模烧 token。
 const MAX_CHAPTER_CHARS: usize = 30_000;
+/// 整本索引只做本地拆章与原文落盘，不把整本书一次性灌进模型上下文。
+const MAX_WHOLE_BOOK_CHARS: usize = 2_000_000;
+const MAX_WHOLE_BOOK_CHAPTERS: usize = 500;
 const CHUNK_CHARS: usize = 30_000;
 const MAX_CHUNKS: usize = 1;
 const CHUNK_MAX_TOKENS: u32 = 24_576;
@@ -117,6 +120,13 @@ pub(crate) struct NovelRemixRequest {
     pub(crate) instruction: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct NovelBookIndexRequest {
+    #[serde(default)]
+    pub(crate) title: String,
+    pub(crate) novel: String,
+}
+
 pub(crate) async fn draft(
     state: Arc<ApiState>,
     body: CreatorDraftRequest,
@@ -149,6 +159,22 @@ pub(crate) async fn draft(
         guess_title(&text)
     };
     let instructions = body.brief.trim().to_string();
+    let source_hash = sha256_hex(&text);
+    state
+        .engine
+        .store
+        .save_novel_source(
+            &source_hash,
+            &json!({
+                "title": fallback_title,
+                "chapter_title": fallback_title,
+                "book_title": fallback_title,
+                "chapter_index": Value::Null,
+                "indexed_at_ms": current_time_ms(),
+            }),
+            &text,
+        )
+        .map_err(ApiError::from_store)?;
 
     enforce_token_quota(&state).await?;
 
@@ -325,6 +351,10 @@ pub(crate) async fn draft(
             &instructions,
             issues.len(),
         );
+        if let Some(meta) = value.get_mut("meta").and_then(Value::as_object_mut) {
+            meta.insert("source_hash".into(), json!(source_hash));
+            meta.insert("source_indexed".into(), json!(true));
+        }
     }
     let notes = if !structured {
         "这版没能结构化成故事圣经，原文放在下面，可以手动整理。".to_string()
@@ -474,7 +504,18 @@ pub(crate) async fn remix(
         .and_then(|meta| meta.get("source_chars"))
         .and_then(Value::as_u64)
         .unwrap_or(0) as usize;
+    let source_hash = body
+        .draft
+        .pointer("/meta/source_hash")
+        .cloned()
+        .unwrap_or(Value::Null);
     enrich_draft(&mut draft, source_chars, 1, instruction, issues.len());
+    if !source_hash.is_null()
+        && let Some(meta) = draft.get_mut("meta").and_then(Value::as_object_mut)
+    {
+        meta.insert("source_hash".into(), source_hash);
+        meta.insert("source_indexed".into(), json!(true));
+    }
     let note = if issues.is_empty() {
         "按你的要求改了一版，原稿没有被覆盖；确认后再写入项目。".to_string()
     } else {
@@ -647,7 +688,13 @@ pub(crate) async fn adopt(
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let chapter_title = string_field(&body.draft, "title");
-    let source_hash = draft_source_hash(&body.draft);
+    let source_hash = body
+        .draft
+        .pointer("/meta/source_hash")
+        .and_then(Value::as_str)
+        .filter(|hash| hash.len() >= 16 && hash.chars().all(|ch| ch.is_ascii_hexdigit()))
+        .map(str::to_string)
+        .unwrap_or_else(|| draft_source_hash(&body.draft));
     if let Some(project_id) = project_id.as_deref()
         && let Ok(project) = store.load_novel_project(project_id)
         && let Some(chapters) = project.get("chapters").and_then(Value::as_array)
@@ -1320,6 +1367,7 @@ pub(crate) async fn search_projects(
         .iter()
         .filter_map(|project| project_search_hit(project, &needle))
         .collect();
+    results.extend(project_source_search_hits(&state, &projects, &needle));
     results.sort_by(|a, b| {
         b.get("score")
             .and_then(Value::as_i64)
@@ -1471,6 +1519,99 @@ fn project_search_hit(project: &Value, needle: &str) -> Option<Value> {
     None
 }
 
+fn project_source_search_hits(
+    state: &Arc<ApiState>,
+    projects: &[Value],
+    needle: &str,
+) -> Vec<Value> {
+    let mut owners: HashMap<String, (String, String, u64, String)> = HashMap::new();
+    for project in projects {
+        let project_id = string_field(project, "id");
+        let title = string_field(project, "title");
+        for (index, chapter) in project
+            .get("chapters")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let Some(hash) = chapter.get("source_hash").and_then(Value::as_str) else {
+                continue;
+            };
+            let chapter_index = chapter
+                .get("index")
+                .and_then(Value::as_u64)
+                .unwrap_or((index + 1) as u64);
+            let chapter_title = string_field(chapter, "title");
+            owners.insert(
+                hash.to_string(),
+                (
+                    project_id.clone(),
+                    title.clone(),
+                    chapter_index,
+                    chapter_title,
+                ),
+            );
+        }
+    }
+    let Ok(sources) = state.engine.store.list_novel_sources() else {
+        return Vec::new();
+    };
+    let mut hits = Vec::new();
+    for meta in sources {
+        let Some(hash) = meta.get("hash").and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(text) = state.engine.store.read_novel_source_text(hash) else {
+            continue;
+        };
+        let Some(snippet) = snippet_for_query(&text, needle) else {
+            continue;
+        };
+        let owner = owners.get(hash);
+        let project_id = owner.map(|(id, _, _, _)| json!(id)).unwrap_or(Value::Null);
+        let title = owner
+            .map(|(_, title, _, _)| title.clone())
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                meta.get("book_title")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .or_else(|| {
+                meta.get("title")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "未命名小说".to_string());
+        let chapter_index = owner
+            .map(|(_, _, index, _)| json!(index))
+            .or_else(|| meta.get("chapter_index").cloned())
+            .unwrap_or(Value::Null);
+        let chapter_title = owner
+            .map(|(_, _, _, title)| title.clone())
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                meta.get("chapter_title")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+        hits.push(json!({
+            "project_id": project_id,
+            "title": title,
+            "matched_in": "章节正文",
+            "snippet": snippet,
+            "score": 58,
+            "chapter_index": chapter_index,
+            "chapter_title": chapter_title,
+            "source_hash": hash,
+            "updated_at_ms": meta.get("indexed_at_ms").cloned().unwrap_or(Value::Null),
+        }));
+    }
+    hits
+}
+
 struct SearchCandidate {
     label: String,
     text: String,
@@ -1530,6 +1671,291 @@ fn snippet_for_query(text: &str, needle: &str) -> Option<String> {
         snippet.push('…');
     }
     Some(snippet)
+}
+
+pub(crate) async fn index_book(
+    State(state): State<Arc<ApiState>>,
+    Json(body): Json<NovelBookIndexRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let text = normalize_text(&body.novel);
+    let total_chars = text.chars().count();
+    if total_chars < 200 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "小说正文太短：至少 200 字",
+        ));
+    }
+    if total_chars > MAX_WHOLE_BOOK_CHARS {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "整本正文 {} 字，超过 {} 字上限；请先拆成多个文件",
+                total_chars, MAX_WHOLE_BOOK_CHARS
+            ),
+        ));
+    }
+    let title = if !body.title.trim().is_empty() {
+        body.title.trim().to_string()
+    } else {
+        guess_title(&text)
+    };
+    let chapters = split_whole_book(&text);
+    if chapters.len() > MAX_WHOLE_BOOK_CHAPTERS {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "拆出 {} 章，超过 {} 章索引上限；请按卷拆成多个文件",
+                chapters.len(),
+                MAX_WHOLE_BOOK_CHAPTERS
+            ),
+        ));
+    }
+    let indexed_at_ms = current_time_ms();
+    let mut rows = Vec::with_capacity(chapters.len());
+    let mut longest_chars = 0usize;
+    let mut shortest_chars = usize::MAX;
+    for (index, (chapter_title, chapter_text)) in chapters.into_iter().enumerate() {
+        let chars = chapter_text.chars().count();
+        longest_chars = longest_chars.max(chars);
+        shortest_chars = shortest_chars.min(chars);
+        let hash = sha256_hex(&chapter_text);
+        let preview = chapter_preview(&chapter_text, 120);
+        let chapter_index = index + 1;
+        state
+            .engine
+            .store
+            .save_novel_source(
+                &hash,
+                &json!({
+                    "title": title,
+                    "book_title": title,
+                    "chapter_title": chapter_title,
+                    "chapter_index": chapter_index,
+                    "preview": preview,
+                    "indexed_at_ms": indexed_at_ms,
+                }),
+                &chapter_text,
+            )
+            .map_err(ApiError::from_store)?;
+        rows.push(json!({
+            "index": chapter_index,
+            "title": chapter_title,
+            "chars": chars,
+            "source_hash": hash,
+            "preview": preview,
+        }));
+    }
+    if shortest_chars == usize::MAX {
+        shortest_chars = 0;
+    }
+    Ok(Json(json!({
+        "ok": true,
+        "title": title,
+        "total_chars": total_chars,
+        "chapter_count": rows.len(),
+        "indexed_at_ms": indexed_at_ms,
+        "stats": {
+            "longest_chars": longest_chars,
+            "shortest_chars": shortest_chars,
+            "dialogue_ratio": dialogue_ratio(&text),
+        },
+        "chapters": rows,
+    })))
+}
+
+pub(crate) async fn get_source(
+    State(state): State<Arc<ApiState>>,
+    Path(hash): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let source = state
+        .engine
+        .store
+        .load_novel_source(&hash)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(source))
+}
+
+fn sha256_hex(text: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(text.as_bytes());
+    format!("{:x}", hasher.finalize())
+}
+
+fn chapter_preview(text: &str, limit: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut preview: String = flat.chars().take(limit).collect();
+    if flat.chars().count() > limit {
+        preview.push('…');
+    }
+    preview
+}
+
+fn dialogue_ratio(text: &str) -> f64 {
+    let mut inside = false;
+    let mut quoted = 0usize;
+    let mut total = 0usize;
+    for ch in text.chars() {
+        if ch.is_whitespace() {
+            continue;
+        }
+        total += 1;
+        match ch {
+            '“' => {
+                inside = true;
+                quoted += 1;
+            }
+            '”' => {
+                if inside {
+                    quoted += 1;
+                }
+                inside = false;
+            }
+            '"' => {
+                inside = !inside;
+                quoted += 1;
+            }
+            _ => {
+                if inside {
+                    quoted += 1;
+                }
+            }
+        }
+    }
+    if total == 0 {
+        0.0
+    } else {
+        (quoted as f64 * 100.0 / total as f64).round() / 100.0
+    }
+}
+
+fn is_chapter_heading(line: &str) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 48 {
+        return false;
+    }
+    if trimmed.starts_with('#') {
+        return !trimmed.trim_start_matches('#').trim().is_empty();
+    }
+    if !(trimmed.starts_with('第') || trimmed.starts_with('卷')) {
+        return false;
+    }
+    if trimmed.contains('。') || trimmed.contains('！') || trimmed.contains('？') {
+        return false;
+    }
+    let chars = trimmed.chars().count();
+    chars <= 32
+        && (trimmed.contains('章')
+            || trimmed.contains('回')
+            || trimmed.contains('节')
+            || trimmed.contains('卷')
+            || trimmed.contains('部'))
+}
+
+fn clean_chapter_heading(line: &str) -> String {
+    let trimmed = line.trim().trim_start_matches('#').trim();
+    if trimmed.is_empty() {
+        "未命名章节".to_string()
+    } else {
+        trimmed.chars().take(80).collect()
+    }
+}
+
+fn split_whole_book(text: &str) -> Vec<(String, String)> {
+    let mut raw: Vec<(String, String)> = Vec::new();
+    let mut current_title: Option<String> = None;
+    let mut buf = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if is_chapter_heading(trimmed) {
+            if !buf.trim().is_empty() {
+                let title = current_title.take().unwrap_or_else(|| "序章".to_string());
+                raw.push((title, buf.trim().to_string()));
+                buf.clear();
+            }
+            current_title = Some(clean_chapter_heading(trimmed));
+            buf.push_str(line.trim_end());
+            buf.push('\n');
+        } else {
+            buf.push_str(line);
+            buf.push('\n');
+        }
+    }
+    if !buf.trim().is_empty() {
+        let title = current_title.take().unwrap_or_else(|| "正文".to_string());
+        raw.push((title, buf.trim().to_string()));
+    }
+    if raw.is_empty() {
+        raw.push(("正文".to_string(), text.trim().to_string()));
+    }
+    let mut out = Vec::new();
+    for (title, body) in raw {
+        let chunks = split_long_text(&body, MAX_CHAPTER_CHARS);
+        let count = chunks.len();
+        for (index, chunk) in chunks.into_iter().enumerate() {
+            let chapter_title = if count == 1 {
+                title.clone()
+            } else {
+                format!("{}（{}/{}）", title, index + 1, count)
+            };
+            out.push((chapter_title, chunk));
+        }
+    }
+    out
+}
+
+fn split_long_text(text: &str, limit: usize) -> Vec<String> {
+    let limit = limit.max(1);
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut current_chars = 0usize;
+    for line in text.lines() {
+        let line_chars = line.chars().count();
+        if line_chars > limit {
+            let chars: Vec<char> = line.chars().collect();
+            let mut start = 0;
+            if !current.trim().is_empty() {
+                let room = limit.saturating_sub(current_chars + 1);
+                if room > 0 {
+                    let take = room.min(chars.len());
+                    current.push('\n');
+                    current.extend(chars[..take].iter().copied());
+                    start = take;
+                }
+                out.push(current.trim().to_string());
+                current.clear();
+                current_chars = 0;
+            }
+            while start < chars.len() {
+                let end = (start + limit).min(chars.len());
+                out.push(chars[start..end].iter().collect());
+                start = end;
+            }
+            continue;
+        }
+        let extra = if current.is_empty() {
+            line_chars
+        } else {
+            line_chars + 1
+        };
+        if current_chars + extra > limit && !current.trim().is_empty() {
+            out.push(current.trim().to_string());
+            current.clear();
+            current_chars = 0;
+        }
+        if !current.is_empty() {
+            current.push('\n');
+            current_chars += 1;
+        }
+        current.push_str(line);
+        current_chars += line_chars;
+    }
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    if out.is_empty() {
+        out.push(text.trim().chars().take(limit).collect());
+    }
+    out
 }
 
 pub(crate) async fn get_project(

@@ -288,7 +288,7 @@ async function generate(brief: string, previous: CreatorDraft | null = null) {
     }
     if (novelText.trim().length > 30000) {
       $("#creatorBrief")?.focus();
-      toast("一次只导入一章：正文不要超过 3 万字；整本请先拆章", true);
+      toast("单次拆解只读一章：正文超过 3 万字，请先点「整本索引」，再从章节列表选一章", true);
       return;
     }
     if (!text) text = novelName || "小说导入";
@@ -339,15 +339,88 @@ function novelSearchRows(results: NovelSearchHit[]) {
   return results.map((result: NovelSearchHit) => {
     const chapter = result.chapter_title
       ? `第 ${result.chapter_index || "?"} 章 · ${result.chapter_title}`
-      : "";
+      : result.chapter_index
+        ? `第 ${result.chapter_index} 章`
+        : "";
     const meta = [result.matched_in, chapter].filter(Boolean).join(" · ");
     const time = result.updated_at_ms ? new Date(result.updated_at_ms).toLocaleString() : "";
-    return `<button class="novel-project-row" type="button" data-open-project="${escapeHtml(result.project_id || "")}">
+    const openAttr = result.project_id
+      ? `data-open-project="${escapeHtml(result.project_id || "")}"`
+      : `data-open-source="${escapeHtml(result.source_hash || "")}"`;
+    return `<button class="novel-project-row" type="button" ${openAttr}>
       <b>${escapeHtml(result.title || "未命名小说")}</b>
       <span>命中 ${escapeHtml(meta || "草稿")}${time ? ` · ${escapeHtml(time)}` : ""}</span>
       <span class="novel-search-snippet">${escapeHtml(result.snippet || "")}</span>
     </button>`;
   }).join("");
+}
+
+function novelBookIndexHtml(result: {
+  title?: string;
+  total_chars?: number;
+  chapter_count?: number;
+  stats?: { longest_chars?: number; shortest_chars?: number; dialogue_ratio?: number };
+  chapters?: Array<{ index?: number; title?: string; chars?: number; source_hash?: string; preview?: string }>;
+}) {
+  const chapters = Array.isArray(result.chapters) ? result.chapters : [];
+  const rows = chapters
+    .map((chapter) => `<button class="novel-project-row" type="button" data-open-source="${escapeHtml(chapter.source_hash || "")}">
+      <b>第 ${escapeHtml(chapter.index ?? "?")} 章 · ${escapeHtml(chapter.title || "未命名章节")}</b>
+      <span>${escapeHtml(chapter.chars ?? 0)} 字 · 点这一章载入后拆解</span>
+      <span class="novel-search-snippet">${escapeHtml(chapter.preview || "")}</span>
+    </button>`)
+    .join("");
+  const stats = result.stats || {};
+  return `<div class="novel-preview"><div class="novel-section-head">整本索引<span>${escapeHtml(result.chapter_count ?? chapters.length)} 章 · ${escapeHtml(result.total_chars ?? 0)} 字</span></div>
+    <p class="creator-note">${escapeHtml(result.title || "未命名小说")} · 最长 ${escapeHtml(stats.longest_chars ?? 0)} 字 · 最短 ${escapeHtml(stats.shortest_chars ?? 0)} 字 · 对话占比 ${escapeHtml(Math.round(Number(stats.dialogue_ratio || 0) * 100))}%。原文已按章落盘并进入全文检索；点下面任意一章可载入为单章拆解，也可以到「草稿箱」搜正文。</p>
+    <div class="novel-projects">${rows || '<div class="draft-raw">没有拆出章节。</div>'}</div></div>`;
+}
+
+async function indexNovelBook() {
+  const text = novelText.trim();
+  if (text.length < 200) {
+    toast("先选择或粘贴小说正文，至少 200 字", true);
+    return;
+  }
+  const title = novelName || String($("#creatorBrief")?.value || "").trim() || "未命名小说";
+  const thread = $("#creatorThread");
+  const button = $("#creatorNovelIndex") as HTMLButtonElement | null;
+  if (button) button.disabled = true;
+  if (thread) thread.innerHTML = '<div class="draft-raw">正在拆章并建立原文索引…</div>';
+  try {
+    const result = await postJSON("api/creator/novel/books/index", { title, novel: novelText });
+    if (thread) thread.innerHTML = novelBookIndexHtml(result);
+    const meta = $("#creatorNovelMeta");
+    if (meta) meta.textContent = `${title} · ${novelText.length} 字 · 已索引 ${result.chapter_count || 0} 章`;
+    toast(`已索引 ${result.chapter_count || 0} 章，可点章节载入拆解或全文搜索`);
+  } catch (err: unknown) {
+    if (thread) thread.innerHTML = `<div class="draft-raw">整本索引失败：${escapeHtml(errorMessage(err))}</div>`;
+    toast(`整本索引失败：${errorMessage(err)}`, true);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function openNovelSource(hash: string) {
+  if (!hash) return;
+  try {
+    const source = await getJSON(`api/creator/novel/sources/${encodeURIComponent(hash)}`);
+    const content = String(source.content || "").replace(/\r\n/g, "\n");
+    if (!content.trim()) throw new Error("章节正文为空");
+    if (content.length > 30000) throw new Error("这一章超过 3 万字，请重新建立整本索引后再选章");
+    novelText = content;
+    novelName = String(source.chapter_title || source.title || "小说章节");
+    const meta = $("#creatorNovelMeta");
+    if (meta) {
+      meta.textContent = `${novelName} · ${novelText.length} 字${source.chapter_index ? ` · 第 ${source.chapter_index} 章` : ""}`;
+      meta.classList.add("ready");
+    }
+    const brief = $("#creatorBrief");
+    if (brief && !brief.value.trim()) brief.value = novelName;
+    toast(`已载入「${novelName}」，点「拆这一章」开始拆解`);
+  } catch (err: unknown) {
+    toast(`载入章节失败：${errorMessage(err)}`, true);
+  }
 }
 
 async function searchNovelProjects(rawQuery: unknown) {
@@ -898,24 +971,26 @@ function switchKind(next: string) {
 
 function setNovelFile(file: File) {
   if (!file) return;
-  if (file.size > 4 * 1024 * 1024) {
-    toast("文件太大：单次导入请控制在 4 MB 以内", true);
+  if (file.size > 8 * 1024 * 1024) {
+    toast("文件太大：单次导入请控制在 8 MB 以内", true);
     return;
   }
   const reader = new FileReader();
   reader.onload = () => {
     novelText = String(reader.result || "").replace(/\r\n/g, "\n");
-    if (novelText.length > 30000) {
+    if (novelText.length > 2000000) {
       novelText = "";
       const meta = $("#creatorNovelMeta");
-      if (meta) meta.textContent = "这一章超过 3 万字，请先拆章再导入";
-      toast("一次只导入一章：这一章超过 3 万字，请先拆章", true);
+      if (meta) meta.textContent = "整本超过 200 万字，请按卷拆成多个文件";
+      toast("整本超过 200 万字，请按卷拆成多个文件", true);
       return;
     }
     novelName = file.name.replace(/\.(txt|md|markdown)$/i, "") || "小说章节";
     const meta = $("#creatorNovelMeta");
     if (meta) {
-      meta.textContent = `${file.name} · ${novelText.length} 字`;
+      meta.textContent = novelText.length > 30000
+        ? `${file.name} · ${novelText.length} 字 · 点「整本索引」拆章`
+        : `${file.name} · ${novelText.length} 字`;
       meta.classList.add("ready");
     }
     const brief = $("#creatorBrief");
@@ -933,7 +1008,7 @@ function clearNovelFile() {
   if (input) input.value = "";
   const meta = $("#creatorNovelMeta");
   if (meta) {
-    meta.textContent = "TXT / MD · 一次一章 · 建议 3 万字以内";
+    meta.textContent = "TXT / MD · 单章 3 万字以内 · 整本可索引";
     meta.classList.remove("ready");
   }
 }
@@ -950,6 +1025,9 @@ export function initCreator() {
   $("#novelImportBtn")?.addEventListener("click", () => openCreator({ kind: "novel" }));
   $("#researchBtn")?.addEventListener("click", () => openCreator({ kind: "research" }));
   $("#creatorNovelPick")?.addEventListener("click", () => $("#creatorNovelFile")?.click());
+  $("#creatorNovelIndex")?.addEventListener("click", () => {
+    indexNovelBook().catch((err: unknown) => toast(errorMessage(err), true));
+  });
   $("#creatorNovelFile")?.addEventListener("change", (event: Event) => setNovelFile((event.target as HTMLInputElement).files?.[0] as File));
   $("#creatorNovelClear")?.addEventListener("click", clearNovelFile);
   $("#creatorNovelProjects")?.addEventListener("click", showNovelProjects);
@@ -1147,9 +1225,14 @@ export function initCreator() {
       }
       return;
     }
+    const openSourceButton = (event.target as HTMLElement).closest("[data-open-source]");
+    if (openSourceButton) {
+      await openNovelSource(openSourceButton.dataset.openSource || "");
+      return;
+    }
     const openProjectButton = (event.target as HTMLElement).closest("[data-open-project]");
     if (openProjectButton) {
-      const projectId = openProjectButton.dataset.openProject;
+      await openNovelProject(openProjectButton.dataset.openProject || "");
       return;
     }
     const remixButton = (event.target as HTMLElement).closest("[data-remix]");

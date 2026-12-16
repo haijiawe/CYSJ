@@ -77,6 +77,23 @@ fn remix_flags_missing_protagonist_and_system() {
 }
 
 #[test]
+fn split_whole_book_by_heading_and_chunks_long_chapters() {
+    let long = "夜".repeat(MAX_CHAPTER_CHARS + 500);
+    let text = format!("第一章 起始\n短正文 “你好”。\n第二章 长夜\n{long}");
+    let chapters = split_whole_book(&text);
+    assert_eq!(chapters.len(), 3);
+    assert_eq!(chapters[0].0, "第一章 起始");
+    assert_eq!(chapters[1].0, "第二章 长夜（1/2）");
+    assert_eq!(chapters[2].0, "第二章 长夜（2/2）");
+    assert!(
+        chapters
+            .iter()
+            .all(|(_, body)| body.chars().count() <= MAX_CHAPTER_CHARS)
+    );
+    assert!(dialogue_ratio("“你好呀”\n旁白") > 0.0);
+}
+
+#[test]
 fn split_chunks_single_chunk_keeps_whole_chapter() {
     let text = format!(
         "第1节\n{}\n第2节\n{}",

@@ -537,6 +537,96 @@ pub(super) async fn expression_image_generation_saves_model_bytes() {
 }
 
 #[tokio::test]
+pub(super) async fn expression_image_edit_uses_reference_and_saves_asset() {
+    let prompt = Arc::new(std::sync::Mutex::new(String::new()));
+    let bytes = vec![
+        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x44, 0x55, 0x66,
+    ];
+    let app = test_app_with_image(Arc::new(FakeImage {
+        prompt: prompt.clone(),
+        bytes: bytes.clone(),
+    }));
+    app.store
+        .save_character_json(&CharacterCard {
+            id: "lyra".into(),
+            name: "Lyra".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/characters/lyra/expressions/generate",
+        Some(json!({ "engine": "image_edit", "emotions": ["smile"], "overwrite": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let smile = body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["emotion"] == "smile")
+        .unwrap();
+    assert_eq!(smile["source"], "image_edit");
+    let url = smile["url"].as_str().unwrap();
+    assert_eq!(&std::fs::read(app._root.join(url)).unwrap(), &bytes);
+    let seen = prompt.lock().unwrap().clone();
+    assert!(seen.contains("same character identity"), "{seen}");
+    assert!(seen.contains("smile"), "{seen}");
+}
+
+#[tokio::test]
+pub(super) async fn novel_whole_book_index_and_fulltext_search_work() {
+    let app = new_lyra_app(Arc::new(EmptyModel));
+    let chapter_one = format!(
+        "第一章 初遇\n{}雪夜密道在城西。",
+        "夜色压在屋檐上。".repeat(12)
+    );
+    let chapter_two = format!(
+        "第二章 追踪\n{}线索指向旧钟楼。",
+        "风从巷口吹过。".repeat(12)
+    );
+    let novel = format!("{chapter_one}\n{chapter_two}");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/creator/novel/books/index",
+        Some(json!({ "title": "雪夜记", "novel": novel })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let chapters = body["chapters"].as_array().unwrap();
+    assert_eq!(chapters.len(), 2);
+    let first_hash = chapters[0]["source_hash"].as_str().unwrap().to_string();
+    let (status, source) = call(
+        &app,
+        Method::GET,
+        &format!("/api/creator/novel/sources/{first_hash}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    assert!(source["content"].as_str().unwrap().contains("雪夜密道"));
+    let (status, hits) = call(
+        &app,
+        Method::GET,
+        "/api/creator/novel/search?q=%E9%9B%AA%E5%A4%9C%E5%AF%86%E9%81%93",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{hits}");
+    let results = hits["results"].as_array().unwrap();
+    assert!(
+        results.iter().any(|hit| {
+            hit["source_hash"] == first_hash.as_str()
+                && hit["matched_in"] == "章节正文"
+                && hit["chapter_index"] == 1
+        }),
+        "{hits}"
+    );
+}
+
+#[tokio::test]
 pub(super) async fn chat_state_round_trips_through_header() {
     let app = new_lyra_app(Arc::new(EmptyModel));
     seed_chat(&app, Vec::new());

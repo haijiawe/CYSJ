@@ -12,9 +12,9 @@
 - **世界书**：关键词/常量触发、递归扫描、位置注入、角色内嵌世界书。
 - **记忆**：长期记忆增删改查、作用域隔离（global / character / chat / group / member / world）、抽取、摘要、向量召回、后台治理。
 - **场景状态**：故事日/时段/地点/在场/最近事件 + 角色对彼此的私有认知；单聊/群聊 header 持久化，生成时注入，后台可编辑，也能从最近对话推断出预览再确认保存。
-- **表情差分**：固定十种情绪（平静/微笑/大笑/害羞/难过/生气/惊讶/思考/困倦/得意）；默认用代码生成 512×512 二次元 chibi SVG，同角色共用发型/配色；可在后台逐张重绘、上传 PNG/JPEG/WebP，或配置 OpenAI 兼容图像端口后走模型重绘；聊天头像按消息文本推断情绪自动切换。
+- **表情差分**：固定十种情绪（平静/微笑/大笑/害羞/难过/生气/惊讶/思考/困倦/得意）；默认用代码生成 512×512 二次元 chibi SVG，同角色共用发型/配色；可在后台逐张上传 PNG/JPEG/WebP，或用 `image` 文生图 / `image_edit` 立绘编辑（以角色主头像或已有 PNG 表情为参考，保持同一角色只换表情）批量生成正式立绘；聊天头像按消息文本推断情绪自动切换。
 - **Agent 工作台**：Plan-Act-Observe-Reflect 循环、工具注册表、MCP stdio 客户端、审批、取消、SSE 恢复、运行轨迹分页/删除/保留；内置联网搜索/网页读取、工作区文件读写/精确编辑/递归查找与搜索/删除/移动、多文件 unified patch 与 checkpoint 回滚、文本符号检索、语法级代码索引（`code.index`）、Rust/Syn 与多语言大纲、cargo 编译诊断、`test.run` 测试执行与失败解析、`git.status` / `git.diff` / `git.log` 只读 Git 工具、受控命令执行，另有 `translate`、`image.generate`、`image.edit`、`tts.speak`、`asr.transcribe`、`ocr.extract` 等模型/本地媒体工具，按能力开关与审批放行；测试或诊断失败后可开启自动修复守卫，强制 Agent 继续修到通过或达到次数上限。页面「编程」按钮会把文件、索引、Git、诊断、测试、自动修复和 24 步预算一次配好。工作区可用 `--agent-workspace` 指向真实项目目录，默认仍是 `<data-dir>/agent-workspace`。
-- **小说导入**：舞台顶栏「小说导入」或设定师「小说」页签，一次读一章 TXT/MD（最多 3 万字），六段 Agent 提取故事单元、人物图谱、世界书、大纲、角色和场景；导入预览带体检、世界书分类型/触发词/常驻/优先级/原文依据、角色与场景字段、开局包和审稿；确认后一次写入世界书、角色卡、Actor 和单人/多人群场景。导入后可输入自己的改编要求换大纲/剧情，原稿不覆盖。实现边界见 [`docs/小说导入与改编.md`](docs/小说导入与改编.md)。
+- **小说导入**：舞台顶栏「小说导入」或设定师「小说」页签；整本 TXT/MD（最多 200 万字）可先「整本索引」按章节标题/3 万字边界拆章落盘并进入全文检索，再选任意一章（最多 3 万字）用六段 Agent 提取故事单元、人物图谱、世界书、大纲、角色和场景；导入预览带体检、世界书分类型/触发词/常驻/优先级/原文依据、角色与场景字段、开局包和审稿；确认后一次写入世界书、角色卡、Actor 和单人/多人群场景。导入后可输入自己的改编要求换大纲/剧情，原稿不覆盖。实现边界见 [`docs/小说导入与改编.md`](docs/小说导入与改编.md)。
 - **设定考证与草稿箱**：设定师「考证」查公开网页的人物、地点、年代和术语，结果带来源；可把单条来源存成 `agent-workspace/research/` 下的 Markdown 笔记。小说草稿箱同时列出 Agent 工作区文件，可进目录、预览文本，不自动改世界书。
 - **媒体服务**：OpenAI 兼容 TTS、翻译、图像生成/编辑、Embedding；未配置时对应接口返回 503，不影响核心聊天；本机 Intel AI PC 技能通过 AIPC 门槛后，可额外使用本地 TTS、文生图、图生图、ASR 和 OCR；图像支持本地与云端双后端，`--image-mode auto` 优先本地、本地失败回退云端，`local`/`cloud` 可强制指定，Agent 工具和 `/api/images/generate` 都接受 `provider`。普通 NVIDIA/CPU 机器可以用 `--comfy-base http://127.0.0.1:8188` 接 ComfyUI 作为本地后端；checkpoint 留空会自动取 `models/checkpoints` 里的第一个，也可用 `--comfy-checkpoint` 指定，或用 `--comfy-workflow` 换成自己的 API workflow JSON（支持 `{{prompt}}` 等模板变量）；图片编辑可用 `--comfy-edit-workflow` 指定单独的 workflow（额外支持 `{{image}}`，仓库自带 `deploy/comfy/qwen21-edit.json`）。Agent 的工具描述和规划提示词会明确要求：用户要图时调用 `image.generate` / `image.edit`，prompt 写清主体、风格、构图、光线和背景，返回的 `media/images/...` URL 原样保留，页面自动显示。没有图像 Key 时，`/agent` 空状态会给出免费入口：智谱 CogView-3-Flash（注册免费 Key，推荐）和 Pollinations（零 Key，有水印、画质有限）；也可以启动时加 `--free-image` 直接启用 Pollinations 零 Key 文生图，或用 `--free-image-model sana|turbo` 选择免费模型。免费后端只支持文生图，图生图仍需本地 ComfyUI 或付费云端。Windows 10/11 还会自动回退到系统 `System.Speech`，提供离线 TTS、文件级 `POST /api/asr` 和 `/api/asr/stream` 实时 PCM 流式识别，不依赖 Intel 硬件。流式识别按 `partial/final/done` 回推，句尾补静音后定稿。
 - **语音对话**：前端 `voice.js` 优先用 `ScriptProcessor` 把麦克风音频重采样为 16 kHz 单声道 PCM，推给 `/api/asr/stream`；VAD 停顿或 30 秒上限后发送 `end`，拿到 final 直接发送，失败时回退到 MediaRecorder → 16 kHz WAV → `/api/asr`。播放回复时检测到开口会暂停 TTS，形成可打断的免提对话。运行设置可分别选择麦克风和扬声器；Windows 配对后的蓝牙耳机作为普通系统音频设备出现，输入按 deviceId 精确打开，输出在浏览器支持时用 `setSinkId` 切换。
@@ -123,15 +123,21 @@ node tools/check-css-colors.mjs
 cargo deny check
 ```
 
-`tools/check-openapi-routes.mjs` 会从 Axum router 提取 path/method，和 `docs/openapi.yaml` 对比；当前 208 个 path、257 个 operation 全覆盖（55 个核心契约、202 个 inventory）。`docs/openapi.yaml` 的核心路由有详细 schema，其余路由标记为 `x-dimworld-contract-level: inventory`，不把“路径存在”冒充“请求体已定型”。
+`tools/check-openapi-routes.mjs` 会从 Axum router 提取 path/method，和 `docs/openapi.yaml` 对比；当前 210 个 path、259 个 operation 全覆盖，全部标记为 `x-dimworld-contract-level: core`，门禁会拒绝 `inventory` 占位并校验 2xx 响应 schema 与请求体 schema。`docs/openapi.yaml` 的核心业务路由带详细 DTO schema，其余 DTO 未拆分的 `serde_json::Value` 路由统一引用 `JsonPayload` 宽泛 JSON schema。
 
-`tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、媒体、`translate` / `image.edit` / `asr.transcribe` / `ocr.extract`、离线 TTS/ASR、流式 ASR WebSocket、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
+`tools/smoke-workflows.mjs` 会自己启动隔离实例，覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、整本索引与全文检索、备份、媒体、`translate` / `image.edit` / `asr.transcribe` / `ocr.extract`、离线 TTS/ASR、流式 ASR WebSocket、真实模型生成和 Agent 只读运行；不会碰现有数据目录：
 
 ```powershell
 node tools/smoke-workflows.mjs --local-skills <技能根目录>
 ```
 
-不传 `--local-skills` 时媒体步骤跳过；`--base-url http://127.0.0.1:8014` 可直接冒烟现有实例。
+`tools/verify-release.mjs` 把真实 release 构建和这套冒烟合并成常规发布门禁（日志 `target/release-build.log`）：
+
+```powershell
+node tools/verify-release.mjs --skip-llm
+```
+
+不传 `--skip-llm` 会额外跑真实模型步骤；不传 `--local-skills` 时媒体步骤跳过；`--base-url http://127.0.0.1:8014` 可直接冒烟现有实例。若默认 `target/release` 被其他构建占用或所在盘出现文件锁，可用 `CARGO_TARGET_DIR` 指向独立目标目录，脚本会同时使用该目录下的 release 二进制与构建日志。
 
 测试数以 `cargo test --workspace` 为准。
 
