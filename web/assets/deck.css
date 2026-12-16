@@ -459,7 +459,7 @@ body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-em
 
 /* ── 双栏舞台：中间给人看，Agent 常驻右侧 ───────────────── */
 body.deck-ui .deck-workspace > .agent-stage{
-  width:min(var(--agent-dock-w,400px),38vw) !important;min-width:300px;
+  width:var(--agent-stage-dock-w,min(var(--agent-dock-w,400px),38vw)) !important;min-width:var(--agent-stage-min-w,300px);
   background:linear-gradient(180deg,#0d161e 0%,#0a1118 100%) !important;
   border-left:1px solid rgba(151,199,201,.16) !important;box-shadow:-18px 0 44px rgba(0,0,0,.22) !important;
 }
@@ -491,11 +491,11 @@ body.deck-ui .deck-rail button[data-deck-rail="agent"]::before{
   background:#62c69c;box-shadow:0 0 6px rgba(98,198,156,.8);
 }
 /* 右侧设置面板停在 Agent 左侧，不遮挡常驻 Agent */
-body.deck-ui .right{right:min(var(--agent-dock-w,400px),38vw) !important}
+body.deck-ui .right{right:var(--agent-dock-right,min(var(--agent-dock-w,400px),38vw)) !important}
 body.deck-ui .right:not(.open){visibility:hidden;pointer-events:none}
 body.deck-ui .right.open{visibility:visible;pointer-events:auto}
 body.deck-ui .right::before{display:none !important}
-body.deck-ui .creator{right:calc(min(var(--agent-dock-w,400px),38vw) + 10px) !important}
+body.deck-ui .creator{right:var(--creator-agent-right,calc(min(var(--agent-dock-w,400px),38vw) + 10px)) !important}
 
 @media (max-width:960px){
   body.deck-ui .deck-top .agent-entry .agent-entry-extra{display:none}
@@ -940,4 +940,30 @@ body.deck-ui[data-theme] .app.deck-app .world-picker-label,
 body.deck-ui[data-theme] .app.deck-app .nav-mini,
 body.deck-ui[data-theme] .app.deck-app .rail-meta{
   color:var(--ui-text-meta);
+}
+
+/* ── P9 后台管理页头部深色收口 ───────────────────────── */
+body.deck-ui[data-theme] #adminView .manage-top{
+  background:rgba(10,17,24,.94);border-bottom-color:var(--ui-border);backdrop-filter:blur(12px);
+}
+body.deck-ui[data-theme] #adminView .manage-back{
+  color:var(--ui-text-meta);border-color:var(--ui-border);background:var(--ui-control-bg);
+}
+body.deck-ui[data-theme] #adminView .manage-back:hover{
+  color:var(--ui-text);border-color:var(--ui-border-strong);background:var(--ui-control-bg-hover);
+}
+body.deck-ui[data-theme] #adminView .manage-kicker{color:var(--ui-accent);}
+body.deck-ui[data-theme] #adminView .manage-brand h1{color:var(--ui-text);}
+body.deck-ui[data-theme] #adminView .manage-brand h1 span{color:var(--ui-accent);}
+body.deck-ui[data-theme] #adminView .manage-pill{
+  color:var(--ui-text-meta);background:var(--ui-control-bg);border-color:var(--ui-border);
+}
+body.deck-ui[data-theme] #adminView .manage-pill b{color:var(--ui-text);}
+
+/* ── P10 窄屏：Agent 与侧栏不压扁玩家舞台 ─────────────── */
+@media (max-width:800px){
+  body.deck-ui{
+    --agent-stage-dock-w:100%;--agent-stage-min-w:0px;
+    --agent-dock-right:0px;--creator-agent-right:0px;
+  }
 }

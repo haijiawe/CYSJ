@@ -88,6 +88,18 @@ export async function measureLayout(send, evaluate, page) {
     for (const [width, height] of viewports) {
       const mobile = width <= 390;
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+      if (page === "dock") {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        const hidden = await evaluate(send, `!!document.querySelector("#agentStage")?.hidden`);
+        if (hidden) {
+          await evaluate(send, `document.querySelector("#agentBtn")?.click()`);
+          for (let i = 0; i < 30; i += 1) {
+            const open = await evaluate(send, `!!document.querySelector("#agentStage:not([hidden])")`);
+            if (open) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+        }
+      }
       const config = { ...(page === "stage" ? STAGE : AGENT), touch: mobile || page === "dock" };
       results[width] = await evaluate(send, `(${measure})(${JSON.stringify(config)})`);
     }
@@ -119,11 +131,19 @@ export async function stageControls() {
   };
   const keyEscape = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   const creator = [];
-  for (const [button, kind] of [["#novelImportBtn", "novel"], ["#researchBtn", "research"]]) {
-    activate(button);
+  const creatorTrigger = document.querySelector("#topCreatorBtn") || document.querySelector("#compactCreatorBtn");
+  for (const kind of ["novel", "research"]) {
+    if (!creatorTrigger?.checkVisibility()) menuButton.click();
+    if (!creatorTrigger?.checkVisibility()) throw new Error("设定师无可见入口");
+    creatorTrigger.click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const tab = document.querySelector(`#creatorTabs [data-kind=${kind}]`);
+    tab?.click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
     creator.push(document.querySelector(".app").classList.contains("creator-open")
-      && document.querySelector(`#creatorTabs [data-kind=${kind}]`)?.classList.contains("on") && menu.hidden);
+      && tab?.classList.contains("on") && menu.hidden);
     activate("#creatorCloseBtn");
+    await new Promise((resolve) => setTimeout(resolve, 40));
   }
   activate("#panelMenuBtn");
   const menuOpens = !menu.hidden && menuButton.getAttribute("aria-expanded") === "true";
@@ -133,7 +153,8 @@ export async function stageControls() {
   const intermission = !document.querySelector("#intermission").hidden && menu.hidden;
   activate("#interCloseBtn");
   const intermissionFocus = [menuButton, document.querySelector("#interBtn")].includes(document.activeElement);
-  activate("#backstageBtn");
+  activate("#deckRail [data-deck-rail=admin]");
+  const adminTrigger = document.querySelector("#deckRail [data-deck-rail=admin]");
   const backstage = document.querySelector("#adminView");
   for (let i = 0; i < 60 && backstage.hidden; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -142,7 +163,7 @@ export async function stageControls() {
   const close = document.querySelector("#adminCloseBtn");
   close.click();
   const backstageCloses = backstage.hidden && !location.hash
-    && [menuButton, document.querySelector("#backstageBtn")].includes(document.activeElement);
+    && [menuButton, adminTrigger].includes(document.activeElement);
   return { novel: creator[0], research: creator[1], menuOpens, menuCloses, intermission, intermissionFocus, backstageOpens, backstageCloses };
 }
 
