@@ -6,6 +6,7 @@ import { formatTime, pretty, shortId, statusClass, statusLabel } from "./agent-t
 import { imageRefsFromObservation, imageRefsFromText, resolveImageSrc, stripImageTokens } from "./agent-media.ts";
 import type { AgentAction, AgentApproval, AgentRun, AgentStep, AgentTool } from "./agent-types.ts";
 import type { PermissionSnapshot } from "./agent-composer.ts";
+import { askConfirm } from "./dialog-overlay.ts";
 
 // 这几个动作由 agent.ts 在 init() 里注入：渲染模块不该反向依赖主模块。
 export const renderHooks = {
@@ -559,7 +560,7 @@ export async function deleteHistoryRun(id: string) {
     toast("当前运行还在继续；先取消或等它结束，再删除历史。", true);
     return;
   }
-  if (!confirm(`删除运行「${shortId(id)}」？轨迹文件会从磁盘移除，不可恢复。`)) return;
+  if (!(await askConfirm(`删除运行「${shortId(id)}」？轨迹文件会从磁盘移除，不可恢复。`, { title: "删除运行记录", confirmLabel: "删除" }))) return;
   try {
     await deleteJSON(`/api/agent/runs/${encodeURIComponent(id)}`);
     if (state.selectedRunId === id) {

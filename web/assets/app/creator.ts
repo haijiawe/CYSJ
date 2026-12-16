@@ -13,6 +13,7 @@ import { loadSceneCatalog, openScene } from "./scenes.ts";
 
 import { renderResearchHome, fetchResearchSource, runResearch, saveResearchNote } from "./creator-research.ts";
 import { bindCreatorKind, setBusy } from "./creator-busy.ts";
+import { askConfirm, askText } from "./dialogs.ts";
 import { characterFields, entryKeys, worldFields, plotFields, worldEntries, ensembleCharacters, ensembleOpening, ensembleFields, novelScenes, novelReview, novelReviewStatePayload, novelFields, checkNovel, checkEnsemble } from "./creator-fields.ts";
 import type { CreatorBeat, CreatorEntry, CreatorCharacter, CreatorScene, CreatorAct, CreatorReviewIssue, CreatorStart, CreatorMeta, CreatorDraft, ResearchResult, ResearchPage, CreatorCardData, CreatorResponse, AppendOptions, CreatorLastDraft, NovelChapter, NovelVersion, NovelProject, NovelSearchHit, AgentDraftEntry, AgentWorkspaceResponse, AgentFileResponse, CreatorSceneResult, CreatorCharacterResult, CreatorAdoptResult } from "./creator-types.ts";
 
@@ -1172,7 +1173,7 @@ export function initCreator() {
       const index = undoButton.dataset.undoIndex;
       const count = Number(undoButton.dataset.undoCount || 1);
       if (!projectId) return;
-      if (!window.confirm(`撤销到「${label}」之前？将回退 ${count} 章，删除这些章节采用时新增的场景和角色，不能撤销。`)) return;
+      if (!(await askConfirm(`撤销到「${label}」之前？将回退 ${count} 章，删除这些章节采用时新增的场景和角色，不能撤销。`, { title: "撤销章节", confirmLabel: "撤销" }))) return;
       try {
         (undoButton as HTMLButtonElement).disabled = true;
         const body = index ? { chapter_index: Number(index) } : {};
@@ -1192,7 +1193,7 @@ export function initCreator() {
     if (restoreButton) {
       const projectId = restoreButton.dataset.restoreProject || novelProjectId;
       if (!projectId) return;
-      if (!window.confirm("回滚到这个版本？当前草稿会先自动保存成一版。")) return;
+      if (!(await askConfirm("回滚到这个版本？当前草稿会先自动保存成一版。", { title: "回滚版本", confirmLabel: "回滚" }))) return;
       try {
         await postJSON(`api/creator/novel/projects/${encodeURIComponent(projectId)}/restore`, {
           version: Number(restoreButton.dataset.restoreVersion),
@@ -1218,11 +1219,14 @@ export function initCreator() {
     if (remixButton) {
       const data = drafts.get(Number(remixButton.dataset.remix));
       if (!data?.draft) return;
-      const instruction = window.prompt(
-        "你想怎么改？例如：把大纲改成我穿越到三国，自带皇帝系统；其他角色和世界保留。",
-        "",
-      );
-      if (instruction && instruction.trim()) await remixNovel(data, instruction.trim());
+      const instruction = await askText({
+        title: "按我的要求改",
+        message: "你想怎么改？例如：把大纲改成我穿越到三国，自带皇帝系统；其他角色和世界保留。",
+        placeholder: "描述修改方向",
+        multiline: true,
+        confirmLabel: "开始改",
+      });
+      if (instruction?.trim()) await remixNovel(data, instruction.trim());
       return;
     }
     const revise = (event.target as HTMLElement).closest("[data-revise]");

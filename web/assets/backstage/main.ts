@@ -11,6 +11,7 @@ import {
   toast,
 } from "./core.ts";
 import { assetUrl, downloadFile, errorMessage } from "../shared.ts";
+import { askConfirm, askText } from "../dialog-overlay.ts";
 import {
   ensureStyles,
   send,
@@ -315,7 +316,7 @@ function bindCharacters(panel: HTMLElement) {
       return;
     }
     if (act === "char-avatar-clear" && chars.card?.id) {
-      if (!confirm("恢复角色卡自带头像？当前上传的头像会被删除。")) return;
+      if (!(await askConfirm("恢复角色卡自带头像？当前上传的头像会被删除。", { title: "恢复默认头像", confirmLabel: "恢复" }))) return;
       try {
         await send("DELETE", `api/characters/${encodeURIComponent(chars.card!.id)}/avatar`);
         chars.list = await getJSON<CharacterCard[]>("api/characters");
@@ -337,7 +338,7 @@ function bindCharacters(panel: HTMLElement) {
       panel.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
     }
     if (act === "char-delete" && chars.card?.id) {
-      if (!confirm(`删除角色「${chars.card!.name || chars.card!.id}」？聊天记录会保留。`)) return;
+      if (!(await askConfirm(`删除角色「${chars.card!.name || chars.card!.id}」？聊天记录会保留。`, { title: "删除角色", confirmLabel: "删除" }))) return;
       try {
         await send("DELETE", `api/characters/${encodeURIComponent(chars.card!.id)}`);
         chars.card = null;
@@ -506,7 +507,7 @@ function bindWorlds(panel: HTMLElement) {
         }
         const fallbackName = file.name.replace(/\.json$/i, "");
         const name = String(raw?.name || fallbackName || "导入世界书").trim();
-        if (worlds.list?.some((item) => item.name === name) && !confirm(`世界书「${name}」已存在，覆盖？`)) {
+        if (worlds.list?.some((item) => item.name === name) && !(await askConfirm(`世界书「${name}」已存在，覆盖？`, { title: "覆盖世界书", confirmLabel: "覆盖" }))) {
           return;
         }
         await postJSON(`api/worlds/${encodeURIComponent(name)}`, { entries });
@@ -529,8 +530,8 @@ function bindWorlds(panel: HTMLElement) {
       }
     }
     if (act === "world-new") {
-      const name = prompt("世界书名称");
-      if (!name || !name.trim()) return;
+      const name = await askText({ title: "新建世界书", message: "世界书名称（会作为文件名）", placeholder: "例如：主线世界", confirmLabel: "创建" });
+      if (!name) return;
       try {
         const saved = await postJSON<{ name?: string }>(`api/worlds/${encodeURIComponent(name.trim())}`, { entries: {} });
         worlds.name = saved.name || name.trim();
@@ -555,7 +556,7 @@ function bindWorlds(panel: HTMLElement) {
       }
     }
     if (act === "world-delete" && worlds.name) {
-      if (!confirm(`删除世界书「${worlds.name}」？`)) return;
+      if (!(await askConfirm(`删除世界书「${worlds.name}」？`, { title: "删除世界书", confirmLabel: "删除" }))) return;
       try {
         await send("DELETE", `api/worlds/${encodeURIComponent(worlds.name)}`);
         worlds.name = "";
@@ -849,7 +850,7 @@ function bindMemory(panel: HTMLElement) {
       }
     }
     if (act === "mem-purge" && memory.record?.id) {
-      if (!confirm("隐私删除会物理移除这条记忆，并清掉同作用域覆盖链里的 id，不能撤销。继续？")) return;
+      if (!(await askConfirm("隐私删除会物理移除这条记忆，并清掉同作用域覆盖链里的 id，不能撤销。继续？", { title: "隐私删除", confirmLabel: "永久删除" }))) return;
       try {
         await postJSON("api/memory/purge", {
           scope: memory.scope,
@@ -996,7 +997,7 @@ function bindPresets(panel: HTMLElement) {
         if (!file) return;
         const data = await readJsonFile(file) as { name?: string; [key: string]: unknown };
         const name = String(data?.name || file.name.replace(/\.json$/i, "") || "导入预设").trim();
-        if (presets.list?.some((item) => item.name === name) && !confirm(`预设「${name}」已存在，覆盖？`)) {
+        if (presets.list?.some((item) => item.name === name) && !(await askConfirm(`预设「${name}」已存在，覆盖？`, { title: "覆盖预设", confirmLabel: "覆盖" }))) {
           return;
         }
         const saved = await postJSON<{ name?: string }>("api/presets/import", { name, data });
@@ -1019,8 +1020,8 @@ function bindPresets(panel: HTMLElement) {
       }
     }
     if (act === "preset-new") {
-      const name = prompt("预设名称");
-      if (!name || !name.trim()) return;
+      const name = await askText({ title: "新建预设", message: "预设名称", placeholder: "例如：我的常用预设", confirmLabel: "创建" });
+      if (!name) return;
       try {
         const saved = await postJSON<{ name?: string }>("api/presets", { name: name.trim(), preset: {} });
         presets.name = saved.name || name.trim();
@@ -1044,7 +1045,7 @@ function bindPresets(panel: HTMLElement) {
       }
     }
     if (act === "preset-delete" && presets.name) {
-      if (!confirm(`删除预设「${presets.name}」？`)) return;
+      if (!(await askConfirm(`删除预设「${presets.name}」？`, { title: "删除预设", confirmLabel: "删除" }))) return;
       try {
         await send("DELETE", `api/presets/${encodeURIComponent(presets.name)}`);
         presets.name = "";
@@ -1153,7 +1154,7 @@ function bindGroups(panel: HTMLElement) {
       }
     }
     if (act === "group-delete" && groups.id) {
-      if (!confirm(`删除群像「${groups.group?.name || groups.id}」？群会话会一起删除。`)) return;
+      if (!(await askConfirm(`删除群像「${groups.group?.name || groups.id}」？群会话会一起删除。`, { title: "删除群像", confirmLabel: "删除" }))) return;
       try {
         await send("DELETE", `api/groups/${encodeURIComponent(groups.id)}`);
         groups.id = "";

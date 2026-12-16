@@ -320,7 +320,7 @@ async function uploadAudio(blob: Blob) {
   let response = await request();
   if (response.status === 401) {
     clearToken();
-    if (askToken()) response = await request();
+    if (await askToken()) response = await request();
   }
   if (!response.ok) throw new Error(await readError(response));
   return response.json();

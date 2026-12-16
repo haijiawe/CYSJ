@@ -13,6 +13,7 @@ import {
 import type { McpBackup, McpInspectData, McpPrompt, McpResource, McpServer, McpStatus } from "./agent-types.ts";
 import { $, el } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
+import { askConfirm, askText } from "./dialog-overlay.ts";
 
 /** 工具目录刷新由页面注入，避免这里反向依赖 agent.ts 形成循环。 */
 let onToolsLoaded: () => void = () => {};
@@ -296,7 +297,7 @@ export async function addMcpServer() {
 
 export async function removeMcpServer(name: string) {
   if (!name) return;
-  if (!window.confirm(`删除 MCP server「${name}」？`)) return;
+  if (!(await askConfirm(`删除 MCP server「${name}」？`, { title: "删除 MCP server", confirmLabel: "删除" }))) return;
   try {
     await deleteJSON(`/api/agent/mcp/servers/${encodeURIComponent(name)}`);
     if (state.mcpEditingName === name) resetMcpEditor();
@@ -377,7 +378,7 @@ export async function setMcpConfigPath() {
 
 export async function clearMcpConfigPath() {
   if (!state.mcp?.configured) return;
-  if (!window.confirm("清除当前 MCP 配置路径？已加载的 MCP 工具会一并移除。")) return;
+  if (!(await askConfirm("清除当前 MCP 配置路径？已加载的 MCP 工具会一并移除。", { title: "清除 MCP 配置路径", confirmLabel: "清除" }))) return;
   try {
     await putJSON("/api/agent/mcp/config", { path: null });
     toast("MCP 配置路径已清除。");
@@ -418,8 +419,8 @@ export async function importMcpConfig(file: File) {
     : configRoot?.mcpServers && typeof configRoot.mcpServers === "object"
       ? Object.keys(configRoot.mcpServers).length
       : 0;
-  if (!count && !window.confirm("这份配置没有 server，仍要导入并清空当前配置吗？")) return;
-  if (!window.confirm(`导入 ${count} 个 MCP server？导入前会先全部试连，失败不会改配置。`)) return;
+  if (!count && !(await askConfirm("这份配置没有 server，仍要导入并清空当前配置吗？", { title: "导入 MCP 配置", confirmLabel: "继续导入" }))) return;
+  if (!(await askConfirm(`导入 ${count} 个 MCP server？导入前会先全部试连，失败不会改配置。`, { title: "导入 MCP 配置", confirmLabel: "导入" }))) return;
   try {
     const data = await postJSON("/api/agent/mcp/import", root);
     toast(`MCP 配置已导入：${data.tools || 0} 个工具。`);
@@ -432,7 +433,7 @@ export async function importMcpConfig(file: File) {
 
 export async function restoreMcpBackup(name: string) {
   if (!name) return;
-  if (!window.confirm(`恢复备份「${name}」？当前配置会先自动备份。`)) return;
+  if (!(await askConfirm(`恢复备份「${name}」？当前配置会先自动备份。`, { title: "恢复 MCP 备份", confirmLabel: "恢复" }))) return;
   try {
     await postJSON(`/api/agent/mcp/backups/${encodeURIComponent(name)}/restore`, {});
     toast("MCP 配置已从备份恢复。");
@@ -517,7 +518,13 @@ export async function readMcpResource(uri: string) {
 
 export async function getMcpPrompt(name: string) {
   if (!name || !state.mcpInspectServer) return;
-  const raw = window.prompt(`提示词「${name}」的参数 JSON：`, "{}");
+  const raw = await askText({
+    title: `提示词「${name}」`,
+    message: "参数 JSON",
+    defaultValue: "{}",
+    placeholder: "{}",
+    confirmLabel: "获取",
+  });
   if (raw === null) return;
   let args;
   try {

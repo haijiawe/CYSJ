@@ -177,7 +177,7 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
     );
     if (res.status === 401) {
       clearToken();
-      if (askToken()) throw new Error("令牌已填好，请再点一次发送");
+      if (await askToken()) throw new Error("令牌已填好，请再点一次发送");
       throw new Error("需要访问令牌");
     }
     if (!res.ok) {
@@ -283,7 +283,7 @@ export async function impersonate(instruction: string | null = null) {
     );
     if (res.status === 401) {
       clearToken();
-      if (askToken()) throw new Error("令牌已填好，请再点一次代写");
+      if (await askToken()) throw new Error("令牌已填好，请再点一次代写");
       throw new Error("需要访问令牌");
     }
     if (!res.ok) {

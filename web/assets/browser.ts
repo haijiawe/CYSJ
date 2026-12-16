@@ -5,6 +5,7 @@
 
 import { errorMessage, apiUrl, assetUrl, getJSON, postJSON, toast } from "./shared.ts";
 import { initThemePicker } from "./theme.ts";
+import { askConfirm } from "./dialog-overlay.ts";
 
 // 嵌入态的 class 已由 head 里的 browser-embed.js 在首屏样式前加好，这里只读取。
 const embed = document.documentElement.classList.contains("browser-embed");
@@ -397,8 +398,8 @@ function bind() {
     }
   });
 
-  el.closeChrome.addEventListener("click", () => {
-    if (!window.confirm("关闭受控 Chrome？Agent 正在浏览的页面也会一起关闭。")) return;
+  el.closeChrome.addEventListener("click", async () => {
+    if (!(await askConfirm("关闭受控 Chrome？Agent 正在浏览的页面也会一起关闭。", { title: "关闭受控 Chrome", confirmLabel: "关闭" }))) return;
     void act({ action: "close" }, "正在关闭…");
   });
 

@@ -3,6 +3,7 @@
 
 import { errorMessage, getJSON, postJSON, toast } from "./shared.ts";
 import type { AgentRun } from "./agent-types.ts";
+import { askConfirm } from "./dialog-overlay.ts";
 
 type WatchStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 type WatchMode = "read" | "write";
@@ -1118,9 +1119,10 @@ async function createTask() {
   const mode = state.mode;
   if (
     mode === "write" &&
-    !window.confirm(
+    !(await askConfirm(
       "这是可写任务：值守可以修改工作区文件、运行命令和测试。每个写/执行动作都会停下来等你批准。继续创建？",
-    )
+      { title: "创建可写值守任务", confirmLabel: "继续创建" },
+    ))
   ) {
     return;
   }
@@ -1151,7 +1153,7 @@ async function askForHelp() {
 
 async function cancelTask(id: string) {
   if (!id) return;
-  if (!window.confirm("取消这个项目值守任务？当前运行会被停止。")) return;
+  if (!(await askConfirm("取消这个项目值守任务？当前运行会被停止。", { title: "取消值守任务", confirmLabel: "取消任务" }))) return;
   setStatus("正在取消…");
   try {
     await postJSON(`/api/agent/watch/tasks/${encodeURIComponent(id)}/cancel`, {});

@@ -1078,7 +1078,7 @@ async function groupRequest(groupId: string, chatId: string, path: string, body:
   );
   if (response.status === 401) {
     clearToken();
-    if (askToken()) throw new Error("令牌已填好，请再点一次发送");
+    if (await askToken()) throw new Error("令牌已填好，请再点一次发送");
     throw new Error("需要访问令牌");
   }
   if (!response.ok) {

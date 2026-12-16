@@ -4,6 +4,8 @@
  * 各抄一份，改一处忘一处，令牌逻辑就只修了半边。
  */
 
+import { askText } from "./dialog-overlay.ts";
+
 const API_ROOT = (() => {
   const path = location.pathname.replace(/\/[^/]*$/, "");
   return path === "/" ? "" : path.replace(/\/$/, "");
@@ -71,13 +73,16 @@ export function clearToken() {
 }
 
 /// 令牌没填时问一次；工作台发消息前的 401 分支直接用它。
-export function askToken() {
-  const input = window.prompt(
-    "这个服务开启了访问令牌校验。请输入访问令牌（启动参数 --token 或环境变量 DIMWORLD_TOKEN）：",
-  );
-  if (!input || !input.trim()) return false;
+export async function askToken(): Promise<boolean> {
+  const input = await askText({
+    title: "访问令牌",
+    message: "这个服务开启了访问令牌校验。请输入访问令牌（启动参数 --token 或环境变量 DIMWORLD_TOKEN）：",
+    placeholder: "访问令牌",
+    confirmLabel: "保存",
+  });
+  if (!input) return false;
   try {
-    localStorage.setItem(TOKEN_KEY, input.trim());
+    localStorage.setItem(TOKEN_KEY, input);
   } catch {}
   return true;
 }
@@ -102,7 +107,7 @@ export async function downloadFile(pathOrUrl: string, filename = "") {
   const auth = sameOrigin ? withToken() : {};
   let res = await fetch(url, auth);
   if (res.status === 401 && sameOrigin) {
-    if (!readToken() && !askToken()) throw new Error("需要访问令牌");
+    if (!readToken() && !(await askToken())) throw new Error("需要访问令牌");
     res = await fetch(url, withToken());
   }
   if (!res.ok) {
@@ -161,12 +166,12 @@ async function request(path: string, options: RequestInit = {}): Promise<Respons
   if (res.status !== 401) return res;
   // 首屏会并发打好几个接口，一起撞 401。只要令牌已被别的请求问到手，
   // 这里直接用新值重试，不再弹第二次。
-  if (!readToken() && !askToken()) return res;
+  if (!readToken() && !(await askToken())) return res;
   res = await fetch(apiUrl(path), withToken(options));
   if (res.status !== 401) return res;
   // 手里这个值是错的，清掉再问一次；否则用户永远卡在 401。
   clearToken();
-  if (!askToken()) return res;
+  if (!(await askToken())) return res;
   return fetch(apiUrl(path), withToken(options));
 }
 

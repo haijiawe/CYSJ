@@ -865,11 +865,11 @@ async function requestStream(path: string, body: unknown, signal?: AbortSignal) 
   };
   let res = await fetch(apiUrl(path), withToken(options));
   if (res.status === 401) {
-    if (!readToken() && !askToken()) throw new Error("需要访问令牌");
+    if (!readToken() && !(await askToken())) throw new Error("需要访问令牌");
     res = await fetch(apiUrl(path), withToken(options));
     if (res.status === 401) {
       clearToken();
-      if (!askToken()) throw new Error("需要访问令牌");
+      if (!(await askToken())) throw new Error("需要访问令牌");
       res = await fetch(apiUrl(path), withToken(options));
     }
   }

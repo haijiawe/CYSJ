@@ -472,7 +472,7 @@ async function transcribeFile(blob: Blob) {
   let response = await send();
   if (response.status === 401) {
     clearToken();
-    if (askToken()) response = await send();
+    if (await askToken()) response = await send();
   }
   if (!response.ok) {
     let message = `HTTP ${response.status}`;
