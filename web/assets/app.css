@@ -1159,3 +1159,4 @@ textarea.field-input{resize:vertical;min-height:60px}
 
 /* 统一确认/输入对话框正文。 */
 .dialog-message{margin:0 0 10px;line-height:1.65;white-space:pre-line}
+.wb-discard-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;margin-bottom:10px;border:1px solid var(--line);border-radius:10px;flex-wrap:wrap}

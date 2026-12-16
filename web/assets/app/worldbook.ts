@@ -3,7 +3,8 @@
 // 右栏的“世界”页负责本场开关；这里编辑的是某一本世界书的完整条目。
 // 表单只覆盖常用字段，条目上未知的扩展字段会在保存时原样带回。
 import { errorMessage, escapeAttr, escapeHtml, getJSON, postJSON, putJSON, toast } from "./api.ts";
-import { openModal } from "./modal.ts";
+import { closeModal, openModal } from "./modal.ts";
+import { askConfirm, askText } from "./dialogs.ts";
 import { expandPage, pageItems } from "./list-paging.ts";
 import { $ } from "./dom.ts";
 import { state } from "./state.ts";
@@ -437,7 +438,7 @@ async function loadBook(name: string, skipGuard = false): Promise<void> {
   if (!editor) return;
   const target = name.trim();
   if (!target) return;
-  if (!skipGuard && editor.dirty && !confirm("切换世界书会丢弃当前未保存的修改。继续？")) {
+  if (!skipGuard && editor.dirty && !(await askConfirm("切换世界书会丢弃当前未保存的修改。继续？", { title: "切换世界书", confirmLabel: "继续切换" }))) {
     renderBookBar();
     return;
   }
@@ -515,11 +516,12 @@ function addEntry(): void {
   renderPane();
 }
 
-function deleteEntry(mapKey: string): void {
+async function deleteEntry(mapKey: string): Promise<void> {
   if (!editor || editor.loading) return;
   const draft = editor.drafts.find((item) => item.mapKey === mapKey);
   if (!draft) return;
-  if (!confirm(`删除「${entryTitle(draft.entry)}」？保存世界书后才会真正删除。`)) return;
+  if (!(await askConfirm(`删除「${entryTitle(draft.entry)}」？保存世界书后才会真正删除。`, { title: "删除条目", confirmLabel: "删除" }))) return;
+  if (!editor) return;
   const index = editor.drafts.indexOf(draft);
   editor.drafts.splice(index, 1);
   if (!editor.drafts.length) editor.selectedKey = "";
@@ -538,12 +540,17 @@ function selectEntry(mapKey: string): void {
 
 async function createBook(): Promise<void> {
   if (!editor || editor.loading) return;
-  if (editor.dirty && !confirm("新建世界书会丢弃当前未保存的修改。继续？")) return;
-  const name = prompt("新世界书名称（会作为文件名）");
-  if (!name?.trim()) return;
-  const target = name.trim();
+  if (editor.dirty && !(await askConfirm("新建世界书会丢弃当前未保存的修改。继续？", { title: "新建世界书", confirmLabel: "继续新建" }))) return;
+  const name = await askText({
+    title: "新建世界书",
+    message: "世界书名称（会作为文件名）",
+    placeholder: "例如：主线世界",
+    confirmLabel: "创建",
+  });
+  if (!name) return;
+  const target = name;
   if (editor.worlds.some((world) => world.name === target)) {
-    if (!confirm(`世界书「${target}」已存在，打开它？`)) return;
+    if (!(await askConfirm(`世界书「${target}」已存在，打开它？`, { title: "世界书已存在", confirmLabel: "打开" }))) return;
     await loadBook(target, true);
     return;
   }
@@ -631,7 +638,7 @@ function bindEditorEvents(): void {
     }
     const deleteButton = target.closest<HTMLElement>("[data-wb-delete]");
     if (deleteButton) {
-      deleteEntry(deleteButton.dataset.wbDelete || "");
+      void deleteEntry(deleteButton.dataset.wbDelete || "");
       return;
     }
     if (target.closest("#wbNewBook")) {
@@ -700,6 +707,27 @@ function bindEditorEvents(): void {
   });
 }
 
+function showDiscardBar(): void {
+  const host = $("#modalBody");
+  if (!host) return;
+  const bar = host.querySelector("#wbDiscardBar") as HTMLElement | null;
+  if (bar) {
+    bar.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const notice = document.createElement("div");
+  notice.id = "wbDiscardBar";
+  notice.className = "wb-discard-bar";
+  notice.innerHTML = `<span>世界书还有未保存的修改，关闭会丢失。</span><div class="chat-action-row"><button class="ghost-btn" type="button" data-wb-stay>继续编辑</button><button class="ghost-btn danger" type="button" data-wb-discard>放弃修改并关闭</button></div>`;
+  notice.querySelector("[data-wb-stay]")?.addEventListener("click", () => notice.remove());
+  notice.querySelector("[data-wb-discard]")?.addEventListener("click", () => {
+    editor = null;
+    loadToken += 1;
+    closeModal(true);
+  });
+  host.prepend(notice);
+}
+
 export function openWorldbookEditor(
   initialBook: string,
   boundBook: string,
@@ -745,7 +773,10 @@ export function openWorldbookEditor(
     },
     onConfirm: saveCurrentBook,
     onClose: () => {
-      if (editor?.dirty && !confirm("世界书还有未保存的修改，关闭会丢失。确定关闭？")) return false;
+      if (editor?.dirty) {
+        showDiscardBar();
+        return false;
+      }
       editor = null;
       loadToken += 1;
       return true;

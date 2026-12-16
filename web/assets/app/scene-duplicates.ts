@@ -2,6 +2,7 @@
 //
 // 只读扫描与一次显式合并；合并后回刷场景目录、角色列表和导航。
 import { postJSON, getJSON, toast } from "./api.ts";
+import { askConfirm } from "./dialogs.ts";
 import { $ } from "./dom.ts";
 import { state } from "./state.ts";
 import { loadCharacters } from "./characters.ts";
@@ -62,13 +63,11 @@ export async function mergeDuplicates() {
   const detail = duplicateScans
     .map((scan) => `${scan.group_name}：${scan.duplicate_groups.map((item) => item.name).join("、")}`)
     .join("\n");
-  if (
-    !window.confirm(
-      `合并同名成员？每个名字只保留一张卡，历史消息里的引用会改到保留者，原始文件先备份到 data/backups。\n\n${detail}`,
-    )
-  ) {
-    return;
-  }
+  const confirmed = await askConfirm(
+    `合并同名成员？每个名字只保留一张卡，历史消息里的引用会改到保留者，原始文件先备份到 data/backups。\n\n${detail}`,
+    { title: "合并同名成员", confirmLabel: "合并" },
+  );
+  if (!confirmed) return;
   const button = $("#sceneDupesBtn") as HTMLButtonElement | null;
   if (button) button.disabled = true;
   try {
