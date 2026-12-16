@@ -16,11 +16,11 @@ function Invoke-Esbuild {
 
 Set-Location $root
 
-# 入口打包；app 里的后台入口是运行时动态 import，所以保留为 external。
+# 入口打包；app 里的后台入口与 Agent 入口都是运行时按 URL 变量动态 import，保留给运行时加载。
 Invoke-Esbuild @(
     'assets/app.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
     '--charset=utf8', '--legal-comments=none',
-    '--external:../dist/backstage.js*', '--external:../agent.js',
+    '--external:../dist/backstage.js*', '--external:../dist/agent.bundle.js*',
     '--outfile=assets/dist/app.bundle.js'
 )
 Invoke-Esbuild @(

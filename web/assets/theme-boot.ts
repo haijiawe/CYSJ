@@ -1,5 +1,5 @@
 // 首屏主题恢复：在正文解析前执行，避免先闪一下默认色再跳主题。
-// 与 theme.ts 共用同一个 localStorage key 和四个主题 id。
+// 与 theme.ts 共用同一个 localStorage key 和主题 id（增删主题时两边要同步）。
 
 const key = "dimworld.theme";
 const ids = ["sakura", "sky", "night", "paper", "cyber", "manga", "ukiyo"] as const;

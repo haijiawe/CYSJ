@@ -24,6 +24,41 @@ export const renderHooks = {
 };
 // Agent 轨迹渲染：思考过程、步骤、审批卡、历史列表与工具目录。
 
+const TRACE_FOLD_THRESHOLD = 40;
+const TRACE_RECENT_STEPS = 30;
+let traceMetaSig = "";
+let traceScrollFrame = 0;
+
+function syncTraceMeta(run: AgentRun) {
+  const html = traceMetaHtml(run);
+  if (html === traceMetaSig) return;
+  traceMetaSig = html;
+  el.traceMeta.innerHTML = html;
+}
+
+function scheduleTraceScroll() {
+  if (traceScrollFrame) return;
+  traceScrollFrame = requestAnimationFrame(() => {
+    traceScrollFrame = 0;
+    if (!el.agentThread) return;
+    // 用即时滚动替代每一步都起 smooth 动画，连续追加步骤时不再排队卡顿。
+    el.agentThread.scrollTop = el.agentThread.scrollHeight;
+  });
+}
+
+function traceListHtml(steps: AgentStep[]) {
+  if (steps.length <= TRACE_FOLD_THRESHOLD) return steps.map(stepHtml).join("");
+  const foldCount = steps.length - TRACE_RECENT_STEPS;
+  const folded = steps.slice(0, foldCount).map(stepHtml).join("");
+  const recent = steps.slice(foldCount).map(stepHtml).join("");
+  return (
+    `<li class="trace-step trace-fold"><details class="trace-fold-box">`
+    + `<summary>更早的 ${foldCount} 步（已折叠，点开查看）</summary>`
+    + `<ol class="trace-fold-list">${folded}</ol>`
+    + `</details></li>${recent}`
+  );
+}
+
 export function resetTrace(goal: string) {
   // 新的一轮才清掉上一轮的插话气泡：运行结束重绘时它们要留在对话里。
   el.agentThread?.querySelectorAll(".thread-steer").forEach((node) => node.remove());
@@ -43,6 +78,11 @@ export function resetTrace(goal: string) {
   state.pendingApprovals.clear();
   state.approvalErrors.clear();
   state.runId = null;
+  traceMetaSig = "";
+  if (traceScrollFrame) {
+    cancelAnimationFrame(traceScrollFrame);
+    traceScrollFrame = 0;
+  }
   el.traceList.innerHTML = "";
   renderHooks.clearStreamPreview();
   el.traceEmpty.hidden = true;
@@ -179,15 +219,15 @@ export function renderRun(run: AgentRun) {
   el.traceSub.hidden = false;
   renderHooks.setThreadForRun(run.goal || "未命名任务");
   el.traceMeta.hidden = false;
-  el.traceMeta.innerHTML = traceMetaHtml(run);
+  syncTraceMeta(run);
   el.traceEmpty.hidden = true;
-  el.traceList.innerHTML = (run.steps || []).map(stepHtml).join("");
+  el.traceList.innerHTML = traceListHtml(run.steps || []);
   el.answerPanel.hidden = !run.answer && !run.error;
   el.answerStatus.textContent = statusLabel(run.status);
   el.answerStatus.className = `status-chip ${statusClass(run.status)}`;
   renderAnswerBody(run.answer || run.error || "");
   renderHooks.setStreamingUi(state.streaming);
-  renderHistory();
+  syncHistorySelection();
   renderApprovals();
   if (
     (run.steps || []).some(
@@ -266,17 +306,16 @@ export function appendStep(step: AgentStep) {
   if (!node) return;
   el.traceList.append(node);
   if (state.run) {
-    state.run.steps = [...(state.run.steps || []), step];
+    const steps = state.run.steps || (state.run.steps = []);
+    steps.push(step);
     state.run.tool_calls = Number(state.run.tool_calls || 0) + (step.action?.type === "tool" ? 1 : 0);
     state.run.usage = state.run.usage || {};
-    el.traceMeta.innerHTML = traceMetaHtml(state.run);
+    syncTraceMeta(state.run);
   }
   if (step.action?.type === "tool" && String(step.action.name || "").startsWith("browser.")) {
     renderHooks.setBrowserDock(true);
   }
-  if (el.agentThread) {
-    el.agentThread.scrollTo({ top: el.agentThread.scrollHeight, behavior: "smooth" });
-  }
+  scheduleTraceScroll();
 }
 
 export function renderApprovals() {
@@ -437,22 +476,57 @@ export function historyItemHtml(run: AgentRun) {
     </div>`;
 }
 
+export function syncHistorySelection() {
+  el.historyList.querySelectorAll<HTMLButtonElement>("button[data-run-id]").forEach((button) => {
+    const active = button.dataset.runId === state.selectedRunId;
+    button.setAttribute("aria-current", String(active));
+    button.disabled = state.streaming;
+  });
+  el.historyList.querySelectorAll<HTMLButtonElement>("button[data-history-delete]").forEach((button) => {
+    button.disabled = state.streaming;
+  });
+}
+
+function historyRowFragment(runs: AgentRun[]): DocumentFragment {
+  const template = document.createElement("template");
+  template.innerHTML = runs.map(historyItemHtml).join("");
+  return template.content;
+}
+
+function historyFooterHtml(): string {
+  return state.history.length < state.historyTotal
+    ? `<button class="history-more" type="button" data-history-more ${state.historyLoading ? "disabled" : ""}>${state.historyLoading ? "加载中…" : `加载更多（${state.history.length}/${state.historyTotal}）`}</button>`
+    : `<p class="history-end">已显示全部 ${state.historyTotal} 条</p>`;
+}
+
+function historyFooterNode(): Element | null {
+  const template = document.createElement("template");
+  template.innerHTML = historyFooterHtml().trim();
+  return template.content.firstElementChild;
+}
+
 export function renderHistory() {
   if (!state.history) state.history = [];
   if (!state.history.length) {
     el.historyList.innerHTML = '<p class="muted">还没有任务记录。</p>';
     return;
   }
-  const more = state.history.length < state.historyTotal
-    ? `<button class="history-more" type="button" data-history-more ${state.historyLoading ? "disabled" : ""}>${state.historyLoading ? "加载中…" : `加载更多（${state.history.length}/${state.historyTotal}）`}</button>`
-    : `<p class="history-end">已显示全部 ${state.historyTotal} 条</p>`;
-  el.historyList.innerHTML = state.history.map(historyItemHtml).join("") + more;
+  const template = document.createElement("template");
+  template.innerHTML = state.history.map(historyItemHtml).join("") + historyFooterHtml();
+  el.historyList.replaceChildren(template.content);
 }
 
 export async function loadHistory({ append = false }: { append?: boolean } = {}) {
   if (state.historyLoading) return;
   state.historyLoading = true;
-  if (append) renderHistory();
+  if (append) {
+    // 加载更多只动尾部按钮，不重画已经加载的历史行。
+    const more = el.historyList.querySelector<HTMLButtonElement>("[data-history-more]");
+    if (more) {
+      more.disabled = true;
+      more.textContent = "加载中…";
+    }
+  }
   try {
     const offset = append ? state.history.length : 0;
     const data = await getJSON(`/api/agent/runs?limit=30&offset=${offset}`);
@@ -461,11 +535,22 @@ export async function loadHistory({ append = false }: { append?: boolean } = {})
     state.historyOffset = state.history.length;
     state.historyTotal = Number(data.total) || state.history.length;
     state.historyLoading = false;
-    renderHistory();
+    if (append) {
+      el.historyList.querySelector(".history-more, .history-end")?.remove();
+      el.historyList.append(historyRowFragment(runs));
+      const footer = historyFooterNode();
+      if (footer) el.historyList.append(footer);
+    } else {
+      renderHistory();
+    }
   } catch (err) {
     state.historyLoading = false;
-    el.historyList.innerHTML = `<p class="muted">运行历史读取失败：${escapeHtml(errorMessage(err))}</p>`;
-    if (append) toast(`加载更多失败：${errorMessage(err)}`, true);
+    if (append) {
+      el.historyList.querySelector(".history-more, .history-end")?.replaceWith(historyFooterNode() || "");
+      toast(`加载更多失败：${errorMessage(err)}`, true);
+    } else {
+      el.historyList.innerHTML = `<p class="muted">运行历史读取失败：${escapeHtml(errorMessage(err))}</p>`;
+    }
   }
 }
 

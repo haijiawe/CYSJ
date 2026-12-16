@@ -6,9 +6,7 @@
 import { errorMessage, apiUrl, assetUrl, getJSON, postJSON, toast } from "./shared.ts";
 import { initThemePicker } from "./theme.ts";
 
-if (new URLSearchParams(window.location.search).get("embed") === "1") {
-  document.documentElement.classList.add("browser-embed");
-}
+// 嵌入态的 class 已由 head 里的 browser-embed.js 在首屏样式前加好，这里只读取。
 const embed = document.documentElement.classList.contains("browser-embed");
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 

@@ -21,6 +21,9 @@ export interface ComposerChipView {
 export interface ComposerEditorOptions {
   element: HTMLElement;
   maxLength?: number;
+  /** 每次文本变化立即同步（轻量，只更新隐藏镜像等）；重渲染放在 onChange。 */
+  onText?: (text: string) => void;
+  /** 按帧合并后的文本变化回调，供菜单、提示、按钮等重渲染使用。 */
   onChange?: (text: string) => void;
   onSubmit?: () => void;
   /** Ctrl/⌘ + Enter：运行中插话，把这条塞进正在跑的那一轮。 */
@@ -82,8 +85,9 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
       .replace(/\n+$/, "");
   }
 
-  function refresh(): void {
-    element.dataset.empty = isEmpty() ? "true" : "false";
+  function refresh(text?: string): void {
+    const empty = chipNodes().length === 0 && (text ?? readText()).trim() === "";
+    element.dataset.empty = empty ? "true" : "false";
   }
 
   function isEmpty(): boolean {
@@ -113,9 +117,24 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
         element.appendChild(block);
       });
     }
-    refresh();
+    refresh(value);
     placeCaretAtEnd();
     element.scrollTop = element.scrollHeight;
+  }
+
+  // 文本立即交给轻量回调；较重的一批渲染统一压到下一帧，连续输入只跑一次。
+  let pendingChangeText: string | null = null;
+  let changeFrame = 0;
+  function emitText(text: string): void {
+    options.onText?.(text);
+    pendingChangeText = text;
+    if (changeFrame) return;
+    changeFrame = window.requestAnimationFrame(() => {
+      changeFrame = 0;
+      const next = pendingChangeText ?? "";
+      pendingChangeText = null;
+      options.onChange?.(next);
+    });
   }
 
   function focus(): void {
@@ -227,7 +246,7 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
     lastRange = after.cloneRange();
     refresh();
     element.scrollTop = element.scrollHeight;
-    options.onChange?.(readText());
+    emitText(readText());
   }
 
   function insertPlainText(text: string): void {
@@ -247,7 +266,7 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
       placeCaretAtEnd();
       refresh();
       element.scrollTop = element.scrollHeight;
-      options.onChange?.(readText());
+      emitText(readText());
       return;
     }
     range.deleteContents();
@@ -270,7 +289,7 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
     lastRange = after.cloneRange();
     refresh();
     element.scrollTop = element.scrollHeight;
-    options.onChange?.(readText());
+    emitText(readText());
   }
 
   function nodeBefore(range: Range): Node | null {
@@ -338,14 +357,15 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
 
   element.addEventListener("input", () => {
     const text = readText();
-    if (text.length > maxLength) {
+    const clipped = text.length > maxLength;
+    if (clipped) {
       options.onLimit?.(maxLength);
       setText(text.slice(0, maxLength));
     } else {
-      refresh();
+      refresh(text);
     }
     element.scrollTop = element.scrollHeight;
-    options.onChange?.(text.length > maxLength ? text.slice(0, maxLength) : text);
+    emitText(clipped ? text.slice(0, maxLength) : text);
   });
 
   element.addEventListener("keydown", (event: KeyboardEvent) => {
@@ -383,7 +403,6 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
     if (text) {
       event.preventDefault();
       insertPlainText(text);
-      options.onChange?.(readText());
     }
   });
 

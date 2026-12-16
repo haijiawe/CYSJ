@@ -102,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File web/build-bundles.ps1
 node --experimental-vm-modules tools/check-esm.mjs
 ```
 
-`check-esm` 会从 `ENTRIES` 列表（当前 11 个入口，覆盖 79 个源文件，包含 `web/assets/browser.js` 和 `web/assets/agent-media-status.js`）遍历模块图，检查导入路径、循环依赖和未引用模块；说明符上的 `?v=` 查询串会先剥掉再解析。后台入口是 `web/backstage.html`，会跳到主舞台的 `#admin/characters`。
+`check-esm` 会从 `ENTRIES` 列表（与 `web/build-bundles.ps1` 一一对应，覆盖 `web/assets` 下的全部 `.ts` 源文件，包含 `web/assets/browser.ts` 与 `web/assets/browser-embed.ts`）遍历模块图，检查导入路径、循环依赖和未引用模块；说明符上的 `?v=` 查询串会先剥掉再解析。后台入口是 `web/backstage.html`，会跳到主舞台的 `#admin/characters`。
 
 ## 6. 测试与门禁
 

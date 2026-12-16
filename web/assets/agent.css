@@ -1463,6 +1463,18 @@ body.agent-page .agent-role-wrap { display: none; }
   margin: 0;
   padding: 0;
 }
+.trace-fold { display: block; padding: 4px 0; }
+.trace-fold-box > summary {
+  cursor: pointer;
+  padding: 4px 0;
+  color: var(--ag-meta);
+  font-size: 11px;
+}
+.trace-fold-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
 .trace-step {
   position: relative;
   display: grid;

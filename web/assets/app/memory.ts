@@ -5,12 +5,34 @@ import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { chatPath } from "./format.ts";
 
+let memoryScope = "";
+let memoryBaseline = "";
+
+function currentMemoryScope() {
+  if (state.sceneMode === "group") {
+    return `group:${state.scene?.id || ""}:${state.groupChatId || ""}`;
+  }
+  return `char:${state.character?.id || ""}:${state.chatId || ""}`;
+}
+
 // 当前是手动摘要：不会自动删除或改写聊天记录，只把用户写下的
 // 事实摘要作为一条 system 消息注入下一轮上下文。
 export function renderMemory() {
   const summary = state.chatSettings?.memory_summary ?? "";
   const area = $("#setMemorySummary");
-  if (area) area.value = summary;
+  if (area) {
+    const scope = currentMemoryScope();
+    const hasDraft = memoryScope === scope && area.value.trim() !== memoryBaseline.trim();
+    if (memoryScope !== scope) {
+      area.value = summary;
+      memoryBaseline = summary;
+      memoryScope = scope;
+    } else if (summary !== memoryBaseline) {
+      // 外部保存/切换会话后更新基线；用户手里还有未保存草稿时保留草稿。
+      if (!hasDraft) area.value = summary;
+      memoryBaseline = summary;
+    }
+  }
   const hint = $("#memoryGenerateHint");
   if (hint) hint.textContent = "合并已保存摘要，保留最近 6 条原文";
   const autoSummary = $("#setAutoSummary");

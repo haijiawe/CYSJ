@@ -37,8 +37,13 @@ export function dateLabel(ms: string | number | Date | null | undefined) {
   return date.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
 }
 
+const FORMAT_CACHE = new Map<string, string>();
+const FORMAT_CACHE_LIMIT = 600;
+
 export function formatMessage(text: unknown) {
   const raw = String(text ?? "");
+  const cached = FORMAT_CACHE.get(raw);
+  if (cached !== undefined) return cached;
   const blocks: string[] = [];
   // 先把代码块抽出来，避免里面的星号、反引号被行内规则改写。
   let source = raw.replace(/```([A-Za-z0-9_+-]*)\n?([\s\S]*?)```/g, (_match: string, lang: string, code: string) => {
@@ -69,6 +74,11 @@ export function formatMessage(text: unknown) {
   }).join("");
   html = html.replace(/\u0000BLOCK(\d+)\u0000/g, (_match: string, index: string) => blocks[Number(index)] || "");
   html = html.replace(/“([^”\n]+)”/g, '<span class="quote">“$1”</span>');
+  if (FORMAT_CACHE.size >= FORMAT_CACHE_LIMIT) {
+    const oldest = FORMAT_CACHE.keys().next().value;
+    if (oldest !== undefined) FORMAT_CACHE.delete(oldest);
+  }
+  FORMAT_CACHE.set(raw, html);
   return html;
 }
 

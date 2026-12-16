@@ -245,8 +245,10 @@ export function bind(): void {
     state.composer = createComposerEditor({
       element: el.composerEditor,
       maxLength: 8000,
-      onChange: (text: string) => {
+      onText: (text: string) => {
         if (el.goal) el.goal.value = text;
+      },
+      onChange: () => {
         bindHooks.onComposerInput();
       },
       onSubmit: () => el.form.requestSubmit(),
@@ -271,7 +273,7 @@ export function bind(): void {
   // 光标移动时重排命令提示；只在提示确实亮着的时候算。
   document.addEventListener("selectionchange", () => {
     if (!el.composerGhost || el.composerGhost.hidden) return;
-  bindHooks.scheduleComposerGhost();
+    bindHooks.scheduleComposerGhost();
   });
   el.composerEditor?.addEventListener("blur", () => {
     if (el.composerGhost) el.composerGhost.hidden = true;

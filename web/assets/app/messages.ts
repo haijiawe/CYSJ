@@ -142,6 +142,46 @@ function groupMessageActions(index: number, msg: ChatMessage) {
     </div>`;
 }
 
+function htmlIntoElement(html: string): HTMLElement | null {
+  const template = document.createElement("template");
+  template.innerHTML = html.trim();
+  return template.content.firstElementChild instanceof HTMLElement ? template.content.firstElementChild : null;
+}
+
+function htmlSignature(html: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < html.length; i += 1) {
+    hash ^= html.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${html.length.toString(36)}-${(hash >>> 0).toString(36)}`;
+}
+
+/** 按行内容签名复用旧 DOM：整表重绘时未变化的行只移动节点，不重新解析。 */
+function mountMessageRows(container: HTMLElement, earlierHtml: string, rows: string[]) {
+  const oldRows = [...container.children].filter(
+    (child): child is HTMLElement => child instanceof HTMLElement && !child.classList.contains("load-earlier"),
+  );
+  const fragment = document.createDocumentFragment();
+  if (earlierHtml) {
+    const earlier = htmlIntoElement(earlierHtml);
+    if (earlier) fragment.appendChild(earlier);
+  }
+  rows.forEach((html, index) => {
+    const signature = htmlSignature(html);
+    const previous = oldRows[index];
+    if (previous && previous.dataset.renderSig === signature) {
+      fragment.appendChild(previous);
+      return;
+    }
+    const row = htmlIntoElement(html);
+    if (!row) return;
+    row.dataset.renderSig = signature;
+    fragment.appendChild(row);
+  });
+  container.replaceChildren(fragment);
+}
+
 export function sameScenePlace(left: string, right: string) {
   const a = left.trim();
   const b = right.trim();
@@ -195,14 +235,16 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
   const currentLocation = String(
     state.groupChat?.header?.chat_metadata?.dimworld_scene_state?.location || "",
   ).trim();
-  const rows = messages.map((msg, offset) => {
+  const rows: string[] = [];
+  messages.forEach((msg, offset) => {
     const index = base + offset;
-    if (!messageVisibleHere(msg, currentLocation)) return "";
+    if (!messageVisibleHere(msg, currentLocation)) return;
     if (msg.is_system) {
       // [场景] 是导演落盘的舞台元数据，不是角色台词；它既不该由角色说，
       // 也不该在群聊里以 system 字体插在旁白前面。开场由旁白负责。
-      if (String(msg.mes || "").startsWith("[场景]")) return "";
-      return `<div class="memory"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"></path></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div></div>`;
+      if (String(msg.mes || "").startsWith("[场景]")) return;
+      rows.push(`<div class="memory"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"></path></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div></div>`);
+      return;
     }
     const isUser = !!msg.is_user;
     const isNarrator = !isUser && msg.extra?.narrator === true;
@@ -236,7 +278,7 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
     }
     if (isUser) lastByName.set("__user", msg);
     lastByName.set(name, msg);
-    return `
+    rows.push(`
         <div class="msg${isUser ? " user" : ""}${isNarrator ? " narrator" : ""}${hidden ? " hidden-msg" : ""}${turnClass}${threadClass}" data-index="${index}" data-turn-type="${escapeAttr(turnType)}" data-thread="${escapeAttr(threadId)}">
           ${avatar}
           <div class="msg-body">
@@ -247,9 +289,9 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(displayText(msg))}</span></div>
           </div>
           ${groupMessageActions(index, msg)}
-        </div>`;
-  }).join("");
-  container.innerHTML = earlier + rows;
+        </div>`);
+  });
+  mountMessageRows(container, earlier, rows);
   if (options.keepScroll) {
     container.scrollTop = prevTop + (container.scrollHeight - prevHeight);
   } else {
@@ -298,17 +340,19 @@ export function renderMessages(options: { keepScroll?: boolean } = {}) {
   const prevHeight = container.scrollHeight;
   const prevTop = container.scrollTop;
 
-  container.innerHTML = earlier + messages.map((msg, offset) => {
+  const rows: string[] = [];
+  messages.forEach((msg, offset) => {
     const index = base + offset;
     if (msg.is_system) {
-      return `<div class="memory" data-index="${index}"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div>${messageActions(index, msg)}</div>`;
+      rows.push(`<div class="memory" data-index="${index}"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg><div style="flex:1;min-width:0">${formatMessage(msg.mes)}</div>${messageActions(index, msg)}</div>`);
+      return;
     }
     const isUser = !!msg.is_user;
     const hidden = !!msg.extra?.dimworld_hidden;
     const avatar = isUser
       ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
       : assistantAvatar(state.character);
-    return `
+    rows.push(`
         <div class="msg${isUser ? " user" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
           ${avatar}
           <div class="msg-body">
@@ -317,8 +361,9 @@ export function renderMessages(options: { keepScroll?: boolean } = {}) {
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(displayText(msg))}</span></div>
             ${messageActions(index, msg)}
           </div>
-        </div>`;
-  }).join("");
+        </div>`);
+  });
+  mountMessageRows(container, earlier, rows);
   if (options.keepScroll) {
     // 往上翻时用户正看着中间某条：把新增的高度补进 scrollTop，视线不跳。
     container.scrollTop = prevTop + (container.scrollHeight - prevHeight);

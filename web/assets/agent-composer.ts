@@ -538,6 +538,22 @@ export function activeContextModel(): AgentModelInfo | null {
   return state.models.find((model) => model.id.split("/").pop() === tail) || null;
 }
 
+/** 对话历史的 token 估算按数组引用缓存；输入框每次击键不再重扫整段历史。 */
+let historyTokenCache: { source: unknown; length: number; tokens: number } | null = null;
+function conversationTokens(): number {
+  const history = state.conversation;
+  if (
+    historyTokenCache
+    && historyTokenCache.source === history
+    && historyTokenCache.length === history.length
+  ) {
+    return historyTokenCache.tokens;
+  }
+  const tokens = estimateTokens(history.map((turn) => turn.content).join("\n"));
+  historyTokenCache = { source: history, length: history.length, tokens };
+  return tokens;
+}
+
 export function contextBudget(): { limit: number; used: number; roleLimit: number | null; info: AgentModelInfo | null; known: boolean } {
   const info = activeContextModel();
   const roleLimit = roleProfile(state.role)?.max_context ?? null;
@@ -546,7 +562,7 @@ export function contextBudget(): { limit: number; used: number; roleLimit: numbe
   const fallback = Number(state.serverMaxContext || 0);
   const known = Boolean((roleLimit && roleLimit > 0) || fallback > 0 || native > 0);
   const limit = roleLimit && roleLimit > 0 ? roleLimit : fallback > 0 ? fallback : native > 0 ? native : 128_000;
-  const historyTokens = estimateTokens(state.conversation.map((turn) => turn.content).join("\n"));
+  const historyTokens = conversationTokens();
   const goalTokens = estimateTokens(el.goal.value);
   const readyCount = state.attachments.filter((item) => item.status === "ready").length;
   const used = historyTokens + goalTokens + readyCount * ATTACH_TOKEN_ESTIMATE;
@@ -588,7 +604,7 @@ export function renderContextPop() {
     return;
   }
   const budget = contextBudget();
-  const historyTokens = estimateTokens(state.conversation.map((turn) => turn.content).join("\n"));
+  const historyTokens = conversationTokens();
   const goalTokens = estimateTokens(el.goal.value);
   const ready = state.attachments.filter((item) => item.status === "ready");
   const attachTokens = ready.length * ATTACH_TOKEN_ESTIMATE;

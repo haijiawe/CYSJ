@@ -247,6 +247,7 @@ export function installSlashCommands(): void {
   let index = 0;
   let items: SlashCommand[] = [];
   let lastQuery = "";
+  let lastRenderKey = "";
 
   // 分组只影响空查询时的视觉节奏；过滤时按匹配度排，不插小标题。
   const GROUPS: Record<string, string> = {
@@ -292,6 +293,9 @@ export function installSlashCommands(): void {
   function render(query: string): void {
     items = match(query);
     index = Math.min(index, Math.max(items.length - 1, 0));
+    const renderKey = `${query}\u0000${index}\u0000${items.length}`;
+    if (open && !root.hidden && renderKey === lastRenderKey) return;
+    lastRenderKey = renderKey;
     if (!items.length) {
       list.innerHTML = `<p class="composer-slash-empty">没有这条命令 · 试试 <b>/help</b></p>`;
       foot.textContent = "";
@@ -332,6 +336,7 @@ export function installSlashCommands(): void {
     open = false;
     items = [];
     lastQuery = "";
+    lastRenderKey = "";
     root.hidden = true;
     list.innerHTML = "";
     foot.textContent = "";
@@ -437,6 +442,8 @@ export function installSlashCommands(): void {
   el.composerEditor?.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.isComposing || event.keyCode === 229) return;
     const key = event.key;
+    // 输入渲染按帧合并；按键前先按当前草稿刷新菜单，避免快速输入后 Enter 执行到旧候选。
+    if (open) syncSlashMenu();
     if (!open) {
       // 移动端 Esc 收键盘：菜单没开时把焦点交还系统，草稿原样留着。
       if (key === "Escape" && slashHooks.isCoarsePointer()) el.composerEditor?.blur();

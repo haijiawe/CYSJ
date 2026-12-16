@@ -46,7 +46,7 @@ import {
   updateRoleMenuMeta,
 } from "./agent-roles.ts";
 // Agent 工作台：运行表单、SSE 轨迹、逐次审批、历史与恢复。
-// 刻意不引入框架：复用舞台的 shared.js / sse.js 和同一套访问令牌约定。
+// 刻意不引入框架：复用舞台的 shared.ts / sse.ts（打包后并入 app.bundle.js）和同一套访问令牌约定。
 
 import {
   apiUrl,
@@ -418,12 +418,14 @@ function scheduleComposerGhost(): void {
 }
 
 function onComposerInput() {
+  // 文本相关：只在下一帧按最终文本重算一次；菜单与提示不再各跑一套同步路径。
   autosizeGoal();
+  syncSlashMenu();
+  scheduleComposerGhost();
+  // 草稿是否为空会改变主按钮/提示，上下文条也随草稿长度变化。
   renderComposerPrimary();
   renderComposerHint();
   renderContextMeter();
-  syncSlashMenu();
-  syncComposerGhost();
   if (state.contextPopOpen) renderContextPop();
 }
 

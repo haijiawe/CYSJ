@@ -20,6 +20,78 @@ const EFFORT_LABELS: Record<string, string> = {
   xhigh: "xhigh",
 };
 
+const ACTOR_TEXT_FIELDS = [
+  "actorDisplayName",
+  "actorFaction",
+  "actorGoal",
+  "actorModel",
+  "actorWorldId",
+] as const;
+const ACTOR_CHECK_FIELDS = [
+  "actorAutoExtract",
+  "actorAutoScene",
+  "actorAutoSpeak",
+  "actorAllowCharacter",
+  "actorAllowGroupPrivate",
+] as const;
+let inspectorScope = "";
+
+function actorExpectedValues(character: NonNullable<typeof state.character>) {
+  const actor = state.actor;
+  const policy = actor?.memory_policy;
+  return {
+    actorDisplayName: actor?.display_name || character.name || "",
+    actorFaction: actor?.faction || "",
+    actorGoal: actor?.goal || "",
+    actorModel: actor?.model || "",
+    actorWorldId: actor?.world_id || "",
+    actorReasoningEffort: actor?.reasoning_effort || "",
+    actorAutoExtract: !!policy?.auto_extract,
+    actorAutoScene: !!policy?.auto_scene,
+    actorAutoSpeak: actor?.auto_speak !== false,
+    actorAllowCharacter: policy?.allow_character !== false,
+    actorAllowGroupPrivate: policy?.allow_group_private !== false,
+  };
+}
+
+function captureActorDraft(root: HTMLElement) {
+  const draft: Record<string, string | boolean> = {};
+  let dirty = false;
+  const expected = state.character ? actorExpectedValues(state.character) : null;
+  if (!expected) return null;
+  for (const id of ACTOR_TEXT_FIELDS) {
+    const input = root.querySelector<HTMLInputElement>(`#${id}`);
+    if (!input) return null;
+    draft[id] = input.value;
+    if (input.value !== String(expected[id as keyof typeof expected])) dirty = true;
+  }
+  const reasoning = root.querySelector<HTMLSelectElement>("#actorReasoningEffort");
+  if (!reasoning) return null;
+  draft.actorReasoningEffort = reasoning.value;
+  if (reasoning.value !== String(expected.actorReasoningEffort)) dirty = true;
+  for (const id of ACTOR_CHECK_FIELDS) {
+    const input = root.querySelector<HTMLInputElement>(`#${id}`);
+    if (!input) return null;
+    draft[id] = input.checked;
+    if (input.checked !== Boolean(expected[id as keyof typeof expected])) dirty = true;
+  }
+  return dirty ? draft : null;
+}
+
+function restoreActorDraft(root: HTMLElement, draft: Record<string, string | boolean>) {
+  for (const id of ACTOR_TEXT_FIELDS) {
+    const input = root.querySelector<HTMLInputElement>(`#${id}`);
+    if (input) input.value = String(draft[id] ?? "");
+  }
+  const reasoning = root.querySelector<HTMLSelectElement>("#actorReasoningEffort");
+  if (reasoning) reasoning.value = String(draft.actorReasoningEffort ?? "");
+  for (const id of ACTOR_CHECK_FIELDS) {
+    const input = root.querySelector<HTMLInputElement>(`#${id}`);
+    if (input) input.checked = Boolean(draft[id]);
+  }
+  refreshActorModelMeta();
+}
+
 function reasoningOptionsHtml(selected: string, levels: string[]): string {
   const value = String(selected || "").trim();
   const supported = levels.slice();
@@ -67,6 +139,7 @@ export function renderCharacterInspector() {
   if (!root) return;
   const character = state.character;
   if (!character) {
+    inspectorScope = "";
     root.innerHTML = `<div class="empty-state small"><span>选择角色后显示角色卡内容。</span></div>`;
     return;
   }
@@ -79,6 +152,13 @@ export function renderCharacterInspector() {
   const actorModelId = String(state.actor?.model || "").trim() || state.server?.model || state.modelCatalogCurrent || "";
   const actorLevels = reasoningLevelsFor(actorModelId);
   const actorEffort = String(state.actor?.reasoning_effort || "");
+  const sameScope = inspectorScope === character.id;
+  const draft = sameScope ? captureActorDraft(root) : null;
+  const active = document.activeElement;
+  const activeId = active instanceof HTMLElement && root.contains(active) ? active.id : "";
+  const selectionStart = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active.selectionStart : null;
+  const selectionEnd = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active.selectionEnd : null;
+  if (!sameScope) inspectorScope = character.id;
   const modelOptions = (state.modelCatalog || [])
     .map((entry) => {
       const id = String(entry?.id || "").trim();
@@ -150,6 +230,16 @@ export function renderCharacterInspector() {
         <div class="field-head"><span class="field-label">世界书</span><span class="spacer"></span><span class="badge">${state.worldEntries.length} 条</span></div>
         <div class="field-text dim">${state.worldEntries.length ? `当前可用 ${state.worldEntries.length} 条（含默认书与角色书），见“世界”页。` : "当前没有可用世界书条目。"}</div>
       </div>`;
+  if (draft) {
+    restoreActorDraft(root, draft);
+    if (activeId) {
+      const restored = root.querySelector<HTMLElement>(`#${activeId}`);
+      restored?.focus({ preventScroll: true });
+      if (selectionStart != null && selectionEnd != null && (restored instanceof HTMLInputElement || restored instanceof HTMLTextAreaElement)) {
+        restored.setSelectionRange(selectionStart, selectionEnd);
+      }
+    }
+  }
 }
 
 export function renderWorld() {
