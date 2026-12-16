@@ -3348,6 +3348,8 @@ body.human[data-theme].agent-page .role-settings-dialog .btn.primary:disabled {
   box-shadow: none;
 }
 body.human[data-theme].agent-page .agent-dialog .agent-json {
+  min-height: 280px;
+  width: 100%;
   font-family: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 11.5px;
   line-height: 1.65;

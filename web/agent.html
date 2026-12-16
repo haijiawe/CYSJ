@@ -331,7 +331,7 @@
           </div>
         </header>
         <div class="agent-browser-frame">
-          <iframe id="agentBrowserFrame" title="内置浏览器" src="about:blank" loading="lazy"></iframe>
+          <iframe id="agentBrowserFrame" title="内置浏览器" src="about:blank" loading="lazy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerpolicy="no-referrer"></iframe>
         </div>
         <p class="agent-browser-hint">Agent 的 <code>browser.*</code> 和这里的操作共用同一个受控 Chrome；它打开、点击、滚动时，你会在这里同步看到。</p>
       </aside>
@@ -641,7 +641,7 @@
             <span>JSON 数组</span>
           </div>
           <p class="role-settings-note">字段：id / label / enabled / event（chat.done 或 chat.user）/ goal / role / system / chat_id / actor_id。goal 支持 {{text}}、{{user_input}}、{{chat_id}}、{{actor_id}}。</p>
-          <textarea class="agent-json" id="agentEventsJson" spellcheck="false" style="min-height:280px;width:100%"></textarea>
+          <textarea class="agent-json" id="agentEventsJson" spellcheck="false"></textarea>
           <p class="role-settings-error" id="agentEventsError" hidden></p>
         </section>
       </div>
