@@ -1046,6 +1046,44 @@ body.deck-ui[data-theme] .model-option-spinner {
   border-color: rgba(116,240,255,.28);
   border-top-color: var(--dk-cyan);
 }
+body.deck-ui[data-theme] .app.deck-app > .cast .stage-nav-head::after {
+  content: "";
+  display: block;
+  width: 168px;
+  height: 18px;
+  margin-top: 7px;
+  background: url("../ui/scene-ribbon.svg") left center / contain no-repeat;
+}
+body.deck-ui[data-theme] .app.deck-app > .cast .stage-cast-list .char .avatar-fallback {
+  border-color: transparent;
+  border-radius: 10px;
+  background-image: url("../ui/avatar-frame.svg");
+  background-size: cover;
+  background-position: center;
+  color: transparent;
+  font-size: 0;
+  box-shadow: none;
+}
+body.deck-ui[data-theme] .deck-card.chat .empty-state {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+body.deck-ui[data-theme] .deck-card.chat .empty-state::after {
+  content: "";
+  position: absolute;
+  right: 16px;
+  bottom: 8px;
+  width: 220px;
+  aspect-ratio: 720 / 420;
+  background: url("../ui/empty-stage.svg") center / contain no-repeat;
+  opacity: .28;
+  z-index: -1;
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  body.deck-ui[data-theme] .deck-card.chat .empty-state::after { display: none; }
+}
 
 /* ── 统一交互反馈与微动效 ─────────────────────────────── */
 @keyframes cel-pop {

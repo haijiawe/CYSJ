@@ -1,4 +1,4 @@
-# 次元世界 · UI 素材与交互预演（已接入第一版）
+# 次元世界 · UI 素材与交互预演（已接入）
 
 > 位置：`design/ui-kit/`。第一版已接入主舞台、右侧常驻 Agent、后台与受控浏览器，样式入口在 `web/assets/cel.css`，素材在 `web/assets/ui/`；生产部署后可在主界面实际查看。
 >
@@ -82,7 +82,7 @@
 ## 5. 当前接入状态
 
 - **主题落点**：`web/assets/cel.css` 已覆盖主舞台、右侧 Agent、后台、弹窗、抽屉和受控浏览器，打包入口为 `web/build-bundles.ps1` → `assets/dist/cel.bundle.css`。
-- **素材落点**：`brand-mark` 用于顶栏与浏览器品牌位；`film-badge` 用于主舞台顶栏；`divider-tape` 用于顶栏底部分隔；`halftone-tile` 与 `speedlines` 用于消息舞台底纹；`loading-reel` 用于 Agent 加载态；`avatar-frame`、`scene-ribbon`、`empty-stage` 保留在素材库供后续场景扩展。
+- **素材落点（9/9 已接入）**：`brand-mark` 用于顶栏与浏览器品牌位；`film-badge` 用于主舞台顶栏；`divider-tape` 用于顶栏底部分隔；`halftone-tile` 与 `speedlines` 用于消息舞台底纹；`loading-reel` 用于 Agent 加载态；`avatar-frame` 用于本场目录出场人物头像框；`scene-ribbon` 用于本场目录头部纸带；`empty-stage` 用于空对话底纹。
 - **交互反馈**：按钮/页签/菜单项统一 hover/active 过渡与按压反馈；弹窗、菜单、Toast 统一入场动画；`prefers-reduced-motion` 由现有全局规则降级为静态。
 - **响应式与可访问性**：桌面 1440、平板 1024、移动 390 三档回归通过；移动端 390px 无横向溢出，顶栏按钮完整显示；`:focus-visible` 焦点环沿用统一青色描边。
-- **后续可选**：把 `avatar-frame` / `scene-ribbon` / `empty-stage` 接入具体业务模块（演员表、场景条、空状态插画），或补 WebP 位图版本。
+- **后续可选**：插画类素材可再补 WebP 位图版本以适配低带宽场景。

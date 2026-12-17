@@ -4,6 +4,6 @@
   <path d="M42 8v48" stroke="#070b17" stroke-width="4"/>
   <path d="M42 8h56l-8 24 8 24H42Z" fill="#070b17"/>
   <text x="70" y="39" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-size="17" font-weight="900" fill="#ffe066">#01</text>
-  <text x="114" y="39" font-family="Noto Sans SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="800" fill="#070b17">场景 · 星港灯塔 · 北境夜航</text>
+  <text x="114" y="39" font-family="Noto Sans SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="800" fill="#070b17">本场 · 次元世界</text>
   <path d="M560 20h34M560 32h44M560 44h24" stroke="#070b17" stroke-width="3" stroke-linecap="round" opacity=".55"/>
 </svg>
