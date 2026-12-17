@@ -1,0 +1,61 @@
+{
+  "stage": {
+    "titleTag": "H1",
+    "titleMargin": "0px",
+    "sendDisabled": {
+      "opacity": "0.45",
+      "cursor": "not-allowed",
+      "transform": "none",
+      "boxShadow": "none",
+      "rect": [
+        79,
+        32
+      ]
+    },
+    "ghDisabled": {
+      "opacity": "0.45",
+      "cursor": "not-allowed"
+    }
+  },
+  "tablet": {
+    "w": 32,
+    "h": 32,
+    "cls": "icon-btn dk-max deck-max"
+  },
+  "agentMobile": {
+    "name": "设置",
+    "rect": [
+      31,
+      30
+    ],
+    "pseudo": "\"⚙\""
+  },
+  "browser": {
+    "address": [
+      886,
+      34
+    ],
+    "checkbox": [
+      16,
+      16
+    ],
+    "checkLabel": [
+      310,
+      28
+    ],
+    "close": [
+      85,
+      28
+    ],
+    "iconDisabled": {
+      "opacity": "0.45",
+      "cursor": "not-allowed",
+      "boxShadow": "none"
+    },
+    "errorDot": "rgb(255, 92, 158)",
+    "addressFocus": {
+      "outlineWidth": "2px",
+      "outlineColor": "rgb(255, 224, 102)"
+    }
+  }
+}

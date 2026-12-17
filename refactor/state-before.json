@@ -1,0 +1,55 @@
+{
+  "stage": {
+    "titleTag": "DIV",
+    "titleMargin": "0px",
+    "sendDisabled": {
+      "opacity": "0.45",
+      "cursor": "not-allowed",
+      "transform": "none",
+      "boxShadow": "rgb(255, 224, 102) 2px 2px 0px 0px",
+      "rect": [
+        79,
+        32
+      ]
+    },
+    "ghDisabled": {
+      "opacity": "0.45",
+      "cursor": "not-allowed"
+    }
+  },
+  "tablet": {
+    "w": 10,
+    "h": 22,
+    "cls": "dk-max deck-max"
+  },
+  "agentMobile": {
+    "name": "",
+    "rect": [
+      31,
+      30
+    ],
+    "pseudo": "\"⚙\""
+  },
+  "browser": {
+    "address": [
+      886,
+      20
+    ],
+    "checkbox": [
+      12,
+      12
+    ],
+    "checkLabel": [
+      310,
+      18
+    ],
+    "close": [
+      85,
+      16
+    ],
+    "iconDisabled": {
+      "opacity": "0.35",
+      "cursor": "default"
+    }
+  }
+}

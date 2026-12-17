@@ -1,0 +1,17 @@
+{
+  "stage": {
+    "novel": true,
+    "research": true,
+    "menuOpens": true,
+    "menuCloses": true,
+    "intermission": true,
+    "intermissionFocus": true,
+    "backstageOpens": true,
+    "backstageCloses": true
+  },
+  "agent": {
+    "menuOpens": true,
+    "menuCloses": true,
+    "settings": true
+  }
+}

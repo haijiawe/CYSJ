@@ -56,8 +56,8 @@ export function openBackupList() {
         ? `<div class="backup-list">${backups.map((backup) => `<div class="backup-row">
               <div><b>${escapeHtml(backup.label || backup.id)}</b><small>${escapeHtml(backup.id)} · ${backup.files} 文件 · ${Math.round(Number(backup.bytes || 0) / 1024)} KB</small></div>
               <div class="backup-actions">
-                <button class="ghost-btn" data-restore-backup="${escapeAttr(backup.id)}">恢复</button>
-                <button class="ghost-btn danger" data-delete-backup="${escapeAttr(backup.id)}">删除</button>
+                <button type="button" class="ghost-btn" data-restore-backup="${escapeAttr(backup.id)}">恢复</button>
+                <button type="button" class="ghost-btn danger" data-delete-backup="${escapeAttr(backup.id)}">删除</button>
               </div>
             </div>`).join("")}</div>`
         : '<div class="empty-state small"><span>还没有备份。备份会复制整个 data 目录（不含旧备份）。</span></div>',
@@ -214,20 +214,20 @@ export function openDataModal() {
     body: `
         <div class="data-note">备份复制整个 data 目录（角色、聊天、记忆、世界书、预设），不含旧备份。恢复会覆盖当前数据，但会先自动创建 safety 备份。</div>
         <div class="chat-action-row">
-          <button class="ghost-btn" id="dataBackupBtn">创建备份</button>
-          <button class="ghost-btn" id="dataBackupListBtn">备份列表</button>
+          <button type="button" class="ghost-btn" id="dataBackupBtn">创建备份</button>
+          <button type="button" class="ghost-btn" id="dataBackupListBtn">备份列表</button>
         </div>
         <div class="chat-action-row">
-          <button class="ghost-btn" id="dataExportChatBtn" ${hasChat ? "" : "disabled"}>导出当前会话 JSONL</button>
-          <button class="ghost-btn" id="dataImportChatBtn" ${hasCharacter ? "" : "disabled"}>导入聊天到新会话</button>
+          <button type="button" class="ghost-btn" id="dataExportChatBtn" ${hasChat ? "" : "disabled"}>导出当前会话 JSONL</button>
+          <button type="button" class="ghost-btn" id="dataImportChatBtn" ${hasCharacter ? "" : "disabled"}>导入聊天到新会话</button>
         </div>
         <div class="chat-action-row">
-          <button class="ghost-btn" id="dataExportPngBtn" ${hasCharacter ? "" : "disabled"}>导出角色 PNG</button>
-          <button class="ghost-btn" id="dataExportJsonBtn" ${hasCharacter ? "" : "disabled"}>导出角色 JSON</button>
-          <button class="ghost-btn" id="dataImportJsonBtn">导入角色 JSON</button>
+          <button type="button" class="ghost-btn" id="dataExportPngBtn" ${hasCharacter ? "" : "disabled"}>导出角色 PNG</button>
+          <button type="button" class="ghost-btn" id="dataExportJsonBtn" ${hasCharacter ? "" : "disabled"}>导出角色 JSON</button>
+          <button type="button" class="ghost-btn" id="dataImportJsonBtn">导入角色 JSON</button>
         </div>
         <div class="chat-action-row">
-          <button class="ghost-btn" id="dataHideChatBtn" ${hasChat ? "" : "disabled"}>${state.chatSettings?.hidden ? "取消隐藏当前会话" : "隐藏当前会话"}</button>
+          <button type="button" class="ghost-btn" id="dataHideChatBtn" ${hasChat ? "" : "disabled"}>${state.chatSettings?.hidden ? "取消隐藏当前会话" : "隐藏当前会话"}</button>
         </div>
         <div class="modal-note">导出文件直接下载；导入聊天默认不覆盖已有会话。</div>`,
     confirmText: "关闭",

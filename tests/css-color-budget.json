@@ -4,7 +4,7 @@
   "distinct_hex": 896,
   "important": 301,
   "literal_text_color": {
-    "total": 716,
+    "total": 715,
     "byFile": {
       "agent.css": 170,
       "anime.css": 211,
@@ -14,8 +14,7 @@
       "deck.css": 105,
       "human.css": 8,
       "stage.css": 71,
-      "themes.css": 91,
-      "tokens.css": 1
+      "themes.css": 91
     }
   }
 }

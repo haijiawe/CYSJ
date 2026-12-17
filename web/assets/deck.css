@@ -270,8 +270,8 @@ body.deck-ui .palette{background:#0f171f;border-color:rgba(151,199,201,.22)}
   }
   body.deck-ui .deck-workspace > .agent-stage[hidden]{display:none}
   body.deck-ui .agent-stage::before{opacity:.24}
-  body.deck-ui .agent-stage-resizer{left:-1px;width:8px}
-  body.deck-ui .agent-stage-resizer::before{left:2px;width:3px;height:34px;margin-top:-17px;border-radius:99px;background:rgba(120,216,203,.35);box-shadow:none}
+  body.deck-ui .agent-stage-resizer{left:-4px;width:14px}
+  body.deck-ui .agent-stage-resizer::before{left:5px;width:3px;height:34px;margin-top:-17px;border-radius:99px;background:rgba(120,216,203,.35);box-shadow:none}
   body.deck-ui .agent-stage-resizer:hover::before{height:44px;background:var(--dk-cyan)}
   body.deck-ui .agent-stage .agent-shell{background:transparent;height:100%}
   body.deck-ui .agent-stage .agent-topbar{display:none}

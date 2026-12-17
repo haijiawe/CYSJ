@@ -100,21 +100,21 @@ export function messageActions(index: number, msg: ChatMessage) {
       <div class="msg-tools">
         ${toggle}
         <div class="msg-actions">
-        ${canRegenerateMessage(index) && !state.streaming ? `<button class="msg-action" data-action="regenerate" title="重新生成这条回复"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"/></svg></button>` : ""}
-        <button class="msg-action" data-action="edit" title="${lockTitle("编辑")}"${lockedAttr}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg></button>
-        <button class="msg-action" data-action="copy" title="复制"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H176a8,8,0,0,0,8-8V176h48a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32Zm-64,176H48V96H152Zm64-64H176V48H96V80h80a8,8,0,0,0,8,8Z"/></svg></button>
-        <button class="msg-action" data-action="bookmark" title="${lockTitle("加书签")}"${lockedAttr}>★</button>
-        <button class="msg-action" data-action="hide" title="${lockTitle(msg.extra?.dimworld_hidden ? "取消隐藏" : "隐藏这条消息")}"${lockedAttr}>${msg.extra?.dimworld_hidden ? "◉" : "◌"}</button>
-        <button class="msg-action" data-action="branch" title="从这条消息创建分支"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a40,40,0,1,0-48,39.2V112a8,8,0,0,1-8,8H80a24,24,0,0,0-24,24v8.8a40,40,0,1,0,16,0V144a8,8,0,0,1,8-8H176a24,24,0,0,0,24-24V103.2A40,40,0,0,0,232,64ZM56,192a24,24,0,1,1,24-24A24,24,0,0,1,56,192Zm144-104a24,24,0,1,1,24-24A24,24,0,0,1,200,88Z"/></svg></button>
-        <button class="msg-action" data-action="rollback" title="${lockTitle("回到这条消息（截掉后面的）")}"${lockedAttr}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a96,96,0,0,1-96,96H96a8,8,0,0,1,0-16h32a80,80,0,0,0,0-160H61.66l27.17,27.17a8,8,0,0,1-11.32,11.32l-40-40a8,8,0,0,1,0-11.32l40-40A8,8,0,0,1,88.83,36.83L61.66,64H128A96,96,0,0,1,224,128Z"/></svg></button>
-        <button class="msg-action" data-action="delete" title="${lockTitle("删除")}"${lockedAttr}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></svg></button>
+        ${canRegenerateMessage(index) && !state.streaming ? `<button type="button" class="msg-action" data-action="regenerate" title="重新生成这条回复"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"/></svg></button>` : ""}
+        <button type="button" class="msg-action" data-action="edit" title="${lockTitle("编辑")}"${lockedAttr}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg></button>
+        <button type="button" class="msg-action" data-action="copy" title="复制"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H176a8,8,0,0,0,8-8V176h48a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32Zm-64,176H48V96H152Zm64-64H176V48H96V80h80a8,8,0,0,0,8,8Z"/></svg></button>
+        <button type="button" class="msg-action" data-action="bookmark" title="${lockTitle("加书签")}"${lockedAttr}>★</button>
+        <button type="button" class="msg-action" data-action="hide" title="${lockTitle(msg.extra?.dimworld_hidden ? "取消隐藏" : "隐藏这条消息")}"${lockedAttr}>${msg.extra?.dimworld_hidden ? "◉" : "◌"}</button>
+        <button type="button" class="msg-action" data-action="branch" title="从这条消息创建分支"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a40,40,0,1,0-48,39.2V112a8,8,0,0,1-8,8H80a24,24,0,0,0-24,24v8.8a40,40,0,1,0,16,0V144a8,8,0,0,1,8-8H176a24,24,0,0,0,24-24V103.2A40,40,0,0,0,232,64ZM56,192a24,24,0,1,1,24-24A24,24,0,0,1,56,192Zm144-104a24,24,0,1,1,24-24A24,24,0,0,1,200,88Z"/></svg></button>
+        <button type="button" class="msg-action" data-action="rollback" title="${lockTitle("回到这条消息（截掉后面的）")}"${lockedAttr}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a96,96,0,0,1-96,96H96a8,8,0,0,1,0-16h32a80,80,0,0,0,0-160H61.66l27.17,27.17a8,8,0,0,1-11.32,11.32l-40-40a8,8,0,0,1,0-11.32l40-40A8,8,0,0,1,88.83,36.83L61.66,64H128A96,96,0,0,1,224,128Z"/></svg></button>
+        <button type="button" class="msg-action" data-action="delete" title="${lockTitle("删除")}"${lockedAttr}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></svg></button>
         ${!msg.is_user ? `
           <span class="swipe">
-            <button data-action="swipe" data-dir="-1" aria-label="上一条" ${swipeId <= 0 || locked ? "disabled" : ""}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z"/></svg></button>
+            <button type="button" data-action="swipe" data-dir="-1" aria-label="上一条" ${swipeId <= 0 || locked ? "disabled" : ""}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z"/></svg></button>
             ${swipeId + 1} / ${swipeCount}
-            <button data-action="swipe" data-dir="1" aria-label="下一条" ${swipeId + 1 >= swipeCount || locked ? "disabled" : ""}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg></button>
-            <button data-action="add-swipe" title="新增候选"${lockedAttr}>+</button>
-            ${swipeCount > 1 ? `<button data-action="delete-swipe" title="删除当前候选"${lockedAttr}>×</button>` : ""}
+            <button type="button" data-action="swipe" data-dir="1" aria-label="下一条" ${swipeId + 1 >= swipeCount || locked ? "disabled" : ""}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg></button>
+            <button type="button" data-action="add-swipe" title="新增候选"${lockedAttr}>+</button>
+            ${swipeCount > 1 ? `<button type="button" data-action="delete-swipe" title="删除当前候选"${lockedAttr}>×</button>` : ""}
           </span>` : ""}
         </div>
       </div>`;
@@ -133,11 +133,11 @@ function groupMessageActions(index: number, msg: ChatMessage) {
     <div class="msg-tools">
       <button class="msg-tools-toggle" type="button" data-action="toggle-actions" aria-label="消息操作" aria-haspopup="true" aria-expanded="false">⋯</button>
       <div class="msg-actions">
-        ${!msg.is_user && !state.streaming ? `<button class="msg-action" data-action="group-regenerate" title="重新生成这条发言">↻</button>` : ""}
-        <button class="msg-action" data-action="group-edit" title="编辑"${lockedAttr}>✎</button>
-        <button class="msg-action" data-action="group-copy" title="复制">⧉</button>
-        <button class="msg-action" data-action="group-hide" title="${hidden ? "取消隐藏" : "隐藏这条消息"}"${lockedAttr}>${hidden ? "◉" : "◌"}</button>
-        <button class="msg-action" data-action="group-delete" title="删除"${lockedAttr}>✕</button>
+        ${!msg.is_user && !state.streaming ? `<button type="button" class="msg-action" data-action="group-regenerate" title="重新生成这条发言">↻</button>` : ""}
+        <button type="button" class="msg-action" data-action="group-edit" title="编辑"${lockedAttr}>✎</button>
+        <button type="button" class="msg-action" data-action="group-copy" title="复制">⧉</button>
+        <button type="button" class="msg-action" data-action="group-hide" title="${hidden ? "取消隐藏" : "隐藏这条消息"}"${lockedAttr}>${hidden ? "◉" : "◌"}</button>
+        <button type="button" class="msg-action" data-action="group-delete" title="删除"${lockedAttr}>✕</button>
       </div>
     </div>`;
 }

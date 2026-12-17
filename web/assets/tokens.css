@@ -65,9 +65,9 @@
   --ease-panel:.22s var(--ease-standard);
 }
 
-::selection{background:rgba(211,165,102,.28);color:#fff5e6}
+::selection{background:var(--wine-soft, rgba(211,165,102,.28));color:var(--t-strong, #fff5e6)}
 
 :focus-visible{
-  outline:1px solid rgba(211,165,102,.55);
+  outline:2px solid var(--dk-amber, rgba(211,165,102,.55));
   outline-offset:2px;
 }

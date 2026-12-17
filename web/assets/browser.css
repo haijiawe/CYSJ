@@ -73,7 +73,7 @@ body.browser-page {
   border-color: var(--line);
   background: rgba(255, 255, 255, .04);
 }
-.browser-icon-btn:disabled { opacity: .35; cursor: default; }
+.browser-icon-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 .browser-address {
   flex: 1;
@@ -90,7 +90,9 @@ body.browser-page {
 .browser-address:focus-within { border-color: rgba(116, 240, 255, .55); }
 .browser-address input {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
+  min-height: var(--control-sm, 28px);
   border: 0;
   outline: 0;
   color: var(--ink);
@@ -386,17 +388,18 @@ body.browser-page {
   font-weight: 700;
   cursor: pointer;
 }
-.browser-type-row button:disabled { opacity: .45; cursor: default; }
+.browser-type-row button:disabled { opacity: .45; cursor: not-allowed; }
 .browser-check {
   display: flex;
   align-items: center;
   gap: 5px;
+  min-height: var(--control-sm, 28px);
   margin-top: 6px;
   color: var(--faint);
   font-size: 10px;
   cursor: pointer;
 }
-.browser-check input { width: 12px; height: 12px; accent-color: #74f0ff; }
+.browser-check input { width: 16px; height: 16px; flex: none; accent-color: #74f0ff; }
 
 .browser-side-foot {
   flex: 0 0 auto;
@@ -405,6 +408,9 @@ body.browser-page {
 }
 .browser-side-foot p { margin: 0 0 5px; color: var(--faint); font-size: 10px; line-height: 1.6; }
 .browser-link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-sm, 28px);
   padding: 0;
   border: 0;
   color: rgba(255, 120, 150, .82);

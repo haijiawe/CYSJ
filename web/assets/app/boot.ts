@@ -328,8 +328,8 @@ export function bind() {
           <div><b>会话 ID</b>：${escapeHtml(state.chatId || "—")}</div>
           <div><b>消息数</b>：${state.chatTotal || state.chat?.messages?.length || 0}</div>
           <div class="chat-action-row">
-            <button class="ghost-btn" id="renameChatAction">重命名会话</button>
-            <button class="ghost-btn danger" id="deleteChatAction">删除会话</button>
+            <button type="button" class="ghost-btn" id="renameChatAction">重命名会话</button>
+            <button type="button" class="ghost-btn danger" id="deleteChatAction">删除会话</button>
           </div>
           <div class="modal-note">会话文件在 data/chats/${escapeHtml(state.character?.id || "角色")}/${escapeHtml(state.chatId || "会话")}.jsonl。删除会同时移除向量索引。</div>`,
       confirmText: "关闭",

@@ -995,7 +995,8 @@ body.deck-ui[data-theme] .manage-main .danger-btn {
 }
 
 /* 聚焦可见：黄色高对比环 */
-body.deck-ui[data-theme] :focus-visible {
+body.deck-ui[data-theme] :focus-visible,
+body.browser-page[data-theme] :focus-visible {
   outline: 2px solid var(--dk-amber);
   outline-offset: 2px;
 }
@@ -1383,3 +1384,57 @@ body.browser-page[data-theme] .browser-side-foot p,
 body.browser-page[data-theme] .browser-foot { color: var(--t-dim); }
 body.browser-page[data-theme] .browser-link-btn { color: var(--wine); }
 body.browser-page[data-theme] .browser-link-btn:hover { color: var(--dk-amber); }
+/* ── 状态收口：禁用态 / 浏览器错误态 / 小字下限 ───────────── */
+body.deck-ui[data-theme] :is(
+  .send-btn, .continue-btn, .ghost-btn, .icon-btn, .primary-btn, .danger-btn,
+  .dk-mini, .agent-send-btn, .agent-composer-tool
+):disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  filter: grayscale(.35);
+  transform: none;
+  box-shadow: none;
+}
+body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn:disabled,
+body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn:disabled:hover,
+body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn:disabled:active {
+  opacity: .45;
+  cursor: not-allowed;
+  filter: grayscale(.35);
+  transform: none;
+  box-shadow: none;
+}
+body.deck-ui[data-theme] :is(.ghost-btn, .icon-btn):disabled:hover {
+  box-shadow: none;
+}
+body.browser-page[data-theme] :is(
+  .browser-icon-btn, .browser-address button, .browser-type-row button, .browser-quick button
+):disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  filter: grayscale(.35);
+  transform: none;
+  box-shadow: none;
+}
+body.browser-page[data-theme] .browser-icon-btn:disabled:hover {
+  color: var(--t-soft);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+body.browser-page[data-theme] .browser-address button:disabled:hover {
+  filter: grayscale(.35);
+  box-shadow: none;
+}
+body.browser-page[data-theme] .browser-status.is-error {
+  color: var(--cel-danger-text);
+}
+body.browser-page[data-theme] .browser-status.is-error .dot {
+  background: var(--wine);
+  box-shadow: 0 0 7px var(--wine);
+}
+body.deck-ui[data-theme] #adminView .bsx-head .eyebrow,
+body.deck-ui[data-theme] #adminView .backstage-nav .bs-label small,
+body.deck-ui[data-theme] .agent-sidebar .sidebar-workspace-label {
+  font-size: var(--text-2xs);
+}
