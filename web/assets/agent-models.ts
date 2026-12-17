@@ -320,7 +320,7 @@ function renderModelMenu() {
         <span class="model-entry-arrow" aria-hidden="true">›</span>
       </button>
       <button class="model-menu-settings" type="button" data-model-option data-model-settings>模型设置…</button>
-      <p class="model-menu-foot">${state.models.length} 个可用模型 · 只影响当前内置 Agent 或角色的下一次运行</p>`;
+      <p class="model-menu-foot">${state.models.length} 个可用模型 · 只影响当前内置 Agent 或扮演角色的下一次运行</p>`;
   }
   if (state.modelMenuError) {
     html += `<p class="model-menu-error" role="alert">${escapeHtml(state.modelMenuError)}</p>`;
@@ -708,7 +708,7 @@ function setModelSettingsTab(tab: "providers" | "workspaces") {
   if (el.roleSettingsFooterActions) el.roleSettingsFooterActions.hidden = tab !== "workspaces";
   if (el.roleSettingsStatus) {
     el.roleSettingsStatus.textContent =
-      tab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应内置 Agent 或角色调用，不改角色卡。";
+      tab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应内置 Agent 或扮演角色调用，不改角色卡。";
   }
   if (tab === "providers") renderProviders();
 }

@@ -76,7 +76,7 @@ export function renderRolePickerOptions() {
       (item) => item.id && !builtinIds.includes(item.id),
     );
     if (!characters.length) {
-      box.innerHTML = `<p class="agent-role-empty">${state.roleSettings ? "角色库暂无角色。" : "正在读取角色库…"}</p>`;
+      box.innerHTML = `<p class="agent-role-empty">${state.roleSettings ? "角色库暂无扮演角色。" : "正在读取角色库…"}</p>`;
       return;
     }
     box.innerHTML = characters
@@ -138,12 +138,12 @@ export function renderRoleSettings() {
         </button>`;
     };
     el.modelRoleList.innerHTML = `
-      <div class="model-role-group-label">内置 Agent</div>
+      <div class="model-role-group-label">内置 Agent（系统功能，非扮演）</div>
       <div class="model-role-group">${workspaces.map(cardHtml).join("")}</div>
-      <div class="model-role-group-label">角色列表</div>
+      <div class="model-role-group-label">角色扮演（角色库）</div>
       ${characterRoles.length
         ? `<div class="model-role-group">${characterRoles.map(cardHtml).join("")}</div>`
-        : '<p class="model-role-empty">角色库暂无角色。</p>'}`;
+        : '<p class="model-role-empty">角色库暂无扮演角色。</p>'}`;
   }
   const view = roleProfile(role);
   const profile = view || {
@@ -167,9 +167,11 @@ export function renderRoleSettings() {
     el.roleSettingsSource.classList.toggle("is-follow", followed);
   }
   if (el.roleSettingsNote) {
+    const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
+    const kind = builtinIds.includes(role) ? "内置 Agent" : "扮演角色";
     el.roleSettingsNote.textContent = followed
       ? `没有单独指定模型，当前使用全局的 ${globalModelName()}。`
-      : "这个内置 Agent 有独立模型；清空模型即可重新跟随全局。";
+      : `这个${kind}有独立模型；清空模型即可重新跟随全局。`;
   }
   if (el.roleSettingsFields) {
     el.roleSettingsFields.classList.toggle("is-readonly", state.roleSettingsSaving);
@@ -225,7 +227,7 @@ export function renderRoleSettings() {
   }
   if (el.roleSettingsStatus) {
     el.roleSettingsStatus.textContent =
-      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应内置 Agent 或角色调用，不改角色卡。";
+      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应内置 Agent 或扮演角色调用，不改角色卡。";
   }
   renderModelSeat();
   renderProviders();
@@ -475,12 +477,17 @@ export function setRole(role: string) {
   }
   if (el.newChatLabel) el.newChatLabel.textContent = creator ? "新 Agent 任务" : "新任务";
   el.newChatBtn?.setAttribute("title", creator ? "新建通用 Agent 任务" : "新建任务");
+  const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
+  const kindLabel = builtinIds.includes(nextRole) ? "内置 Agent" : "角色扮演";
+  document.querySelectorAll<HTMLElement>(".sidebar-workspace-label").forEach((label) => {
+    label.textContent = kindLabel;
+  });
   renderRolePickerOptions();
   el.rolePickers.forEach((picker) => {
     const { trigger, avatar, name } = roleParts(picker);
     if (!trigger) return;
     trigger.classList.toggle("is-creator", creator);
-    trigger.setAttribute("aria-label", `切换角色，当前：${meta.name}`);
+    trigger.setAttribute("aria-label", `切换内置 Agent 或扮演角色，当前：${meta.name}`);
     if (avatar) avatar.textContent = meta.avatar;
     if (name) name.textContent = meta.name;
     picker.querySelectorAll<HTMLElement>("[data-agent-role]").forEach((option) => {
