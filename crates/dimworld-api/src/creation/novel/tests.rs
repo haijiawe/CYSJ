@@ -1,3 +1,7 @@
+use super::book::{array_field, build_book, merge_chapter_book};
+use super::draft::{inherit_missing_fields, remix_messages, remix_requirement_issues};
+use super::search::snippet_for_query;
+use super::text::{dialogue_ratio, split_whole_book};
 use super::*;
 
 fn valid_draft() -> Value {
