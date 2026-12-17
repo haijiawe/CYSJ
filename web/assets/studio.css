@@ -1775,6 +1775,546 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     max-width: none;
     padding: 0;
   }
+  body.deck-ui.studio-ui .deck-card.chat #messages .msg .msg-action {
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border-color: var(--line);
+    background: var(--ui-control-bg);
+    color: var(--muted);
+    font-size: 10px;
+  }
+  body.deck-ui.studio-ui .deck-card.chat #messages .msg .msg-action svg { width: 11px; height: 11px; }
+  body.deck-ui.studio-ui .deck-card.chat #messages .msg .msg-action:hover {
+    color: var(--gold);
+    border-color: var(--line-strong);
+    background: var(--gold-soft);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg .bubble {
+    padding: 11px 14px;
+    font-size: 14px;
+    line-height: 1.78;
+  }
+  body.deck-ui.studio-ui .studio-stage-kicker { font-size: 10px; letter-spacing: .12em; }
+
+  /* ── 二级抽屉打磨：内容与设置 / 场景信息 统一为悬浮小窗 ── */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector {
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    background: linear-gradient(180deg, var(--paper-raised), var(--ui-surface-deep));
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .55);
+    overflow: hidden;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right {
+    top: 64px;
+    bottom: 38px;
+    right: calc(var(--agent-dock-right, min(var(--agent-dock-w, 400px), 38vw)) + 12px) !important;
+    width: 468px;
+    height: auto;
+    opacity: 0;
+    transform: translateX(14px);
+    pointer-events: none;
+    transition: transform .22s cubic-bezier(.2, .7, .2, 1), opacity .18s ease, visibility 0s linear .22s;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right.open {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    transition: transform .22s cubic-bezier(.2, .7, .2, 1), opacity .18s ease, visibility 0s linear 0s;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    height: auto;
+    padding: 14px 14px 10px 18px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, var(--forest-soft), var(--paper-raised));
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-head::before {
+    content: "内容与设置";
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 14px;
+    line-height: 14px;
+    padding-left: 9px;
+    border-left: 3px solid var(--wine);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .08em;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs {
+    order: 3;
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--ui-surface-deep);
+    overflow-x: auto;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab {
+    flex: 1 1 auto;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .02em;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab:hover {
+    color: var(--ink);
+    background: var(--ui-control-bg);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab.active {
+    color: var(--wine);
+    background: var(--wine-soft);
+    border-color: var(--line-strong);
+    box-shadow: none;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab-cat,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab-sep { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-close {
+    order: 2;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--ui-control-bg);
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-close:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
+    background: var(--wine-soft);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-scroll {
+    padding: 16px 18px 24px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-scroll::-webkit-scrollbar { width: 6px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-scroll::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: 6px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field {
+    padding: 16px 0 8px;
+    border-top: 1px solid var(--line);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-head {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-label,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .eyebrow {
+    color: var(--ink-soft);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .08em;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .badge {
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--ui-control-bg);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 500;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-text {
+    color: var(--ink-soft);
+    font-size: 13.5px;
+    line-height: 1.8;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-text.dim {
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.75;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-text em { color: var(--gold); }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-note {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.7;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-input-label {
+    display: block;
+    margin: 12px 0 5px;
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    line-height: 1.5;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-input,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right select,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right textarea {
+    min-height: 38px;
+    padding: 8px 11px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--ui-surface-deep);
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.6;
+    box-shadow: inset 0 1px 0 var(--line);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-input:hover,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right select:hover,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right textarea:hover {
+    border-color: var(--line-strong);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-input:focus,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right select:focus,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right textarea:focus {
+    border-color: var(--wine);
+    box-shadow: 0 0 0 3px var(--wine-soft);
+    outline: 0;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-card {
+    height: 180px;
+    margin-bottom: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--ui-surface-deep);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-card img { opacity: 1; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-card::after {
+    background: linear-gradient(180deg, transparent 30%, var(--paper) 96%);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-fallback {
+    background:
+      radial-gradient(circle at 22% 22%, var(--gold-soft), transparent 46%),
+      radial-gradient(circle at 82% 34%, var(--wine-soft), transparent 56%),
+      linear-gradient(145deg, var(--ui-surface-2), var(--ui-surface-deep) 72%);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-fallback span {
+    font-size: 56px;
+    font-weight: 800;
+    color: var(--gold);
+    opacity: .92;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-copy {
+    left: 16px;
+    right: 16px;
+    bottom: 14px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-name {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: .03em;
+    color: var(--ink);
+    text-shadow: 0 2px 12px var(--paper);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-tags { gap: 6px; margin-top: 7px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-tags .pill {
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--paper);
+    color: var(--ink-soft);
+    font-size: 11px;
+    letter-spacing: .04em;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-tags .pill.brass {
+    border-color: var(--wine);
+    color: var(--wine);
+    background: var(--wine-soft);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .tool-row {
+    display: flex;
+    gap: 8px;
+    padding: 2px 0 12px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .tool-row > .field-text {
+    margin-left: auto;
+    color: var(--faint);
+    font-size: 10.5px;
+    line-height: 1.4;
+    letter-spacing: .02em;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .greeting-picker {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .greeting-picker select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .greeting-picker .ghost-btn {
+    flex: none;
+    white-space: nowrap;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .ghost-btn {
+    height: 38px;
+    padding: 0 13px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--ui-control-bg);
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .ghost-btn:hover {
+    color: var(--wine);
+    border-color: var(--line-strong);
+    background: var(--wine-soft);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .context-card,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .memory-injected {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--ui-control-bg);
+    padding: 12px 13px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .context-top { color: var(--muted); font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .context-top b { color: var(--ink); }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .context-legend { color: var(--muted); font-size: 10px; gap: 10px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .context-foot { color: var(--muted); font-size: 10.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot {
+    gap: 8px;
+    padding: 12px 16px 14px;
+    border-top: 1px solid var(--line);
+    background: linear-gradient(180deg, transparent, var(--ui-surface-deep));
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot button {
+    height: 36px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--ui-control-bg);
+    color: var(--ink-soft);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot button:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
+    background: var(--ui-control-bg-hover);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot .primary {
+    border-color: transparent;
+    background: linear-gradient(135deg, var(--wine), var(--wine-deep));
+    color: var(--on-accent);
+    font-weight: 700;
+    box-shadow: 0 8px 22px var(--wine-soft);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot .primary:hover {
+    background: linear-gradient(135deg, var(--wine-deep), var(--wine));
+    color: var(--on-accent);
+  }
+
+  /* 设定师浮层：外轮廓与右侧小窗对齐，保留青色身份 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator {
+    top: 64px;
+    bottom: 38px;
+    right: calc(var(--creator-agent-right, calc(min(var(--agent-dock-w, 400px), 38vw) + 10px)) + 2px) !important;
+    width: 400px;
+    border-radius: 14px;
+    border-color: var(--line-strong) !important;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .55) !important;
+  }
+  /* 场景信息抽屉：同一套悬浮小窗语言，保留青色身份 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector {
+    top: 10px;
+    right: 12px;
+    bottom: auto;
+    width: 400px;
+    height: auto;
+    max-height: calc(100% - 22px);
+    border-left: 1px solid var(--line-strong);
+    opacity: 0;
+    transform: translateX(24px);
+    pointer-events: none;
+    transition: transform .22s cubic-bezier(.2, .7, .2, 1), opacity .18s ease, visibility 0s linear .22s;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.inspector-open .clean-inspector {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    transition: transform .22s cubic-bezier(.2, .7, .2, 1), opacity .18s ease, visibility 0s linear 0s;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .clean-insp-head {
+    height: auto;
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 14px 10px 18px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, var(--forest-soft), var(--paper-raised));
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .clean-insp-title {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 14px;
+    line-height: 14px;
+    padding-left: 9px;
+    border-left: 3px solid var(--ui-info);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .08em;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .clean-insp-tabs {
+    order: 3;
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--ui-surface-deep);
+    overflow-x: auto;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .clean-insp-tabs button {
+    flex: 1 1 0;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    box-shadow: none;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .clean-insp-tabs button:hover {
+    color: var(--ink);
+    background: var(--ui-control-bg);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .clean-insp-tabs button.on {
+    color: var(--ui-info);
+    background: var(--ui-control-bg);
+    border-color: var(--line-strong);
+    box-shadow: inset 0 -2px 0 var(--ui-info);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .clean-insp-close {
+    order: 2;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--ui-control-bg);
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .clean-insp-close:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
+    background: var(--wine-soft);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .deck-side {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 18px 22px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .deck-side::-webkit-scrollbar { width: 6px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .deck-side::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: 6px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-card-head {
+    height: auto;
+    padding: 0 0 10px;
+    border-bottom: 1px solid var(--line);
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-card-head b {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-card-head .dk-ico {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    font-size: 10px;
+    color: var(--ui-info);
+    background: var(--ui-control-bg);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-card-head .dk-count {
+    padding: 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--ui-control-bg);
+    color: var(--muted);
+    font-size: 10px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-card-body {
+    padding: 12px 0 6px;
+    gap: 4px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-kv {
+    padding: 11px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 12.5px;
+    gap: 12px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-kv > span { color: var(--muted); }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-kv > b { color: var(--ink); font-weight: 600; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-chips { gap: 6px; padding: 8px 0 4px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-chip {
+    padding: 4px 9px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--ui-control-bg);
+    color: var(--ink-soft);
+    font-size: 10.5px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-bar {
+    height: 6px;
+    margin: 6px 0 10px;
+    background: var(--ui-control-bg);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-actions { margin-top: 14px; gap: 8px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-mini {
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--ui-control-bg);
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-mini:hover {
+    color: var(--ui-info);
+    border-color: var(--line-strong);
+    background: var(--ui-control-bg-hover);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right :is(button, summary, a):focus-visible,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector :is(button, a, summary):focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
 }
 
 @media (max-width: 1279px) {
@@ -1786,4 +2326,14 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
 @media (min-width: 1280px) and (max-width: 1679px) {
   body.deck-ui.studio-ui .studio-ledger { display: none; }
   body.deck-ui.studio-ui .studio-stage-actions [data-studio-ledger-toggle] { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector,
+  body.deck-ui.studio-ui .studio-ledger,
+  body.deck-ui.studio-ui .studio-ledger-close,
+  body.deck-ui.studio-ui .studio-mini {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
 }
