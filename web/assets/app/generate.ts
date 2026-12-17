@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 发送、SSE 读取与停止生成
 import { errorMessage, isAbortError, apiUrl,
   askToken,
@@ -14,6 +15,7 @@ import { $, $$ } from "./dom.ts";
 import { chatPath, effective, formatMessage } from "./format.ts";
 import { applyDisplayRules } from "./display-regex.ts";
 import { refreshUsage } from "./presets.ts";
+import { clearComposer, focusComposer, getComposerText, setComposerDisabled, setComposerText } from "./composer-input.ts";
 
 interface GenerationEvent {
   type?: string;
@@ -48,7 +50,7 @@ export function setStreaming(value: boolean) {
   if (cont) cont.disabled = value;
   if (narrate) narrate.disabled = value;
   if (impersonate) impersonate.disabled = value;
-  $("#composerInput").disabled = value;
+  setComposerDisabled(value);
   $("#chatSelect").disabled = value || !state.character;
   $("#newChatBtn").disabled = value;
   $$<HTMLButtonElement>(".msg-action").forEach((button) => { button.disabled = value; });
@@ -68,8 +70,7 @@ export function stopGeneration() {
 
 export async function insertNarration() {
   if (state.streaming || !state.character || !state.chatId || !state.chatReady) return;
-  const input = $("#composerInput");
-  const text = input.value.trim();
+  const text = getComposerText().trim();
   if (!text) {
     toast("先在输入框写下旁白内容。", true);
     return;
@@ -82,7 +83,7 @@ export async function insertNarration() {
       state.chat.messages = [...(state.chat.messages || []), written.message];
       state.chatTotal = written.total;
     }
-    input.value = "";
+    clearComposer();
     renderMessages();
     refreshContext(true);
     toast("旁白已插入");
@@ -93,8 +94,7 @@ export async function insertNarration() {
 
 export async function send(mode = "normal", regenerateIndex: number | null = null) {
   if (state.streaming || state.memoryGenerating || !state.character || !state.chatId || !state.chatReady) return;
-  const input = $("#composerInput");
-  const text = input.value.trim();
+  const text = getComposerText().trim();
   if (mode === "normal" && !text) {
     toast("先写点什么，或者点“继续”。", true);
     return;
@@ -136,7 +136,7 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
       return;
     }
     target = normalRow.querySelector(".bubble-content");
-    input.value = "";
+    clearComposer();
     refreshContext(true);
   } else {
     target = mode === "regenerate"
@@ -196,7 +196,7 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
         // 世界书 automationId 由快捷回复模块监听；用事件解耦，避免
         // generate ↔ quick 互相 import 形成环。
         window.dispatchEvent(
-          new CustomEvent("dimworld:world-info-activated", {
+          new CustomEvent(EVENTS.worldInfoActivated, {
             detail: { uids: event.activated_world_info || [] },
           }),
         );
@@ -243,7 +243,6 @@ export async function impersonate(instruction: string | null = null) {
     return;
   }
   if (!group && !(await persistSettings(false))) return;
-  const input = $("#composerInput");
   state.controller = new AbortController();
   setStreaming(true);
   setStatus("代写中…", false);
@@ -300,9 +299,8 @@ export async function impersonate(instruction: string | null = null) {
     });
     setStreaming(false);
     if (draft.trim()) {
-      input.value = draft;
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
+      setComposerText(draft);
+      focusComposer();
       toast("已代写，改完点发送");
     }
   } catch (err: unknown) {

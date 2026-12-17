@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 会话列表、搜索、加载与增删改
 import { errorMessage, escapeAttr, escapeHtml,
   getJSON,
@@ -17,11 +18,7 @@ import { renderChatHeader } from "./chat-header.ts";
 import { renderMessages, scrollMessagesToBottom } from "./messages.ts";
 import { refreshContext } from "./context.ts";
 import { openModal } from "./modal.ts";
-
-interface Greeting {
-  label: string;
-  text: string;
-}
+import { greetingList, greetingText } from "./greetings.ts";
 
 export function hitLabel(hit: RecentChatHit) {
   if (hit.kind === "group") return "群聊";
@@ -162,12 +159,12 @@ export async function loadChat(
   const agentContext = currentAgentContext();
   window.__dimworldAgentContext = agentContext;
   document.dispatchEvent(
-    new CustomEvent("dimworld:agent-context", { detail: agentContext }),
+    new CustomEvent(EVENTS.agentContext, { detail: agentContext }),
   );
   renderAll();
   scrollMessagesToBottom();
-  document.dispatchEvent(new CustomEvent("dimworld:chat-loaded"));
-  document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
+  document.dispatchEvent(new CustomEvent(EVENTS.chatLoaded));
+  document.dispatchEvent(new CustomEvent(EVENTS.sceneChatsChanged));
   refreshContext(true);
   loadRecentChats().catch((err: unknown) => console.warn("刷新最近会话失败", err));
 }
@@ -323,25 +320,10 @@ export async function newChat(greetingIndex: number = state.greetingIndex) {
   state.sceneChats = state.chats;
   await loadChat(state.character.id, id);
   toast(index > 0 ? `已用${list[index].label}新建对话` : "已新建对话");
-  document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
+  document.dispatchEvent(new CustomEvent(EVENTS.sceneChatsChanged));
 }
 
-export function greetingList(character: CharacterCard | null): Greeting[] {
-  if (!character) return [];
-  const list: Greeting[] = [];
-  if (character.first_mes) list.push({ label: "默认开场", text: character.first_mes });
-  (character.alternate_greetings || []).forEach((text, index) => {
-    if (text) list.push({ label: `备选 ${index + 1}`, text });
-  });
-  return list;
-}
-
-export function greetingText(character: CharacterCard | null, index: number) {
-  const list = greetingList(character);
-  if (!list.length) return "";
-  const safe = Number.isInteger(index) ? Math.max(0, Math.min(index, list.length - 1)) : 0;
-  return list[safe].text;
-}
+export { greetingList, greetingText } from "./greetings.ts";
 
 export async function ensureGreeting(chat: ChatRecord): Promise<ChatRecord> {
   if (!state.character || !chat || chat.messages?.length) return chat;

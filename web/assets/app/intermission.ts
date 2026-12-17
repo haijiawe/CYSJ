@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 幕间：回看 / 书签 / 时间线 / 分支 / 小结。
 //
 // 只读当前会话，不改盘；分支按钮调现有 branch 接口，然后切到新会话。
@@ -374,7 +375,7 @@ function jumpToShot(index: number) {
 }
 
 export function initIntermission() {
-  document.addEventListener("dimworld:chat-loaded", () => {
+  document.addEventListener(EVENTS.chatLoaded, () => {
     invalidateIntermissionCaches();
     if (isIntermissionOpen()) render();
   });

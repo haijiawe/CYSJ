@@ -186,3 +186,20 @@ export type AgentStreamEvent = { run_id?: string } & (
   | (AgentApproval & { type: "approval_required" })
   | { type: "error"; message?: string; run?: AgentRun }
 );
+
+/// 一次运行的提交体与输入框排队/待确认提交状态（纯类型，供 state/composer 复用，避免反向依赖 agent.ts）。
+export type RunBody = AgentRunRequestBody;
+
+export interface QueuedGoal {
+  id: number;
+  label: string;
+  body: RunBody;
+}
+
+export interface PendingSubmit {
+  body: RunBody;
+  label: string;
+  controller: AbortController;
+  runId: string | null;
+  startedAt: number;
+}

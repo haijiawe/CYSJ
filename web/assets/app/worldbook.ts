@@ -429,7 +429,7 @@ function setEditorBody(): void {
 async function refreshWorlds(): Promise<void> {
   if (!editor) return;
   const fallback = editor.worlds;
-  const worlds = await getJSON<WorldRecord[]>("api/worlds").catch(() => fallback);
+  const worlds = await getJSON<WorldRecord[]>("api/worlds").catch((err: unknown) => { console.warn("读取世界书失败，使用备用数据", err); return fallback; });
   if (!editor) return;
   editor.worlds = Array.isArray(worlds) ? worlds : fallback;
 }

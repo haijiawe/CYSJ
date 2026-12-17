@@ -321,7 +321,7 @@
 .msg{max-width:var(--stage-max);margin-bottom:18px}
 .composer-wrap{padding:0 40px 16px}
 .composer{max-width:var(--stage-max)}
-.composer textarea{min-height:52px}
+.composer :is(textarea,#composerInput){min-height:52px}
 
 /* 舞台在宽屏收窄时不重排消息 */
 @media (min-width:1181px){
@@ -843,7 +843,7 @@
   .composer-wrap{padding-left:12px;padding-right:12px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
   .composer-bottom .send-btn,.composer-bottom .continue-btn,.composer-bottom .stop-btn{min-width:40px;min-height:40px}
   .composer-bottom .meter{display:none}
-  .composer textarea{font-size:16px}
+  .composer :is(textarea,#composerInput){font-size:16px}
   .composer-hint{display:none}
   .world-select{height:32px;font-size:12px}
   .stage-nav .stage-new-scene{height:34px}

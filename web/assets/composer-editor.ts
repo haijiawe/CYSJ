@@ -42,9 +42,12 @@ export interface ComposerEditor {
   focus(): void;
   isEmpty(): boolean;
   setPlaceholder(text: string): void;
+  setDisabled(disabled: boolean): void;
+  insertText(text: string): void;
   syncChips(views: ComposerChipView[]): void;
   insertChip(view: ComposerChipView): void;
   removeChip(key: string): void;
+  destroy(): void;
 }
 
 const CHIP_FLAG = "composerChip";
@@ -53,7 +56,10 @@ const CHIP_SELECTOR = '[data-composer-chip="1"]';
 export function createComposerEditor(options: ComposerEditorOptions): ComposerEditor {
   const element = options.element;
   const maxLength = options.maxLength ?? 8000;
+  const listeners = new AbortController();
+  const listenerOptions = { signal: listeners.signal };
   let lastRange: Range | null = null;
+  let disabled = false;
 
   const chipNodes = (): HTMLElement[] =>
     Array.from(element.querySelectorAll<HTMLElement>(CHIP_SELECTOR));
@@ -355,7 +361,15 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
     return null;
   }
 
+  function setDisabled(value: boolean): void {
+    disabled = value;
+    element.contentEditable = value ? "false" : "true";
+    element.classList.toggle("is-disabled", value);
+    element.setAttribute("aria-disabled", value ? "true" : "false");
+  }
+
   element.addEventListener("input", () => {
+    if (disabled) return;
     const text = readText();
     const clipped = text.length > maxLength;
     if (clipped) {
@@ -366,9 +380,10 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
     }
     element.scrollTop = element.scrollHeight;
     emitText(clipped ? text.slice(0, maxLength) : text);
-  });
+  }, listenerOptions);
 
   element.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (disabled) return;
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") {
       event.preventDefault();
@@ -388,9 +403,10 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
       const key = chip.dataset.key || "";
       if (key) options.onChipAction?.(key, "remove");
     }
-  });
+  }, listenerOptions);
 
   element.addEventListener("paste", (event: ClipboardEvent) => {
+    if (disabled) return;
     const data = event.clipboardData;
     if (!data) return;
     const files = [...data.files];
@@ -404,9 +420,10 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
       event.preventDefault();
       insertPlainText(text);
     }
-  });
+  }, listenerOptions);
 
   element.addEventListener("click", (event: MouseEvent) => {
+    if (disabled) return;
     const target = event.target as HTMLElement;
     const action = target.closest<HTMLElement>("[data-attach-action]");
     if (!action) return;
@@ -416,16 +433,17 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
     event.preventDefault();
     event.stopPropagation();
     options.onChipAction?.(key, action.dataset.attachAction === "retry" ? "retry" : "remove");
-  });
+  }, listenerOptions);
 
   document.addEventListener("selectionchange", () => {
+    if (disabled) return;
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) return;
     const range = selection.getRangeAt(0);
     if (element.contains(range.startContainer) && element.contains(range.endContainer)) {
       lastRange = range.cloneRange();
     }
-  });
+  }, listenerOptions);
 
   function setPlaceholder(text: string): void {
     element.dataset.placeholder = text;
@@ -442,8 +460,11 @@ export function createComposerEditor(options: ComposerEditorOptions): ComposerEd
     focus,
     isEmpty,
     setPlaceholder,
+    setDisabled,
+    insertText: insertPlainText,
     syncChips,
     insertChip,
     removeChip,
+    destroy: () => listeners.abort(),
   };
 }

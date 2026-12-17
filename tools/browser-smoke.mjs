@@ -412,7 +412,11 @@ async function main() {
     `(() => {
       const input = document.querySelector("#composerInput");
       if (!input) return false;
-      input.value = "再说一句，就一句。";
+      if (input instanceof HTMLTextAreaElement) {
+        input.value = "再说一句，就一句。";
+      } else {
+        input.textContent = "再说一句，就一句。";
+      }
       input.dispatchEvent(new Event("input", { bubbles: true }));
       document.querySelector("#sendBtn").click();
       return true;

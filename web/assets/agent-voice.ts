@@ -700,7 +700,7 @@ function stopAudioGraph() {
   micStream = null;
   analyser = null;
   if (audioContext) {
-    void audioContext.close().catch(() => {});
+    void audioContext.close().catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
     audioContext = null;
   }
 }

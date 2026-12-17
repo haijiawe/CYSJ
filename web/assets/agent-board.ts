@@ -1,6 +1,7 @@
 // 团队工作板：一个纯前端视图，读写走 /api/agent/boards。
 // 工作板是多人/多 Agent 共享的任务队列；所有写操作都带 revision，
 // 页面拿到 409 就刷新，不替用户覆盖别人的认领。
+import { escapeHtml } from "./html.ts";
 
 type TaskStatus = "pending" | "in_progress" | "completed";
 
@@ -39,14 +40,6 @@ function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
   if (!element) throw new Error(`缺少元素 #${id}`);
   return element as T;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {

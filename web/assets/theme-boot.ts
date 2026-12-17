@@ -14,3 +14,15 @@ try {
 const theme = saved && (ids as readonly string[]).includes(saved) ? saved : "sakura";
 for (const id of ids) document.body.classList.toggle(`theme-${id}`, id === theme);
 document.body.dataset.theme = theme;
+
+// 全局 prefers-reduced-motion 降级：组件各自只覆盖了部分动画，这里给所有页面兜底。
+try {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)")) {
+    const style = document.createElement("style");
+    style.id = "reducedMotionFallback";
+    style.textContent = "@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}}";
+    document.head.appendChild(style);
+  }
+} catch {
+  // 不支持 matchMedia 或受限环境时保持原样。
+}

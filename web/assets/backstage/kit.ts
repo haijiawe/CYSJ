@@ -1,6 +1,8 @@
 // 后台共享小工具：面板样式、请求、表单字段、JSON 读写、图片转 PNG。
 import { apiUrl, escapeHtml, withToken } from "./core.ts";
-import { assetUrl, downloadFile, errorMessage } from "../shared.ts";
+import { assetUrl, downloadFile, errorMessage, firstChar } from "../shared.ts";
+
+export { firstChar };
 
 const esc = escapeHtml;
 
@@ -401,10 +403,6 @@ export function empty(text: unknown) {  return `<div class="bsx-empty">${esc(tex
 
 export function errorBox(err: unknown) {
   return `<div class="bsx-error">读取失败：${esc(errorMessage(err))}</div>`;
-}
-
-export function firstChar(name: unknown) {
-  return Array.from(String(name || "?").trim())[0] || "?";
 }
 
 export function characterAvatarUrl(id: string) {

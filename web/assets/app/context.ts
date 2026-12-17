@@ -6,6 +6,7 @@ import { $ } from "./dom.ts";
 import { chatPath, contextWorldActivation } from "./format.ts";
 import { renderChatHeader } from "./chat-header.ts";
 import { renderMemoryInjected } from "./memory.ts";
+import { getComposerText } from "./composer-input.ts";
 
 /** 上下文预览只读最后这么多条：长会话整份读要一秒多，而预览只是估算。 */
 const CONTEXT_PREVIEW_TAIL = 600;
@@ -123,7 +124,7 @@ export async function refreshContext(immediate = false) {
       // 长会话整份读要一秒多，而预览只是“这一轮大概会送什么”。
       // 只读最后 600 条，窗口外的部分在提示里标出来。
       const context = await postJSON<ContextInfo>(`${chatPath()}/context?tail=${CONTEXT_PREVIEW_TAIL}`, {
-        user_input: $("#composerInput")?.value || "",
+        user_input: getComposerText(),
         author_note: $("#setAuthorNote")?.value?.trim() || null,
       });
       state.context = context;

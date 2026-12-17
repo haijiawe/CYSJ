@@ -9,6 +9,7 @@ import { state } from "./state.ts";
 import { send } from "./generate.ts";
 import { sendSceneMessage } from "./scenes.ts";
 import { lastAssistantMessage, speakMessage, stopSpeaking } from "./services.ts";
+import { getComposerText, setComposerText } from "./composer-input.ts";
 
 const SILENCE_MS = 900;
 const MIN_VOICED_MS = 320;
@@ -132,8 +133,7 @@ function beginStreaming() {
     }
     if (data.type === "partial" && !busy) {
       session.heard = true;
-      const input = $("#composerInput");
-      if (input && data.text) input.value = data.text;
+      if (data.text) setComposerText(data.text);
       setStatus("正在识别…");
     } else if (data.type === "final" && data.text) {
       session.heard = true;
@@ -327,9 +327,7 @@ async function uploadAudio(blob: Blob) {
 }
 
 async function replyWithText(text: string) {
-  const input = $("#composerInput");
-  if (!input) throw new Error("输入框不存在");
-  input.value = text;
+  setComposerText(text);
   if (state.streaming) throw new Error("上一条回复还在生成，请稍后再试");
   const before = messageCount();
   setStatus("已识别，正在发送…");
@@ -492,7 +490,7 @@ function stopVoice() {
   stream = null;
   analyser = null;
   if (audioContext) {
-    void audioContext.close().catch(() => {});
+    void audioContext.close().catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
     audioContext = null;
   }
   setButtonState("语音", false);

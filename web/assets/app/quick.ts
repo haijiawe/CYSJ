@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 快捷回复执行器：把一条按钮从“填字”升级成可执行的轻量命令。
 // 只覆盖聊天页真正需要的动作，不引入完整的 STscript。
 import { state } from "./state.ts";
@@ -6,15 +7,10 @@ import { errorMessage, toast } from "./api.ts";
 import { send } from "./generate.ts";
 import { changeSwipe } from "./actions.ts";
 import type { QuickReply } from "./types.ts";
+import { getComposerText, insertComposerText, setComposerText } from "./composer-input.ts";
 
 function insertAtCursor(text: string) {
-  const input = $("#composerInput") as HTMLTextAreaElement;
-  const start = input.selectionStart ?? input.value.length;
-  const end = input.selectionEnd ?? input.value.length;
-  input.value = `${input.value.slice(0, start)}${text}${input.value.slice(end)}`;
-  input.selectionStart = input.selectionEnd = start + text.length;
-  input.focus();
-  input.dispatchEvent(new Event("input"));
+  insertComposerText(text);
 }
 
 function lastAssistantIndex() {
@@ -43,9 +39,7 @@ async function runLine(line: string) {
   const { name, rest } = parsed;
   if (name === "send") {
     if (!rest) throw new Error("send 后面要写内容");
-    const input = $("#composerInput") as HTMLTextAreaElement;
-    input.value = rest;
-    input.dispatchEvent(new Event("input"));
+    setComposerText(rest);
     await send("normal");
     return;
   }
@@ -122,7 +116,7 @@ export async function runWorldInfoAutomation(uids: number[] | undefined) {
   }
 }
 
-window.addEventListener("dimworld:world-info-activated", (event: Event) => {
+window.addEventListener(EVENTS.worldInfoActivated, (event: Event) => {
   const uids = (event as CustomEvent).detail?.uids as number[] | undefined;
   runWorldInfoAutomation(uids).catch((err: unknown) => toast(`世界书自动化失败：${errorMessage(err)}`, true));
 });

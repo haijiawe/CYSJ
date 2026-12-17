@@ -248,7 +248,7 @@ document.addEventListener("error", (event: Event) => {
 }, true);
 
 export function firstChar(name: unknown) {
-  return [...String(name || "?")][0] || "?";
+  return Array.from(String(name || "?").trim())[0] || "?";
 }
 
 /// 旧样例角色卡和开局包的 creator 仍是 Troupe；只统一显示，不改用户数据。

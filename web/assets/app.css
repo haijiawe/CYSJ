@@ -11,6 +11,10 @@
   --brass:#d3a566;
   --brass-soft:rgba(211,165,102,.14);
   --moss:#8fa98f;
+  --ctx-sys:#b98d55;
+  --ctx-mem:#a98b6c;
+  --ctx-world:#8fa98f;
+  --ctx-hist:#7c6a58;
   --rust:#c26445;
   --radius-s:7px;
   --radius-m:11px;
@@ -446,11 +450,14 @@ a{color:inherit;text-decoration:none}
 .expression-style-option.is-on .expression-style-check{opacity:1}
 .expression-style-preview{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .composer-top .spacer{flex:1}
-.composer textarea{
+.composer :is(textarea,#composerInput){
   width:100%;min-height:56px;max-height:120px;resize:none;border:0;outline:0;background:none;
   padding:9px 13px 6px;color:var(--ink);font-size:13.5px;line-height:1.6;
+  overflow-y:auto;white-space:pre-wrap;word-break:break-word;
 }
-.composer textarea::placeholder{color:#75695b}
+.composer :is(textarea,#composerInput)::placeholder{color:#75695b}
+.composer #composerInput[data-empty="true"]::before{content:attr(data-placeholder);color:inherit;opacity:.45;pointer-events:none}
+.composer #composerInput.is-disabled{opacity:.6;cursor:not-allowed}
 .composer-bottom{display:flex;align-items:center;gap:8px;padding:7px 10px 9px 13px}
 .token-meter{display:flex;align-items:center;gap:7px;color:var(--faint);font-size:10px}
 .meter{width:74px;height:5px;border-radius:4px;background:rgba(236,227,212,.08);overflow:hidden}
@@ -516,9 +523,9 @@ a{color:inherit;text-decoration:none}
 .context-top b{color:#d8c5a6;font-weight:500}
 .context-bar{height:6px;border-radius:4px;background:rgba(236,227,212,.08);overflow:hidden;margin:8px 0 7px;display:flex}
 .context-bar i{display:block;height:100%}
-.context-bar .sys{width:14%;background:#b98d55}
-.context-bar .world{width:9.5%;background:#8fa98f}
-.context-bar .hist{width:6.5%;background:#7c6a58}
+.context-bar .sys{width:14%;background:var(--ctx-sys)}
+.context-bar .world{width:9.5%;background:var(--ctx-world)}
+.context-bar .hist{width:6.5%;background:var(--ctx-hist)}
 .context-legend{display:flex;gap:9px;flex-wrap:wrap;font-size:9.5px;color:var(--faint)}
 .legend{display:flex;align-items:center;gap:4px}
 .legend i{width:5px;height:5px;border-radius:50%}
@@ -713,7 +720,7 @@ textarea.field-input{resize:vertical;min-height:60px}
 .world-item .world-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .context-bar i{transition:width .3s ease}
-.context-bar .memory{background:#a98b6c}
+.context-bar .memory{background:var(--ctx-mem)}
 #contextPercent{color:var(--t-accent)}
 #contextHint{color:var(--faint)}
 #contextHint.warn{color:#d99a82}
@@ -1160,3 +1167,11 @@ textarea.field-input{resize:vertical;min-height:60px}
 /* 统一确认/输入对话框正文。 */
 .dialog-message{margin:0 0 10px;line-height:1.65;white-space:pre-line}
 .wb-discard-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;margin-bottom:10px;border:1px solid var(--line);border-radius:10px;flex-wrap:wrap}
+.mt-8{margin-top:8px}
+.mb-8{margin-bottom:8px}
+.composer-hint{font-size:10px;color:var(--faint)}
+.rail-label-tight{padding:0}
+.legend .legend-sys{background:var(--ctx-sys)}
+.legend .legend-mem{background:var(--ctx-mem)}
+.legend .legend-world{background:var(--ctx-world)}
+.legend .legend-hist{background:var(--ctx-hist)}

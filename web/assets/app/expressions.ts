@@ -1,3 +1,5 @@
+import { EVENTS } from "../events.ts";
+import { escapeAttr, escapeHtml } from "../html.ts";
 // 工作台 · 文字表情：情绪推断、两套展示风格与 Emoji / 颜文字映射
 import type { ChatMessage } from "./types.ts";
 
@@ -138,7 +140,7 @@ export function setExpressionStyle(style: ExpressionStyle) {
   safeSet(EXPRESSION_STYLE_KEY, style);
   safeSet(EXPRESSION_STYLE_CHOSEN_KEY, "1");
   if (typeof document !== "undefined") {
-    document.dispatchEvent(new CustomEvent("dimworld:expression-style-changed", { detail: { style } }));
+    document.dispatchEvent(new CustomEvent(EVENTS.expressionStyleChanged, { detail: { style } }));
   }
 }
 
@@ -284,9 +286,9 @@ export function initExpressionStyleControls() {
       <div class="expression-style-menu" role="menu" aria-label="角色表情风格" hidden>
         <div class="expression-style-menu-head">角色表情风格 <small>默认颜文字</small></div>
         ${EXPRESSION_STYLES.map((item) => `
-          <button class="expression-style-option" type="button" role="menuitemradio" aria-checked="false" data-expression-style-choice="${escapeForAttr(item.id)}">
-            <span class="expression-style-sample">${escapeForHtml(item.sample)}</span>
-            <span class="expression-style-copy"><b>${escapeForHtml(item.label)}</b><small>${escapeForHtml(item.note)}</small></span>
+          <button class="expression-style-option" type="button" role="menuitemradio" aria-checked="false" data-expression-style-choice="${escapeAttr(item.id)}">
+            <span class="expression-style-sample">${escapeHtml(item.sample)}</span>
+            <span class="expression-style-copy"><b>${escapeHtml(item.label)}</b><small>${escapeHtml(item.note)}</small></span>
             <span class="expression-style-check" aria-hidden="true">✓</span>
           </button>`).join("")}
       </div>`;
@@ -325,14 +327,7 @@ export function initExpressionStyleControls() {
       if (isExpressionStyle(select.value)) setExpressionStyle(select.value);
     });
   }
-  document.addEventListener("dimworld:expression-style-changed", syncExpressionStyleControls);
+  document.addEventListener(EVENTS.expressionStyleChanged, syncExpressionStyleControls);
   syncExpressionStyleControls();
 }
 
-function escapeForHtml(value: string) {
-  return value.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] || ch));
-}
-
-function escapeForAttr(value: string) {
-  return escapeForHtml(value);
-}

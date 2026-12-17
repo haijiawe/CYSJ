@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 后台：八块资源管理。恢复版只保留这条可运行的实现，旧的分模块面板
 // 仍留在目录里作为历史参考，但不再被加载，避免缺失依赖把整个入口拖成 404。
 import {
@@ -325,7 +326,7 @@ function bindCharacters(panel: HTMLElement) {
         chars.card!.has_custom_avatar = false;
         updateCharacterAvatarVisuals(panel, chars.card!.id, chars.card!.has_avatar, false);
         toast("已恢复默认头像");
-        window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card!.id } }));
+        window.dispatchEvent(new CustomEvent(EVENTS.characterAvatarChanged, { detail: { id: chars.card!.id } }));
       } catch (err) {
         toast(errorMessage(err), true);
       }
@@ -423,7 +424,7 @@ async function uploadCharacterAvatar(panel: HTMLElement, file: File) {
     if (summary) summary.has_custom_avatar = true;
     updateCharacterAvatarVisuals(panel, chars.card!.id, true, true);
     toast("头像已更新");
-    window.dispatchEvent(new CustomEvent("dimworld:character-avatar-changed", { detail: { id: chars.card!.id } }));
+    window.dispatchEvent(new CustomEvent(EVENTS.characterAvatarChanged, { detail: { id: chars.card!.id } }));
   } catch (err) {
     toast(`头像上传失败：${errorMessage(err)}`, true);
   }

@@ -1,3 +1,4 @@
+import { EVENTS } from "./events.ts";
 import { errorMessage, escapeHtml, getJSON, postJSON, putJSON, toast } from "./shared.ts";
 import { $, el, ROLE_META } from "./agent-shell.ts";
 import type { AgentRoleProfile, AgentRoleView } from "./agent-shell.ts";
@@ -191,9 +192,9 @@ export async function refreshRoleSettings() {
   // 目录类信息各自兜底，慢的那个只影响自己的面板。
   const [models, settings, providers, server] = await Promise.all([
     getJSON("/api/models").then((value) => ({ value, error: "" })).catch((err) => ({ value: null, error: errorMessage(err) })),
-    getJSON("/api/settings").catch(() => null),
-    getJSON("/api/agent/providers").catch(() => null),
-    getJSON("/api/server").catch(() => null),
+    getJSON("/api/settings").catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; }),
+    getJSON("/api/agent/providers").catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; }),
+    getJSON("/api/server").catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; }),
   ]);
   state.models = Array.isArray(models.value?.models) ? models.value.models : [];
   state.modelsError = models.error;
@@ -446,10 +447,10 @@ export function initRolePickers() {
       closeRoleMenus();
       if (option.dataset.agentRole === "creator") {
         setRole("creator");
-        document.dispatchEvent(new CustomEvent("dimworld:open-creator"));
+        document.dispatchEvent(new CustomEvent(EVENTS.openCreator));
         return;
       }
-      document.dispatchEvent(new CustomEvent("dimworld:open-agent"));
+      document.dispatchEvent(new CustomEvent(EVENTS.openAgent));
       setRole("agent");
     });
     menu.addEventListener("keydown", (event: KeyboardEvent) => {
@@ -482,9 +483,9 @@ export function initRolePickers() {
     closeRoleMenus();
     roleParts(openPicker).trigger?.focus();
   }, true);
-  document.addEventListener("dimworld:open-creator", () => setRole("creator"));
-  document.addEventListener("dimworld:creator-opened", () => setRole("creator"));
-  document.addEventListener("dimworld:creator-closed", () => {
+  document.addEventListener(EVENTS.openCreator, () => setRole("creator"));
+  document.addEventListener(EVENTS.creatorOpened, () => setRole("creator"));
+  document.addEventListener(EVENTS.creatorClosed, () => {
     closeRoleMenus();
     setRole("agent");
   });

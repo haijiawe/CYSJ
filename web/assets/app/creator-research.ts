@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 驻团设定师：联网考证（抓信源 → 摘要 → 存成笔记）。
 //
 // 考证自己的请求序号、已抓页面、已存集合都跟着这个模块走。
@@ -169,7 +170,7 @@ export async function saveResearchNote(index: number, button: HTMLButtonElement)
       source_title: item.title || "",
       excerpt,
     });
-    document.dispatchEvent(new CustomEvent("dimworld:agent-drafts-changed"));
+    document.dispatchEvent(new CustomEvent(EVENTS.agentDraftsChanged));
     toast(`已存为笔记：${saved.path || "research/"}`);
     if (requestSeq !== researchRequestSeq) return;
     researchSaved.add(item.url);

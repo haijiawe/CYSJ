@@ -3,7 +3,7 @@ import { apiUrl, escapeHtml, errorMessage, postJSON, readToken, toast, withToken
 import type { AgentRun } from "./agent-types.ts";
 import { $, el } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
-import type { PendingSubmit } from "./agent.ts";
+import type { PendingSubmit } from "./agent-types.ts";
 import type { ComposerChipView, ComposerEditor } from "./composer-editor.ts";
 import type { AgentModelInfo, ComposerAttachment } from "./agent-shell.ts";
 import { globalModelName, roleProfile } from "./agent-models.ts";
@@ -488,7 +488,7 @@ export function removeComposerAttachment(key: string, keepServer = false) {
   if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   if (item.id && !keepServer) {
     void fetch(apiUrl(`api/agent/attachments/${encodeURIComponent(item.id)}`), withToken({ method: "DELETE" }))
-      .catch(() => {});
+      .catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
   }
   renderComposerAttachments();
   syncComposerState();
@@ -502,7 +502,7 @@ export function clearComposerAttachments(keepServer = true) {
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     if (item.id && !keepServer) {
       void fetch(apiUrl(`api/agent/attachments/${encodeURIComponent(item.id)}`), withToken({ method: "DELETE" }))
-        .catch(() => {});
+        .catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
     }
   }
   state.attachments = [];

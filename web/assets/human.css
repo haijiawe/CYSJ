@@ -662,14 +662,14 @@ body.human[data-theme] .composer-top .mode-button[aria-expanded="true"] {
   border-color: rgba(var(--wine-rgb), .3);
   background: var(--wine-soft);
 }
-body.human[data-theme] .composer textarea {
+body.human[data-theme] .composer :is(textarea,#composerInput) {
   min-height: 60px;
   padding: 10px 14px 7px;
   color: var(--ink);
   font-size: 15px;
   line-height: 1.8;
 }
-body.human[data-theme] .composer textarea::placeholder { color: var(--faint); }
+body.human[data-theme] .composer :is(textarea,#composerInput)::placeholder { color: var(--faint); }
 body.human[data-theme] .composer-bottom { padding: 7px 11px 10px 14px; }
 body.human[data-theme] .token-meter { color: var(--faint); font-size: 9.5px; }
 body.human[data-theme] .meter { background: rgba(var(--ink-rgb), .08); }
@@ -1642,7 +1642,7 @@ body.human[data-theme] #adminView .bsx-error { border-color: rgba(var(--wine-rgb
   body.human[data-theme] .msg.narrator .bubble { font-size: 14px; line-height: 1.95; }
   body.human[data-theme] .composer-wrap { padding: 0 14px 12px; }
   body.human[data-theme] .composer { border-radius: 14px; }
-  body.human[data-theme] .composer textarea { font-size: 16px; }
+  body.human[data-theme] .composer :is(textarea,#composerInput) { font-size: 16px; }
   body.human[data-theme] .composer-bottom { gap: 5px; padding: 6px 8px 8px 12px; }
   body.human[data-theme] .token-meter { display: none; }
   body.human[data-theme] .send-btn { min-width: 32px; height: 32px; padding: 0 10px; }
@@ -1939,12 +1939,12 @@ body.human[data-theme] .app:not(.is-read) .composer::before {
   letter-spacing: .14em;
 }
 body.human[data-theme] .app:not(.is-read) .composer::after { content: none; display: none; }
-body.human[data-theme] .app:not(.is-read) .composer textarea {
+body.human[data-theme] .app:not(.is-read) .composer :is(textarea,#composerInput) {
   color: var(--ink);
   font-size: 15px;
   line-height: 1.8;
 }
-body.human[data-theme] .app:not(.is-read) .composer textarea::placeholder { color: var(--faint); font-style: normal; }
+body.human[data-theme] .app:not(.is-read) .composer :is(textarea,#composerInput)::placeholder { color: var(--faint); font-style: normal; }
 body.human[data-theme] .app:not(.is-read) .composer .send-btn {
   min-width: 34px;
   height: 34px;
@@ -1984,7 +1984,7 @@ body.human[data-theme] .app:not(.is-read) .stage-nav .scene-item:hover .scene-su
   body.human[data-theme] .app:not(.is-read) #messages .msg.narrator .bubble { padding: 4px 0 4px 15px; font-size: 14px; line-height: 1.96; }
   body.human[data-theme] .app:not(.is-read) .composer-wrap { padding: 0 14px 12px; }
   body.human[data-theme] .app:not(.is-read) .composer { border-radius: 14px; }
-  body.human[data-theme] .app:not(.is-read) .composer textarea { font-size: 16px; }
+  body.human[data-theme] .app:not(.is-read) .composer :is(textarea,#composerInput) { font-size: 16px; }
   body.human[data-theme] .app:not(.is-read) .composer .send-btn { min-width: 32px; height: 32px; }
   body.human[data-theme] .app:not(.is-read) .scene-strip .usage-chip,
   body.human[data-theme] .app:not(.is-read) .scene-strip .weather { display: none; }

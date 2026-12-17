@@ -22,7 +22,6 @@ Set-Location $root
 Invoke-Esbuild @(
     'assets/app.ts', '--bundle', '--format=esm', '--minify', '--target=es2020',
     '--charset=utf8', '--legal-comments=none',
-    '--external:../dist/backstage.js*', '--external:../dist/agent.bundle.js*',
     '--outfile=assets/dist/app.bundle.js'
 )
 # Agent 入口拆成主包 + 懒加载分块：语音、项目值守、团队工作板只在首次点击时加载。

@@ -138,11 +138,11 @@
               <span id="composerLanguageLabel">中文</span>
             </button>
             <span class="spacer"></span>
-            <span class="composer-hint" style="font-size:10px;color:var(--faint)">Enter 发送 · Shift+Enter 换行</span>
+            <span class="composer-hint">Enter 发送 · Shift+Enter 换行</span>
           </div>
           <div class="composer-menu" id="composerMenu" role="menu" hidden></div>
           <div class="quick-strip" id="quickStrip" hidden></div>
-          <textarea id="composerInput" rows="1" placeholder="写下你的动作或对白…" aria-label="输入消息"></textarea>
+          <div id="composerInput" class="composer-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="输入消息" data-placeholder="写下你的动作或对白…"></div>
           <div class="composer-bottom">
             <div class="token-meter">
               <span class="meter"><span id="meterFill"></span></span>
@@ -284,7 +284,7 @@
           <div class="recent-chat-list" id="recentChatList"></div>
         </div>
         <div class="rail-context">
-          <div class="rail-label" style="padding:0"><span>本场备忘</span><span id="worldCountLabel">—</span></div>
+          <div class="rail-label rail-label-tight"><span>本场备忘</span><span id="worldCountLabel">—</span></div>
           <div class="context-mini"><span>世界书</span><b id="worldActiveLabel">—</b></div>
           <div class="chips" id="worldChips"></div>
           <div class="context-mini"><span>记忆摘要</span><b id="memoryActiveLabel">—</b></div>
@@ -340,10 +340,10 @@
                 <i class="hist" id="ctxHistory" style="width:0"></i>
               </div>
               <div class="context-legend">
-                <span class="legend"><i style="background:#b98d55"></i>系统 <b id="ctxSystemText">—</b></span>
-                <span class="legend"><i style="background:#a98b6c"></i>记忆 <b id="ctxMemoryText">—</b></span>
-                <span class="legend"><i style="background:#8fa98f"></i>世界 <b id="ctxWorldText">—</b></span>
-                <span class="legend"><i style="background:#7c6a58"></i>历史 <b id="ctxHistoryText">—</b></span>
+                <span class="legend"><i class="legend-sys"></i>系统 <b id="ctxSystemText">—</b></span>
+                <span class="legend"><i class="legend-mem"></i>记忆 <b id="ctxMemoryText">—</b></span>
+                <span class="legend"><i class="legend-world"></i>世界 <b id="ctxWorldText">—</b></span>
+                <span class="legend"><i class="legend-hist"></i>历史 <b id="ctxHistoryText">—</b></span>
               </div>
               <div class="context-foot"><span id="contextHint">输入消息后计算</span><button id="refreshContext">刷新</button></div>
               <details class="context-dump" id="contextDump" hidden>
@@ -430,8 +430,8 @@
             </div>
             <div class="field">
               <div class="field-head"><span class="field-label">采样</span><span class="spacer"></span><span class="badge">会话级</span></div>
-              <label class="check-inline" style="margin-bottom:8px"><input type="checkbox" id="setSamplingFollowPreset"> 采样跟随预设</label>
-              <div class="field-text dim" style="margin-bottom:8px">勾选时不写入会话覆盖，直接使用当前预设或服务默认值；取消后可逐项手填。</div>
+              <label class="check-inline mb-8"><input type="checkbox" id="setSamplingFollowPreset"> 采样跟随预设</label>
+              <div class="field-text dim mb-8">勾选时不写入会话覆盖，直接使用当前预设或服务默认值；取消后可逐项手填。</div>
               <div class="form-grid">
                 <label class="field-input-label">温度<input class="field-input" id="setTemperature" type="number" min="0" max="2" step="0.05" inputmode="decimal"></label>
                 <label class="field-input-label">Top P<input class="field-input" id="setTopP" type="number" min="0" max="1" step="0.01" inputmode="decimal"></label>
@@ -446,17 +446,17 @@
                 <label class="field-input-label">存在惩罚<input class="field-input" id="setPresence" type="number" min="0" max="2" step="0.05" inputmode="decimal"></label>
                 <label class="field-input-label">作者注释深度<input class="field-input" id="setAuthorDepth" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
               </div>
-              <label class="field-input-label" style="display:block;margin-top:8px">logit_bias（JSON 对象：token → -100..100）<textarea class="field-input" id="setLogitBias" rows="3" placeholder='{"token_id": -20}'></textarea></label>
+              <label class="field-input-label mt-8">logit_bias（JSON 对象：token → -100..100）<textarea class="field-input" id="setLogitBias" rows="3" placeholder='{"token_id": -20}'></textarea></label>
             </div>
             <div class="field">
               <div class="field-head"><span class="field-label">Persona</span><span class="spacer"></span><span class="badge">会话级</span></div>
               <label class="field-input-label">Persona 库<select class="field-input" id="setPersonaSelect"><option value="">使用会话手填</option></select></label>
-              <div class="tool-row" style="margin-top:8px">
+              <div class="tool-row">
                 <button type="button" class="ghost-btn" id="managePersonaBtn">管理 Persona</button>
               </div>
               <label class="field-input-label">你的显示名<input class="field-input" id="setUserName" type="text" maxlength="64" placeholder="User"></label>
               <div class="field-text dim">未绑定 Persona 时，对话里显示这个名字。</div>
-              <label class="field-input-label" style="margin-top:8px">你的描述（可选）<textarea class="field-input" id="setPersona" rows="3" placeholder="未绑定 Persona 时，填写你的身份、立场、说话方式…"></textarea></label>
+              <label class="field-input-label mt-8">你的描述（可选）<textarea class="field-input" id="setPersona" rows="3" placeholder="未绑定 Persona 时，填写你的身份、立场、说话方式…"></textarea></label>
             </div>
             <div class="field">
               <div class="field-head"><span class="field-label">作者注释</span><span class="spacer"></span><span class="badge">插入历史</span></div>
@@ -471,7 +471,7 @@
             <div class="field">
               <div class="field-head"><span class="field-label">会话覆盖</span><span class="spacer"></span><span class="badge">只改本会话</span></div>
               <label class="field-input-label">场景（留空使用角色卡）<textarea class="field-input" id="setScenarioOverride" rows="3" placeholder="例如：暴风雪封住了旅店，所有人被困在大厅。"></textarea></label>
-              <label class="field-input-label" style="margin-top:8px">系统提示词（留空使用预设/角色卡）<textarea class="field-input" id="setSystemPromptOverride" rows="3" placeholder="例如：You are {{char}}. Stay in character."></textarea></label>
+              <label class="field-input-label mt-8">系统提示词（留空使用预设/角色卡）<textarea class="field-input" id="setSystemPromptOverride" rows="3" placeholder="例如：You are {{char}}. Stay in character."></textarea></label>
               <div class="field-text dim">覆盖只写进 chat_metadata，不改磁盘上的角色卡；清空即可恢复。</div>
             </div>
             <div class="field">

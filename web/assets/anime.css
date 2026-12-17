@@ -338,8 +338,8 @@ body.theme-anime .composer-menu-item[aria-checked="true"]{
 body.theme-anime .composer-menu-item small{color:inherit;opacity:.72}
 body.theme-anime .composer-menu-link{color:var(--anime-cyan);border-radius:2px}
 body.theme-anime .composer-menu-link:hover{color:var(--anime-ink);background:var(--anime-cyan)}
-body.theme-anime .composer textarea{color:var(--ink)}
-body.theme-anime .composer textarea::placeholder{color:#6f7ba3}
+body.theme-anime .composer :is(textarea,#composerInput){color:var(--ink)}
+body.theme-anime .composer :is(textarea,#composerInput)::placeholder{color:#6f7ba3}
 body.theme-anime .token-meter{color:var(--faint)}
 body.theme-anime .meter{background:rgba(116,240,255,.12);border-radius:1px}
 body.theme-anime .meter span{background:linear-gradient(90deg,var(--anime-cyan),var(--anime-pink));border-radius:1px}
@@ -596,8 +596,8 @@ body.theme-anime .app.is-read .composer{
 body.theme-anime .app.is-read .composer:focus-within{border-color:#b0245d;box-shadow:5px 5px 0 rgba(255,92,158,.28)}
 body.theme-anime .app.is-read .composer-top{color:#5d5a70}
 body.theme-anime .app.is-read .composer-top .mode{border-color:rgba(22,19,38,.24);color:#3c3850;background:#f7f1e6}
-body.theme-anime .app.is-read .composer textarea{color:#161326}
-body.theme-anime .app.is-read .composer textarea::placeholder{color:#8a8494}
+body.theme-anime .app.is-read .composer :is(textarea,#composerInput){color:#161326}
+body.theme-anime .app.is-read .composer :is(textarea,#composerInput)::placeholder{color:#8a8494}
 body.theme-anime .app.is-read .composer .send-btn{
   border:2px solid #161326;background:#ff5c9e;color:#161326;box-shadow:2px 2px 0 #161326;
 }
@@ -1221,10 +1221,10 @@ body.theme-anime .app:not(.is-read) .composer:focus-within{
   border-color:#161326;
   box-shadow:6px 6px 0 var(--anime-yellow),11px 11px 0 rgba(116,240,255,.32);
 }
-body.theme-anime .app:not(.is-read) .composer textarea{
+body.theme-anime .app:not(.is-read) .composer :is(textarea,#composerInput){
   font-size:14.5px;font-weight:500;line-height:1.7;
 }
-body.theme-anime .app:not(.is-read) .composer textarea::placeholder{
+body.theme-anime .app:not(.is-read) .composer :is(textarea,#composerInput)::placeholder{
   color:#7e89ad;font-style:italic;
 }
 body.theme-anime .app:not(.is-read) .send-btn{
@@ -1864,11 +1864,11 @@ body.theme-anime .app:not(.is-read) .composer-top .mode-button:hover,
 body.theme-anime .app:not(.is-read) .composer-top .mode-button[aria-expanded="true"]{
   border-color:rgba(127,231,241,.35);background:rgba(127,231,241,.06);color:#e7faff;
 }
-body.theme-anime .app:not(.is-read) .composer textarea{
+body.theme-anime .app:not(.is-read) .composer :is(textarea,#composerInput){
   min-height:58px;padding:11px 14px 7px;color:#f4f0f8;font-size:14.5px;
   font-weight:400;line-height:1.75;
 }
-body.theme-anime .app:not(.is-read) .composer textarea::placeholder{color:#7d89a8;font-style:normal}
+body.theme-anime .app:not(.is-read) .composer :is(textarea,#composerInput)::placeholder{color:#7d89a8;font-style:normal}
 body.theme-anime .app:not(.is-read) .composer-bottom{gap:6px;padding:0 11px 10px}
 body.theme-anime .app:not(.is-read) .continue-btn{
   height:32px;padding:0 10px;border:1px solid var(--line);border-radius:7px;
@@ -1908,7 +1908,7 @@ body.theme-anime .app:not(.is-read) .token-meter .meter span{background:linear-g
   body.theme-anime .app:not(.is-read) .composer{
     box-shadow:0 16px 36px -26px #000,0 1px 0 rgba(255,255,255,.045) inset;
   }
-  body.theme-anime .app:not(.is-read) .composer textarea{font-size:16px;line-height:1.65}
+  body.theme-anime .app:not(.is-read) .composer :is(textarea,#composerInput){font-size:16px;line-height:1.65}
 }
 
 /* 品牌与舞台导航收口：去掉叠影和斜切，只保留一处识别色。 */

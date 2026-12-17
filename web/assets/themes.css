@@ -2816,12 +2816,12 @@ body.human[data-theme] .composer::before {
 }
 
 body.human[data-theme] .composer-top,
-body.human[data-theme] .composer textarea,
+body.human[data-theme] .composer :is(textarea,#composerInput),
 body.human[data-theme] .composer-bottom {
   color: var(--anime-ink);
 }
 
-body.human[data-theme] .composer textarea::placeholder {
+body.human[data-theme] .composer :is(textarea,#composerInput)::placeholder {
   color: var(--anime-muted);
 }
 
@@ -3473,7 +3473,7 @@ body.human[data-theme="cyber"] .agent-composer-box:focus-within {
 }
 
 body.human[data-theme="cyber"] .agent-composer-box textarea,
-body.human[data-theme="cyber"] .composer textarea {
+body.human[data-theme="cyber"] .composer :is(textarea,#composerInput) {
   color: #e7fbff;
   font-family: var(--ui);
 }
@@ -3885,7 +3885,7 @@ body.human[data-theme="manga"] .agent-composer-box:focus-within {
 }
 
 body.human[data-theme="manga"] .agent-composer-box textarea,
-body.human[data-theme="manga"] .composer textarea {
+body.human[data-theme="manga"] .composer :is(textarea,#composerInput) {
   color: #111;
   font-family: var(--serif);
   font-size: 16px;
@@ -4227,7 +4227,7 @@ body.human[data-theme="ukiyo"] .agent-composer-box:focus-within {
 }
 
 body.human[data-theme="ukiyo"] .agent-composer-box textarea,
-body.human[data-theme="ukiyo"] .composer textarea {
+body.human[data-theme="ukiyo"] .composer :is(textarea,#composerInput) {
   color: #f6ead4;
   font-family: var(--serif);
   font-size: 15px;
@@ -4397,7 +4397,7 @@ body.human[data-theme="cyber"] .app .composer::before {
   font-family: var(--ui);
 }
 
-body.human[data-theme="cyber"] .app .composer textarea {
+body.human[data-theme="cyber"] .app .composer :is(textarea,#composerInput) {
   color: #e7fbff;
   font-family: var(--ui);
 }
@@ -4437,7 +4437,7 @@ body.human[data-theme="manga"] .app .composer::before {
   font-weight: 700;
 }
 
-body.human[data-theme="manga"] .app .composer textarea {
+body.human[data-theme="manga"] .app .composer :is(textarea,#composerInput) {
   color: #111;
   font-family: var(--serif);
   font-size: 16px;
@@ -4488,7 +4488,7 @@ body.human[data-theme="ukiyo"] .app .composer::before {
   font-family: var(--serif);
 }
 
-body.human[data-theme="ukiyo"] .app .composer textarea {
+body.human[data-theme="ukiyo"] .app .composer :is(textarea,#composerInput) {
   color: #f6ead4;
   font-family: var(--serif);
   font-size: 15px;
@@ -4524,7 +4524,7 @@ body.human[data-theme="cyber"] .app .composer::before {
   font-family: var(--ui);
 }
 
-body.human[data-theme="cyber"] .app:not(.is-read) .composer textarea {
+body.human[data-theme="cyber"] .app:not(.is-read) .composer :is(textarea,#composerInput) {
   color: #e7fbff;
   font-family: var(--ui);
 }
@@ -4548,7 +4548,7 @@ body.human[data-theme="manga"] .app .composer::before {
   font-weight: 700;
 }
 
-body.human[data-theme="manga"] .app:not(.is-read) .composer textarea {
+body.human[data-theme="manga"] .app:not(.is-read) .composer :is(textarea,#composerInput) {
   color: #111;
   font-family: var(--serif);
   font-size: 16px;
@@ -4572,7 +4572,7 @@ body.human[data-theme="ukiyo"] .app .composer::before {
   font-family: var(--serif);
 }
 
-body.human[data-theme="ukiyo"] .app:not(.is-read) .composer textarea {
+body.human[data-theme="ukiyo"] .app:not(.is-read) .composer :is(textarea,#composerInput) {
   color: #f6ead4;
   font-family: var(--serif);
   font-size: 15px;

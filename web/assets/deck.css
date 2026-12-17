@@ -200,8 +200,8 @@ body.deck-ui .palette{background:#0f171f;border-color:rgba(151,199,201,.22)}
   body.deck-ui .deck-card.chat .composer-top{padding:7px 10px 0;gap:5px;display:flex;align-items:center;flex-wrap:wrap}
   body.deck-ui .deck-card.chat .composer-top .mode{height:24px;padding:0 8px;border-radius:7px;font-size:10px;border:1px solid rgba(151,199,201,.12);background:rgba(255,255,255,.03);color:#9fb4ba}
   body.deck-ui .deck-card.chat .composer-hint{font-size:10px;color:#6d8089}
-  body.deck-ui .deck-card.chat .composer textarea{padding:9px 12px 7px;min-height:46px;font-size:13px;line-height:1.65;background:transparent;color:#e8f0f0}
-  body.deck-ui .deck-card.chat .composer textarea::placeholder{color:#6d8089}
+  body.deck-ui .deck-card.chat .composer :is(textarea,#composerInput){padding:9px 12px 7px;min-height:46px;font-size:13px;line-height:1.65;background:transparent;color:#e8f0f0}
+  body.deck-ui .deck-card.chat .composer :is(textarea,#composerInput)::placeholder{color:#6d8089}
   body.deck-ui .deck-card.chat .composer-bottom{padding:5px 9px 8px 11px;gap:6px;display:flex;align-items:center;flex-wrap:wrap}
   body.deck-ui .deck-card.chat .composer-bottom .continue-btn{height:26px;padding:0 9px;border-radius:7px;font-size:10px;border:1px solid transparent;background:transparent;color:#8ea2aa}
   body.deck-ui .deck-card.chat .composer-bottom .continue-btn:hover{background:rgba(120,216,203,.09);border-color:rgba(120,216,203,.18);color:#c5ece6}
@@ -377,7 +377,7 @@ body.deck-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubble::before
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubble::after{content:none;display:none}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-wrap{padding:8px 28px 20px;border:0;background:transparent}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer{border:1px solid var(--ui-border-strong);border-radius:var(--r-lg);background:rgba(20,31,40,.88);box-shadow:var(--shadow-md)}
-body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer textarea{min-height:44px;font-size:13px;line-height:1.65}
+body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer :is(textarea,#composerInput){min-height:44px;font-size:13px;line-height:1.65}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom{padding:5px 9px 8px 11px}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-top{padding:7px 10px 0}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn{background:linear-gradient(135deg,var(--ui-accent),var(--ui-accent-strong));color:#05201c;border-color:transparent}
@@ -670,8 +670,8 @@ body.deck-ui .deck-palette-item{color:var(--ui-text-body);border-radius:var(--r-
 body.deck-ui .deck-palette-item:hover,
 body.deck-ui .deck-palette-item:focus-visible{background:var(--ui-accent-soft)}
 body.deck-ui .deck-palette-input input::placeholder,
-body.deck-ui .deck-card.chat .composer textarea::placeholder{color:var(--ui-text-faint)}
-body.deck-ui .deck-card.chat .composer textarea{color:var(--ui-text)}
+body.deck-ui .deck-card.chat .composer :is(textarea,#composerInput)::placeholder{color:var(--ui-text-faint)}
+body.deck-ui .deck-card.chat .composer :is(textarea,#composerInput){color:var(--ui-text)}
 body.deck-ui .deck-card.chat .chat-title{color:var(--ui-text)}
 body.deck-ui .deck-card.chat .chat-sub{color:var(--ui-text-faint)}
 body.deck-ui .right-tabs .tab,
@@ -868,7 +868,7 @@ body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-top .mode{
 }
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-top .mode:hover{color:var(--ui-text);border-color:var(--ui-border-strong);background:var(--ui-control-bg-hover)}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-top .composer-hint{color:var(--ui-text-faint);font-size:9.5px}
-body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer textarea{padding:9px 13px 8px;min-height:48px;font-size:13.5px;color:var(--ui-text)}
+body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer :is(textarea,#composerInput){padding:9px 13px 8px;min-height:48px;font-size:13.5px;color:var(--ui-text)}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom{padding:6px 10px 9px 12px;gap:5px}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn{
   height:var(--control-md);padding:0 14px;border-radius:var(--r-sm);font-size:11.5px;

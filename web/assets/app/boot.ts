@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 事件绑定与启动
 import { errorMessage, escapeAttr, escapeHtml, getJSON, setStatus, toast } from "./api.ts";
 import { state } from "./state.ts";
@@ -40,6 +41,7 @@ import {
 } from "./chats.ts";
 import { showEmptyChat, renderMessages } from "./messages.ts";
 import { handleMessageAction } from "./actions.ts";
+import { initMainComposer } from "./composer-input.ts";
 import { closeModal, openModal } from "./modal.ts";
 import { renderCharacterInspector, renderWorld, refreshActorModelMeta, toggleWorld, openWorldbookForCurrentSession } from "./inspector.ts";
 import { openCharacterCardEditor } from "./card-editor.ts";
@@ -76,8 +78,8 @@ import {
 } from "./services.ts";
 
 export function bind() {
-  document.addEventListener("dimworld:composer-mode-changed", () => renderMessages());
-  document.addEventListener("dimworld:expression-style-changed", () => {
+  document.addEventListener(EVENTS.composerModeChanged, () => renderMessages());
+  document.addEventListener(EVENTS.expressionStyleChanged, () => {
     if (state.server) renderMessages({ keepScroll: true });
   });
   $("#charSearch").addEventListener("input", () => {
@@ -166,19 +168,20 @@ export function bind() {
   $("#chainBtn").addEventListener("click", () => {
     sendSceneChain(3).catch((err: unknown) => toast(errorMessage(err), true));
   });
-  $("#composerInput").addEventListener("keydown", (event: KeyboardEvent) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      if (state.sceneMode === "group" && (state.scene?.castIds?.length || 0) > 1) {
-        runFreeScene().catch((err: unknown) => toast(errorMessage(err), true));
-      } else if (state.sceneMode === "group") {
-        sendSceneMessage("normal").catch((err: unknown) => toast(errorMessage(err), true));
-      } else {
-        send("normal");
-      }
+  const submitComposer = () => {
+    if (state.sceneMode === "group" && (state.scene?.castIds?.length || 0) > 1) {
+      runFreeScene().catch((err: unknown) => toast(errorMessage(err), true));
+    } else if (state.sceneMode === "group") {
+      sendSceneMessage("normal").catch((err: unknown) => toast(errorMessage(err), true));
+    } else {
+      send("normal");
     }
+  };
+  initMainComposer({
+    onSubmit: submitComposer,
+    onSteer: submitComposer,
+    onChange: () => refreshContext(),
   });
-  $("#composerInput").addEventListener("input", () => refreshContext());
   $("#saveSettingsBtn").addEventListener("click", () => persistSettings(true));
   $("#setPresetSelect")?.addEventListener("change", () => persistSettings(false));
   $("#promptOrderList").addEventListener("click", (event: MouseEvent) => {
@@ -433,8 +436,8 @@ export async function boot() {
     const [server, settings, usage, presets] = await Promise.all([
       getJSON("api/server"),
       getJSON("api/settings"),
-      getJSON("api/usage").catch(() => null),
-      getJSON("api/presets").catch(() => []),
+      getJSON("api/usage").catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; }),
+      getJSON("api/presets").catch((err: unknown) => { console.warn("可选数据读取失败，使用空列表", err); return []; }),
     ]);
     state.server = server;
     state.globalSettings = settings;
@@ -443,8 +446,8 @@ export async function boot() {
     setStatus(`${server.model} · 已连接`);
     await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats(), loadModelCatalog()]);
     // 显示正则要在第一条消息渲染前就位，否则首屏会闪一下原文。
-    state.regexRules = await getJSON("api/regex-rules").catch(() => []);
-    window.addEventListener("dimworld:character-avatar-changed", async (event: Event) => {
+    state.regexRules = await getJSON("api/regex-rules").catch((err: unknown) => { console.warn("可选数据读取失败，使用空列表", err); return []; });
+    window.addEventListener(EVENTS.characterAvatarChanged, async (event: Event) => {
       const id = (event as CustomEvent<{ id?: string }>).detail?.id;
       if (!id) return;
       await loadCharacters(false).catch((err: unknown) => console.warn("头像刷新失败", err));

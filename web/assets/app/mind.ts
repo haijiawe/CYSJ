@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 心智页：角色心智卡、这一拍的内在调度、离场后的世界自走
 import { $ } from "./dom.ts";
 import { clampText, escapeHtml } from "./api.ts";
@@ -174,7 +175,7 @@ export function renderMindPanel(): void {
 }
 
 export function initMindPanel(): void {
-  for (const name of ["dimworld:chat-loaded", "dimworld:scene-changed", "dimworld:scene-chats-changed"]) {
+  for (const name of [EVENTS.chatLoaded, EVENTS.sceneChanged, EVENTS.sceneChatsChanged]) {
     document.addEventListener(name, () => renderMindPanel());
   }
   document.addEventListener("click", (event) => {

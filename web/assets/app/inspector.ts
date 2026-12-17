@@ -5,7 +5,7 @@ import { $ } from "./dom.ts";
 import { avatarUrl, worldInfoPath } from "./format.ts";
 import { defaultReasoningEffort, modelDetail, modelHint, reasoningLevelsFor } from "./models.ts";
 import { persistSettings } from "./settings.ts";
-import { greetingList } from "./chats.ts";
+import { greetingList } from "./greetings.ts";
 import { renderChatHeader } from "./chat-header.ts";
 import { refreshContext, renderRailContext } from "./context.ts";
 import { openWorldbookEditor } from "./worldbook.ts";
@@ -303,7 +303,7 @@ function boundWorldBook(): string {
 }
 
 async function reloadWorldAssets(): Promise<void> {
-  state.worlds = await getJSON<WorldRecord[]>("api/worlds").catch(() => state.worlds);
+  state.worlds = await getJSON<WorldRecord[]>("api/worlds").catch((err: unknown) => { console.warn("读取世界书失败，保留现有列表", err); return state.worlds; });
   if (state.character?.id) {
     state.worldEntries = await getJSON<WorldEntry[]>(worldInfoPath(state.character.id)).catch((err: unknown) => {
       toast(`世界书刷新失败：${errorMessage(err)}`, true);

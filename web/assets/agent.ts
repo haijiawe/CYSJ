@@ -1,3 +1,4 @@
+import { EVENTS } from "./events.ts";
 import { formatTime, pretty, shortId, statusClass, statusLabel } from "./agent-text.ts";
 import { bind, bindHooks } from "./agent-bind.ts";
 import { slashHooks, syncSlashMenu, takeSlashCommand } from "./agent-slash.ts";
@@ -46,7 +47,7 @@ import {
   updateRoleMenuMeta,
 } from "./agent-roles.ts";
 // Agent 工作台：运行表单、SSE 轨迹、逐次审批、历史与恢复。
-// 刻意不引入框架：复用舞台的 shared.ts / sse.ts（打包后并入 app.bundle.js）和同一套访问令牌约定。
+// 刻意不引入框架：复用舞台的 shared.ts（打包时按需并入 agent.bundle.js）和同一套访问令牌约定。
 
 import {
   apiUrl,
@@ -98,6 +99,7 @@ import type {
   McpStatus,
   TeamRunResult,
 } from "./agent-types.ts";
+import type { PendingSubmit, QueuedGoal, RunBody } from "./agent-types.ts";
 import { $, el, ROLE_META } from "./agent-shell.ts";
 import type {
   AgentElement,
@@ -189,24 +191,9 @@ import {
 
 
 
-export type RunBody = ReturnType<typeof formBody>;
-
 /* 输入框里的 `/` 指令台由 installSlashCommands() 装好，把两个入口挂在这里，
  * 这样 onComposerInput 与 submitComposer 不用知道菜单和命令表的存在。 */
 /** 工具条那颗 `/` 按钮：打开、收起，或把空草稿铺成命令入口。 */
-export interface QueuedGoal {
-  id: number;
-  label: string;
-  body: RunBody;
-}
-
-export interface PendingSubmit {
-  body: RunBody;
-  label: string;
-  controller: AbortController;
-  runId: string | null;
-  startedAt: number;
-}
 
 
 let composerObserver: ResizeObserver | null = null;
@@ -536,7 +523,7 @@ function lazyClickInit(id: string, init: () => Promise<void>) {
     return initPromise;
   };
   const preload = () => {
-    if (!ready) void ensure().then(() => { ready = true; }).catch(() => {});
+    if (!ready) void ensure().then(() => { ready = true; }).catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
   };
   button.addEventListener("pointerenter", preload, { once: true });
   button.addEventListener("focus", preload, { once: true });
@@ -630,7 +617,7 @@ function startNewChat() {
     return;
   }
   if (document.querySelector(".app.creator-from-agent")) {
-    document.dispatchEvent(new CustomEvent("dimworld:open-agent"));
+    document.dispatchEvent(new CustomEvent(EVENTS.openAgent));
   }
   state.epoch += 1;
   state.run = null;
@@ -1233,7 +1220,7 @@ async function cancelRun() {
     renderComposerPrimary();
     syncComposerState();
     if (knownId) {
-      void postJSON(`/api/agent/runs/${encodeURIComponent(knownId)}/cancel`, {}).catch(() => {});
+      void postJSON(`/api/agent/runs/${encodeURIComponent(knownId)}/cancel`, {}).catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
     }
     return;
   }

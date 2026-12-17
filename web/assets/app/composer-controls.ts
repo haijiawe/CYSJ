@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 输入区快捷控制
 //
 // 「叙事模式 / 单人场景 / 中文」三个入口以前只是装饰标签。这里把它们接成
@@ -6,6 +7,7 @@
 import { $ } from "./dom.ts";
 import { escapeAttr, escapeHtml, toast } from "./api.ts";
 import { state } from "./state.ts";
+import { insertComposerText } from "./composer-input.ts";
 import {
   EXPRESSION_STYLES,
   TEXT_EXPRESSION_LIST,
@@ -313,7 +315,7 @@ export function setComposerMode(modeId: string) {
   saveComposerState("mode", mode.id);
   syncLabels();
   closeMenu();
-  document.dispatchEvent(new CustomEvent("dimworld:composer-mode-changed", { detail: { mode: mode.id } }));
+  document.dispatchEvent(new CustomEvent(EVENTS.composerModeChanged, { detail: { mode: mode.id } }));
   toast(`已切换到${mode.label}`);
 }
 
@@ -356,17 +358,7 @@ function handleMenuClick(event: MouseEvent) {
   }
   const insert = target.dataset.composerInsert;
   if (insert !== undefined) {
-    const input = $("#composerInput");
-    if (input instanceof HTMLTextAreaElement) {
-      const start = input.selectionStart ?? input.value.length;
-      const end = input.selectionEnd ?? start;
-      input.value = input.value.slice(0, start) + insert + input.value.slice(end);
-      const caret = start + insert.length;
-      input.selectionStart = caret;
-      input.selectionEnd = caret;
-      input.focus();
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    }
+    insertComposerText(insert);
     closeMenu();
     return;
   }
@@ -384,7 +376,7 @@ function handleMenuClick(event: MouseEvent) {
   }
   if (target.dataset.sceneId) {
     closeMenu();
-    document.dispatchEvent(new CustomEvent("dimworld:switch-scene", {
+    document.dispatchEvent(new CustomEvent(EVENTS.switchScene, {
       detail: { id: target.dataset.sceneId },
     }));
     return;
@@ -438,7 +430,7 @@ export function initComposerControls() {
     if (event.key === "Escape" && !menu.hidden) closeMenu();
   });
   window.addEventListener("resize", closeMenu);
-  for (const name of ["dimworld:chat-loaded", "dimworld:scene-changed", "dimworld:scene-chats-changed"]) {
+  for (const name of [EVENTS.chatLoaded, EVENTS.sceneChanged, EVENTS.sceneChatsChanged]) {
     document.addEventListener(name, loadComposerState);
   }
 }

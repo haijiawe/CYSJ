@@ -4,6 +4,7 @@
 import { errorMessage, getJSON, postJSON, toast } from "./shared.ts";
 import type { AgentRun } from "./agent-types.ts";
 import { askConfirm } from "./dialog-overlay.ts";
+import { formatTime } from "./agent-text.ts";
 
 type WatchStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 type WatchMode = "read" | "write";
@@ -135,18 +136,6 @@ function statusTone(status: string): string {
   return "is-cancelled";
 }
 
-function formatTime(ms: unknown): string {
-  const value = Number(ms);
-  if (!Number.isFinite(value) || value <= 0) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 function shortId(value: unknown): string {
   const id = String(value || "");

@@ -32,8 +32,9 @@ export function pretty(value: unknown) {
 }
 
 export function formatTime(ms: unknown) {
-  if (!ms) return "—";
-  const date = new Date(Number(ms));
+  const value = Number(ms);
+  if (!Number.isFinite(value) || value <= 0) return "—";
+  const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
   return date.toLocaleString("zh-CN", {
     month: "2-digit",

@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 在主舞台内打开 Agent，而不是跳到独立页面。
 //
 // 页面主体仍由 /agent 提供，避免两套表单/审批逻辑漂移；这里只把
@@ -220,7 +221,7 @@ function loadShell() {
       browser.setAttribute("aria-controls", "agentBrowserDock");
       browser.setAttribute("aria-expanded", "false");
       browser.addEventListener("click", () => {
-        document.dispatchEvent(new CustomEvent("dimworld:toggle-browser"));
+        document.dispatchEvent(new CustomEvent(EVENTS.toggleBrowser));
       });
       const close = document.createElement("button");
       close.type = "button";
@@ -326,7 +327,7 @@ export function closeAgent() {
 function warmShell() {
   if (!stage || shellLoaded || !stage.hidden) return;
   const run = () => {
-    if (stage?.hidden && !shellLoaded) loadShell().catch(() => {});
+    if (stage?.hidden && !shellLoaded) loadShell().catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
   };
   if ("requestIdleCallback" in window) {
     window.requestIdleCallback(run, { timeout: 2500 });
@@ -372,17 +373,17 @@ export function initAgentStage() {
   document.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key !== "Escape" || stage?.hidden) return;
     if (document.querySelector(".app.creator-from-agent")) {
-      document.dispatchEvent(new CustomEvent("dimworld:close-creator"));
+      document.dispatchEvent(new CustomEvent(EVENTS.closeCreator));
       return;
     }
     if (isDesktopLayout()) return;
     closeAgent();
   });
-  document.addEventListener("dimworld:open-creator", () => {
+  document.addEventListener(EVENTS.openCreator, () => {
     // 设定师复用 Agent 的右侧列，不再关掉 Agent 再单开一列。
     setAgentButton(true);
   });
-  document.addEventListener("dimworld:open-agent", () => {
+  document.addEventListener(EVENTS.openAgent, () => {
     if (stage) openAgent();
   });
 

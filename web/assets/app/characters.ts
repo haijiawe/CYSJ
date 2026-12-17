@@ -1,12 +1,11 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 角色列表与选中
 import { errorMessage, clampText, creatorLabel, escapeAttr, escapeHtml, firstChar, getJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { avatarUrl, worldInfoPath } from "./format.ts";
-import { loadChat } from "./chats.ts";
 import { renderAll } from "./render.ts";
 import { showEmptyChat } from "./messages.ts";
-import { stopGeneration } from "./generate.ts";
 import { pageItems } from "./list-paging.ts";
 import type { CharacterCard } from "./types.ts";
 
@@ -112,11 +111,15 @@ export async function loadCharacters(autoSelect = true) {
 }
 
 export async function selectCharacter(id: string) {
-  if (state.streaming) stopGeneration();
+  if (state.streaming) {
+    // 动态载入生成模块，避免 characters ↔ chats/generate 的静态循环依赖。
+    const { stopGeneration } = await import("./generate.ts");
+    stopGeneration();
+  }
   const card = await getJSON<CharacterCard>(`api/characters/${encodeURIComponent(id)}`);
   const summary = state.characters.find((item) => item.id === id);
   state.character = summary ? { ...card, has_avatar: !!summary.has_avatar, has_custom_avatar: !!summary.has_custom_avatar } : card;
-  state.actor = await getJSON(`api/actors/${encodeURIComponent(id)}`).catch(() => null);
+  state.actor = await getJSON(`api/actors/${encodeURIComponent(id)}`).catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; });
   const world = state.actor?.world_id || "__unbound";
   state.activeWorld = world;
   localStorage.setItem("Dimworld.world", world);
@@ -152,8 +155,9 @@ export async function selectCharacter(id: string) {
   state.groupChat = null;
   state.groupChatId = "";
   renderCharacters();
+  const { loadChat } = await import("./chats.ts");
   await loadChat(id, targetChat, { skipChatList: true });
-  document.dispatchEvent(new CustomEvent("dimworld:scene-changed", {
+  document.dispatchEvent(new CustomEvent(EVENTS.sceneChanged, {
     detail: { sceneId, reason: "character" },
   }));
 }

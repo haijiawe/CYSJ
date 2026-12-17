@@ -1,3 +1,4 @@
+import { EVENTS } from "./events.ts";
 // 从 agent.ts 拆出的 DOM 事件接线：把页面上所有监听一次性挂好。
 //
 // 它要回调 agent.ts 里的动作（提交、取消、开设置……），这些动作统一走
@@ -132,7 +133,7 @@ export const bindHooks: BindHooks = {
 
 export function bind(): void {
   el.browserToggle?.addEventListener("click", () => bindHooks.setBrowserDock(Boolean(el.browserDock?.hidden)));
-  document.addEventListener("dimworld:toggle-browser", () => {
+  document.addEventListener(EVENTS.toggleBrowser, () => {
     bindHooks.setBrowserDock(Boolean(el.browserDock?.hidden));
   });
   el.browserClose?.addEventListener("click", () => bindHooks.setBrowserDock(false));
@@ -411,7 +412,7 @@ export function bind(): void {
   document.addEventListener("click", (event: MouseEvent) => {
     if (!(event.target as HTMLElement).closest(".permission-wrap")) bindHooks.closePermissionMenu();
   });
-  document.addEventListener("dimworld:agent-context", (event: Event) => {
+  document.addEventListener(EVENTS.agentContext, (event: Event) => {
     state.context = event.detail || null;
   });
   document.addEventListener("keydown", (event: KeyboardEvent) => {
@@ -676,7 +677,7 @@ export function bind(): void {
     const button = target.closest<HTMLButtonElement>("button[data-run-id]");
     if (!button || button.disabled) return;
     if (document.querySelector(".app.creator-from-agent")) {
-      document.dispatchEvent(new CustomEvent("dimworld:open-agent"));
+      document.dispatchEvent(new CustomEvent(EVENTS.openAgent));
     }
     void loadRun(button.dataset.runId || "");
   });

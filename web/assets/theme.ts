@@ -1,3 +1,4 @@
+import { EVENTS } from "./events.ts";
 // 主题切换：只换 body 上的 theme-* 类，版式和交互仍由 human.css 负责。
 // 选择结果存 localStorage；theme-boot.js 会在首屏绘制前先恢复它。
 
@@ -100,7 +101,7 @@ function applyTheme(id: ThemeId, persist = true): void {
       // 隐私模式禁用存储时，当前页面仍然切换，只是不记忆。
     }
   }
-  document.dispatchEvent(new CustomEvent("dimworld:themechange", { detail: { theme: id } }));
+  document.dispatchEvent(new CustomEvent(EVENTS.themechange, { detail: { theme: id } }));
 }
 
 function syncPicker(picker: HTMLElement, id: ThemeId): void {

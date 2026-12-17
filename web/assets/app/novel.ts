@@ -10,6 +10,7 @@ import { displayText } from "./display-regex.ts";
 import { setComposerMode } from "./composer-controls.ts";
 import { state } from "./state.ts";
 import type { ChatMessage, NovelStory, StoryBlock } from "./types.ts";
+import { focusComposer, setComposerText } from "./composer-input.ts";
 
 const CHOICE_HEADING = /^(?:【(?:可选行动|下一步|行动选项)】|\[(?:可选行动|下一步|行动选项)\]|(?:可选行动|下一步|行动选项|你的行动)[:：]?)$/;
 const CHOICE_PREFIX = /^(?:【选项】|\[选项\]|选项[:：]|选择[:：])\s*/;
@@ -274,11 +275,8 @@ export function initNovelMode() {
     if (!target) return;
     const choice = target.getAttribute("data-novel-choice");
     if (choice) {
-      const input = $("#composerInput");
-      if (!input) return;
-      input.value = choice;
-      input.focus();
-      input.setSelectionRange(choice.length, choice.length);
+      setComposerText(choice);
+      focusComposer();
       toast("已填入行动，按 Enter 发送");
       return;
     }

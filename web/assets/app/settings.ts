@@ -6,46 +6,11 @@ import { $ } from "./dom.ts";
 import { effective, settingsPath } from "./format.ts";
 import { collectCustomPromptsFromDom, currentPromptOrder, renderPreset } from "./presets.ts";
 import { renderChatHeader } from "./chat-header.ts";
-import { renderCharacterInspector, renderWorld } from "./inspector.ts";
 import { renderMemory } from "./memory.ts";
 import { refreshContext, renderRailContext } from "./context.ts";
+import { formatLogitBias, numberOrNull, parseLogitBias, templateFromInput, templateToInput } from "./setting-codec.ts";
 
-export function numberOrNull(value: unknown): number | null {
-  const trimmed = String(value ?? "").trim();
-  if (!trimmed) return null;
-  const number = Number(trimmed);
-  return Number.isFinite(number) ? number : null;
-}
-
-export function parseLogitBias(value: unknown): Record<string, number> | null {
-  const trimmed = String(value ?? "").trim();
-  if (!trimmed) return null;
-  const parsed = JSON.parse(trimmed);
-  if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") {
-    throw new Error("logit_bias 必须是 JSON 对象");
-  }
-  const result: Record<string, number> = {};
-  for (const [token, raw] of Object.entries(parsed)) {
-    const number = Number(raw);
-    if (!Number.isFinite(number) || number < -100 || number > 100) {
-      throw new Error(`logit_bias 的 ${token} 必须是 -100..100 的数字`);
-    }
-    result[token] = number;
-  }
-  return result;
-}
-
-export function formatLogitBias(value: unknown) {
-  return value && Object.keys(value).length ? JSON.stringify(value) : "";
-}
-
-export function templateToInput(value: unknown) {
-  return String(value ?? "").replace(/\n/g, "\\n").replace(/\t/g, "\\t");
-}
-
-export function templateFromInput(value: unknown) {
-  return String(value ?? "").replace(/\\n/g, "\n").replace(/\\t/g, "\t");
-}
+export { formatLogitBias, numberOrNull, parseLogitBias, templateFromInput, templateToInput };
 
 export function buildSettingsFromForm() {
   const order = currentPromptOrder();
@@ -125,6 +90,7 @@ export async function persistSettings(showToast = true) {
     renderPersona();
     renderPreset();
     renderMemory();
+    const { renderWorld } = await import("./inspector.ts");
     renderWorld();
     renderRailContext();
     renderChatHeader();
@@ -169,6 +135,7 @@ export async function saveActorSettings() {
       memory_policy: policy,
     });
     toast("Actor 设置已保存");
+    const { renderCharacterInspector } = await import("./inspector.ts");
     renderCharacterInspector();
     refreshContext(true);
   } catch (err: unknown) {

@@ -1,9 +1,10 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 提示词顺序、自定义提示词、采样参数与预设面板
 import { escapeAttr, escapeHtml, getJSON, providerDisplayName } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { effective } from "./format.ts";
-import { formatLogitBias, numberOrNull, templateToInput } from "./settings.ts";
+import { formatLogitBias, numberOrNull, templateToInput } from "./setting-codec.ts";
 import { setDisabledState } from "./memory.ts";
 import type { ChatMessage, ContextInfo, CustomPromptEntry, UsageSummary } from "./types.ts";
 
@@ -313,7 +314,7 @@ export function moveCustomPrompt(id: string, delta: number) {
 }
 
 export async function refreshUsage() {
-  state.usage = await getJSON("api/usage").catch(() => state.usage);
+  state.usage = await getJSON("api/usage").catch((err: unknown) => { console.warn("读取用量失败，保留现有数据", err); return state.usage; });
   renderPreset();
 }
 
@@ -527,10 +528,10 @@ export function bindUsagePopover() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") setUsagePopover(false);
   });
-  document.addEventListener("dimworld:group-session", () => {
+  document.addEventListener(EVENTS.groupSession, () => {
     if (!$("#usagePopover")?.hidden) renderUsageBody();
   });
-  document.addEventListener("dimworld:usage-refresh", () => {
+  document.addEventListener(EVENTS.usageRefresh, () => {
     refreshUsage().catch((err: unknown) => console.warn("刷新用量失败", err));
   });
 }

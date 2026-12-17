@@ -1,3 +1,5 @@
+import { EVENTS } from "../events.ts";
+import { clearComposer, getComposerText, setComposerDisabled } from "./composer-input.ts";
 // 工作台 · 世界 → 场景 → 在场角色 → 对话
 //
 // 单人场景沿用角色卡的 chat；多人场景沿用现有 group（world_id / scene_name /
@@ -335,7 +337,8 @@ export function renderSceneNav() {
 function syncComposerControls() {
   const hasScene = Boolean(state.scene && sceneMatchesWorld(state.scene, state.activeWorld));
   const disabled = !hasScene || Boolean(state.streaming);
-  for (const id of ["#composerInput", "#sendBtn", "#narrateBtn", "#impersonateBtn", "#continueBtn", "#chainBtn", "#nextSceneBtn", "#distillSceneBtn", "#newChatBtn"]) {
+  setComposerDisabled(disabled);
+  for (const id of ["#sendBtn", "#narrateBtn", "#impersonateBtn", "#continueBtn", "#chainBtn", "#nextSceneBtn", "#distillSceneBtn", "#newChatBtn"]) {
     const node = $(id);
     if (node) node.disabled = disabled;
   }
@@ -343,9 +346,9 @@ function syncComposerControls() {
 
 export async function loadSceneCatalog() {
   const [worlds, groups, actors] = await Promise.all([
-    getJSON("api/worlds").catch(() => []),
-    getJSON("api/groups").catch(() => []),
-    getJSON("api/actors").catch(() => []),
+    getJSON("api/worlds").catch((err: unknown) => { console.warn("可选数据读取失败，使用空列表", err); return []; }),
+    getJSON("api/groups").catch((err: unknown) => { console.warn("可选数据读取失败，使用空列表", err); return []; }),
+    getJSON("api/actors").catch((err: unknown) => { console.warn("可选数据读取失败，使用空列表", err); return []; }),
   ]);
   state.worlds = worlds || [];
   state.groups = groups || [];
@@ -358,7 +361,7 @@ export async function initScenes() {
   state.activeWorld = resolveWorld(localStorage.getItem(WORLD_KEY) || "");
   localStorage.setItem(WORLD_KEY, state.activeWorld);
   if (!navigationBound) bindSceneNav();
-  loadDuplicateHint().catch(() => {});
+  loadDuplicateHint().catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
   const saved = localStorage.getItem(SCENE_KEY);
   let scene = saved ? state.scenes.find((item) => item.id === saved) : null;
   if (scene && !sceneMatchesWorld(scene, state.activeWorld)) scene = null;
@@ -418,7 +421,7 @@ export async function openScene(sceneId: string, { render = true }: { render?: b
       renderSceneNav();
       renderAll();
     }
-    document.dispatchEvent(new CustomEvent("dimworld:scene-changed", { detail: { sceneId: scene.id } }));
+    document.dispatchEvent(new CustomEvent(EVENTS.sceneChanged, { detail: { sceneId: scene.id } }));
     return;
   }
   await openGroupScene(scene, { render });
@@ -442,10 +445,10 @@ async function openGroupScene(scene: SceneRecord, { render = true }: { render?: 
   const firstId = (scene.castIds || [])[0];
   const worldId = group.world_id || scene.worldId || "";
   if (firstId) {
-    state.character = await getJSON(`api/characters/${encodeURIComponent(firstId)}`).catch(() => null);
+    state.character = await getJSON(`api/characters/${encodeURIComponent(firstId)}`).catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; });
     state.actor = (state.actors || []).find((actor) => actor.id === firstId) || null;
     state.worldEntries = worldId
-      ? await getJSON(worldInfoPath(firstId)).catch(() => [])
+      ? await getJSON(worldInfoPath(firstId)).catch((err: unknown) => { console.warn("可选数据读取失败，使用空列表", err); return []; })
       : [];
   } else {
     state.character = null;
@@ -467,7 +470,7 @@ async function openGroupScene(scene: SceneRecord, { render = true }: { render?: 
     renderSceneNav();
     renderAll();
   }
-  document.dispatchEvent(new CustomEvent("dimworld:scene-changed", { detail: { sceneId: scene.id } }));
+  document.dispatchEvent(new CustomEvent(EVENTS.sceneChanged, { detail: { sceneId: scene.id } }));
 }
 
 export async function loadGroupChat(
@@ -489,7 +492,7 @@ export async function loadGroupChat(
     );
     const chats = skipChatList
       ? state.sceneChats
-      : await getJSON<string[]>(`api/groups/${encodeURIComponent(groupId)}/chats`).catch(() => state.sceneChats);
+      : await getJSON<string[]>(`api/groups/${encodeURIComponent(groupId)}/chats`).catch((err: unknown) => { console.warn("读取群聊列表失败，保留现有列表", err); return state.sceneChats; });
     // 切换会话时旧请求可能后返回；只让最后一次点击的响应落到 state。
     if (loadSeq !== groupChatLoadSeq) return;
     state.groupChat = { header: data.header, messages: data.messages };
@@ -498,14 +501,14 @@ export async function loadGroupChat(
     state.sceneChats = chats;
     state.chatReady = true;
     window.__dimworldAgentContext = null;
-    document.dispatchEvent(new CustomEvent("dimworld:agent-context", { detail: null }));
+    document.dispatchEvent(new CustomEvent(EVENTS.agentContext, { detail: null }));
     localStorage.setItem(`Dimworld.groupchat.${groupId}`, chatId);
     localStorage.setItem(SCENE_KEY, scene.id);
     if (render) renderAll();
     renderSceneChats();
     scrollMessagesToBottom();
-    document.dispatchEvent(new CustomEvent("dimworld:chat-loaded"));
-    document.dispatchEvent(new CustomEvent("dimworld:scene-chats-changed"));
+    document.dispatchEvent(new CustomEvent(EVENTS.chatLoaded));
+    document.dispatchEvent(new CustomEvent(EVENTS.sceneChatsChanged));
   } catch (err: unknown) {
     if (loadSeq !== groupChatLoadSeq) return;
     toast(`对话加载失败：${errorMessage(err)}`, true);
@@ -625,7 +628,7 @@ function sceneWorldOptions(selected: string) {
 function openNewSceneModal() {
   if (!state.characters.length) {
     toast("角色库还是空的，先让设定师生成一组，或导入角色卡", true);
-    document.dispatchEvent(new CustomEvent("dimworld:open-creator", {
+    document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
       detail: { fromAgent: false, kind: "ensemble" },
     }));
     return;
@@ -936,17 +939,17 @@ function bindSceneNav() {
   $("#worldBookBtn")?.addEventListener("click", () => {
     document.querySelector('[data-tab-jump="world"]')?.click();
   });
-  document.addEventListener("dimworld:chat-loaded", () => {
+  document.addEventListener(EVENTS.chatLoaded, () => {
     renderSceneChats();
     renderSpeakerSelect();
   });
-  document.addEventListener("dimworld:scene-chats-changed", () => {
+  document.addEventListener(EVENTS.sceneChatsChanged, () => {
     renderSceneChats();
   });
-  document.addEventListener("dimworld:scene-changed", () => {
+  document.addEventListener(EVENTS.sceneChanged, () => {
     renderSceneNav();
   });
-  document.addEventListener("dimworld:switch-scene", (event: Event) => {
+  document.addEventListener(EVENTS.switchScene, (event: Event) => {
     const sceneId = (event as CustomEvent<{ id?: string }>).detail?.id;
     if (!sceneId) return;
     openScene(sceneId).catch((err: unknown) => toast(errorMessage(err), true));
@@ -1097,8 +1100,7 @@ export async function sendSceneMessage(mode: string = "normal", speakerId: strin
     await newSceneChat();
     if (!state.groupChatId) return;
   }
-  const input = $("#composerInput");
-  const text = input.value.trim();
+  const text = getComposerText().trim();
   if (mode === "normal" && !text) {
     toast("先写一句，或者点「继续」让角色接话", true);
     return;
@@ -1123,7 +1125,7 @@ export async function sendSceneMessage(mode: string = "normal", speakerId: strin
     appendUserRow(text);
     row = appendSpeakerStreaming(speaker);
     target = row.querySelector(".bubble-content");
-    input.value = "";
+    clearComposer();
   } else {
     row = appendSpeakerStreaming(speaker);
     target = row.querySelector(".bubble-content");
@@ -1158,7 +1160,7 @@ export async function sendSceneMessage(mode: string = "normal", speakerId: strin
   } catch (err: unknown) {
     if (isAbortError(err)) {
       setStreaming(false);
-      await loadGroupChat(group.id, state.groupChatId).catch(() => {});
+      await loadGroupChat(group.id, state.groupChatId).catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
       return;
     }
     setStreaming(false);
@@ -1166,7 +1168,7 @@ export async function sendSceneMessage(mode: string = "normal", speakerId: strin
   } finally {
     if (speakerSelect) speakerSelect.disabled = false;
     // 导演可能刚加人；只刷新目录和 cast，不打断当前消息和输入。
-    await refreshSceneCast().catch(() => {});
+    await refreshSceneCast().catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
   }
 }
 
@@ -1224,12 +1226,12 @@ export async function sendSceneChain(count: number) {
     scheduleMindRefresh(group.id, state.groupChatId);
   });
   if (result.stop === "aborted") {
-    await loadGroupChat(group.id, state.groupChatId).catch(() => {});
+    await loadGroupChat(group.id, state.groupChatId).catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
     toast(`已停止，连说完成 ${result.done} 句`);
     return;
   }
   if (result.stop === "error") {
-    await loadGroupChat(group.id, state.groupChatId).catch(() => {});
+    await loadGroupChat(group.id, state.groupChatId).catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
     toast(`第 ${result.done + 1} 句失败：${errorMessage(result.error)}（已停，前面 ${result.done} 句保留）`, true);
     return;
   }
@@ -1244,8 +1246,7 @@ export async function runFreeScene() {
     await newSceneChat();
     if (!state.groupChatId) return;
   }
-  const input = $("#composerInput");
-  const text = input.value.trim();
+  const text = getComposerText().trim();
   if (!text) {
     toast("先写一句，让在场角色自己接", true);
     return;
@@ -1257,7 +1258,7 @@ export async function runFreeScene() {
   setStreaming(true);
   renderGroupMessagesForSend();
   const userRow = appendUserRow(text);
-  input.value = "";
+  clearComposer();
   const drafts = new Map();
   let actorDone = 0;
   // 主镜头只画玩家当前地点。`scene_side_start` 之后的事件属于另一条线，
@@ -1395,15 +1396,15 @@ export async function runFreeScene() {
   } catch (err: unknown) {
     if (isAbortError(err)) {
       setStreaming(false);
-      await loadGroupChat(group.id, state.groupChatId).catch(() => {});
+      await loadGroupChat(group.id, state.groupChatId).catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
       return;
     }
     setStreaming(false);
     toast(`生成失败：${errorMessage(err)}`, true);
-    await loadGroupChat(group.id, state.groupChatId).catch(() => {});
+    await loadGroupChat(group.id, state.groupChatId).catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
   } finally {
     // 自由接话的导演在 burst 结束后才跑；结束后再刷新一次 cast。
-    await refreshSceneCast().catch(() => {});
+    await refreshSceneCast().catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
   }
 }
 
@@ -1419,8 +1420,7 @@ export async function insertSceneNarration() {
     await newSceneChat();
     if (!state.groupChatId) return;
   }
-  const input = $("#composerInput");
-  const text = input.value.trim();
+  const text = getComposerText().trim();
   // 输入框为空时，点「旁白」交给独立旁白 Agent 写当前画面；
   // 输入框有内容时仍然保持原来的手动 system 旁白。
   if (!text) {
@@ -1432,7 +1432,7 @@ export async function insertSceneNarration() {
       `api/groups/${encodeURIComponent(group.id)}/chats/${encodeURIComponent(state.groupChatId)}/messages/system`,
       { text },
     );
-    input.value = "";
+    clearComposer();
     await loadGroupChat(group.id, state.groupChatId);
     toast("旁白已插入");
   } catch (err: unknown) {
@@ -1481,7 +1481,7 @@ export async function generateSceneNarration() {
     await newSceneChat();
     if (!state.groupChatId) return;
   }
-  const focus = $("#composerInput")?.value.trim() || "";
+  const focus = getComposerText().trim();
   state.narrating = true;
   let ok = false;
   try {

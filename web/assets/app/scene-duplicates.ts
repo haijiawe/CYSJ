@@ -6,8 +6,6 @@ import { askConfirm } from "./dialogs.ts";
 import { $ } from "./dom.ts";
 import { state } from "./state.ts";
 import { loadCharacters } from "./characters.ts";
-// 回刷用到的场景侧导出仍在 scenes.ts，运行时循环依赖安全。
-import { loadSceneCatalog, renderSceneNav } from "./scenes.ts";
 
 interface DuplicateGroupInfo {
   name: string;
@@ -82,6 +80,8 @@ export async function mergeDuplicates() {
       rewritten += Number(report?.rewritten_chats) || 0;
     }
     toast(`已合并 ${removed} 个重复成员，修正 ${rewritten} 个会话`);
+    // 合并完成才回刷场景侧，动态载入避免 scene-duplicates ↔ scenes 静态循环。
+    const { loadSceneCatalog, renderSceneNav } = await import("./scenes.ts");
     await loadSceneCatalog();
     await loadCharacters(false);
     const sceneId = state.scene?.id;

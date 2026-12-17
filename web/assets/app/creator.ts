@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // 工作台 · 驻团设定师侧栏。
 //
 // 一句 brief → 结构化草稿 → 采用。小说草稿会同步到 novel_projects，
@@ -91,7 +92,7 @@ export function openCreator(options: { fromAgent?: boolean; kind?: string } = {}
   // 浮窗会被顶得只剩一条；让用户先看清草稿区。
   if (isMobileLayout()) $("#creatorCloseBtn")?.focus({ preventScroll: true });
   else $("#creatorBrief")?.focus();
-  document.dispatchEvent(new CustomEvent("dimworld:creator-opened"));
+  document.dispatchEvent(new CustomEvent(EVENTS.creatorOpened));
 }
 
 export function closeCreator() {
@@ -116,7 +117,7 @@ export function closeCreator() {
   }
   openedFromAgent = false;
   if (!isMobileLayout()) $("#creatorBrief")?.blur();
-  if (wasOpen) document.dispatchEvent(new CustomEvent("dimworld:creator-closed"));
+  if (wasOpen) document.dispatchEvent(new CustomEvent(EVENTS.creatorClosed));
 }
 
 function activeKind() {
@@ -749,7 +750,7 @@ function uniqueWorldName(base: unknown, existing: string[]) {
 async function saveWorldBook(draft: CreatorDraft, quiet = false) {
   const entries = worldEntries(draft);
   if (!entries.length) throw new Error("世界书没有条目");
-  const existing = (await getJSON<Array<{ name?: string }>>("api/worlds").catch(() => [])).map((item) => item.name).filter((name): name is string => Boolean(name));
+  const existing = (await getJSON<Array<{ name?: string }>>("api/worlds").catch((err: unknown) => { console.warn("可选数据读取失败，使用空列表", err); return []; })).map((item) => item.name).filter((name): name is string => Boolean(name));
   const name = uniqueWorldName(draft?.world?.book_name || draft?.book_name, existing);
   const body: { entries: Record<string, CreatorEntry> } = { entries: {} };
   entries.forEach((entry, index) => {
@@ -776,7 +777,7 @@ async function adoptWorld(draft: CreatorDraft) {
 }
 
 async function bindActorWorld(characterId: string, worldName: string) {
-  const actor = await getJSON(`api/actors/${encodeURIComponent(characterId)}`).catch(() => ({}));
+  const actor = await getJSON(`api/actors/${encodeURIComponent(characterId)}`).catch((err: unknown) => { console.warn("可选数据读取失败，使用默认对象", err); return {}; });
   await putJSON(`api/actors/${encodeURIComponent(characterId)}`, {
     ...actor,
     id: characterId,
@@ -994,14 +995,14 @@ function clearNovelFile() {
 }
 
 export function initCreator() {
-  document.addEventListener("dimworld:open-creator", (event) => {
+  document.addEventListener(EVENTS.openCreator, (event) => {
     const detail = event.detail || {};
     openCreator({
       fromAgent: detail.fromAgent !== false,
       kind: detail.kind,
     });
   });
-  document.addEventListener("dimworld:close-creator", closeCreator);
+  document.addEventListener(EVENTS.closeCreator, closeCreator);
   $("#novelImportBtn")?.addEventListener("click", () => openCreator({ kind: "novel" }));
   $("#researchBtn")?.addEventListener("click", () => openCreator({ kind: "research" }));
   $("#creatorNovelPick")?.addEventListener("click", () => $("#creatorNovelFile")?.click());
@@ -1015,7 +1016,7 @@ export function initCreator() {
     switchKind("novel");
     showNovelProjects();
   });
-  document.addEventListener("dimworld:agent-drafts-changed", () => {
+  document.addEventListener(EVENTS.agentDraftsChanged, () => {
     if ($("#agentDraftList")) loadAgentDrafts(agentDraftPath);
   });
   window.addEventListener("resize", () => {
@@ -1253,7 +1254,7 @@ export function initCreator() {
       generate(base ? `${base}\n换一个方向，不要重复上一版。` : "换一个方向，不要重复上一版。");
     }
   });
-  document.addEventListener("dimworld:chat-loaded", renderChips);
+  document.addEventListener(EVENTS.chatLoaded, renderChips);
   renderChips();
 }
 

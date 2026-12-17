@@ -1,3 +1,4 @@
+import { EVENTS } from "../events.ts";
 // C 版「星图指挥舱」外壳交互：左轨导航、顶部预设、右侧概览卡片、底部动作条与命令面板。
 // 只增强既有工作台的入口与布局，不接管聊天/会话/后台原有业务逻辑。
 import { $, $$ } from "./dom.ts";
@@ -73,7 +74,7 @@ function openWorldEditor() {
 }
 
 function openCreatorKind(kind: string) {
-  document.dispatchEvent(new CustomEvent("dimworld:open-creator", {
+  document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
     detail: { kind, fromAgent: false },
   }));
 }

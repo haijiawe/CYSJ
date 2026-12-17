@@ -27,6 +27,7 @@ export const renderHooks = {
 
 const TRACE_FOLD_THRESHOLD = 40;
 const TRACE_RECENT_STEPS = 30;
+const TRACE_LAZY_FOLD_THRESHOLD = 120;
 let traceMetaSig = "";
 let traceScrollFrame = 0;
 
@@ -50,14 +51,34 @@ function scheduleTraceScroll() {
 function traceListHtml(steps: AgentStep[]) {
   if (steps.length <= TRACE_FOLD_THRESHOLD) return steps.map(stepHtml).join("");
   const foldCount = steps.length - TRACE_RECENT_STEPS;
-  const folded = steps.slice(0, foldCount).map(stepHtml).join("");
+  const lazy = foldCount > TRACE_LAZY_FOLD_THRESHOLD;
+  const folded = lazy ? "" : steps.slice(0, foldCount).map(stepHtml).join("");
   const recent = steps.slice(foldCount).map(stepHtml).join("");
   return (
-    `<li class="trace-step trace-fold"><details class="trace-fold-box">`
+    `<li class="trace-step trace-fold"><details class="trace-fold-box"${lazy ? ` data-fold-count="${foldCount}"` : ""}>`
     + `<summary>更早的 ${foldCount} 步（已折叠，点开查看）</summary>`
     + `<ol class="trace-fold-list">${folded}</ol>`
     + `</details></li>${recent}`
   );
+}
+
+/// 超长轨迹的折叠区只保留壳，用户展开时才生成旧步骤 DOM，避免一次性堆几百个节点。
+function hydrateFoldedSteps(event: Event) {
+  const details = event.target;
+  if (!(details instanceof HTMLDetailsElement) || !details.open) return;
+  const count = Number(details.dataset.foldCount || 0);
+  if (!count) return;
+  const list = details.querySelector<HTMLOListElement>(".trace-fold-list");
+  if (!list || list.childElementCount) return;
+  const steps = state.run?.steps || [];
+  list.innerHTML = steps.slice(0, count).map(stepHtml).join("");
+  delete details.dataset.foldCount;
+}
+
+function bindTraceFoldHydration() {
+  if (!el.traceList || el.traceList.dataset.foldBound) return;
+  el.traceList.dataset.foldBound = "1";
+  el.traceList.addEventListener("toggle", hydrateFoldedSteps, true);
 }
 
 export function resetTrace(goal: string) {
@@ -222,6 +243,7 @@ export function renderRun(run: AgentRun) {
   el.traceMeta.hidden = false;
   syncTraceMeta(run);
   el.traceEmpty.hidden = true;
+  bindTraceFoldHydration();
   el.traceList.innerHTML = traceListHtml(run.steps || []);
   el.answerPanel.hidden = !run.answer && !run.error;
   el.answerStatus.textContent = statusLabel(run.status);

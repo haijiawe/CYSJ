@@ -17,7 +17,7 @@ import type {
   ProviderListResponse,
 } from './agent-shell.ts';
 import type { ComposerEditor } from './composer-editor.ts';
-import type { PendingSubmit, QueuedGoal, RunBody } from './agent.ts';
+import type { PendingSubmit, QueuedGoal, RunBody } from './agent-types.ts';
 
 export const state = {
   role: "agent",
