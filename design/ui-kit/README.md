@@ -79,9 +79,10 @@
 
 预演截图在 `shots/`：`style.png`（风格与素材）、`stage.png`（主舞台 + 右侧 Agent）、`components.png`（组件与状态）、`map.png`（功能与面板地图）。
 
-## 5. 接入前待确认
+## 5. 当前接入状态
 
-1. 这套「赛璐璐夜场」素材是否作为默认视觉？还是跟着当前主题自动换色（7 套主题共用）？
-2. 素材接入目录：建议 `web/assets/media/ui/`，由 `web/build-bundles.ps1` 同步到部署目录。
-3. 交互优先级：先做主舞台（按钮/气泡/输入区/抽屉），还是先把 Agent 右栏与弹窗统一。
-4. 插画类是否需要进一步做成 WebP 位图版本；当前 SVG 已足够作为第一版接入。
+- **主题落点**：`web/assets/cel.css` 已覆盖主舞台、右侧 Agent、后台、弹窗、抽屉和受控浏览器，打包入口为 `web/build-bundles.ps1` → `assets/dist/cel.bundle.css`。
+- **素材落点**：`brand-mark` 用于顶栏与浏览器品牌位；`film-badge` 用于主舞台顶栏；`divider-tape` 用于顶栏底部分隔；`halftone-tile` 与 `speedlines` 用于消息舞台底纹；`loading-reel` 用于 Agent 加载态；`avatar-frame`、`scene-ribbon`、`empty-stage` 保留在素材库供后续场景扩展。
+- **交互反馈**：按钮/页签/菜单项统一 hover/active 过渡与按压反馈；弹窗、菜单、Toast 统一入场动画；`prefers-reduced-motion` 由现有全局规则降级为静态。
+- **响应式与可访问性**：桌面 1440、平板 1024、移动 390 三档回归通过；移动端 390px 无横向溢出，顶栏按钮完整显示；`:focus-visible` 焦点环沿用统一青色描边。
+- **后续可选**：把 `avatar-frame` / `scene-ribbon` / `empty-stage` 接入具体业务模块（演员表、场景条、空状态插画），或补 WebP 位图版本。

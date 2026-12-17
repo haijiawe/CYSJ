@@ -1002,6 +1002,143 @@ body.deck-ui[data-theme] :focus-visible {
 
 /* 减少动效由 theme-boot 的全局 prefers-reduced-motion 兜底 */
 
+/* ── 素材落点：胶片角标 / 速度线 / 半调网点 / 胶带分隔 / 加载胶片卷 ── */
+body.deck-ui[data-theme] .app.deck-app > .deck-main > .topbar.deck-top {
+  position: relative;
+}
+body.deck-ui[data-theme] .deck-top .topbar-brand::after {
+  content: "";
+  width: 62px;
+  height: 18px;
+  margin-left: 4px;
+  flex: none;
+  background: url("../ui/film-badge.svg") center / contain no-repeat;
+}
+body.deck-ui[data-theme] .deck-top::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  width: 112px;
+  height: 10px;
+  transform: translateX(-50%);
+  background: url("../ui/divider-tape.svg") center / contain no-repeat;
+  pointer-events: none;
+  z-index: 2;
+}
+body.deck-ui[data-theme] .app.deck-app .deck-card.chat .messages {
+  background-image:
+    radial-gradient(600px 280px at 50% 0%, rgba(29,40,72,.45), transparent 72%),
+    url("../ui/speedlines.svg"),
+    url("../ui/halftone-tile.svg");
+  background-size: auto, 280px, 96px;
+  background-position: center top, right -40px top -70px, 0 0;
+  background-repeat: no-repeat, no-repeat, repeat;
+}
+body.deck-ui[data-theme] .agent-stage-loading::before {
+  content: "";
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 4px;
+  background: url("../ui/loading-reel.svg") center / contain no-repeat;
+}
+body.deck-ui[data-theme] .model-option-spinner {
+  border-color: rgba(116,240,255,.28);
+  border-top-color: var(--dk-cyan);
+}
+
+/* ── 统一交互反馈与微动效 ─────────────────────────────── */
+@keyframes cel-pop {
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cel-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes cel-toast-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+@keyframes cel-pulse {
+  50% { opacity: .45; }
+}
+
+body.deck-ui[data-theme] :is(
+  .tb-btn, .clean-top-btn, .ghost-btn, .icon-btn, .send-btn, .continue-btn,
+  .dk-mini, .bs-item, .bs-back, .manage-back, .theme-option,
+  .agent-composer-tool, .agent-send-btn, .agent-model-btn,
+  .primary-btn, .danger-btn, .manage-actions button, .dk-actions button,
+  .clean-insp-tabs button, .right-tabs .tab, .deck-rail button, .menu-actions button, .menu-actions a
+) {
+  transition:
+    transform var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+body.deck-ui[data-theme] :is(
+  .tb-btn, .clean-top-btn, .send-btn, .dk-mini, .bs-item, .bs-back,
+  .manage-back, .theme-option, .agent-send-btn, .continue-btn,
+  .primary-btn, .manage-actions button, .deck-rail button, .clean-insp-tabs button
+):active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
+}
+body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--dk-amber);
+}
+body.deck-ui[data-theme] :is(.ghost-btn, .icon-btn) {
+  border-radius: 9px;
+}
+body.deck-ui[data-theme] :is(.ghost-btn, .icon-btn):hover {
+  color: var(--t-strong);
+  background: var(--dk-panel2);
+  box-shadow: 2px 2px 0 rgba(116,240,255,.28);
+}
+body.deck-ui[data-theme] :is(.modal, .agent-dialog, .watch-dialog, .deck-palette-box) {
+  animation: cel-pop var(--dur-base) var(--ease);
+}
+body.deck-ui[data-theme] :is(.modal-backdrop, .agent-dialog::backdrop) {
+  animation: cel-fade var(--dur-fast) var(--ease);
+}
+body.deck-ui[data-theme] .backstage-menu#backstageMenu:not([hidden]) {
+  animation: cel-pop var(--dur-fast) var(--ease);
+}
+body.deck-ui[data-theme] :is(.toast, .manage-toast) {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  z-index: 130;
+  max-width: min(520px, 86vw);
+  padding: 9px 16px;
+  border: 2px solid var(--cel-line);
+  border-radius: 999px;
+  background: var(--cel-paper);
+  color: var(--cel-ink);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 4px 4px 0 var(--wine);
+  animation: cel-toast-in var(--dur-base) var(--ease);
+}
+body.deck-ui[data-theme] :is(.toast, .manage-toast).error {
+  border-color: var(--wine);
+  background: var(--cel-danger-bg);
+  color: var(--cel-danger-text);
+  box-shadow: 4px 4px 0 rgba(255,92,158,.45);
+}
+body.deck-ui[data-theme] .agent-send-btn.is-busy,
+body.deck-ui[data-theme] .model-option-spinner {
+  animation: cel-pulse 1s ease-in-out infinite;
+}
+@media (max-width: 960px) {
+  body.deck-ui[data-theme] .deck-top .topbar-brand::after,
+  body.deck-ui[data-theme] .deck-top::after { display: none; }
+}
+
 /* ── 受控浏览器页：与主舞台共用赛璐璐夜场 ─────────────── */
 body.browser-page[data-theme] {
   background:
