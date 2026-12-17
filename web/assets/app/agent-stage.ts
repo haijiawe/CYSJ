@@ -219,9 +219,7 @@ function loadShell() {
       browser.dataset.browserToggle = "";
       browser.setAttribute("aria-controls", "agentBrowserDock");
       browser.setAttribute("aria-expanded", "false");
-      browser.addEventListener("click", () => {
-        document.dispatchEvent(new CustomEvent(EVENTS.toggleBrowser));
-      });
+      // 点击行为由 Agent bundle 按 #agentBrowserToggle 绑定，这里不再转发事件，避免一次点击切换两次。
       const close = document.createElement("button");
       close.type = "button";
       close.className = "agent-stage-close";
