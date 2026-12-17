@@ -36,6 +36,11 @@ export interface AgentRolesResponse {
   roles: AgentRoleView[];
 }
 
+export interface AgentCharacterSummary {
+  id: string;
+  name?: string;
+}
+
 export interface AgentModelInfo {
   id: string;
   display_name?: string;

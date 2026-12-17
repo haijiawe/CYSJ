@@ -10,6 +10,7 @@ import type {
   McpStatus,
 } from './agent-types.ts';
 import type {
+  AgentCharacterSummary,
   AgentModelInfo,
   AgentRolesResponse,
   ComposerAttachment,
@@ -21,6 +22,8 @@ import type { PendingSubmit, QueuedGoal, RunBody } from './agent-types.ts';
 
 export const state = {
   role: "agent",
+  roleBeforeCreator: "agent",
+  agentCharacters: [] as AgentCharacterSummary[],
   roleSettings: null as AgentRolesResponse | null,
   roleSettingsTarget: "",
   providers: null as ProviderListResponse | null,

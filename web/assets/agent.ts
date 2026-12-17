@@ -807,7 +807,7 @@ function validationBody({ requireGoal }: { requireGoal: boolean }) {
     auto_repair: Boolean(el.autoRepair?.checked),
     max_repair_attempts: 3,
     profile: el.profile?.value || "all",
-    role: state.role === "creator" ? "creator" : "agent",
+    role: state.role,
   };
   if (requireGoal) body.goal = goal;
   if (readyAttachments.length) {

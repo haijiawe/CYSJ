@@ -625,6 +625,29 @@ body.agent-stage-open { overflow: hidden !important; }
   min-width: 0;
 }
 .workspace-role-row .agent-role-wrap { flex: 1 1 auto; width: auto; }
+.workspace-general-btn {
+  flex: 0 0 auto;
+  height: 38px;
+  padding: 0 9px;
+  border: 1px solid rgba(116, 240, 255, .18);
+  border-radius: 9px;
+  color: var(--ag-dim);
+  background: rgba(116, 240, 255, .035);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.workspace-general-btn:hover,
+.workspace-general-btn.is-on {
+  color: var(--anime-cyan);
+  border-color: rgba(116, 240, 255, .55);
+  background: rgba(116, 240, 255, .1);
+}
+.workspace-general-btn:focus-visible {
+  outline: 2px solid rgba(116, 240, 255, .65);
+  outline-offset: 2px;
+}
 .workspace-settings-btn {
   flex: 0 0 auto;
   width: 34px;
@@ -674,6 +697,9 @@ body.agent-stage-open { overflow: hidden !important; }
   right: 0;
   width: auto;
   max-width: none;
+  max-height: min(360px, 70vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 body.agent-page .sidebar-workspace { display: none; }
 
@@ -776,6 +802,28 @@ body.agent-page .agent-role-wrap { display: none; }
   box-shadow: 0 20px 48px rgba(0, 0, 0, .62), inset 0 1px 0 rgba(255, 255, 255, .045);
 }
 .agent-role-menu[hidden] { display: none; }
+.agent-role-menu-title {
+  flex: 0 0 auto;
+  padding: 4px 8px 3px;
+  color: var(--ag-dim);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  line-height: 1.2;
+}
+.agent-role-character-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.agent-role-empty {
+  margin: 0;
+  padding: 8px;
+  color: var(--ag-dim);
+  font-size: 10px;
+  line-height: 1.4;
+}
 .agent-role-option {
   width: 100%;
   min-width: 0;
@@ -3708,6 +3756,25 @@ details.observation { margin-top: 5px; }
   line-height: 1.65;
 }
 .model-role-list { display: grid; gap: 6px; margin-bottom: 14px; }
+.model-role-group { display: grid; gap: 6px; }
+.model-role-group-label {
+  margin: 8px 0 2px;
+  color: var(--ag-dim);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  line-height: 1.2;
+}
+.model-role-group-label:first-child { margin-top: 0; }
+.model-role-empty {
+  margin: 0;
+  padding: 10px;
+  border: 1px dashed rgba(116, 240, 255, .16);
+  border-radius: 10px;
+  color: var(--ag-dim);
+  font-size: 11px;
+  line-height: 1.4;
+}
 .model-role-card {
   display: flex;
   align-items: center;

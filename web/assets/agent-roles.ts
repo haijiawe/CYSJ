@@ -21,40 +21,99 @@ import {
 import type { TeamRunResult } from "./agent-types.ts";
 // 角色设置、模型商与事件 Agent：后台面板的「角色」页。
 
-export function updateRoleMenuMeta() {
-  el.rolePickers.forEach((picker) => {
-    picker.querySelectorAll<HTMLElement>("[data-agent-role]").forEach((option) => {
-      const id = option.dataset.agentRole;
-      const small = option.querySelector("small");
-      if (!small) return;
-      if (id === "agent") {
-        const profile = roleProfile("agent");
-        const model = profile?.model || globalModelName();
-        small.textContent = `${profile?.model ? "独立" : "全局"} · ${shortModel(model)}`;
-        option.setAttribute("title", "通用 Agent 的模型可在输入框右侧直接切换");
-      } else {
-        const profile = roleProfile(id);
-        const model = profile?.model || globalModelName();
-        small.textContent = `${profile?.model ? "独立" : "跟随全局"} · ${shortModel(model)}`;
-        option.setAttribute("title", profile?.model ? "此角色使用独立模型" : "尚未单独指定模型，当前跟随全局");
-      }
-    });
+function roleMetaFor(role: string) {
+  const fixed = ROLE_META[role];
+  if (fixed) return fixed;
+  const character = state.agentCharacters.find((item) => item.id === role);
+  const name = character?.name || role || "通用 Agent";
+  return { name, avatar: Array.from(name.trim())[0] || "角" };
+}
+
+function baseRoleViews(): AgentRoleView[] {
+  const fromServer = state.roleSettings?.roles || [];
+  return (["agent", "creator"] as const).map((id) => {
+    const existing = fromServer.find((item) => item.id === id);
+    if (existing) return existing;
+    return {
+      id,
+      name: ROLE_META[id].name,
+      global: false,
+      model: null,
+      reasoning_effort: null,
+      max_context: null,
+      effective_model: globalModelName(),
+      source: id === "agent" ? "global" : "fallback",
+    };
   });
 }
 
+function characterRoleViews(): AgentRoleView[] {
+  const fromServer = state.roleSettings?.roles || [];
+  return state.agentCharacters
+    .filter((item) => item.id && item.id !== "agent" && item.id !== "creator")
+    .map((character) => {
+      const profile = fromServer.find((item) => item.id === character.id);
+      return {
+        id: character.id,
+        name: character.name || character.id,
+        global: false,
+        model: profile?.model ?? null,
+        reasoning_effort: profile?.reasoning_effort ?? null,
+        max_context: profile?.max_context ?? null,
+        effective_model: String(profile?.effective_model || profile?.model || globalModelName()),
+        source: profile?.source || "fallback",
+      };
+    });
+}
 
+export function renderRolePickerOptions() {
+  el.rolePickers.forEach((picker) => {
+    const box = picker.querySelector<HTMLElement>("[data-role-options]");
+    if (!box) return;
+    const characters = state.agentCharacters.filter(
+      (item) => item.id && item.id !== "agent" && item.id !== "creator",
+    );
+    if (!characters.length) {
+      box.innerHTML = `<p class="agent-role-empty">${state.roleSettings ? "角色库暂无角色。" : "正在读取角色库…"}</p>`;
+      return;
+    }
+    box.innerHTML = characters
+      .map((character) => {
+        const id = character.id;
+        const name = character.name || id;
+        const profile = roleProfile(id);
+        const model = profile?.model || profile?.effective_model || globalModelName();
+        const on = state.role === id;
+        return `<button class="agent-role-option${on ? " is-on" : ""}" type="button" role="menuitemradio"
+          aria-checked="${on}" data-agent-role="${escapeHtml(id)}">
+          <span class="agent-role-option-icon" aria-hidden="true">${escapeHtml(collectionInitial(name))}</span>
+          <span class="agent-role-option-copy"><b>${escapeHtml(name)}</b><small>${profile?.model ? "独立" : "跟随全局"} · ${escapeHtml(shortModel(model))}</small></span>
+          <span class="agent-role-check" aria-hidden="true">✓</span>
+        </button>`;
+      })
+      .join("");
+  });
+}
+
+function collectionInitial(name: string) {
+  return Array.from(name.trim())[0] || "角";
+}
+
+export function updateRoleMenuMeta() {
+  renderRolePickerOptions();
+}
 
 export function renderRoleSettings() {
   if (!el.roleSettingsDialog) return;
-  const fallbackRole = state.role === "creator" ? "creator" : "agent";
-  const availableRoles = state.roleSettings?.roles?.length
-    ? state.roleSettings.roles
-    : [
-        { id: "agent", name: "通用 Agent", global: false },
-        { id: "creator", name: "设定师", global: false },
-      ];
-  let role = state.roleSettingsTarget || fallbackRole;
-  if (!availableRoles.some((item) => item.id === role)) role = fallbackRole;
+  const workspaces = baseRoleViews();
+  const characterRoles = characterRoleViews();
+  const availableRoles = [...workspaces, ...characterRoles];
+  const preferred = state.roleSettingsTarget || state.role || "agent";
+  let role = availableRoles.some((item) => item.id === preferred)
+    ? preferred
+    : availableRoles.some((item) => item.id === state.role)
+      ? state.role
+      : "agent";
   state.roleSettingsTarget = role;
   if (el.roleSettingsTarget) {
     el.roleSettingsTarget.innerHTML = availableRoles
@@ -63,27 +122,31 @@ export function renderRoleSettings() {
     el.roleSettingsTarget.value = role;
   }
   if (el.modelRoleList) {
-    el.modelRoleList.innerHTML = availableRoles
-      .map((item) => {
-        const view = item as AgentRoleView;
-        const effective = String(view.effective_model || globalModelName());
-        const followed = !view.model;
-        return `<button class="model-role-card ${item.id === role ? "is-on" : ""}" type="button" role="listitem"
+    const cardHtml = (item: AgentRoleView) => {
+      const effective = String(item.effective_model || globalModelName());
+      const followed = !item.model;
+      return `<button class="model-role-card ${item.id === role ? "is-on" : ""}" type="button"
           data-role-card="${escapeHtml(item.id)}" aria-pressed="${item.id === role}">
-          <span class="model-role-avatar" aria-hidden="true">${escapeHtml((item.name || item.id).slice(0, 1))}</span>
+          <span class="model-role-avatar" aria-hidden="true">${escapeHtml(collectionInitial(item.name || item.id))}</span>
           <span class="model-role-copy">
             <b>${escapeHtml(item.name || item.id)}</b>
-            <small>${escapeHtml(shortModel(effective))} · ${escapeHtml(effortLabel(view.reasoning_effort))}</small>
+            <small>${escapeHtml(shortModel(effective))} · ${escapeHtml(effortLabel(item.reasoning_effort))}</small>
           </span>
           <span class="model-role-state">${followed ? "跟随全局" : "独立"}</span>
         </button>`;
-      })
-      .join("");
+    };
+    el.modelRoleList.innerHTML = `
+      <div class="model-role-group-label">工作区</div>
+      <div class="model-role-group">${workspaces.map(cardHtml).join("")}</div>
+      <div class="model-role-group-label">角色列表</div>
+      ${characterRoles.length
+        ? `<div class="model-role-group">${characterRoles.map(cardHtml).join("")}</div>`
+        : '<p class="model-role-empty">角色库暂无角色。</p>'}`;
   }
   const view = roleProfile(role);
   const profile = view || {
     id: role,
-    name: role === "creator" ? "设定师" : "通用 Agent",
+    name: roleMetaFor(role).name,
     global: false,
     model: null,
     reasoning_effort: null,
@@ -96,7 +159,7 @@ export function renderRoleSettings() {
   const info = modelInfo(effective);
   const followed = !model;
 
-  if (el.roleSettingsName) el.roleSettingsName.textContent = profile.name;
+  if (el.roleSettingsName) el.roleSettingsName.textContent = roleMetaFor(role).name;
   if (el.roleSettingsSource) {
     el.roleSettingsSource.textContent = followed ? "跟随全局" : "独立配置";
     el.roleSettingsSource.classList.toggle("is-follow", followed);
@@ -178,11 +241,28 @@ export function modelHintText(modelId: string) {
 
 export async function refreshRoleSettings() {
   // 角色配置先单独落地：模型列表要走网关卡，网关慢或掉线时不能把座位标题一起拖住。
-  try {
-    state.roleSettings = await getJSON("/api/agent/roles");
-  } catch (err) {
+  const [rolesResult, charactersResult] = await Promise.allSettled([
+    getJSON("/api/agent/roles"),
+    getJSON("/api/characters"),
+  ]);
+  if (rolesResult.status === "fulfilled") {
+    state.roleSettings = rolesResult.value;
+  } else {
     state.roleSettings = null;
-    toast(`读取角色设置失败：${errorMessage(err)}`, true);
+    toast(`读取角色设置失败：${errorMessage(rolesResult.reason)}`, true);
+  }
+  if (charactersResult.status === "fulfilled") {
+    const raw = charactersResult.value as unknown;
+    const list = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === "object" && Array.isArray((raw as { characters?: unknown }).characters)
+        ? ((raw as { characters: unknown[] }).characters)
+        : [];
+    state.agentCharacters = list
+      .filter((item): item is { id: string; name?: string } => Boolean(item && typeof item === "object" && String((item as { id?: unknown }).id || "").trim()))
+      .map((item) => ({ id: String(item.id).trim(), name: item.name ? String(item.name) : undefined }));
+  } else {
+    state.agentCharacters = [];
   }
   updateRoleMenuMeta();
   renderModelSeat();
@@ -383,32 +463,40 @@ export function closeRoleMenus(except: HTMLElement | null = null) {
 }
 
 export function setRole(role: string) {
-  const meta = ROLE_META[role] || ROLE_META.agent;
-  const creator = role === "creator";
-  state.role = creator ? "creator" : "agent";
+  const nextRole = role || "agent";
+  const meta = roleMetaFor(nextRole);
+  const creator = nextRole === "creator";
+  if (creator && state.role !== "creator") state.roleBeforeCreator = state.role || "agent";
+  state.role = nextRole;
   if (el.historySectionLabel) {
     el.historySectionLabel.textContent = creator ? "通用 Agent 任务" : "最近任务";
   }
   if (el.newChatLabel) el.newChatLabel.textContent = creator ? "新 Agent 任务" : "新任务";
   el.newChatBtn?.setAttribute("title", creator ? "新建通用 Agent 任务" : "新建任务");
+  renderRolePickerOptions();
   el.rolePickers.forEach((picker) => {
     const { trigger, avatar, name } = roleParts(picker);
     if (!trigger) return;
     trigger.classList.toggle("is-creator", creator);
-    trigger.setAttribute("aria-label", `切换工作区，当前：${meta.name}`);
+    trigger.setAttribute("aria-label", `切换角色，当前：${meta.name}`);
     if (avatar) avatar.textContent = meta.avatar;
     if (name) name.textContent = meta.name;
     picker.querySelectorAll<HTMLElement>("[data-agent-role]").forEach((option) => {
-      const on = option.dataset.agentRole === role;
+      const on = option.dataset.agentRole === nextRole;
       option.classList.toggle("is-on", on);
       option.setAttribute("aria-checked", String(on));
     });
   });
+  const generalBtn = document.getElementById("agentGeneralRoleBtn");
+  if (generalBtn) {
+    const general = nextRole === "agent";
+    generalBtn.classList.toggle("is-on", general);
+    generalBtn.setAttribute("aria-pressed", String(general));
+  }
   if (el.roleSettingsBtn) {
     el.roleSettingsBtn.title = `${meta.name} 的模型与思考设置`;
     el.roleSettingsBtn.setAttribute("aria-label", `${meta.name} 的模型与思考设置`);
   }
-  updateRoleMenuMeta();
   if (el.roleSettingsDialog?.open) renderRoleSettings();
   renderModelSeat();
   closeModelMenu();
@@ -423,6 +511,8 @@ export function initRolePickers() {
     if (standaloneAgentPage) {
       picker.hidden = true;
       if (el.roleSettingsBtn) el.roleSettingsBtn.hidden = true;
+      const generalBtn = picker.closest(".workspace-role-row")?.querySelector<HTMLElement>("[data-role-general]");
+      if (generalBtn) generalBtn.hidden = true;
       return;
     }
     const { trigger, menu } = roleParts(picker);
@@ -445,11 +535,18 @@ export function initRolePickers() {
       if (!option) return;
       event.stopPropagation();
       closeRoleMenus();
-      if (option.dataset.agentRole === "creator") {
+      const nextRole = option.dataset.agentRole || "agent";
+      if (nextRole === "creator") {
         setRole("creator");
         document.dispatchEvent(new CustomEvent(EVENTS.openCreator));
         return;
       }
+      document.dispatchEvent(new CustomEvent(EVENTS.openAgent));
+      setRole(nextRole);
+    });
+    const generalBtn = picker.closest(".workspace-role-row")?.querySelector<HTMLElement>("[data-role-general]");
+    generalBtn?.addEventListener("click", () => {
+      closeRoleMenus();
       document.dispatchEvent(new CustomEvent(EVENTS.openAgent));
       setRole("agent");
     });
@@ -487,7 +584,7 @@ export function initRolePickers() {
   document.addEventListener(EVENTS.creatorOpened, () => setRole("creator"));
   document.addEventListener(EVENTS.creatorClosed, () => {
     closeRoleMenus();
-    setRole("agent");
+    setRole(state.roleBeforeCreator || "agent");
   });
   setRole(document.querySelector(".app")?.classList.contains("creator-open") ? "creator" : "agent");
 }

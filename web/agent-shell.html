@@ -31,29 +31,25 @@
     <div class="agent-body" id="agentBody">
       <aside class="agent-sidebar" id="agentSidebar" aria-label="工作区与任务历史">
         <div class="sidebar-workspace">
-          <span class="sidebar-workspace-label">工作区</span>
+          <span class="sidebar-workspace-label">角色</span>
           <div class="workspace-role-row">
             <div class="agent-role-wrap" data-role-picker>
               <button class="agent-role-btn" id="agentRoleBtn" type="button" data-role-trigger
                 aria-haspopup="menu" aria-controls="agentRoleMenu" aria-expanded="false"
-                title="切换工作区" aria-label="切换工作区，当前：通用 Agent">
+                title="切换角色" aria-label="切换角色，当前：通用 Agent">
                 <span class="agent-role-avatar" data-role-avatar aria-hidden="true">通</span>
                 <span class="agent-role-name" data-role-name>通用 Agent</span>
                 <span class="agent-role-caret" aria-hidden="true">⌄</span>
               </button>
-              <div class="agent-role-menu" id="agentRoleMenu" data-role-menu role="menu" aria-label="工作区" hidden>
-                <button class="agent-role-option is-on" type="button" role="menuitemradio" aria-checked="true" data-agent-role="agent">
-                  <span class="agent-role-option-icon" aria-hidden="true">通</span>
-                  <span class="agent-role-option-copy"><b>通用 Agent</b><small>全局模型 · 目标 · 工具 · 审批</small></span>
-                  <span class="agent-role-check" aria-hidden="true">✓</span>
-                </button>
-                <button class="agent-role-option" type="button" role="menuitemradio" aria-checked="false" data-agent-role="creator">
-                  <span class="agent-role-option-icon is-creator" aria-hidden="true">设</span>
-                  <span class="agent-role-option-copy"><b>设定师</b><small>独立模型 · 世界观 · 角色 · 场景</small></span>
-                  <span class="agent-role-check" aria-hidden="true">✓</span>
-                </button>
+              <div class="agent-role-menu" id="agentRoleMenu" data-role-menu role="menu" aria-label="角色列表" hidden>
+                <div class="agent-role-menu-title">角色列表</div>
+                <div class="agent-role-character-list" data-role-options>
+                  <p class="agent-role-empty">正在读取角色库…</p>
+                </div>
               </div>
             </div>
+            <button class="workspace-general-btn" id="agentGeneralRoleBtn" type="button" data-role-general
+              title="切回通用 Agent" aria-label="切回通用 Agent">通用</button>
             <button class="workspace-settings-btn" id="agentRoleSettingsBtn" type="button"
               title="角色模型设置" aria-label="角色模型设置">⚙</button>
           </div>
@@ -497,7 +493,7 @@
         <div>
           <p class="eyebrow">MODELS</p>
           <h2 id="roleSettingsTitle">模型与服务商</h2>
-          <p>添加自定义服务商和协议，再决定每个工作区用哪一个模型。</p>
+          <p>添加自定义服务商和协议，再分别决定工作区和每个角色用哪一个模型。</p>
         </div>
         <button class="icon-btn dialog-close" id="closeRoleSettings" type="button" aria-label="关闭">×</button>
       </header>
@@ -560,7 +556,7 @@
         </section>
 
         <section class="settings-section role-settings-section model-settings-section" id="modelWorkspacesPane" role="tabpanel" hidden>
-          <p class="model-settings-intro">改这里只影响之后启动的 Agent 运行。每个工作区可以单独选模型和思考强度；没有单独指定时跟随顶部全局模型。</p>
+          <p class="model-settings-intro">改这里只影响之后启动的 Agent 运行。通用工作区与角色列表分开配置；每个角色可以单独选模型和思考强度，没有单独指定时跟随顶部全局模型。</p>
           <div class="model-role-list" id="modelRoleList" role="list"></div>
           <select class="model-target-hidden" id="roleSettingsTarget" tabindex="-1" aria-hidden="true"></select>
           <div class="model-editor" id="roleSettingsFields">

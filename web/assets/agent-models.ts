@@ -15,6 +15,7 @@ import {
   toast,
 } from "./shared.ts";
 import type {
+  AgentCharacterSummary,
   AgentModelInfo,
   AgentRoleProfile,
   AgentRolesResponse,
@@ -28,6 +29,7 @@ import type {
 /** 页面级 state 里这一块会用到的字段；结构类型，不 import 主文件。 */
 type ModelsState = {
   role: string;
+  agentCharacters: AgentCharacterSummary[];
   roleSettings: AgentRolesResponse | null;
   providers: ProviderListResponse | null;
   settingsTab: "providers" | "workspaces";
@@ -101,7 +103,12 @@ function effortLabel(value: unknown) {
 }
 
 function roleDisplayName(role: string) {
-  return roleProfile(role)?.name || ROLE_META[role]?.name || role;
+  return (
+    ROLE_META[role]?.name ||
+    state.agentCharacters.find((item) => item.id === role)?.name ||
+    roleProfile(role)?.name ||
+    role
+  );
 }
 
 /** 输入框右侧那枚“模型座位”：一行同时显示模型和思考强度。 */
