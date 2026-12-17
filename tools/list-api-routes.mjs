@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 
 const SOURCES = [
   "crates/dimworld-api/src/lib.rs",
+  "crates/dimworld-api/src/router.rs",
   "crates/dimworld-api/src/browser/ui.rs",
 ];
 

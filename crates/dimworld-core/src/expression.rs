@@ -7,10 +7,10 @@ use dimworld_domain::{EXPRESSION_EMOTIONS, expression_label};
 use dimworld_llm::{ChatRequest, ChatToolCall, ChatToolSpec, InMessage};
 use serde_json::{Value, json};
 
-pub(crate) const EXPRESSION_TOOL_NAME: &str = "expression.pick";
+pub const EXPRESSION_TOOL_NAME: &str = "expression.pick";
 const EXPRESSION_TOOL_MARKER: &str = "【表情工具】";
 
-pub(crate) fn expression_tool_spec() -> ChatToolSpec {
+pub fn expression_tool_spec() -> ChatToolSpec {
     ChatToolSpec::new(
         EXPRESSION_TOOL_NAME,
         "记录本轮回复的主要情绪。只传 emotion id，不要自己写 Emoji 或颜文字；界面会按用户选择的风格展示。写正文前调用一次即可。",
@@ -37,7 +37,7 @@ fn expression_choices() -> String {
 }
 
 /// 给角色扮演请求挂上表情工具和一段简短使用说明。
-pub(crate) fn apply_expression_tool(request: &mut ChatRequest) {
+pub fn apply_expression_tool(request: &mut ChatRequest) {
     if !request
         .tools
         .iter()
@@ -64,7 +64,7 @@ pub(crate) fn apply_expression_tool(request: &mut ChatRequest) {
 }
 
 /// 解析 `expression.pick` 的参数，容忍裸字符串、大小写和中文情绪名。
-pub(crate) fn parse_expression_emotion(arguments: &str) -> Option<&'static str> {
+pub fn parse_expression_emotion(arguments: &str) -> Option<&'static str> {
     let trimmed = arguments.trim();
     if trimmed.is_empty() {
         return None;
@@ -91,7 +91,7 @@ pub(crate) fn parse_expression_emotion(arguments: &str) -> Option<&'static str> 
 
 /// 执行本轮流式回复里携带的 `expression.pick`，把工具调用与结果补回对话，
 /// 让下一轮模型能继续输出正文。返回 true 表示这一轮只有工具调用、没有正文。
-pub(crate) fn handle_expression_tool_calls(
+pub fn handle_expression_tool_calls(
     request: &mut ChatRequest,
     calls: &[ChatToolCall],
     selected: &mut Option<String>,
@@ -135,7 +135,7 @@ pub(crate) fn handle_expression_tool_calls(
 }
 
 /// 把流式返回的工具调用片段按 index 合并成完整调用。
-pub(crate) fn merge_tool_call(list: &mut Vec<ChatToolCall>, delta: ChatToolCall) {
+pub fn merge_tool_call(list: &mut Vec<ChatToolCall>, delta: ChatToolCall) {
     if let Some(existing) = list.iter_mut().find(|call| call.index == delta.index) {
         if !delta.id.is_empty() {
             existing.id = delta.id;

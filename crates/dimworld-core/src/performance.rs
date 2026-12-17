@@ -23,7 +23,7 @@ const STOP_PHRASES: &[&str] = &[
 /// - `speaker_id = None`：只看旁白消息；
 /// - 只统计最近 `window` 条，避免早期设定被当成“口头禅”；
 /// - 同一短语至少出现在两条不同消息里才算复读，单条内部重复不算。
-pub(crate) fn repeated_phrases(
+pub fn repeated_phrases(
     messages: &[ChatMessage],
     speaker_id: Option<&str>,
     window: usize,
@@ -120,7 +120,7 @@ pub(crate) fn repeated_phrases(
 }
 
 /// 给当前角色的一句复读提醒；没有重复时返回 `None`，不占上下文。
-pub(crate) fn actor_repetition_note(
+pub fn actor_repetition_note(
     messages: &[ChatMessage],
     speaker_id: &str,
     window: usize,
@@ -136,7 +136,7 @@ pub(crate) fn actor_repetition_note(
 }
 
 /// 给旁白的复读提醒：最近三条旁白里的重复意象，下一拍不要再画。
-pub(crate) fn narrator_repetition_note(messages: &[ChatMessage], window: usize) -> Option<String> {
+pub fn narrator_repetition_note(messages: &[ChatMessage], window: usize) -> Option<String> {
     let phrases = repeated_phrases(messages, None, window, 3);
     if phrases.is_empty() {
         return None;
@@ -148,7 +148,7 @@ pub(crate) fn narrator_repetition_note(messages: &[ChatMessage], window: usize) 
 }
 
 /// 单聊/群聊共用的“人味”硬规则。只写禁止项和替代动作，不写抽象审美。
-pub(crate) const HUMAN_VOICE_RULES: &str = "\
+pub const HUMAN_VOICE_RULES: &str = "\
 【人味规则】
 - 句长要有变化：一段里至少一个短句；不要每句都完整、工整、长度相近。
 - 禁止排比、对偶、三段式，以及“不是……而是……”这类对称思辨句。
@@ -165,7 +165,7 @@ pub(crate) const HUMAN_VOICE_RULES: &str = "\
 - 天气只在你身上起作用时才写：雨打湿肩、手冻僵、路滑、光暗下来；不要每轮报告天气，也不要替旁白写天气。没影响就不提。";
 
 /// 单聊这一拍的镜头约束：只影响写法，不要求把“镜头”写进正文。
-pub(crate) const SINGLE_CAMERA_RULES: &str = "\
+pub const SINGLE_CAMERA_RULES: &str = "\
 【这一拍的镜头】
 - 先选一个景别：特写 / 近景 / 中景 / 全景，四选一；不要每轮都写全景。
 - 再选一个焦点：一个具体的物、动作或身体部位。环境只围着这个焦点写，不要铺满整个房间。

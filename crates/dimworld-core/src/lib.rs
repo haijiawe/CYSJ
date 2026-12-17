@@ -25,6 +25,8 @@ use dimworld_prompt::{
 use dimworld_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 
+pub mod expression;
+pub mod performance;
 #[path = "time/story_time.rs"]
 pub mod story_time;
 
