@@ -5,7 +5,7 @@ import { EVENTS } from "./events.ts";
 // indHooks 注入，避免 agent-bind ←→ agent.ts 的循环依赖。
 
 import { installSlashCommands, toggleSlashMenu } from "./agent-slash.ts";
-import { $, el } from "./agent-shell.ts";
+import { $, el, isRoleplayRole } from "./agent-shell.ts";
 import {
   closeRoleMenus,
   collectRoleProfile,
@@ -422,6 +422,15 @@ export function bind(): void {
     bindHooks.closePermissionMenu(true);
   }, true);
 
+  document.addEventListener(EVENTS.agentRoleChanged, () => {
+    if (isRoleplayRole(state.role)) {
+      if (el.profile) el.profile.value = "roleplay";
+      state.codingMode = false;
+    }
+    void loadTools();
+    bindHooks.updatePermissionSummary();
+    bindHooks.onComposerInput();
+  });
   initRolePickers();
   el.eventsBtn?.addEventListener("click", openEventAgents);
   el.closeEvents?.addEventListener("click", () => el.eventsDialog?.close());
@@ -650,6 +659,11 @@ export function bind(): void {
   el.codingModeBtn?.addEventListener("click", () => bindHooks.applyCodingMode());
   el.profile?.addEventListener("change", () => {
     state.codingMode = false;
+    if (isRoleplayRole(state.role)) {
+      el.profile.value = "roleplay";
+    } else {
+      state.builtinToolProfile = el.profile.value || "all";
+    }
     void loadTools();
   });
 

@@ -5180,3 +5180,44 @@ body.human[data-theme].agent-page .board-dialog.watch-dialog .dialog-body.board-
     border-radius: 0;
   }
 }
+
+/* ── 角色扮演模式：只保留聊天相关面板 ───────────────── */
+.roleplay-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 92, 158, .28);
+  border-radius: 99px;
+  color: var(--ag-accent);
+  background: rgba(255, 92, 158, .08);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.roleplay-mode-chip[hidden],
+.suggestion-grid[hidden] { display: none; }
+body.roleplay-mode #codingModeBtn,
+body.roleplay-mode .permission-wrap,
+body.roleplay-mode #agentBrowserToggle,
+body.roleplay-mode #sidebarToolsLink,
+body.roleplay-mode #agentBoardBtn,
+body.roleplay-mode .sidebar-foot-group:first-child,
+body.roleplay-mode .thread-browser-entry,
+body.roleplay-mode .image-entry,
+body.roleplay-mode .agent-browser-dock,
+body.roleplay-mode .profile-field,
+body.roleplay-mode .auto-repair-row,
+body.roleplay-mode #permissionsSection,
+body.roleplay-mode #freeImageSection,
+body.roleplay-mode #toolsSection { display: none; }
+body.roleplay-mode .settings-dialog .dialog-head {
+  border-bottom-color: rgba(255, 92, 158, .28);
+}
+body.roleplay-mode .roleplay-tools-section {
+  border-color: rgba(255, 92, 158, .24);
+  background: rgba(255, 92, 158, .05);
+}
+body.roleplay-mode .roleplay-suggestions .suggestion {
+  border-color: rgba(255, 92, 158, .22);
+}

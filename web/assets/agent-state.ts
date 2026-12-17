@@ -23,6 +23,7 @@ import type { PendingSubmit, QueuedGoal, RunBody } from './agent-types.ts';
 export const state = {
   role: "agent",
   roleBeforeCreator: "agent",
+  builtinToolProfile: "all",
   agentCharacters: [] as AgentCharacterSummary[],
   roleSettings: null as AgentRolesResponse | null,
   roleSettingsTarget: "",

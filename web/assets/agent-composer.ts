@@ -1,7 +1,7 @@
 // 输入框与附件：草稿自适应、附件上传三态、上下文占用米。
 import { apiUrl, escapeHtml, errorMessage, postJSON, readToken, toast, withToken } from "./shared.ts";
 import type { AgentRun } from "./agent-types.ts";
-import { $, el } from "./agent-shell.ts";
+import { $, el, isRoleplayRole } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
 import type { PendingSubmit } from "./agent-types.ts";
 import type { ComposerChipView, ComposerEditor } from "./composer-editor.ts";
@@ -69,12 +69,15 @@ export function autosizeGoal() {
   if (!editor) return;
   const width = editor.element.getBoundingClientRect().width;
   if (width < 80) return;
+  const roleplay = isRoleplayRole(state.role);
   editor.setPlaceholder(
     state.attachments.length > 0
       ? (width < 500 ? "补一句要怎么处理…" : "可以直接发送，或补一句想让我怎么处理这些文件")
-      : width < 500
-        ? "给 Agent 一个目标…"
-        : "给 Agent 一个目标，例如：先查最近的聊天，再总结北境相关设定",
+      : roleplay
+        ? (width < 500 ? "和角色说点什么…" : "和角色聊点什么，或让它查记忆、世界书和场景")
+        : width < 500
+          ? "给 Agent 一个目标…"
+          : "给 Agent 一个目标，例如：先查最近的聊天，再总结北境相关设定",
   );
 }
 /* ── 输入框附件 ─────────────────────────────────────────

@@ -10,10 +10,10 @@
       </a>
       <div class="topbar-scene">
         <span class="scene-kicker">Agent</span>
-        <span class="scene-title">通用任务执行</span>
+        <span class="scene-title" id="shellSceneTitle">通用任务执行</span>
         <span class="scene-dot" aria-hidden="true"></span>
         <span class="scene-meta">
-          <span>目标 · 工具 · 审批</span>
+          <span id="shellSceneMeta">目标 · 工具 · 审批</span>
           <span class="slash">/</span>
           <span>本地运行</span>
         </span>
@@ -31,7 +31,7 @@
     <div class="agent-body" id="agentBody">
       <aside class="agent-sidebar" id="agentSidebar" aria-label="工作区与任务历史">
         <div class="sidebar-workspace">
-          <span class="sidebar-workspace-label">角色扮演</span>
+          <span class="sidebar-workspace-label">内置 Agent</span>
           <div class="workspace-role-row">
             <div class="agent-role-wrap" data-role-picker>
               <button class="agent-role-btn" id="agentRoleBtn" type="button" data-role-trigger
@@ -84,7 +84,7 @@
             <div class="sidebar-foot-links">
               <button class="side-link" id="agentBoardBtn" type="button">团队工作板</button>
               <button class="side-link" type="button" data-open-settings="run">运行设置</button>
-              <button class="side-link" type="button" data-open-settings="tools">工具目录</button>
+              <button class="side-link" type="button" id="sidebarToolsLink" data-open-settings="tools">工具目录</button>
             </div>
           </div>
           <span class="sidebar-local"><i aria-hidden="true"></i>本地</span>
@@ -122,9 +122,9 @@
             <section class="thread-empty" id="threadEmpty">
               <div class="agent-badge" aria-hidden="true">次</div>
               <p class="eyebrow">次元世界 · 工作台</p>
-              <h2>今天，想从哪件事开始？</h2>
-              <p class="thread-lead">把目标交给它。它会先拆步骤；遇到写操作，会停下来和你确认。</p>
-              <div class="suggestion-grid">
+              <h2 id="threadEmptyTitle">今天，想从哪件事开始？</h2>
+              <p class="thread-lead" id="threadLead">把目标交给它。它会先拆步骤；遇到写操作，会停下来和你确认。</p>
+              <div class="suggestion-grid" id="builtinSuggestions">
                 <button class="suggestion" type="button" data-suggestion="帮我看看最近的聊天，再总结一下北境的设定。">
                   <span>总结最近聊天</span><small>从对话里找线索</small>
                 </button>
@@ -142,6 +142,20 @@
                 </button>
                 <button class="suggestion" type="button" data-suggestion="搜索一下最近关于本地 AI 生图的公开资料，列出可用的开源方案。">
                   <span>搜索公开资料</span><small>查网页，再整理成可读的结论</small>
+                </button>
+              </div>
+              <div class="suggestion-grid roleplay-suggestions" id="roleplaySuggestions" hidden>
+                <button class="suggestion" type="button" data-suggestion="回想一下我们最近聊过什么，按时间帮我梳理一遍。">
+                  <span>回顾最近聊天</span><small>陪角色接上上一段</small>
+                </button>
+                <button class="suggestion" type="button" data-suggestion="查一下这段关系里有哪些长期记忆，挑重要的说说。">
+                  <span>查长期记忆</span><small>聊天和关系相关</small>
+                </button>
+                <button class="suggestion" type="button" data-suggestion="根据世界书里的设定，说说我现在所在场景的细节。">
+                  <span>读世界书与场景</span><small>补全当前设定</small>
+                </button>
+                <button class="suggestion" type="button" data-suggestion="掷一个 d20，再根据结果写一句接下来的氛围描写。">
+                  <span>掷骰推动剧情</span><small>让角色扮演多一点随机</small>
                 </button>
               </div>
               <p class="thread-browser-entry">
@@ -233,6 +247,7 @@
                       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M7.25 2.5h1.5v4.75h4.75v1.5H8.75v4.75h-1.5V8.75H2.5v-1.5h4.75V2.5Z" fill="currentColor"/></svg>
                     </button>
                     <input id="composerFileInput" type="file" multiple hidden>
+                    <span class="roleplay-mode-chip" id="roleplayModeChip" hidden><span aria-hidden="true">✎</span> 角色扮演 · 聊天工具</span>
                     <button class="agent-composer-tool" type="button" data-open-settings="run" data-desktop-only="1">
                       <span aria-hidden="true">⚙</span> <span class="tool-label">运行设置</span>
                     </button>
@@ -642,7 +657,7 @@
         <div>
           <p class="eyebrow">本次运行</p>
           <h2 id="settingsTitle">运行设置</h2>
-          <p>只影响下一次运行，不会写入角色设定。</p>
+          <p id="settingsSubtitle">只影响下一次运行，不会写入角色设定。</p>
         </div>
         <button class="icon-btn dialog-close" id="closeSettings" type="button" aria-label="关闭设置">×</button>
       </header>
@@ -690,6 +705,17 @@
             <textarea id="system" rows="3" maxlength="8000"
               placeholder="只影响本次运行，不会写入角色设定"></textarea>
           </label>
+        </section>
+
+        <section class="settings-section roleplay-tools-section" id="roleplayToolsSection" hidden>
+          <div class="settings-section-head">
+            <h3>角色扮演可用工具 <span class="tool-count" id="roleplayToolCount">0</span></h3>
+            <span>仅聊天相关</span>
+          </div>
+          <p class="hint">角色扮演只开放聊天、记忆、世界书、场景、摘要和掷骰这些工具；不开放文件、命令、联网、生图和 MCP。</p>
+          <div class="tool-list" id="roleplayToolList">
+            <p class="muted">正在读取聊天工具…</p>
+          </div>
         </section>
 
         <section class="settings-section" id="freeImageSection">

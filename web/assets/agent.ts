@@ -100,7 +100,7 @@ import type {
   TeamRunResult,
 } from "./agent-types.ts";
 import type { PendingSubmit, QueuedGoal, RunBody } from "./agent-types.ts";
-import { $, el, ROLE_META } from "./agent-shell.ts";
+import { $, el, ROLE_META, isRoleplayRole } from "./agent-shell.ts";
 import type {
   AgentElement,
   AgentModelInfo,
@@ -316,7 +316,9 @@ function applyRunLimits(run: AgentRun) {
   el.allowFilesystem.checked = Boolean(limits.allow_filesystem);
   if (el.autoRepair) el.autoRepair.checked = Boolean(limits.auto_repair);
   if (el.profile) {
-    const profile = String(limits.tool_profile || "all");
+    const profile = isRoleplayRole(state.role)
+      ? "roleplay"
+      : String(limits.tool_profile || "all");
     if (el.profile.value !== profile) {
       el.profile.value = profile;
       void loadTools();
@@ -445,9 +447,16 @@ function setPermissionMode(mode: string, remember = true) {
 }
 
 function applyCodingMode() {
+  if (isRoleplayRole(state.role)) {
+    toast("角色扮演只做聊天相关的事，不开启编程模式。");
+    return;
+  }
   setPermissionMode("full");
   state.codingMode = true;
-  if (el.profile) el.profile.value = "engineering";
+  if (el.profile) {
+    el.profile.value = "engineering";
+    state.builtinToolProfile = "engineering";
+  }
   if (el.maxSteps) el.maxSteps.value = "24";
   if (el.maxToolCalls) el.maxToolCalls.value = "24";
   if (el.autoRepair) el.autoRepair.checked = true;
@@ -486,9 +495,13 @@ function updatePermissionSummary() {
   const selected = state.tools.filter((tool) => (
     toolAllowedByPermissions(tool) && !state.disabledTools.has(tool.name)
   )).length;
-  const profileLabel = PROFILE_LABELS[el.profile?.value] || PROFILE_LABELS.all;
-  el.permissionSummary.textContent =
-    total > 0 ? `${info.label} · ${selected}/${total} 工具 · ${profileLabel}` : "正在读取工具…";
+  const roleplay = isRoleplayRole(state.role);
+  const profileLabel = roleplay
+    ? "角色扮演 · 聊天工具"
+    : (PROFILE_LABELS[el.profile?.value] || PROFILE_LABELS.all);
+  el.permissionSummary.textContent = roleplay
+    ? (total > 0 ? `角色扮演 · ${total} 个聊天工具` : "正在读取聊天工具…")
+    : (total > 0 ? `${info.label} · ${selected}/${total} 工具 · ${profileLabel}` : "正在读取工具…");
   el.permissionSummary.dataset.mode = mode;
   el.permissionSummary.title = `${info.label}：${info.detail}`;
   el.permissionSummary.setAttribute("aria-label", `权限：${info.label}；${info.detail}`);
@@ -796,17 +809,18 @@ function validationBody({ requireGoal }: { requireGoal: boolean }) {
   if (!Number.isInteger(maxToolCalls) || maxToolCalls < 0 || maxToolCalls > 24) {
     throw new Error("最大工具调用必须是 0–24 的整数");
   }
+  const roleplay = isRoleplayRole(state.role);
   const body: AgentRunRequestBody = {
     protocol: el.protocol.value,
     max_steps: maxSteps,
     max_tool_calls: maxToolCalls,
-    allow_write: el.allowWrite.checked,
-    allow_network: el.allowNetwork.checked,
-    allow_process: el.allowProcess.checked,
-    allow_filesystem: el.allowFilesystem.checked,
-    auto_repair: Boolean(el.autoRepair?.checked),
+    allow_write: roleplay ? true : el.allowWrite.checked,
+    allow_network: roleplay ? false : el.allowNetwork.checked,
+    allow_process: roleplay ? false : el.allowProcess.checked,
+    allow_filesystem: roleplay ? false : el.allowFilesystem.checked,
+    auto_repair: roleplay ? false : Boolean(el.autoRepair?.checked),
     max_repair_attempts: 3,
-    profile: el.profile?.value || "all",
+    profile: roleplay ? "roleplay" : (el.profile?.value || "all"),
     role: state.role,
   };
   if (requireGoal) body.goal = goal;

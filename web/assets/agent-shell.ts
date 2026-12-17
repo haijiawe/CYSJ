@@ -117,6 +117,12 @@ export const ROLE_META: Record<string, { name: string; avatar: string }> = {
   team: { name: "多 Agent 会诊", avatar: "⋈" },
 };
 export const BUILTIN_AGENT_ROLE_IDS = ["agent", "creator", "director", "watch", "event", "team"] as const;
+export function isBuiltinAgentRole(role: string): boolean {
+  return (BUILTIN_AGENT_ROLE_IDS as readonly string[]).includes(role);
+}
+export function isRoleplayRole(role: string): boolean {
+  return !isBuiltinAgentRole(role);
+}
 export const REASONING_LABELS: Record<string, string> = {
   none: "不推理",
   low: "低",
@@ -135,6 +141,17 @@ export const el = {
   composerAddBtn: $("composerAddBtn"),
   composerFileInput: $("composerFileInput"),
   composerNotice: $("composerNotice"),
+  roleplayModeChip: $("roleplayModeChip"),
+  shellSceneTitle: $("shellSceneTitle"),
+  shellSceneMeta: $("shellSceneMeta"),
+  settingsSubtitle: $("settingsSubtitle"),
+  roleplayToolsSection: $("roleplayToolsSection"),
+  roleplayToolList: $("roleplayToolList"),
+  roleplayToolCount: $("roleplayToolCount"),
+  threadEmptyTitle: $("threadEmptyTitle"),
+  threadLead: $("threadLead"),
+  builtinSuggestions: $("builtinSuggestions"),
+  roleplaySuggestions: $("roleplaySuggestions"),
   composerQueue: $("composerQueue"),
   composerHint: $("composerHint"),
   contextMeterBtn: $("contextMeterBtn"),

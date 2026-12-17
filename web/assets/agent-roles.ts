@@ -475,19 +475,55 @@ export function setRole(role: string) {
   const nextRole = role || "agent";
   const meta = roleMetaFor(nextRole);
   const creator = nextRole === "creator";
-  if (creator && state.role !== "creator") state.roleBeforeCreator = state.role || "agent";
+  const previousRole = state.role || "agent";
+  const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
+  const nextBuiltin = builtinIds.includes(nextRole);
+  const previousBuiltin = builtinIds.includes(previousRole);
+  if (creator && previousRole !== "creator") state.roleBeforeCreator = previousRole;
   state.role = nextRole;
   if (el.historySectionLabel) {
     el.historySectionLabel.textContent = creator ? "通用 Agent 任务" : "最近任务";
   }
   if (el.newChatLabel) el.newChatLabel.textContent = creator ? "新 Agent 任务" : "新任务";
   el.newChatBtn?.setAttribute("title", creator ? "新建通用 Agent 任务" : "新建任务");
-  const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
-  const nextBuiltin = builtinIds.includes(nextRole);
   const kindLabel = nextBuiltin ? "内置 Agent" : "角色扮演";
   document.querySelectorAll<HTMLElement>(".sidebar-workspace-label").forEach((label) => {
     label.textContent = kindLabel;
   });
+  document.body.classList.toggle("roleplay-mode", !nextBuiltin);
+  if (el.roleplayModeChip) el.roleplayModeChip.hidden = nextBuiltin;
+  if (el.shellSceneTitle) el.shellSceneTitle.textContent = nextBuiltin ? "通用任务执行" : "角色扮演聊天";
+  if (el.shellSceneMeta) el.shellSceneMeta.textContent = nextBuiltin ? "目标 · 工具 · 审批" : "对话 · 记忆 · 世界书 · 场景";
+  if (el.roleplayToolsSection) el.roleplayToolsSection.hidden = nextBuiltin;
+  document.querySelectorAll<HTMLElement>(".sidebar-foot-group .sidebar-foot-label").forEach((label, index) => {
+    if (index === 1) label.textContent = nextBuiltin ? "工具" : "设置";
+  });
+  if (el.builtinSuggestions) el.builtinSuggestions.hidden = !nextBuiltin;
+  if (el.roleplaySuggestions) el.roleplaySuggestions.hidden = nextBuiltin;
+  if (el.threadEmptyTitle) {
+    el.threadEmptyTitle.textContent = nextBuiltin ? "今天，想从哪件事开始？" : "想和这个角色从哪聊起？";
+  }
+  if (el.threadLead) {
+    el.threadLead.textContent = nextBuiltin
+      ? "把目标交给它。它会先拆步骤；遇到写操作，会停下来和你确认。"
+      : "角色扮演只做聊天相关的事：陪角色对话、查记忆、读世界书和场景；不调用文件、命令和联网工具。";
+  }
+  if (el.settingsSubtitle) {
+    el.settingsSubtitle.textContent = nextBuiltin
+      ? "只影响下一次运行，不会写入角色设定。"
+      : "角色扮演只调整模型、聊天工具与上下文；不会开放文件、命令和联网。";
+  }
+  if (el.profile) {
+    if (nextBuiltin) {
+      if (!previousBuiltin) el.profile.value = state.builtinToolProfile || "all";
+    } else {
+      if (previousBuiltin) state.builtinToolProfile = el.profile.value || "all";
+      el.profile.value = "roleplay";
+      state.codingMode = false;
+    }
+  } else if (!nextBuiltin) {
+    state.codingMode = false;
+  }
   renderRolePickerOptions();
   el.rolePickers.forEach((picker) => {
     const { trigger, avatar, name } = roleParts(picker);
@@ -516,6 +552,9 @@ export function setRole(role: string) {
   if (el.roleSettingsDialog?.open) renderRoleSettings();
   renderModelSeat();
   closeModelMenu();
+  document.dispatchEvent(new CustomEvent(EVENTS.agentRoleChanged, {
+    detail: { role: nextRole, builtin: nextBuiltin },
+  }));
 }
 
 export function initRolePickers() {

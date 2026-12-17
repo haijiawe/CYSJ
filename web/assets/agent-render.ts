@@ -411,6 +411,7 @@ export function renderSuggestionAvailability() {
 export function renderToolCount() {
   if (!state.tools.length) {
     el.toolCount.textContent = "0";
+    if (el.roleplayToolCount) el.roleplayToolCount.textContent = "0";
     renderHooks.updatePermissionSummary();
     return;
   }
@@ -418,6 +419,7 @@ export function renderToolCount() {
     renderHooks.toolAllowedByPermissions(tool) && !state.disabledTools.has(tool.name)
   )).length;
   el.toolCount.textContent = `${selected}/${state.tools.length}`;
+  if (el.roleplayToolCount) el.roleplayToolCount.textContent = String(state.tools.length);
   renderHooks.updatePermissionSummary();
 }
 
@@ -456,9 +458,10 @@ export function renderToolPicker() {
 export function renderToolCatalog() {
   if (!state.tools.length) {
     el.toolList.innerHTML = '<p class="muted">没有可用工具。</p>';
+    if (el.roleplayToolList) el.roleplayToolList.innerHTML = '<p class="muted">没有可用的聊天工具。</p>';
     return;
   }
-  el.toolList.innerHTML = state.tools
+  const html = state.tools
     .map((tool) => {
       const badges = [
         `<span class="tool-badge ${tool.permission === "write" ? "write" : ""}">${tool.permission === "write" ? "写工具" : "读工具"}</span>`,
@@ -477,6 +480,8 @@ export function renderToolCatalog() {
         </div>`;
     })
     .join("");
+  el.toolList.innerHTML = html;
+  if (el.roleplayToolList) el.roleplayToolList.innerHTML = html;
 }
 
 export function historyItemHtml(run: AgentRun) {
