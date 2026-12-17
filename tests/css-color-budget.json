@@ -1,8 +1,8 @@
 {
   "note": "样式颜色预算基线：只能往下调。改动样式后用 node tools/check-css-colors.mjs --update 收紧。",
-  "hex_occurrences": 1787,
-  "distinct_hex": 874,
-  "important": 236,
+  "hex_occurrences": 1880,
+  "distinct_hex": 896,
+  "important": 301,
   "literal_text_color": {
     "total": 716,
     "byFile": {

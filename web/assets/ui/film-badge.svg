@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 76" width="260" height="76" role="img" aria-label="胶片角标">
+  <defs>
+    <pattern id="film-holes" width="28" height="28" patternUnits="userSpaceOnUse">
+      <rect x="7" y="5" width="12" height="7" rx="2" fill="#070b17"/>
+    </pattern>
+  </defs>
+  <rect x="4" y="10" width="248" height="60" rx="12" fill="#ff5c9e"/>
+  <rect x="0" y="4" width="248" height="60" rx="12" fill="#10172b" stroke="#070b17" stroke-width="4"/>
+  <rect x="0" y="4" width="248" height="16" rx="8" fill="url(#film-holes)" opacity=".9"/>
+  <rect x="0" y="46" width="248" height="14" rx="7" fill="url(#film-holes)" opacity=".9"/>
+  <rect x="16" y="21" width="62" height="24" rx="6" fill="#ffe066" stroke="#070b17" stroke-width="3"/>
+  <text x="47" y="38" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-size="14" font-weight="900" fill="#070b17">EP.01</text>
+  <rect x="88" y="22" width="62" height="22" rx="11" fill="#ff5c9e" stroke="#070b17" stroke-width="3"/>
+  <circle cx="102" cy="33" r="4" fill="#f7f3ff"/>
+  <text x="127" y="38" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="800" letter-spacing="1.5" fill="#070b17">ON AIR</text>
+  <text x="166" y="38" font-family="Noto Sans SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#f7f3ff">次元放映中</text>
+</svg>

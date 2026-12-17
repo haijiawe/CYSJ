@@ -92,6 +92,10 @@ try {
         '--outfile=assets/dist/deck.bundle.css'
     )
     Invoke-Esbuild @(
+        'assets/cel.css', '--minify', '--charset=utf8', '--legal-comments=none',
+        '--outfile=assets/dist/cel.bundle.css'
+    )
+    Invoke-Esbuild @(
         'assets/browser.css', '--minify', '--charset=utf8', '--legal-comments=none',
         '--outfile=assets/dist/browser.bundle.css'
     )

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="角色头像框">
+  <rect x="9" y="12" width="76" height="76" rx="15" fill="#ff5c9e"/>
+  <rect x="6" y="7" width="76" height="76" rx="15" fill="#1d2848" stroke="#070b17" stroke-width="4"/>
+  <rect x="14" y="15" width="60" height="60" rx="8" fill="#10172b" stroke="#74f0ff" stroke-width="3"/>
+  <path d="M14 60h60v15H14z" fill="#ff5c9e" opacity=".28"/>
+  <path d="M14 24h60M14 66h60" stroke="#070b17" stroke-width="3" opacity=".45"/>
+  <circle cx="44" cy="44" r="15" fill="#74f0ff" opacity=".9"/>
+  <path d="M29 68c3-11 9-15 15-15s12 4 15 15" fill="#74f0ff" opacity=".9"/>
+  <path d="M70 7h17v17l-17 7Z" fill="#ffe066" stroke="#070b17" stroke-width="4" stroke-linejoin="round"/>
+  <text x="78" y="16" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="10" fill="#070b17">01</text>
+</svg>

@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>次元世界 · UI 素材与交互预演</title>
+<style>
+/* ===== 设计令牌：赛璐璐夜场 ===== */
+:root{
+  --bg:#070b17; --panel:#10172b; --panel2:#151e38; --panel3:#1d2848;
+  --ink:#f7f3ff; --muted:#aab4d6; --faint:#7b87ad;
+  --cyan:#74f0ff; --pink:#ff5c9e; --yellow:#ffe066; --paper:#f7f1e6; --ink-dark:#070b17;
+  --line:#070b17; --line-soft:rgba(247,243,255,.14);
+  --shadow-hard:5px 5px 0 var(--pink);
+  --shadow-hard-sm:3px 3px 0 var(--pink);
+  --shadow-cyan:5px 5px 0 rgba(116,240,255,.55);
+  --r-sm:8px; --r-md:12px; --r-lg:18px; --r-xl:24px;
+  --dur-fast:.14s; --dur-base:.18s; --dur-panel:.22s;
+  --ease:cubic-bezier(.2,.7,.2,1);
+  --font-ui:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+  --font-display:"Noto Serif SC","Songti SC","SimSun",serif;
+  --font-mono:"JetBrains Mono","Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:var(--font-ui);-webkit-font-smoothing:antialiased}
+body{
+  min-height:100vh;
+  background:
+    radial-gradient(900px 480px at 86% -8%, rgba(255,92,158,.16), transparent 62%),
+    radial-gradient(800px 520px at 4% 8%, rgba(116,240,255,.12), transparent 58%),
+    linear-gradient(180deg,#080d1c 0%, #070b17 48%, #060914 100%);
+}
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0; opacity:.24;
+  background-image:radial-gradient(rgba(116,240,255,.7) 1px, transparent 1.4px), radial-gradient(rgba(255,92,158,.55) 1px, transparent 1.4px);
+  background-size:14px 14px, 22px 22px; background-position:0 0, 7px 7px;
+  mask-image:linear-gradient(180deg, rgba(0,0,0,.85), transparent 46%);
+}
+img{display:block;max-width:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+::selection{background:rgba(255,92,158,.35);color:#fff}
+
+/* ===== 预演顶栏 ===== */
+.preview-bar{
+  position:sticky; top:0; z-index:50; display:flex; align-items:center; gap:18px;
+  padding:12px 28px; background:rgba(7,11,23,.9); backdrop-filter:blur(12px);
+  border-bottom:2px solid var(--line); box-shadow:0 4px 0 rgba(116,240,255,.22);
+}
+.pb-brand{display:flex;align-items:center;gap:10px;font-weight:900;letter-spacing:.02em}
+.pb-brand img{width:34px;height:34px}
+.pb-brand small{display:block;font-size:9.5px;letter-spacing:.18em;color:var(--cyan);font-weight:700}
+.pb-badge{
+  padding:4px 10px;border:2px solid var(--line);border-radius:999px;background:var(--yellow);color:var(--ink-dark);
+  font-size:11px;font-weight:900;box-shadow:2px 2px 0 var(--pink);
+}
+.pb-nav{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.pb-nav button{
+  border:2px solid transparent;background:transparent;color:var(--muted);padding:7px 13px;border-radius:999px;font-size:12.5px;font-weight:800;cursor:pointer;
+}
+.pb-nav button:hover{color:var(--ink);border-color:rgba(116,240,255,.4)}
+.pb-nav button.on{background:var(--cyan);color:var(--ink-dark);border-color:var(--line);box-shadow:2px 2px 0 var(--pink)}
+body.shot .preview-bar{display:none}
+.view{display:none;position:relative;z-index:1;padding:28px 32px 44px;max-width:1480px;margin:0 auto}
+.view.active{display:block}
+body.shot .view{padding:26px 30px 30px;max-width:none}
+body.shot .view.active{display:block}
+
+/* ===== 通用标题/卡片 ===== */
+.sec-head{display:flex;align-items:flex-end;gap:14px;margin:0 0 18px}
+.sec-head h1,.sec-head h2{margin:0;font-family:var(--font-display);font-weight:900;letter-spacing:.01em}
+.sec-head h1{font-size:32px}
+.sec-head h2{font-size:21px}
+.sec-head p{margin:0 0 3px;color:var(--muted);font-size:12.5px}
+.eyebrow{margin:0 0 5px;color:var(--cyan);font-size:10.5px;font-weight:900;letter-spacing:.16em;text-transform:uppercase}
+.cel-card{
+  position:relative;background:var(--panel);border:2px solid var(--line);border-radius:var(--r-lg);
+  box-shadow:var(--shadow-hard);padding:18px;
+}
+.cel-card.cyan{box-shadow:var(--shadow-cyan)}
+.cel-card.flat{box-shadow:none}
+.hard-title{font-family:var(--font-display);font-weight:900;font-size:17px;margin:0 0 4px}
+.sub{margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.kicker{color:var(--yellow);font-size:10.5px;font-weight:900;letter-spacing:.12em}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:2px solid var(--line);background:var(--panel3);font-size:11px;font-weight:800;color:var(--ink);white-space:nowrap}
+.pill.cyan{background:var(--cyan);color:var(--ink-dark)}
+.pill.pink{background:var(--pink);color:var(--ink-dark)}
+.pill.yellow{background:var(--yellow);color:var(--ink-dark)}
+.pill.paper{background:var(--paper);color:var(--ink-dark)}
+.pill.ghost{background:transparent;color:var(--muted);border-color:var(--line-soft)}
+
+/* ===== 风格板 ===== */
+.style-hero{display:grid;grid-template-columns:1.25fr .75fr;gap:18px;margin-bottom:18px}
+.style-manifesto{padding:22px 24px;overflow:hidden}
+.style-manifesto::after{
+  content:"EP.01";position:absolute;right:12px;bottom:-16px;font-family:Impact,"Arial Black",sans-serif;font-size:98px;
+  color:transparent;-webkit-text-stroke:2px rgba(116,240,255,.25);pointer-events:none;
+}
+.style-manifesto h2{font-family:var(--font-display);font-size:34px;line-height:1.16;margin:0 0 10px;max-width:560px}
+.style-manifesto h2 em{font-style:normal;color:var(--pink);text-shadow:2px 2px 0 var(--line)}
+.style-manifesto p{max-width:590px;margin:0;color:var(--muted);font-size:13px;line-height:1.8}
+.signature-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}
+.swatches{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.swatch{padding:12px;border:2px solid var(--line);border-radius:14px;background:var(--panel2);box-shadow:3px 3px 0 rgba(7,11,23,.9)}
+.swatch i{display:block;height:36px;border-radius:9px;border:2px solid var(--line);margin-bottom:8px}
+.swatch b{display:block;font-size:12px}.swatch span{font-size:10px;color:var(--faint);font-family:var(--font-mono)}
+.asset-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:16px}
+.asset-card{padding:14px;display:flex;flex-direction:column;gap:10px;min-height:190px}
+.asset-card.wide{grid-column:span 2}
+.asset-stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:104px;border-radius:12px;border:2px dashed rgba(116,240,255,.28);background:rgba(7,11,23,.55);overflow:hidden;position:relative}
+.asset-stage.dots{background-image:url("assets/halftone-tile.svg");background-size:90px}
+.asset-stage img{max-height:128px;width:auto}
+.asset-card.wide .asset-stage img{max-height:190px}
+.asset-card h4{margin:0;font-size:13px}
+.asset-card p{margin:0;color:var(--muted);font-size:11px;line-height:1.55}
+.asset-meta{display:flex;justify-content:space-between;gap:8px;color:var(--faint);font-size:10px;font-family:var(--font-mono)}
+.asset-rowwide{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin-top:16px}
+.asset-stage.big{min-height:240px}
+.asset-stage.big img{max-height:230px}
+.spec-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.spec-list li{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--muted);line-height:1.55}
+.spec-list li::before{content:"◆";color:var(--pink);font-size:9px;margin-top:3px}
+
+/* ===== 主舞台预演 ===== */
+.stage-frame{
+  border:2px solid var(--line);border-radius:22px;background:var(--bg);box-shadow:7px 7px 0 var(--pink), 0 0 0 1px rgba(116,240,255,.2) inset;
+  overflow:hidden;position:relative;
+}
+.stage-frame::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(600px 300px at 30% 0%, rgba(116,240,255,.07), transparent 65%)}
+.mock-app{display:grid;grid-template-columns:54px 1fr;min-height:840px}
+.mock-rail{border-right:2px solid var(--line);background:#080d1c;display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:10px;z-index:2}
+.rail-logo{width:34px;height:34px;margin-bottom:6px}
+.rail-btn{width:36px;height:36px;border-radius:11px;border:2px solid transparent;background:transparent;color:var(--muted);display:grid;place-items:center;font-size:15px;font-weight:900;position:relative}
+.rail-btn.on{background:var(--cyan);color:var(--ink-dark);border-color:var(--line);box-shadow:2px 2px 0 var(--pink)}
+.rail-btn small{position:absolute;left:42px;top:5px;background:var(--paper);color:var(--ink-dark);border:2px solid var(--line);border-radius:7px;padding:3px 7px;font-size:10px;white-space:nowrap;display:none;z-index:5}
+.rail-btn:hover small{display:block}
+.mock-shell{display:flex;flex-direction:column;min-width:0}
+.mock-topbar{height:54px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:2px solid var(--line);background:linear-gradient(90deg,#10172b,#0d1428);box-shadow:0 3px 0 rgba(116,240,255,.24)}
+.mock-topbar .brand{display:flex;align-items:center;gap:9px;font-weight:900;font-size:15px;white-space:nowrap}
+.mock-topbar .brand small{display:block;font-size:8px;letter-spacing:.16em;color:var(--cyan)}
+.mock-topbar .now{font-family:var(--font-display);font-size:14px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:14px;border-left:2px solid rgba(247,243,255,.14)}
+.mock-topbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.tb-chip{padding:6px 10px;border-radius:8px;border:2px solid var(--line);background:var(--panel2);font-size:10.5px;font-weight:800;color:var(--muted);white-space:nowrap}
+.tb-chip.on{background:var(--cyan);color:var(--ink-dark);box-shadow:2px 2px 0 var(--pink)}
+.tb-chip.warm{background:var(--yellow);color:var(--ink-dark)}
+.mock-body{display:grid;grid-template-columns:224px minmax(0,1fr) 396px;flex:1;min-height:0}
+.mock-cast{border-right:2px solid var(--line);background:#0b1224;padding:12px 10px;display:flex;flex-direction:column;gap:8px}
+.cast-head{display:flex;justify-content:space-between;align-items:center;padding:2px 4px 6px;border-bottom:1px dashed rgba(247,243,255,.16)}
+.cast-head b{font-size:11px;letter-spacing:.08em}
+.cast-head span{font-size:9px;color:var(--yellow);font-family:var(--font-mono)}
+.cast-search{display:flex;align-items:center;gap:6px;background:#0a1121;border:2px solid rgba(116,240,255,.2);border-radius:10px;padding:7px 9px;color:var(--faint);font-size:11px}
+.cast-item{display:flex;align-items:center;gap:9px;padding:8px;border-radius:12px;border:2px solid transparent;background:rgba(21,30,56,.62)}
+.cast-item.on{border-color:var(--line);background:var(--panel2);box-shadow:3px 3px 0 var(--pink);transform:rotate(-.7deg)}
+.cast-av{width:36px;height:36px;flex:none;border-radius:9px;border:2px solid var(--line);background:var(--panel3);display:grid;place-items:center;font-weight:900;font-size:13px;color:var(--ink-dark);position:relative;overflow:hidden}
+.cast-av.c1{background:linear-gradient(135deg,var(--cyan),#b5dcff)}
+.cast-av.c2{background:linear-gradient(135deg,var(--yellow),#ffb75e)}
+.cast-av.c3{background:linear-gradient(135deg,var(--pink),#ffa0c5)}
+.cast-av.c4{background:linear-gradient(135deg,#b79cff,var(--cyan))}
+.cast-item b{display:block;font-size:12px}.cast-item span{display:block;color:var(--faint);font-size:10px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:148px}
+.cast-item em{margin-left:auto;font-style:normal;font-family:var(--font-mono);font-size:9px;color:var(--faint)}
+.mock-chat{display:flex;flex-direction:column;min-width:0;background:radial-gradient(640px 380px at 50% 0%, rgba(29,40,72,.55), transparent 70%),#070b17;position:relative}
+.chat-scroll{flex:1;padding:16px 22px 12px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.chat-ep{position:absolute;right:18px;top:58px;font-family:Impact,"Arial Black",sans-serif;font-size:58px;line-height:1;color:transparent;-webkit-text-stroke:1.5px rgba(116,240,255,.2);pointer-events:none}
+.scene-strip{display:flex;align-items:center;gap:10px;overflow:hidden}
+.scene-strip img{height:36px;width:auto;max-width:none}
+.chat-name{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.chat-name b{font-family:var(--font-display);font-size:13px}
+.chat-name .tag{background:var(--pink);color:var(--ink-dark);border:2px solid var(--line);border-radius:6px;padding:1px 7px;font-size:10px;font-weight:900;transform:rotate(-2deg)}
+.chat-name time{color:var(--faint);font-size:9.5px;font-family:var(--font-mono);margin-left:auto}
+.bubble{position:relative;padding:11px 13px;border:2px solid var(--line);border-radius:12px;font-size:12.5px;line-height:1.75}
+.bubble.char{background:var(--paper);color:var(--ink-dark);box-shadow:4px 4px 0 var(--pink);border-top-left-radius:4px;max-width:86%}
+.bubble.char::before{content:"";position:absolute;left:-9px;top:11px;width:13px;height:13px;background:var(--paper);border-left:2px solid var(--line);border-bottom:2px solid var(--line);transform:rotate(45deg)}
+.bubble.user{align-self:flex-end;background:linear-gradient(135deg,#342a6b,#1b4168 55%,#195a71);box-shadow:4px 4px 0 var(--cyan);border-top-right-radius:4px;max-width:78%}
+.chat-foot{display:flex;align-items:center;gap:7px;color:var(--faint);font-size:9.5px;margin-top:5px}
+.composer-zone{padding:10px 16px 14px}
+.composer-box{position:relative;border:2px solid var(--line);border-radius:15px;background:var(--panel);box-shadow:4px 4px 0 rgba(116,240,255,.45);padding:13px 12px 10px}
+.composer-box::before{content:"NEXT CUT";position:absolute;right:12px;top:-10px;background:var(--pink);color:var(--ink-dark);border:2px solid var(--line);border-radius:6px;padding:2px 7px;font-family:Impact,"Arial Black",sans-serif;font-size:9px;letter-spacing:.08em;transform:rotate(2deg)}
+.composer-placeholder{color:var(--faint);font-size:12px;min-height:38px}
+.composer-tools{display:flex;align-items:center;gap:7px;margin-top:8px}
+.composer-tools .spacer{flex:1}
+.mini-btn{border:2px solid var(--line);border-radius:9px;background:var(--panel3);padding:5px 9px;font-size:10.5px;font-weight:800;color:var(--muted)}
+.mini-btn.on{background:var(--cyan);color:var(--ink-dark)}
+.send-btn{width:36px;height:36px;border-radius:10px;border:2px solid var(--line);background:var(--pink);color:var(--ink-dark);font-weight:900;font-size:15px;box-shadow:2px 2px 0 var(--yellow),2px 2px 0 2px var(--line)}
+
+/* 右栏 Agent 预演 */
+.mock-agent{border-left:2px solid var(--line);background:#0b1122;display:flex;flex-direction:column;min-width:0;position:relative}
+.mock-agent::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.16;background:radial-gradient(500px 240px at 100% 0%,var(--cyan),transparent 68%)}
+.agent-head{height:48px;display:flex;align-items:center;gap:8px;padding:0 11px;border-bottom:2px solid var(--line);background:linear-gradient(180deg,#131c36,#0e152b);position:relative;z-index:1}
+.agent-role{display:flex;align-items:center;gap:8px;min-width:0}
+.agent-role .badge{width:26px;height:26px;border-radius:8px;background:var(--cyan);color:var(--ink-dark);display:grid;place-items:center;border:2px solid var(--line);font-weight:900;font-size:11px}
+.agent-role b{display:block;font-size:12px;line-height:1.10}.agent-role span{display:block;color:var(--cyan);font-size:9px;letter-spacing:.06em}
+.agent-head .btns{margin-left:auto;display:flex;gap:5px}
+.agent-head .btns button{border:2px solid var(--line);border-radius:8px;background:var(--panel3);color:var(--muted);font-size:10px;font-weight:800;padding:5px 7px}
+.agent-head .btns button.primary{background:var(--pink);color:var(--ink-dark);box-shadow:2px 2px 0 var(--yellow)}
+.agent-scroll{padding:11px 11px 8px;display:flex;flex-direction:column;gap:9px;overflow:hidden;flex:1;position:relative;z-index:1}
+.goal-card{align-self:flex-end;background:linear-gradient(135deg,#543374,#2d3c75);border:2px solid var(--line);border-radius:11px 11px 4px 11px;box-shadow:3px 3px 0 var(--cyan);padding:8px 10px;font-size:11.5px;line-height:1.6;max-width:88%}
+.trace-card{border:2px solid var(--line);border-radius:12px;background:var(--panel);padding:10px;box-shadow:3px 3px 0 rgba(255,92,158,.7)}
+.trace-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
+.trace-head b{font-size:11.5px}.trace-head span{font-family:var(--font-mono);font-size:9px;color:var(--cyan)}
+.step{display:flex;gap:7px;align-items:flex-start;font-size:10.5px;color:var(--muted);line-height:1.45;padding:5px 0;border-top:1px dashed rgba(247,243,255,.12)}
+.step:first-of-type{border-top:0}
+.step i{width:17px;height:17px;border-radius:50%;flex:none;display:grid;place-items:center;border:1.5px solid var(--line);background:var(--cyan);color:var(--ink-dark);font-size:8px;font-weight:900;font-style:normal}
+.step i.pink{background:var(--pink)} .step i.yellow{background:var(--yellow)}
+.answer-card{border:2px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink-dark);padding:10px 11px;box-shadow:3px 3px 0 var(--cyan);font-size:11.5px;line-height:1.72}
+.answer-card b{display:block;font-size:10px;letter-spacing:.12em;color:#8d2d58;margin-bottom:3px}
+.agent-composer{margin:0 10px 10px;padding:9px;border:2px solid var(--line);border-radius:13px;background:var(--panel);box-shadow:3px 3px 0 rgba(116,240,255,.45);position:relative;z-index:1}
+.agent-input{min-height:40px;font-size:11.5px;color:var(--faint);padding:2px 2px 8px}
+.agent-toolbar{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.agent-toolbar .spacer{flex:1}
+.agent-toolbar .chip{border:1.5px solid var(--line);border-radius:7px;background:var(--panel3);color:var(--muted);padding:4px 6px;font-size:9.5px;font-weight:800}
+.agent-toolbar .chip.on{background:var(--cyan);color:var(--ink-dark)}
+.agent-send{border:2px solid var(--line);border-radius:8px;background:var(--pink);color:var(--ink-dark);padding:5px 10px;font-weight:900;font-size:11px;box-shadow:2px 2px 0 var(--yellow)}
+.stage-notes{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
+.note-card{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:2px solid rgba(116,240,255,.24);border-radius:12px;background:rgba(16,23,43,.74)}
+.note-card i{font-style:normal;color:var(--yellow);font-size:10px;font-family:var(--font-mono);margin-top:2px}
+.note-card b{display:block;font-size:11.5px;margin-bottom:2px}.note-card span{display:block;font-size:10.5px;color:var(--muted);line-height:1.5}
+
+/* ===== 组件库 ===== */
+.comp-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+.col-3{grid-column:span 3}.col-4{grid-column:span 4}.col-5{grid-column:span 5}.col-6{grid-column:span 6}.col-7{grid-column:span 7}.col-8{grid-column:span 8}.col-12{grid-column:span 12}
+.comp-block{padding:16px}
+.comp-block h3{margin:0 0 12px;font-size:13px;font-family:var(--font-display);display:flex;align-items:center;gap:8px}
+.comp-block h3 small{font-family:var(--font-ui);font-size:9px;letter-spacing:.12em;color:var(--cyan);font-weight:800}
+.comp-row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.btn{border:2px solid var(--line);border-radius:10px;padding:8px 14px;font-size:12px;font-weight:900;cursor:pointer;transition:transform var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease),filter var(--dur-fast) var(--ease)}
+.btn:hover{transform:translate(-1px,-1px)}
+.btn:active{transform:translate(1px,1px)}
+.btn-primary{background:var(--pink);color:var(--ink-dark);box-shadow:3px 3px 0 var(--yellow)}
+.btn-cyan{background:var(--cyan);color:var(--ink-dark);box-shadow:3px 3px 0 var(--pink)}
+.btn-paper{background:var(--paper);color:var(--ink-dark);box-shadow:3px 3px 0 var(--cyan)}
+.btn-ghost{background:var(--panel2);color:var(--ink);box-shadow:3px 3px 0 rgba(7,11,23,.8)}
+.btn-danger{background:#3a1528;color:#ff9dbb;border-color:#ff5c9e;box-shadow:3px 3px 0 rgba(255,92,158,.3)}
+.btn.small{padding:5px 9px;font-size:10.5px;border-radius:8px}
+.btn.off{opacity:.42;filter:saturate(.4)}
+.focus-ring{outline:3px solid var(--yellow);outline-offset:3px}
+.field-label{display:block;font-size:10.5px;color:var(--muted);font-weight:800;margin:0 0 6px}
+.input,.select{width:100%;border:2px solid var(--line);border-radius:10px;background:#0a1020;color:var(--ink);padding:9px 10px;font-size:12px;box-shadow:0 0 0 1px rgba(116,240,255,.2) inset}
+.input::placeholder{color:var(--faint)}
+.input:focus,.select:focus{outline:3px solid rgba(255,224,102,.65);outline-offset:1px;border-color:var(--yellow)}
+.field-help{margin:5px 0 0;color:var(--faint);font-size:10px}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip-tab{border:2px solid var(--line);border-radius:999px;background:var(--panel2);color:var(--muted);padding:6px 11px;font-size:11px;font-weight:800}
+.chip-tab.on{background:var(--cyan);color:var(--ink-dark);box-shadow:2px 2px 0 var(--pink)}
+.bubble-demo{display:flex;flex-direction:column;gap:11px;padding:13px;border-radius:14px;border:2px dashed rgba(116,240,255,.24);background:rgba(7,11,23,.55)}
+.bubble-demo .bubble{max-width:94%}
+.bubble.system{align-self:center;background:rgba(255,224,102,.12);border:1.5px solid rgba(255,224,102,.46);color:var(--yellow);font-size:10.5px;border-radius:999px;padding:4px 12px;box-shadow:none}
+.toast-demo{display:flex;align-items:center;gap:10px;background:var(--paper);color:var(--ink-dark);border:2px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:4px 4px 0 var(--pink);font-size:11.5px;font-weight:700}
+.toast-demo.error{background:#2a1120;color:#ffb6cb;box-shadow:4px 4px 0 #ff5c9e}
+.toast-demo .dot{width:9px;height:9px;border-radius:50%;background:var(--cyan);border:1.5px solid var(--line);flex:none}
+.toast-demo.error .dot{background:var(--pink)}
+.dialog-demo{border:2px solid var(--line);border-radius:16px;background:var(--panel);box-shadow:5px 5px 0 var(--pink);overflow:hidden}
+.dialog-demo header{display:flex;align-items:center;justify-content:space-between;padding:11px 13px;border-bottom:2px solid var(--line);background:#121b35}
+.dialog-demo header b{font-family:var(--font-display);font-size:14px}
+.dialog-demo header button{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);background:var(--panel3);color:var(--muted);font-weight:900}
+.dialog-demo .body{padding:13px;display:grid;gap:10px}
+.dialog-demo footer{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:10px 13px;border-top:2px solid var(--line);background:#0c1326;color:var(--faint);font-size:10px}
+.approval-demo{border:2px solid var(--yellow);border-radius:12px;background:linear-gradient(180deg,#211b30,#171425);padding:12px;box-shadow:3px 3px 0 rgba(255,224,102,.35)}
+.approval-demo .top{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.approval-demo .top b{font-size:12px;color:var(--yellow)}
+.approval-demo code{display:block;background:#090e1c;border:1.5px solid rgba(116,240,255,.24);border-radius:8px;padding:7px 8px;font-family:var(--font-mono);font-size:10px;color:var(--cyan);margin:6px 0 9px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tool-row{display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:9px;background:rgba(21,30,56,.7);border:1.5px solid rgba(247,243,255,.1);font-size:11px}
+.tool-row+.tool-row{margin-top:6px}
+.tool-row i{width:8px;height:8px;border-radius:50%;background:var(--cyan);border:1px solid var(--line);flex:none}
+.tool-row i.pink{background:var(--pink)} .tool-row i.yellow{background:var(--yellow)}
+.tool-row b{font-family:var(--font-mono);font-size:10.5px;color:var(--ink);min-width:92px}
+.tool-row span{color:var(--faint);font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meter{height:9px;border-radius:999px;border:1.5px solid var(--line);background:#0a1020;overflow:hidden}
+.meter i{display:block;height:100%;width:64%;background:linear-gradient(90deg,var(--cyan),var(--pink));border-right:1.5px solid var(--line)}
+.usage-row{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:6px;font-family:var(--font-mono)}
+.radio-card{display:flex;align-items:center;gap:9px;border:2px solid var(--line);border-radius:11px;background:var(--panel2);padding:9px 10px;font-size:11px;color:var(--muted)}
+.radio-card.on{border-color:var(--cyan);box-shadow:2px 2px 0 rgba(116,240,255,.45);color:var(--ink)}
+.radio-card i{width:15px;height:15px;border-radius:50%;border:2px solid var(--line);background:#0a1020;flex:none;display:grid;place-items:center}
+.radio-card.on i::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--cyan)}
+kbd{font-family:var(--font-mono);font-size:10px;border:1.5px solid var(--line);border-radius:5px;padding:1px 5px;background:var(--panel3);color:var(--ink)}
+
+/* ===== 功能地图 ===== */
+.stat-strip{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}
+.stat{padding:13px 15px;border:2px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:3px 3px 0 rgba(116,240,255,.4)}
+.stat b{display:block;font-family:Impact,"Arial Black",sans-serif;font-size:30px;line-height:1;color:var(--cyan);letter-spacing:.02em}
+.stat span{display:block;color:var(--muted);font-size:11px;margin-top:5px}
+.map-grid{display:grid;grid-template-columns:1.25fr 1fr 1fr .9fr;gap:16px;align-items:start}
+.map-card{padding:16px;min-height:350px}
+.map-card h3{margin:0 0 3px;font-family:var(--font-display);font-size:18px}
+.map-card .lead{margin:0 0 13px;color:var(--muted);font-size:11px;line-height:1.6}
+.map-card h4{margin:13px 0 7px;font-size:10.5px;color:var(--yellow);letter-spacing:.08em;text-transform:uppercase}
+.map-list{display:flex;flex-wrap:wrap;gap:6px}
+.map-list .pill{font-size:10px;padding:4px 8px;font-weight:700}
+.map-card.agent{border-color:var(--pink);box-shadow:5px 5px 0 var(--pink)}
+.map-card.backstage{border-color:var(--cyan);box-shadow:5px 5px 0 rgba(116,240,255,.55)}
+.map-card.browser{border-color:var(--yellow);box-shadow:5px 5px 0 rgba(255,224,102,.5)}
+.flow-line{display:flex;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px dashed rgba(247,243,255,.18);color:var(--faint);font-size:10px;flex-wrap:wrap}
+.flow-line b{color:var(--ink)}
+.asset-map{margin-top:16px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.asset-use{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1.5px solid rgba(247,243,255,.12);border-radius:10px;background:rgba(21,30,56,.55);font-size:10.5px;color:var(--muted)}
+.asset-use i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--pink)}
+.asset-use b{color:var(--ink);font-weight:800}
+@media(max-width:1100px){
+  .style-hero,.asset-rowwide{grid-template-columns:1fr}
+  .asset-grid{grid-template-columns:repeat(2,1fr)}
+  .mock-body{grid-template-columns:190px minmax(0,1fr) 340px}
+  .map-grid{grid-template-columns:repeat(2,1fr)}
+  .stat-strip{grid-template-columns:repeat(3,1fr)}
+}
+@media(prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<header class="preview-bar">
+  <div class="pb-brand"><img src="assets/brand-mark.svg" alt=""><span>次元世界 · UI 预演<small>DIMWORLD / CEL-SHADE NIGHT</small></span></div>
+  <span class="pb-badge">未接入 · 独立预演</span>
+  <nav class="pb-nav" aria-label="预览分区">
+    <button type="button" data-view="style" class="on">01 风格与素材</button>
+    <button type="button" data-view="stage">02 主舞台 + Agent</button>
+    <button type="button" data-view="components">03 组件库</button>
+    <button type="button" data-view="map">04 功能与面板地图</button>
+  </nav>
+</header>
+
+<main>
+<!-- ===== 视图：风格与素材 ===== -->
+<section class="view active" id="view-style">
+  <div class="sec-head">
+    <div><p class="eyebrow">STYLE BOARD · V0.1</p><h1>赛璐璐夜场 · 素材预演</h1></div>
+    <p>深夜番剧放映舞台 / 深靛蓝 · 青粉黄 · 粗描边 · 硬偏移阴影 · 半调网点</p>
+  </div>
+
+  <div class="style-hero">
+    <div class="cel-card style-manifesto">
+      <p class="eyebrow">PRODUCT MOOD</p>
+      <h2>中景是戏，左侧选角，右侧 Agent；<em>所有配置退到后台。</em></h2>
+      <p>视觉继续沿用“赛璐璐夜场”：深靛蓝作夜场底，青色表示连接与信息，粉色表示行动与选中，黄色表示场景旁白与提示。素材全部为原创 SVG / WebP，不依赖外链 CDN，可由 CSS 变量跟随 7 套主题换色。</p>
+      <div class="signature-row">
+        <span class="pill cyan">粗描边 2px</span>
+        <span class="pill pink">硬偏移 3–6px</span>
+        <span class="pill yellow">网点 / 速度线</span>
+        <span class="pill paper">胶片与场记标签</span>
+        <span class="pill ghost">低饱和不刺眼</span>
+      </div>
+    </div>
+    <div class="swatches">
+      <div class="swatch"><i style="background:#070b17"></i><b>夜色底</b><span>#070b17</span></div>
+      <div class="swatch"><i style="background:#74f0ff"></i><b>青 · 信息 / 连接</b><span>#74f0ff</span></div>
+      <div class="swatch"><i style="background:#ff5c9e"></i><b>粉 · 行动 / 选中</b><span>#ff5c9e</span></div>
+      <div class="swatch"><i style="background:#ffe066"></i><b>黄 · 场景 / 提示</b><span>#ffe066</span></div>
+      <div class="swatch"><i style="background:#f7f1e6"></i><b>纸 · 对白 / 阅读</b><span>#f7f1e6</span></div>
+      <div class="swatch"><i style="background:#1d2848"></i><b>浮层底</b><span>#1d2848</span></div>
+    </div>
+  </div>
+
+  <div class="asset-grid">
+    <div class="cel-card asset-card">
+      <div class="asset-stage dots"><img src="assets/brand-mark.svg" alt="品牌标记"></div>
+      <h4>品牌标记</h4>
+      <p>胶片孔位 + 星芒，用作顶栏、空状态和加载页的统一图标。</p>
+      <div class="asset-meta"><span>brand-mark.svg</span><span>96×96</span></div>
+    </div>
+    <div class="cel-card asset-card">
+      <div class="asset-stage"><img src="assets/film-badge.svg" alt="胶片角标"></div>
+      <h4>胶片角标 / EP 标签</h4>
+      <p>顶栏和主舞台右上角水印；对应现有 <code>EP.01</code>、<code>ON AIR</code> 文本。</p>
+      <div class="asset-meta"><span>film-badge.svg</span><span>260×76</span></div>
+    </div>
+    <div class="cel-card asset-card">
+      <div class="asset-stage"><img src="assets/avatar-frame.svg" alt="头像框"></div>
+      <h4>角色头像框</h4>
+      <p>用于演员表与后台角色库，替代无立绘时的硬边占位。</p>
+      <div class="asset-meta"><span>avatar-frame.svg</span><span>96×96</span></div>
+    </div>
+    <div class="cel-card asset-card">
+      <div class="asset-stage"><img src="assets/loading-reel.svg" alt="胶片卷加载" style="max-height:112px"></div>
+      <h4>胶片卷加载</h4>
+      <p>模型生成、后台读取、工具探测时的统一 loading 符号。</p>
+      <div class="asset-meta"><span>loading-reel.svg</span><span>140×140</span></div>
+    </div>
+
+    <div class="cel-card asset-card wide">
+      <div class="asset-stage dots"><img src="assets/scene-ribbon.svg" alt="场景纸带"></div>
+      <h4>场景旁白纸带</h4>
+      <p>主舞台场景条的整条底图，保留“#01 + 当前场景”结构，后续由数据替换文字。</p>
+      <div class="asset-meta"><span>scene-ribbon.svg</span><span>640×64</span></div>
+    </div>
+    <div class="cel-card asset-card">
+      <div class="asset-stage dots"><img src="assets/halftone-tile.svg" alt="半调网点" style="max-height:118px"></div>
+      <h4>半调网点</h4>
+      <p>可平铺纹理，用于深色面板、聊天空状态和后台卡片底纹。</p>
+      <div class="asset-meta"><span>halftone-tile.svg</span><span>120×120 tile</span></div>
+    </div>
+    <div class="cel-card asset-card">
+      <div class="asset-stage"><img src="assets/divider-tape.svg" alt="斜纹胶带" style="max-width:230px"></div>
+      <h4>斜纹胶带分隔</h4>
+      <p>用于区块标题、场记板和侧栏选中态，强化舞台道具感。</p>
+      <div class="asset-meta"><span>divider-tape.svg</span><span>360×32</span></div>
+    </div>
+
+    <div class="cel-card asset-card wide">
+      <div class="asset-stage big dots"><img src="assets/empty-stage.svg" alt="空状态舞台插画"></div>
+      <h4>空状态主视觉 · 待机舞台</h4>
+      <p>用于对话空状态、Agent 无任务、后台空列表。青粉两色幕布 + 待机牌 + 胶片道具，保持“空但不冷”。</p>
+      <div class="asset-meta"><span>empty-stage.svg</span><span>720×420</span></div>
+    </div>
+    <div class="cel-card asset-card">
+      <div class="asset-stage dots"><img src="assets/speedlines.svg" alt="速度线" style="max-height:116px"></div>
+      <h4>速度线装饰</h4>
+      <p>叠加在消息气泡、弹窗和主视觉角落，透明度控制在 20–35%。</p>
+      <div class="asset-meta"><span>speedlines.svg</span><span>600×600</span></div>
+    </div>
+    <div class="cel-card asset-card">
+      <div class="asset-stage">
+        <div style="display:grid;gap:8px;text-align:center">
+          <span class="pill yellow">72% 素材不依赖文字</span>
+          <span class="pill cyan">SVG 可换色</span>
+          <span class="pill pink">WebP 可压缩</span>
+        </div>
+      </div>
+      <h4>交付策略</h4>
+      <p>能 SVG 的矢量化，插画类可导出 2x WebP；文件名和目录统一放在 <code>assets/</code>，主界面不直接写内联大图。</p>
+      <div class="asset-meta"><span>待确认接入</span><span>本轮不改 app</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 视图：主舞台 + Agent ===== -->
+<section class="view" id="view-stage">
+  <div class="sec-head">
+    <div><p class="eyebrow">MAIN STAGE · MOCKUP</p><h2>主舞台 + 右侧常驻 Agent</h2></div>
+    <p>单一主界面 · 角色在前 · 配置收进后台 · Agent 不做第二个页面</p>
+  </div>
+
+  <div class="stage-frame">
+    <div class="mock-app">
+      <aside class="mock-rail">
+        <img class="rail-logo" src="assets/brand-mark.svg" alt="">
+        <button class="rail-btn on" type="button">◉<small>对话</small></button>
+        <button class="rail-btn" type="button">▣<small>本场目录</small></button>
+        <button class="rail-btn" type="button">▤<small>场景信息</small></button>
+        <button class="rail-btn" type="button">⊞<small>后台</small></button>
+        <button class="rail-btn" type="button">☰<small>内容与设置</small></button>
+        <div style="flex:1"></div>
+        <button class="rail-btn" type="button">◐<small>主题</small></button>
+      </aside>
+      <div class="mock-shell">
+        <header class="mock-topbar">
+          <div class="brand"><img src="assets/brand-mark.svg" width="28" height="28" alt=""><span>次元世界<small>DIMWORLD · ON AIR</small></span></div>
+          <div class="now">星港灯塔 · 第 12 场</div>
+          <div class="right">
+            <span class="tb-chip warm">EP.01</span>
+            <span class="tb-chip on">Agent</span>
+            <span class="tb-chip">暂停</span>
+            <span class="tb-chip">▦ 后台</span>
+            <span class="tb-chip">⚙</span>
+          </div>
+        </header>
+        <div class="mock-body">
+          <aside class="mock-cast">
+            <div class="cast-head"><b>MAIN CAST / 01</b><span>4 人在场</span></div>
+            <div class="cast-search"><span>⌕</span><span>搜索角色</span></div>
+            <div class="cast-item on"><div class="cast-av c1">岚</div><div><b>岚舟</b><span>守夜人 · 北境灯塔</span></div><em>01</em></div>
+            <div class="cast-item"><div class="cast-av c2">汐</div><div><b>汐音</b><span>港务栈桥 · 领航员</span></div><em>02</em></div>
+            <div class="cast-item"><div class="cast-av c3">乔</div><div><b>乔安娜</b><span>旧书铺 · 记录者</span></div><em>03</em></div>
+            <div class="cast-item"><div class="cast-av c4">影</div><div><b>雾影</b><span>北境航道 · 未知来客</span></div><em>04</em></div>
+            <div style="flex:1"></div>
+            <div class="pill ghost" style="justify-content:center">＋ 新会话</div>
+          </aside>
+
+          <section class="mock-chat">
+            <div class="chat-ep">EP.01</div>
+            <div class="chat-scroll">
+              <div class="scene-strip"><img src="assets/scene-ribbon.svg" alt=""></div>
+              <div>
+                <div class="chat-name"><span class="tag">岚舟</span><b>星港灯塔</b><time>23:40 · 场次 12</time></div>
+                <div class="bubble char">风从北边压过来了。今晚的灯得省着点，但我不会让航道断在我手里。<br>你要是怕黑，就站到塔顶来，能看见整片星港。</div>
+                <div class="chat-foot"><span>◈ 世界书命中 2 条</span><span>·</span><span>记忆 1 条</span></div>
+              </div>
+              <div style="align-self:flex-end;max-width:82%">
+                <div class="chat-name" style="justify-content:flex-end"><time>23:42</time><b>你</b><span class="tag" style="background:var(--cyan)">PLAYER</span></div>
+                <div class="bubble user">我把最后一盏备用灯带上塔顶。告诉我，怎么才能让它亮得更久？</div>
+              </div>
+              <div>
+                <div class="chat-name"><span class="tag">汐音</span><b>港务栈桥</b><time>23:43 · 场次 12</time></div>
+                <div class="bubble char">先别急着点火。灯芯受潮了，要先把塔顶的风窗关上一半——留一道缝，让烟有路走。</div>
+              </div>
+            </div>
+            <div class="composer-zone">
+              <div class="composer-box">
+                <div class="composer-placeholder">对戏，或描述你的动作…</div>
+                <div class="composer-tools">
+                  <button class="mini-btn on" type="button">✦ 演出</button>
+                  <button class="mini-btn" type="button">⌘ 动作</button>
+                  <button class="mini-btn" type="button">＋</button>
+                  <span class="spacer"></span>
+                  <span class="pill ghost" style="font-size:9px;padding:3px 7px">记忆 · 64%</span>
+                  <button class="send-btn" type="button">➤</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <aside class="mock-agent">
+            <header class="agent-head">
+              <div class="agent-role"><div class="badge">通</div><div><b>通用 Agent</b><span>右侧常驻 · 同一个界面</span></div></div>
+              <div class="btns"><button type="button">＋</button><button class="primary" type="button">◫ 浏览器</button><button type="button">×</button></div>
+            </header>
+            <div class="agent-scroll">
+              <div class="goal-card">帮我把这场“星港灯塔”的冲突再收紧一点，并找出可能前后矛盾的设定。</div>
+              <div class="trace-card">
+                <div class="trace-head"><b>执行轨迹</b><span>3 步 · 2 工具</span></div>
+                <div class="step"><i>1</i><span>读取当前场景状态与最近 12 条消息</span></div>
+                <div class="step"><i class="pink">2</i><span>检索世界书「北境灯塔」「灯芯」</span></div>
+                <div class="step"><i class="yellow">3</i><span>核对角色记忆，给出可落到本场的修改建议</span></div>
+              </div>
+              <div class="answer-card"><b>ANSWER</b>冲突已经集中到“最后一盏灯”上。建议下一拍让岚舟主动关掉一盏副灯，把“省着点亮”变成可见代价；同时补一句汐音对风窗的提醒，和世界书里的航道规则对齐。</div>
+              <div class="pill yellow" style="align-self:flex-start;font-size:9.5px">审批：写操作不会自动放行</div>
+            </div>
+            <div class="agent-composer">
+              <div class="agent-input">继续给 Agent 一个目标…</div>
+              <div class="agent-toolbar">
+                <span class="chip on">标准</span>
+                <span class="chip">工具 40/55</span>
+                <span class="chip">模型</span>
+                <span class="chip">语音</span>
+                <span class="spacer"></span>
+                <button class="agent-send" type="button">发送</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage-notes">
+    <div class="note-card"><i>01</i><div><b>左侧轨道</b><span>对话 / 本场目录 / 场景信息 / 后台 / 设置，保持一列不抢戏。</span></div></div>
+    <div class="note-card"><i>02</i><div><b>中间舞台</b><span>场景纸带、集数水印、漫画气泡和 NEXT CUT 输入区。</span></div></div>
+    <div class="note-card"><i>03</i><div><b>右侧常驻 Agent</b><span>目标、轨迹、回答、审批、输入一体；不再开第二页面。</span></div></div>
+    <div class="note-card"><i>04</i><div><b>配置退到后台</b><span>角色 / 世界 / 记忆 / 预设 / 工具通过左轨进入，不堆在聊天旁。</span></div></div>
+  </div>
+</section>
+
+<!-- ===== 视图：组件库 ===== -->
+<section class="view" id="view-components">
+  <div class="sec-head">
+    <div><p class="eyebrow">COMPONENT KIT · CEL-SHADE NIGHT</p><h2>基础组件与状态反馈</h2></div>
+    <p>同一套描边、硬阴影、圆角与动效 token，覆盖主界面 / Agent / 后台 / 浏览器</p>
+  </div>
+
+  <div class="comp-grid">
+    <div class="col-6 cel-card comp-block">
+      <h3>按钮与交互态 <small>BUTTONS</small></h3>
+      <div class="comp-row">
+        <button class="btn btn-primary" type="button">主要行动</button>
+        <button class="btn btn-cyan" type="button">信息 / 确认</button>
+        <button class="btn btn-paper" type="button">纸面对白</button>
+        <button class="btn btn-ghost" type="button">次级按钮</button>
+        <button class="btn btn-danger small" type="button">删除 / 停止</button>
+        <button class="btn btn-ghost small off" type="button" disabled>不可用</button>
+        <button class="btn btn-cyan small focus-ring" type="button">键盘焦点</button>
+      </div>
+      <p class="sub" style="margin-top:12px">hover 上浮 1px、active 回落 1px；focus-visible 用黄色 3px 外环；禁用态只降饱和不改变布局。</p>
+    </div>
+
+    <div class="col-6 cel-card comp-block">
+      <h3>标签、状态与进度 <small>BADGES & METERS</small></h3>
+      <div class="comp-row" style="margin-bottom:12px"><span class="pill cyan">已连接</span><span class="pill pink">运行中</span><span class="pill yellow">等待审批</span><span class="pill paper">已完成</span><span class="pill ghost">未配置</span><span class="pill" style="color:#ff9dbb;border-color:#ff5c9e">失败</span></div>
+      <div class="comp-row" style="margin-bottom:12px"><span class="chip-tab on">角色</span><span class="chip-tab">世界</span><span class="chip-tab">记忆</span><span class="chip-tab">心智</span><span class="chip-tab">预设</span><span class="chip-tab">工具</span></div>
+      <div class="meter"><i></i></div>
+      <div class="usage-row"><span>上下文预算</span><span>64% · 12.4k / 19.4k</span></div>
+    </div>
+
+    <div class="col-5 cel-card comp-block">
+      <h3>表单与选择 <small>FIELDS</small></h3>
+      <label class="field-label" for="demo-url">服务商地址</label>
+      <input class="input" id="demo-url" value="https://api.example.com/v1" spellcheck="false">
+      <p class="field-help">只接受自定义协议地址，不在主舞台铺开内置网关说明。</p>
+      <label class="field-label" for="demo-protocol" style="margin-top:12px">协议</label>
+      <select class="select" id="demo-protocol"><option>OpenAI 兼容</option><option>Anthropic</option><option>Gemini</option></select>
+      <div style="display:grid;gap:7px;margin-top:12px">
+        <label class="radio-card on"><i></i><span>标准 · 写操作逐次审批</span></label>
+        <label class="radio-card"><i></i><span>编程 · 文件 / 索引 / Git / 测试</span></label>
+      </div>
+    </div>
+
+    <div class="col-7 cel-card comp-block">
+      <h3>聊天气泡与旁白 <small>CHAT</small></h3>
+      <div class="bubble-demo">
+        <div class="bubble system">场景切换 · 星港灯塔 · 深夜</div>
+        <div>
+          <div class="chat-name"><span class="tag" style="background:var(--pink);color:var(--ink-dark);border:2px solid var(--line);border-radius:6px;padding:1px 7px;font-size:10px;font-weight:900">岚舟</span><time style="margin-left:auto;color:var(--faint);font-size:9.5px;font-family:var(--font-mono)">23:40</time></div>
+          <div class="bubble char">风从北边压过来了。今晚的灯得省着点，但我不会让航道断在我手里。</div>
+        </div>
+        <div class="bubble user">我把最后一盏备用灯带上塔顶。</div>
+      </div>
+    </div>
+
+    <div class="col-6 cel-card comp-block">
+      <h3>弹窗与审批 <small>DIALOG + APPROVAL</small></h3>
+      <div class="dialog-demo">
+        <header><b>运行设置</b><button type="button">×</button></header>
+        <div class="body">
+          <p class="sub">按需调整权限、工具、语音与模型服务；写操作永远停在审批区。</p>
+          <div class="approval-demo">
+            <div class="top"><span class="pill yellow">等待审批</span><b>file.write</b></div>
+            <code>data/agent-workspace/scene-notes.md</code>
+            <div class="comp-row"><button class="btn btn-cyan small" type="button">批准一次</button><button class="btn btn-ghost small" type="button">拒绝</button></div>
+          </div>
+        </div>
+        <footer><span>写操作不会自动放行</span><button class="btn btn-primary small" type="button">完成</button></footer>
+      </div>
+    </div>
+
+    <div class="col-6 cel-card comp-block">
+      <h3>提示、工具与空状态 <small>FEEDBACK</small></h3>
+      <div style="display:grid;gap:9px;margin-bottom:12px">
+        <div class="toast-demo"><span class="dot"></span><span>群像已保存，角色卡会立即同步到新会话。</span></div>
+        <div class="toast-demo error"><span class="dot"></span><span>连接失败：请检查自定义服务商地址或访问令牌。</span></div>
+      </div>
+      <div class="tool-row"><i></i><b>worldbook.read</b><span>只读 · 检索世界书条目与命中位置</span></div>
+      <div class="tool-row"><i class="pink"></i><b>file.write</b><span>写入 · 需要流式审批</span></div>
+      <div class="tool-row"><i class="yellow"></i><b>browser.open</b><span>受控 Chrome · 仅公开地址</span></div>
+      <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
+        <img src="assets/loading-reel.svg" alt="" style="width:58px;height:58px">
+        <div><b style="display:block;font-size:12px">正在装载 Agent 工作台…</b><span class="sub">统一使用胶片卷 loading，避免每个面板各做一个转圈。</span></div>
+      </div>
+    </div>
+
+    <div class="col-12 cel-card comp-block">
+      <h3>来源与约束 <small>NOTES</small></h3>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px">
+        <div><span class="pill cyan">素材来源</span><p class="sub" style="margin-top:6px">本轮全部为原创 SVG；后续图片类素材导出 WebP 2x，保持在 <code>design/ui-kit/assets</code>，接入前不改 <code>web/</code>。</p></div>
+        <div><span class="pill pink">主题兼容</span><p class="sub" style="margin-top:6px">主色引用 <code>--cyan / --pink / --yellow / --paper</code>，不写死唯一主题色，现有 7 套主题可继续切换。</p></div>
+        <div><span class="pill yellow">动效</span><p class="sub" style="margin-top:6px">沿用 <code>--dur-fast .14s / --dur-base .18s / --dur-panel .22s</code>；支持 <code>prefers-reduced-motion</code>。</p></div>
+        <div><span class="pill paper">交互底线</span><p class="sub" style="margin-top:6px">键盘焦点、触控 24px/34px、对比度、窄屏抽屉和 Agent 右栏单列化，在接入阶段一起补。</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 视图：功能与面板地图 ===== -->
+<section class="view" id="view-map">
+  <div class="sec-head">
+    <div><p class="eyebrow">FEATURE MAP · UI SURFACE</p><h2>功能有多少，分别落在哪些面板？</h2></div>
+    <p>基于当前源码盘点：4 个界面载体 · 196 条 API 路由 · 8 个后台分区 · 6 个检查器页</p>
+  </div>
+
+  <div class="stat-strip">
+    <div class="stat"><b>04</b><span>界面载体：主舞台 / Agent / 后台 / 浏览器</span></div>
+    <div class="stat"><b>08</b><span>后台管理分区</span></div>
+    <div class="stat"><b>06</b><span>右侧检查器页签</span></div>
+    <div class="stat"><b>10+</b><span>Agent 停靠面板与弹窗</span></div>
+    <div class="stat"><b>196</b><span>API 路由（含 Agent / 创作 / 媒体）</span></div>
+  </div>
+
+  <div class="map-grid">
+    <div class="cel-card map-card">
+      <p class="kicker">01 / STAGE</p>
+      <h3>演出舞台（主界面）</h3>
+      <p class="lead">玩家停留时间最长的地方：角色、对话、场景和输入。默认不堆平台配置。</p>
+      <h4>顶栏与轨道</h4>
+      <div class="map-list"><span class="pill">品牌 / 当前场景</span><span class="pill">连接状态</span><span class="pill">Token 用量</span><span class="pill">主题</span><span class="pill">Agent 开关</span><span class="pill">后台</span></div>
+      <h4>左侧演员表</h4>
+      <div class="map-list"><span class="pill">角色筛选</span><span class="pill">会话切换</span><span class="pill">新会话</span><span class="pill">角色卡导入</span><span class="pill">Persona</span></div>
+      <h4>中间舞台</h4>
+      <div class="map-list"><span class="pill">场景条</span><span class="pill">流式对话</span><span class="pill">消息重生成</span><span class="pill">分支 / 快照</span><span class="pill">旁白 / 系统消息</span><span class="pill">附件</span><span class="pill">输入区</span><span class="pill">场景图</span></div>
+      <h4>右侧检查器（6 页签）</h4>
+      <div class="map-list"><span class="pill cyan">角色</span><span class="pill cyan">世界</span><span class="pill cyan">记忆</span><span class="pill cyan">心智</span><span class="pill cyan">预设</span><span class="pill cyan">工具</span></div>
+      <h4>本场目录 / 场景信息 / 幕间 / 设定师</h4>
+      <div class="map-list"><span class="pill">场景状态</span><span class="pill">记忆召回</span><span class="pill">世界书命中</span><span class="pill">运行占用</span><span class="pill">幕间</span><span class="pill">小说创作</span><span class="pill">研究笔记</span></div>
+    </div>
+
+    <div class="cel-card map-card agent">
+      <p class="kicker">02 / AGENT</p>
+      <h3>右侧常驻 Agent</h3>
+      <p class="lead">同一个主界面里的任务执行区，不是第二条独立产品线。</p>
+      <h4>任务与对话</h4>
+      <div class="map-list"><span class="pill">目标输入</span><span class="pill">附件 / 斜杠命令</span><span class="pill">队列 / 插话</span><span class="pill">停止 / 恢复</span><span class="pill">运行轨迹</span><span class="pill">回答面板</span><span class="pill">复制</span></div>
+      <h4>侧栏与历史</h4>
+      <div class="map-list"><span class="pill">角色切换</span><span class="pill">新任务</span><span class="pill">任务历史</span><span class="pill">搜索 / 删除</span><span class="pill">多 Agent 会诊</span><span class="pill">项目值守</span><span class="pill">团队工作板</span><span class="pill">事件 Agent</span></div>
+      <h4>输入区工具条</h4>
+      <div class="map-list"><span class="pill">模型座席</span><span class="pill">权限摘要</span><span class="pill">编程模式</span><span class="pill">工具计数</span><span class="pill">上下文计量</span><span class="pill">语音</span></div>
+      <h4>停靠与弹窗</h4>
+      <div class="map-list"><span class="pill yellow">内置浏览器分栏</span><span class="pill yellow">运行设置</span><span class="pill yellow">自定义服务商</span><span class="pill yellow">角色工作区</span><span class="pill yellow">MCP 管理 / 检查</span><span class="pill yellow">审批停靠</span><span class="pill yellow">多 Agent 会诊弹窗</span></div>
+    </div>
+
+    <div class="cel-card map-card backstage">
+      <p class="kicker">03 / BACKSTAGE</p>
+      <h3>后台管理</h3>
+      <p class="lead">世界观与角色资产的集中编辑层，用全屏 <code>#admin</code> 承载。</p>
+      <h4>8 个分区</h4>
+      <div class="map-list">
+        <span class="pill">角色库</span><span class="pill">群像</span><span class="pill">世界书</span><span class="pill">记忆</span><span class="pill">场景状态</span><span class="pill">预设</span><span class="pill">快捷与规则</span><span class="pill">扩展</span>
+      </div>
+      <h4>通用后台组件</h4>
+      <div class="map-list"><span class="pill cyan">分组导航</span><span class="pill cyan">列表 / 搜索</span><span class="pill cyan">编辑表单</span><span class="pill cyan">JSON 编辑</span><span class="pill cyan">导入 / 导出</span><span class="pill cyan">保存 / 恢复</span><span class="pill cyan">确认弹窗</span></div>
+      <h4>数据与运维能力</h4>
+      <div class="map-list"><span class="pill">备份 / 恢复</span><span class="pill">会话导出 / 导入</span><span class="pill">向量索引</span><span class="pill">扩展重载</span><span class="pill">快捷回复</span><span class="pill">正则规则</span></div>
+    </div>
+
+    <div class="cel-card map-card browser">
+      <p class="kicker">04 / BROWSER</p>
+      <h3>受控浏览器</h3>
+      <p class="lead">Agent 与玩家共用的 Chrome 会话，主界面右栏可嵌入。</p>
+      <h4>工具栏</h4>
+      <div class="map-list"><span class="pill">前进 / 后退</span><span class="pill">刷新</span><span class="pill">滚动</span><span class="pill">地址栏</span><span class="pill">系统打开</span></div>
+      <h4>画面与元素</h4>
+      <div class="map-list"><span class="pill">页面截图</span><span class="pill">坐标点击</span><span class="pill">元素列表</span><span class="pill">选中元素</span><span class="pill">填入文本</span><span class="pill">提交表单</span></div>
+      <h4>连接线</h4>
+      <div class="map-list"><span class="pill">Agent 自动操作</span><span class="pill">同源 iframe 嵌入</span><span class="pill">关闭受控 Chrome</span></div>
+    </div>
+  </div>
+
+  <div class="cel-card" style="margin-top:16px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
+      <div><p class="kicker" style="margin:0 0 3px">ASSET → UI</p><h3 class="hard-title" style="margin:0">素材接入位置（暂不接入，先确认口径）</h3></div>
+      <span class="pill yellow">下一步：确认后进 web/assets</span>
+    </div>
+    <div class="asset-map">
+      <div class="asset-use"><i></i><span><b>品牌标记</b> · 顶栏 / 空状态 / 加载页</span></div>
+      <div class="asset-use"><i style="background:var(--cyan)"></i><span><b>胶片角标</b> · 舞台顶栏 / EP 水印</span></div>
+      <div class="asset-use"><i style="background:var(--yellow)"></i><span><b>场景纸带</b> · 中间舞台场景条</span></div>
+      <div class="asset-use"><i></i><span><b>角色头像框</b> · 演员表 / 后台角色卡</span></div>
+      <div class="asset-use"><i style="background:var(--cyan)"></i><span><b>半调网点</b> · 面板 / 卡片底纹</span></div>
+      <div class="asset-use"><i style="background:var(--yellow)"></i><span><b>斜纹胶带</b> · 区块分隔 / 选中态</span></div>
+      <div class="asset-use"><i></i><span><b>空状态插画</b> · 对话空 / Agent 空 / 列表空</span></div>
+      <div class="asset-use"><i style="background:var(--cyan)"></i><span><b>胶片卷加载</b> · 生成 / 读取 / 探测</span></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+const views = ["style","stage","components","map"];
+const buttons = [...document.querySelectorAll("[data-view]")];
+function setView(name){
+  if(!views.includes(name)) name = "style";
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
+  buttons.forEach(b => b.classList.toggle("on", b.dataset.view === name));
+}
+const params = new URLSearchParams(location.search);
+if(params.get("shot") === "1") document.body.classList.add("shot");
+setView(params.get("view") || location.hash.replace("#","") || "style");
+buttons.forEach(b => b.addEventListener("click", () => {
+  const name = b.dataset.view;
+  history.replaceState(null, "", location.pathname + "?view=" + name);
+  setView(name);
+  window.scrollTo({top:0, behavior:"smooth"});
+}));
+</script>
+</body>
+</html>

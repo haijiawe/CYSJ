@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600" role="img" aria-label="速度线装饰">
+  <defs>
+    <radialGradient id="speed-fade" cx="82%" cy="18%" r="78%">
+      <stop offset="0" stop-color="#fff" stop-opacity=".9"/>
+      <stop offset=".65" stop-color="#fff" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="speed-mask">
+      <rect width="600" height="600" fill="url(#speed-fade)"/>
+    </mask>
+  </defs>
+  <g mask="url(#speed-mask)" stroke-linecap="round">
+    <g stroke="#74f0ff" opacity=".75">
+      <path d="M600 40 310 150M600 90 340 180M600 144 270 214M600 204 366 248M600 268 300 284M600 334 360 318M600 404 290 350" stroke-width="5"/>
+      <path d="M560 0 330 126M600 168 250 258M600 300 250 318M600 450 310 382M600 520 380 430" stroke-width="2"/>
+    </g>
+    <g stroke="#ff5c9e" opacity=".65">
+      <path d="M600 14 400 122M600 118 420 196M600 236 430 262M600 368 450 344M600 498 420 398M560 560 460 470" stroke-width="4"/>
+      <path d="M520 0 380 98M600 70 360 178M600 286 390 300M600 540 350 430" stroke-width="1.5"/>
+    </g>
+    <g stroke="#ffe066" opacity=".7">
+      <path d="M600 64 460 128M600 188 470 228M600 300 490 304M600 420 470 356" stroke-width="2.5"/>
+    </g>
+  </g>
+</svg>

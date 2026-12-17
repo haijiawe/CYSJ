@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 32" width="360" height="32" role="img" aria-label="斜纹胶带分隔">
+  <defs>
+    <pattern id="tape-stripes" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+      <rect width="16" height="16" fill="#ff5c9e"/>
+      <rect width="7" height="16" fill="#ffe066" opacity=".9"/>
+    </pattern>
+  </defs>
+  <path d="M12 4h336l-8 12 8 12H12l8-12Z" fill="#070b17" opacity=".5" transform="translate(4 4)"/>
+  <path d="M12 4h336l-8 12 8 12H12l8-12Z" fill="url(#tape-stripes)" stroke="#070b17" stroke-width="3" stroke-linejoin="round"/>
+</svg>
