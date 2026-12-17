@@ -12,8 +12,10 @@ import {
   reasoningOptionsFor,
   renderModelMenu,
   renderModelSeat,
+  renderProviders,
   roleDisplayName,
   roleProfile,
+  setModelSettingsTab,
   shortModel,
 } from "./agent-models.ts";
 import type { TeamRunResult } from "./agent-types.ts";
@@ -157,9 +159,11 @@ export function renderRoleSettings() {
     el.roleSettingsReset.disabled = state.roleSettingsSaving || followed;
   }
   if (el.roleSettingsStatus) {
-    el.roleSettingsStatus.textContent = "只影响 Agent 运行，不改角色卡。";
+    el.roleSettingsStatus.textContent =
+      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响 Agent 运行，不改角色卡。";
   }
   renderModelSeat();
+  renderProviders();
 }
 
 export function modelHintText(modelId: string) {
@@ -186,16 +190,37 @@ export async function refreshRoleSettings() {
   if (el.modelMenu && !el.modelMenu.hidden) renderModelMenu();
 
   // 目录类信息各自兜底，慢的那个只影响自己的面板。
-  const [models, server] = await Promise.all([
+  const [models, settings, providers, server] = await Promise.all([
     getJSON("/api/models").then((value) => ({ value, error: "" })).catch((err) => ({ value: null, error: errorMessage(err) })),
+    getJSON("/api/settings").catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; }),
+    getJSON("/api/agent/providers").catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; }),
     getJSON("/api/server").catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; }),
   ]);
   state.models = Array.isArray(models.value?.models) ? models.value.models : [];
   state.modelsError = models.error;
+  state.providers = providers && Array.isArray(providers.providers) ? providers : null;
   const serverContext = Number(server?.max_context);
   state.serverMaxContext = Number.isFinite(serverContext) && serverContext > 0 ? serverContext : 0;
+  const provider = String(settings?.provider || "").trim();
+  state.providerName = provider ? providerLabel(provider) : "模型网关";
+  state.providerBase = String(settings?.api_base || "").trim();
   updateRoleMenuMeta();
   renderRoleSettings();
+  renderProviders();
+}
+
+export function providerLabel(id: string) {
+  const labels: Record<string, string> = {
+    openai: "OpenAI",
+    deepseek: "DeepSeek",
+    moonshot: "Moonshot",
+    openrouter: "OpenRouter",
+    anthropic: "Anthropic",
+    gemini: "Gemini",
+    siliconflow: "SiliconFlow",
+    custom: "自定义服务",
+  };
+  return labels[id] || id;
 }
 
 export async function loadEventAgents() {
@@ -259,9 +284,12 @@ export async function saveEventAgents() {
   }
 }
 
-export function openRoleSettings() {
+export function openRoleSettings(tab: "providers" | "workspaces" = "providers") {
   if (!el.roleSettingsDialog) return;
   state.roleSettingsTarget = state.role;
+  state.providerEditing = null;
+  state.providerError = "";
+  setModelSettingsTab(tab);
   renderRoleSettings();
   el.roleSettingsDialog.showModal();
   void refreshRoleSettings();

@@ -23,9 +23,17 @@ import {
 } from "./agent-roles.ts";
 import {
   closeModelMenu,
+  deleteProvider,
+  editProvider,
   openModelMenu,
+  probeProvider,
   renderModelMenu,
+  renderProviderModels,
+  renderProviders,
   saveModelSeat,
+  saveProvider,
+  setModelSettingsTab,
+  structSyncProviderModels,
 } from "./agent-models.ts";
 import {
   addMcpServer,
@@ -422,7 +430,53 @@ export function bind(): void {
   });
   el.eventsReload?.addEventListener("click", () => void loadEventAgents());
   el.eventsSave?.addEventListener("click", () => void saveEventAgents());
-  el.roleSettingsBtn?.addEventListener("click", () => openRoleSettings());
+  el.roleSettingsBtn?.addEventListener("click", () => openRoleSettings("workspaces"));
+  for (const tab of el.modelSettingsTabs) {
+    tab.addEventListener("click", () => setModelSettingsTab(tab.dataset.modelSettingsTab === "workspaces" ? "workspaces" : "providers"));
+  }
+  // 添加服务商不再分档：点一下直接进自定义表单，地址与密钥自己填。
+  el.modelProviderAdd?.addEventListener("click", () => {
+    state.providerError = "";
+    editProvider(null);
+  });
+  el.modelProviderList?.addEventListener("click", (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-edit]");
+    if (!button) return;
+    const id = String(button.dataset.providerEdit || "");
+    const provider =
+      state.providers?.providers.find((item) => item.id === id) ||
+      (state.providers?.default.id === id ? state.providers.default : undefined);
+    if (provider) editProvider(provider);
+  });
+  el.providerCancel?.addEventListener("click", () => {
+    state.providerEditing = null;
+    state.providerError = "";
+    state.providerDeleteArmed = "";
+    if (el.providerDelete) el.providerDelete.textContent = "删除服务商";
+    renderProviders();
+  });
+  el.providerSave?.addEventListener("click", () => void saveProvider());
+  el.providerProbe?.addEventListener("click", () => void probeProvider());
+  el.providerDelete?.addEventListener("click", () => void deleteProvider());
+  el.providerModelAdd?.addEventListener("click", () => {
+    if (!state.providerEditing) return;
+    structSyncProviderModels();
+    state.providerEditing.models.push({ id: "", reasoning_levels: [], tool_call: true });
+    renderProviderModels();
+    renderProviders();
+    const rows = el.providerModels?.querySelectorAll<HTMLElement>("[data-provider-model-row]");
+    rows?.[rows.length - 1]?.querySelector<HTMLInputElement>('[data-provider-model-field="id"]')?.focus();
+  });
+  el.providerModels?.addEventListener("click", (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-model-remove]");
+    if (!button || !state.providerEditing) return;
+    structSyncProviderModels();
+    const index = Number(button.dataset.providerModelRemove || "-1");
+    if (index < 0) return;
+    state.providerEditing.models.splice(index, 1);
+    renderProviderModels();
+    renderProviders();
+  });
   el.closeRoleSettings?.addEventListener("click", () => el.roleSettingsDialog?.close());
   el.roleSettingsDialog?.addEventListener("click", (event: MouseEvent) => {
     if (event.target === el.roleSettingsDialog) el.roleSettingsDialog.close();

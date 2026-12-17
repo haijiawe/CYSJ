@@ -510,13 +510,70 @@
       <header class="dialog-head">
         <div>
           <p class="eyebrow">MODELS</p>
-          <h2 id="roleSettingsTitle">模型设置</h2>
-          <p>每个工作区可以单独选模型和思考强度；模型由次元世界服务端统一提供。</p>
+          <h2 id="roleSettingsTitle">模型与服务商</h2>
+          <p>添加自定义服务商和协议，再决定每个工作区用哪一个模型。</p>
         </div>
         <button class="icon-btn dialog-close" id="closeRoleSettings" type="button" aria-label="关闭">×</button>
       </header>
       <div class="dialog-body">
-        <section class="settings-section role-settings-section model-settings-section" id="modelWorkspacesPane">
+        <div class="model-settings-tabs" role="tablist" aria-label="模型设置">
+          <button class="model-settings-tab is-on" type="button" role="tab" aria-selected="true" data-model-settings-tab="providers">服务商</button>
+          <button class="model-settings-tab" type="button" role="tab" aria-selected="false" data-model-settings-tab="workspaces">工作区</button>
+        </div>
+
+        <section class="settings-section model-providers-pane" id="modelProvidersPane" role="tabpanel">
+          <p class="model-settings-intro">每个自定义服务商保存自己的协议、地址、密钥和模型。模型会出现在输入框右侧，选中后走对应服务商。</p>
+          <div class="provider-list" id="modelProviderList" role="list"></div>
+          <button class="provider-add" id="modelProviderAdd" type="button">＋ 添加服务商</button>
+          <div class="provider-editor" id="modelProviderEditor" hidden>
+            <div class="provider-editor-head">
+              <div>
+                <h3 id="providerEditorTitle">添加服务商</h3>
+                <p id="providerEditorSub">自定义 OpenAI 兼容、Anthropic 或 Gemini 端点</p>
+              </div>
+              <span class="model-source-pill" id="providerEditorBadge">新建</span>
+            </div>
+            <div class="provider-fields">
+              <label class="model-editor-field">
+                <span>名称</span>
+                <input id="providerName" type="text" autocomplete="off" spellcheck="false" placeholder="例如 我的中转站">
+              </label>
+              <label class="model-editor-field">
+                <span>ID <small>用于模型前缀</small></span>
+                <input id="providerId" type="text" autocomplete="off" spellcheck="false" placeholder="留空自动生成">
+              </label>
+              <label class="model-editor-field">
+                <span>协议</span>
+                <select id="providerProtocol"></select>
+              </label>
+              <label class="model-editor-field provider-field-wide">
+                <span>Base URL</span>
+                <input id="providerBase" type="url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1">
+              </label>
+              <label class="model-editor-field provider-field-wide">
+                <span>API Key <small id="providerKeyHint">留空不修改</small></span>
+                <input id="providerKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
+              </label>
+            </div>
+            <div class="provider-model-head">
+              <b>模型</b>
+              <span class="provider-model-count" id="providerModelCount">0 个</span>
+              <button class="btn small" id="providerProbe" type="button">探测模型</button>
+            </div>
+            <p class="provider-probe-status" id="providerProbeStatus"></p>
+            <div class="provider-model-list" id="providerModels"></div>
+            <button class="provider-model-add" id="providerModelAdd" type="button">＋ 添加模型</button>
+            <p class="role-settings-error" id="providerError" hidden></p>
+            <div class="provider-actions">
+              <button class="btn danger-text" id="providerDelete" type="button" hidden>删除服务商</button>
+              <span class="provider-actions-spacer"></span>
+              <button class="btn" id="providerCancel" type="button">取消</button>
+              <button class="btn primary" id="providerSave" type="button">保存</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-section role-settings-section model-settings-section" id="modelWorkspacesPane" role="tabpanel" hidden>
           <p class="model-settings-intro">改这里只影响之后启动的 Agent 运行。每个工作区可以单独选模型和思考强度；没有单独指定时跟随顶部全局模型。</p>
           <div class="model-role-list" id="modelRoleList" role="list"></div>
           <select class="model-target-hidden" id="roleSettingsTarget" tabindex="-1" aria-hidden="true"></select>

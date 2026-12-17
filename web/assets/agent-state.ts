@@ -13,6 +13,8 @@ import type {
   AgentModelInfo,
   AgentRolesResponse,
   ComposerAttachment,
+  ProviderDraft,
+  ProviderListResponse,
 } from './agent-shell.ts';
 import type { ComposerEditor } from './composer-editor.ts';
 import type { PendingSubmit, QueuedGoal, RunBody } from './agent-types.ts';
@@ -21,6 +23,13 @@ export const state = {
   role: "agent",
   roleSettings: null as AgentRolesResponse | null,
   roleSettingsTarget: "",
+  providers: null as ProviderListResponse | null,
+  settingsTab: "providers" as "providers" | "workspaces",
+  providerEditing: null as ProviderDraft | null,
+  providerBusy: false,
+  providerProbeBusy: false,
+  providerError: "",
+  providerDeleteArmed: "",
   models: [] as AgentModelInfo[],
   modelsError: "",
   modelMenuView: "root" as "root" | "model" | "effort",
@@ -28,6 +37,8 @@ export const state = {
   modelMenuSaving: false,
   modelMenuPending: "",
   modelMenuError: "",
+  providerName: "",
+  providerBase: "",
   roleSettingsSaving: false,
   streaming: false,
   streamText: "",
