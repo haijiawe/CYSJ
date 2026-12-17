@@ -8,8 +8,23 @@ pub(crate) async fn ask_model(
     messages: Vec<InMessage>,
     max_tokens: u32,
 ) -> Result<(String, Option<dimworld_llm::ChatUsage>), String> {
+    // 导演是推进场景的后台调用：模型设置里有独立「导演」工作区时优先使用，
+    // 没单独配置时保持旧行为（沿用本场演员低延迟模型与不推理档位）。
+    let profile =
+        crate::agent::resolve_agent_role_profile(api, Some("director")).unwrap_or_default();
+    let model = profile
+        .model
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(crate::ensemble::actor_model);
+    let reasoning_effort = Some(
+        profile
+            .reasoning_effort
+            .clone()
+            .unwrap_or_else(|| "none".to_string()),
+    );
     let request = ChatRequest {
-        model: super::ensemble::actor_model(),
+        model,
         messages,
         temperature: 0.65,
         top_p: 0.95,
@@ -22,7 +37,7 @@ pub(crate) async fn ask_model(
         dynatemp_range: 0.0,
         dynatemp_exponent: 1.0,
         logit_bias: Default::default(),
-        reasoning_effort: Some("none".to_string()),
+        reasoning_effort,
         stop: vec![],
         tools: vec![],
     };

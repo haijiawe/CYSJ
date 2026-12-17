@@ -556,7 +556,7 @@
         </section>
 
         <section class="settings-section role-settings-section model-settings-section" id="modelWorkspacesPane" role="tabpanel" hidden>
-          <p class="model-settings-intro">改这里只影响之后启动的 Agent 运行。通用工作区与角色列表分开配置；每个角色可以单独选模型和思考强度，没有单独指定时跟随顶部全局模型。</p>
+          <p class="model-settings-intro">改这里只影响对应工作区或角色之后的调用。通用工作区与角色列表分开配置；每个角色可以单独选模型和思考强度，没有单独指定时跟随顶部全局模型。</p>
           <div class="model-role-list" id="modelRoleList" role="list"></div>
           <select class="model-target-hidden" id="roleSettingsTarget" tabindex="-1" aria-hidden="true"></select>
           <div class="model-editor" id="roleSettingsFields">
@@ -586,7 +586,7 @@
         </section>
       </div>
       <footer class="dialog-foot">
-        <span class="muted" id="roleSettingsStatus">只影响 Agent 运行，不改角色卡。</span>
+        <span class="muted" id="roleSettingsStatus">只影响对应工作区或角色调用，不改角色卡。</span>
         <div class="dialog-actions" id="roleSettingsFooterActions">
           <button class="btn" id="roleSettingsReset" type="button">跟随全局</button>
           <button class="btn primary" id="roleSettingsSave" type="button">保存</button>

@@ -1,6 +1,6 @@
 //! Agent 工作区级模型配置。
 //!
-//! 每个工作区（通用 Agent、设定师等）都能保存模型、思路强度和活动上下文预算；
+//! 每个工作区（通用 Agent、设定师、导演等）都能保存模型、思路强度和活动上下文预算；
 //! 没有单独保存时回落到进程级全局模型。配置只影响 Agent 运行，
 //! 不改角色卡、演员模型或会话设置。
 
@@ -163,6 +163,7 @@ fn role_name(id: &str) -> String {
     match id {
         "agent" => "通用 Agent".to_string(),
         "creator" => "设定师".to_string(),
+        "director" => "导演".to_string(),
         other => other.to_string(),
     }
 }
@@ -175,7 +176,13 @@ fn role_view(
 ) -> AgentRoleView {
     let effective_model = profile
         .and_then(|profile| profile.model.clone())
-        .unwrap_or_else(|| state.engine.config.model.clone());
+        .unwrap_or_else(|| {
+            if id == "director" {
+                crate::ensemble::actor_model()
+            } else {
+                state.engine.config.model.clone()
+            }
+        });
     let source = if profile.and_then(|profile| profile.model.as_ref()).is_some() {
         "role".to_string()
     } else if global {
@@ -206,8 +213,14 @@ fn role_payload(state: &ApiState, settings: &AgentRoleSettings) -> Value {
         settings.roles.get("creator"),
         false,
     ));
+    roles.push(role_view(
+        state,
+        "director",
+        settings.roles.get("director"),
+        false,
+    ));
     for id in settings.roles.keys() {
-        if id != "creator" && id != "agent" {
+        if id != "creator" && id != "agent" && id != "director" {
             roles.push(role_view(state, id, settings.roles.get(id), false));
         }
     }
@@ -288,5 +301,10 @@ mod tests {
     fn role_id_rejects_path_like_values() {
         assert!(role_id("../creator").is_err());
         assert_eq!(role_id("creator").unwrap(), "creator");
+    }
+
+    #[test]
+    fn role_name_keeps_director_workspace_label() {
+        assert_eq!(super::role_name("director"), "导演");
     }
 }

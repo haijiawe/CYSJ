@@ -44,7 +44,7 @@ const MIND_JOB_BUDGET: Duration = Duration::from_secs(12);
 /// 默认给演员换低延迟模型，部署时可用 DIMWORLD_ACTOR_MODEL 覆盖。
 const DEFAULT_ACTOR_MODEL: &str = "workbuddy-ai/deepseek-v4.1-flash";
 
-pub(super) fn actor_model() -> String {
+pub(crate) fn actor_model() -> String {
     std::env::var("DIMWORLD_ACTOR_MODEL")
         .ok()
         .map(|value| value.trim().to_string())

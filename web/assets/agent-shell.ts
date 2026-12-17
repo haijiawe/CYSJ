@@ -111,6 +111,7 @@ export interface ProviderDraft {
 export const ROLE_META: Record<string, { name: string; avatar: string }> = {
   agent: { name: "通用 Agent", avatar: "通" },
   creator: { name: "设定师", avatar: "设" },
+  director: { name: "导演", avatar: "导" },
 };
 export const REASONING_LABELS: Record<string, string> = {
   none: "不推理",

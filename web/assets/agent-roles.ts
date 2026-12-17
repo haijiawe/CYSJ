@@ -31,7 +31,7 @@ function roleMetaFor(role: string) {
 
 function baseRoleViews(): AgentRoleView[] {
   const fromServer = state.roleSettings?.roles || [];
-  return (["agent", "creator"] as const).map((id) => {
+  return (["agent", "creator", "director"] as const).map((id) => {
     const existing = fromServer.find((item) => item.id === id);
     if (existing) return existing;
     return {
@@ -223,7 +223,7 @@ export function renderRoleSettings() {
   }
   if (el.roleSettingsStatus) {
     el.roleSettingsStatus.textContent =
-      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响 Agent 运行，不改角色卡。";
+      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应工作区或角色调用，不改角色卡。";
   }
   renderModelSeat();
   renderProviders();

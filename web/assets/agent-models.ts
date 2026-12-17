@@ -708,7 +708,7 @@ function setModelSettingsTab(tab: "providers" | "workspaces") {
   if (el.roleSettingsFooterActions) el.roleSettingsFooterActions.hidden = tab !== "workspaces";
   if (el.roleSettingsStatus) {
     el.roleSettingsStatus.textContent =
-      tab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响 Agent 运行，不改角色卡。";
+      tab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应工作区或角色调用，不改角色卡。";
   }
   if (tab === "providers") renderProviders();
 }
