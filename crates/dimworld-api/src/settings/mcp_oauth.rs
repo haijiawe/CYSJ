@@ -476,7 +476,7 @@ pub(super) fn oauth_page(ok: bool, title: &str, message: &str) -> Html<String> {
 <div style="width:10px;height:10px;border-radius:50%;background:{accent};margin-bottom:18px"></div>
 <h1 style="font-size:22px;margin:0 0 10px">{title}</h1>
 <p style="margin:0 0 22px;color:#b9b5c9">{message}</p>
-<a href="/agent.html" style="color:{accent}">返回 Agent 工作台</a>
+<a href="/?agent=1" style="color:{accent}">返回 Agent 工作台</a>
 <script>if ({ok}) setTimeout(function () {{ try {{ window.close(); }} catch (e) {{}} }}, 1200);</script>
 </main></body></html>"#,
         title = html_escape(title),

@@ -10,7 +10,7 @@
 - 入口：
   - 进程入口：`crates/dimworld-cli/src/main.rs`
   - HTTP 路由装配：`crates/dimworld-api/src/router.rs`；`crates/dimworld-api/src/lib.rs` 暴露 `router()` 与 `ApiState`
-  - 页面入口：`web/index.html`、`web/agent.html`、`web/backstage.html`；前端源码入口为 `web/assets/app.ts`、`web/assets/agent.ts`、`web/assets/backstage/main.ts`
+  - 页面入口：`web/index.html`、`web/backstage.html`、`web/browser.html`；Agent 不是独立页面，其标记片段在 `web/agent-shell.html`，只由主界面右侧常驻 Agent 装载（旧 `/agent`、`/agent.html` 重定向到 `/?agent=1`）；前端源码入口为 `web/assets/app.ts`、`web/assets/agent.ts`、`web/assets/backstage/main.ts`
 - 常用命令（均已在本机运行并确认退出码为 0）：
   - 安装依赖：`cargo fetch --locked --offline`
   - 启动参数检查：`cargo run -p dimworld-cli -- --help`

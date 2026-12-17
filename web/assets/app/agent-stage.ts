@@ -1,14 +1,14 @@
 import { EVENTS } from "../events.ts";
-// 在主舞台内打开 Agent，而不是跳到独立页面。
+// 在主舞台内打开 Agent，不提供独立页面。
 //
-// 页面主体仍由 /agent 提供，避免两套表单/审批逻辑漂移；这里只把
-// `.agent-shell` 取回来放进舞台层，再把样式与脚本按需启用。
+// 标记片段由 /agent-shell.html 提供，只把 `.agent-shell` 取回来放进主舞台右侧层，
+// 再把样式与脚本按需启用，避免两套表单/审批逻辑漂移。
 import { $ } from "./dom.ts";
 import { closeStageOverlays } from "./shell.ts";
 import { errorMessage } from "./api.ts";
 
 
-const AGENT_URL = new URL("../../agent", import.meta.url).toString();
+const AGENT_URL = new URL("../../agent-shell.html", import.meta.url).toString();
 const STYLES_ID = "agentStyles";
 // 右栏加载已构建的 Agent bundle；不带手写版本号，静态资源策略会让浏览器每次校验新鲜度。
 // 不能直接 import agent.ts：生产目录只发布 dist，不发布源码，动态 import 会 404。
@@ -184,10 +184,7 @@ function showLoading() {
   note.className = "agent-stage-loading";
   const text = document.createElement("p");
   text.textContent = "正在装载 Agent 工作台…";
-  const fallback = document.createElement("a");
-  fallback.href = "./agent";
-  fallback.textContent = "一直停在这里？在独立页面打开";
-  note.append(text, fallback);
+  note.append(text);
   stage.replaceChildren(note);
 }
 
@@ -200,13 +197,14 @@ function loadShell() {
   shellPromise = (async () => {
     const response = await fetch(AGENT_URL, {
       credentials: "same-origin",
+      cache: "no-cache",
       headers: { accept: "text/html" },
     });
-    if (!response.ok) throw new Error(`Agent 页面返回 ${response.status}`);
+    if (!response.ok) throw new Error(`Agent 片段返回 ${response.status}`);
     const html = await response.text();
     const doc = new DOMParser().parseFromString(html, "text/html");
     const shell = doc.querySelector(".agent-shell");
-    if (!shell) throw new Error("Agent 页面缺少 .agent-shell");
+    if (!shell) throw new Error("Agent 片段缺少 .agent-shell");
     shell.querySelector(".agent-topbar")?.remove();
     document.adoptNode(shell);
     stage.replaceChildren(shell);
@@ -214,6 +212,7 @@ function loadShell() {
     if (headActions) {
       const browser = document.createElement("button");
       browser.type = "button";
+      browser.id = "agentBrowserToggle";
       browser.className = "ghost-btn agent-stage-browser-btn";
       browser.textContent = "浏览器";
       browser.title = "打开/收起内置浏览器";
@@ -256,10 +255,9 @@ function showError(message: string) {
   box.className = "agent-stage-error";
   const text = document.createElement("p");
   text.textContent = `Agent 工作台装载失败：${message}`;
-  const fallback = document.createElement("a");
-  fallback.href = "./agent";
-  fallback.textContent = "在独立页面打开";
-  box.append(text, fallback);
+  const hint = document.createElement("p");
+  hint.textContent = "请刷新页面重试。";
+  box.append(text, hint);
   stage.replaceChildren(box);
 }
 
@@ -389,8 +387,11 @@ export function initAgentStage() {
 
   // 入口链接即使还没被脚本接管，也先落回主舞台的 ?agent=1，而不是跳到
   // 独立 /agent 页。脚本启动后在这里自动打开右栏，并把参数从地址栏清掉。
-  if (new URLSearchParams(location.search).get("agent") === "1") {
-    history.replaceState(null, "", `${location.pathname}${location.hash}`);
+  const params = new URLSearchParams(location.search);
+  if (params.get("agent") === "1") {
+    params.delete("agent");
+    const query = params.toString();
+    history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
     openAgent();
   } else if (isDesktopLayout()) {
     // 桌面端进入即常驻右侧；移动端仍按需打开。

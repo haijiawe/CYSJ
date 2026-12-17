@@ -9,7 +9,7 @@ node tools/browser-smoke.mjs --base http://127.0.0.1:8081
 它用 headless Chrome/Edge + CDP，覆盖：
 
 - 主工作台加载、发送一轮、刷新后持久化、后台标签；
-- `/agent` 页面、工具计数、右侧内置浏览器分栏打开/iframe 加载/关闭；
+- 主界面右侧常驻 Agent（旧 `/agent` 重定向到 `/?agent=1`）、工具计数、右侧内置浏览器分栏打开/iframe 加载/关闭；
 - 独立 `/browser` 页面的地址栏、元素列表和状态区；
 - 390×844 窄屏无横向溢出；
 - TTS/ASR 可用的实例上，用 Chrome 假麦克风真实点开/关闭语音按钮。Linux CI 没有宿主媒体服务时会标记跳过，不假报通过。

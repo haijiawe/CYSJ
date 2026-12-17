@@ -7,7 +7,7 @@ TypeScript 源码 + esbuild 的静态前端。页面加载构建后的原生 ES 
 | 文件 | 负责什么 |
 | --- | --- |
 | `index.html` | 主工作台：角色、会话、舞台视图、生成与设置 |
-| `agent.html` | Agent 工作台：对话、运行轨迹、内置浏览器分栏 |
+| `agent-shell.html` | Agent 工作台标记片段：只由主界面右侧常驻 Agent 装载，不独立成页 |
 | `backstage.html` | 后台：角色库、世界书、服务设置、导入导出 |
 | `browser.html` | 独立内置浏览器页 |
 | `ui-layout.html` | 布局预览/验收页，不接生产数据 |

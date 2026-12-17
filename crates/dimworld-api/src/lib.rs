@@ -1215,11 +1215,9 @@ async fn backstage_page(
     page_with_versions(&state.web_dir, "backstage.html", &headers).await
 }
 
-async fn agent_page(
-    State(state): State<Arc<ApiState>>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    page_with_versions(&state.web_dir, "agent.html", &headers).await
+/// 旧的独立 Agent 入口不再单独成页，统一回到主舞台右侧常驻 Agent。
+async fn agent_entry_redirect() -> Redirect {
+    Redirect::to("./?agent=1")
 }
 
 async fn browser_page(

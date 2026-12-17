@@ -299,14 +299,18 @@ async function main() {
     assert(health.data.ok === true, 'health.ok 不是 true');
     const root = await request('GET', '/');
     assert(root.status === 200 && root.bytes.length > 1000, '首页为空');
-    const agent = await request('GET', '/agent');
-    const html = agent.bytes.toString('utf8');
-    assert(agent.status === 200, 'agent 页面不是 200');
-    assert(html.includes('id="agentProfile"'), 'agent 页面缺少 id="agentProfile"');
+    const legacy = await fetch(`${base}/agent`, { redirect: 'manual' });
+    const legacyLocation = legacy.headers.get('location') || '';
+    assert([301, 302, 303, 307, 308].includes(legacy.status), `旧 /agent 未重定向：HTTP ${legacy.status}`);
+    assert(legacyLocation.endsWith('/?agent=1'), `旧 /agent 重定向目标不对：${legacyLocation}`);
+    const shell = await request('GET', '/agent-shell.html');
+    const html = shell.bytes.toString('utf8');
+    assert(shell.status === 200, 'agent-shell.html 不是 200');
+    assert(html.includes('id="agentProfile"'), 'agent-shell.html 缺少 id="agentProfile"');
+    assert(!html.includes('<script'), 'agent-shell.html 不应包含独立页面脚本标签');
     const script = await request('GET', '/assets/dist/agent.bundle.js');
     assert(script.status === 200 && script.bytes.length > 1000, 'agent.bundle.js 不可用');
-    assert(html.includes('assets/dist/agent.bundle.js'), 'agent 页面未引用 agent.bundle.js');
-    return 'health + / + /agent + agent.bundle.js';
+    return 'health + / + /agent 重定向 + agent-shell 片段 + agent.bundle.js';
   });
 
   await step(`工具目录与画像${expectedTools ? `（期望 ${expectedTools}）` : ''}`, async () => {
