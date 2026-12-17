@@ -37,7 +37,7 @@
               <button class="agent-role-btn" id="agentRoleBtn" type="button" data-role-trigger
                 aria-haspopup="menu" aria-controls="agentRoleMenu" aria-expanded="false"
                 title="切换内置 Agent 或扮演角色" aria-label="切换内置 Agent 或扮演角色，当前：通用 Agent">
-                <span class="agent-role-avatar" data-role-avatar aria-hidden="true">通</span>
+                <span class="agent-role-avatar" data-role-avatar aria-hidden="true">✦</span>
                 <span class="agent-role-name" data-role-name>通用 Agent</span>
                 <span class="agent-role-caret" aria-hidden="true">⌄</span>
               </button>
@@ -69,14 +69,24 @@
           <p class="muted">还没有任务记录。</p>
         </div>
         <div class="sidebar-foot">
-          <button class="side-link" id="agentTeamBtn" type="button">多 Agent 会诊</button>
-          <button class="side-link watch-entry" id="agentWatchBtn" type="button">
-            项目值守<span class="watch-entry-badge">审批</span>
-          </button>
-          <button class="side-link" id="agentBoardBtn" type="button">团队工作板</button>
-          <button class="side-link" id="agentEventsBtn" type="button">事件 Agent</button>
-          <button class="side-link" type="button" data-open-settings="run">运行设置</button>
-          <button class="side-link" type="button" data-open-settings="tools">工具目录</button>
+          <div class="sidebar-foot-group">
+            <span class="sidebar-foot-label">内置 Agent</span>
+            <div class="sidebar-foot-links">
+              <button class="side-link" id="agentTeamBtn" type="button">多 Agent 会诊</button>
+              <button class="side-link watch-entry" id="agentWatchBtn" type="button">
+                项目值守<span class="watch-entry-badge">审批</span>
+              </button>
+              <button class="side-link" id="agentEventsBtn" type="button">事件 Agent</button>
+            </div>
+          </div>
+          <div class="sidebar-foot-group">
+            <span class="sidebar-foot-label">工具</span>
+            <div class="sidebar-foot-links">
+              <button class="side-link" id="agentBoardBtn" type="button">团队工作板</button>
+              <button class="side-link" type="button" data-open-settings="run">运行设置</button>
+              <button class="side-link" type="button" data-open-settings="tools">工具目录</button>
+            </div>
+          </div>
           <span class="sidebar-local"><i aria-hidden="true"></i>本地</span>
         </div>
       </aside>

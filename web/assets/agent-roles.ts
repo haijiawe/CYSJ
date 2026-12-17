@@ -127,9 +127,14 @@ export function renderRoleSettings() {
     const cardHtml = (item: AgentRoleView) => {
       const effective = String(item.effective_model || globalModelName());
       const followed = !item.model;
-      return `<button class="model-role-card ${item.id === role ? "is-on" : ""}" type="button"
+      const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
+      const builtin = builtinIds.includes(item.id);
+      const avatar = builtin
+        ? roleMetaFor(item.id).avatar
+        : collectionInitial(item.name || item.id);
+      return `<button class="model-role-card${builtin ? " is-builtin" : ""} ${item.id === role ? "is-on" : ""}" type="button"
           data-role-card="${escapeHtml(item.id)}" aria-pressed="${item.id === role}">
-          <span class="model-role-avatar" aria-hidden="true">${escapeHtml(collectionInitial(item.name || item.id))}</span>
+          <span class="model-role-avatar" aria-hidden="true">${escapeHtml(avatar)}</span>
           <span class="model-role-copy">
             <b>${escapeHtml(item.name || item.id)}</b>
             <small>${escapeHtml(shortModel(effective))} · ${escapeHtml(effortLabel(item.reasoning_effort))}</small>
@@ -478,7 +483,8 @@ export function setRole(role: string) {
   if (el.newChatLabel) el.newChatLabel.textContent = creator ? "新 Agent 任务" : "新任务";
   el.newChatBtn?.setAttribute("title", creator ? "新建通用 Agent 任务" : "新建任务");
   const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
-  const kindLabel = builtinIds.includes(nextRole) ? "内置 Agent" : "角色扮演";
+  const nextBuiltin = builtinIds.includes(nextRole);
+  const kindLabel = nextBuiltin ? "内置 Agent" : "角色扮演";
   document.querySelectorAll<HTMLElement>(".sidebar-workspace-label").forEach((label) => {
     label.textContent = kindLabel;
   });
@@ -487,6 +493,7 @@ export function setRole(role: string) {
     const { trigger, avatar, name } = roleParts(picker);
     if (!trigger) return;
     trigger.classList.toggle("is-creator", creator);
+    trigger.classList.toggle("is-builtin", nextBuiltin);
     trigger.setAttribute("aria-label", `切换内置 Agent 或扮演角色，当前：${meta.name}`);
     if (avatar) avatar.textContent = meta.avatar;
     if (name) name.textContent = meta.name;
