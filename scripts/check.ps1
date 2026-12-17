@@ -30,16 +30,7 @@ function Step([string]$name, [scriptblock]$body) {
 Step 'cargo fmt --check' { cargo fmt --all -- --check }
 Step 'cargo check' { cargo check --workspace --all-targets }
 Step 'cargo clippy' { cargo clippy --workspace --all-targets -- -D warnings }
-Step 'portable manifests' {
-    $bad = Select-String -Path crates\*\Cargo.toml, examples\*\Cargo.toml -Pattern 'workspace = true' -ErrorAction SilentlyContinue
-    if ($bad) {
-        $bad | ForEach-Object { Write-Host $_.Path }
-        Write-Host '可复用 crate 不能继承 workspace'
-        $global:LASTEXITCODE = 1
-    } else {
-        $global:LASTEXITCODE = 0
-    }
-}
+Step 'check-architecture' { node tools/check-architecture.mjs }
 Step 'cargo test' { cargo test --workspace }
 
 if (-not $Fast) {
@@ -60,6 +51,8 @@ if (-not $Fast) {
         node tests/agent-history-label.test.mjs
         if ($LASTEXITCODE -ne 0) { return }
         node tests/html-escape.test.mjs
+        if ($LASTEXITCODE -ne 0) { return }
+        node tests/text-expressions.test.mjs
     }
     if (-not $SkipBundle) {
         Step 'build bundles' {

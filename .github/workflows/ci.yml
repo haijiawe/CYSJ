@@ -38,12 +38,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Check portable manifests
-        run: |
-          if grep -R "workspace = true" crates examples --include=Cargo.toml; then
-            echo "可复用 crate 不能继承 workspace，否则单层复制到别的项目会解析失败"
-            exit 1
-          fi
+      - name: Check architecture
+        run: node tools/check-architecture.mjs
 
       - name: Test
         run: cargo test --workspace
@@ -72,6 +68,9 @@ jobs:
 
       - name: Test frontend HTML escaping
         run: node tests/html-escape.test.mjs
+
+      - name: Test frontend text expressions
+        run: node tests/text-expressions.test.mjs
 
       - name: Check frontend module graph
         run: node --experimental-vm-modules tools/check-esm.mjs

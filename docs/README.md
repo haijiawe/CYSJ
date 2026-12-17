@@ -1,6 +1,6 @@
 # 文档索引
 
-给第一次接手仓库的人：实际使用先读 [`使用说明.md`](使用说明.md)，开发接手再读根目录 [`README.md`](../README.md) 和 [`CONTRIBUTING.md`](../CONTRIBUTING.md)，再按任务查下面。
+给第一次接手仓库的人：实际使用先读 [`使用说明.md`](使用说明.md)，开发接手先读根目录 [`AGENTS.md`](../AGENTS.md)、[`README.md`](../README.md) 和 [`CONTRIBUTING.md`](../CONTRIBUTING.md)，再按任务查下面。
 
 ## 使用
 
@@ -8,6 +8,7 @@
 
 ## 架构与接入
 
+- [`adr/`](adr/README.md)：架构决策记录；[`0001-architecture-baseline.md`](adr/0001-architecture-baseline.md) 固定单用户本地优先定位、Rust crate 依赖方向与前端构建边界。
 - [`共享层与协议架构.md`](共享层与协议架构.md)：Rust 服务、前端、模型协议的分层。
 - [`共享层接入指南.md`](共享层接入指南.md)：把 `dimworld-api` 嵌进已有服务。
 - [`接入交接清单.md`](接入交接清单.md)：交接前要确认的接口、数据和部署项。

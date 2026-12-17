@@ -4,6 +4,8 @@
 
 当前仓库是**单用户、单实例、本地优先**的 Rust 角色扮演工作台。不要按多租户 SaaS 的假设改架构；多租户网关、RBAC、`/metrics` 已从当前代码移除。
 
+通用规则与硬红线维护在根目录 [`AGENTS.md`](AGENTS.md)，长期架构决策见 [`docs/adr/`](docs/adr/README.md)；本文件补充本地开发与贡献流程。
+
 ## 1. 本地启动
 
 ### 依赖
@@ -59,8 +61,10 @@ cargo run -p dimworld-cli -- `
 | `web/assets/dist` | esbuild 产物，只由脚本生成 | 手写代码 |
 | `web/backstage.html` | 后台入口，跳到主舞台 `#admin/*` | 独立后台前端 |
 | `docs/` | 架构、接入、评测、设计说明 | 临时笔记 |
+| `docs/adr/` | 架构决策记录（状态、日期、取舍与验收） | 未落地的讨论稿 |
+| `AGENTS.md` | 唯一通用 AI/人工规则事实源；薄适配层只做指针 | 按工具复制的第二份规则 |
 
-前端入口是 `web/index.html`，主 bundle 是 `web/assets/dist/app.bundle.js`。改了 `web/assets/app/*.js` 或 `web/assets/*.css` 后，必须重新跑 `web/build-bundles.ps1`；直接改 bundle 会在下一次构建被覆盖。
+前端入口是 `web/index.html`，主 bundle 是 `web/assets/dist/app.bundle.js`。改了 `web/assets/app/*.ts` 或 `web/assets/*.css` 后，必须重新跑 `web/build-bundles.ps1`；直接改 bundle 会在下一次构建被覆盖。
 
 ## 3. 分支与提交
 
@@ -91,6 +95,7 @@ cargo test --workspace --offline
 node tests/sse.test.mjs
 node --experimental-vm-modules tools/check-esm.mjs
 node tools/check-boundary.mjs
+node tools/check-architecture.mjs
 node tools/check-openapi-routes.mjs
 cd web; npm run typecheck; cd ..
 powershell -ExecutionPolicy Bypass -File web/build-bundles.ps1

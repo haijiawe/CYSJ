@@ -117,6 +117,7 @@ node tests/agent-history-label.test.mjs
 node tests/html-escape.test.mjs
 node --experimental-vm-modules tools/check-esm.mjs
 node tools/check-boundary.mjs
+node tools/check-architecture.mjs
 node tools/check-unsafe-comments.mjs
 node tools/check-openapi-routes.mjs
 node tools/check-css-colors.mjs
@@ -179,9 +180,9 @@ cargo run -p prompt-only-example  # 只构建提示词，不起服务
 
 ## 9. 开发与贡献
 
-首次接手、提 PR 或继续推进 GitHub 版本，先读 [`CONTRIBUTING.md`](CONTRIBUTING.md)。全部文档入口见 [`docs/README.md`](docs/README.md)。
+首次接手、提 PR 或继续推进 GitHub 版本，先读根目录 [`AGENTS.md`](AGENTS.md)（项目唯一通用规则事实源）与 [`CONTRIBUTING.md`](CONTRIBUTING.md)。全部文档入口见 [`docs/README.md`](docs/README.md)，长期架构决策见 [`docs/adr/`](docs/adr/README.md)。
 
-- 后端分层与改动边界：`crates/dimworld-api` 只做 HTTP/鉴权/编排，领域模型在 `dimworld-domain`，落盘在 `dimworld-store`，提示词在 `dimworld-core` / `dimworld-prompt`。
+- 后端分层与改动边界：`crates/dimworld-api` 只做 HTTP/鉴权/编排，领域模型在 `dimworld-domain`，落盘在 `dimworld-store`，提示词在 `dimworld-core` / `dimworld-prompt`；crate 依赖方向由 `node tools/check-architecture.mjs` 校验。
 - 前端源码在 `web/assets/app`，构建产物在 `web/assets/dist`；改源码后必须跑 `web/build-bundles.ps1`，不要手改 bundle。
 - 小说导入的设计、分块预算、落盘回滚和已知限制：[`docs/小说导入与改编.md`](docs/小说导入与改编.md)。
 - 设定师与成团边界：[`docs/驻团编剧设计.md`](docs/驻团编剧设计.md)。
