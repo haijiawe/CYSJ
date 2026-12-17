@@ -294,6 +294,12 @@ pub async fn run_agent_team(
             ));
         }
     }
+    let team_profile = resolve_agent_role_profile(&state, Some("team"))?;
+    let team_model = team_profile
+        .model
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| state.engine.config.model.clone());
     let max_steps = body.max_steps.unwrap_or(5).clamp(1, 12);
     let max_tool_calls = (max_steps * 2).min(12);
     let profile = body.profile.unwrap_or(AgentToolProfile::General);
@@ -322,11 +328,10 @@ pub async fn run_agent_team(
     };
     let mut members = Vec::with_capacity(roles.len());
     for role in &roles {
-        let planner = LayeredPlanner::new(
-            Arc::clone(&state.engine.model),
-            state.engine.config.model.clone(),
-        )
-        .with_limits(900, 0.2);
+        let planner = LayeredPlanner::new(Arc::clone(&state.engine.model), team_model.clone())
+            .with_limits(900, 0.2)
+            .with_reasoning_effort(team_profile.reasoning_effort.clone())
+            .with_context_budget(team_profile.max_context);
         members.push(
             TeamMember::new(
                 role.name.trim(),
@@ -365,7 +370,7 @@ pub async fn run_agent_team(
             .collect::<Vec<_>>()
             .join("\n\n");
         let request = ChatRequest {
-            model: state.engine.config.model.clone(),
+            model: team_model.clone(),
             messages: vec![
                 InMessage::new(
                     "system",
@@ -387,7 +392,7 @@ pub async fn run_agent_team(
             dynatemp_range: 0.0,
             dynatemp_exponent: 1.0,
             logit_bias: std::collections::BTreeMap::new(),
-            reasoning_effort: None,
+            reasoning_effort: team_profile.reasoning_effort.clone(),
             stop: Vec::new(),
             tools: Vec::new(),
         };

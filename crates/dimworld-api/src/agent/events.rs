@@ -220,7 +220,13 @@ async fn run_event_agent(
             .chat_id
             .clone()
             .or_else(|| Some(context.chat_id.clone())),
-        role: event.role.clone(),
+        // 订阅里显式指定角色就沿用它；没写或留空时使用内置「事件 Agent」工作区配置。
+        role: event
+            .role
+            .clone()
+            .map(|role| role.trim().to_string())
+            .filter(|role| !role.is_empty())
+            .or_else(|| Some("event".into())),
     };
     let prepared = prepare_run(state, request, false).await?;
     let super::PreparedAgentRun {

@@ -963,10 +963,10 @@ async fn run_task(
             AgentToolProfile::Watch
         }),
         history: Vec::new(),
-        // 项目值守不是角色 Agent：不绑定 actor / chat / role。
+        // 项目值守不是角色扮演 Agent：不绑定 actor / chat，只用独立的内置工作区配置。
         actor_id: None,
         chat_id: None,
-        role: None,
+        role: Some("watch".into()),
     };
     // 可写任务必须挂审批通道；只读任务没有写工具，不需要等待审批。
     let prepared = match prepare_run(state, request, write_mode).await {

@@ -493,14 +493,14 @@
         <div>
           <p class="eyebrow">MODELS</p>
           <h2 id="roleSettingsTitle">模型与服务商</h2>
-          <p>添加自定义服务商和协议，再分别决定工作区和每个角色用哪一个模型。</p>
+          <p>添加自定义服务商和协议，再分别决定内置 Agent 和每个角色用哪一个模型。</p>
         </div>
         <button class="icon-btn dialog-close" id="closeRoleSettings" type="button" aria-label="关闭">×</button>
       </header>
       <div class="dialog-body">
         <div class="model-settings-tabs" role="tablist" aria-label="模型设置">
           <button class="model-settings-tab is-on" type="button" role="tab" aria-selected="true" data-model-settings-tab="providers">服务商</button>
-          <button class="model-settings-tab" type="button" role="tab" aria-selected="false" data-model-settings-tab="workspaces">工作区</button>
+          <button class="model-settings-tab" type="button" role="tab" aria-selected="false" data-model-settings-tab="workspaces">Agent 与角色</button>
         </div>
 
         <section class="settings-section model-providers-pane" id="modelProvidersPane" role="tabpanel">
@@ -556,7 +556,7 @@
         </section>
 
         <section class="settings-section role-settings-section model-settings-section" id="modelWorkspacesPane" role="tabpanel" hidden>
-          <p class="model-settings-intro">改这里只影响对应工作区或角色之后的调用。通用工作区与角色列表分开配置；每个角色可以单独选模型和思考强度，没有单独指定时跟随顶部全局模型。</p>
+          <p class="model-settings-intro">改这里只影响对应内置 Agent 或角色之后的调用。内置 Agent 与角色列表分开配置；各自可以单独选模型和思考强度，没有单独指定时按各自默认回落。</p>
           <div class="model-role-list" id="modelRoleList" role="list"></div>
           <select class="model-target-hidden" id="roleSettingsTarget" tabindex="-1" aria-hidden="true"></select>
           <div class="model-editor" id="roleSettingsFields">
@@ -586,7 +586,7 @@
         </section>
       </div>
       <footer class="dialog-foot">
-        <span class="muted" id="roleSettingsStatus">只影响对应工作区或角色调用，不改角色卡。</span>
+        <span class="muted" id="roleSettingsStatus">只影响对应内置 Agent 或角色调用，不改角色卡。</span>
         <div class="dialog-actions" id="roleSettingsFooterActions">
           <button class="btn" id="roleSettingsReset" type="button">跟随全局</button>
           <button class="btn primary" id="roleSettingsSave" type="button">保存</button>
@@ -601,7 +601,7 @@
         <div>
           <p class="eyebrow">EVENT AGENTS</p>
           <h2 id="agentEventsTitle">事件 Agent</h2>
-          <p>聊天完成后触发一次后台 Agent；它复用对应角色的模型、思路强度和上下文，不会常驻进程。</p>
+          <p>聊天完成后触发一次后台 Agent；默认使用内置「事件 Agent」模型配置，订阅里指定 role 时改用对应内置 Agent 或角色的配置，不会常驻进程。</p>
         </div>
         <button class="icon-btn dialog-close" id="closeAgentEvents" type="button" aria-label="关闭">×</button>
       </header>
@@ -611,7 +611,7 @@
             <h3>订阅清单</h3>
             <span>JSON 数组</span>
           </div>
-          <p class="role-settings-note">字段：id / label / enabled / event（chat.done 或 chat.user）/ goal / role / system / chat_id / actor_id。goal 支持 {{text}}、{{user_input}}、{{chat_id}}、{{actor_id}}。</p>
+          <p class="role-settings-note">字段：id / label / enabled / event（chat.done 或 chat.user）/ goal / role / system / chat_id / actor_id。role 可填 agent / creator / director / watch / event / team 或角色 id，留空默认走 event。goal 支持 {{text}}、{{user_input}}、{{chat_id}}、{{actor_id}}。</p>
           <textarea class="agent-json" id="agentEventsJson" spellcheck="false"></textarea>
           <p class="role-settings-error" id="agentEventsError" hidden></p>
         </section>

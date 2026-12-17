@@ -164,9 +164,14 @@ fn role_name(id: &str) -> String {
         "agent" => "通用 Agent".to_string(),
         "creator" => "设定师".to_string(),
         "director" => "导演".to_string(),
+        "watch" => "项目值守".to_string(),
+        "event" => "事件 Agent".to_string(),
+        "team" => "多 Agent 会诊".to_string(),
         other => other.to_string(),
     }
 }
+
+const BUILTIN_ROLE_IDS: &[&str] = &["agent", "creator", "director", "watch", "event", "team"];
 
 fn role_view(
     state: &ApiState,
@@ -206,21 +211,16 @@ fn role_view(
 fn role_payload(state: &ApiState, settings: &AgentRoleSettings) -> Value {
     let mut roles = Vec::new();
     // 通用 Agent 也允许保存一次运行用的模型覆盖；没有保存时回落到进程级全局模型。
-    roles.push(role_view(state, "agent", settings.roles.get("agent"), true));
-    roles.push(role_view(
-        state,
-        "creator",
-        settings.roles.get("creator"),
-        false,
-    ));
-    roles.push(role_view(
-        state,
-        "director",
-        settings.roles.get("director"),
-        false,
-    ));
+    for id in BUILTIN_ROLE_IDS {
+        roles.push(role_view(
+            state,
+            id,
+            settings.roles.get(*id),
+            *id == "agent",
+        ));
+    }
     for id in settings.roles.keys() {
-        if id != "creator" && id != "agent" && id != "director" {
+        if !BUILTIN_ROLE_IDS.contains(&id.as_str()) {
             roles.push(role_view(state, id, settings.roles.get(id), false));
         }
     }
@@ -304,7 +304,10 @@ mod tests {
     }
 
     #[test]
-    fn role_name_keeps_director_workspace_label() {
+    fn role_name_keeps_builtin_agent_labels() {
         assert_eq!(super::role_name("director"), "导演");
+        assert_eq!(super::role_name("watch"), "项目值守");
+        assert_eq!(super::role_name("event"), "事件 Agent");
+        assert_eq!(super::role_name("team"), "多 Agent 会诊");
     }
 }

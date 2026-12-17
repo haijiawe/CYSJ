@@ -1,6 +1,6 @@
 import { EVENTS } from "./events.ts";
 import { errorMessage, escapeHtml, getJSON, postJSON, putJSON, toast } from "./shared.ts";
-import { $, el, ROLE_META } from "./agent-shell.ts";
+import { $, BUILTIN_AGENT_ROLE_IDS, el, ROLE_META } from "./agent-shell.ts";
 import type { AgentRoleProfile, AgentRoleView } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
 import {
@@ -31,7 +31,7 @@ function roleMetaFor(role: string) {
 
 function baseRoleViews(): AgentRoleView[] {
   const fromServer = state.roleSettings?.roles || [];
-  return (["agent", "creator", "director"] as const).map((id) => {
+  return BUILTIN_AGENT_ROLE_IDS.map((id) => {
     const existing = fromServer.find((item) => item.id === id);
     if (existing) return existing;
     return {
@@ -49,8 +49,9 @@ function baseRoleViews(): AgentRoleView[] {
 
 function characterRoleViews(): AgentRoleView[] {
   const fromServer = state.roleSettings?.roles || [];
+  const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
   return state.agentCharacters
-    .filter((item) => item.id && item.id !== "agent" && item.id !== "creator")
+    .filter((item) => item.id && !builtinIds.includes(item.id))
     .map((character) => {
       const profile = fromServer.find((item) => item.id === character.id);
       return {
@@ -70,8 +71,9 @@ export function renderRolePickerOptions() {
   el.rolePickers.forEach((picker) => {
     const box = picker.querySelector<HTMLElement>("[data-role-options]");
     if (!box) return;
+    const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
     const characters = state.agentCharacters.filter(
-      (item) => item.id && item.id !== "agent" && item.id !== "creator",
+      (item) => item.id && !builtinIds.includes(item.id),
     );
     if (!characters.length) {
       box.innerHTML = `<p class="agent-role-empty">${state.roleSettings ? "角色库暂无角色。" : "正在读取角色库…"}</p>`;
@@ -136,7 +138,7 @@ export function renderRoleSettings() {
         </button>`;
     };
     el.modelRoleList.innerHTML = `
-      <div class="model-role-group-label">工作区</div>
+      <div class="model-role-group-label">内置 Agent</div>
       <div class="model-role-group">${workspaces.map(cardHtml).join("")}</div>
       <div class="model-role-group-label">角色列表</div>
       ${characterRoles.length
@@ -167,7 +169,7 @@ export function renderRoleSettings() {
   if (el.roleSettingsNote) {
     el.roleSettingsNote.textContent = followed
       ? `没有单独指定模型，当前使用全局的 ${globalModelName()}。`
-      : "这个工作区有独立模型；清空模型即可重新跟随全局。";
+      : "这个内置 Agent 有独立模型；清空模型即可重新跟随全局。";
   }
   if (el.roleSettingsFields) {
     el.roleSettingsFields.classList.toggle("is-readonly", state.roleSettingsSaving);
@@ -223,7 +225,7 @@ export function renderRoleSettings() {
   }
   if (el.roleSettingsStatus) {
     el.roleSettingsStatus.textContent =
-      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应工作区或角色调用，不改角色卡。";
+      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应内置 Agent 或角色调用，不改角色卡。";
   }
   renderModelSeat();
   renderProviders();

@@ -112,7 +112,11 @@ export const ROLE_META: Record<string, { name: string; avatar: string }> = {
   agent: { name: "通用 Agent", avatar: "通" },
   creator: { name: "设定师", avatar: "设" },
   director: { name: "导演", avatar: "导" },
+  watch: { name: "项目值守", avatar: "值" },
+  event: { name: "事件 Agent", avatar: "事" },
+  team: { name: "多 Agent 会诊", avatar: "会" },
 };
+export const BUILTIN_AGENT_ROLE_IDS = ["agent", "creator", "director", "watch", "event", "team"] as const;
 export const REASONING_LABELS: Record<string, string> = {
   none: "不推理",
   low: "低",
