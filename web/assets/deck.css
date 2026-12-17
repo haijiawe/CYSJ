@@ -205,7 +205,7 @@ body.deck-ui .palette{background:#0f171f;border-color:rgba(151,199,201,.22)}
   body.deck-ui .deck-card.chat .composer-bottom{padding:5px 9px 8px 11px;gap:6px;display:flex;align-items:center;flex-wrap:wrap}
   body.deck-ui .deck-card.chat .composer-bottom .continue-btn{height:26px;padding:0 9px;border-radius:7px;font-size:10px;border:1px solid transparent;background:transparent;color:#8ea2aa}
   body.deck-ui .deck-card.chat .composer-bottom .continue-btn:hover{background:rgba(120,216,203,.09);border-color:rgba(120,216,203,.18);color:#c5ece6}
-  body.deck-ui .deck-card.chat .composer-bottom .send-btn{height:30px;padding:0 14px;border-radius:8px;font-size:11.5px;font-weight:700;background:linear-gradient(135deg,var(--ui-accent),var(--ui-accent-strong)) !important;color:#05201c !important;box-shadow:0 4px 12px rgba(120,216,203,.16)}
+  body.deck-ui .deck-card.chat .composer-bottom .send-btn{height:30px;padding:0 14px;border-radius:8px;font-size:11.5px;font-weight:700;background:linear-gradient(135deg,var(--ui-accent),var(--ui-accent-strong));color:#05201c;box-shadow:none}
   body.deck-ui .deck-card.chat .token-meter{display:flex;align-items:center;gap:6px;font-size:9.5px;color:#7c9199}
   body.deck-ui .deck-card.chat .token-meter .meter{width:64px;height:4px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
   body.deck-ui .deck-card.chat .token-meter .meter>span{display:block;height:100%;background:linear-gradient(90deg,var(--dk-blue),var(--dk-cyan))}
@@ -266,7 +266,7 @@ body.deck-ui .palette{background:#0f171f;border-color:rgba(151,199,201,.22)}
   body.deck-ui .deck-workspace > .agent-stage{
     position:relative;inset:auto;flex:0 0 auto;width:min(var(--agent-dock-w,380px),38vw);min-width:300px;height:100%;min-height:0;
     z-index:66;display:flex;flex-direction:column;margin:0;overflow:hidden;
-    border-left:1px solid rgba(151,199,201,.12);background:#0e161d !important;box-shadow:none;animation:none;
+    border-left:1px solid rgba(151,199,201,.12);background:#0e161d;box-shadow:none;animation:none;
   }
   body.deck-ui .deck-workspace > .agent-stage[hidden]{display:none}
   body.deck-ui .agent-stage::before{opacity:.24}
@@ -286,7 +286,7 @@ body.deck-ui .palette{background:#0f171f;border-color:rgba(151,199,201,.22)}
   body.deck-ui .agent-stage .agent-head{height:38px;min-height:38px;flex:0 0 auto;padding:0 8px 0 12px;border-bottom:1px solid rgba(151,199,201,.1);background:rgba(11,19,26,.9)}
   body.deck-ui .agent-stage .agent-head .agent-collapse-btn{width:20px;height:20px;border-radius:5px;flex:none;color:#9db3bc;background:rgba(255,255,255,.06);border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:12px;margin-left:4px}
   body.deck-ui .agent-stage .agent-head .agent-collapse-btn:hover{background:rgba(120,216,203,.16);color:#c8f5ef}
-  body.deck-ui .agent-stage .thread-empty{background:linear-gradient(150deg,rgba(18,30,40,.94),rgba(11,20,28,.97)) !important;border-color:rgba(151,199,201,.18);box-shadow:none}
+  body.deck-ui .agent-stage .thread-empty{background:linear-gradient(150deg,rgba(18,30,40,.94),rgba(11,20,28,.97));border-color:rgba(151,199,201,.18);box-shadow:none}
   body.deck-ui .app.deck-app.agent-collapsed .deck-workspace > .agent-stage{display:none !important}
   body.deck-ui.agent-stage-open .app.deck-app.agent-collapsed .deck-agent-stub{
     display:flex;flex:0 0 36px;width:36px;height:100%;align-items:center;justify-content:center;
@@ -320,18 +320,8 @@ body.deck-ui .palette{background:#0f171f;border-color:rgba(151,199,201,.22)}
   body.deck-ui .right{top:52px;background:#0e161d;border-left:1px solid rgba(151,199,201,.12)}
 }
 
-/* Agent 欢迎卡深色适配 */
+/* Agent 欢迎卡的基础适配（studio.css 负责片场总控台视觉） */
 body.deck-ui[data-theme] .agent-stage .thread-empty .thread-lead{color:var(--t-soft)}
-body.deck-ui[data-theme] .agent-stage .thread-empty::before{color:rgba(120,216,203,.08)!important}
-body.deck-ui[data-theme] .agent-stage .thread-empty::after{content:"CYSJ / AGENT"!important;color:var(--wine)!important;opacity:.5}
-body.deck-ui[data-theme] .agent-stage .thread-empty .suggestion-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:18px;width:100%}
-body.deck-ui[data-theme] .agent-stage .thread-empty .suggestion{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04)!important;box-shadow:none!important;color:var(--t-strong)!important;text-align:left;white-space:normal}
-body.deck-ui[data-theme] .agent-stage .thread-empty .suggestion span{color:var(--t-strong);font-size:12.5px;font-weight:600;line-height:1.35}
-body.deck-ui[data-theme] .agent-stage .thread-empty .suggestion small{color:var(--t-meta);font-size:10.5px;line-height:1.4}
-body.deck-ui[data-theme] .agent-stage .thread-empty .suggestion:hover,
-body.deck-ui[data-theme] .agent-stage .thread-empty .suggestion:focus-visible{background:var(--wine-soft)!important;border-color:var(--line-strong)!important}
-body.deck-ui[data-theme] .agent-stage .thread-empty .suggestion::before,
-body.deck-ui[data-theme] .agent-stage .thread-empty .suggestion::after{display:none!important;content:none!important}
 
 /* ── 覆盖旧主题/底层高优先级装饰：把舞台真正收干净 ── */
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .chat-head{
@@ -385,111 +375,19 @@ body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .continu
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .continue-btn:hover{color:var(--ui-accent);background:var(--ui-accent-soft);border-color:var(--ui-border)}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .continue-btn:focus-visible{outline:1px solid var(--ui-accent);outline-offset:1px}
 
-/* Agent：紧凑头部 + 轻量欢迎区 */
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head{display:flex !important;align-items:center;gap:6px;padding:0 8px 0 10px !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head .head-main{gap:6px !important;min-width:0;flex:1}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head .head-copy{min-width:0;flex:1}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head #traceTitle{
-  font-family:var(--ui) !important;font-size:12.5px !important;font-weight:600 !important;line-height:1.3 !important;color:#e6efef !important;margin:0 !important;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head .agent-status,
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head #newChatTop,
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head .agent-stage-browser-btn,
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head .agent-stage-close{display:none !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head .head-menu{width:24px !important;height:24px !important;border-radius:6px !important;border:0 !important;background:transparent !important;color:#9fb4ba !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head #settingsBtn{height:24px !important;padding:0 8px !important;font-size:10px !important;border-radius:6px !important;border:1px solid rgba(151,199,201,.12) !important;background:rgba(255,255,255,.03) !important;color:#9fb4ba !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty{
-  display:flex !important;flex-direction:column !important;align-items:flex-start !important;text-align:left !important;
-  margin:0 !important;padding:22px 14px 18px !important;min-height:0 !important;height:auto !important;max-width:none !important;
-  background:transparent !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;overflow:visible !important;gap:0 !important;
-}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty::before,
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty::after{content:none !important;display:none !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .agent-badge{
-  width:28px !important;height:28px !important;margin:0 0 10px !important;border-radius:8px !important;display:grid !important;place-items:center !important;
-  background:rgba(120,216,203,.12) !important;border:1px solid rgba(120,216,203,.25) !important;color:#78d8cb !important;
-  font-family:var(--ui) !important;font-size:12px !important;font-weight:600 !important;
-}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .eyebrow{
-  font-family:var(--ui) !important;font-size:9.5px !important;font-weight:500 !important;color:#7f949d !important;letter-spacing:.08em !important;margin:0 0 5px !important;text-transform:none !important;
-}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty h2{
-  font-family:var(--ui) !important;font-size:19px !important;font-weight:600 !important;line-height:1.35 !important;letter-spacing:0 !important;
-  color:#e6efef !important;margin:0 0 6px !important;text-shadow:none !important;text-align:left !important;
-}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .thread-lead{
-  font-family:var(--ui) !important;font-size:11.5px !important;line-height:1.65 !important;color:#8ea2aa !important;margin:0 0 12px !important;max-width:none !important;text-align:left !important;
-}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion-grid{
-  display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:6px !important;width:100% !important;max-width:none !important;margin:0 !important;
-}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion{
-  display:flex !important;flex-direction:column !important;align-items:flex-start !important;gap:2px !important;
-  padding:8px 10px !important;min-height:0 !important;border-radius:8px !important;
-  background:rgba(255,255,255,.035) !important;border:1px solid rgba(151,199,201,.12) !important;box-shadow:none !important;color:#dce7e8 !important;text-align:left !important;white-space:normal !important;
-}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion span{font-family:var(--ui) !important;font-size:11px !important;font-weight:600 !important;line-height:1.35 !important;color:#dce7e8 !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion small{font-family:var(--ui) !important;font-size:9.5px !important;line-height:1.4 !important;color:#7f949d !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion::before,
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion::after{content:none !important;display:none !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion:hover{background:rgba(120,216,203,.08) !important;border-color:rgba(120,216,203,.24) !important}
-
-/* 输入框去装饰标签 */
+/* Agent 头部与欢迎区视觉由 studio.css 接管；保留输入框去装饰基础。 */
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer::before,
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer::after{content:none !important;display:none !important}
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-wrap::before,
 body.deck-ui[data-theme] .app.deck-app .deck-card.chat .composer-wrap::after{content:none !important;display:none !important}
-/* Agent 欢迎区：只留标题、说明与 4 个建议 */
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty > *:not(.suggestion-grid):not(h2):not(.thread-lead){display:none !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion-grid > *:nth-child(n+6){display:none !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion-grid > .suggestion{grid-column:auto !important;width:100% !important;box-sizing:border-box}
-
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion-grid > *[hidden]{display:none !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion-grid > *:nth-child(n+5){display:none !important}
-
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty{width:100% !important;box-sizing:border-box !important}
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .thread-lead::before,
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .thread-lead::after{content:none !important;display:none !important}
 
 @media (max-width:960px){
   body.deck-ui #cleanInspectorBtn{display:none !important}
 }
 
 
-/* ── 双栏舞台：中间给人看，Agent 常驻右侧 ───────────────── */
-body.deck-ui .deck-workspace > .agent-stage{
-  width:var(--agent-stage-dock-w,min(var(--agent-dock-w,400px),38vw)) !important;min-width:var(--agent-stage-min-w,300px);
-  background:linear-gradient(180deg,#0d161e 0%,#0a1118 100%) !important;
-  border-left:1px solid rgba(151,199,201,.16) !important;box-shadow:-18px 0 44px rgba(0,0,0,.22) !important;
-}
-body.deck-ui .deck-workspace > .agent-stage .agent-shell,
-body.deck-ui .deck-workspace > .agent-stage .agent-main,
-body.deck-ui .deck-workspace > .agent-stage .agent-body{background:transparent !important}
-body.deck-ui .deck-workspace > .agent-stage .agent-head{
-  height:44px !important;min-height:44px !important;padding:0 12px !important;
-  background:rgba(10,17,24,.86) !important;border-bottom:1px solid rgba(151,199,201,.08) !important;
-}
-body.deck-ui .deck-workspace > .agent-stage .agent-head::before{
-  content:"";width:6px;height:6px;border-radius:50%;flex:none;margin-right:2px;
-  background:#62c69c;box-shadow:0 0 8px rgba(98,198,156,.8);
-}
-body.deck-ui .deck-workspace > .agent-stage .agent-head .agent-collapse-btn{display:none !important}
-body.deck-ui .deck-workspace > .agent-stage .agent-composer{padding-bottom:14px}
-/* 顶栏 Agent 由开关改为常驻状态标识 */
-body.deck-ui .deck-top .agent-entry{
-  color:#c8f2ec !important;border:1px solid rgba(120,216,203,.26) !important;background:rgba(120,216,203,.08) !important;
-  font-weight:600 !important;padding:0 11px !important;gap:6px !important;cursor:pointer;
-}
-body.deck-ui .deck-top .agent-entry:hover{color:#e2faf6 !important;border-color:rgba(120,216,203,.45) !important;background:rgba(120,216,203,.12) !important}
-body.deck-ui .deck-top .agent-entry .agent-entry-dot{
-  width:6px;height:6px;border-radius:50%;flex:none;background:#62c69c;box-shadow:0 0 7px rgba(98,198,156,.85);
-}
-/* 左轨 Agent 图标显示在线点 */
-body.deck-ui .deck-rail button[data-deck-rail="agent"]::before{
-  content:"";position:absolute;top:6px;right:6px;width:5px;height:5px;border-radius:50%;
-  background:#62c69c;box-shadow:0 0 6px rgba(98,198,156,.8);
-}
+/* 双栏舞台与 Agent 面板视觉由 studio.css 接管。 */
+
 /* 右侧设置面板停在 Agent 左侧，不遮挡常驻 Agent */
 body.deck-ui .right{right:var(--agent-dock-right,min(var(--agent-dock-w,400px),38vw)) !important}
 body.deck-ui .right:not(.open){visibility:hidden;pointer-events:none}

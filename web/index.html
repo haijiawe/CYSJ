@@ -12,19 +12,23 @@
   <link rel="stylesheet" href="assets/dist/themes.bundle.css">
   <link rel="stylesheet" href="assets/dist/deck.bundle.css">
   <link rel="stylesheet" href="assets/dist/cel.bundle.css">
+  <link rel="stylesheet" href="assets/dist/studio.bundle.css">
   </head>
-<body class="theme-sakura human deck-ui" data-theme="sakura">
+<body class="theme-sakura human deck-ui studio-ui" data-theme="sakura">
   <script src="assets/dist/theme-boot.js"></script>
   <div class="app deck-app" id="appRoot">
 
     <nav class="deck-rail" id="deckRail" aria-label="功能导航">
-      <button class="on" type="button" data-deck-rail="chat" data-tip="对话" title="对话" aria-label="对话" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg></button>
-      <button type="button" data-deck-rail="scene" data-tip="本场目录" title="本场目录" aria-label="本场目录" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></button>
-      <button type="button" data-deck-rail="inspector" data-tip="场景信息" title="场景信息" aria-label="场景信息" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></button>
+      <button class="on" type="button" data-deck-rail="chat" data-tip="对话" title="对话" aria-label="对话" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg><span class="sr-label">对话</span></button>
+      <button type="button" data-deck-rail="scene" data-tip="本场目录" title="本场目录" aria-label="本场目录" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg><span class="sr-label">本场</span></button>
+      <button type="button" data-deck-rail="inspector" data-tip="场景信息" title="场景信息" aria-label="场景信息" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg><span class="sr-label">场景</span></button>
+      <button type="button" data-deck-rail="admin" data-tip="后台" title="后台" aria-label="后台" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="sr-label">后台</span></button>
+      <button type="button" data-deck-rail="settings" data-tip="内容与设置" title="内容与设置" aria-label="内容与设置" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M4 6h5M15 6h5M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg><span class="sr-label">设置</span></button>
+      <button class="studio-rail-proxy" type="button" data-studio-proxy="#topCreatorBtn" title="设定师" aria-label="设定师"><span class="sr-ico" aria-hidden="true">✎</span><span class="sr-label">设定师</span></button>
+      <button class="studio-rail-proxy" type="button" data-studio-proxy="#interBtn" title="幕间" aria-label="幕间"><span class="sr-ico" aria-hidden="true">◷</span><span class="sr-label">幕间</span></button>
       <span class="deck-rail-sep"></span>
       <span class="deck-rail-gap"></span>
-      <button type="button" data-deck-rail="admin" data-tip="后台" title="后台" aria-label="后台" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
-      <button type="button" data-deck-rail="settings" data-tip="内容与设置" title="内容与设置" aria-label="内容与设置" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M4 6h5M15 6h5M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg></button>
+      <button class="studio-rail-theme" id="studioThemeRail" type="button" title="切换界面主题" aria-label="切换界面主题"><span class="sr-ico" aria-hidden="true">◐</span><span class="sr-label">主题</span></button>
     </nav>
     <div class="deck-main" id="deckMain">
       <header class="topbar stage-topbar deck-top">
@@ -32,9 +36,17 @@
         <div class="brand-mark">次</div>
         <div class="deck-brand-text">
           <div class="brand-word">次元世界</div>
-          <div class="brand-tag">STAR DECK</div>
+          <div class="brand-tag">赛璐璐剧场 · 本地运行</div>
         </div>
       </div>
+      <nav class="studio-topnav" aria-label="工作区导航">
+        <button class="on" type="button" data-studio-nav="stage" data-studio-proxy="#deckRail [data-deck-rail='chat']">演出</button>
+        <button type="button" data-studio-nav="assistant" data-studio-action="assistant"><span class="nav-dot" aria-hidden="true"></span>助手</button>
+        <button type="button" data-studio-nav="admin" data-studio-proxy="#deckRail [data-deck-rail='admin']">后台</button>
+        <button type="button" data-studio-nav="creator" data-studio-proxy="#topCreatorBtn">设定师</button>
+        <button type="button" data-studio-nav="inter" data-studio-proxy="#interBtn">幕间</button>
+        <button type="button" data-studio-nav="data" data-studio-proxy="#topMoreBtn">数据管理</button>
+      </nav>
       <button class="deck-search" id="deckCmdBtn" type="button" aria-label="打开命令面板">
         <span class="deck-search-ico">⌕</span><span class="deck-search-label">搜索或运行命令…</span><kbd>⌘K</kbd>
       </button>
@@ -50,11 +62,12 @@
       </div>
       <div class="topbar-actions">
         <span class="status" id="statusPill"><i class="dot" id="statusDot"></i><span id="statusText">连接中…</span></span>
+        <button class="studio-pill gold" id="studioThemePill" type="button" title="切换界面主题">星夜放映</button>
         <button class="tb-btn cast-toggle" id="castToggle" type="button" title="打开本场目录（角色与场景）">本场</button>
         <button class="clean-top-btn" id="cleanInspectorBtn" type="button" title="打开场景信息面板">场景信息</button>
         <button class="clean-top-btn" id="topCreatorBtn" type="button" title="打开设定师：成团、角色、世界、场景、小说与考证">设定师</button>
         <button class="tb-btn" id="panelMenuBtn" type="button" title="更多工具" aria-expanded="false" aria-controls="backstageMenu">更多</button>
-        <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="Agent 已停靠在右侧" aria-expanded="true"><span class="agent-entry-dot" aria-hidden="true"></span>Agent<span class="agent-entry-extra"> 在线</span></a>
+        <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="Agent 已停靠在右侧" aria-expanded="true"><span class="agent-entry-dot" aria-hidden="true"></span>助手<span class="agent-entry-extra"> 在线</span></a>
         <div class="backstage-menu" id="backstageMenu" hidden role="group" aria-label="更多工具">
           <section class="menu-group">
             <div class="menu-group-label"><span>回顾与数据</span><small>不常驻在舞台上的工具</small></div>
@@ -74,9 +87,21 @@
         <img class="chat-avatar" id="chatAvatar" alt="" hidden>
         <span class="chat-avatar chat-avatar-fallback" id="chatAvatarFallback" hidden>R</span>
         <div>
+          <div class="studio-stage-kicker">主舞台 · 默认会话 · 由 CYSJ</div>
           <h1 class="chat-title" id="chatTitle">未选择角色</h1>
           <div class="chat-sub" id="chatSub"><span>先从左侧选择一张角色卡</span></div>
         </div>
+        <aside class="studio-stage-side" aria-label="舞台状态与快捷操作">
+          <div class="studio-stage-pills">
+            <span class="studio-pill gold" id="studioStageContext">上下文 —</span>
+            <span class="studio-pill pink" id="studioStageState">待命中</span>
+          </div>
+          <div class="studio-stage-actions">
+            <button class="studio-mini" type="button" data-studio-proxy="#lineageBtn">分支谱系</button>
+            <button class="studio-mini" type="button" data-studio-proxy="#snapshotsBtn">会话快照</button>
+            <button class="studio-mini gold" type="button" data-studio-proxy="#newSceneBtn">新场景</button>
+          </div>
+        </aside>
         <div class="chat-actions">
           <button type="button" class="ghost-btn" data-tab-jump="world">
             <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M208,24H72A32,32,0,0,0,40,56V224a8,8,0,0,0,8,8H192a8,8,0,0,0,0-16H56a16,16,0,0,1,16-16H208a8,8,0,0,0,8-8V32A8,8,0,0,0,208,24Zm-8,160H72a31.82,31.82,0,0,0-16,4.29V56A16,16,0,0,1,72,40H200Z"/></svg>
@@ -176,6 +201,112 @@
           </div>
         </div>
       </div>
+      <section class="studio-ledger" aria-label="场记带">
+        <div class="studio-ledger-head">
+          <div class="studio-ledger-tabs" role="tablist" aria-label="场记入口">
+            <button class="on" type="button" data-studio-inspector-tab="scene">场景信息 · 四页</button>
+            <button type="button" data-studio-settings-tab="character">内容与设置 · 六页</button>
+            <button type="button" data-studio-proxy="#deckRail [data-deck-rail='admin']">后台 · 制作委员会</button>
+            <button type="button" data-studio-proxy="#topCreatorBtn">设定师 · 草稿箱</button>
+            <button type="button" data-studio-inter-tab="branch">幕间 · 历史与分支</button>
+          </div>
+          <span class="studio-ledger-note">只改本会话 · 草稿采用后才落盘</span>
+        </div>
+        <div class="studio-ledger-grid">
+          <article class="studio-lcard">
+            <h4>场景信息 <small>实时注入</small></h4>
+            <div class="studio-ltabs">
+              <button class="on" type="button" data-studio-inspector-tab="scene">场景</button>
+              <button type="button" data-studio-inspector-tab="memory">记忆</button>
+              <button type="button" data-studio-inspector-tab="world">世界书</button>
+              <button type="button" data-studio-inspector-tab="runtime">运行</button>
+            </div>
+            <div class="studio-lrow"><b>地点</b><span id="studioLedgerPlace">—</span></div>
+            <div class="studio-lrow"><b>世界书</b><span id="studioLedgerWorld">—</span></div>
+            <div class="studio-lrow"><b>记忆召回</b><span id="studioLedgerMemory">—</span></div>
+            <div class="studio-lrow"><b>运行占用</b><span id="studioLedgerRuntime">—</span></div>
+            <div class="studio-stack" aria-hidden="true"><i class="s1"></i><i class="s2"></i><i class="s3"></i></div>
+            <div class="studio-legend" id="studioLedgerLegend">
+              <span><i style="background:var(--dk-violet)"></i>系统</span>
+              <span><i style="background:var(--gold)"></i>记忆</span>
+              <span><i style="background:var(--dk-cyan)"></i>世界</span>
+            </div>
+          </article>
+
+          <article class="studio-lcard">
+            <h4>内容与设置 <small>六页 · 只改本会话</small></h4>
+            <div class="studio-ltabs">
+              <button class="on" type="button" data-studio-settings-tab="character">角色</button>
+              <button type="button" data-studio-settings-tab="world">世界</button>
+              <button type="button" data-studio-settings-tab="memory">记忆</button>
+              <button type="button" data-studio-settings-tab="mind">心智</button>
+              <button type="button" data-studio-settings-tab="preset">预设</button>
+              <button type="button" data-studio-settings-tab="tools">工具</button>
+            </div>
+            <div class="studio-lrow"><b>上下文</b><span id="studioLedgerContext">—</span></div>
+            <div class="studio-lrow"><b>角色卡</b><span id="studioLedgerRole">—</span></div>
+            <div class="studio-lrow"><b>模型预设</b><span id="studioLedgerModel">—</span></div>
+            <div class="studio-lrow"><b>工具</b><span>语音朗读 · 翻译 · 场景图 · 向量记忆 · 插件钩子</span></div>
+            <div class="studio-lbtns">
+              <button type="button" data-studio-proxy="#saveSettingsBtn">保存设置</button>
+              <button type="button" data-studio-proxy="#refreshBtn">刷新</button>
+              <button type="button" data-studio-settings-tab="preset">提示词顺序</button>
+              <button type="button" data-studio-settings-tab="preset">采样</button>
+            </div>
+          </article>
+
+          <article class="studio-lcard">
+            <h4>后台 <small>制作委员会</small></h4>
+            <div class="studio-lchips">
+              <button class="hot" type="button" data-studio-admin="characters">角色库</button>
+              <button type="button" data-studio-admin="groups">群像</button>
+              <button type="button" data-studio-admin="worlds">世界书</button>
+              <button type="button" data-studio-admin="memory">记忆</button>
+              <button type="button" data-studio-admin="scene">场景状态</button>
+              <button class="hot" type="button" data-studio-admin="presets">预设</button>
+              <button type="button" data-studio-admin="actions">快捷与规则</button>
+              <button type="button" data-studio-admin="extensions">扩展</button>
+            </div>
+            <p class="studio-ldesc" style="margin-top:auto"><b>改完即存，无需重启。</b> 角色库、群像、世界书 / 记忆 / 场景状态、预设 / 快捷与规则、扩展，四组统一管理。</p>
+          </article>
+
+          <article class="studio-lcard">
+            <h4>设定师 <small>草稿箱</small></h4>
+            <div class="studio-ltabs">
+              <button type="button" data-studio-creator="ensemble">成团</button>
+              <button class="on" type="button" data-studio-creator="character">角色</button>
+              <button type="button" data-studio-creator="world">世界</button>
+              <button type="button" data-studio-creator="plot">场景</button>
+              <button type="button" data-studio-creator="novel">小说</button>
+              <button type="button" data-studio-creator="research">考证</button>
+            </div>
+            <p class="studio-ldesc"><b>草稿采用后才落盘。</b> 小说：TXT / MD · 单章 3 万字以内 · 整本可索引；考证：公开网页 · 来源可追溯 · 不自动写入世界书。</p>
+            <div class="studio-lbtns">
+              <button type="button" data-studio-creator="ensemble">成团</button>
+              <button type="button" data-studio-creator="novel">小说草稿箱</button>
+              <button type="button" data-studio-creator="research">考证</button>
+            </div>
+          </article>
+
+          <article class="studio-lcard">
+            <h4>幕间 · 历史与分支 <small>5 项</small></h4>
+            <div class="studio-ltabs">
+              <button type="button" data-studio-inter-tab="reel">回看</button>
+              <button type="button" data-studio-inter-tab="bookmarks">书签</button>
+              <button type="button" data-studio-inter-tab="timeline">时间线</button>
+              <button class="on" type="button" data-studio-inter-tab="branch">分支</button>
+              <button type="button" data-studio-inter-tab="summary">小结</button>
+            </div>
+            <p class="studio-ldesc" id="studioLedgerBranch">已记录会话 — · 当前场景 —<br>回看、书签、时间线、分支与小结统一收在幕间。</p>
+            <div class="studio-lbtns">
+              <button type="button" data-studio-proxy="#deckCmdBtn">搜索消息 ⌘K</button>
+              <button type="button" data-studio-proxy="#snapshotsBtn">会话快照</button>
+              <button type="button" data-studio-proxy="#lineageBtn">分支谱系</button>
+              <button type="button" data-studio-proxy="#topMoreBtn">数据管理</button>
+            </div>
+          </article>
+        </div>
+      </section>
     </main>
           <aside class="clean-inspector" id="cleanInspector" aria-label="场景信息面板" aria-hidden="true">
             <header class="clean-insp-head">
@@ -743,6 +874,17 @@
     </div>
   </div>
   <div class="toast" id="toast" hidden></div>
+  <footer class="studio-status" aria-label="运行状态">
+    <span class="on" id="studioStatusConn">● 已连接</span>
+    <span>本地运行</span>
+    <span id="studioStatusStage">舞台：—</span>
+    <span id="studioStatusAgent">助手：单 Agent · 准备就绪</span>
+    <span>Token <b id="studioStatusToken">—</b></span>
+    <span>上下文 <b id="studioStatusContext">—</b></span>
+    <span class="sp"></span>
+    <span id="studioStatusTheme">主题 星夜放映</span>
+    <span>最近 30 步</span>
+  </footer>
   <input id="cardFile" type="file" accept="image/png" hidden>
   <script type="module" src="assets/dist/app.bundle.js"></script>
 </body>

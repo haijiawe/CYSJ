@@ -527,48 +527,48 @@ body.deck-ui[data-theme] .dk-mini:hover {
 }
 
 /* ── 右侧常驻 Agent ───────────────────────────────────── */
-body.deck-ui[data-theme] .deck-workspace > .agent-stage {
+body.deck-ui[data-theme]:not(.studio-ui) .deck-workspace > .agent-stage {
   border-left: 2px solid var(--cel-line) !important;
   background:
     radial-gradient(520px 260px at 100% 0%, rgba(116,240,255,.1), transparent 68%),
     linear-gradient(180deg,var(--cel-bg4) 0%, var(--cel-bg2) 100%) !important;
   box-shadow: -5px 0 0 rgba(116,240,255,.32), -18px 0 44px rgba(0,0,0,.3) !important;
 }
-body.deck-ui[data-theme] .deck-workspace > .agent-stage .agent-head {
+body.deck-ui[data-theme]:not(.studio-ui) .deck-workspace > .agent-stage .agent-head {
   height: 46px !important;
   min-height: 46px !important;
   border-bottom: 2px solid var(--cel-line) !important;
   background: var(--cel-head) !important;
   box-shadow: 0 2px 0 rgba(255,92,158,.28);
 }
-body.deck-ui[data-theme] .deck-workspace > .agent-stage .agent-head::before {
+body.deck-ui[data-theme]:not(.studio-ui) .deck-workspace > .agent-stage .agent-head::before {
   background: var(--dk-amber);
   box-shadow: 0 0 8px rgba(255,224,102,.8);
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head #traceTitle {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .agent-head #traceTitle {
   color: var(--t-strong) !important;
   font-family: var(--serif, "Noto Serif SC", serif) !important;
   font-weight: 900 !important;
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head .head-menu,
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head #settingsBtn {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .agent-head .head-menu,
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .agent-head #settingsBtn {
   border: 2px solid var(--cel-line) !important;
   background: var(--dk-panel2) !important;
   color: var(--t-body) !important;
   font-weight: 700;
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head .head-menu:hover,
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .agent-head #settingsBtn:hover {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .agent-head .head-menu:hover,
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .agent-head #settingsBtn:hover {
   background: var(--dk-cyan) !important;
   color: var(--dk-bg) !important;
   box-shadow: 2px 2px 0 var(--wine);
 }
 
 /* Agent 欢迎区 */
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .thread-empty {
   padding: 26px 16px 18px !important;
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .agent-badge {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .thread-empty .agent-badge {
   width: 34px !important;
   height: 34px !important;
   border: 2px solid var(--cel-line) !important;
@@ -578,137 +578,137 @@ body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-em
   font-weight: 900 !important;
   box-shadow: 2px 2px 0 var(--wine);
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .eyebrow {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .thread-empty .eyebrow {
   color: var(--dk-amber) !important;
   font-weight: 800 !important;
   letter-spacing: .14em !important;
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty h2 {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .thread-empty h2 {
   font-family: var(--serif, "Noto Serif SC", serif) !important;
   font-size: 21px !important;
   font-weight: 900 !important;
   color: var(--t-strong) !important;
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .thread-lead {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .thread-empty .thread-lead {
   color: var(--t-soft) !important;
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion {
   border: 2px solid var(--cel-line) !important;
   border-radius: 11px !important;
   background: var(--dk-panel2) !important;
   box-shadow: 2px 2px 0 rgba(116,240,255,.32) !important;
   transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion:hover {
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion:hover {
   background: var(--cel-panel3) !important;
   border-color: var(--cel-line) !important;
   box-shadow: 3px 3px 0 var(--wine) !important;
   transform: translate(-1px,-1px);
 }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion span { color: var(--t-strong) !important; font-weight: 800 !important; }
-body.deck-ui[data-theme] .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion small { color: var(--t-meta) !important; }
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion span { color: var(--t-strong) !important; font-weight: 800 !important; }
+body.deck-ui[data-theme]:not(.studio-ui) .app.deck-app .deck-workspace > .agent-stage .thread-empty .suggestion small { color: var(--t-meta) !important; }
 
 /* Agent 消息 / 回答 / 审批 / 轨迹 */
-body.deck-ui[data-theme] .agent-stage .message-avatar,
-body.deck-ui[data-theme] .agent-stage .agent-role-avatar {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .message-avatar,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-role-avatar {
   border: 2px solid var(--cel-line);
   background: var(--dk-cyan);
   color: var(--dk-bg);
   font-weight: 900;
   box-shadow: 2px 2px 0 var(--wine);
 }
-body.deck-ui[data-theme] .agent-stage .user-message .message-avatar,
-body.deck-ui[data-theme] .agent-stage .thread-steer .message-avatar {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .user-message .message-avatar,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .thread-steer .message-avatar {
   background: var(--wine);
   color: var(--dk-bg);
 }
-body.deck-ui[data-theme] .agent-stage .user-message .message-content,
-body.deck-ui[data-theme] .agent-stage .thread-steer .message-content {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .user-message .message-content,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .thread-steer .message-content {
   border: 2px solid var(--cel-line);
   border-radius: 12px 12px 4px 12px;
   background: var(--cel-user-gradient);
   color: var(--t-strong);
   box-shadow: 3px 3px 0 var(--dk-cyan);
 }
-body.deck-ui[data-theme] .agent-stage .message-content {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .message-content {
   border: 2px solid var(--cel-line);
   border-radius: 12px 12px 12px 4px;
   background: var(--dk-panel);
   color: var(--t-body);
   box-shadow: 3px 3px 0 rgba(255,92,158,.55);
 }
-body.deck-ui[data-theme] .agent-stage .answer-panel {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .answer-panel {
   border: 2px solid var(--cel-line);
   border-radius: 14px;
   background: var(--cel-paper);
   color: var(--cel-ink);
   box-shadow: 4px 4px 0 var(--dk-cyan);
 }
-body.deck-ui[data-theme] .agent-stage .answer-panel .answer-head {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .answer-panel .answer-head {
   border-bottom: 2px dashed rgba(5,8,19,.25);
   color: var(--cel-ink);
 }
-body.deck-ui[data-theme] .agent-stage .answer-panel .answer-head .eyebrow { color: var(--cel-paper-accent); }
-body.deck-ui[data-theme] .agent-stage .answer-panel .answer-body,
-body.deck-ui[data-theme] .agent-stage .answer-panel .answer-text { color: var(--cel-ink); }
-body.deck-ui[data-theme] .agent-stage .answer-panel .answer-text a { color: var(--cel-paper-accent); }
-body.deck-ui[data-theme] .agent-stage .answer-panel .ghost-btn,
-body.deck-ui[data-theme] .agent-stage .answer-panel button {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .answer-panel .answer-head .eyebrow { color: var(--cel-paper-accent); }
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .answer-panel .answer-body,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .answer-panel .answer-text { color: var(--cel-ink); }
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .answer-panel .answer-text a { color: var(--cel-paper-accent); }
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .answer-panel .ghost-btn,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .answer-panel button {
   border: 2px solid var(--cel-line);
   color: var(--cel-ink);
   background: var(--cel-paper-soft);
 }
-body.deck-ui[data-theme] .agent-stage .trace-step {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .trace-step {
   border: 2px solid var(--cel-line);
   border-radius: 11px;
   background: var(--dk-panel2);
   box-shadow: 2px 2px 0 rgba(116,240,255,.22);
 }
-body.deck-ui[data-theme] .agent-stage .trace-step .step-index {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .trace-step .step-index {
   border: 2px solid var(--cel-line);
   background: var(--dk-cyan);
   color: var(--dk-bg);
   font-weight: 900;
 }
-body.deck-ui[data-theme] .agent-stage .action-chip {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .action-chip {
   border: 1.5px solid var(--cel-line);
   background: var(--dk-cyan);
   color: var(--dk-bg);
   font-weight: 800;
 }
-body.deck-ui[data-theme] .agent-stage .action-chip.write,
-body.deck-ui[data-theme] .agent-stage .action-chip.deny {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .action-chip.write,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .action-chip.deny {
   background: var(--wine);
 }
-body.deck-ui[data-theme] .agent-stage .action-chip.finish { background: var(--dk-amber); color: var(--dk-bg); }
-body.deck-ui[data-theme] .agent-stage .step-pre,
-body.deck-ui[data-theme] .agent-stage .observation pre,
-body.deck-ui[data-theme] .agent-stage .approval-args {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .action-chip.finish { background: var(--dk-amber); color: var(--dk-bg); }
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .step-pre,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .observation pre,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .approval-args {
   border: 1.5px solid var(--cel-line);
   border-radius: 8px;
   background: var(--cel-field);
   color: var(--dk-cyan);
 }
-body.deck-ui[data-theme] .agent-stage .approval-dock {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .approval-dock {
   border-top: 2px solid var(--cel-line);
   background: var(--cel-approval-bg);
   box-shadow: 0 -3px 0 rgba(255,224,102,.4);
 }
-body.deck-ui[data-theme] .agent-stage .approval-card {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .approval-card {
   border: 2px solid var(--dk-amber);
   border-radius: 12px;
   background: linear-gradient(180deg,var(--cel-approval-bg2),var(--dk-panel2));
   box-shadow: 3px 3px 0 rgba(255,224,102,.35);
 }
-body.deck-ui[data-theme] .agent-stage .approval-card h3 { color: var(--dk-amber); }
-body.deck-ui[data-theme] .agent-stage .primary-btn {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .approval-card h3 { color: var(--dk-amber); }
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .primary-btn {
   border: 2px solid var(--cel-line);
   background: var(--wine);
   color: var(--dk-bg);
   font-weight: 900;
   box-shadow: 2px 2px 0 var(--dk-amber);
 }
-body.deck-ui[data-theme] .agent-stage .danger-btn {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .danger-btn {
   border: 2px solid var(--wine);
   background: var(--cel-danger-bg);
   color: var(--cel-danger-text);
@@ -716,37 +716,37 @@ body.deck-ui[data-theme] .agent-stage .danger-btn {
 }
 
 /* Agent 输入区 */
-body.deck-ui[data-theme] .agent-stage .agent-composer-box {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-box {
   border: 2px solid var(--cel-line) !important;
   border-radius: 14px !important;
   background: var(--dk-panel) !important;
   box-shadow: 3px 3px 0 rgba(116,240,255,.45) !important;
 }
-body.deck-ui[data-theme] .agent-stage .agent-composer-box:focus-within {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-box:focus-within {
   border-color: var(--dk-cyan) !important;
   box-shadow: 3px 3px 0 var(--wine), 0 0 0 2px rgba(255,224,102,.45) !important;
 }
-body.deck-ui[data-theme] .agent-stage .agent-composer-box textarea,
-body.deck-ui[data-theme] .agent-stage .agent-composer-box [contenteditable] {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-box textarea,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-box [contenteditable] {
   color: var(--t-strong);
   caret-color: var(--dk-amber);
 }
-body.deck-ui[data-theme] .agent-stage .agent-composer-box textarea::placeholder { color: var(--t-dim); }
-body.deck-ui[data-theme] .agent-stage .agent-composer-tool,
-body.deck-ui[data-theme] .agent-stage .agent-composer-pill,
-body.deck-ui[data-theme] .agent-stage .agent-composer-chip {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-box textarea::placeholder { color: var(--t-dim); }
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-tool,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-pill,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-chip {
   border: 1.5px solid var(--cel-line);
   border-radius: 8px;
   background: var(--dk-panel2);
   color: var(--t-body);
   font-weight: 700;
 }
-body.deck-ui[data-theme] .agent-stage .agent-composer-tool:hover {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-tool:hover {
   background: var(--dk-cyan);
   color: var(--dk-bg);
   border-color: var(--cel-line);
 }
-body.deck-ui[data-theme] .agent-stage .agent-send-btn {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-send-btn {
   border: 2px solid var(--cel-line);
   border-radius: 10px;
   background: var(--wine);
@@ -754,16 +754,16 @@ body.deck-ui[data-theme] .agent-stage .agent-send-btn {
   font-weight: 900;
   box-shadow: 2px 2px 0 var(--dk-amber);
 }
-body.deck-ui[data-theme] .agent-stage .agent-send-btn:hover { filter: brightness(1.06); }
-body.deck-ui[data-theme] .agent-stage .agent-composer-hint { color: var(--t-dim); }
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-send-btn:hover { filter: brightness(1.06); }
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-composer-hint { color: var(--t-dim); }
 
 /* Agent 侧栏 / 历史 */
-body.deck-ui[data-theme] .agent-stage .agent-sidebar {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-sidebar {
   border-right: 2px solid var(--cel-line);
   background: var(--cel-bg3);
   box-shadow: 6px 0 0 rgba(116,240,255,.2), 18px 0 46px rgba(0,0,0,.55);
 }
-body.deck-ui[data-theme] .agent-stage .agent-sidebar .new-chat-btn {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-sidebar .new-chat-btn {
   border: 2px solid var(--cel-line);
   border-radius: 10px;
   background: var(--dk-cyan);
@@ -771,23 +771,23 @@ body.deck-ui[data-theme] .agent-stage .agent-sidebar .new-chat-btn {
   font-weight: 900;
   box-shadow: 2px 2px 0 var(--wine);
 }
-body.deck-ui[data-theme] .agent-stage .agent-sidebar .history-item {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-sidebar .history-item {
   border: 1.5px solid transparent;
   border-radius: 9px;
   color: var(--t-body);
 }
-body.deck-ui[data-theme] .agent-stage .agent-sidebar .history-item:hover,
-body.deck-ui[data-theme] .agent-stage .agent-sidebar .history-item[aria-current="true"] {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-sidebar .history-item:hover,
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-sidebar .history-item[aria-current="true"] {
   border-color: var(--cel-line);
   background: var(--dk-panel2);
   box-shadow: 2px 2px 0 rgba(116,240,255,.3);
 }
-body.deck-ui[data-theme] .agent-stage .agent-sidebar .side-link {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-sidebar .side-link {
   border: 1px solid transparent;
   border-radius: 8px;
   color: var(--t-soft);
 }
-body.deck-ui[data-theme] .agent-stage .agent-sidebar .side-link:hover {
+body.deck-ui[data-theme]:not(.studio-ui) .agent-stage .agent-sidebar .side-link:hover {
   border-color: var(--cel-line);
   background: var(--dk-panel2);
   color: var(--t-strong);

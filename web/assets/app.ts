@@ -9,6 +9,7 @@ import { initAgentStage } from "./app/agent-stage.ts";
 import { state } from "./app/state.ts";
 import { initThemePicker } from "./theme.ts";
 import { initDeck } from "./app/deck.ts";
+import { initStudio } from "./app/studio.ts";
 
 // Agent 的运行请求需要单聊上下文。用 getter 而不是一次性快照，避免启动时
 // 单聊/群聊异步加载顺序把全局上下文冲掉。群聊暂不支持 scene.* 工具。
@@ -26,3 +27,4 @@ initThemePicker();
 boot();
 initAgentStage();
 initDeck();
+initStudio();
