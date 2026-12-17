@@ -220,12 +220,13 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     white-space: nowrap;
   }
   body.deck-ui.studio-ui .studio-topnav {
-    display: flex;
+    display: none;
     align-items: center;
     gap: 2px;
     height: 32px;
     flex: none;
   }
+  body.deck-ui.studio-ui .deck-top #topCreatorBtn { display: none; }
   body.deck-ui.studio-ui .studio-topnav button {
     height: 30px;
     padding: 0 12px;
@@ -907,10 +908,10 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     width: 100%;
     max-width: 100%;
     margin: 0;
-    padding: 8px 10px 7px;
+    padding: 6px 10px 6px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     border: 1px solid var(--line-strong);
     border-left: 3px solid var(--wine);
     border-radius: 8px;
@@ -943,17 +944,17 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   body.deck-ui.studio-ui .deck-card.chat .composer-hint { font-size: 9.5px; color: var(--faint); white-space: nowrap; }
   body.deck-ui.studio-ui .deck-card.chat .composer :is(textarea, #composerInput) {
     width: 100%;
-    min-height: 58px;
-    max-height: 112px;
+    min-height: 42px;
+    max-height: 104px;
     overflow-y: auto;
     margin: 0;
-    padding: 7px 9px;
+    padding: 5px 8px;
     border: 1px solid var(--line);
     border-radius: 6px;
     background: rgb(10, 17, 32);
     color: var(--ink-soft);
     font-size: 13px;
-    line-height: 1.55;
+    line-height: 1.5;
   }
   body.deck-ui.studio-ui .deck-card.chat .composer :is(textarea, #composerInput):focus { border-color: rgba(255, 200, 87, .38); outline: none; }
   body.deck-ui.studio-ui .deck-card.chat .composer :is(textarea, #composerInput)::placeholder,
@@ -1025,17 +1026,48 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
 
   /* ── 场记带（五栏固定工作面板） ───────────────────────── */
   body.deck-ui.studio-ui .studio-ledger {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 45;
     display: flex;
     flex-direction: column;
-    flex: 0 0 228px;
     height: 228px;
     min-height: 0;
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-strong);
     border-radius: 8px;
-    background: rgba(15, 23, 41, .9);
+    background: rgb(11, 18, 33);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .55);
     padding: 8px 10px 7px;
     gap: 6px;
     overflow: hidden;
+    opacity: 0;
+    transform: translateY(calc(100% + 16px));
+    pointer-events: none;
+    transition: transform .2s ease, opacity .16s ease;
+  }
+  body.deck-ui.studio-ui.studio-ledger-open .studio-ledger {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  body.deck-ui.studio-ui .studio-ledger-close {
+    flex: none;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .03);
+    color: var(--muted);
+    font-size: 10px;
+    cursor: pointer;
+  }
+  body.deck-ui.studio-ui .studio-ledger-close:hover { color: var(--gold); border-color: rgba(255, 200, 87, .35); }
+  body.deck-ui.studio-ui.studio-ledger-open [data-studio-ledger-toggle].studio-mini {
+    color: var(--gold);
+    border-color: rgba(255, 200, 87, .4);
+    background: rgba(255, 200, 87, .08);
   }
   body.deck-ui.studio-ui .studio-ledger-head {
     display: flex;
@@ -1364,7 +1396,7 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     align-items: flex-start;
     text-align: left;
     margin: 0;
-    padding: 16px 12px 12px;
+    padding: 12px 12px 10px;
     min-height: 0;
     height: auto;
     max-width: none;
@@ -1649,7 +1681,8 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   /* 空态时露出真实最近任务，点击恢复既有任务；有任务运行时自动隐藏 */
   body.deck-ui.studio-ui .agent-stage .studio-recent {
     flex: 0 0 auto;
-    padding: 0 12px 8px;
+    width: 100%;
+    padding: 0 0 8px;
     min-height: 0;
   }
   body.deck-ui.studio-ui .agent-stage .studio-recent[hidden] { display: none; }
@@ -1695,6 +1728,53 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   }
   body.deck-ui.studio-ui .studio-recent-copy small { font-size: 9px; color: var(--faint); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.deck-ui.studio-ui .studio-recent-empty { margin: 4px 2px 8px; font-size: 10px; line-height: 1.6; color: var(--faint); }
+
+  /* 压过 deck.css 的旧阅读列宽度，让主舞台铺满整块可读区域 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat > .chat-head {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    height: 70px;
+    min-height: 70px;
+    max-height: 70px;
+    padding: 8px 0 6px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 12px 16px 10px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg { max-width: min(88%, 1020px); }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user { max-width: min(72%, 760px); }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-wrap {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer {
+    width: 100%;
+    max-width: 100%;
+    padding: 6px 10px;
+    gap: 4px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer :is(textarea, #composerInput) {
+    min-height: 42px;
+    padding: 5px 8px;
+    line-height: 1.5;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer .composer-top,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer .composer-bottom {
+    padding: 0;
+    height: auto;
+    min-height: 0;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .agent-stage .agent-thread .thread-inner {
+    width: 100%;
+    max-width: none;
+    padding: 0;
+  }
 }
 
 @media (max-width: 1279px) {
@@ -1705,4 +1785,5 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
 }
 @media (min-width: 1280px) and (max-width: 1679px) {
   body.deck-ui.studio-ui .studio-ledger { display: none; }
+  body.deck-ui.studio-ui .studio-stage-actions [data-studio-ledger-toggle] { display: none; }
 }

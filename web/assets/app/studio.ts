@@ -45,10 +45,22 @@ function syncTheme(): void {
   setText("studioStatusTheme", `主题 ${name}`);
 }
 
+function setLedgerOpen(open: boolean): void {
+  document.body.classList.toggle("studio-ledger-open", open);
+  for (const btn of document.querySelectorAll<HTMLElement>("[data-studio-ledger-toggle]")) {
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+}
+
+function closeLedger(): void {
+  if (document.body.classList.contains("studio-ledger-open")) setLedgerOpen(false);
+}
+
 function openInspectorTab(tab: string, trigger?: Element | null): void {
   const app = qs("#appRoot");
   if (!app) return;
   if (!app.classList.contains("inspector-open")) click("#cleanInspectorBtn");
+  closeLedger();
   window.setTimeout(() => {
     click(`#cleanInspTabs [data-clean-tab="${tab}"]`);
   }, 30);
@@ -61,17 +73,20 @@ function openInspectorTab(tab: string, trigger?: Element | null): void {
 
 function openSettingsTab(tab: string, trigger?: Element | null): void {
   if (click(`.right-tabs .tab[data-tab="${tab}"]`)) {
+    closeLedger();
     if (trigger) markGroup(trigger.closest(".studio-lcard"), trigger);
   }
 }
 
 function openAdminTab(tab: string): void {
+  closeLedger();
   const target = `#admin/${tab}`;
   if (location.hash === target) window.dispatchEvent(new HashChangeEvent("hashchange"));
   else location.hash = target;
 }
 
 function openCreatorKind(kind: string, trigger?: Element | null): void {
+  closeLedger();
   const panel = qs("#creatorPanel");
   const open = panel && panel.getAttribute("aria-hidden") === "false";
   if (open) {
@@ -86,6 +101,7 @@ function openCreatorKind(kind: string, trigger?: Element | null): void {
 }
 
 function openInterTab(tab: string, trigger?: Element | null): void {
+  closeLedger();
   const box = qs("#intermission");
   if (box && box.hidden) click("#interBtn");
   window.setTimeout(() => click(`#interTabs [data-inter="${tab}"]`), 40);
@@ -110,11 +126,20 @@ function bindActions(): void {
     const target = event.target as HTMLElement | null;
     if (!target) return;
 
+    const ledgerToggle = target.closest<HTMLElement>("[data-studio-ledger-toggle]");
+    if (ledgerToggle) {
+      event.preventDefault();
+      const wasOpen = document.body.classList.contains("studio-ledger-open");
+      setLedgerOpen(!wasOpen);
+      return;
+    }
+
     const proxy = target.closest<HTMLElement>("[data-studio-proxy]");
     if (proxy) {
       const selector = proxy.dataset.studioProxy;
       if (selector) {
         event.preventDefault();
+        closeLedger();
         click(selector);
       }
       return;
@@ -178,6 +203,9 @@ function bindActions(): void {
   qs("#studioThemePill")?.addEventListener("click", cycle);
   qs("#studioThemeRail")?.addEventListener("click", cycle);
   document.addEventListener(EVENTS.themechange, syncTheme);
+  document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key === "Escape") closeLedger();
+  });
 }
 
 function firstUseful(...selectors: string[]): string {
@@ -192,13 +220,15 @@ function syncRecentTasks(): void {
   const main = qs(".agent-stage .agent-main");
   const thread = qs(".agent-stage .agent-thread");
   if (!main || !thread) return;
+  const host = thread.querySelector<HTMLElement>(".thread-inner") || thread;
   let box = document.getElementById("studioRecent");
   if (!box) {
     box = document.createElement("section");
     box.id = "studioRecent";
     box.className = "studio-recent";
-    const composer = main.querySelector(".agent-composer");
-    main.insertBefore(box, composer || null);
+    host.append(box);
+  } else if (box.parentElement !== host) {
+    host.append(box);
   }
   const emptyEl = thread.querySelector<HTMLElement>(".thread-empty");
   const empty = Boolean(emptyEl && !emptyEl.hidden && getComputedStyle(emptyEl).display !== "none");
