@@ -1,5 +1,5 @@
 // Agent 工作台共享的外壳：DOM 引用表和界面类型。
-// 从 agent.ts 拆出来的第一块，因为 el 表被模型座位、服务商、输入框几块同时用，
+// 从 agent.ts 拆出来的第一块，因为 el 表被模型座位、输入框等几块同时用，
 // 放在这里之后谁再拆出去都能直接 import，不用绕回主文件。
 export type AgentElement = HTMLElement & {
   value: string;
@@ -62,44 +62,6 @@ export interface ComposerAttachment {
   file: File;
   previewUrl?: string;
   xhr?: XMLHttpRequest;
-}
-
-export interface ProviderModelDraft {
-  id: string;
-  display_name?: string;
-  context_length?: number | null;
-  max_output_tokens?: number | null;
-  reasoning?: boolean;
-  reasoning_levels?: string[];
-  tool_call?: boolean;
-}
-
-export interface ProviderView {
-  id: string;
-  name: string;
-  protocol: string;
-  base_url: string;
-  model_count: number;
-  has_key: boolean;
-  builtin: boolean;
-  models: ProviderModelDraft[];
-}
-
-export interface ProviderListResponse {
-  default: ProviderView;
-  providers: ProviderView[];
-  protocols: string[];
-  fallbacks?: string[];
-}
-
-export interface ProviderDraft {
-  id: string | null;
-  builtin: boolean;
-  name: string;
-  protocol: string;
-  base_url: string;
-  has_key: boolean;
-  models: ProviderModelDraft[];
 }
 
 /** 角色种子元数据；模型座位与角色菜单共用。 */
@@ -180,31 +142,6 @@ export const el = {
   modelName: $("agentModelName"),
   modelEffort: $("agentModelEffort"),
   modelRoleList: $("modelRoleList"),
-  modelSettingsTabs: [...document.querySelectorAll<HTMLElement>("[data-model-settings-tab]")],
-  modelProvidersPane: $("modelProvidersPane"),
-  modelWorkspacesPane: $("modelWorkspacesPane"),
-  roleSettingsFooterActions: $("roleSettingsFooterActions"),
-  modelProviderList: $("modelProviderList"),
-  modelProviderAdd: $("modelProviderAdd"),
-  providerEditor: $("modelProviderEditor"),
-  providerEditorTitle: $("providerEditorTitle"),
-  providerEditorSub: $("providerEditorSub"),
-  providerEditorBadge: $("providerEditorBadge"),
-  providerName: $("providerName"),
-  providerId: $("providerId"),
-  providerProtocol: $("providerProtocol"),
-  providerBase: $("providerBase"),
-  providerKey: $("providerKey"),
-  providerKeyHint: $("providerKeyHint"),
-  providerModelCount: $("providerModelCount"),
-  providerProbe: $("providerProbe"),
-  providerProbeStatus: $("providerProbeStatus"),
-  providerModels: $("providerModels"),
-  providerModelAdd: $("providerModelAdd"),
-  providerError: $("providerError"),
-  providerDelete: $("providerDelete"),
-  providerCancel: $("providerCancel"),
-  providerSave: $("providerSave"),
   eventsBtn: $("agentEventsBtn"),
   eventsDialog: $("agentEventsDialog"),
   closeEvents: $("closeAgentEvents"),

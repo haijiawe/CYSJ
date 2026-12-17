@@ -34,7 +34,6 @@ import {
   openEventAgents,
   openRoleSettings,
   openTeamDialog,
-  providerLabel,
   refreshRoleModelFields,
   refreshRoleSettings,
   renderRoleSettings,
@@ -108,10 +107,6 @@ import type {
   AgentRolesResponse,
   AgentRoleView,
   ComposerAttachment,
-  ProviderDraft,
-  ProviderListResponse,
-  ProviderModelDraft,
-  ProviderView,
 } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
 import {
@@ -167,26 +162,16 @@ import {
   effortLabel,
   formatContext,
   renderModelMenu,
-  structSyncProviderModels,
-  deleteProvider,
-  editProvider,
   globalModelName,
   initAgentModels,
   modelInfo,
   openModelMenu,
-  probeProvider,
-  providerProtocolLabel,
   reasoningOptionsFor,
   renderModelSeat,
-  renderProviderModels,
-  renderProviders,
   roleDisplayName,
   roleProfile,
   saveModelSeat,
-  saveProvider,
-  setModelSettingsTab,
   shortModel,
-  syncProviderInputs,
 } from "./agent-models.ts";
 
 
@@ -1302,7 +1287,7 @@ async function init() {
   });
   initAgentModels({
     state,
-    hooks: { updateRoleMenuMeta, renderRoleSettings, refreshRoleSettings, renderContextMeter, renderContextPop },
+    hooks: { updateRoleMenuMeta, renderRoleSettings, renderContextMeter, renderContextPop },
   });
   bind();
   initThemePicker();

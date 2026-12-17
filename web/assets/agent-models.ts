@@ -1,41 +1,22 @@
-// 模型座位与服务商设置。
+// 模型座位与工作区模型设置。
 //
-// 这一块从 agent.ts 拆出来，边界是「跟模型/服务商有关的一切」：座位弹层、
-// 模型列表、思考档位、服务商卡片与编辑表单。它不碰输入框、不碰轨迹渲染，
-// 只通过 initAgentModels 拿到页面状态和三个回调（保存在这里的是引用，不是副本）。
+// 这一块从 agent.ts 拆出来，边界是「跟模型选择有关的一切」：座位弹层、
+// 模型列表和思考档位。它不碰输入框、不碰轨迹渲染，也不管理服务商配置，
+// 只通过 initAgentModels 拿到页面状态和回调（保存在这里的是引用，不是副本）。
 
 import { el, REASONING_LABELS, ROLE_META } from "./agent-shell.ts";
-import {
-  deleteJSON,
-  errorMessage,
-  escapeHtml,
-  getJSON,
-  postJSON,
-  putJSON,
-  toast,
-} from "./shared.ts";
+import { errorMessage, escapeHtml, putJSON, toast } from "./shared.ts";
 import type {
   AgentModelInfo,
   AgentRoleProfile,
   AgentRolesResponse,
   AgentRoleView,
-  ProviderDraft,
-  ProviderListResponse,
-  ProviderModelDraft,
-  ProviderView,
 } from "./agent-shell.ts";
 
 /** 页面级 state 里这一块会用到的字段；结构类型，不 import 主文件。 */
 type ModelsState = {
   role: string;
   roleSettings: AgentRolesResponse | null;
-  providers: ProviderListResponse | null;
-  settingsTab: "providers" | "workspaces";
-  providerEditing: ProviderDraft | null;
-  providerBusy: boolean;
-  providerProbeBusy: boolean;
-  providerError: string;
-  providerDeleteArmed: string;
   models: AgentModelInfo[];
   modelsError: string;
   modelMenuView: "root" | "model" | "effort";
@@ -46,11 +27,10 @@ type ModelsState = {
   contextPopOpen: boolean;
 };
 
-/** 座位保存后要回到主文件做的三件事，注入进来避免模块之间互相 import。 */
+/** 座位保存后要回到主文件做的几件事，注入进来避免模块之间互相 import。 */
 type ModelsHooks = {
   updateRoleMenuMeta: () => void;
   renderRoleSettings: () => void;
-  refreshRoleSettings: () => Promise<void>;
   renderContextMeter: () => void;
   renderContextPop: () => void;
 };
@@ -59,7 +39,6 @@ let state: ModelsState;
 let hooks: ModelsHooks = {
   updateRoleMenuMeta: () => {},
   renderRoleSettings: () => {},
-  refreshRoleSettings: async () => {},
   renderContextMeter: () => {},
   renderContextPop: () => {},
 };
@@ -67,49 +46,8 @@ let hooks: ModelsHooks = {
 export function initAgentModels(next: { state: ModelsState; hooks: ModelsHooks }) {
   state = next.state;
   hooks = next.hooks;
-  const save = document.getElementById("modelFallbackSave") as HTMLButtonElement | null;
-  save?.addEventListener("click", () => void saveFallbackChain());
 }
 
-type FallbackEls = {
-  input: HTMLInputElement | null;
-  save: HTMLButtonElement | null;
-  status: HTMLParagraphElement | null;
-};
-
-function fallbackEls(): FallbackEls {
-  return {
-    input: document.getElementById("modelFallbackInput") as HTMLInputElement | null,
-    save: document.getElementById("modelFallbackSave") as HTMLButtonElement | null,
-    status: document.getElementById("modelFallbackStatus") as HTMLParagraphElement | null,
-  };
-}
-
-async function saveFallbackChain() {
-  const { input, save, status } = fallbackEls();
-  if (!input || !save) return;
-  const models = input.value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  save.disabled = true;
-  if (status) status.textContent = "保存中…";
-  try {
-    const result = await putJSON<{ models?: string[] }>("/api/agent/providers/fallbacks", { models });
-    const saved = result.models || models;
-    if (state.providers) state.providers.fallbacks = saved;
-    input.value = saved.join(", ");
-    if (status) {
-      status.textContent = saved.length
-        ? `已保存 ${saved.length} 个备用模型；只在主模型还没出字时切换`
-        : "已清空备用链";
-    }
-  } catch (error) {
-    if (status) status.textContent = errorMessage(error);
-  } finally {
-    save.disabled = false;
-  }
-}
 function globalModelName() {
   return state.roleSettings?.global.model || "全局模型";
 }
@@ -412,373 +350,4 @@ function reasoningOptionsFor(modelId: string, current: string) {
   }
   return { options: options.join(""), levels, disabled: model?.reasoning === false };
 }
-const PROVIDER_PROTOCOL_LABELS: Record<string, string> = {
-  "openai-compatible": "OpenAI 兼容",
-  "text-completion": "Text Completion",
-  anthropic: "Anthropic",
-  gemini: "Gemini",
-};
-
-function providerProtocolLabel(protocol: string) {
-  return PROVIDER_PROTOCOL_LABELS[protocol] || protocol || "内置";
-}
-
-function providerModelPrefix(providerId: string) {
-  return providerId ? `${providerId}/` : "";
-}
-
-/** 内置网关：启动参数给的默认路由，只读，无前缀模型都走这里。 */
-function builtinModelCount() {
-  const custom = new Set((state.providers?.providers || []).map((item) => providerModelPrefix(item.id)));
-  return state.models.filter((item) => {
-    for (const prefix of custom) if (item.id.startsWith(prefix)) return false;
-    return true;
-  }).length;
-}
-
-function providerBuiltinCardHtml(provider: ProviderView) {
-  return `<article class="provider-card is-builtin" role="listitem" data-provider-card="${escapeHtml(provider.id)}">
-    <div class="provider-card-main">
-      <div class="provider-card-title">
-        <b>${escapeHtml(provider.name)}</b>
-        <span class="provider-builtin-pill">默认</span>
-        <span class="provider-state is-ok">服务端密钥</span>
-      </div>
-      <p class="provider-card-meta"><span>默认路由，未加前缀的模型都走这里</span><span>${builtinModelCount()} 个模型</span></p>
-      <p class="provider-card-base">${escapeHtml(provider.base_url || "未填 Base URL")}</p>
-    </div>
-    <button class="btn small" type="button" data-provider-edit="${escapeHtml(provider.id)}">编辑</button>
-  </article>`;
-}
-
-function providerCardHtml(provider: ProviderView) {
-  const key = provider.has_key
-    ? `<span class="provider-state is-ok">密钥已存</span>`
-    : `<span class="provider-state is-warn">缺密钥</span>`;
-  return `<article class="provider-card" role="listitem" data-provider-card="${escapeHtml(provider.id)}">
-    <div class="provider-card-main">
-      <div class="provider-card-title">
-        <b>${escapeHtml(provider.name)}</b>
-        <span class="provider-protocol">${escapeHtml(providerProtocolLabel(provider.protocol))}</span>
-        ${key}
-      </div>
-      <p class="provider-card-meta"><span>${escapeHtml(`${provider.id}/…`)}</span><span>${provider.model_count} 个模型</span></p>
-      <p class="provider-card-base">${escapeHtml(provider.base_url || "未填 Base URL")}</p>
-    </div>
-    <button class="btn small" type="button" data-provider-edit="${escapeHtml(provider.id)}">编辑</button>
-  </article>`;
-}
-
-function renderProviders() {
-  if (!el.modelProviderList) return;
-  const data = state.providers;
-  const fallback = fallbackEls();
-  if (fallback.input && (data || document.activeElement !== fallback.input)) {
-    fallback.input.value = (data?.fallbacks || []).join(", ");
-  }
-  if (fallback.save) fallback.save.disabled = !data;
-  if (!data) {
-    el.modelProviderList.innerHTML = `<p class="provider-empty">没有读到服务商列表。服务端可能还是旧版本。</p>`;
-    if (el.modelProviderAdd) el.modelProviderAdd.hidden = true;
-    return;
-  }
-  if (el.modelProviderAdd) el.modelProviderAdd.hidden = Boolean(state.providerEditing);
-  const custom = data.providers;
-  el.modelProviderList.innerHTML = `
-    <div class="provider-group">
-      <p class="provider-group-label">自定义</p>
-      ${providerBuiltinCardHtml(data.default)}
-      ${custom.length
-        ? custom.map((item) => providerCardHtml(item)).join("")
-        : `<p class="provider-empty">还没有添加服务商。点下面的“添加服务商”，填地址和密钥就能接上。</p>`}
-    </div>`;
-  if (el.providerEditor) el.providerEditor.hidden = !state.providerEditing;
-  if (state.providerEditing) {
-    if (el.providerEditorTitle) el.providerEditorTitle.textContent = state.providerEditing.id ? "编辑服务商" : "添加服务商";
-    if (el.providerEditorBadge) {
-      el.providerEditorBadge.textContent = state.providerEditing.id ? state.providerEditing.id : "新建";
-      el.providerEditorBadge.classList.toggle("is-warn", !state.providerEditing.has_key);
-    }
-    if (el.providerDelete) el.providerDelete.hidden = !state.providerEditing.id || state.providerEditing.builtin;
-    if (el.providerSave) {
-      el.providerSave.disabled = state.providerBusy;
-      el.providerSave.textContent = state.providerBusy ? "保存中…" : "保存";
-    }
-    if (el.providerProbe) {
-      el.providerProbe.disabled = state.providerProbeBusy;
-      el.providerProbe.textContent = state.providerProbeBusy ? "探测中…" : "探测模型";
-    }
-  }
-  if (el.providerError) el.providerError.hidden = !state.providerError;
-  if (el.providerError && state.providerError) el.providerError.textContent = state.providerError;
-}
-
-function providerModelRowHtml(model: ProviderModelDraft, index: number) {
-  const levels = (model.reasoning_levels || []).join(", ");
-  return `<div class="provider-model-row" data-provider-model-row="${index}">
-    <input data-provider-model-field="id" value="${escapeHtml(model.id)}" placeholder="模型 id" autocomplete="off" spellcheck="false" aria-label="模型 id">
-    <input data-provider-model-field="display_name" value="${escapeHtml(model.display_name || "")}" placeholder="显示名" autocomplete="off" spellcheck="false" aria-label="显示名">
-    <input data-provider-model-field="context_length" value="${model.context_length ? String(model.context_length) : ""}" placeholder="上下文" inputmode="numeric" aria-label="上下文">
-    <input data-provider-model-field="reasoning_levels" value="${escapeHtml(levels)}" placeholder="思考档位 low, high" autocomplete="off" spellcheck="false" aria-label="思考档位">
-    <label class="provider-model-tool"><input data-provider-model-field="tool_call" type="checkbox"${model.tool_call ? " checked" : ""}> 工具</label>
-    <button class="provider-model-remove" type="button" data-provider-model-remove="${index}" aria-label="移除模型">×</button>
-  </div>`;
-}
-
-function renderProviderModels() {
-  if (!el.providerModels || !state.providerEditing) return;
-  const models = state.providerEditing.models;
-  el.providerModels.innerHTML = models.length
-    ? models.map((model, index) => providerModelRowHtml(model, index)).join("")
-    : `<p class="provider-empty">还没有模型。可以点“探测模型”自动拉，或手动添加。</p>`;
-  if (el.providerModelCount) el.providerModelCount.textContent = `${models.length} 个`;
-}
-
-function syncProviderInputs() {
-  const draft = state.providerEditing;
-  if (!draft) return;
-  if (el.providerName) el.providerName.value = draft.name;
-  if (el.providerId) {
-    el.providerId.value = draft.id || "";
-    el.providerId.disabled = Boolean(draft.id);
-  }
-  if (el.providerProtocol) {
-    const options = state.providers?.protocols?.length
-      ? state.providers.protocols
-      : Object.keys(PROVIDER_PROTOCOL_LABELS);
-    el.providerProtocol.innerHTML = options
-      .map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(providerProtocolLabel(item))}</option>`)
-      .join("");
-    el.providerProtocol.value = draft.protocol || options[0] || "openai-compatible";
-  }
-  if (el.providerBase) el.providerBase.value = draft.base_url;
-  if (el.providerKey) {
-    el.providerKey.value = "";
-    el.providerKey.placeholder = draft.has_key ? "已保存，留空不修改" : "sk-…";
-  }
-  if (el.providerKeyHint) el.providerKeyHint.textContent = draft.has_key ? "已保存，留空不修改" : "只写不读";
-  if (el.providerProbeStatus) el.providerProbeStatus.textContent = "";
-  renderProviderModels();
-}
-
-function editProvider(provider: ProviderView | null) {
-  state.providerError = "";
-  state.providerDeleteArmed = "";
-  state.providerEditing = provider
-    ? {
-        id: provider.id,
-        builtin: provider.builtin,
-        name: provider.name,
-        protocol: provider.protocol || "openai-compatible",
-        base_url: provider.base_url,
-        has_key: provider.has_key,
-        models: provider.models.map((model) => ({ ...model })),
-      }
-    : {
-        id: null,
-        builtin: false,
-        name: "",
-        protocol: "openai-compatible",
-        base_url: "",
-        has_key: false,
-        models: [],
-      };
-  syncProviderInputs();
-  renderProviders();
-  el.providerName?.focus();
-}
-
-function readProviderModelRows(): ProviderModelDraft[] {
-  const rows = [...el.providerModels?.querySelectorAll<HTMLElement>("[data-provider-model-row]") || []];
-  return rows.map((row) => {
-    const read = (field: string) =>
-      row.querySelector<HTMLInputElement>(`[data-provider-model-field="${field}"]`);
-    const context = Number(String(read("context_length")?.value || "").trim() || 0);
-    const levels = String(read("reasoning_levels")?.value || "")
-      .split(/[,，\s]+/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-    return {
-      id: String(read("id")?.value || "").trim(),
-      display_name: String(read("display_name")?.value || "").trim() || undefined,
-      context_length: Number.isFinite(context) && context > 0 ? Math.round(context) : undefined,
-      reasoning: levels.length > 0,
-      reasoning_levels: levels,
-      tool_call: Boolean(read("tool_call")?.checked),
-    } satisfies ProviderModelDraft;
-  });
-}
-
-function structSyncProviderModels() {
-  if (!state.providerEditing) return;
-  state.providerEditing.models = readProviderModelRows();
-}
-
-function collectProviderDraft(): ProviderDraft {
-  const draft = state.providerEditing;
-  if (!draft) throw new Error("没有正在编辑的服务商");
-  draft.name = String(el.providerName?.value || "").trim();
-  draft.protocol = String(el.providerProtocol?.value || "").trim();
-  draft.base_url = String(el.providerBase?.value || "").trim();
-  if (!draft.name) throw new Error("服务商名称不能为空");
-  if (!draft.base_url) throw new Error("Base URL 不能为空");
-  if (!/^https?:\/\//i.test(draft.base_url)) throw new Error("Base URL 要以 http:// 或 https:// 开头");
-  const models = readProviderModelRows();
-  models.forEach((model, index) => {
-    if (!model.id) throw new Error(`第 ${index + 1} 个模型缺 id`);
-  });
-  const seen = new Set<string>();
-  for (const model of models) {
-    if (seen.has(model.id)) throw new Error(`模型 ${model.id} 重复`);
-    seen.add(model.id);
-  }
-  draft.models = models;
-  return draft;
-}
-
-async function saveProvider() {
-  if (state.providerBusy) return;
-  state.providerError = "";
-  let draft: ProviderDraft;
-  try {
-    draft = collectProviderDraft();
-  } catch (err) {
-    state.providerError = errorMessage(err);
-    renderProviders();
-    return;
-  }
-  state.providerBusy = true;
-  renderProviders();
-  const requestedId = draft.id ? "" : String(el.providerId?.value || "").trim();
-  const body = {
-    id: draft.id ? undefined : requestedId || undefined,
-    name: draft.name,
-    protocol: draft.protocol,
-    base_url: draft.base_url,
-    api_key: String(el.providerKey?.value || "").trim() || undefined,
-    clear_api_key: false,
-    models: draft.models,
-  };
-  try {
-    if (draft.id) {
-      await putJSON(`/api/agent/providers/${encodeURIComponent(draft.id)}`, body);
-    } else {
-      await postJSON("/api/agent/providers", body);
-    }
-    toast(draft.id ? "服务商已更新" : "服务商已添加");
-    state.providerEditing = null;
-    state.providerBusy = false;
-    await hooks.refreshRoleSettings();
-    renderProviders();
-  } catch (err) {
-    state.providerBusy = false;
-    state.providerError = errorMessage(err);
-    renderProviders();
-  }
-}
-
-async function probeProvider() {
-  if (state.providerProbeBusy) return;
-  state.providerError = "";
-  const protocol = String(el.providerProtocol?.value || "").trim();
-  const baseUrl = String(el.providerBase?.value || "").trim();
-  if (!baseUrl) {
-    state.providerError = "先填 Base URL 再探测";
-    renderProviders();
-    return;
-  }
-  state.providerProbeBusy = true;
-  if (el.providerProbeStatus) el.providerProbeStatus.textContent = "正在拉模型目录…";
-  renderProviders();
-  try {
-    const result = await postJSON("/api/agent/providers/probe", {
-      provider_id: state.providerEditing?.id || undefined,
-      protocol,
-      base_url: baseUrl,
-      api_key: String(el.providerKey?.value || "").trim() || undefined,
-    });
-    const models = Array.isArray(result?.models) ? result.models : [];
-    if (!state.providerEditing) return;
-    const existing = new Set(state.providerEditing.models.map((item) => item.id));
-    for (const model of models) {
-      const id = String(model?.id || "").trim();
-      if (!id || existing.has(id)) continue;
-      existing.add(id);
-      state.providerEditing.models.push({
-        id,
-        display_name: String(model?.display_name || "").trim() || undefined,
-        context_length: Number(model?.context_length) || undefined,
-        max_output_tokens: Number(model?.max_output_tokens) || undefined,
-        reasoning: Array.isArray(model?.reasoning_levels) && model.reasoning_levels.length > 0,
-        reasoning_levels: Array.isArray(model?.reasoning_levels) ? model.reasoning_levels : [],
-        tool_call: Boolean(model?.tool_call),
-      });
-    }
-    if (el.providerProbeStatus) {
-      el.providerProbeStatus.textContent = models.length
-        ? `拉到 ${models.length} 个模型，已并入清单`
-        : "端点没有返回模型";
-    }
-    renderProviderModels();
-    renderProviders();
-  } catch (err) {
-    state.providerError = `探测失败：${errorMessage(err)}`;
-    if (el.providerProbeStatus) el.providerProbeStatus.textContent = "";
-    renderProviders();
-  } finally {
-    state.providerProbeBusy = false;
-    if (el.providerProbe) {
-      el.providerProbe.disabled = false;
-      el.providerProbe.textContent = "探测模型";
-    }
-  }
-}
-
-async function deleteProvider() {
-  const draft = state.providerEditing;
-  if (!draft?.id || state.providerBusy) return;
-  if (state.providerDeleteArmed !== draft.id) {
-    state.providerDeleteArmed = draft.id;
-    if (el.providerDelete) el.providerDelete.textContent = "再点一次确认删除";
-    setTimeout(() => {
-      if (state.providerDeleteArmed !== draft.id) return;
-      state.providerDeleteArmed = "";
-      if (el.providerDelete) el.providerDelete.textContent = "删除服务商";
-    }, 4_000);
-    return;
-  }
-  state.providerBusy = true;
-  state.providerDeleteArmed = "";
-  if (el.providerDelete) el.providerDelete.textContent = "删除中…";
-  try {
-    await deleteJSON(`/api/agent/providers/${encodeURIComponent(draft.id)}`);
-    toast("服务商已删除");
-    state.providerEditing = null;
-    state.providerBusy = false;
-    await hooks.refreshRoleSettings();
-    renderProviders();
-  } catch (err) {
-    state.providerBusy = false;
-    state.providerError = errorMessage(err);
-    if (el.providerDelete) el.providerDelete.textContent = "删除服务商";
-    renderProviders();
-  }
-}
-
-function setModelSettingsTab(tab: "providers" | "workspaces") {
-  state.settingsTab = tab;
-  for (const button of el.modelSettingsTabs) {
-    const on = button.dataset.modelSettingsTab === tab;
-    button.classList.toggle("is-on", on);
-    button.setAttribute("aria-selected", on ? "true" : "false");
-  }
-  if (el.modelProvidersPane) el.modelProvidersPane.hidden = tab !== "providers";
-  if (el.modelWorkspacesPane) el.modelWorkspacesPane.hidden = tab !== "workspaces";
-  if (el.roleSettingsFooterActions) el.roleSettingsFooterActions.hidden = tab !== "workspaces";
-  if (el.roleSettingsStatus) {
-    el.roleSettingsStatus.textContent =
-      tab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响 Agent 运行，不改角色卡。";
-  }
-  if (tab === "providers") renderProviders();
-}
-export { globalModelName, roleProfile, modelInfo, shortModel, formatContext, effortLabel, roleDisplayName, renderModelSeat, openModelMenu, closeModelMenu, modelMenuHeader, modelGroups, fuzzyScore, modelMatches, renderModelList, renderEffortList, renderModelMenu, saveModelSeat, reasoningOptionsFor, providerProtocolLabel, providerModelPrefix, providerCardHtml, providerBuiltinCardHtml, renderProviders, providerModelRowHtml, renderProviderModels, syncProviderInputs, editProvider, readProviderModelRows, structSyncProviderModels, collectProviderDraft, saveProvider, probeProvider, deleteProvider, setModelSettingsTab, PROVIDER_PROTOCOL_LABELS };
+export { globalModelName, roleProfile, modelInfo, shortModel, formatContext, effortLabel, roleDisplayName, renderModelSeat, openModelMenu, closeModelMenu, modelMenuHeader, modelGroups, fuzzyScore, modelMatches, renderModelList, renderEffortList, renderModelMenu, saveModelSeat, reasoningOptionsFor };
