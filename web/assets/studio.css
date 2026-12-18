@@ -2683,6 +2683,16 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     pointer-events: auto;
     transition: transform .22s cubic-bezier(.2, .7, .2, 1), opacity .18s ease, visibility 0s linear 0s;
   }
+  /* 场景信息：tab 已经点了名，卡片头不再重复一次标题，只留图标、计数与放大 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-card-head > b {
+    display: none;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-card-head {
+    gap: 6px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .dk-card-head .dk-count {
+    margin-left: auto;
+  }
   body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector.is-empty .deck-side,
   body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector.is-empty .clean-insp-tabs { display: none; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-empty {
