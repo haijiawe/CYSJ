@@ -2245,7 +2245,7 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     background: linear-gradient(180deg, var(--forest-soft), var(--paper-raised));
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-head::before {
-    content: "内容与设置";
+    content: "本场设置";
     order: 1;
     flex: 1 1 auto;
     min-width: 0;
