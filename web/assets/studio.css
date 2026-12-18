@@ -1396,29 +1396,29 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     align-items: flex-start;
     text-align: left;
     margin: 0;
-    padding: 12px 12px 10px;
+    padding: 8px 12px 6px;
     min-height: 0;
     height: auto;
     max-width: none;
-    background: linear-gradient(180deg, rgba(255, 92, 158, .07), rgba(255, 92, 158, .02));
-    border: 1px solid rgba(255, 92, 158, .24);
-    border-radius: 6px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
     box-shadow: none;
     gap: 0;
   }
   body.deck-ui.studio-ui .agent-stage .thread-empty::before,
   body.deck-ui.studio-ui .agent-stage .thread-empty::after { content: none; display: none; }
   body.deck-ui.studio-ui .agent-stage .thread-empty .agent-badge {
-    width: 28px;
-    height: 28px;
-    margin: 0 0 8px;
-    border-radius: 8px;
+    width: 24px;
+    height: 24px;
+    margin: 0 0 7px;
+    border-radius: 7px;
     display: grid;
     place-items: center;
-    background: rgba(255, 92, 158, .12);
-    border: 1px solid rgba(255, 92, 158, .3);
+    background: var(--wine-soft);
+    border: 1px solid var(--line);
     color: var(--wine);
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
   }
   body.deck-ui.studio-ui .agent-stage .thread-empty .eyebrow {
@@ -1448,48 +1448,69 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     text-align: left;
   }
   body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
     width: 100%;
     max-width: none;
-    margin: 0;
+    margin: 2px 0 0;
+    border-top: 1px solid var(--line);
   }
   body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion-grid > *:nth-child(n+5) { display: none; }
   body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: 7px 8px;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 9px 2px;
     min-height: 0;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, .03);
-    border: 1px solid var(--line);
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
     box-shadow: none;
     color: var(--ink-soft);
     text-align: left;
     white-space: normal;
+    transition: background .14s ease, color .14s ease, padding-left .14s ease;
   }
   body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion span {
+    flex: none;
     font-family: inherit;
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 600;
-    line-height: 1.35;
+    line-height: 1.4;
     color: var(--ink);
   }
   body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion small {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: auto;
     font-family: inherit;
-    font-size: 9px;
+    font-size: 10.5px;
     line-height: 1.4;
+    color: var(--faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion::before { content: none; display: none; }
+  body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion::after {
+    content: "→";
+    display: inline;
+    flex: none;
+    font-size: 11px;
+    line-height: 1;
     color: var(--faint);
   }
   body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion:hover {
-    background: rgba(255, 92, 158, .1);
-    border-color: rgba(255, 92, 158, .32);
+    background: var(--wine-soft);
+    padding-left: 8px;
   }
-  body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion::before,
-  body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion::after { content: none; display: none; }
+  body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion:hover span,
+  body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion:hover::after { color: var(--wine); }
+  body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion:hover small { color: var(--muted); }
 
   body.deck-ui.studio-ui .agent-stage .message {
     border: 1px solid var(--line);
@@ -1697,36 +1718,39 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   }
   body.deck-ui.studio-ui .studio-recent-head b { font-size: 11px; font-weight: 700; color: var(--ink); letter-spacing: .04em; }
   body.deck-ui.studio-ui .studio-recent-head span { font-size: 9px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  body.deck-ui.studio-ui .studio-recent-list { display: flex; flex-direction: column; gap: 4px; }
+  body.deck-ui.studio-ui .studio-recent-list { display: flex; flex-direction: column; gap: 0; }
   body.deck-ui.studio-ui .studio-recent-item {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     width: 100%;
     min-width: 0;
-    padding: 6px 8px;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    background: rgba(255, 255, 255, .018);
+    padding: 8px 2px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
     text-align: left;
     cursor: pointer;
     color: var(--ink-soft);
+    transition: background .14s ease, padding-left .14s ease;
   }
-  body.deck-ui.studio-ui .studio-recent-item:hover { border-color: rgba(255, 200, 87, .35); background: rgba(255, 200, 87, .05); }
-  body.deck-ui.studio-ui .studio-recent-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--moss); }
+  body.deck-ui.studio-ui .studio-recent-item:hover { background: var(--gold-soft); padding-left: 8px; }
+  body.deck-ui.studio-ui .studio-recent-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--moss); }
   body.deck-ui.studio-ui .studio-recent-dot.failed { background: var(--wine); }
   body.deck-ui.studio-ui .studio-recent-dot.interrupted { background: var(--gold); }
   body.deck-ui.studio-ui .studio-recent-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
   body.deck-ui.studio-ui .studio-recent-copy b {
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 500;
     color: var(--ink-soft);
-    line-height: 1.35;
+    line-height: 1.4;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  body.deck-ui.studio-ui .studio-recent-copy small { font-size: 9px; color: var(--faint); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.deck-ui.studio-ui .studio-recent-item:hover .studio-recent-copy b { color: var(--ink); }
+  body.deck-ui.studio-ui .studio-recent-copy small { font-size: 9.5px; color: var(--faint); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.deck-ui.studio-ui .studio-recent-empty { margin: 4px 2px 8px; font-size: 10px; line-height: 1.6; color: var(--faint); }
 
   /* 压过 deck.css 的旧阅读列宽度，让主舞台铺满整块可读区域 */
@@ -1984,41 +2008,76 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     outline: 0;
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-card {
-    height: 180px;
-    margin-bottom: 12px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--ui-surface-deep);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: auto;
+    margin: 0 0 6px;
+    padding: 2px 0 14px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
   }
-  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-card img { opacity: 1; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right #characterInspector .portrait-card {
+    height: auto;
+    margin: 0 0 6px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-card img {
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+    object-fit: cover;
+    object-position: 50% 28%;
+    opacity: 1;
+  }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-card::after {
-    background: linear-gradient(180deg, transparent 30%, var(--paper) 96%);
+    content: none;
+    display: none;
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-fallback {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--line);
     background:
-      radial-gradient(circle at 22% 22%, var(--gold-soft), transparent 46%),
-      radial-gradient(circle at 82% 34%, var(--wine-soft), transparent 56%),
-      linear-gradient(145deg, var(--ui-surface-2), var(--ui-surface-deep) 72%);
+      radial-gradient(circle at 24% 22%, var(--gold-soft), transparent 56%),
+      linear-gradient(145deg, var(--ui-surface-2), var(--ui-surface-deep) 78%);
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-fallback span {
-    font-size: 56px;
+    font-size: 30px;
+    line-height: 1;
     font-weight: 800;
     color: var(--gold);
-    opacity: .92;
+    opacity: .94;
   }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-fallback small { display: none; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-copy {
-    left: 16px;
-    right: 16px;
-    bottom: 14px;
+    position: static;
+    flex: 1 1 auto;
+    min-width: 0;
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-name {
-    font-size: 22px;
+    font-size: 20px;
+    line-height: 1.2;
     font-weight: 800;
     letter-spacing: .03em;
     color: var(--ink);
-    text-shadow: 0 2px 12px var(--paper);
+    text-shadow: none;
   }
-  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-tags { gap: 6px; margin-top: 7px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-tags { gap: 6px; margin-top: 6px; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .portrait-tags .pill {
     padding: 3px 8px;
     border: 1px solid var(--line);
@@ -2078,10 +2137,10 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .context-card,
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .memory-injected {
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--ui-control-bg);
-    padding: 12px 13px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 4px 0 0;
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .context-top { color: var(--muted); font-size: 11px; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .context-top b { color: var(--ink); }
@@ -2128,6 +2187,14 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     border-radius: 14px;
     border-color: var(--line-strong) !important;
     box-shadow: 0 24px 64px rgba(0, 0, 0, .55) !important;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-empty {
+    background: transparent !important;
+    border: 0 !important;
+    border-left: 2px solid var(--ui-info) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 4px 0 4px 16px !important;
   }
   /* 场景信息抽屉：同一套悬浮小窗语言，保留青色身份 */
   body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector {
