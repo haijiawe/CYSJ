@@ -3,7 +3,7 @@ import { EVENTS } from "../events.ts";
 import { escapeAttr, escapeHtml, getJSON, providerDisplayName } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { effective } from "./format.ts";
+import { effective, userDisplayName } from "./format.ts";
 import { formatLogitBias, numberOrNull, templateToInput } from "./setting-codec.ts";
 import { setDisabledState } from "./memory.ts";
 import type { ChatMessage, ContextInfo, CustomPromptEntry, UsageSummary } from "./types.ts";
@@ -589,7 +589,10 @@ export function renderPreset() {
   setInputValue("setScenarioOverride", chat.scenario_override ?? "");
   setInputValue("setSystemPromptOverride", chat.system_prompt_override ?? "");
   setInputValue("setChatWorldId", chat.world_id ?? "");
-  setInputValue("setUserName", chat.user_name || "");
+  setInputValue("setUserName", (() => {
+    const current = userDisplayName();
+    return current === "你" ? "" : current;
+  })());
   setInputValue("setPersona", chat.persona_description || "");
   const personaSelect = $("#setPersonaSelect");
   if (personaSelect) {

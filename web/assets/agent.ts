@@ -499,9 +499,13 @@ function updatePermissionSummary() {
   const profileLabel = roleplay
     ? "角色扮演 · 聊天工具"
     : (PROFILE_LABELS[el.profile?.value] || PROFILE_LABELS.all);
-  el.permissionSummary.textContent = roleplay
-    ? (total > 0 ? `角色扮演 · ${total} 个聊天工具` : "正在读取聊天工具…")
-    : (total > 0 ? `${info.label} · ${selected}/${total} 工具 · ${profileLabel}` : "正在读取工具…");
+  if (roleplay || total <= 0) {
+    el.permissionSummary.textContent = roleplay
+      ? (total > 0 ? `角色扮演 · ${total} 个聊天工具` : "正在读取聊天工具…")
+      : "正在读取工具…";
+  } else {
+    el.permissionSummary.innerHTML = `<span class="perm-label">${escapeHtml(info.label)}</span><span class="perm-detail"> · ${selected}/${total} 工具 · ${escapeHtml(profileLabel)}</span>`;
+  }
   el.permissionSummary.dataset.mode = mode;
   el.permissionSummary.title = `${info.label}：${info.detail}`;
   el.permissionSummary.setAttribute("aria-label", `权限：${info.label}；${info.detail}`);

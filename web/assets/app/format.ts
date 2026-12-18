@@ -124,6 +124,23 @@ export function effective(key: string): string | number | boolean | undefined {
   return undefined;
 }
 
+/** 旧会话会把玩家显示名存成 User / unused；这些占位符不该出现在界面上。 */
+const USER_NAME_PLACEHOLDERS = new Set(["user", "unused"]);
+
+/**
+ * 玩家显示名的统一出口：优先当前会话的 persona / 手填名字，
+ * 其次消息里存的名字，最后回退为中文「你」。
+ */
+export function userDisplayName(preferred?: unknown): string {
+  for (const raw of [effective("user_name"), preferred]) {
+    const name = String(raw ?? "").trim();
+    if (!name) continue;
+    if (USER_NAME_PLACEHOLDERS.has(name.toLowerCase())) continue;
+    return name;
+  }
+  return "你";
+}
+
 export function activeWorldEntries(): WorldEntry[] {
   const disabled = new Set((state.chatSettings?.disabled_world_info || []).map(Number));
   return state.worldEntries.filter((entry) => entry.uid !== undefined && !entry.disable && !disabled.has(entry.uid));

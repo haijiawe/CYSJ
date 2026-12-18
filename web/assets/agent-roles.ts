@@ -592,7 +592,9 @@ export function initRolePickers() {
       closeRoleMenus();
       const nextRole = option.dataset.agentRole || "agent";
       if (nextRole === "creator") {
-        setRole("creator");
+        // 主舞台的设定师有自己的抽屉，不能把右侧 Agent 的角色也改成「设定师」，
+        // 否则界面上会同时出现两个「设定师」。只有没有独立抽屉的页面才切换角色。
+        if (!document.getElementById("creatorPanel")) setRole("creator");
         document.dispatchEvent(new CustomEvent(EVENTS.openCreator));
         return;
       }
@@ -635,13 +637,18 @@ export function initRolePickers() {
     closeRoleMenus();
     roleParts(openPicker).trigger?.focus();
   }, true);
-  document.addEventListener(EVENTS.openCreator, () => setRole("creator"));
-  document.addEventListener(EVENTS.creatorOpened, () => setRole("creator"));
-  document.addEventListener(EVENTS.creatorClosed, () => {
-    closeRoleMenus();
-    setRole(state.roleBeforeCreator || "agent");
-  });
-  setRole(document.querySelector(".app")?.classList.contains("creator-open") ? "creator" : "agent");
+  // 设定师抽屉由左侧入口独立控制；右侧 Agent 保持原角色，避免出现两个「设定师」。
+  if (!document.getElementById("creatorPanel")) {
+    document.addEventListener(EVENTS.openCreator, () => setRole("creator"));
+    document.addEventListener(EVENTS.creatorOpened, () => setRole("creator"));
+    document.addEventListener(EVENTS.creatorClosed, () => {
+      closeRoleMenus();
+      setRole(state.roleBeforeCreator || "agent");
+    });
+    setRole(document.querySelector(".app")?.classList.contains("creator-open") ? "creator" : "agent");
+  } else {
+    setRole("agent");
+  }
 }
 
 export function teamRoles(): Array<{ name: string; system: string }> {

@@ -12,7 +12,7 @@ import { errorMessage, isAbortError, apiUrl,
 import { readSSE } from "../sse.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { chatPath, effective, formatMessage } from "./format.ts";
+import { chatPath, formatMessage, userDisplayName } from "./format.ts";
 import { applyDisplayRules } from "./display-regex.ts";
 import { refreshUsage } from "./presets.ts";
 import { clearComposer, focusComposer, getComposerText, setComposerDisabled, setComposerText } from "./composer-input.ts";
@@ -122,10 +122,11 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
     } else {
       const userRow = document.createElement("div");
       userRow.className = "msg user";
+      const userName = userDisplayName();
       userRow.innerHTML = `
-          <span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>
+          <span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(userName))}</span>
           <div class="msg-body">
-            <div class="msg-top"><span class="msg-time">刚刚</span><span class="msg-name">${escapeHtml(effective("user_name") || "User")}</span></div>
+            <div class="msg-top"><span class="msg-name">${escapeHtml(userName)}</span><span class="msg-time">刚刚</span></div>
             <div class="bubble"><span class="bubble-content">${formatMessage(applyDisplayRules(text, true))}</span></div>
           </div>`;
       $("#messages").appendChild(userRow);

@@ -761,6 +761,8 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     box-shadow: none;
   }
   body.deck-ui.studio-ui .deck-card.chat #messages .msg.user {
+    align-self: flex-end;
+    flex-direction: row;
     justify-content: flex-end;
     margin-left: auto;
   }
@@ -877,20 +879,69 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   body.deck-ui.studio-ui .deck-card.chat #messages .msg .msg-action svg { width: 10px; height: 10px; }
   body.deck-ui.studio-ui .deck-card.chat #messages .msg .msg-action:hover { color: var(--dk-cyan); border-color: rgba(111, 230, 255, .28); background: rgba(111, 230, 255, .06); }
   body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box {
-    margin: 0 0 7px;
-    padding: 6px 9px;
+    margin: 0 0 8px;
+    padding: 0;
     border: 1px solid var(--line);
-    border-radius: 6px;
-    background: rgba(255, 255, 255, .02);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, .028);
     color: var(--muted);
-    font-size: 10px;
-    line-height: 1.5;
-    max-height: 92px;
-    overflow: auto;
+    font-size: 12px;
+    line-height: 1.7;
+    max-height: none;
+    overflow: visible;
   }
-  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box summary { font-size: 10px; color: var(--muted); }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box summary {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    cursor: pointer;
+    list-style: none;
+    font-size: 11px;
+    color: var(--ink-soft);
+    letter-spacing: .04em;
+    user-select: none;
+  }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box summary::-webkit-details-marker { display: none; }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box summary::before {
+    content: "▸";
+    flex: none;
+    color: var(--gold);
+    font-size: 10px;
+    line-height: 1;
+  }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box[open] summary::before { content: "▾"; }
   body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box summary:hover { color: var(--wine); }
-  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-content { max-height: 72px; overflow: auto; }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-label { font-weight: 700; }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-meta {
+    margin-left: auto;
+    color: var(--faint);
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-content {
+    max-height: 220px;
+    overflow: auto;
+    padding: 9px 12px 11px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    line-height: 1.75;
+    word-break: break-word;
+  }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box.reasoning-empty {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    border-style: dashed;
+    color: var(--faint);
+    font-size: 11px;
+  }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box.reasoning-empty .reasoning-label {
+    color: var(--muted);
+    letter-spacing: .04em;
+  }
 
   /* 输入区 */
   body.deck-ui.studio-ui .deck-card.chat .composer-wrap {
@@ -1538,10 +1589,10 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   }
   body.deck-ui.studio-ui .agent-stage .approval-dock-head .eyebrow { color: var(--wine); }
 
-  /* 单助手输入区 */
+  /* 单助手输入区：窄面板分两行，工具一行、模型与发送一行 */
   body.deck-ui.studio-ui .agent-stage .agent-composer {
     flex: 0 0 auto;
-    padding: 8px 12px 10px;
+    padding: 10px 12px 12px;
     border-top: 1px solid var(--line);
     background: transparent;
   }
@@ -1549,83 +1600,219 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   body.deck-ui.studio-ui .agent-stage .agent-composer-box,
   body.deck-ui.studio-ui .agent-stage #composerBox {
     border: 1px solid var(--line-strong);
-    border-radius: 6px;
+    border-radius: 10px;
     background: rgb(10, 18, 32);
-    padding: 6px 7px;
+    padding: 9px 10px 8px;
     box-shadow: none;
   }
-  body.deck-ui.studio-ui .agent-stage .agent-composer-box:focus-within { border-color: rgba(255, 200, 87, .4); }
+  body.deck-ui.studio-ui .agent-stage .agent-composer-box:focus-within { border-color: rgba(255, 200, 87, .45); }
   body.deck-ui.studio-ui .agent-stage #composerEditor {
-    min-height: 42px;
-    font-size: 11px;
-    line-height: 1.5;
+    min-height: 40px;
+    font-size: 12px;
+    line-height: 1.6;
     color: var(--ink-soft);
-    padding: 2px 1px;
+    padding: 2px 2px 4px;
   }
   body.deck-ui.studio-ui .agent-stage #composerEditor[data-empty="true"]::before { color: var(--faint); }
   body.deck-ui.studio-ui .agent-stage .agent-composer-bar {
     display: flex;
     align-items: center;
-    gap: 4px;
-    margin-top: 4px;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
     min-width: 0;
   }
-  body.deck-ui.studio-ui .agent-stage .agent-composer-left { display: flex; align-items: center; gap: 3px; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+  body.deck-ui.studio-ui .agent-stage .agent-composer-left {
+    display: flex;
+    align-items: center;
+    flex: 1 1 100%;
+    gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: visible;
+  }
   body.deck-ui.studio-ui .agent-stage .agent-composer-left .agent-composer-tool,
   body.deck-ui.studio-ui .agent-stage .agent-composer-left .permission-summary,
   body.deck-ui.studio-ui .agent-stage .composer-add {
-    height: 21px;
-    padding: 0 5px;
-    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 28px;
+    min-height: 0;
+    min-width: 0;
+    padding: 0 9px;
+    border-radius: 8px;
     border: 1px solid var(--line);
-    background: rgba(255, 255, 255, .025);
+    background: rgba(255, 255, 255, .03);
     color: var(--ink-soft);
-    font-size: 9px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: none;
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-composer-left .agent-composer-tool:hover,
+  body.deck-ui.studio-ui .agent-stage .agent-composer-left .permission-summary:hover,
+  body.deck-ui.studio-ui .agent-stage .composer-add:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
+    background: rgba(255, 255, 255, .06);
+  }
+  body.deck-ui.studio-ui .agent-stage .composer-add {
+    width: 28px;
+    flex: 0 0 28px;
+    padding: 0;
+    font-size: 14px;
+  }
+  body.deck-ui.studio-ui .agent-stage .roleplay-mode-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    min-height: 0;
+    padding: 0 9px;
+    border: 1px solid rgba(255, 92, 158, .26);
+    border-radius: 8px;
+    background: rgba(255, 92, 158, .07);
+    color: var(--wine);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
     white-space: nowrap;
   }
-  body.deck-ui.studio-ui .agent-stage .agent-composer-left .permission-summary { color: var(--dk-cyan); border-color: rgba(111, 230, 255, .25); }
-  body.deck-ui.studio-ui .agent-stage .agent-composer-right { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+  body.deck-ui.studio-ui .agent-stage .agent-composer-left .permission-summary {
+    color: var(--dk-cyan);
+    border-color: rgba(111, 230, 255, .25);
+    gap: 0;
+  }
+  body.deck-ui.studio-ui .agent-stage .permission-summary .perm-detail { display: none; }
+  body.deck-ui.studio-ui .agent-stage .agent-composer-right {
+    display: flex;
+    align-items: center;
+    flex: 1 1 100%;
+    gap: 6px;
+    min-width: 0;
+    margin-left: 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-model-seat {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
   body.deck-ui.studio-ui .agent-stage .agent-model-btn {
-    height: 22px;
-    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    min-height: 0;
+    height: 32px;
+    gap: 6px;
+    padding: 0 10px;
     border: 1px solid var(--line);
-    border-radius: 4px;
-    background: rgba(255, 255, 255, .025);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .03);
     color: var(--gold);
-    font-size: 9px;
-    max-width: 138px;
+    font-size: 11px;
+    line-height: 1;
     overflow: hidden;
   }
-  body.deck-ui.studio-ui .agent-stage .agent-model-name { font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body.deck-ui.studio-ui .agent-stage .agent-model-effort { font-size: 8.5px; color: var(--muted); }
-  body.deck-ui.studio-ui .agent-stage .agent-voice-btn {
-    width: 22px;
-    height: 22px;
+  body.deck-ui.studio-ui .agent-stage .agent-model-btn:hover,
+  body.deck-ui.studio-ui .agent-stage .agent-model-btn[aria-expanded="true"] {
+    border-color: var(--line-strong);
+    background: rgba(255, 255, 255, .06);
+    color: var(--ink);
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-model-dot { flex: 0 0 5px; width: 5px; height: 5px; }
+  body.deck-ui.studio-ui .agent-stage .agent-model-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-model-effort {
+    flex: none;
+    padding: 1px 5px;
     border-radius: 4px;
-    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .06);
     color: var(--muted);
-    overflow: hidden;
-    padding: 0;
-    min-width: 22px;
+    font-size: 9px;
   }
-  body.deck-ui.studio-ui .agent-stage .agent-voice-btn #agentVoiceLabel { display: none; }
+  body.deck-ui.studio-ui .agent-stage .agent-voice-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    gap: 5px;
+    width: auto;
+    min-width: 0;
+    height: 32px;
+    min-height: 0;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .03);
+    color: var(--ink-soft);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
+    overflow: visible;
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-voice-btn:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
+    background: rgba(255, 255, 255, .06);
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-voice-btn #agentVoiceLabel { display: inline; }
+  body.deck-ui.studio-ui .agent-stage .agent-voice-dot { flex: 0 0 5px; width: 5px; height: 5px; }
   body.deck-ui.studio-ui .agent-stage .agent-send-btn {
-    height: 24px;
-    min-width: 28px;
-    padding: 0 7px;
-    border-radius: 5px;
-    background: linear-gradient(135deg, rgb(255, 92, 158), rgb(255, 124, 94));
-    color: rgb(23, 8, 18);
-    font-size: 10px;
+    display: grid;
+    place-items: center;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, .16);
+    border-radius: 9px;
+    background: linear-gradient(135deg, rgb(255, 110, 154), rgb(214, 62, 104));
+    color: rgb(255, 248, 250);
+    font-size: 16px;
     font-weight: 800;
+    box-shadow: 0 6px 16px rgba(255, 92, 158, .24);
+    transform: none;
   }
+  body.deck-ui.studio-ui .agent-stage .agent-send-btn:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-send-btn:active { transform: translateY(0); }
+  body.deck-ui.studio-ui .agent-stage .agent-send-btn:disabled {
+    opacity: .55;
+    filter: none;
+    transform: none;
+    background: rgba(255, 92, 158, .12) !important;
+    color: var(--muted) !important;
+    border-color: var(--line) !important;
+    box-shadow: none !important;
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-send-btn .composer-primary-glyph { font-size: 16px; line-height: 1; }
   body.deck-ui.studio-ui .agent-stage .composer-dock {
     display: flex;
     align-items: center;
     gap: 6px;
     padding: 0 1px;
-    font-size: 8.8px;
+    font-size: 9px;
     color: var(--faint);
     white-space: nowrap;
     overflow: hidden;
@@ -1638,11 +1825,11 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     background: transparent;
     padding: 0;
     color: var(--faint);
-    font-size: 8.8px;
+    font-size: 9px;
   }
   body.deck-ui.studio-ui .agent-stage .context-meter-bar { width: 54px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
   body.deck-ui.studio-ui .agent-stage .context-meter-bar i { background: var(--moss); }
-  body.deck-ui.studio-ui .agent-stage .agent-composer-hint { font-size: 8.8px; color: var(--faint); margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.deck-ui.studio-ui .agent-stage .agent-composer-hint { font-size: 9px; color: var(--faint); margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* 侧栏保留给任务历史，但默认收起；多 Agent/值守入口不进入本界面 */
   body.deck-ui.studio-ui .agent-stage .agent-sidebar {

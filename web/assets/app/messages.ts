@@ -2,7 +2,7 @@
 import { escapeAttr, escapeHtml, firstChar } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { avatarUrl, effective, formatMessage, messageText, timeLabel } from "./format.ts";
+import { avatarUrl, formatMessage, messageText, timeLabel, userDisplayName } from "./format.ts";
 import { displayText } from "./display-regex.ts";
 import { textExpressionForMessage } from "./expressions.ts";
 import { renderNovelMessages } from "./novel.ts";
@@ -120,9 +120,15 @@ export function messageActions(index: number, msg: ChatMessage) {
       </div>`;
 }
 
-export function reasoningHtml(text: string | undefined, open = false) {
+export function reasoningHtml(text: string | undefined, open = true) {
   if (!text) return "";
-  return `<details class="reasoning-box"${open ? " open" : ""}><summary>思考过程</summary><div class="reasoning-content">${escapeHtml(text).replace(/\n/g, "<br>")}</div></details>`;
+  const chars = text.replace(/\s+/g, "").length;
+  return `<details class="reasoning-box"${open ? " open" : ""}><summary><span class="reasoning-label">思考过程</span><span class="reasoning-meta">${chars} 字</span></summary><div class="reasoning-content">${escapeHtml(text).replace(/\n/g, "<br>")}</div></details>`;
+}
+
+/** 有些开场白或旧回复本身没有留下思考记录；给一条明确的占位，避免看起来像界面漏了。 */
+export function emptyReasoningHtml() {
+  return `<div class="reasoning-box reasoning-empty"><span class="reasoning-label">思考过程</span><span class="reasoning-meta">本条回复未记录</span></div>`;
 }
 
 function groupMessageActions(index: number, msg: ChatMessage) {
@@ -250,16 +256,21 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
     const isNarrator = !isUser && msg.extra?.narrator === true;
     const hidden = !!msg.extra?.dimworld_hidden;
     const speaker = isUser ? null : findSpeaker(msg);
-    const name = String(isNarrator ? "旁白" : (msg.name || (isUser ? effective("user_name") || "User" : speaker?.name || "角色")));
+    const name = String(isNarrator ? "旁白" : (isUser ? userDisplayName(msg.name) : (msg.name || speaker?.name || "角色")));
     const turnType = msg.extra?.dimworld_turn_type || "";
     const threadId = msg.extra?.dimworld_thread || "";
     const turnClass = turnType === "reaction" ? " turn-reaction" : (turnType === "nonverbal" ? " turn-nonverbal" : "");
     const threadClass = threadId.startsWith("aside-") ? " aside-thread" : "";
+    const reasoningBlock = hidden
+      ? ""
+      : (msg.extra?.dimworld_reasoning
+        ? reasoningHtml(msg.extra.dimworld_reasoning)
+        : (isUser || isNarrator ? "" : emptyReasoningHtml()));
     const sideTag = msg.extra?.dimworld_offscreen
       ? `<span class="msg-side-tag">分线 · ${escapeHtml(String(msg.extra.dimworld_scene_location || "别处"))}</span>`
       : "";
     const avatar = isUser
-      ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
+      ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(userDisplayName(msg.name)))}</span>`
       : assistantGroupAvatar(speaker, name);
     // 群聊里的“回 X”不能只有一个名字。把被回的那条消息带一小段出来，
     // 才看得出这是两条并行的对话，而不是所有人都在回答最后一句。
@@ -285,7 +296,7 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
             <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span>${isUser || isNarrator ? "" : expressionBadge(msg)}${sideTag}${msg.extra?.dimworld_aside_to ? relationLabel("低声给", msg.extra.dimworld_aside_to) : (msg.extra?.dimworld_reply_to ? relationLabel("回", msg.extra.dimworld_reply_to) : "")}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
             ${quoteHtml}
             ${isNarrator ? cameraHtml(msg.extra?.dimworld_camera) : ""}
-            ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
+            ${reasoningBlock}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(displayText(msg))}</span></div>
           </div>
           ${groupMessageActions(index, msg)}
@@ -349,15 +360,21 @@ export function renderMessages(options: { keepScroll?: boolean } = {}) {
     }
     const isUser = !!msg.is_user;
     const hidden = !!msg.extra?.dimworld_hidden;
+    const displayName = isUser ? userDisplayName(msg.name) : (state.character?.name || "");
     const avatar = isUser
-      ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(effective("user_name") || "旅"))}</span>`
+      ? `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(displayName))}</span>`
       : assistantAvatar(state.character);
+    const reasoningBlock = hidden
+      ? ""
+      : (msg.extra?.dimworld_reasoning
+        ? reasoningHtml(msg.extra.dimworld_reasoning)
+        : (isUser ? "" : emptyReasoningHtml()));
     rows.push(`
         <div class="msg${isUser ? " user" : ""}${hidden ? " hidden-msg" : ""}" data-index="${index}">
           ${avatar}
           <div class="msg-body">
-            <div class="msg-top"><span class="msg-name">${escapeHtml(msg.name || (isUser ? effective("user_name") || "User" : state.character?.name || ""))}</span>${isUser ? "" : expressionBadge(msg)}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
-            ${hidden ? "" : (msg.extra?.dimworld_reasoning ? reasoningHtml(msg.extra.dimworld_reasoning) : "")}
+            <div class="msg-top"><span class="msg-name">${escapeHtml(displayName)}</span>${isUser ? "" : expressionBadge(msg)}<span class="msg-time">${escapeHtml(timeLabel(msg.send_date))}</span>${usageHtml(msg)}</div>
+            ${reasoningBlock}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(displayText(msg))}</span></div>
             ${messageActions(index, msg)}
           </div>

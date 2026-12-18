@@ -37,9 +37,9 @@ import { $, $$ } from "./dom.ts";
 import {
   avatarUrl,
   chatLabel,
-  effective,
   formatMessage,
   messageText,
+  userDisplayName,
   worldInfoPath,
 } from "./format.ts";
 import { renderAll } from "./render.ts";
@@ -978,7 +978,7 @@ function clearSceneStage() {
 }
 
 function appendUserRow(text: string) {
-  const userName = effective("user_name") || "旅人";
+  const userName = userDisplayName();
   const row = document.createElement("div");
   row.className = "msg user";
   row.innerHTML = `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(userName))}</span>

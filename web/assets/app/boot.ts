@@ -3,7 +3,7 @@ import { EVENTS } from "../events.ts";
 import { errorMessage, escapeAttr, escapeHtml, getJSON, setStatus, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
-import { chatLabel, effective, messageText } from "./format.ts";
+import { chatLabel, effective, messageText, userDisplayName } from "./format.ts";
 import {
   addCustomPrompt,
   addPromptSection,
@@ -272,7 +272,8 @@ export function bind() {
   $("#rightCloseBtn")?.addEventListener("click", () => $(".right")?.classList.remove("open"));
   $("#personaEditBtn").addEventListener("click", () => {
     // 手机上单独打开预设面板很容易找不到“备用显示名”；这里直接改当前会话的“你”。
-    const currentName = effective("user_name") || "";
+    const displayName = userDisplayName();
+    const currentName = displayName === "你" ? "" : displayName;
     const currentDesc = effective("persona_description") || "";
     openModal({
       title: "你的身份",

@@ -3,7 +3,7 @@ import { errorMessage, firstChar, putJSON, putJSONWithMeta, toast } from "./api.
 import { state } from "./state.ts";
 import type { ActorRecord } from "./types.ts";
 import { $ } from "./dom.ts";
-import { effective, settingsPath } from "./format.ts";
+import { effective, settingsPath, userDisplayName } from "./format.ts";
 import { collectCustomPromptsFromDom, currentPromptOrder, renderPreset } from "./presets.ts";
 import { renderChatHeader } from "./chat-header.ts";
 import { renderMemory } from "./memory.ts";
@@ -144,8 +144,8 @@ export async function saveActorSettings() {
 }
 
 export function renderPersona() {
-  const name = effective("user_name") || "User";
-  $("#personaName").textContent = `${name} · 你`;
+  const name = userDisplayName();
+  $("#personaName").textContent = name === "你" ? "你" : `${name} · 你`;
   const desc = effective("persona_description");
   $("#personaSub").textContent = desc ? "persona 已启用 · 中文" : "persona 未设置";
   $("#userAvatar").textContent = firstChar(name);
