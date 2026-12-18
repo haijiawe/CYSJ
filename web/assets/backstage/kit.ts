@@ -134,6 +134,20 @@ export const CSS = `
 #adminView .bsx-field input:focus,#adminView .bsx-field textarea:focus,#adminView .bsx-field select:focus{
   border-color:rgba(211,165,102,.55);background:rgba(211,165,102,.04);
 }
+#adminView .bs-scope{padding:4px 8px 8px}
+#adminView .bs-scope-field{display:flex;flex-direction:column;gap:4px}
+#adminView .bs-scope-field span{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+#adminView .bs-scope-field select{
+  width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
+  background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:11.5px;outline:none;
+}
+#adminView .bsx-world-head{
+  display:flex;align-items:center;gap:6px;margin:8px 2px 2px;padding:3px 2px 5px;
+  border-bottom:1px dashed var(--line);color:var(--faint);
+  font-size:9px;letter-spacing:.14em;text-transform:uppercase;
+}
+#adminView .bsx-world-head em{font-style:normal;color:var(--muted);letter-spacing:0}
+#adminView .bsx-world-head:first-child{margin-top:0}
 #adminView textarea.bsx-json{
   display:block;width:100%;box-sizing:border-box;min-height:320px;padding:9px 10px;
   border:1px solid var(--line);border-radius:7px;background:rgba(0,0,0,.2);color:var(--ink);

@@ -11,6 +11,7 @@ import {
   withToken,
   toast,
 } from "./core.ts";
+import { SCOPE_EVENT, currentWorld, inWorld, loadOwnerWorlds, loadWorldNames, renderWorldScope, rowsByWorld } from "./scope.ts";
 import { assetUrl, downloadFile, errorMessage } from "../shared.ts";
 import { askConfirm, askText } from "../dialog-overlay.ts";
 import {
@@ -269,21 +270,26 @@ function characterForm(card: CharacterDraft) {
 }
 
 function renderCharacters(panel: HTMLElement) {
-  const list = chars.list || [];
+  const all = chars.list || [];
+  const list = all.filter((item) => inWorld(actorWorlds[item.id]));
   const rows = list.length
-    ? list.map((item) => `
+    ? rowsByWorld(list, (item) => actorWorlds[item.id] || "", (item) => `
       <button class="bsx-row ${item.id === chars.selected ? "active" : ""}" type="button" data-char="${esc(item.id)}">
         <span class="bsx-avatar" data-role="char-row-avatar">${item.has_avatar ? `<img src="${esc(characterAvatarUrl(item.id))}" alt="">` : esc(firstChar(item.name))}</span>
-        <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc(Array.from(new Set([actorWorlds[item.id], ...(item.tags || []).slice(0, 2)].filter(Boolean))).join(" · ") || item.id)}</small></span>
-      </button>`).join("")
-    : empty("还没有角色", "去设定师「成团」生成第一组，或从角色卡导入；新建后会在左侧出现。");
+        <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc(Array.from(new Set([...(item.tags || []).slice(0, 2)])).join(" · ") || item.id)}</small></span>
+      </button>`)
+    : currentWorld()
+      ? empty(`${currentWorld()} 还没有角色`, "这个世界的角色要在演员里绑定 world_id；切换「全部世界」能看到其它世界的角色，或直接新建一张卡。")
+      : empty("还没有角色", "去设定师「成团」生成第一组，或从角色卡导入；新建后会在左侧出现。");
   const detail = chars.card
     ? characterForm(chars.card)
     : `<div class="bsx-detail-head"><div><h3>角色</h3><span class="sub">角色卡是跨世界素材，出场到哪个世界由演员的世界决定</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="char-new">新建角色</button></div></div>`;
   panel.innerHTML = shell({
     kicker: "Under World",
     title: "角色",
-    count: `${list.length} 张 · ${new Set(list.map((item) => actorWorlds[item.id]).filter(Boolean)).size} 个世界`,
+    count: currentWorld()
+      ? `${list.length} 张 · ${currentWorld()}`
+      : `${list.length} 张 · ${new Set(list.map((item) => actorWorlds[item.id]).filter(Boolean)).size} 个世界`,
     rows,
     detail,
   });
@@ -1097,14 +1103,17 @@ function bindPresets(panel: HTMLElement) {
 const groups: { list: GroupRecord[]; id: string; group: GroupRecord | null } = { list: [], id: "", group: null };
 
 function renderGroups(panel: HTMLElement) {
-  const list = groups.list || [];
+  const all = groups.list || [];
+  const list = all.filter((item) => inWorld(item.world_id || ""));
   const rows = list.length
-    ? list.map((item) => `
+    ? rowsByWorld(list, (item) => item.world_id || "", (item) => `
       <button class="bsx-row ${item.id === groups.id ? "active" : ""}" type="button" data-group="${esc(item.id)}">
         <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
-        <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc(String((item.members || []).length))} 位成员 · ${esc(item.world_id || "无世界")}</small></span>
-      </button>`).join("")
-    : empty("还没有群像", "群像会结合多个角色生成；请先确认角色库里已有角色。");
+        <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc(String((item.members || []).length))} 位成员</small></span>
+      </button>`)
+    : currentWorld()
+      ? empty(`${currentWorld()} 还没有群像`, "群像要在这场世界里成团；切换「全部世界」可以看其它世界，或回舞台用设定师生成。")
+      : empty("还没有群像", "群像会结合多个角色生成；请先确认角色库里已有角色。");
   const detail = groups.group
     ? `
       <div class="bsx-detail-head">
@@ -1119,7 +1128,13 @@ function renderGroups(panel: HTMLElement) {
       <p class="bsx-note">至少保留一位成员；成员是角色卡 id。群会话和聊天记录在舞台里管理。</p>
       <textarea class="bsx-json" id="bsx-group-json" name="group-json" aria-label="群像 JSON" data-role="group-json" spellcheck="false">${esc(JSON.stringify(groups.group, null, 2))}</textarea>`
     : `<div class="bsx-detail-head"><div><h3>群像</h3><span class="sub">选择左侧群像查看配置</span></div></div>`;
-  panel.innerHTML = shell({ kicker: "Cast", title: "群像", count: `${list.length} 组`, rows, detail });
+  panel.innerHTML = shell({
+    kicker: "Under World",
+    title: "群像",
+    count: currentWorld() ? `${list.length} 组 · ${currentWorld()}` : `${list.length} 组`,
+    rows,
+    detail,
+  });
 }
 
 async function loadGroups(panel: HTMLElement) {
@@ -1395,6 +1410,20 @@ export function mountBackstage(
 
   root.querySelectorAll<HTMLElement>("[data-tab]").forEach((button) => {
     button.addEventListener("click", () => setTab(button.dataset.tab || ""));
+  });
+
+  // 世界作用域：选一个世界，角色 / 群像 / 场景都只出这个世界的东西。
+  const scopeHost = root.querySelector<HTMLElement>("#bsWorldScope");
+  loadWorldNames()
+    .then((names) => { if (scopeHost) renderWorldScope(scopeHost, names); })
+    .catch((err) => console.warn("世界列表读取失败，作用域选择器未渲染", err));
+  window.addEventListener(SCOPE_EVENT, () => {
+    const panel = panels[state.tab];
+    if (!panel) return;
+    Promise.resolve(loaders[state.tab](panel)).catch((err) => {
+      panel.innerHTML = errorBox(err);
+      toast(errorMessage(err), true);
+    });
   });
 
   getJSON<{ model?: string; data_dir?: string }>("api/server").then((info) => {

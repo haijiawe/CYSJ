@@ -3,6 +3,7 @@ import { assetUrl, errorMessage } from "../shared.ts";
 import { escapeHtml } from "./core.ts";
 import { empty, field, firstChar, jsonOf, linesOf, send, shell, textValue } from "./kit.ts";
 import { getJSON, toast } from "./core.ts";
+import { currentWorld, inWorld, loadOwnerWorlds, ownerWorld, rowsByWorld } from "./scope.ts";
 const esc = escapeHtml;
 
 /// 场景状态面板。
@@ -113,9 +114,21 @@ export function scenePath(selected: SceneSelection | null, suffix = "") {
   return `api/chats/${encodeURIComponent(selected.owner)}/${encodeURIComponent(selected.chat)}/state${suffix}`;
 }
 
+/// 场景属于哪个世界：群聊看群像的 world_id，单聊看演员的 world_id。
+export function sceneWorld(item: SceneChatRow): string {
+  const kind = String(item.kind || "character");
+  const owner = String(item.group_id || item.character_id || item.owner || "");
+  return ownerWorld(kind, owner);
+}
+
 export function sceneRows() {
-  if (!scene.chats.length) return empty("还没有可编辑的会话，先在舞台里聊一句");
-  return scene.chats.map((item) => {
+  const visible = scene.chats.filter((item) => inWorld(sceneWorld(item)));
+  if (!visible.length) {
+    return currentWorld()
+      ? empty(`${currentWorld()} 还没有会话场景`, "场景跟着会话走；切换「全部世界」能看到其它世界，或回舞台开一场。")
+      : empty("还没有可编辑的会话，先在舞台里聊一句");
+  }
+  return rowsByWorld(visible, sceneWorld, (item) => {
     const owner = item.group_id || item.character_id || "";
     const active = scene.selected && sceneKey(item) === sceneKey(scene.selected);
     return `
@@ -123,9 +136,9 @@ export function sceneRows() {
         data-scene-kind="${esc(item.kind)}" data-scene-owner="${esc(owner)}" data-scene-chat="${esc(item.chat_id)}"
         data-scene-title="${esc(item.title || item.chat_id)}">
         <span class="bsx-avatar">${esc(firstChar(item.owner_name || owner))}</span>
-        <span class="bsx-row-text"><b>${esc(item.title || item.chat_id)}</b><small>${esc(item.owner_name || owner)} · ${esc(item.chat_id)}</small></span>
+        <span class="bsx-row-text"><b>${esc(item.title || item.chat_id)}</b><small>${esc(item.owner_name || owner)}</small></span>
       </button>`;
-  }).join("");
+  });
 }
 
 export interface BeliefFieldOptions {
@@ -235,8 +248,11 @@ export function renderScene(panel: HTMLElement) {
 
 export async function loadScene(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取会话…</div>`;
+  await loadOwnerWorlds();
   const hits = await getJSON<SceneChatRow[]>("api/chats/recent?limit=100");
-  scene.chats = (Array.isArray(hits) ? hits : []).filter((item) => item.kind === "character" || item.kind === "group");
+  scene.chats = (Array.isArray(hits) ? hits : [])
+    .filter((item) => item.kind === "character" || item.kind === "group")
+    .filter((item) => inWorld(sceneWorld(item)));
   if (scene.selected) {
     scene.selected = sceneSelection(scene.chats.find((item) => sceneKey(item) === sceneKey(scene.selected!)));
   }
