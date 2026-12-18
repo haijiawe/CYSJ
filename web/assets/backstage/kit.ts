@@ -327,7 +327,51 @@ html body #adminView .manage-panel > .bsx > .bsx-detail{height:100%;min-height:0
 #adminView .bsx-more[open]>summary::after{content:"收起"}
 #adminView .bsx-more[open]>summary{border-bottom:1px solid rgba(236,227,212,.1)}
 #adminView .bsx-more-body{display:grid;gap:14px;padding:14px}
+#adminView .bsx-asset-section{margin-bottom:16px;padding:12px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.12)}
+#adminView .bsx-asset-section .bsx-detail-head{margin-bottom:8px}
+#adminView .bsx-asset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+#adminView .bsx-asset-card{border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.16);overflow:hidden;display:flex;flex-direction:column}
+#adminView .bsx-asset-preview{display:flex;align-items:center;justify-content:center;height:150px;padding:0;border:0;border-bottom:1px solid var(--line);background:rgba(0,0,0,.22);cursor:zoom-in}
+#adminView .bsx-asset-preview img{max-width:100%;max-height:100%;object-fit:contain}
+#adminView .bsx-asset-meta{display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding:7px 9px 3px}
+#adminView .bsx-asset-meta b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--serif);font-size:11.5px;font-weight:500;color:var(--ink)}
+#adminView .bsx-asset-meta small{flex:none;font-size:9px;color:var(--faint)}
+#adminView .bsx-asset-actions{display:flex;justify-content:flex-end;padding:0 9px 8px}
+#adminView .bsx-asset-empty{grid-column:1/-1;padding:14px;border:1px dashed var(--line);border-radius:8px;font-size:10.5px;color:var(--faint);text-align:center}
+#adminView .bsx-asset-lightbox{position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;background:rgba(0,0,0,.82);cursor:zoom-out}
+#adminView .bsx-asset-lightbox img{max-width:92vw;max-height:82vh;object-fit:contain;border:1px solid var(--line);border-radius:8px;cursor:default}
+#adminView .bsx-asset-lightbox span{font-size:11px;color:var(--ink)}
+#adminView .bsx-asset-lightbox-close{position:absolute;top:18px;right:22px;width:34px;height:34px;border:1px solid var(--line);border-radius:50%;background:rgba(0,0,0,.35);color:var(--ink);font-size:20px;cursor:pointer}
+#adminView .lore-list-tools{display:flex;flex-direction:column;gap:7px;padding:8px;border-bottom:1px solid var(--line)}
+#adminView .lore-list-tools input{
+  width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
+  background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:10.5px;outline:none;
+}
+#adminView .lore-kinds{display:flex;flex-wrap:wrap;gap:4px}
+#adminView .lore-kind-chip{
+  padding:3px 7px;border:1px solid var(--line);border-radius:999px;background:transparent;
+  color:var(--muted);font:inherit;font-size:9.5px;cursor:pointer;
+}
+#adminView .lore-kind-chip:hover{color:var(--ink);border-color:rgba(211,165,102,.45)}
+#adminView .lore-kind-chip.active{color:var(--brass);border-color:rgba(211,165,102,.5);background:rgba(211,165,102,.12)}
+#adminView .bsx-inline-checks{display:flex;flex-wrap:wrap;gap:14px;padding:3px 0}
+#adminView .bsx-check{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);cursor:pointer}
+#adminView .bsx-lore-block{margin-top:6px;padding:12px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.12)}
+#adminView .bsx-rel-row{display:grid;grid-template-columns:1.1fr .9fr 1.1fr auto;gap:6px;align-items:center;margin-bottom:6px}
+#adminView .bsx-rel-row select,#adminView .bsx-rel-row input{
+  width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
+  background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:10.5px;outline:none;
+}
+#adminView .lore-graph-wrap{margin:8px 0;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.12);overflow:auto}
+#adminView .lore-graph{display:block;width:100%;min-width:520px;height:auto}
+#adminView .lore-graph line{stroke:rgba(211,165,102,.45);stroke-width:1.2}
+#adminView .lore-graph circle{fill:var(--brass);stroke:var(--ink);stroke-width:1}
+#adminView .lore-graph .external circle{fill:none;stroke:var(--muted)}
+#adminView .lore-graph text{fill:var(--muted);font-size:11px;text-anchor:middle}
+#adminView .lore-graph .lore-edge-label{fill:var(--faint);font-size:9px}
+#adminView .lore-graph .lore-node{cursor:pointer}
 @media (max-width:820px){
+  #adminView .bsx-rel-row{grid-template-columns:1fr}
   #adminView:not([hidden]){display:block;overflow:auto}
   #adminView .backstage-shell{flex:none;height:auto;overflow:visible}
   #adminView .manage-main{height:auto;overflow:visible}
@@ -500,7 +544,7 @@ export function voiceOptions(selected: string) {
     .join("");
 }
 
-export async function imageFileToPng(file: File): Promise<Blob> {
+export async function imageFileToPng(file: File, maxSize = 1024): Promise<Blob> {
   if (!file || !/^image\//.test(file.type)) throw new Error("请选择图片文件");
   const url = URL.createObjectURL(file);
   try {
@@ -510,8 +554,7 @@ export async function imageFileToPng(file: File): Promise<Blob> {
       img.onerror = () => reject(new Error("图片读取失败"));
       img.src = url;
     });
-    const max = 1024;
-    const scale = Math.min(1, max / Math.max(image.naturalWidth, image.naturalHeight));
+    const scale = Math.min(1, maxSize / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));

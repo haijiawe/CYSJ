@@ -33,7 +33,18 @@ export interface CharacterCard {
   has_avatar?: boolean;
   has_custom_avatar?: boolean;
   voice?: string | null;
+  portrait_url?: string | null;
+  turnaround_url?: string | null;
   [key: string]: unknown;
+}
+
+export interface CharacterAssetSummary {
+  id: string;
+  kind: string;
+  label: string;
+  bytes: number;
+  updated_at_ms: number;
+  url: string;
 }
 
 export interface MemoryPolicy {
@@ -352,6 +363,12 @@ export interface ChatSettings {
   [key: string]: unknown;
 }
 
+export interface WorldRelation {
+  target: string;
+  label: string;
+  note?: string;
+}
+
 export interface WorldEntry {
   uid?: number;
   key?: string[];
@@ -388,6 +405,9 @@ export interface WorldEntry {
   automation_id?: string;
   automationId?: string;
   secondary_keys?: string[];
+  kind?: string;
+  tags?: string[];
+  relations?: WorldRelation[];
   [key: string]: unknown;
 }
 

@@ -24,16 +24,17 @@ pub use dimworld_agent::Hooks as AgentHooks;
 use dimworld_agent::{AgentCancellation, AgentSteer, Hooks, Tool};
 use dimworld_contract::{
     AsrResponse, BackupListResponse, BackupResponse, BackupSummary, BookmarksResponse,
-    BranchChatResponse, CharacterImportResponse, CharacterSummary, ChatIdResponse,
-    ChatWriteResponse, CountResponse, CreatedChatResponse, ExtensionInfo, ExtensionScope,
-    ExtensionsResponse, ExtractMemoryResponse, GenerateMode, GenerateRequest, GroupGreetingItem,
-    GroupGreetingsResponse, GroupSummarizeResponse, GroupVectorIndexResponse, Health,
-    ImageResponse, ImportResponse, MemoryGraphResponse, MemoryListResponse, MemoryOverviewResponse,
-    MemoryRecordResponse, MemoryScopeSummary, OkResponse, PromptSectionInfo, ProviderSummary,
-    ProvidersResponse, RecallResponse, RestoreBackupResponse, SceneCamera, ServerInfo,
-    ServiceFlags, SettingsResponse, StreamEvent, SummarizeResponse, TimelineDay, TimelineResponse,
-    TranslateResponse, TtsResponse, UsageResponse, VectorHitSummary, VectorHitsResponse,
-    VectorIndexResponse, VectorIndexState, VectorStatus, WorldCreatedResponse, WorldSavedResponse,
+    BranchChatResponse, CharacterAssetSummary, CharacterAssetsResponse, CharacterImportResponse,
+    CharacterSummary, ChatIdResponse, ChatWriteResponse, CountResponse, CreatedChatResponse,
+    ExtensionInfo, ExtensionScope, ExtensionsResponse, ExtractMemoryResponse, GenerateMode,
+    GenerateRequest, GroupGreetingItem, GroupGreetingsResponse, GroupSummarizeResponse,
+    GroupVectorIndexResponse, Health, ImageResponse, ImportResponse, MemoryGraphResponse,
+    MemoryListResponse, MemoryOverviewResponse, MemoryRecordResponse, MemoryScopeSummary,
+    OkResponse, PromptSectionInfo, ProviderSummary, ProvidersResponse, RecallResponse,
+    RestoreBackupResponse, SceneCamera, ServerInfo, ServiceFlags, SettingsResponse, StreamEvent,
+    SummarizeResponse, TimelineDay, TimelineResponse, TranslateResponse, TtsResponse,
+    UsageResponse, VectorHitSummary, VectorHitsResponse, VectorIndexResponse, VectorIndexState,
+    VectorStatus, WorldCreatedResponse, WorldSavedResponse,
 };
 use dimworld_core::{
     ChatContextInput, Engine, EngineError, ExtractedFact, GroupContextInput,

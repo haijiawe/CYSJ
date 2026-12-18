@@ -18,6 +18,7 @@ impl Store {
     pub(super) fn ensure_dirs(&self) -> Result<(), StoreError> {
         for dir in [
             self.characters_dir(),
+            self.character_assets_dir(),
             self.chats_dir_all(),
             self.worlds_dir(),
             self.novel_projects_dir(),
@@ -74,6 +75,11 @@ impl Store {
 
     pub fn worlds_dir(&self) -> PathBuf {
         self.root.join("worlds")
+    }
+
+    /// 角色立绘资产根目录：每个角色一个子目录，放 `manifest.json` 与 PNG。
+    pub fn character_assets_dir(&self) -> PathBuf {
+        self.root.join("character_assets")
     }
 
     pub fn groups_dir(&self) -> PathBuf {

@@ -207,6 +207,7 @@ impl Store {
             removed = true;
         }
         if removed {
+            self.delete_all_character_assets(&id)?;
             Ok(())
         } else {
             Err(StoreError::NotFound(format!("角色卡 {id}")))

@@ -2,7 +2,7 @@
 import { clampText, errorMessage, escapeAttr, escapeHtml, firstChar, getJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
-import { avatarUrl, worldInfoPath } from "./format.ts";
+import { portraitUrl, worldInfoPath } from "./format.ts";
 import { defaultReasoningEffort, modelDetail, modelHint, reasoningLevelsFor } from "./models.ts";
 import { persistSettings } from "./settings.ts";
 import { greetingList } from "./greetings.ts";
@@ -145,7 +145,7 @@ export function renderCharacterInspector() {
     return;
   }
   const tags = (character.tags || []).slice(0, 4);
-  const avatar = avatarUrl(character);
+  const avatar = portraitUrl(character);
   const depth = character.depth_prompt;
   const greetings = greetingList(character);
   const greetingIndex = Math.max(0, Math.min(state.greetingIndex, Math.max(0, greetings.length - 1)));

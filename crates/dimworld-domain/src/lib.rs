@@ -23,6 +23,8 @@ mod group;
 pub use group::*;
 mod worldinfo;
 pub use worldinfo::*;
+mod character_asset;
+pub use character_asset::*;
 mod generation_config;
 pub use generation_config::*;
 mod regex;

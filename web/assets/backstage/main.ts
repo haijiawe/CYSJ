@@ -13,6 +13,8 @@ import {
 } from "./core.ts";
 import { SCOPE_EVENT, currentWorld, inWorld, loadOwnerWorlds, loadWorldNames, ownerWorld, renderWorldScope, rowsByWorld } from "./scope.ts";
 import { mountMemoryBoard } from "./memory-board.ts";
+import { mountWorldSettings } from "./world-settings.ts";
+import { mountCharacterAssets } from "./character-assets.ts";
 import { assetUrl, downloadFile, errorMessage } from "../shared.ts";
 import { askConfirm, askText } from "../dialog-overlay.ts";
 import {
@@ -121,7 +123,7 @@ type CharacterDraft = {
 } & { id?: string };
 
 /// view：详情页的二级页签。记忆是角色自己的，挂在「记忆」页里，不再单独占后台分区。
-const chars: { list: CharacterCard[]; card: CharacterDraft | null; selected: string; view: "detail" | "memory" } = { list: [], card: null, selected: "", view: "detail" };
+const chars: { list: CharacterCard[]; card: CharacterDraft | null; selected: string; view: "detail" | "memory" | "assets" } = { list: [], card: null, selected: "", view: "detail" };
 
 /** 演员记录里带 world_id，用它把「角色」挂回所属世界（角色卡本身跨世界复用）。 */
 const actorWorlds: Record<string, string> = {};
@@ -212,17 +214,24 @@ function renderCharacters(panel: HTMLElement) {
       ? empty(`${currentWorld()} 还没有角色`, "这个世界的角色要在演员里绑定 world_id；切换「全部世界」能看到其它世界的角色，或直接新建一张卡。")
       : empty("还没有角色", "去设定师「成团」生成第一组，或从角色卡导入；新建后会在左侧出现。");
   const canMemory = !!chars.card?.id;
-  const view: "detail" | "memory" = canMemory && chars.view === "memory" ? "memory" : "detail";
+  const view: "detail" | "memory" | "assets" = canMemory && chars.view === "memory"
+    ? "memory"
+    : canMemory && chars.view === "assets"
+      ? "assets"
+      : "detail";
   const subTabs = canMemory
     ? `<div class="bsx-tabs" role="tablist" aria-label="角色详情">
         <button class="bsx-tab ${view === "detail" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "detail" ? "true" : "false"}" data-char-view="detail">角色设定</button>
+        <button class="bsx-tab ${view === "assets" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "assets" ? "true" : "false"}" data-char-view="assets">立绘</button>
         <button class="bsx-tab ${view === "memory" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "memory" ? "true" : "false"}" data-char-view="memory">记忆</button>
       </div>`
     : "";
   const detail = chars.card
     ? view === "memory"
       ? `${subTabs}<div class="bsx-mem-host" data-role="char-memory"></div>`
-      : `${subTabs}${characterForm(chars.card)}`
+      : view === "assets"
+        ? `${subTabs}<div class="bsx-assets-host" data-role="char-assets"></div>`
+        : `${subTabs}${characterForm(chars.card)}`
     : `<div class="bsx-detail-head"><div><h3>角色</h3><span class="sub">角色卡是跨世界素材，出场到哪个世界由演员的世界决定</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="char-new">新建角色</button></div></div>`;
   panel.innerHTML = shell({
     kicker: "Under World",
@@ -237,6 +246,12 @@ function renderCharacters(panel: HTMLElement) {
     const host = panel.querySelector<HTMLElement>('[data-role="char-memory"]');
     if (host) {
       void mountMemoryBoard(host, { characterId: chars.card.id, title: chars.card.name || chars.card.id });
+    }
+  }
+  if (view === "assets" && chars.card?.id) {
+    const host = panel.querySelector<HTMLElement>('[data-role="char-assets"]');
+    if (host) {
+      void mountCharacterAssets(host, { characterId: chars.card.id, characterName: chars.card.name || chars.card.id });
     }
   }
 }
@@ -279,7 +294,8 @@ function bindCharacters(panel: HTMLElement) {
     const target = event.target as HTMLElement;
     const viewButton = target.closest<HTMLElement>("[data-char-view]");
     if (viewButton && panel.contains(viewButton)) {
-      chars.view = viewButton.dataset.charView === "memory" ? "memory" : "detail";
+      const nextView = viewButton.dataset.charView;
+      chars.view = nextView === "memory" ? "memory" : nextView === "assets" ? "assets" : "detail";
       renderCharacters(panel);
       return;
     }
@@ -852,6 +868,7 @@ const panelsOf = (root: HTMLElement): Record<string, HTMLElement | null> => ({
   characters: root.querySelector("#panel-characters"),
   worlds: root.querySelector("#panel-worlds"),
   scene: root.querySelector("#panel-scene"),
+  lore: root.querySelector("#panel-lore"),
   groups: root.querySelector("#panel-groups"),
   actions: root.querySelector("#panel-actions"),
   extensions: root.querySelector("#panel-extensions"),
@@ -861,6 +878,7 @@ const loaders: Record<string, (panel: HTMLElement) => Promise<void> | void> = {
   characters: loadCharacters,
   worlds: loadWorlds,
   scene: loadScene,
+  lore: mountWorldSettings,
   groups: loadGroups,
   actions: loadActions,
   extensions: loadExtensions,
@@ -870,6 +888,7 @@ const binders: Record<string, (panel: HTMLElement) => void> = {
   characters: bindCharacters,
   worlds: bindWorlds,
   scene: bindScene,
+  lore: () => {},
   groups: bindGroups,
   actions: bindActions,
   extensions: bindExtensions,

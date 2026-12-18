@@ -493,6 +493,18 @@ export async function boot() {
       renderAll();
       renderCharacterInspector();
     });
+    window.addEventListener(EVENTS.characterAssetsChanged, async (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (!id) return;
+      await loadCharacters(false).catch((err: unknown) => console.warn("立绘刷新失败", err));
+      const summary = state.characters.find((card) => card.id === id);
+      const currentCharacter = state.character;
+      if (summary && currentCharacter && currentCharacter.id === id) {
+        currentCharacter.portrait_url = summary.portrait_url ?? null;
+        currentCharacter.turnaround_url = summary.turnaround_url ?? null;
+        renderCharacterInspector();
+      }
+    });
     await initScenes();
     renderServiceBadges();
     const requestedTab = new URLSearchParams(location.search).get("tab");

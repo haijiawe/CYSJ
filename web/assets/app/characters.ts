@@ -118,7 +118,7 @@ export async function selectCharacter(id: string) {
   }
   const card = await getJSON<CharacterCard>(`api/characters/${encodeURIComponent(id)}`);
   const summary = state.characters.find((item) => item.id === id);
-  state.character = summary ? { ...card, has_avatar: !!summary.has_avatar, has_custom_avatar: !!summary.has_custom_avatar } : card;
+  state.character = summary ? { ...card, has_avatar: !!summary.has_avatar, has_custom_avatar: !!summary.has_custom_avatar, portrait_url: summary.portrait_url ?? null, turnaround_url: summary.turnaround_url ?? null } : card;
   state.actor = await getJSON(`api/actors/${encodeURIComponent(id)}`).catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; });
   const world = state.actor?.world_id || "__unbound";
   state.activeWorld = world;

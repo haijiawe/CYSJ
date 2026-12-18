@@ -5,6 +5,7 @@ export const EVENTS = {
   agentDraftsChanged: "dimworld:agent-drafts-changed",
   agentRoleChanged: "dimworld:agent-role-changed",
   characterAvatarChanged: "dimworld:character-avatar-changed",
+  characterAssetsChanged: "dimworld:character-assets-changed",
   chatLoaded: "dimworld:chat-loaded",
   closeCreator: "dimworld:close-creator",
   composerModeChanged: "dimworld:composer-mode-changed",

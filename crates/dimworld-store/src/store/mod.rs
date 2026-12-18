@@ -5,6 +5,7 @@
 mod actors;
 mod backups;
 mod branches;
+mod character_assets;
 mod characters;
 mod chats;
 mod groups;

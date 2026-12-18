@@ -35,6 +35,12 @@ pub struct CharacterSummary {
     /// 角色卡音色；群聊里按发言者选择 TTS 音色，避免每次都要先打开角色卡。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<String>,
+    /// 第一张「主立绘」的访问地址；没有上传时不返回。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portrait_url: Option<String>,
+    /// 第一张「三视图」的访问地址；没有上传时不返回。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turnaround_url: Option<String>,
 }
 
 impl From<&CharacterCard> for CharacterSummary {
@@ -48,8 +54,26 @@ impl From<&CharacterCard> for CharacterSummary {
             has_avatar: false,
             has_custom_avatar: false,
             voice: card.voice.clone(),
+            portrait_url: None,
+            turnaround_url: None,
         }
     }
+}
+
+/// 角色立绘资产列表里的一项；`url` 直接指向图片字节接口。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CharacterAssetSummary {
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    pub bytes: u64,
+    pub updated_at_ms: u64,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharacterAssetsResponse {
+    pub assets: Vec<CharacterAssetSummary>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]

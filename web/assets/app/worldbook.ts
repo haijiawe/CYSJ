@@ -8,6 +8,7 @@ import { askConfirm, askText } from "./dialogs.ts";
 import { expandPage, pageItems } from "./list-paging.ts";
 import { $ } from "./dom.ts";
 import { state } from "./state.ts";
+import { LORE_KINDS } from "../lore-kinds.ts";
 import type { WorldEntry, WorldRecord } from "./types.ts";
 
 interface WorldBookFile {
@@ -320,6 +321,18 @@ function renderPane(): void {
             <span>标题 / 备注</span>
             <input class="field-input" type="text" data-field="comment" value="${escapeAttr(textValue(entry.comment))}" placeholder="给自己看的标题，例如：断桥的旧约">
           </label>
+          <div class="wb-inline">
+            <label class="wb-field">
+              <span>设定分类 <small>后台「设定」按它归类</small></span>
+              <select class="field-input" data-field="kind">
+                ${LORE_KINDS.map((item) => `<option value="${escapeAttr(item.key)}"${(entry.kind || "") === item.key ? " selected" : ""}>${escapeHtml(item.label === "全部" ? "未分类" : item.label)}</option>`).join("")}
+              </select>
+            </label>
+            <label class="wb-field">
+              <span>标签 <small>逗号分隔，仅后台筛选</small></span>
+              <input class="field-input" type="text" data-field="tags" value="${escapeAttr((entry.tags || []).join(", "))}" placeholder="例如：主线, 已销毁">
+            </label>
+          </div>
           <label class="wb-field">
             <span>关键词 <small>逗号分隔；命中任一即激活</small></span>
             <input class="field-input" type="text" data-field="key" value="${escapeAttr(keyList(entry.key).join(", "))}" placeholder="断桥, 旧约, 北境">
@@ -670,7 +683,7 @@ function bindEditorEvents(): void {
     }
     markDirty();
     renderList();
-    if (field === "position" || field === "useProbability") renderPane();
+    if (field === "position" || field === "useProbability" || field === "kind") renderPane();
   });
   root.addEventListener("input", (event: Event) => {
     const target = event.target;
@@ -684,7 +697,7 @@ function bindEditorEvents(): void {
     if (!field || !editor) return;
     const draft = currentDraft();
     if (!draft) return;
-    if (field === "key" || field === "keysecondary") {
+    if (field === "key" || field === "keysecondary" || field === "tags") {
       draft.entry[field] = splitKeys(target.value);
       if (editor?.search.trim()) renderList();
       else updateRow(draft.mapKey);

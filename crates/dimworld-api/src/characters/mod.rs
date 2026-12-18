@@ -82,6 +82,16 @@ pub(crate) async fn list_characters(
                 summary.has_avatar = state.engine.store.has_character_avatar(&summary.id);
                 summary.has_custom_avatar =
                     state.engine.store.has_custom_character_avatar(&summary.id);
+                if let Ok(assets) = state.engine.store.list_character_assets(&summary.id) {
+                    summary.portrait_url = assets
+                        .iter()
+                        .find(|item| item.kind == "portrait")
+                        .map(|item| format!("api/characters/{}/assets/{}", summary.id, item.id));
+                    summary.turnaround_url = assets
+                        .iter()
+                        .find(|item| item.kind == "turnaround")
+                        .map(|item| format!("api/characters/{}/assets/{}", summary.id, item.id));
+                }
             }
             Ok(out)
         })
@@ -235,6 +245,130 @@ pub(crate) async fn delete_avatar(
         .engine
         .store
         .delete_character_avatar(&id)
+        .map_err(ApiError::from_store)?;
+    Ok(Json(OkResponse::default()))
+}
+
+fn character_asset_summary(
+    character_id: &str,
+    meta: dimworld_domain::CharacterAssetMeta,
+) -> CharacterAssetSummary {
+    let url = format!("api/characters/{character_id}/assets/{}", meta.id);
+    CharacterAssetSummary {
+        id: meta.id,
+        kind: meta.kind,
+        label: meta.label,
+        bytes: meta.bytes,
+        updated_at_ms: meta.updated_at_ms,
+        url,
+    }
+}
+
+/// 角色立绘资产列表（主立绘 / 三视图 / 表情差分 / 其他参考）。
+pub(crate) async fn list_character_assets(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<CharacterAssetsResponse>, ApiError> {
+    let list_id = id.clone();
+    let assets = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .list_character_assets(&list_id)
+                .map_err(ApiError::from_store)
+        })
+        .await?;
+    Ok(Json(CharacterAssetsResponse {
+        assets: assets
+            .into_iter()
+            .map(|meta| character_asset_summary(&id, meta))
+            .collect(),
+    }))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub(crate) struct CharacterAssetUploadQuery {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    label: String,
+}
+
+/// 上传一张角色立绘 PNG；`?kind=portrait|turnaround|expression|other&label=...`。
+pub(crate) async fn upload_character_asset(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Query(query): Query<CharacterAssetUploadQuery>,
+    body: Bytes,
+) -> Result<Json<CharacterAssetSummary>, ApiError> {
+    if body.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "立绘内容为空"));
+    }
+    if body.len() > 12 * 1024 * 1024 {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "立绘不能超过 12 MB",
+        ));
+    }
+    let kind = query.kind.trim();
+    if !dimworld_domain::is_character_asset_kind(kind) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "kind 必须是 portrait / turnaround / expression / other",
+        ));
+    }
+    let label = if query.label.trim().is_empty() {
+        dimworld_domain::character_asset_kind_label(kind).to_string()
+    } else {
+        query.label.trim().to_string()
+    };
+    let saved = {
+        let save_id = id.clone();
+        let save_kind = kind.to_string();
+        let save_label = label.clone();
+        let save_body = body.clone();
+        state
+            .blocking(move |state| {
+                state
+                    .engine
+                    .store
+                    .save_character_asset(&save_id, &save_kind, &save_label, &save_body)
+                    .map_err(ApiError::from_store)
+            })
+            .await?
+    };
+    Ok(Json(character_asset_summary(&id, saved)))
+}
+
+/// 读取一张角色立绘原始 PNG。
+pub(crate) async fn get_character_asset(
+    State(state): State<Arc<ApiState>>,
+    Path((id, asset_id)): Path<(String, String)>,
+) -> Result<impl IntoResponse, ApiError> {
+    let read_id = id.clone();
+    let read_asset_id = asset_id.clone();
+    let bytes = state
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .read_character_asset(&read_id, &read_asset_id)
+                .map_err(ApiError::from_store)
+        })
+        .await?;
+    Ok(([(header::CONTENT_TYPE, "image/png")], bytes))
+}
+
+/// 删除一张角色立绘资产。
+pub(crate) async fn delete_character_asset(
+    State(state): State<Arc<ApiState>>,
+    Path((id, asset_id)): Path<(String, String)>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state
+        .engine
+        .store
+        .delete_character_asset(&id, &asset_id)
         .map_err(ApiError::from_store)?;
     Ok(Json(OkResponse::default()))
 }

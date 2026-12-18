@@ -230,6 +230,14 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/api/characters/{id}/avatar",
             get(get_avatar).put(put_avatar).delete(delete_avatar),
         )
+        .route(
+            "/api/characters/{id}/assets",
+            get(list_character_assets).post(upload_character_asset),
+        )
+        .route(
+            "/api/characters/{id}/assets/{asset_id}",
+            get(get_character_asset).delete(delete_character_asset),
+        )
         .route("/api/characters/{id}/export", get(export_character))
         .route("/api/characters/{id}/chats", get(list_chats))
         .route("/api/characters/{id}/chat-lineage", get(chat_lineage))

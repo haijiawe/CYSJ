@@ -2337,6 +2337,125 @@ paths:
         required: true
         schema:
           type: string
+  /api/characters/{id}/assets:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/characters/{id}/assets
+      description: 列出该角色的立绘资产（主立绘 / 三视图 / 表情差分 / 其他参考），返回 `{assets: [...]}`。
+      operationId: list_character_assets
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonPayload'
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: core
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/characters/{id}/assets
+      description: 上传一张 PNG 立绘资产（最大 12 MB）；`kind` 选分类，`label` 为展示名，返回 `CharacterAssetSummary`。
+      operationId: upload_character_asset
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: kind
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [portrait, turnaround, expression, other]
+      - name: label
+        in: query
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonPayload'
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: core
+  /api/characters/{id}/assets/{asset_id}:
+    get:
+      tags:
+      - 路由清单
+      summary: GET /api/characters/{id}/assets/{asset_id}
+      description: 读取一张角色立绘的原始 PNG。
+      operationId: get_character_asset
+      responses:
+        '200':
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: core
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: asset_id
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      tags:
+      - 路由清单
+      summary: DELETE /api/characters/{id}/assets/{asset_id}
+      description: 删除一张角色立绘资产。
+      operationId: delete_character_asset
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonPayload'
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: core
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: asset_id
+        in: path
+        required: true
+        schema:
+          type: string
   /api/characters/{id}/export:
     get:
       tags:

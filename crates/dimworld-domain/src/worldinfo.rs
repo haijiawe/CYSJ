@@ -84,6 +84,53 @@ pub struct WorldInfoEntry {
     /// `triggers`：自动化扩展使用的触发描述，当前原样保留。
     #[serde(default)]
     pub triggers: Vec<Value>,
+    /// 设定分类：`item` / `faction` / `nation` / `event` / `rule` / `race` /
+    /// `profession` / `other`；空串表示普通世界书条目（未归类）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// 自由标签，用于后台筛选；与 `key`（触发词）分开，不影响提示词激活。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// 设定之间的关系网；`target` 存目标条目的 uid（字符串）或外部名称。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relations: Vec<WorldRelation>,
+}
+
+/// 世界设定条目的一条有向关系。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct WorldRelation {
+    /// 目标条目的 uid（字符串）或外部名称。
+    pub target: String,
+    /// 关系名称，例如“属于”“敌对”“位于”“持有”。
+    pub label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+/// 后台「设定」分类的稳定键与显示名；前端顺序与文案以此为准。
+pub const WORLD_ENTRY_KINDS: [(&str, &str); 9] = [
+    ("item", "物品"),
+    ("faction", "势力"),
+    ("nation", "国家"),
+    ("event", "历史事件"),
+    ("rule", "规则体系"),
+    ("race", "种族生物"),
+    ("profession", "职业技能"),
+    ("relation", "关系"),
+    ("other", "其他"),
+];
+
+pub fn is_world_entry_kind(kind: &str) -> bool {
+    WORLD_ENTRY_KINDS.iter().any(|(key, _)| *key == kind)
+}
+
+pub fn world_entry_kind_label(kind: &str) -> &'static str {
+    WORLD_ENTRY_KINDS
+        .iter()
+        .find(|(key, _)| *key == kind)
+        .map(|(_, label)| *label)
+        .unwrap_or("未分类")
 }
 
 fn default_world_extensions() -> Value {
@@ -230,5 +277,44 @@ impl TimedWorldInfo {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn world_entry_kind_and_relations_round_trip() {
+        for (kind, _) in WORLD_ENTRY_KINDS {
+            assert!(is_world_entry_kind(kind));
+            assert!(!world_entry_kind_label(kind).is_empty());
+        }
+        assert!(!is_world_entry_kind(""));
+        assert!(!is_world_entry_kind("unknown"));
+
+        let entry = WorldInfoEntry {
+            kind: "faction".into(),
+            tags: vec!["主线".into(), "青岚".into()],
+            relations: vec![WorldRelation {
+                target: "41".into(),
+                label: "敌对".into(),
+                note: "争夺灵脉".into(),
+            }],
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&entry).unwrap();
+        let back: WorldInfoEntry = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.kind, "faction");
+        assert_eq!(back.tags, vec!["主线", "青岚"]);
+        assert_eq!(back.relations.len(), 1);
+        assert_eq!(back.relations[0].target, "41");
+        assert_eq!(back.relations[0].label, "敌对");
+
+        // 旧数据没有新字段时也能反序列化。
+        let legacy: WorldInfoEntry = serde_json::from_str("{}").unwrap();
+        assert!(legacy.kind.is_empty());
+        assert!(legacy.tags.is_empty());
+        assert!(legacy.relations.is_empty());
     }
 }

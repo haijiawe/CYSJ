@@ -11,6 +11,12 @@ export function avatarUrl(card: CharacterCard | null) {
   return "";
 }
 
+/// 右栏角色卡的主视觉：有主立绘用主立绘，否则退回头像。
+export function portraitUrl(card: CharacterCard | null) {
+  if (card?.portrait_url) return assetUrl(card.portrait_url);
+  return avatarUrl(card);
+}
+
 export function chatPath(characterId: string | null | undefined = state.character?.id, chatId: string | null = state.chatId) {
   return `api/chats/${encodeURIComponent(characterId || "")}/${encodeURIComponent(chatId || "")}`;
 }
