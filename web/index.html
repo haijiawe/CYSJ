@@ -871,8 +871,9 @@
 
   <div class="deck-palette" id="deckPalette" hidden role="dialog" aria-modal="true" aria-label="命令面板">
     <div class="deck-palette-box">
-      <div class="deck-palette-input"><span>⌕</span><input id="deckPaletteInput" type="search" placeholder="搜索功能、命令、面板…" autocomplete="off" aria-label="搜索命令"><kbd>Esc</kbd></div>
-      <div class="deck-palette-list" id="deckPaletteList"></div>
+      <div class="deck-palette-input"><span aria-hidden="true">⌕</span><input id="deckPaletteInput" type="search" role="combobox" aria-expanded="true" aria-controls="deckPaletteList" aria-autocomplete="list" placeholder="搜索功能、命令、面板…" autocomplete="off" aria-label="搜索命令"><kbd>Esc</kbd></div>
+      <div class="deck-palette-list" id="deckPaletteList" role="listbox" aria-label="命令列表"></div>
+      <div class="deck-palette-foot"><span class="dp-foot-count" id="deckPaletteCount"></span><span class="dp-foot-keys"><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>↵</kbd> 打开 <kbd>Esc</kbd> 关闭</span></div>
     </div>
   </div>
   <div class="toast" id="toast" hidden></div>

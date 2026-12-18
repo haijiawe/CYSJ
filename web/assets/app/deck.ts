@@ -232,28 +232,60 @@ const DECK_COMMANDS: DeckCommand[] = [
 ];
 
 let paletteOpen = false;
+let paletteActive = 0;
+let paletteReturnFocus: HTMLElement | null = null;
+
+function paletteButtons(): HTMLElement[] {
+  return $$<HTMLElement>("#deckPaletteList .deck-palette-item");
+}
+
+function setPaletteActive(index: number, scroll = true) {
+  const buttons = paletteButtons();
+  const input = document.getElementById("deckPaletteInput");
+  if (!buttons.length) {
+    paletteActive = 0;
+    input?.removeAttribute("aria-activedescendant");
+    return;
+  }
+  paletteActive = ((index % buttons.length) + buttons.length) % buttons.length;
+  buttons.forEach((btn, i) => {
+    const on = i === paletteActive;
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-selected", String(on));
+  });
+  const active = buttons[paletteActive];
+  if (active) {
+    if (input) input.setAttribute("aria-activedescendant", active.id);
+    if (scroll) active.scrollIntoView({ block: "nearest" });
+  }
+}
 
 function renderPalette(filter = "") {
   const list = $("#deckPaletteList");
   if (!list) return;
   const q = filter.trim().toLowerCase();
   const items = DECK_COMMANDS.filter((c) => !q || `${c.label} ${c.hint} ${c.group}`.toLowerCase().includes(q));
+  const count = $("#deckPaletteCount");
+  if (count) count.textContent = `${items.length} 项`;
   list.innerHTML = items.length
-    ? items.map((c, i) => `<button type="button" class="deck-palette-item" data-deck-cmd="${DECK_COMMANDS.indexOf(c)}"><span class="dpi-ic">⌘</span><span class="dpi-text"><b>${c.label}</b><span>${c.hint}</span></span><span class="dpi-group">${c.group}</span></button>`).join("")
+    ? items.map((c, i) => `<button type="button" class="deck-palette-item" id="deck-cmd-${i}" role="option" aria-selected="false" data-deck-cmd="${DECK_COMMANDS.indexOf(c)}"><span class="dpi-ic" aria-hidden="true">⌘</span><span class="dpi-text"><b>${c.label}</b><span>${c.hint}</span></span><span class="dpi-group">${c.group}</span></button>`).join("")
     : `<div class="deck-palette-empty">没有匹配的命令</div>`;
-  $$<HTMLElement>("[data-deck-cmd]", list).forEach((btn) => {
+  $$<HTMLElement>(".deck-palette-item", list).forEach((btn, i) => {
     btn.addEventListener("click", () => {
       const command = DECK_COMMANDS[Number(btn.dataset.deckCmd)];
       closePalette();
       command?.run();
     });
+    btn.addEventListener("mouseenter", () => setPaletteActive(i, false));
   });
+  setPaletteActive(0, false);
 }
 
 function openPalette() {
   const box = $("#deckPalette");
   const input = $<HTMLInputElement>("#deckPaletteInput");
   if (!box || !input) return;
+  paletteReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   paletteOpen = true;
   box.hidden = false;
   input.value = "";
@@ -264,8 +296,14 @@ function openPalette() {
 function closePalette() {
   const box = $("#deckPalette");
   if (!box) return;
+  const wasOpen = paletteOpen || !box.hidden;
   paletteOpen = false;
   box.hidden = true;
+  document.getElementById("deckPaletteInput")?.removeAttribute("aria-activedescendant");
+  if (!wasOpen) return;
+  const restore = paletteReturnFocus;
+  paletteReturnFocus = null;
+  if (restore && restore.isConnected) restore.focus({ preventScroll: true });
 }
 
 function readText(selector: string, fallback = "—"): string {
@@ -458,6 +496,45 @@ export function initDeck() {
   });
   $<HTMLInputElement>("#deckPaletteInput")?.addEventListener("input", (event) => {
     renderPalette((event.target as HTMLInputElement).value);
+  });
+  palette?.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (!paletteOpen) return;
+    if (event.key === "Tab") {
+      const inputEl = document.getElementById("deckPaletteInput") as HTMLElement | null;
+      const focusables = [inputEl, ...paletteButtons()].filter((el): el is HTMLElement => !!el);
+      if (!focusables.length) return;
+      const current = focusables.indexOf(document.activeElement as HTMLElement);
+      if (current === -1) {
+        event.preventDefault();
+        focusables[0]?.focus();
+      } else if (event.shiftKey && current <= 0) {
+        event.preventDefault();
+        focusables[focusables.length - 1]?.focus();
+      } else if (!event.shiftKey && current === focusables.length - 1) {
+        event.preventDefault();
+        focusables[0]?.focus();
+      }
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
+      const buttons = paletteButtons();
+      if (!buttons.length) return;
+      event.preventDefault();
+      if (event.key === "ArrowDown") setPaletteActive(paletteActive + 1);
+      else if (event.key === "ArrowUp") setPaletteActive(paletteActive - 1);
+      else if (event.key === "Home") setPaletteActive(0);
+      else setPaletteActive(buttons.length - 1);
+      if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("deck-palette-item")) {
+        paletteButtons()[paletteActive]?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (event.key === "Enter" && event.target === document.getElementById("deckPaletteInput")) {
+      const active = paletteButtons()[paletteActive];
+      if (!active) return;
+      event.preventDefault();
+      active.click();
+    }
   });
   document.addEventListener("keydown", (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {

@@ -31,7 +31,7 @@ export async function openLineagePanel() {
   openModal({
     title: `分支谱系 · ${character.name}`,
     wide: true,
-    body: `<div class="lineage-hint">共 ${nodes.length} 条会话、${roots} 条主线；子会话按分叉点缩进，点击名字切过去，原来的线不会被动。</div>${renderLineageHtml(nodes, state.chatId)}`,
+    body: `<div class="modal-scroll-panel"><div class="lineage-hint">共 ${nodes.length} 条会话、${roots} 条主线；子会话按分叉点缩进，点击名字切过去，原来的线不会被动。</div>${renderLineageHtml(nodes, state.chatId)}</div>`,
     confirmText: "关闭",
     onConfirm: () => {},
     onOpen: () => {

@@ -37,12 +37,12 @@ export function snapshotBytes(bytes: number | undefined): string {
 export function renderSnapshotsHtml(items: ChatSnapshot[], now = Date.now()): string {
   const list = (Array.isArray(items) ? items : []).slice().sort((a, b) => (b.created_at_ms ?? 0) - (a.created_at_ms ?? 0));
   if (!list.length) {
-    return '<div class="lineage-empty">这条会话还没有快照。删消息、回滚、导入覆盖时会自动留一份。</div>';
+    return '<div class="modal-empty"><span class="modal-empty-mark" aria-hidden="true">◌</span><b>这条会话还没有快照</b><span>删消息、回滚、导入覆盖时会自动留一份。</span></div>';
   }
   return `<ul class="snapshot-list">${list
     .map(
       (item) =>
-        `<li class="snapshot-row"><button type="button" class="snapshot-open" data-snapshot-id="${escapeHtml(item.id)}"><span class="snapshot-when">${escapeHtml(snapshotAge(item.created_at_ms, now))}</span><span class="snapshot-size">${escapeHtml(snapshotBytes(item.bytes))}</span></button></li>`,
+        `<li class="snapshot-row"><button type="button" class="snapshot-open" data-snapshot-id="${escapeHtml(item.id)}"><span class="snapshot-when">${escapeHtml(snapshotAge(item.created_at_ms, now))}</span><span class="snapshot-side"><span class="snapshot-size">${escapeHtml(snapshotBytes(item.bytes))}</span><span class="snapshot-restore" aria-hidden="true">恢复 →</span></span></button></li>`,
     )
     .join("")}</ul>`;
 }
@@ -64,7 +64,7 @@ export async function openSnapshotsPanel() {
   openModal({
     title: `会话快照 · ${chatId}`,
     wide: true,
-    body: `<div class="lineage-hint">点一份就用它覆盖回会话；恢复前会先给当前状态留一份快照，点错还能回来。每会话最多保留 10 份。</div>${renderSnapshotsHtml(items)}`,
+    body: `<div class="modal-scroll-panel"><div class="lineage-hint">点一份就用它覆盖回会话；恢复前会先给当前状态留一份快照，点错还能回来。每会话最多保留 10 份。</div>${renderSnapshotsHtml(items)}</div>`,
     confirmText: "关闭",
     onConfirm: () => {},
     onOpen: () => {

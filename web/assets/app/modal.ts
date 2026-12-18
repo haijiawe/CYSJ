@@ -110,6 +110,9 @@ export function openModal({
   $("#modalConfirm").textContent = confirmText;
   $("#modalConfirm").classList.toggle("danger", danger);
   $("#modalConfirm").disabled = false;
+  // 只读信息弹窗（确认按钮就是「关闭」）只留一个出口，不再重复摆取消键。
+  const cancelBtn = $("#modalCancel");
+  if (cancelBtn) cancelBtn.hidden = confirmText === "关闭";
   dialog.classList.toggle("modal-wide", wide);
   state.modalConfirm = onConfirm;
   state.modalOnClose = onClose;
