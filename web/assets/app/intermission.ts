@@ -43,10 +43,10 @@ const TITLES: Record<string, string> = {
 };
 
 const SUBS: Record<string, string> = {
-  reel: "点击任意镜头跳回正文；加书签只记位置，不进入上下文。",
+  reel: "按时间排列本场镜头，方便快速回看。",
   bookmarks: "书签记录想回来的位置，可以随时跳回或删除。",
   timeline: "按消息里的故事日聚合，不调用模型。",
-  branch: "选一条消息切出新会话，原会话会保留。",
+  branch: "从历史节点切出新会话，方便走另一条剧情线。",
   summary: "根据本场对话整理小结，不调用模型。",
 };
 
