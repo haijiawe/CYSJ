@@ -3971,6 +3971,8 @@ body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubb
 body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubble a { color: var(--dk-cyan); text-decoration: underline; }
 body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubble .quote,
 body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubble mark {
-  color: var(--gold);
-  background: rgba(255, 200, 87, .14);
+  color: inherit;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
 }
