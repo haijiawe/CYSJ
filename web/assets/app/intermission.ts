@@ -41,6 +41,18 @@ const TITLES: Record<string, string> = {
   branch: "分叉点",
   summary: "本场小结",
 };
+
+const SUBS: Record<string, string> = {
+  reel: "点击任意镜头跳回正文；加书签只记位置，不进入上下文。",
+  bookmarks: "书签记录想回来的位置，可以随时跳回或删除。",
+  timeline: "按消息里的故事日聚合，不调用模型。",
+  branch: "选一条消息切出新会话，原会话会保留。",
+  summary: "根据本场对话整理小结，不调用模型。",
+};
+
+function emptyWithBack(title: string, body: string) {
+  return `<div class="inter-empty"><b>${title}</b>${body}<div class="inter-empty-actions"><button type="button" data-inter-close>回到舞台</button></div></div>`;
+}
 let currentTab = "reel";
 let lastFocus: HTMLElement | null = null;
 let bookmarksCache: Bookmark[] | null = null;
@@ -96,7 +108,7 @@ function shotHtml(msg: ChatMessage, index: number, extra = "", clickable = false
 function renderReel() {
   const list = messages();
   if (!list.length) {
-    return `<div class="inter-empty"><b>还没有可回看的镜头</b>先在本场说一句话，或者点“继续”让角色开口。</div>`;
+    return emptyWithBack("还没有可回看的镜头", "先在本场说一句话，或者点“继续”让角色开口。");
   }
   return `<div class="inter-lead">点击任意镜头跳回正文；加书签只记位置，不进入上下文。</div><div class="inter-list">${list
     .map((msg, index) =>
@@ -116,7 +128,7 @@ function canUseChatMeta() {
 
 function renderBookmarks() {
   if (!canUseChatMeta()) {
-    return `<div class="inter-empty"><b>书签只支持单聊</b>群聊没有单会话消息索引；切到角色单聊后可以在这里跳回。</div>`;
+    return emptyWithBack("书签只支持单聊", "群聊没有单会话消息索引；切到角色单聊后可以在这里跳回。");
   }
   if (bookmarksLoading) {
     return `<div class="inter-empty"><b>正在读取书签</b>书签存在会话元数据里，不改聊天正文。</div>`;
@@ -126,7 +138,7 @@ function renderBookmarks() {
     return `<div class="inter-empty"><b>正在读取书签</b>书签存在会话元数据里，不改聊天正文。</div>`;
   }
   if (!bookmarksCache.length) {
-    return `<div class="inter-empty"><b>还没有书签</b>在“回看”里给任意镜头加书签，之后可以在这里跳回。</div>`;
+    return emptyWithBack("还没有书签", "在“回看”里给任意镜头加书签，之后可以在这里跳回。");
   }
   return `<div class="inter-list">${bookmarksCache
     .map((item) => {
@@ -149,7 +161,7 @@ function renderBookmarks() {
 
 function renderTimeline() {
   if (!canUseChatMeta()) {
-    return `<div class="inter-empty"><b>时间线只支持单聊</b>群聊按角色各自保存消息时间，暂不聚合。</div>`;
+    return emptyWithBack("时间线只支持单聊", "群聊按角色各自保存消息时间，暂不聚合。");
   }
   if (timelineLoading) {
     return `<div class="inter-empty"><b>正在读取时间线</b>按消息里的故事日聚合，不调用模型。</div>`;
@@ -160,7 +172,7 @@ function renderTimeline() {
   }
   const days = timelineCache.days || [];
   if (!days.length) {
-    return `<div class="inter-empty"><b>还没有故事日</b>消息带上 story day 标记后，这里会按天聚合。</div>`;
+    return emptyWithBack("还没有故事日", "消息带上 story day 标记后，这里会按天聚合。");
   }
   const current = timelineCache.current_day;
   return `<div class="inter-list">
@@ -190,7 +202,7 @@ function formatBookmarkTime(value: unknown) {
 function renderBranch() {
   const list = messages();
   if (!list.length) {
-    return `<div class="inter-empty"><b>还没有可分叉的节点</b>分叉会从你选中的那条消息切出去，原会话不动。</div>`;
+    return emptyWithBack("还没有可分叉的节点", "分叉会从你选中的那条消息切出去，原会话不动。");
   }
   return `<div class="inter-lead">选一条消息从这里切出新会话，原会话会保留。</div><div class="inter-list">${list
     .map((msg, index) =>
@@ -206,7 +218,7 @@ function renderBranch() {
 function renderSummary() {
   const list = messages().filter((m) => !m.extra?.dimworld_hidden);
   if (!list.length) {
-    return `<div class="inter-empty"><b>本场还是空的</b>说过的话才会进小结，这里不调用模型。</div>`;
+    return emptyWithBack("本场还是空的", "说过的话才会进小结，这里不调用模型。");
   }
   const people = [...new Set(list.filter((m) => !m.is_system).map(speaker))];
   const place = state.character?.scenario || "未设置场景";
@@ -240,6 +252,8 @@ function render() {
   const body = $("#interBody");
   if (!body) return;
   $("#interTitle").textContent = TITLES[currentTab] || TITLES.reel;
+  const sub = $("#interSub");
+  if (sub) sub.textContent = SUBS[currentTab] || SUBS.reel;
   body.innerHTML =
     currentTab === "branch"
       ? renderBranch()
@@ -412,6 +426,11 @@ export function initIntermission() {
   $("#interCloseBtn")?.addEventListener("click", closeIntermission);
   $("#interBody")?.addEventListener("click", (event: MouseEvent) => {
     if (!(event.target instanceof Element)) return;
+    if (event.target.closest("[data-inter-close]")) {
+      closeIntermission();
+      $("#composerInput")?.focus();
+      return;
+    }
     const bookmark = event.target.closest("[data-bookmark-index]");
     if (bookmark) {
       event.stopPropagation();

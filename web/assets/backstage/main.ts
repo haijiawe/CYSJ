@@ -250,7 +250,7 @@ function renderCharacters(panel: HTMLElement) {
         <span class="bsx-avatar" data-role="char-row-avatar">${item.has_avatar ? `<img src="${esc(characterAvatarUrl(item.id))}" alt="">` : esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc((item.tags || []).slice(0, 3).join(" · ") || item.id)}</small></span>
       </button>`).join("")
-    : empty("还没有角色");
+    : empty("还没有角色", "去设定师「成团」生成第一组，或从角色卡导入；新建后会在左侧出现。");
   const detail = chars.card
     ? characterForm(chars.card)
     : `<div class="bsx-detail-head"><div><h3>角色库</h3><span class="sub">选择左侧角色，或新建一张卡</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="char-new">新建角色</button></div></div>`;
@@ -447,7 +447,7 @@ function renderWorlds(panel: HTMLElement) {
         <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name)}</b><small>${esc(String(item.entries ?? 0))} 条设定</small></span>
       </button>`).join("")
-    : empty("还没有世界书");
+    : empty("还没有世界书", "可去设定师「世界」生成，或新建一本世界书后添加条目。");
   const detail = worlds.book
     ? `
       <div class="bsx-detail-head">
@@ -697,7 +697,7 @@ function renderMemory(panel: HTMLElement) {
         <span class="bsx-avatar">${esc(firstChar(memoryScopeLabel(item)))}</span>
         <span class="bsx-row-text"><b>${esc(memoryScopeLabel(item))}</b><small>${esc(item.owner || "")} · ${esc(String(item.count ?? 0))} 条</small></span>
       </button>`).join("")
-    : empty("暂无记忆作用域");
+    : empty("暂无记忆作用域", "先在会话里聊几句，记忆会按作用域出现在这里。");
   const records = memory.records || [];
   const recordCards = records.length
     ? records.map((item) => `
@@ -706,7 +706,7 @@ function renderMemory(panel: HTMLElement) {
         <p>${esc(item.text || "")}</p>
         <div class="meta">${(item.tags || []).map((tag) => `<span class="bsx-tag">${esc(tag)}</span>`).join("")}${item.audit?.length ? `<span class="bsx-tag">审计 ${item.audit.length}</span>` : ""}</div>
       </button>`).join("")
-    : empty("这个作用域还没有记忆");
+    : empty("这个作用域还没有记忆", "聊过几句后，长期记忆会沉淀在这里，可检查、编辑或删除。");
   const form = memory.record
     ? memoryForm(memory.record, memory.isNew)
     : `<p class="bsx-note">选择一条记忆进行编辑，或新增一条。</p>`;
@@ -945,7 +945,7 @@ function renderPresets(panel: HTMLElement) {
         <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name)}</b><small>${esc(String(item.max_context ?? ""))} ctx · ${esc(String(item.max_tokens ?? ""))} tokens</small></span>
       </button>`).join("")
-    : empty("还没有预设");
+    : empty("还没有预设", "可新建一份预设，或基于当前配置另存一份方便切换。");
   const detail = presets.preset
     ? `
       <div class="bsx-detail-head">
@@ -1071,7 +1071,7 @@ function renderGroups(panel: HTMLElement) {
         <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc(String((item.members || []).length))} 位成员 · ${esc(item.world_id || "无世界")}</small></span>
       </button>`).join("")
-    : empty("还没有群像");
+    : empty("还没有群像", "群像会结合多个角色生成；请先确认角色库里已有角色。");
   const detail = groups.group
     ? `
       <div class="bsx-detail-head">
@@ -1243,7 +1243,7 @@ function renderExtensions(panel: HTMLElement) {
         <p>${esc(item.description || "")}</p>
         <div class="meta">${(item.endpoints || []).map((endpoint) => `<span class="bsx-tag">${esc(endpoint)}</span>`).join("")}</div>
       </article>`).join("")
-    : empty("没有已注册扩展");
+    : empty("没有已注册扩展", "扩展通过插件接入，当前环境还没有已注册的扩展。");
   panel.innerHTML = `
     <div class="bsx-detail-head">
       <div><h3>扩展</h3><span class="sub">${esc(String(summary.enabled ?? ""))} 启用 / ${esc(String(summary.total ?? items.length))} 总计 · 改动即时生效</span></div>

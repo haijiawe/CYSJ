@@ -224,6 +224,16 @@ export async function handleMessageAction(event: MouseEvent) {
     $("#composerInput")?.focus();
     return;
   }
+  if (preAction === "reasoning-toggle") {
+    const box = button.closest<HTMLDetailsElement>(".reasoning-box");
+    if (box) {
+      const expanded = box.classList.toggle("expanded");
+      const chars = box.dataset.chars || "";
+      button.setAttribute("aria-expanded", String(expanded));
+      button.textContent = expanded ? "收起思考过程" : `展开全部 ${chars} 字`;
+    }
+    return;
+  }
   // 旁白渲染成 .memory 而不是 .msg，所以按 data-index 找行，不能写死 .msg。
   const row = button.closest<HTMLElement>("[data-index]");
   if (!row) return;

@@ -120,10 +120,13 @@ export function messageActions(index: number, msg: ChatMessage) {
       </div>`;
 }
 
+const REASONING_PREVIEW_CHARS = 260;
+
 export function reasoningHtml(text: string | undefined, open = true) {
   if (!text) return "";
   const chars = text.replace(/\s+/g, "").length;
-  return `<details class="reasoning-box"${open ? " open" : ""}><summary><span class="reasoning-label">思考过程</span><span class="reasoning-meta">${chars} 字</span></summary><div class="reasoning-content">${escapeHtml(text).replace(/\n/g, "<br>")}</div></details>`;
+  const long = chars > REASONING_PREVIEW_CHARS;
+  return `<details class="reasoning-box"${open ? " open" : ""} data-chars="${chars}"><summary><span class="reasoning-label">思考过程</span><span class="reasoning-meta">${chars} 字${long ? " · 精简显示" : ""}</span></summary><div class="reasoning-content">${escapeHtml(text).replace(/\n/g, "<br>")}</div>${long ? `<button class="reasoning-toggle" type="button" data-action="reasoning-toggle" aria-expanded="false">展开全部 ${chars} 字</button>` : ""}</details>`;
 }
 
 /** 有些开场白或旧回复本身没有留下思考记录；给一条明确的占位，避免看起来像界面漏了。 */
@@ -507,7 +510,7 @@ export function ensureReasoning(target: Element | null) {
     box = document.createElement("details");
     box.className = "reasoning-box";
     box.open = true;
-    box.innerHTML = `<summary>思考过程</summary><div class="reasoning-content"></div>`;
+    box.innerHTML = `<summary><span class="reasoning-label">思考过程</span><span class="reasoning-meta">生成中</span></summary><div class="reasoning-content"></div><button class="reasoning-toggle" type="button" data-action="reasoning-toggle" aria-expanded="false" hidden>展开全部</button>`;
     body.insertBefore(box, body.querySelector(".bubble"));
   }
   return box.querySelector(".reasoning-content");
@@ -520,6 +523,18 @@ export function renderReasoning(target: Element | null, text: string) {
   const content = ensureReasoning(target);
   if (!content) return;
   content.textContent += text;
+  const box = content.closest<HTMLDetailsElement>(".reasoning-box");
+  if (box) {
+    const chars = (content.textContent || "").replace(/\s+/g, "").length;
+    box.dataset.chars = String(chars);
+    const meta = box.querySelector(".reasoning-meta");
+    if (meta) meta.textContent = `${chars} 字 · 生成中`;
+    const toggle = box.querySelector<HTMLButtonElement>(".reasoning-toggle");
+    if (toggle) {
+      toggle.hidden = chars <= REASONING_PREVIEW_CHARS;
+      if (!box.classList.contains("expanded")) toggle.textContent = `展开全部 ${chars} 字`;
+    }
+  }
   followStreamingScroll();
 }
 

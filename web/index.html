@@ -332,6 +332,14 @@
               </div>
               <button class="clean-insp-close" id="cleanInspClose" type="button" aria-label="关闭场景信息">×</button>
             </header>
+            <div class="clean-insp-empty" id="cleanInspEmpty" hidden>
+              <b>还没有场景可以查看</b>
+              <span>先在左侧选择一个角色并开场，这里会汇总地点、记忆、世界书和上下文占用。</span>
+              <div class="clean-insp-empty-actions">
+                <button type="button" data-studio-onboard="creator">让设定师生成第一幕</button>
+                <button type="button" id="cleanInspBackBtn">回到舞台</button>
+              </div>
+            </div>
             <aside class="deck-side" id="deckSide" aria-label="场景面板">
       <section class="dk-card scene" data-deck-card="scene">
         <header class="dk-card-head"><span class="dk-ico">▣</span><b>场景状态</b><span class="dk-count" id="deckSceneMeta">实时注入</span><button class="dk-max" type="button" data-deck-max title="放大 / 还原" aria-label="放大或还原卡片">⤢</button></header>
@@ -765,7 +773,17 @@
       </div>
       <div class="creator-hint">生成和导入先出草稿，确认后才落盘。</div>
       <div class="creator-scroll" id="creatorThread">
-        <div class="creator-empty"><b>先定世界，再定人，最后开第一幕。</b>生成世界观、角色和场景，或导入一章小说拆成可开演的设定；要查人物、地点、年代和术语，就切到「考证」。生成和导入都先出草稿，采用后才写入项目。</div>
+        <div class="creator-empty"><b>先定世界，再定人，最后开第一幕。</b>生成世界观、角色和场景，或导入一章小说拆成可开演的设定；要查人物、地点、年代和术语，就切到「考证」。生成和导入都先出草稿，采用后才写入项目。
+          <div class="creator-templates" data-ensemble-templates>
+            <div class="creator-templates-head"><b>没想好？点一个题材模板</b><span>填进下方输入框，可改完再点「生成一组」</span></div>
+            <div class="creator-template-grid">
+              <button type="button" data-ensemble-template="snow"><b>雪原旅店</b><small>悬疑群像 · 封闭空间</small></button>
+              <button type="button" data-ensemble-template="rain"><b>雨夜书店</b><small>都市奇谈 · 命运相遇</small></button>
+              <button type="button" data-ensemble-template="train"><b>午夜列车</b><small>奇幻冒险 · 旅途困局</small></button>
+              <button type="button" data-ensemble-template="academy"><b>雾港学院</b><small>校园悬疑 · 被抹去的一届</small></button>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="creator-scroll" id="researchThread" hidden></div>
       <div class="creator-compose">
@@ -854,6 +872,7 @@
       <div>
         <div class="eyebrow">幕间</div>
         <div class="inter-title" id="interTitle">本场回看</div>
+        <div class="inter-sub" id="interSub">回看、书签、时间线、分支与小结，都从这里切换。</div>
       </div>
       <div class="inter-tabs" id="interTabs" role="tablist">
         <button type="button" data-inter="reel" class="on" role="tab" aria-controls="interBody" aria-selected="true">回看</button>

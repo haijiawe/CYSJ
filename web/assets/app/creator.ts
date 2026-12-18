@@ -39,6 +39,13 @@ const contextOn = { scene: true, cast: true, recent: true };
 
 const KIND_LABEL: Record<string, string> = { ensemble: "成团", character: "角色", world: "世界", plot: "场景", novel: "小说", research: "考证" };
 
+const ENSEMBLE_TEMPLATES: Record<string, string> = {
+  snow: "雪原旅店，暴风雪封路，三个各怀秘密的人被困在同一间旅店；第一幕从一封无人认领的信开始，悬疑群像。",
+  rain: "雨夜书店，旧城区一家只在雨夜营业的书店，三个互不相识的客人因一本会改写结局的日记相遇；第一幕从午夜后有人推门进来开始，都市奇谈。",
+  train: "午夜列车，一列穿行在北境雪原的夜车上，列车长、占卜师、逃婚的贵族小姐被困在同一节车厢；第一幕从广播突然报出一个不存在的站名开始，奇幻冒险。",
+  academy: "雾港学院，一座被海雾包围的寄宿学院，三个新生发现校史里抹去了整整一届学生；第一幕从他们在旧钟楼里找到一封写给自己的信开始，校园奇幻悬疑。",
+};
+
 function isMobileLayout() {
   return window.matchMedia("(max-width: 960px)").matches;
 }
@@ -908,6 +915,9 @@ function switchKind(next: string) {
   if (researchBar) researchBar.hidden = !researchMode;
   const chips = $("#creatorChips");
   if (chips) chips.hidden = researchMode;
+  document.querySelectorAll<HTMLElement>("[data-ensemble-templates]").forEach((box) => {
+    box.hidden = researchMode || next !== "ensemble";
+  });
   const draftThread = $("#creatorThread");
   if (draftThread) draftThread.hidden = researchMode;
   const researchThread = $("#researchThread");
@@ -1068,6 +1078,23 @@ export function initCreator() {
     searchNovelProjects((event.target as HTMLInputElement).value).catch((err: unknown) => toast(errorMessage(err), true));
   });
   $("#creatorThread")?.addEventListener("click", async (event: MouseEvent) => {
+    const template = (event.target as HTMLElement).closest<HTMLElement>("[data-ensemble-template]");
+    if (template) {
+      const prompt = ENSEMBLE_TEMPLATES[template.dataset.ensembleTemplate || ""];
+      if (prompt) {
+        const brief = $("#creatorBrief") as HTMLTextAreaElement | null;
+        if (brief) {
+          brief.value = prompt;
+          brief.focus();
+        }
+        document.querySelectorAll<HTMLElement>("[data-ensemble-template]").forEach((button) => {
+          button.classList.toggle("on", button === template);
+        });
+        const hint = $("#creatorHint");
+        if (hint) hint.textContent = "模板已填入 · 可直接生成，也可先修改";
+      }
+      return;
+    }
     const upButton = (event.target as HTMLElement).closest("[data-agent-up]");
     if (upButton) {
       await loadAgentDrafts(workspaceParent(agentDraftPath));

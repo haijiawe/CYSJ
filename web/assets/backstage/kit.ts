@@ -142,7 +142,9 @@ export const CSS = `
 }
 #adminView textarea.bsx-json:focus{border-color:rgba(211,165,102,.55);background:rgba(211,165,102,.04)}
 #adminView .bsx-note{margin:0 0 10px;padding:8px 10px;border:1px dashed rgba(211,165,102,.24);border-radius:7px;font-size:10px;line-height:1.6;color:var(--faint)}
-#adminView .bsx-empty{padding:30px 16px;text-align:center;font-size:11px;color:var(--faint)}
+#adminView .bsx-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:30px 18px;border:1px dashed rgba(151,199,201,.18);border-radius:10px;background:rgba(8,13,18,.22);text-align:center;font-size:11px;color:var(--faint)}
+#adminView .bsx-empty b{font-family:var(--serif);font-size:14px;font-weight:500;color:var(--ink-soft)}
+#adminView .bsx-empty span{max-width:360px;font-size:10.5px;line-height:1.7;color:var(--faint)}
 #adminView .bsx-loading{padding:30px 16px;text-align:center;font-size:11px;color:var(--faint)}
 #adminView .bsx-error{padding:20px;border:1px solid rgba(194,100,69,.35);border-radius:8px;background:rgba(194,100,69,.07);font-size:11px;line-height:1.7;color:#d5a08e}
 #adminView .bsx-cards{display:flex;flex-direction:column;gap:7px}
@@ -398,7 +400,8 @@ export function textValue(root: ParentNode, selector: string): string {
     : "";
 }
 
-export function empty(text: unknown) {  return `<div class="bsx-empty">${esc(text)}</div>`;
+export function empty(text: unknown, hint = "") {
+  return `<div class="bsx-empty"><b>${esc(text)}</b>${hint ? `<span>${esc(hint)}</span>` : ""}</div>`;
 }
 
 export function errorBox(err: unknown) {

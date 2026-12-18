@@ -921,14 +921,39 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     letter-spacing: 0;
   }
   body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-content {
-    max-height: 220px;
+    max-height: 156px;
     overflow: auto;
     padding: 9px 12px 11px;
     border-top: 1px solid var(--line);
     color: var(--muted);
     line-height: 1.75;
     word-break: break-word;
+    scrollbar-gutter: stable;
   }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box.expanded .reasoning-content {
+    max-height: min(58vh, 560px);
+  }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-toggle {
+    display: block;
+    width: 100%;
+    padding: 5px 10px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 8px 8px;
+    background: rgba(255, 255, 255, .018);
+    color: var(--gold);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-align: center;
+    cursor: pointer;
+    transition: color .14s ease, background .14s ease;
+  }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-toggle:hover {
+    color: var(--wine);
+    background: rgba(255, 92, 158, .06);
+  }
+  body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-toggle[hidden] { display: none; }
   body.deck-ui.studio-ui .deck-card.chat #messages .reasoning-box.reasoning-empty {
     display: flex;
     align-items: center;
@@ -2562,6 +2587,74 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     border-left: 1px solid rgba(151, 199, 201, .12) !important;
     box-shadow: none !important;
   }
+  /* 设定师成团：题材模板 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-templates {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-templates[hidden] { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-templates-head {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-bottom: 8px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-templates-head b {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .02em;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-templates-head span {
+    color: var(--faint);
+    font-size: 10px;
+    line-height: 1.5;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-template-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-template-grid button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    min-height: 52px;
+    padding: 8px 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: rgba(255, 255, 255, .025);
+    color: var(--ink-soft);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .14s ease, background .14s ease, transform .14s ease;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-template-grid button:hover {
+    border-color: rgba(255, 92, 158, .42);
+    background: rgba(255, 92, 158, .08);
+    transform: translateY(-1px);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-template-grid button.on {
+    border-color: rgba(255, 92, 158, .58);
+    background: var(--wine-soft);
+    box-shadow: inset 0 0 0 1px rgba(255, 92, 158, .18);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-template-grid button b {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--ui);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-template-grid button small {
+    color: var(--faint);
+    font-size: 9.5px;
+    line-height: 1.35;
+  }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-empty {
     background: transparent !important;
     border: 0 !important;
@@ -2589,6 +2682,56 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     transform: none;
     pointer-events: auto;
     transition: transform .22s cubic-bezier(.2, .7, .2, 1), opacity .18s ease, visibility 0s linear 0s;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector.is-empty .deck-side,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector.is-empty .clean-insp-tabs { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 16px 14px;
+    padding: 18px 16px;
+    border: 1px dashed rgba(151, 199, 201, .26);
+    border-radius: 10px;
+    background: rgba(8, 13, 18, .24);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-empty[hidden] { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-empty b {
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-empty span {
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.7;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-empty-actions button {
+    height: 30px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--ui-control-bg);
+    color: var(--ink-soft);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-empty-actions button:first-child {
+    border-color: rgba(255, 92, 158, .44);
+    background: var(--wine-soft);
+    color: var(--ink);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-empty-actions button:hover {
+    border-color: var(--line-strong);
+    color: var(--ink);
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector .clean-insp-head {
     height: auto;
@@ -2788,6 +2931,12 @@ body.deck-ui.studio-ui[data-theme] .inter-title {
   letter-spacing: .06em;
   line-height: 1.2;
 }
+body.deck-ui.studio-ui[data-theme] .inter-sub {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
 body.deck-ui.studio-ui[data-theme] .inter-tabs {
   gap: 3px;
   margin-left: auto;
@@ -2976,6 +3125,25 @@ body.deck-ui.studio-ui[data-theme] .inter-empty b {
   font-size: 13px;
   font-weight: 700;
   letter-spacing: .02em;
+}
+body.deck-ui.studio-ui[data-theme] .inter-empty-actions {
+  margin-top: 12px;
+}
+body.deck-ui.studio-ui[data-theme] .inter-empty-actions button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--ui-control-bg);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+body.deck-ui.studio-ui[data-theme] .inter-empty-actions button:hover {
+  border-color: var(--wine);
+  background: var(--wine-soft);
+  color: var(--ink);
 }
 body.deck-ui.studio-ui[data-theme] .summary-grid {
   max-width: none;

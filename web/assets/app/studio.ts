@@ -184,8 +184,10 @@ function bindActions(): void {
       event.preventDefault();
       const action = onboard.dataset.studioOnboard;
       if (action === "dismiss") dismissOnboard();
-      else if (action === "creator") openCreatorKind("ensemble");
-      else if (action === "show") {
+      else if (action === "creator") {
+        click("#cleanInspClose");
+        openCreatorKind("ensemble");
+      } else if (action === "show") {
         showOnboard();
         const menuBtn = document.getElementById("panelMenuBtn");
         if (menuBtn?.getAttribute("aria-expanded") === "true") menuBtn.click();

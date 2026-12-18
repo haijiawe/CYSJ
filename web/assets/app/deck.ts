@@ -102,7 +102,9 @@ function openInspector(tab = "scene") {
   $("#cleanInspectorBtn")?.classList.add("on");
   $("#cleanInspectorBtn")?.setAttribute("aria-expanded", "true");
   toggleCast(false);
-  focusWhenReady("#cleanInspTabs [data-clean-tab].on");
+  focusWhenReady($("#cleanInspector")?.classList.contains("is-empty")
+    ? "#cleanInspector .clean-insp-empty-actions button"
+    : "#cleanInspTabs [data-clean-tab].on");
 }
 
 function closeInspector() {
@@ -333,6 +335,11 @@ function setText(id: string, value: string) {
 }
 
 function syncDeck() {
+  const noScene = readText("#scenePlace", "未设置场景") === "未设置场景" && readText("#sceneChat", "—") === "—";
+  const inspector = document.getElementById("cleanInspector");
+  if (inspector) inspector.classList.toggle("is-empty", noScene);
+  const emptyHint = document.getElementById("cleanInspEmpty");
+  if (emptyHint) emptyHint.hidden = !noScene;
   syncQueued = false;
   setText("deckScenePlace", readText("#scenePlace", "未设置场景"));
   setText("deckSceneChat", readText("#sceneChat"));
@@ -396,6 +403,7 @@ export function initDeck() {
   // 顶部按钮
   $("#deckCmdBtn")?.addEventListener("click", () => (paletteOpen ? closePalette() : openPalette()));
   $("#deckAdminBtn")?.addEventListener("click", () => openAdmin("characters"));
+  $("#cleanInspBackBtn")?.addEventListener("click", closeInspector);
   const openCreatorFromMenu = () => {
     if ($("#appRoot")?.classList.contains("creator-open")) {
       click("#creatorCloseBtn");
