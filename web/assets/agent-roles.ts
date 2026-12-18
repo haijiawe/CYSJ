@@ -221,6 +221,7 @@ function collectionInitial(name: string) {
 
 export function updateRoleMenuMeta() {
   renderRolePickerOptions();
+  renderComposerAgentSwitch();
 }
 
 export function renderRoleSettings() {

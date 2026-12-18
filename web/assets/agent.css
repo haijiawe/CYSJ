@@ -2069,7 +2069,8 @@ details.observation { margin-top: 5px; }
 }
 .composer-agent-menu {
   position: absolute;
-  left: 0;
+  right: 0;
+  left: auto;
   bottom: calc(100% + 8px);
   z-index: 190;
   width: min(292px, calc(100vw - 32px));
