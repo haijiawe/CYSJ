@@ -280,11 +280,11 @@ export const CSS = `
 #adminView .backstage-shell{flex:1 1 auto;height:auto;min-height:0;overflow:hidden}
 #adminView .backstage-nav{overflow-y:auto;min-height:0}
 #adminView .manage-main{height:100%;min-height:0;overflow-y:auto;box-sizing:border-box}
-#panel-characters:not([hidden]){height:100%;min-height:0;overflow:hidden;display:flex;flex-direction:column}
-#panel-characters .bsx{height:100%;min-height:0;align-items:stretch}
-#panel-characters .bsx-list{position:static;top:auto;height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-#panel-characters .bsx-rows{flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain}
-#panel-characters .bsx-detail{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+html body #adminView .manage-panel:not([hidden]):has(> .bsx){height:100%;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+html body #adminView .manage-panel > .bsx{height:100%;min-height:0;align-items:stretch}
+html body #adminView .manage-panel > .bsx > .bsx-list{position:static;top:auto;height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+html body #adminView .manage-panel > .bsx .bsx-rows{flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain}
+html body #adminView .manage-panel > .bsx > .bsx-detail{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 #adminView .bsx-more{margin-top:14px;border:1px solid rgba(236,227,212,.12);border-radius:10px;background:rgba(0,0,0,.12)}
 #adminView .bsx-more>summary{
   display:flex;align-items:center;justify-content:space-between;gap:12px;
@@ -299,11 +299,11 @@ export const CSS = `
   #adminView:not([hidden]){display:block;overflow:auto}
   #adminView .backstage-shell{flex:none;height:auto;overflow:visible}
   #adminView .manage-main{height:auto;overflow:visible}
-  #panel-characters:not([hidden]){height:auto;overflow:visible;display:block}
-  #panel-characters .bsx{height:auto}
-  #panel-characters .bsx-list{height:auto;display:block;overflow:visible}
-  #panel-characters .bsx-rows{max-height:210px;overflow-y:auto}
-  #panel-characters .bsx-detail{height:auto;overflow:visible}
+  html body #adminView .manage-panel:not([hidden]):has(> .bsx){height:auto;overflow:visible;display:block}
+  html body #adminView .manage-panel > .bsx{height:auto}
+  html body #adminView .manage-panel > .bsx > .bsx-list{height:auto;display:block;overflow:visible}
+  html body #adminView .manage-panel > .bsx .bsx-rows{max-height:210px;overflow-y:auto}
+  html body #adminView .manage-panel > .bsx > .bsx-detail{height:auto;overflow:visible}
 }
 
 `;
