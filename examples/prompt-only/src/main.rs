@@ -7,7 +7,7 @@
 //! cargo run -p prompt-only-example
 //! ```
 
-use dimworld_domain::{CharacterCard, ChatMessage, GenerationPreset};
+use dimworld_domain::{CharacterCard, ChatMessage, GenerationConfig};
 use dimworld_prompt::{PromptInput, PromptSettings, compile};
 
 fn main() {
@@ -31,7 +31,7 @@ fn main() {
         persona_description: "一个从南边来的旅人。",
         chat: &chat,
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "雪原上有什么动静？",
         author_note: None,
         author_note_depth: 0,

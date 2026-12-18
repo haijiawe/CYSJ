@@ -182,7 +182,7 @@ pub struct PromptInput<'a> {
     pub persona_description: &'a str,
     pub chat: &'a [ChatMessage],
     pub world_info: &'a [WorldInfoEntry],
-    pub preset: &'a GenerationPreset,
+    pub preset: &'a GenerationConfig,
     pub user_input: &'a str,
     pub author_note: Option<&'a str>,
     pub author_note_depth: usize,

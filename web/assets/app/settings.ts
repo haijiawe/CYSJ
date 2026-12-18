@@ -4,7 +4,7 @@ import { state } from "./state.ts";
 import type { ActorRecord } from "./types.ts";
 import { $ } from "./dom.ts";
 import { effective, settingsPath, userDisplayName } from "./format.ts";
-import { collectCustomPromptsFromDom, currentPromptOrder, renderPreset } from "./presets.ts";
+import { collectCustomPromptsFromDom, currentPromptOrder, renderPreset } from "./generation-config.ts";
 import { renderChatHeader } from "./chat-header.ts";
 import { renderMemory } from "./memory.ts";
 import { refreshContext, renderRailContext } from "./context.ts";

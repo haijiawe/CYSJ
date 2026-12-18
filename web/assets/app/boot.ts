@@ -13,7 +13,7 @@ import {
   removeCustomPrompt,
   removePromptSection,
   resetPromptOrder,
-} from "./presets.ts";
+} from "./generation-config.ts";
 import { persistSettings, saveActorSettings } from "./settings.ts";
 import { loadCharacters, renderCharacters, selectCharacter, CHARACTER_PAGE_SIZE } from "./characters.ts";
 import { expandPage } from "./list-paging.ts";

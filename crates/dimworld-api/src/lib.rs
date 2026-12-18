@@ -29,12 +29,11 @@ use dimworld_contract::{
     ExtensionsResponse, ExtractMemoryResponse, GenerateMode, GenerateRequest, GroupGreetingItem,
     GroupGreetingsResponse, GroupSummarizeResponse, GroupVectorIndexResponse, Health,
     ImageResponse, ImportResponse, MemoryGraphResponse, MemoryListResponse, MemoryOverviewResponse,
-    MemoryRecordResponse, MemoryScopeSummary, OkResponse, PromptSectionInfo,
-    ProviderSummary, ProvidersResponse, RecallResponse, RestoreBackupResponse, SceneCamera,
-    ServerInfo, ServiceFlags, SettingsResponse, StreamEvent, SummarizeResponse, TimelineDay,
-    TimelineResponse, TranslateResponse, TtsResponse, UsageResponse, VectorHitSummary,
-    VectorHitsResponse, VectorIndexResponse, VectorIndexState, VectorStatus, WorldCreatedResponse,
-    WorldSavedResponse,
+    MemoryRecordResponse, MemoryScopeSummary, OkResponse, PromptSectionInfo, ProviderSummary,
+    ProvidersResponse, RecallResponse, RestoreBackupResponse, SceneCamera, ServerInfo,
+    ServiceFlags, SettingsResponse, StreamEvent, SummarizeResponse, TimelineDay, TimelineResponse,
+    TranslateResponse, TtsResponse, UsageResponse, VectorHitSummary, VectorHitsResponse,
+    VectorIndexResponse, VectorIndexState, VectorStatus, WorldCreatedResponse, WorldSavedResponse,
 };
 use dimworld_core::{
     ChatContextInput, Engine, EngineError, ExtractedFact, GroupContextInput,
@@ -42,10 +41,10 @@ use dimworld_core::{
     strip_leading_assistant_tag, validate_regex,
 };
 use dimworld_domain::{
-    ActorProfile, CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER,
-    Group, GroupMemberProfile, InstructSettings, MemoryBundle, MemoryHit,
-    MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryStatus, MemoryVisibility, Persona,
-    PromptSection, QuickReply, RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
+    ActorProfile, CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER, Group,
+    GroupMemberProfile, InstructSettings, MemoryBundle, MemoryHit, MemoryKind, MemoryRecord,
+    MemoryScope, MemorySource, MemoryStatus, MemoryVisibility, Persona, PromptSection, QuickReply,
+    RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
 };
 use dimworld_ext::{ExtensionError, ExtensionHost, ExtensionManifest};
 use dimworld_llm::{ChatDelta, provider_catalog, provider_info};

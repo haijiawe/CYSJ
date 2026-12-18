@@ -1,5 +1,5 @@
 import { EVENTS } from "../events.ts";
-// 工作台 · 提示词顺序、自定义提示词、采样参数面板
+// 工作台 · 生成配置：模型、采样参数、提示词顺序与自定义提示词
 import { escapeAttr, escapeHtml, getJSON, providerDisplayName } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";

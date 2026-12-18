@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn world_info_recursion_and_recursion_flags() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let entries = vec![
         WorldInfoEntry {
             uid: 20,
@@ -67,7 +67,7 @@ fn world_info_recursion_and_recursion_flags() {
 #[test]
 fn world_info_group_override_and_scoring() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let base = WorldInfoEntry {
         key: vec!["relic".into()],
         content: "Low priority relic.".into(),
@@ -135,7 +135,7 @@ fn world_info_group_override_and_scoring() {
 #[test]
 fn world_info_probability_gates_activation() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let entries = vec![
         WorldInfoEntry {
             uid: 40,
@@ -196,7 +196,7 @@ fn world_info_probability_rerolls_only_when_nonce_changes() {
             persona_description: "",
             chat: &[],
             world_info: &entries,
-            preset: &GenerationPreset::default(),
+            preset: &GenerationConfig::default(),
             user_input: "relic",
             author_note: None,
             author_note_depth: 0,
@@ -220,7 +220,7 @@ fn world_info_probability_rerolls_only_when_nonce_changes() {
 #[test]
 fn world_info_probability_uses_default_depth_and_active_swipe() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let chat = [
         ChatMessage::user("Traveler", "old map"),
         ChatMessage {
@@ -326,7 +326,7 @@ fn history_overflow_stops_at_newest_contiguous_suffix() {
         persona_description: "",
         chat: &chat,
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "next",
         author_note: None,
         author_note_depth: 0,
@@ -364,7 +364,7 @@ fn author_note_uses_configured_depth() {
         persona_description: "",
         chat: &chat,
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "three",
         author_note: Some("Stay quiet."),
         author_note_depth: 2,
@@ -397,7 +397,7 @@ fn custom_prompt_order_moves_and_drops_sections() {
         persona_description: "A traveler",
         chat: &chat,
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "What next?",
         author_note: None,
         author_note_depth: 0,
@@ -455,7 +455,7 @@ fn instruct_wrappers_apply_by_role() {
         persona_description: "",
         chat: &chat,
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "What do you see?",
         author_note: None,
         author_note_depth: 0,
@@ -554,7 +554,7 @@ fn world_info_per_entry_scan_depth_overrides_global() {
         persona_description: "",
         chat: &chat,
         world_info: &entries,
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "current",
         author_note: None,
         author_note_depth: 0,

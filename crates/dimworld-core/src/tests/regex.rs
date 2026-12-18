@@ -73,12 +73,14 @@ fn group_append_merges_member_fields_and_global_variables_persist() {
             ..Default::default()
         })
         .unwrap();
-    let mut config = EngineConfig::default();
-    config.preset = GenerationPreset {
-        system_prompt: "{{setglobalvar::weather::snow}}Weather is set.".into(),
+    let config = EngineConfig {
+        preset: GenerationConfig {
+            system_prompt: "{{setglobalvar::weather::snow}}Weather is set.".into(),
+            ..Default::default()
+        },
         ..Default::default()
     };
-    let mut chat = ChatFile::default();
+    let chat = ChatFile::default();
     store.save_group_chat("inn", "night", &chat).unwrap();
 
     let engine = Engine::new(store.clone(), Arc::new(NullModel), config);

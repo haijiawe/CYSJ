@@ -3,7 +3,7 @@ import { escapeAttr, escapeHtml } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { chatLabel } from "./format.ts";
-import { renderPreset } from "./presets.ts";
+import { renderPreset } from "./generation-config.ts";
 import { renderPersona } from "./settings.ts";
 import { renderMessages } from "./messages.ts";
 import { renderChatHeader } from "./chat-header.ts";

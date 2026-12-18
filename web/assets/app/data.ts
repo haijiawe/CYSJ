@@ -10,7 +10,7 @@ import { errorMessage, deleteJSON,
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { chatPath } from "./format.ts";
-import { renderPreset } from "./presets.ts";
+import { renderPreset } from "./generation-config.ts";
 import { renderPersona } from "./settings.ts";
 import { loadCharacters } from "./characters.ts";
 import { loadChat, loadRecentChats, toggleHiddenChat } from "./chats.ts";

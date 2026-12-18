@@ -6,7 +6,7 @@ impl Engine {
     /// 合并聊天级覆盖和默认配置。UI 改的是 ChatSettings，真正生效在这里。
     /// 绑定 persona 时，persona 的名称/描述优先于会话里手填的 user_name。
     /// 统一使用服务默认生成配置（采样、提示词编排、上下文预算）。
-    pub fn effective_preset(&self, _chat: &ChatFile) -> GenerationPreset {
+    pub fn effective_preset(&self, _chat: &ChatFile) -> GenerationConfig {
         self.config.preset.clone()
     }
 
@@ -18,7 +18,7 @@ impl Engine {
     pub(super) fn effective_settings_with_preset(
         &self,
         chat: &ChatFile,
-        preset: GenerationPreset,
+        preset: GenerationConfig,
     ) -> GenerationSettings {
         let overrides = chat.settings();
         let persona = overrides.persona_id.as_deref().and_then(|id| {

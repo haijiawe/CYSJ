@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn persona_position_at_depth_enters_history_not_top() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         persona_position: 4,
         persona_depth: 1,
         ..Default::default()
@@ -41,7 +41,7 @@ fn persona_position_at_depth_enters_history_not_top() {
 #[test]
 fn personality_and_scenario_formats_wrap_fields() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         personality_format: "[P]{{personality}}[/P]".into(),
         scenario_format: "[S]{{scenario}}[/S]".into(),
         ..Default::default()
@@ -76,7 +76,7 @@ fn personality_and_scenario_formats_wrap_fields() {
 #[test]
 fn custom_chat_and_example_markers_are_used() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         new_chat_prompt: "[[NEW]]".into(),
         new_example_chat_prompt: "[[EX]]".into(),
         ..Default::default()
@@ -103,7 +103,7 @@ fn custom_chat_and_example_markers_are_used() {
 #[test]
 fn impersonate_appends_control_prompt_and_skips_user_message() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         continue_nudge_prompt: "接着写".into(),
         ..Default::default()
     };
@@ -141,7 +141,7 @@ fn impersonate_appends_control_prompt_and_skips_user_message() {
 #[test]
 fn impersonate_uses_preset_prompt_and_trailing_instruction() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         impersonation_prompt: "以 {{user}} 的身份回复，别替 {{char}} 说话。".into(),
         ..Default::default()
     };
@@ -174,7 +174,7 @@ fn impersonate_uses_preset_prompt_and_trailing_instruction() {
 #[test]
 fn world_info_regex_rewrites_prompt_content_and_skips_emptied_entries() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let chat = vec![ChatMessage::user("Traveler", "你好。")];
     let entries = vec![
         WorldInfoEntry {
@@ -253,7 +253,7 @@ fn world_info_regex_rewrites_prompt_content_and_skips_emptied_entries() {
 #[test]
 fn impersonate_appends_assistant_prefill_after_instruction() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         impersonation_prompt: "以 {{user}} 的身份回复。".into(),
         assistant_impersonation: "（{{user}} 压低声音）".into(),
         ..Default::default()
@@ -284,7 +284,7 @@ fn impersonate_appends_assistant_prefill_after_instruction() {
 #[test]
 fn world_info_regex_respects_at_depth_window() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let chat = vec![ChatMessage::user("Traveler", "你好。")];
     let at_depth = |uid: u64, depth: i64, content: &str| WorldInfoEntry {
         uid,
@@ -346,7 +346,7 @@ fn world_info_regex_respects_at_depth_window() {
 #[test]
 fn prompt_only_rules_shape_prompt_but_not_saved_input() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let chat = vec![ChatMessage::assistant("Seraphina", "旧回复。")];
     let entries = vec![WorldInfoEntry {
         uid: 1,

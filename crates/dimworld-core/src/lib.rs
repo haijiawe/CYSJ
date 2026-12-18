@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use dimworld_domain::{
     ActorBelief, CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER,
-    GenerationPreset, Group, InstructSettings, MemoryBundle, MemoryKind, MemoryScope,
+    GenerationConfig, Group, InstructSettings, MemoryBundle, MemoryKind, MemoryScope,
     PromptSection, RegexRule, RegexTarget, WorldInfoEntry,
 };
 use dimworld_llm::{ChatDelta, ChatRequest, InMessage, LlmError, ModelPort};
@@ -72,7 +72,7 @@ pub struct EngineConfig {
     pub world_info_min_activations_depth_max: usize,
     /// 世界书分组评分默认开关；条目自己的 `useGroupScoring` 仍可覆盖。
     pub world_info_use_group_scoring: bool,
-    pub preset: GenerationPreset,
+    pub preset: GenerationConfig,
     /// 默认世界书名；角色同名世界书会自动合并。
     pub world_name: String,
     /// 用户显示名（{{user}} 宏）。
@@ -112,7 +112,7 @@ impl Default for EngineConfig {
             world_info_min_activations: 0,
             world_info_min_activations_depth_max: 0,
             world_info_use_group_scoring: true,
-            preset: GenerationPreset::default(),
+            preset: GenerationConfig::default(),
             world_name: "default".into(),
             user_name: "User".into(),
             persona_description: String::new(),
@@ -322,7 +322,7 @@ struct SamplingParams {
 }
 
 impl SamplingParams {
-    fn from_preset(preset: &dimworld_domain::GenerationPreset) -> Self {
+    fn from_preset(preset: &dimworld_domain::GenerationConfig) -> Self {
         Self {
             temperature: preset.temperature,
             top_p: preset.top_p,

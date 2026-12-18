@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn compiles_in_expected_order() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let chat = vec![ChatMessage::user("Traveler", "I push the door open.")];
     let plan = compile(&PromptInput {
         character: &card,
@@ -37,7 +37,7 @@ fn compiles_in_expected_order() {
 #[test]
 fn memory_summary_is_injected_before_history_and_counted() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let chat = vec![ChatMessage::user("Traveler", "I push the door open.")];
     let plan = compile_with_memory(
         &PromptInput {
@@ -110,7 +110,7 @@ fn splits_system_messages_in_script_order() {
         persona_description: "",
         chat: &chat,
         world_info: &entries,
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "dragon",
         author_note: None,
         author_note_depth: 0,
@@ -134,7 +134,7 @@ fn splits_system_messages_in_script_order() {
 #[test]
 fn macros_are_replaced() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         system_prompt: "You are {{char}}, talking to {{user}}.".into(),
         ..Default::default()
     };
@@ -160,7 +160,7 @@ fn macros_are_replaced() {
 #[test]
 fn generation_type_and_idle_duration_macros_render() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         system_prompt: "type={{lastGenerationType}} idle={{idleDuration}}".into(),
         ..Default::default()
     };
@@ -190,7 +190,7 @@ fn generation_type_and_idle_duration_macros_render() {
 #[test]
 fn last_generation_type_defaults_to_normal() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         system_prompt: "type={{lastGenerationType}}".into(),
         ..Default::default()
     };
@@ -245,7 +245,7 @@ fn world_info_budget_cap_trims_activation() {
             persona_description: "",
             chat: &[],
             world_info: &entries,
-            preset: &GenerationPreset::default(),
+            preset: &GenerationConfig::default(),
             user_input: "dragon",
             author_note: None,
             author_note_depth: 0,
@@ -267,7 +267,7 @@ fn world_info_budget_cap_trims_activation() {
 #[test]
 fn variable_macros_write_back_local_and_global_values() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
             system_prompt: "{{setvar::mood::tense}}{{getvar::mood}}|{{setglobalvar::weather::snow}}{{getglobalvar::weather}}|{{addvar::count::2}}{{getvar::count}}"
                 .into(),
             ..Default::default()
@@ -307,7 +307,7 @@ fn variable_macros_write_back_local_and_global_values() {
 #[test]
 fn macro_if_roll_and_unknown_are_expanded() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         system_prompt: "{{char}}|{{user}}|{{if::0::YES::NO}}|{{roll:1d1}}|{{unknown::x}}".into(),
         ..Default::default()
     };
@@ -333,7 +333,7 @@ fn macro_if_roll_and_unknown_are_expanded() {
 #[test]
 fn macro_if_blocks_support_else_nesting_and_inversion() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
             system_prompt: "{{if description}}D{{else}}N{{/if}}|{{if !description}}EMPTY{{/if}}|{{if 0}}Y{{else}}Z{{/if}}|{{if personality}}A{{if 0}}B{{else}}C{{/if}}{{/if}}"
                 .into(),
             ..Default::default()
@@ -360,7 +360,7 @@ fn macro_if_blocks_support_else_nesting_and_inversion() {
 #[test]
 fn custom_prompt_is_injected_into_selected_section() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let mut settings = settings();
     settings.custom_prompts = vec![CustomPrompt {
         id: "rule".into(),
@@ -398,7 +398,7 @@ fn custom_prompt_is_injected_into_selected_section() {
 #[test]
 fn preset_story_string_replaces_character_blocks() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         story_string:
             "STORY:{{description}}/{{personality}}/{{scenario}}/{{persona}}/{{char}}/{{user}}"
                 .into(),
@@ -436,7 +436,7 @@ fn preset_story_string_replaces_character_blocks() {
 #[test]
 fn context_template_wraps_history_and_input() {
     let card = card();
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         context_template: "[{{role}}|{{name}}] {{message}}".into(),
         ..Default::default()
     };

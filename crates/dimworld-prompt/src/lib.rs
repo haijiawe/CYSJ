@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use dimworld_domain::{
-    CharacterCard, ChatMessage, CustomPrompt, DEFAULT_PROMPT_ORDER, DepthPrompt, GenerationPreset,
+    CharacterCard, ChatMessage, CustomPrompt, DEFAULT_PROMPT_ORDER, DepthPrompt, GenerationConfig,
     InstructSettings, LEGACY_DEFAULT_PROMPT_ORDER, PromptPosition, PromptSection, RegexRule,
     RegexTarget, TimedWorldInfo, VariableStore, WorldInfoEntry,
     apply_character_prompt_only_scripts_at_depth,

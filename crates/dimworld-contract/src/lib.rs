@@ -14,8 +14,8 @@
 //! 兼容性搞坏。
 
 use dimworld_domain::{
-    ActorBelief, CharacterCard, ChatSettings, InstructSettings, MemoryHit,
-    MemoryRecord, MemoryScope, PromptSection, SceneState,
+    ActorBelief, CharacterCard, ChatSettings, InstructSettings, MemoryHit, MemoryRecord,
+    MemoryScope, PromptSection, SceneState,
 };
 use serde::{Deserialize, Serialize};
 

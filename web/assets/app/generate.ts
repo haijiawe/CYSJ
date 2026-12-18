@@ -14,7 +14,7 @@ import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { chatPath, formatMessage, userDisplayName } from "./format.ts";
 import { applyDisplayRules } from "./display-regex.ts";
-import { refreshUsage } from "./presets.ts";
+import { refreshUsage } from "./generation-config.ts";
 import { clearComposer, focusComposer, getComposerText, setComposerDisabled, setComposerText } from "./composer-input.ts";
 
 interface GenerationEvent {

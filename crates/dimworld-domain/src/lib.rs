@@ -23,8 +23,8 @@ mod group;
 pub use group::*;
 mod worldinfo;
 pub use worldinfo::*;
-mod preset;
-pub use preset::*;
+mod generation_config;
+pub use generation_config::*;
 mod regex;
 pub use regex::*;
 

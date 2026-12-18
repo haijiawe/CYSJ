@@ -20,7 +20,7 @@ pub(crate) struct MacroContext<'a> {
     pub(crate) persona_description: &'a str,
     pub(crate) character: &'a CharacterCard,
     pub(crate) chat: &'a [ChatMessage],
-    pub(crate) preset: &'a GenerationPreset,
+    pub(crate) preset: &'a GenerationConfig,
     pub(crate) settings: &'a PromptSettings,
     pub(crate) user_input: &'a str,
     pub(crate) memory_summary: Option<&'a str>,

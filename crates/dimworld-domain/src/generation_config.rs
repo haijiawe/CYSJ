@@ -1,4 +1,4 @@
-// 从 lib.rs 拆出：提示词顺序与生成预设。
+// 从 lib.rs 拆出：提示词顺序与默认生成配置。
 // 类型与函数原样搬移，use super::* 继承 crate 根的导入，对外路径不变。
 
 use super::*;
@@ -45,7 +45,7 @@ impl StPromptOrderGroup {
 /// 生成参数预设（sampler + 上下文预算）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
-pub struct GenerationPreset {
+pub struct GenerationConfig {
     pub temperature: f32,
     pub top_p: f32,
     pub top_k: i64,
@@ -115,7 +115,7 @@ pub struct GenerationPreset {
     pub assistant_impersonation: String,
 }
 
-impl Default for GenerationPreset {
+impl Default for GenerationConfig {
     fn default() -> Self {
         Self {
             temperature: 1.0,
@@ -179,7 +179,7 @@ impl Default for GenerationPreset {
     }
 }
 
-impl GenerationPreset {
+impl GenerationConfig {
     /// 会话没有显式 prompt_order 时，按预设的角色分组取顺序。
     pub fn prompt_order_for_character(&self, character_id: &str) -> Option<Vec<PromptSection>> {
         if self.prompt_order_groups.is_empty() {

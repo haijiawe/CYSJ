@@ -274,32 +274,34 @@ fn preset_prompt_order_applies_until_chat_saves_its_own_order() {
 
     let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
     let store = Store::new(&root).unwrap();
-    let mut config = EngineConfig::default();
-    config.preset = GenerationPreset {
-        custom_prompts: vec![CustomPrompt {
-            id: "main-mark".into(),
-            name: "主指令标记".into(),
-            content: "MAIN-MARK".into(),
-            role: "system".into(),
-            section: PromptSection::System,
-            position: PromptPosition::Before,
-            order: 1,
-            depth: None,
-            enabled: true,
-        }],
-        prompt_order_groups: vec![StPromptOrderGroup {
-            character_id: json!("hero"),
-            order: vec![
-                StPromptOrderEntry {
-                    identifier: "chardescription".into(),
-                    enabled: true,
-                },
-                StPromptOrderEntry {
-                    identifier: "chathistory".into(),
-                    enabled: true,
-                },
-            ],
-        }],
+    let config = EngineConfig {
+        preset: GenerationConfig {
+            custom_prompts: vec![CustomPrompt {
+                id: "main-mark".into(),
+                name: "主指令标记".into(),
+                content: "MAIN-MARK".into(),
+                role: "system".into(),
+                section: PromptSection::System,
+                position: PromptPosition::Before,
+                order: 1,
+                depth: None,
+                enabled: true,
+            }],
+            prompt_order_groups: vec![StPromptOrderGroup {
+                character_id: json!("hero"),
+                order: vec![
+                    StPromptOrderEntry {
+                        identifier: "chardescription".into(),
+                        enabled: true,
+                    },
+                    StPromptOrderEntry {
+                        identifier: "chathistory".into(),
+                        enabled: true,
+                    },
+                ],
+            }],
+            ..Default::default()
+        },
         ..Default::default()
     };
     store

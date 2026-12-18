@@ -18,7 +18,7 @@ fn group_history_keeps_only_current_speaker_as_assistant() {
         persona_description: "",
         chat: &chat,
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "One room.",
         author_note: None,
         author_note_depth: 0,
@@ -57,7 +57,7 @@ fn normalizes_crlf_in_card_text() {
         persona_description: "",
         chat: &[],
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "Hi",
         author_note: None,
         author_note_depth: 0,
@@ -72,7 +72,7 @@ fn normalizes_crlf_in_card_text() {
 #[test]
 fn world_info_triggers_on_keyword_and_constant() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let entries = vec![
         WorldInfoEntry {
             uid: 1,
@@ -145,7 +145,7 @@ fn vectorized_world_info_is_forced_active_without_keyword() {
         persona_description: "",
         chat: &[],
         world_info: &entries,
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "Who is the heir?",
         author_note: None,
         author_note_depth: 0,
@@ -168,7 +168,7 @@ fn vectorized_world_info_is_forced_active_without_keyword() {
 #[test]
 fn history_is_trimmed_by_budget() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let chat: Vec<ChatMessage> = (0..40)
         .map(|i| ChatMessage::user("Traveler", format!("message {i} with some padding text")))
         .collect();
@@ -217,7 +217,7 @@ fn examples_are_system_named_messages() {
         persona_description: "",
         chat: &[],
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "Hi",
         author_note: None,
         author_note_depth: 0,
@@ -249,7 +249,7 @@ fn character_phi_overrides_preset() {
         post_history_instructions: "CARD PHI".into(),
         ..card()
     };
-    let preset = GenerationPreset {
+    let preset = GenerationConfig {
         post_history_instructions: "PRESET PHI".into(),
         ..Default::default()
     };
@@ -291,7 +291,7 @@ fn continue_does_not_append_empty_user_message() {
         persona_description: "",
         chat: &chat,
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "",
         author_note: None,
         author_note_depth: 0,
@@ -319,7 +319,7 @@ fn persona_description_is_before_character_block() {
         persona_description: "A wandering ranger.",
         chat: &[],
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "Hi",
         author_note: None,
         author_note_depth: 0,
@@ -361,7 +361,7 @@ fn character_depth_prompt_is_injected_relative_to_history() {
         persona_description: "",
         chat: &chat,
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "five",
         author_note: None,
         author_note_depth: 0,
@@ -448,7 +448,7 @@ fn exact_tokenizer_counts_known_text() {
         persona_description: "",
         chat: &[],
         world_info: &[],
-        preset: &GenerationPreset::default(),
+        preset: &GenerationConfig::default(),
         user_input: "hello world",
         author_note: None,
         author_note_depth: 0,
@@ -465,7 +465,7 @@ fn exact_tokenizer_counts_known_text() {
 #[test]
 fn world_info_secondary_keys_follow_key_logic() {
     let card = card();
-    let preset = GenerationPreset::default();
+    let preset = GenerationConfig::default();
     let entries = vec![
         WorldInfoEntry {
             uid: 10,

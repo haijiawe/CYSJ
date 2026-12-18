@@ -28,9 +28,9 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dimworld_domain::{
-    ActorProfile, CharacterCard, ChatFile, ChatLineageNode, ChatMessage, Group,
-    MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona, QuickReply,
-    RegexRule, VariableStore, WorldInfoBook,
+    ActorProfile, CharacterCard, ChatFile, ChatLineageNode, ChatMessage, Group, MemoryKind,
+    MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona, QuickReply, RegexRule,
+    VariableStore, WorldInfoBook,
 };
 pub use png_card::{read_card_json, update_card_json, write_card_png};
 use search_index::{ChatRef, ChatTextCache, Stamp};
