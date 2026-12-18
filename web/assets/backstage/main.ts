@@ -240,9 +240,9 @@ function characterForm(card: CharacterDraft) {
         </div>
       </details>
       <details class="bsx-more">
-        <summary>开发者选项：结构化数据与脚本（谨慎修改）</summary>
+        <summary>开发者配置：世界书条目 / 正则脚本 / 深度提示（谨慎修改）</summary>
         <div class="bsx-more-body">
-          <p class="bsx-note">这些字段会被运行时直接读取：内嵌世界书并入该角色可用世界书，正则脚本在生成与编辑时改写文本，深度提示按深度插入提示词。普通创作不用填；修改前建议先备份角色卡。</p>
+          <p class="bsx-note">这些是角色卡里的结构化配置，不是聊天记录等运行数据：内嵌世界书会并入该角色可用世界书，正则脚本在生成与编辑时改写文本，深度提示按深度插入提示词。普通创作不用填；修改前建议先备份角色卡。</p>
           <div class="bsx-grid">
             ${field("创作者", "creator", card.creator)}
             ${field("版本", "character_version", card.character_version)}
