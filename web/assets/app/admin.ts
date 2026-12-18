@@ -53,7 +53,7 @@ function tabSet() {
 }
 
 function normalizeTab(tab: string) {
-  return tabSet().has(tab) ? tab : "characters";
+  return tabSet().has(tab) ? tab : "worlds";
 }
 
 function tabFromHash() {
@@ -61,7 +61,7 @@ function tabFromHash() {
   if (!raw) return null;
   const [head, second] = raw.split("/");
   if (head === "admin" || head === "backstage") {
-    return normalizeTab(second || "characters");
+    return normalizeTab(second || "worlds");
   }
   return tabSet().has(head) ? head : null;
 }
@@ -76,7 +76,7 @@ function setTitle(tab: string) {
   const button = document.querySelector(`#adminView [data-tab="${tab}"]`);
   const label = button?.querySelector("span")?.textContent?.trim()
     || button?.textContent?.trim()
-    || "角色库";
+    || "世界书";
   document.title = `后台 · ${label} · 次元世界`;
 }
 
