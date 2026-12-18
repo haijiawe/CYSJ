@@ -275,6 +275,26 @@ export const CSS = `
   #adminView .bsx-grid{gap:12px}
   #adminView .bsx-field input,#adminView .bsx-field textarea,#adminView .bsx-field select{font-size:16px}
 }
+/* 后台固定工作区：左侧列表不随右侧编辑区滚动，只让各自容器内部滚动 */
+#adminView:not([hidden]){display:flex;flex-direction:column;overflow:hidden}
+#adminView .backstage-shell{flex:1 1 auto;height:auto;min-height:0;overflow:hidden}
+#adminView .backstage-nav{overflow-y:auto;min-height:0}
+#adminView .manage-main{height:100%;min-height:0;overflow-y:auto;box-sizing:border-box}
+#panel-characters:not([hidden]){height:100%;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+#panel-characters .bsx{height:100%;min-height:0;align-items:stretch}
+#panel-characters .bsx-list{position:static;top:auto;height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#panel-characters .bsx-rows{flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain}
+#panel-characters .bsx-detail{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+@media (max-width:820px){
+  #adminView:not([hidden]){display:block;overflow:auto}
+  #adminView .backstage-shell{flex:none;height:auto;overflow:visible}
+  #adminView .manage-main{height:auto;overflow:visible}
+  #panel-characters:not([hidden]){height:auto;overflow:visible;display:block}
+  #panel-characters .bsx{height:auto}
+  #panel-characters .bsx-list{height:auto;display:block;overflow:visible}
+  #panel-characters .bsx-rows{max-height:210px;overflow-y:auto}
+  #panel-characters .bsx-detail{height:auto;overflow:visible}
+}
 
 `;
 
