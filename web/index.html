@@ -469,12 +469,16 @@
           <button type="button" class="tab" data-tab="world" role="tab" aria-selected="false" title="本场世界书与扫描参数">世界</button>
           <button type="button" class="tab" data-tab="memory" role="tab" aria-selected="false" title="本场剧情摘要与记忆召回">记忆</button>
           <button type="button" class="tab" data-tab="mind" role="tab" aria-selected="false" title="角色心智">心智</button>
-          <span class="tab-sep" role="presentation"></span>
-          <span class="tab-cat" role="presentation">服务</span>
-          <button type="button" class="tab" data-tab="preset" role="tab" aria-selected="false" title="本场模型、采样与提示词顺序">预设</button>
-          <button type="button" class="tab" data-tab="tools" role="tab" aria-selected="false" title="语音、图像与向量服务">工具</button>
         </div>
         <button type="button" class="icon-btn right-close" id="rightCloseBtn" title="关闭本场设置" aria-label="关闭本场设置">×</button>
+      </div>
+      <div class="right-subnav" id="rightSubnav">
+        <button type="button" class="tab subnav-reg" data-tab="preset" role="tab" aria-selected="false" hidden>预设</button>
+        <button type="button" class="tab subnav-reg" data-tab="tools" role="tab" aria-selected="false" hidden></button>
+        <button type="button" class="subnav-back" id="rightSubnavBack" hidden>← 返回本场</button>
+        <button type="button" class="subnav-btn" data-subtab="preset" title="本场模型、采样、提示词顺序与作者注释">预设与采样</button>
+        <button type="button" class="subnav-btn" data-subtab="tools" title="角色表情、语音、图像与向量服务">语音与图像</button>
+        <button type="button" class="subnav-admin" id="rightAdminBtn" title="全局预设库与扩展在后台管理">到后台管理 →</button>
       </div>
       <div class="right-scroll">
         <section class="panel active" data-panel="character">

@@ -78,6 +78,23 @@ import {
 } from "./services.ts";
 
 export function bind() {
+  // 本场设置二级入口：预设 / 语音与图像，以及回本场、去后台
+  $("#rightSubnav")?.addEventListener("click", (event: MouseEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    const sub = target.closest<HTMLElement>("[data-subtab]");
+    if (sub?.dataset.subtab) {
+      setTab(sub.dataset.subtab);
+      return;
+    }
+    if (target.closest("#rightSubnavBack")) {
+      setTab("character");
+      return;
+    }
+    if (target.closest("#rightAdminBtn")) {
+      location.hash = "#admin/presets";
+    }
+  });
   document.addEventListener(EVENTS.composerModeChanged, () => renderMessages());
   document.addEventListener(EVENTS.expressionStyleChanged, () => {
     if (state.server) renderMessages({ keepScroll: true });
@@ -417,6 +434,11 @@ export function setTab(name: string) {
   $$(".tab").forEach((tab) => (tab as HTMLElement).classList.toggle("active", (tab as HTMLElement).dataset.tab === name));
   $$<HTMLElement>(".right-tabs .tab").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.tab === name)));
   $$(".panel").forEach((panel) => (panel as HTMLElement).classList.toggle("active", (panel as HTMLElement).dataset.panel === name));
+  const deep = name === "preset" || name === "tools";
+  $(".right-subnav")?.classList.toggle("is-deep", deep);
+  $$<HTMLElement>(".right-subnav .subnav-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.subtab === name));
+  const back = $("#rightSubnavBack");
+  if (back) back.hidden = !deep;
   $(".right")?.classList.add("open");
 }
 

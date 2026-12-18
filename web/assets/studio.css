@@ -2244,6 +2244,53 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     border-bottom: 1px solid var(--line);
     background: linear-gradient(180deg, var(--forest-soft), var(--paper-raised));
   }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 8px 14px 9px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper-raised);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-btn,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-back {
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-btn:hover,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-back:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
+    background: var(--ui-control-bg);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-btn.active {
+    color: var(--ink);
+    border-color: var(--line-strong);
+    background: var(--ui-control-bg);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-back {
+    background: var(--ui-control-bg);
+    color: var(--ink);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-admin {
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-admin:hover { color: var(--ink); }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav.is-deep .subnav-btn { display: none; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-head::before {
     content: "本场设置";
     order: 1;
