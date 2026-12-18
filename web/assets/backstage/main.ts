@@ -11,7 +11,7 @@ import {
   withToken,
   toast,
 } from "./core.ts";
-import { SCOPE_EVENT, currentWorld, inWorld, loadOwnerWorlds, loadWorldNames, ownerWorld, renderWorldScope, rowsByWorld } from "./scope.ts";
+import { SCOPE_EVENT, currentWorld, inWorld, loadOwnerWorlds, loadWorldNames, ownerWorld, ownerExists, renderWorldScope, rowsByWorld } from "./scope.ts";
 import { assetUrl, downloadFile, errorMessage } from "../shared.ts";
 import { askConfirm, askText } from "../dialog-overlay.ts";
 import {
@@ -508,9 +508,16 @@ function renderWorlds(panel: HTMLElement) {
 async function loadWorlds(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取世界书…</div>`;
   worlds.list = await getJSON<WorldRecord[]>("api/worlds");
+  const scopeWorld = currentWorld();
+  const hasScopeBook = !!scopeWorld && worlds.list.some((item) => item.name === scopeWorld);
+  if (hasScopeBook && worlds.name !== scopeWorld) {
+    worlds.name = scopeWorld;
+    worlds.book = null;
+  }
   if (worlds.name && !worlds.list.some((item) => item.name === worlds.name)) worlds.book = null;
   if (!worlds.book && worlds.list.length) {
-    worlds.name = worlds.list[0].name;
+    const fallback = hasScopeBook ? scopeWorld : worlds.list[0].name;
+    worlds.name = fallback;
     worlds.book = await getJSON<WorldBookDetail>(`api/worlds/${encodeURIComponent(worlds.name)}`);
   }
   renderWorlds(panel);
@@ -739,7 +746,14 @@ function renderMemoryGraph(data: MemoryGraphData) {
 }
 
 function renderMemory(panel: HTMLElement) {
-  const scopes = (memory.scopes || []).filter((item) => inWorld(memoryScopeWorld(item.scope)));
+  const scopes = (memory.scopes || [])
+    .filter((item) => {
+      const scope = item.scope;
+      if (scope.group_id && !ownerExists("group", String(scope.group_id))) return false;
+      if (scope.type === "group_member" && scope.character_id && !ownerExists("character", String(scope.character_id))) return false;
+      return true;
+    })
+    .filter((item) => inWorld(memoryScopeWorld(item.scope)));
   const scopeRows = scopes.length
     ? rowsByWorld(scopes, (item) => memoryScopeWorld(item.scope), (item) => `
       <button class="bsx-row ${memory.scope && JSON.stringify(item.scope) === JSON.stringify(memory.scope) ? "active" : ""}" type="button" data-mem-scope="${esc(JSON.stringify(item.scope))}">
@@ -827,7 +841,9 @@ async function loadMemory(panel: HTMLElement) {
   await loadOwnerWorlds();
   const overview = await getJSON<{ scopes?: MemoryScopeSummary[] }>("api/memory/overview?all=true");
   memory.scopes = overview.scopes || [];
-  const visible = memory.scopes.filter((item) => inWorld(memoryScopeWorld(item.scope)));
+  const visible = memory.scopes
+    .filter((item) => !item.scope.group_id || ownerExists("group", String(item.scope.group_id)))
+    .filter((item) => inWorld(memoryScopeWorld(item.scope)));
   const currentVisible = memory.scope
     ? visible.some((item) => JSON.stringify(item.scope) === JSON.stringify(memory.scope))
     : false;

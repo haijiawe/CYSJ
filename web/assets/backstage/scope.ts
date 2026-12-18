@@ -45,7 +45,7 @@ export async function loadWorldNames(): Promise<string[]> {
   return worldNames;
 }
 
-/// 世界下位的东西：kind:owner → world。
+/// 世界下位的东西：kind:owner → world。空串表示记录存在但没绑世界；不在表里表示记录已不存在。
 const ownerWorlds: Record<string, string> = {};
 let ownerWorldsLoaded = false;
 
@@ -57,15 +57,20 @@ export async function loadOwnerWorlds(): Promise<void> {
     getJSON<Array<{ id?: string; world_id?: string }>>("api/groups").catch(() => []),
   ]);
   for (const actor of Array.isArray(actors) ? actors : []) {
-    if (actor?.id && actor.world_id) ownerWorlds[`character:${actor.id}`] = actor.world_id;
+    if (actor?.id) ownerWorlds[`character:${actor.id}`] = actor.world_id || "";
   }
   for (const group of Array.isArray(groups) ? groups : []) {
-    if (group?.id && group.world_id) ownerWorlds[`group:${group.id}`] = group.world_id;
+    if (group?.id) ownerWorlds[`group:${group.id}`] = group.world_id || "";
   }
 }
 
 export function ownerWorld(kind: string, owner: string): string {
   return ownerWorlds[`${kind}:${owner}`] || "";
+}
+
+/// 这个群像 / 角色是否还存在（用于过滤已删除群像留下的孤儿记忆作用域）。
+export function ownerExists(kind: string, owner: string): boolean {
+  return Object.prototype.hasOwnProperty.call(ownerWorlds, `${kind}:${owner}`);
 }
 
 export function worldHead(world: string, count: number): string {
