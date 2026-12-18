@@ -501,11 +501,11 @@ export function setRole(role: string) {
   if (el.builtinSuggestions) el.builtinSuggestions.hidden = !nextBuiltin;
   if (el.roleplaySuggestions) el.roleplaySuggestions.hidden = nextBuiltin;
   if (el.threadEmptyTitle) {
-    el.threadEmptyTitle.textContent = nextBuiltin ? "今天，想从哪件事开始？" : "想和这个角色从哪聊起？";
+    el.threadEmptyTitle.textContent = nextBuiltin ? "助手能帮你做什么？" : "想和这个角色从哪聊起？";
   }
   if (el.threadLead) {
     el.threadLead.textContent = nextBuiltin
-      ? "把目标交给它。它会先拆步骤；遇到写操作，会停下来和你确认。"
+      ? "可以读当前聊天、记忆和世界书，帮你续写、总结或整理设定；涉及写入时会先请你确认。"
       : "角色扮演只做聊天相关的事：陪角色对话、查记忆、读世界书和场景；不调用文件、命令和联网工具。";
   }
   if (el.settingsSubtitle) {

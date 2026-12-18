@@ -115,6 +115,57 @@ function focusAssistant(): void {
   qs("#agentStage")?.scrollIntoView({ block: "nearest" });
 }
 
+const ONBOARD_KEY = "dimworld.studio.onboard.v1";
+
+function onboardDone(): boolean {
+  try {
+    return localStorage.getItem(ONBOARD_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function showOnboard(): void {
+  try {
+    localStorage.removeItem(ONBOARD_KEY);
+  } catch {
+    // 存储不可用时仅本次显示。
+  }
+  const bar = document.getElementById("studioOnboard");
+  if (bar) {
+    bar.dataset.pinned = "1";
+    bar.hidden = false;
+  }
+}
+
+function dismissOnboard(): void {
+  try {
+    localStorage.setItem(ONBOARD_KEY, "1");
+  } catch {
+    // 存储不可用时只隐藏本次。
+  }
+  const bar = document.getElementById("studioOnboard");
+  if (bar) {
+    delete bar.dataset.pinned;
+    bar.hidden = true;
+  }
+}
+
+/** 有真实会话且不在空态时才显示一次性开演指南，避免和首屏引导卡重复。 */
+function syncOnboard(): void {
+  const bar = document.getElementById("studioOnboard");
+  if (!bar) return;
+  if (bar.dataset.pinned === "1") return;
+  if (onboardDone()) {
+    if (!bar.hidden) bar.hidden = true;
+    return;
+  }
+  const title = clean(document.getElementById("chatTitle")?.textContent);
+  const hasStage = Boolean(title) && title !== "未选择角色" && title !== "未选择场景" && title !== "—";
+  const onEmptyState = Boolean(document.querySelector("#messages .empty-state"));
+  bar.hidden = !hasStage || onEmptyState;
+}
+
 function bindActions(): void {
   document.addEventListener("click", (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
@@ -125,6 +176,20 @@ function bindActions(): void {
       event.preventDefault();
       const wasOpen = document.body.classList.contains("studio-ledger-open");
       setLedgerOpen(!wasOpen);
+      return;
+    }
+
+    const onboard = target.closest<HTMLElement>("[data-studio-onboard]");
+    if (onboard) {
+      event.preventDefault();
+      const action = onboard.dataset.studioOnboard;
+      if (action === "dismiss") dismissOnboard();
+      else if (action === "creator") openCreatorKind("ensemble");
+      else if (action === "show") {
+        showOnboard();
+        const menuBtn = document.getElementById("panelMenuBtn");
+        if (menuBtn?.getAttribute("aria-expanded") === "true") menuBtn.click();
+      }
       return;
     }
 
@@ -278,6 +343,7 @@ function syncRecentTasks(): void {
 
 function syncData(): void {
   syncRecentTasks();
+  syncOnboard();
   const contextRaw = textOf("#tokenText").replace(/^上下文\s*/, "");
   const contextLabel = contextRaw ? `上下文 ${contextRaw}` : "上下文 —";
   const tokenValue = contextRaw || "—";
@@ -342,6 +408,12 @@ export function initStudio(): void {
   setTheme("night");
   syncTheme();
   bindActions();
+  // 更多菜单会拦截冒泡，指南开关单独直绑，点完后收起菜单。
+  document.querySelector<HTMLElement>('#backstageMenu [data-studio-onboard="show"]')?.addEventListener("click", () => {
+    showOnboard();
+    const menuBtn = document.getElementById("panelMenuBtn");
+    if (menuBtn?.getAttribute("aria-expanded") === "true") menuBtn.click();
+  });
   syncData();
   window.setTimeout(syncData, 500);
   window.setTimeout(syncData, 1500);

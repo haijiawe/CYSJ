@@ -1,4 +1,5 @@
 // 工作台 · 消息操作：复制、编辑、删除、分支、滑动与书签
+import { EVENTS } from "../events.ts";
 import { clampText, errorMessage, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
@@ -203,6 +204,26 @@ export async function handleMessageAction(event: MouseEvent) {
   if (!(event.target instanceof Element)) return;
   const button = event.target.closest<HTMLElement>("[data-action]");
   if (!button) return;
+  const preAction = button.dataset.action || "";
+  // 空态快捷按钮没有消息行，先于 data-index 校验处理。
+  if (preAction === "import-empty") {
+    $("#cardFile").click();
+    return;
+  }
+  if (preAction === "empty-creator") {
+    document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
+      detail: { kind: "ensemble", fromAgent: true },
+    }));
+    return;
+  }
+  if (preAction === "empty-continue") {
+    $("#continueBtn")?.click();
+    return;
+  }
+  if (preAction === "empty-focus") {
+    $("#composerInput")?.focus();
+    return;
+  }
   // 旁白渲染成 .memory 而不是 .msg，所以按 data-index 找行，不能写死 .msg。
   const row = button.closest<HTMLElement>("[data-index]");
   if (!row) return;
@@ -245,8 +266,6 @@ export async function handleMessageAction(event: MouseEvent) {
     await branchMessage(index);
   } else if (action === "rollback") {
     rollbackMessage(index);
-  } else if (action === "import-empty") {
-    $("#cardFile").click();
   }
   closeMessageTools();
 }

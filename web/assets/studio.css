@@ -347,7 +347,7 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     justify-content: center;
     gap: 2px;
     color: var(--faint);
-    font-size: 9.5px;
+    font-size: 10.5px;
     line-height: 1.1;
   }
   body.deck-ui.studio-ui .deck-rail button svg { width: 16px; height: 16px; }
@@ -2056,9 +2056,9 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   body.deck-ui.studio-ui .deck-card.chat .chat-sub .sep { flex: none; width: 3px; height: 3px; margin: 0; border-radius: 50%; background: var(--faint); display: inline-block; }
 
   /* 单助手空态只保留目标与 4 条真实建议，避免旧的浏览器/番剧入口撑高面板 */
-  body.deck-ui.studio-ui .agent-stage .thread-empty .roleplay-suggestions,
   body.deck-ui.studio-ui .agent-stage .thread-empty .thread-browser-entry,
   body.deck-ui.studio-ui .agent-stage .thread-empty .image-entry { display: none; }
+  body.deck-ui.studio-ui .agent-stage .thread-empty .suggestion-grid[hidden] { display: none; }
   body.deck-ui.studio-ui .agent-stage .thread-empty { flex: 0 0 auto; }
 
   /* 空态时露出真实最近任务，点击恢复既有任务；有任务运行时自动隐藏 */
@@ -3557,6 +3557,159 @@ body.deck-ui.studio-ui[data-theme] .deck-top .backstage-menu .menu-actions butto
 body.deck-ui.studio-ui[data-theme] .deck-top .backstage-menu .menu-actions a:hover::after {
   opacity: 1;
   transform: none;
+}
+
+/* ── 上手引导：一次性三步提示 + 首屏空态行动卡 ─────────────── */
+body.deck-ui.studio-ui .studio-onboard {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 200, 87, .22);
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(255, 200, 87, .08), rgba(255, 92, 158, .05));
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+body.deck-ui.studio-ui .studio-onboard[hidden] { display: none; }
+body.deck-ui.studio-ui .studio-onboard-kicker {
+  flex: none;
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  white-space: nowrap;
+}
+body.deck-ui.studio-ui .studio-onboard-steps {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+body.deck-ui.studio-ui .studio-onboard-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+body.deck-ui.studio-ui .studio-onboard-steps b {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 200, 87, .28);
+  background: rgba(255, 200, 87, .12);
+  color: var(--gold);
+  font-size: 9px;
+  font-weight: 700;
+}
+body.deck-ui.studio-ui .studio-onboard-cta {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 200, 87, .36);
+  border-radius: 5px;
+  background: rgba(255, 200, 87, .1);
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease;
+}
+body.deck-ui.studio-ui .studio-onboard-cta:hover {
+  border-color: rgba(255, 200, 87, .58);
+  background: rgba(255, 200, 87, .18);
+}
+body.deck-ui.studio-ui .studio-onboard-dismiss {
+  flex: none;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 10px;
+  cursor: pointer;
+}
+body.deck-ui.studio-ui .studio-onboard-dismiss:hover { color: var(--ink-soft); }
+
+body.deck-ui.studio-ui #messages .empty-state .empty-lead {
+  max-width: 470px;
+  margin: 0 auto;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.75;
+}
+body.deck-ui.studio-ui #messages .empty-state .empty-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 540px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+body.deck-ui.studio-ui #messages .empty-state .empty-steps li {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .025);
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.4;
+}
+body.deck-ui.studio-ui #messages .empty-state .empty-steps b {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 92, 158, .34);
+  background: var(--wine-soft);
+  color: var(--wine);
+  font-size: 10px;
+  font-weight: 700;
+}
+body.deck-ui.studio-ui #messages .empty-state .empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+body.deck-ui.studio-ui #messages .empty-state .empty-actions .empty-action { margin-top: 0; }
+body.deck-ui.studio-ui #messages .empty-state .empty-actions .empty-action.empty-primary {
+  border-color: rgba(255, 92, 158, .48);
+  color: var(--ink);
+  background: linear-gradient(112deg, rgba(255, 92, 158, .34), rgba(255, 133, 94, .2));
+  box-shadow: 3px 3px 0 rgba(255, 92, 158, .16);
+}
+
+@media (max-width: 1500px) {
+  body.deck-ui.studio-ui .studio-onboard-steps li:nth-child(3) { display: none; }
+}
+@media (max-width: 1279px) {
+  body.deck-ui.studio-ui .studio-onboard { display: none !important; }
 }
 
 /* Toast 轻提示 */

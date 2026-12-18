@@ -20,12 +20,12 @@
 
     <nav class="deck-rail" id="deckRail" aria-label="功能导航">
       <button class="on" type="button" data-deck-rail="chat" data-tip="对话" title="对话" aria-label="对话" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg><span class="sr-label">对话</span></button>
-      <button type="button" data-deck-rail="scene" data-tip="本场目录" title="本场目录" aria-label="本场目录" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg><span class="sr-label">本场</span></button>
-      <button type="button" data-deck-rail="inspector" data-tip="场景信息" title="场景信息" aria-label="场景信息" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg><span class="sr-label">场景</span></button>
-      <button type="button" data-deck-rail="admin" data-tip="后台" title="后台" aria-label="后台" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="sr-label">后台</span></button>
+      <button type="button" data-deck-rail="scene" data-tip="本场目录（场景与人物）" title="本场目录（场景与人物）" aria-label="本场目录" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg><span class="sr-label">目录</span></button>
+      <button type="button" data-deck-rail="inspector" data-tip="场景信息（地点 / 记忆 / 世界书）" title="场景信息（地点 / 记忆 / 世界书）" aria-label="场景信息" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg><span class="sr-label">场景</span></button>
+      <button type="button" data-deck-rail="admin" data-tip="后台（角色库 / 世界书 / 预设）" title="后台（角色库 / 世界书 / 预设）" aria-label="后台" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="sr-label">后台</span></button>
       <button type="button" data-deck-rail="settings" data-tip="内容与设置" title="内容与设置" aria-label="内容与设置" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M4 6h5M15 6h5M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg><span class="sr-label">设置</span></button>
-      <button class="studio-rail-proxy" type="button" data-studio-proxy="#topCreatorBtn" title="设定师" aria-label="设定师"><span class="sr-ico" aria-hidden="true">✎</span><span class="sr-label">设定师</span></button>
-      <button class="studio-rail-proxy" type="button" data-studio-proxy="#interBtn" title="幕间" aria-label="幕间"><span class="sr-ico" aria-hidden="true">◷</span><span class="sr-label">幕间</span></button>
+      <button class="studio-rail-proxy" type="button" data-studio-proxy="#topCreatorBtn" title="设定师：成团、角色、世界、场景、小说与考证" aria-label="设定师"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span class="sr-label">设定师</span></button>
+      <button class="studio-rail-proxy" type="button" data-studio-proxy="#interBtn" title="幕间：回看、书签、时间线与分支" aria-label="幕间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg><span class="sr-label">幕间</span></button>
       <span class="deck-rail-sep"></span>
       <span class="deck-rail-gap"></span>
     </nav>
@@ -62,7 +62,7 @@
       <div class="topbar-actions">
         <span class="status" id="statusPill"><i class="dot" id="statusDot"></i><span id="statusText">连接中…</span></span>
         <span class="studio-pill gold" id="studioThemePill" title="片场总控台固定使用星夜放映配色">星夜放映</span>
-        <button class="tb-btn cast-toggle" id="castToggle" type="button" title="打开本场目录（角色与场景）">本场</button>
+        <button class="tb-btn cast-toggle" id="castToggle" type="button" title="打开本场目录（角色与场景）">目录</button>
         <button class="clean-top-btn" id="cleanInspectorBtn" type="button" title="打开场景信息面板">场景信息</button>
         <button class="clean-top-btn" id="topCreatorBtn" type="button" title="打开设定师：成团、角色、世界、场景、小说与考证">设定师</button>
         <button class="tb-btn" id="panelMenuBtn" type="button" title="更多工具" aria-expanded="false" aria-controls="backstageMenu">更多</button>
@@ -71,6 +71,7 @@
           <section class="menu-group">
             <div class="menu-group-label"><span>回顾与数据</span><small>不常驻在舞台上的工具</small></div>
             <div class="menu-actions">
+              <button type="button" data-studio-onboard="show" title="打开三步上手指南"><span>开演指南</span><small>三步上手：选角色、写一句、问助手</small></button>
               <button id="compactCreatorBtn" class="menu-narrow-only" type="button" title="打开设定师"><span>设定师</span><small>成团、角色、世界、小说与考证</small></button>
               <button id="interBtn" type="button" aria-haspopup="dialog" title="回看、书签、时间线与分支"><span>幕间</span><small>回看、书签、时间线与分支</small></button>
               <button type="button" id="topMoreBtn" title="导入导出、备份与数据管理"><span>数据管理</span><small>导入导出、备份与数据</small></button>
@@ -145,6 +146,17 @@
           <div class="usage-pop-body" id="usagePopBody"></div>
         </div>
       </div>
+
+      <section class="studio-onboard" id="studioOnboard" aria-label="上手指南" hidden>
+        <span class="studio-onboard-kicker">开演指南</span>
+        <ol class="studio-onboard-steps">
+          <li><b>1</b> 左侧选角色与场景</li>
+          <li><b>2</b> 下方写一句动作或对白</li>
+          <li><b>3</b> 右侧助手帮你续写、整理记忆</li>
+        </ol>
+        <button class="studio-onboard-cta" type="button" data-studio-onboard="creator">从设定师开局</button>
+        <button class="studio-onboard-dismiss" type="button" data-studio-onboard="dismiss">知道了</button>
+      </section>
 
       <div class="messages" id="messages" aria-live="polite"></div>
 

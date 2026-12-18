@@ -203,6 +203,10 @@ function handleRail(key: string) {
 }
 
 const DECK_COMMANDS: DeckCommand[] = [
+  { label: "开演指南", hint: "三步上手：选角色、写一句、让助手帮忙", group: "帮助", run: () => {
+    try { localStorage.removeItem("dimworld.studio.onboard.v1"); } catch { /* 忽略存储异常 */ }
+    (document.getElementById("studioOnboard") as HTMLElement | null)?.removeAttribute("hidden");
+  } },
   { label: "打开 / 收起 Agent 窗口", hint: "工具、审批、运行轨迹", group: "Agent", run: () => (($("#agentStage") as HTMLElement | null)?.hidden ? openAgentWindow() : click("#agentBtn")) },
   { label: "打开本场目录", hint: "场景、出场人物、对话列表", group: "导航", run: () => toggleCast(true) },
   { label: "新建对话", hint: "为当前场景开一条新会话", group: "会话", run: () => { click("#newChatBtn"); } },

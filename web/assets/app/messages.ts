@@ -435,7 +435,30 @@ export function removeMessageRow(index: number): boolean {
 export function showEmptyChat(title: string, body: string) {
   const container = $("#messages");
   if (!container) return;
-  container.innerHTML = `<div class="empty-state"><strong>${escapeHtml(title)}</strong>${escapeHtml(body)}${state.character ? "" : '<button class="empty-action" type="button" data-action="import-empty">导入角色卡</button>'}</div>`;
+  if (!state.character) {
+    container.innerHTML = `<div class="empty-state studio-empty-start">
+      <strong>${escapeHtml(title)}</strong>
+      <p class="empty-lead">先准备世界、角色和一个场景。可以让设定师一句话生成，也可以导入现成角色卡。</p>
+      <ol class="empty-steps" aria-label="开演三步">
+        <li><b>1</b><span>准备世界与角色</span></li>
+        <li><b>2</b><span>选场景开场</span></li>
+        <li><b>3</b><span>写下第一句</span></li>
+      </ol>
+      <div class="empty-actions">
+        <button class="empty-action empty-primary" type="button" data-action="empty-creator">让设定师生成第一幕</button>
+        <button class="empty-action" type="button" data-action="import-empty">导入角色卡</button>
+      </div>
+    </div>`;
+    return;
+  }
+  container.innerHTML = `<div class="empty-state">
+    <strong>${escapeHtml(title)}</strong>
+    <p class="empty-lead">${escapeHtml(body)}</p>
+    <div class="empty-actions">
+      <button class="empty-action empty-primary" type="button" data-action="empty-continue">让角色先开口</button>
+      <button class="empty-action" type="button" data-action="empty-focus">去写第一句</button>
+    </div>
+  </div>`;
 }
 
 let streamingScrollFrame = 0;
