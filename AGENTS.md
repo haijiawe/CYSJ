@@ -50,7 +50,7 @@ tests/                       Node 测试与夹具
 - 依赖方向：`dimworld-domain` ← 基础能力（`dimworld-prompt` / `dimworld-store` / `dimworld-llm` / `dimworld-services` / `dimworld-ext`）← 编排与契约（`dimworld-core` / `dimworld-agent` / `dimworld-contract`）← `dimworld-api` ← `dimworld-cli` / `dimworld-sdk` / `examples/*`，箭头指向被依赖方；逐 crate 白名单以 `tools/check-architecture.mjs` 为准，禁止反向依赖、环依赖与未登记内部依赖（适用：全仓）。
 - 每个 crate 的 `Cargo.toml` 必须自包含，禁止 `workspace = true`，不把依赖提升为 `[workspace.dependencies]`（适用：所有 crate manifest）。
 - 跨 crate 只依赖公开接口，前端跨模块只从模块导出入口导入，不深引其他页面目录的内部实现（适用：全仓 Rust/TS 源码）。
-- 改 HTTP 路由/契约前先读 `docs/openapi.yaml` 与 `docs/共享层与协议架构.md`；改前端布局前先读 `docs/UI布局方案.md`（适用：对应改动）。
+- 改 HTTP 路由/契约前先读 `docs/openapi.yaml` 与 `docs/共享层与协议架构.md`；改前端布局前先读 `docs/前端布局落地.md` 与 `docs/视觉主题-赛璐璐.md`（历史推演见 `docs/UI布局方案.md`，适用：对应改动）。
 
 ## 3. 硬规则（每条都能判定做到 / 没做到）
 

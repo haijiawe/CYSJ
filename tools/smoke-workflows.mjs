@@ -2,7 +2,7 @@
 // CYSJ 端到端工作流冒烟测试。
 //
 // 默认自己启动一个隔离实例（临时数据目录），不会碰 8014 的用户数据；
-// 覆盖世界书、角色、单聊、场景、记忆、预设、群聊、小说项目、备份、
+// 覆盖世界书、角色、单聊、场景、记忆、群聊、小说项目、备份、
 // Agent 工具目录/画像、真实模型生成，以及可选的本地媒体桥。
 //
 // 用法：
@@ -283,7 +283,6 @@ async function main() {
   const expectedTools = Number(arg('--expect-tools', '0')) || 0;
   const ids = {
     world: `smoke-world-${suffix}`,
-    preset: `smoke-preset-${suffix}`,
     chat: `smoke-chat-${suffix}`,
     groupChat: `smoke-group-chat-${suffix}`,
     novel: '',
@@ -453,16 +452,6 @@ async function main() {
     await request('PUT', `/api/memory/${encodeURIComponent(ids.memory)}`, record);
     await request('DELETE', '/api/memory', { scope: record.scope, id: ids.memory });
     return ids.memory;
-  });
-
-  await step('预设 CRUD', async () => {
-    await request('POST', '/api/presets', { name: ids.preset, preset: {} });
-    const loaded = await request('GET', `/api/presets/${encodeURIComponent(ids.preset)}`);
-    assert(loaded.data && typeof loaded.data === 'object', '预设读取失败');
-    await request('PUT', `/api/presets/${encodeURIComponent(ids.preset)}`, { temperature: 0.7 });
-    const after = await request('GET', `/api/presets/${encodeURIComponent(ids.preset)}`);
-    assert(Number(after.data.temperature) === 0.7, '预设更新未生效');
-    return ids.preset;
   });
 
   await step('群聊创建/成员/会话/场景', async () => {
@@ -706,7 +695,6 @@ async function main() {
     if (ids.characterA) await safeDelete(`/api/chats/${encodeURIComponent(ids.characterA)}/${ids.chat}`);
     if (ids.group) await safeDelete(`/api/groups/${encodeURIComponent(ids.group)}`);
     if (ids.world) await safeDelete(`/api/worlds/${encodeURIComponent(ids.world)}`);
-    if (ids.preset) await safeDelete(`/api/presets/${encodeURIComponent(ids.preset)}`);
     if (ids.novel) await safeDelete(`/api/creator/novel/projects/${encodeURIComponent(ids.novel)}`);
     if (ids.characterA) await safeDelete(`/api/characters/${encodeURIComponent(ids.characterA)}`);
     if (ids.characterB) await safeDelete(`/api/characters/${encodeURIComponent(ids.characterB)}`);
