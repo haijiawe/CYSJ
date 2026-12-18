@@ -11,7 +11,8 @@ import {
   withToken,
   toast,
 } from "./core.ts";
-import { SCOPE_EVENT, currentWorld, inWorld, loadOwnerWorlds, loadWorldNames, ownerWorld, ownerExists, renderWorldScope, rowsByWorld } from "./scope.ts";
+import { SCOPE_EVENT, currentWorld, inWorld, loadOwnerWorlds, loadWorldNames, ownerWorld, renderWorldScope, rowsByWorld } from "./scope.ts";
+import { mountMemoryBoard } from "./memory-board.ts";
 import { assetUrl, downloadFile, errorMessage } from "../shared.ts";
 import { askConfirm, askText } from "../dialog-overlay.ts";
 import {
@@ -75,77 +76,6 @@ import type {
 
 const esc = escapeHtml;
 
-/// 记忆库面板的数据形状。
-interface MemoryScope {
-  type: string;
-  character_id?: string;
-  chat_id?: string;
-  group_id?: string;
-  world_id?: string;
-  [key: string]: unknown;
-}
-
-interface MemoryScopeSummary {
-  label?: string;
-  owner?: string;
-  count?: number;
-  scope: MemoryScope;
-  [key: string]: unknown;
-}
-
-interface MemoryAuditEntry {
-  action?: string;
-  actor?: string;
-  at_ms?: number;
-  note?: string;
-  [key: string]: unknown;
-}
-
-interface MemoryRecord {
-  id: string;
-  scope?: MemoryScope;
-  kind?: string;
-  status?: string;
-  subject?: string | null;
-  text?: string;
-  importance?: number;
-  confidence?: number;
-  visibility?: string;
-  visible_to?: string[];
-  tags?: string[];
-  supersedes?: string[];
-  in_world_time?: string | null;
-  valid_from_ms?: number | null;
-  valid_to_ms?: number | null;
-  source?: Record<string, unknown>;
-  created_at_ms?: number;
-  updated_at_ms?: number;
-  audit?: MemoryAuditEntry[];
-  [key: string]: unknown;
-}
-
-interface MemoryGraphNode {
-  id: string;
-  label: string;
-  kind: string;
-  detail?: string;
-  importance?: number;
-  record_id?: string;
-}
-
-interface MemoryGraphEdge {
-  source: string;
-  target: string;
-  label: string;
-  kind: string;
-}
-
-interface MemoryGraphData {
-  nodes: MemoryGraphNode[];
-  edges: MemoryGraphEdge[];
-  counts: Record<string, number>;
-}
-
 /// 扩展清单。
 interface ExtensionItem {
   id: string;
@@ -191,7 +121,8 @@ type CharacterDraft = {
   [K in keyof CharacterCard as K extends "id" ? never : K]: CharacterCard[K];
 } & { id?: string };
 
-const chars: { list: CharacterCard[]; card: CharacterDraft | null; selected: string } = { list: [], card: null, selected: "" };
+/// view：详情页的二级页签。记忆是角色自己的，挂在「记忆」页里，不再单独占后台分区。
+const chars: { list: CharacterCard[]; card: CharacterDraft | null; selected: string; view: "detail" | "memory" } = { list: [], card: null, selected: "", view: "detail" };
 
 /** 演员记录里带 world_id，用它把「角色」挂回所属世界（角色卡本身跨世界复用）。 */
 const actorWorlds: Record<string, string> = {};
@@ -281,8 +212,18 @@ function renderCharacters(panel: HTMLElement) {
     : currentWorld()
       ? empty(`${currentWorld()} 还没有角色`, "这个世界的角色要在演员里绑定 world_id；切换「全部世界」能看到其它世界的角色，或直接新建一张卡。")
       : empty("还没有角色", "去设定师「成团」生成第一组，或从角色卡导入；新建后会在左侧出现。");
+  const canMemory = !!chars.card?.id;
+  const view: "detail" | "memory" = canMemory && chars.view === "memory" ? "memory" : "detail";
+  const subTabs = canMemory
+    ? `<div class="bsx-tabs" role="tablist" aria-label="角色详情">
+        <button class="bsx-tab ${view === "detail" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "detail" ? "true" : "false"}" data-char-view="detail">角色设定</button>
+        <button class="bsx-tab ${view === "memory" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "memory" ? "true" : "false"}" data-char-view="memory">记忆</button>
+      </div>`
+    : "";
   const detail = chars.card
-    ? characterForm(chars.card)
+    ? view === "memory"
+      ? `${subTabs}<div class="bsx-mem-host" data-role="char-memory"></div>`
+      : `${subTabs}${characterForm(chars.card)}`
     : `<div class="bsx-detail-head"><div><h3>角色</h3><span class="sub">角色卡是跨世界素材，出场到哪个世界由演员的世界决定</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="char-new">新建角色</button></div></div>`;
   panel.innerHTML = shell({
     kicker: "Under World",
@@ -293,6 +234,12 @@ function renderCharacters(panel: HTMLElement) {
     rows,
     detail,
   });
+  if (view === "memory" && chars.card?.id) {
+    const host = panel.querySelector<HTMLElement>('[data-role="char-memory"]');
+    if (host) {
+      void mountMemoryBoard(host, { characterId: chars.card.id, title: chars.card.name || chars.card.id });
+    }
+  }
 }
 
 function updateCharacterAvatarVisuals(panel: HTMLElement, id: string, hasAvatar: boolean, hasCustom = hasAvatar) {
@@ -331,6 +278,12 @@ function bindCharacters(panel: HTMLElement) {
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: MouseEvent) => {
     const target = event.target as HTMLElement;
+    const viewButton = target.closest<HTMLElement>("[data-char-view]");
+    if (viewButton && panel.contains(viewButton)) {
+      chars.view = viewButton.dataset.charView === "memory" ? "memory" : "detail";
+      renderCharacters(panel);
+      return;
+    }
     const row = target.closest<HTMLElement>("[data-char]");
     if (row && panel.contains(row)) {
       try {
@@ -617,399 +570,6 @@ function bindWorlds(panel: HTMLElement) {
   });
 }
 
-// ── 记忆 ────────────────────────────────────────────────────────────
-const memory: {
-  scopes: MemoryScopeSummary[];
-  scope: MemoryScope | null;
-  records: MemoryRecord[];
-  record: MemoryRecord | null;
-  isNew: boolean;
-  status: string;
-  graph: MemoryGraphData | null;
-  showGraph: boolean;
-} = { scopes: [], scope: null, records: [], record: null, isNew: false, status: "", graph: null, showGraph: false };
-
-/// 记忆作用域归到哪个世界：优先看 scope.world_id，其次跟随群像 / 角色的世界。
-function memoryScopeWorld(scope: MemoryScope | null | undefined): string {
-  if (!scope) return "";
-  const direct = String(scope.world_id || "");
-  if (direct) return direct;
-  if (scope.group_id) return ownerWorld("group", String(scope.group_id));
-  if (scope.character_id) return ownerWorld("character", String(scope.character_id));
-  return "";
-}
-
-function memoryQuery(scope: MemoryScope) {
-  const params = new URLSearchParams();
-  params.set("scope_type", scope.type);
-  for (const key of ["character_id", "chat_id", "group_id", "world_id"]) {
-    const value = scope[key];
-    if (typeof value === "string" && value) params.set(key, value);
-  }
-  if (memory.status) params.set("status", memory.status);
-  return params.toString();
-}
-
-function memoryStatusLabel(status: string | undefined) {
-  return ({ active: "有效", superseded: "已被取代", archived: "已归档" } as Record<string, string>)[status || ""] || status || "有效";
-}
-
-function memoryStatusTag(status: string | undefined) {
-  return `<span class="bsx-tag">${esc(memoryStatusLabel(status))}</span>`;
-}
-
-function memoryStampInput(ms: unknown) {
-  if (!ms) return "";
-  const date = new Date(Number(ms));
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function memoryStampValue(value: unknown) {
-  const text = String(value || "").trim();
-  if (!text) return null;
-  const stamp = Date.parse(text);
-  return Number.isFinite(stamp) ? stamp : null;
-}
-
-function memoryScopeLabel(item: MemoryScopeSummary | { scope: MemoryScope }) {
-  const label = "label" in item ? item.label : undefined;
-  return label || item.scope?.type || "记忆";
-}
-
-function graphKindColor(kind: string) {
-  return ({
-    relationship: "#b85c5c",
-    task: "#b08948",
-    item: "#5c8b6a",
-    event: "#6b6f9e",
-    state: "#7b6a9e",
-    entity: "#8a7a66",
-    character: "#3d3a34",
-  } as Record<string, string>)[kind] || "#7d776d";
-}
-
-function renderMemoryGraph(data: MemoryGraphData) {
-  const nodes = data.nodes || [];
-  if (nodes.length <= 1) return `<div class="bsx-note">这个作用域还没有足够的记忆画图。</div>`;
-  const width = 760;
-  const height = 420;
-  const centerX = width / 2;
-  const centerY = height / 2;
-  const records = nodes.filter((node) => node.kind !== "character" && node.kind !== "entity");
-  const entities = nodes.filter((node) => node.kind === "entity");
-  const recordPos = new Map<string, { x: number; y: number }>();
-  records.forEach((node, index) => {
-    const angle = (Math.PI * 2 * index) / Math.max(1, records.length) - Math.PI / 2;
-    recordPos.set(node.id, {
-      x: centerX + Math.cos(angle) * 135,
-      y: centerY + Math.sin(angle) * 135,
-    });
-  });
-  const entityPos = new Map<string, { x: number; y: number }>();
-  entities.forEach((node, index) => {
-    const angle = (Math.PI * 2 * index) / Math.max(1, entities.length) - Math.PI / 2 + 0.18;
-    entityPos.set(node.id, {
-      x: centerX + Math.cos(angle) * 235,
-      y: centerY + Math.sin(angle) * 235,
-    });
-  });
-  const nodePos = (id: string) => id === "root"
-    ? { x: centerX, y: centerY }
-    : recordPos.get(id) || entityPos.get(id) || { x: centerX, y: centerY };
-  const edges = (data.edges || []).map((edge) => {
-    const from = nodePos(edge.source);
-    const to = nodePos(edge.target);
-    const subtle = edge.kind === "subject";
-    return `<g><line x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}" stroke="${subtle ? "rgba(61,58,52,.22)" : "rgba(61,58,52,.42)"}" stroke-width="${subtle ? 1 : 1.6}"><title>${esc(edge.label)}</title></line></g>`;
-  }).join("");
-  const nodeSvg = nodes.map((node) => {
-    const pos = nodePos(node.id);
-    const isCenter = node.id === "root";
-    const radius = isCenter ? 34 : node.kind === "entity" ? 20 : 23;
-    const fill = graphKindColor(node.kind);
-    const text = esc(node.label.length > 12 ? `${node.label.slice(0, 12)}…` : node.label);
-    const recordAttr = node.record_id ? ` data-mem-graph-record="${esc(node.record_id)}"` : "";
-    return `<g class="bsx-graph-node"${recordAttr} transform="translate(${pos.x} ${pos.y})" style="cursor:${node.record_id ? "pointer" : "default"}">
-      <circle r="${radius}" fill="${fill}" opacity="${isCenter ? 0.95 : 0.82}" stroke="rgba(255,255,255,.7)" stroke-width="2"><title>${esc(node.detail || node.label)}</title></circle>
-      <text y="${radius + 15}" text-anchor="middle" font-size="${isCenter ? 13 : 11}" fill="#3d3a34">${text}</text>
-    </g>`;
-  }).join("");
-  const counts = ["relationship", "task", "item", "event", "state", "fact"]
-    .map((kind) => `${({ relationship: "关系", task: "任务", item: "物品", event: "事件", state: "状态", fact: "事实" } as Record<string, string>)[kind]} ${data.counts[kind] || 0}`)
-    .join(" · ");
-  return `<div class="bsx-note" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span>${counts}</span><span class="dim">点节点跳到对应记忆</span></div>
-    <div style="overflow:auto;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.35);margin-bottom:12px">
-      <svg viewBox="0 0 ${width} ${height}" style="width:100%;min-width:560px;display:block">${edges}${nodeSvg}</svg>
-    </div>`;
-}
-
-function renderMemory(panel: HTMLElement) {
-  const scopes = (memory.scopes || [])
-    .filter((item) => {
-      const scope = item.scope;
-      if (scope.group_id && !ownerExists("group", String(scope.group_id))) return false;
-      if (scope.type === "group_member" && scope.character_id && !ownerExists("character", String(scope.character_id))) return false;
-      return true;
-    })
-    .filter((item) => inWorld(memoryScopeWorld(item.scope)));
-  const scopeRows = scopes.length
-    ? rowsByWorld(scopes, (item) => memoryScopeWorld(item.scope), (item) => `
-      <button class="bsx-row ${memory.scope && JSON.stringify(item.scope) === JSON.stringify(memory.scope) ? "active" : ""}" type="button" data-mem-scope="${esc(JSON.stringify(item.scope))}">
-        <span class="bsx-avatar">${esc(firstChar(memoryScopeLabel(item)))}</span>
-        <span class="bsx-row-text"><b>${esc(memoryScopeLabel(item))}</b><small>${esc(item.owner || "")} · ${esc(String(item.count ?? 0))} 条</small></span>
-      </button>`)
-    : currentWorld()
-      ? empty(`${currentWorld()} 还没有记忆作用域`, "记忆跟着会话走；切换「全部世界」能看到其它世界，或回舞台聊几句再回来。")
-      : empty("暂无记忆作用域", "先在会话里聊几句，记忆会按作用域出现在这里。");
-  const records = memory.records || [];
-  const recordCards = records.length
-    ? records.map((item) => `
-      <button class="bsx-card" type="button" data-mem-record="${esc(item.id)}" style="text-align:left;width:100%;cursor:pointer">
-        <header><b>${esc(item.kind || "fact")}</b><span>${esc(String(item.importance ?? 0))} 重要度 · ${esc(memoryStatusLabel(item.status))}</span></header>
-        <p>${esc(item.text || "")}</p>
-        <div class="meta">${(item.tags || []).map((tag) => `<span class="bsx-tag">${esc(tag)}</span>`).join("")}${item.audit?.length ? `<span class="bsx-tag">审计 ${item.audit.length}</span>` : ""}</div>
-      </button>`).join("")
-    : empty("这个作用域还没有记忆", "聊过几句后，长期记忆会沉淀在这里，可检查、编辑或删除。");
-  const form = memory.record
-    ? memoryForm(memory.record, memory.isNew)
-    : `<p class="bsx-note">选择一条记忆进行编辑，或新增一条。</p>`;
-  const statusOptions: Array<[string, string]> = [["", "全部状态"], ["active", "有效"], ["superseded", "已被取代"], ["archived", "已归档"]];
-  const detail = `
-    <div class="bsx-detail-head">
-      <div><h3>${esc(memory.scope ? memoryScopeLabel(scopes.find((s) => JSON.stringify(s.scope) === JSON.stringify(memory.scope)) || { scope: memory.scope }) : "记忆")}</h3><span class="sub">按作用域隔离 · 有有效期 · 归档不物理删除</span></div>
-      <div class="bsx-actions">
-        <select class="bsx-select" data-mem-status aria-label="按状态筛选">${statusOptions.map(([value, label]) => `<option value="${value}" ${memory.status === value ? "selected" : ""}>${label}</option>`).join("")}</select>
-        <button class="bsx-btn" type="button" data-act="mem-graph">${memory.showGraph ? "收起图谱" : "看图谱"}</button>
-        <button class="bsx-btn primary" type="button" data-act="mem-new">新增记忆</button>
-      </div>
-    </div>
-    ${memory.showGraph && memory.graph ? renderMemoryGraph(memory.graph) : ""}
-    <div class="bsx-cards">${recordCards}</div>
-    ${form}`;
-  panel.innerHTML = shell({
-    kicker: "Under World",
-    title: "记忆",
-    count: currentWorld() ? `${scopes.length} 个作用域 · ${currentWorld()}` : `${scopes.length} 个作用域 · ${records.length} 条`,
-    rows: scopeRows,
-    detail,
-  });
-}
-
-function memoryForm(record: MemoryRecord, isNew: boolean) {
-  const kinds = ["fact", "event", "relationship", "promise", "preference", "secret", "world_state", "summary"];
-  const statuses: Array<[string, string]> = [["active", "有效"], ["superseded", "已被取代"], ["archived", "已归档"]];
-  const audit = (record.audit || []).slice(-6).reverse();
-  return `
-    <form class="bsx-form" data-form="memory" autocomplete="off" style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)">
-      <div class="bsx-detail-head">
-        <div><h3>${esc(isNew ? "新增记忆" : "编辑记忆")}</h3><span class="sub">${esc(record.id || "尚未保存")}</span></div>
-        <div class="bsx-actions">
-          ${isNew ? "" : `<button class="bsx-btn" type="button" data-act="mem-archive">${record.status === "archived" ? "恢复" : "归档"}</button>`}
-          ${isNew ? "" : `<button class="bsx-btn danger" type="button" data-act="mem-purge">隐私删除</button>`}
-          <button class="bsx-btn primary" type="submit">保存</button>
-        </div>
-      </div>
-      <div class="bsx-grid">
-        <div class="bsx-field"><label for="bsx-memory-kind">类型</label><select id="bsx-memory-kind" name="kind">${kinds.map((kind) => `<option value="${kind}" ${record.kind === kind ? "selected" : ""}>${kind}</option>`).join("")}</select></div>
-        <div class="bsx-field"><label for="bsx-memory-status">状态</label><select id="bsx-memory-status" name="status">${statuses.map(([value, label]) => `<option value="${value}" ${(record.status || "active") === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
-        ${field("主体", "subject", record.subject || "")}
-        ${field("重要度 0-100", "importance", record.importance ?? 50, { type: "number" })}
-        ${field("可信度 0-1", "confidence", record.confidence ?? 0.8, { type: "number" })}
-        ${field("生效开始", "valid_from_ms", memoryStampInput(record.valid_from_ms), { type: "datetime-local" })}
-        ${field("生效结束", "valid_to_ms", memoryStampInput(record.valid_to_ms), { type: "datetime-local" })}
-        <div class="bsx-field"><label for="bsx-memory-visibility">可见性</label><select id="bsx-memory-visibility" name="visibility">${[
-          ["shared", "shared · 作用域内公开"],
-          ["private", "private · 指定角色"],
-          ["faction", "faction · 指定阵营/角色"],
-          ["character_only", "character_only · 仅所属角色"],
-        ].map(([value, label]) => `<option value="${value}" ${(record.visibility || "shared") === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
-        ${field("可见角色/阵营（逗号分隔）", "visible_to", (record.visible_to || []).join(", "), { placeholder: "lyra, night-watch" })}
-      </div>
-      ${field("正文", "text", record.text || "", { textarea: true, rows: 5 })}
-      ${field("标签（逗号分隔）", "tags", (record.tags || []).join(", "))}
-      ${field("覆盖的旧记忆 id（逗号分隔）", "supersedes", (record.supersedes || []).join(", "))}
-      ${field("来源 source（JSON，可修正）", "source", JSON.stringify(record.source || {}, null, 2), { textarea: true, rows: 4 })}
-      <p class="bsx-note">现实时钟 created_at ${esc(formatStamp(record.created_at_ms))} · updated_at ${esc(formatStamp(record.updated_at_ms))}。有效期留空表示永久有效；归档记录保留审计但不再召回。</p>
-      ${audit.length ? `<div class="bsx-note"><b>最近审计</b>${audit.map((entry) => `<div>${esc(entry.action)} · ${esc(entry.actor || "system")} · ${esc(formatStamp(entry.at_ms))}${entry.note ? ` · ${esc(entry.note)}` : ""}</div>`).join("")}</div>` : ""}
-    </form>`;
-}
-
-async function loadMemory(panel: HTMLElement) {
-  panel.innerHTML = `<div class="bsx-loading">读取记忆库…</div>`;
-  await loadOwnerWorlds();
-  const overview = await getJSON<{ scopes?: MemoryScopeSummary[] }>("api/memory/overview?all=true");
-  memory.scopes = overview.scopes || [];
-  const visible = memory.scopes
-    .filter((item) => !item.scope.group_id || ownerExists("group", String(item.scope.group_id)))
-    .filter((item) => inWorld(memoryScopeWorld(item.scope)));
-  const currentVisible = memory.scope
-    ? visible.some((item) => JSON.stringify(item.scope) === JSON.stringify(memory.scope))
-    : false;
-  if (!currentVisible) memory.scope = visible.length ? visible[0].scope : null;
-  if (!memory.scope) {
-    memory.records = [];
-    renderMemory(panel);
-    return;
-  }
-  const data = await getJSON<{ records?: MemoryRecord[] }>(`api/memory?${memoryQuery(memory.scope)}`);
-  memory.records = data.records || [];
-  renderMemory(panel);
-}
-
-function bindMemory(panel: HTMLElement) {
-  if (panel.dataset.bound) return;
-  panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: MouseEvent) => {
-    const target = event.target as HTMLElement;
-    const scopeButton = target.closest<HTMLElement>("[data-mem-scope]");
-    if (scopeButton && panel.contains(scopeButton)) {
-      try {
-        memory.scope = JSON.parse(scopeButton.dataset.memScope || "{}") as MemoryScope;
-        memory.record = null;
-        memory.isNew = false;
-        memory.graph = null;
-        memory.showGraph = false;
-        await loadMemory(panel);
-      } catch (err) {
-        toast(errorMessage(err), true);
-      }
-      return;
-    }
-    const recordButton = target.closest<HTMLElement>("[data-mem-record]");
-    if (recordButton && panel.contains(recordButton)) {
-      memory.record = memory.records.find((item) => item.id === recordButton.dataset.memRecord) || null;
-      memory.isNew = false;
-      renderMemory(panel);
-      return;
-    }
-    const graphNode = target.closest<HTMLElement>("[data-mem-graph-record]");
-    if (graphNode && panel.contains(graphNode)) {
-      memory.record = memory.records.find((item) => item.id === graphNode.dataset.memGraphRecord) || null;
-      memory.isNew = false;
-      if (memory.record) renderMemory(panel);
-      return;
-    }
-    const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
-    if (act === "mem-graph") {
-      if (memory.showGraph) {
-        memory.showGraph = false;
-        renderMemory(panel);
-        return;
-      }
-      if (!memory.scope) return;
-      try {
-        memory.graph = await getJSON<MemoryGraphData>(`api/memory/graph?${memoryQuery(memory.scope)}`);
-        memory.showGraph = true;
-        renderMemory(panel);
-      } catch (err) {
-        toast(`读取记忆图谱失败：${errorMessage(err)}`, true);
-      }
-    }
-    if (act === "mem-new") {
-      memory.record = { id: "", scope: memory.scope || undefined, kind: "fact", text: "", importance: 50, confidence: 0.8, visibility: "shared", visible_to: [], tags: [] };
-      memory.isNew = true;
-      renderMemory(panel);
-    }
-    if (act === "mem-archive" && memory.record?.id) {
-      const archived = memory.record.status !== "archived";
-      try {
-        const saved = await postJSON<MemoryRecord & { record?: MemoryRecord }>("api/memory/archive", {
-          scope: memory.scope,
-          id: memory.record.id,
-          archived,
-          reason: archived ? "后台手动归档" : "后台手动恢复",
-        });
-        memory.record = saved.record || saved;
-        await loadMemory(panel);
-        toast(archived ? "记忆已归档，不再参与召回" : "记忆已恢复");
-      } catch (err) {
-        toast(errorMessage(err), true);
-      }
-    }
-    if (act === "mem-purge" && memory.record?.id) {
-      if (!(await askConfirm("隐私删除会物理移除这条记忆，并清掉同作用域覆盖链里的 id，不能撤销。继续？", { title: "隐私删除", confirmLabel: "永久删除" }))) return;
-      try {
-        await postJSON("api/memory/purge", {
-          scope: memory.scope,
-          id: memory.record.id,
-          reason: "后台隐私删除",
-        });
-        memory.record = null;
-        await loadMemory(panel);
-        toast("记忆已隐私删除");
-      } catch (err) {
-        toast(errorMessage(err), true);
-      }
-    }
-  });
-  panel.addEventListener("change", async (event: Event) => {
-    const target = event.target as HTMLInputElement;
-    if (!target.matches("[data-mem-status]")) return;
-    memory.status = String(target.value || "");
-    memory.record = null;
-    memory.graph = null;
-    memory.showGraph = false;
-    await loadMemory(panel);
-  });
-  panel.addEventListener("submit", async (event: SubmitEvent) => {
-    const form = event.target as HTMLFormElement;
-    if (form.dataset.form !== "memory") return;
-    event.preventDefault();
-    const data = new FormData(form);
-    let source: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(String(data.get("source") || "{}"));
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        toast("来源 source 必须是 JSON 对象", true);
-        return;
-      }
-      source = parsed as Record<string, unknown>;
-    } catch (err) {
-      toast(`来源 source 不是合法 JSON：${errorMessage(err)}`, true);
-      return;
-    }
-    const confidence = Number(data.get("confidence") ?? 0.8);
-    const importance = Number(data.get("importance") ?? 50);
-    const validFrom = memoryStampValue(data.get("valid_from_ms"));
-    const validTo = memoryStampValue(data.get("valid_to_ms"));
-    if (validFrom !== null && validTo !== null && validTo <= validFrom) {
-      toast("生效结束必须晚于生效开始", true);
-      return;
-    }
-    const record: MemoryRecord = {
-      ...memory.record,
-      id: memory.record?.id || "",
-      scope: memory.scope || undefined,
-      kind: String(data.get("kind") || "fact"),
-      status: String(data.get("status") || "active"),
-      subject: String(data.get("subject") || "").trim() || null,
-      text: String(data.get("text") || "").trim(),
-      importance: Math.max(0, Math.min(100, Number.isFinite(importance) ? importance : 50)),
-      confidence: Math.max(0, Math.min(1, Number.isFinite(confidence) ? confidence : 0.8)),
-      visibility: String(data.get("visibility") || "shared"),
-      visible_to: String(data.get("visible_to") || "").split(",").map((v) => v.trim()).filter(Boolean),
-      tags: String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean),
-      supersedes: String(data.get("supersedes") || "").split(",").map((v) => v.trim()).filter(Boolean),
-      valid_from_ms: validFrom,
-      valid_to_ms: validTo,
-      source,
-    };
-    try {
-      const saved = record.id
-        ? await putJSON<MemoryRecord & { record?: MemoryRecord }>(`api/memory/${encodeURIComponent(record.id)}`, record)
-        : await postJSON<MemoryRecord & { record?: MemoryRecord }>("api/memory", record);
-      memory.record = saved.record || saved;
-      memory.isNew = false;
-      await loadMemory(panel);
-      toast("记忆已保存");
-    } catch (err) {
-      toast(errorMessage(err), true);
-    }
-  });
-}
-
 // ── 预设 ────────────────────────────────────────────────────────────
 type PresetDetail = PresetRecord & { max_context?: number; max_tokens?: number };
 
@@ -1139,7 +699,7 @@ function bindPresets(panel: HTMLElement) {
 }
 
 // ── 群像 ────────────────────────────────────────────────────────────
-const groups: { list: GroupRecord[]; id: string; group: GroupRecord | null } = { list: [], id: "", group: null };
+const groups: { list: GroupRecord[]; id: string; group: GroupRecord | null; view: "detail" | "memory" } = { list: [], id: "", group: null, view: "detail" };
 
 function renderGroups(panel: HTMLElement) {
   const all = groups.list || [];
@@ -1153,10 +713,17 @@ function renderGroups(panel: HTMLElement) {
     : currentWorld()
       ? empty(`${currentWorld()} 还没有群像`, "群像要在这场世界里成团；切换「全部世界」可以看其它世界，或回舞台用设定师生成。")
       : empty("还没有群像", "群像会结合多个角色生成；请先确认角色库里已有角色。");
-  const detail = groups.group
-    ? `
+  const canMemory = !!groups.id;
+  const view: "detail" | "memory" = canMemory && groups.view === "memory" ? "memory" : "detail";
+  const subTabs = canMemory
+    ? `<div class="bsx-tabs" role="tablist" aria-label="群像详情">
+        <button class="bsx-tab ${view === "detail" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "detail" ? "true" : "false"}" data-group-view="detail">群像配置</button>
+        <button class="bsx-tab ${view === "memory" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "memory" ? "true" : "false"}" data-group-view="memory">群记忆</button>
+      </div>`
+    : "";
+  const groupConfig = `
       <div class="bsx-detail-head">
-        <div><h3>${esc(groups.group.name || groups.id)}</h3><span class="sub">群像 · ${esc(groups.id)}</span></div>
+        <div><h3>${esc(groups.group?.name || groups.id)}</h3><span class="sub">群像 · ${esc(groups.id)}</span></div>
         <div class="bsx-actions">
           <button class="bsx-btn" type="button" data-act="group-import">导入群像</button>
           <button class="bsx-btn" type="button" data-act="group-export">导出群像</button>
@@ -1164,8 +731,12 @@ function renderGroups(panel: HTMLElement) {
           <button class="bsx-btn primary" type="button" data-act="group-save">保存</button>
         </div>
       </div>
-      <p class="bsx-note">至少保留一位成员；成员是角色卡 id。群会话和聊天记录在舞台里管理。</p>
-      <textarea class="bsx-json" id="bsx-group-json" name="group-json" aria-label="群像 JSON" data-role="group-json" spellcheck="false">${esc(JSON.stringify(groups.group, null, 2))}</textarea>`
+      <p class="bsx-note">至少保留一位成员；成员是角色卡 id。群会话和聊天记录在舞台里管理；成员各自的记忆在角色的「记忆」页里。</p>
+      <textarea class="bsx-json" id="bsx-group-json" name="group-json" aria-label="群像 JSON" data-role="group-json" spellcheck="false">${esc(JSON.stringify(groups.group || {}, null, 2))}</textarea>`;
+  const detail = groups.group
+    ? view === "memory"
+      ? `${subTabs}<div class="bsx-mem-host" data-role="group-memory"></div>`
+      : `${subTabs}${groupConfig}`
     : `<div class="bsx-detail-head"><div><h3>群像</h3><span class="sub">选择左侧群像查看配置</span></div></div>`;
   panel.innerHTML = shell({
     kicker: "Under World",
@@ -1174,6 +745,10 @@ function renderGroups(panel: HTMLElement) {
     rows,
     detail,
   });
+  if (view === "memory" && groups.id) {
+    const host = panel.querySelector<HTMLElement>('[data-role="group-memory"]');
+    if (host) void mountMemoryBoard(host, { groupId: groups.id, title: groups.group?.name || groups.id });
+  }
 }
 
 async function loadGroups(panel: HTMLElement) {
@@ -1192,6 +767,12 @@ function bindGroups(panel: HTMLElement) {
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: MouseEvent) => {
     const target = event.target as HTMLElement;
+    const viewButton = target.closest<HTMLElement>("[data-group-view]");
+    if (viewButton && panel.contains(viewButton)) {
+      groups.view = viewButton.dataset.groupView === "memory" ? "memory" : "detail";
+      renderGroups(panel);
+      return;
+    }
     const row = target.closest<HTMLElement>("[data-group]");
     if (row && panel.contains(row)) {
       try {
@@ -1380,7 +961,6 @@ function bindExtensions(panel: HTMLElement) {
 const panelsOf = (root: HTMLElement): Record<string, HTMLElement | null> => ({
   characters: root.querySelector("#panel-characters"),
   worlds: root.querySelector("#panel-worlds"),
-  memory: root.querySelector("#panel-memory"),
   scene: root.querySelector("#panel-scene"),
   presets: root.querySelector("#panel-presets"),
   groups: root.querySelector("#panel-groups"),
@@ -1391,7 +971,6 @@ const panelsOf = (root: HTMLElement): Record<string, HTMLElement | null> => ({
 const loaders: Record<string, (panel: HTMLElement) => Promise<void> | void> = {
   characters: loadCharacters,
   worlds: loadWorlds,
-  memory: loadMemory,
   scene: loadScene,
   presets: loadPresets,
   groups: loadGroups,
@@ -1402,7 +981,6 @@ const loaders: Record<string, (panel: HTMLElement) => Promise<void> | void> = {
 const binders: Record<string, (panel: HTMLElement) => void> = {
   characters: bindCharacters,
   worlds: bindWorlds,
-  memory: bindMemory,
   scene: bindScene,
   presets: bindPresets,
   groups: bindGroups,
