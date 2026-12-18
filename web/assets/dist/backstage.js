@@ -489,7 +489,7 @@ html body #adminView .manage-panel > .bsx > .bsx-detail{height:100%;min-height:0
     </div>
     ${l.showGraph&&l.graph?Ct(l.graph):""}
     <div class="bsx-cards">${r}</div>
-    ${n}`;e.innerHTML=q({kicker:"Under World",title:"记忆",count:E()?`${i.length} 条 · ${E()}`:`${i.length} 条`,rows:a,detail:d})}function jt(e,t){let a=["fact","event","relationship","promise","preference","secret","world_state","summary"],i=[["active","有效"],["superseded","已被取代"],["archived","已归档"]],r=(e.audit||[]).slice(-6).reverse();return`
+    ${n}`;e.innerHTML=q({kicker:"Under World",title:"记忆",count:E()?`${t.length} 个作用域 · ${E()}`:`${t.length} 个作用域 · ${i.length} 条`,rows:a,detail:d})}function jt(e,t){let a=["fact","event","relationship","promise","preference","secret","world_state","summary"],i=[["active","有效"],["superseded","已被取代"],["archived","已归档"]],r=(e.audit||[]).slice(-6).reverse();return`
     <form class="bsx-form" data-form="memory" autocomplete="off" style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)">
       <div class="bsx-detail-head">
         <div><h3>${p(t?"新增记忆":"编辑记忆")}</h3><span class="sub">${p(e.id||"尚未保存")}</span></div>

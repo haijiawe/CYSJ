@@ -777,7 +777,7 @@ function renderMemory(panel: HTMLElement) {
   panel.innerHTML = shell({
     kicker: "Under World",
     title: "记忆",
-    count: currentWorld() ? `${records.length} 条 · ${currentWorld()}` : `${records.length} 条`,
+    count: currentWorld() ? `${scopes.length} 个作用域 · ${currentWorld()}` : `${scopes.length} 个作用域 · ${records.length} 条`,
     rows: scopeRows,
     detail,
   });
