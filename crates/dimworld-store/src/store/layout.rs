@@ -22,7 +22,6 @@ impl Store {
             self.worlds_dir(),
             self.novel_projects_dir(),
             self.novel_sources_dir(),
-            self.root.join("presets"),
             self.groups_dir(),
             self.group_chats_dir_all(),
             self.root.join("media"),

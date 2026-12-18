@@ -7,7 +7,6 @@
 //!   groups/<group_id>.json
 //!   group_chats/<group_id>/<chat_id>.jsonl
 //!   worlds/<name>.json
-//!   presets/<name>.json
 //! ```
 //!
 //! 写文件统一走“临时文件 + rename”，避免流式生成中途崩溃把聊天写坏。
