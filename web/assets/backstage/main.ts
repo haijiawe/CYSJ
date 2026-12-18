@@ -1344,7 +1344,7 @@ const binders: Record<string, (panel: HTMLElement) => void> = {
 
 export function mountBackstage(
   root: HTMLElement,
-  { tab = "characters", onTabChange }: { tab?: string; onTabChange?: (tab: string) => void } = {},
+  { tab = "worlds", onTabChange }: { tab?: string; onTabChange?: (tab: string) => void } = {},
 ) {
   if (!root) throw new Error("mountBackstage: root is required");
   ensureStyles();
@@ -1353,10 +1353,10 @@ export function mountBackstage(
     if (!panel) throw new Error(`mountBackstage: missing panel-${name}`);
     binders[name](panel);
   }
-  const state: { tab: string } = { tab: panels[tab] ? tab : "characters" };
+  const state: { tab: string } = { tab: panels[tab] ? tab : "worlds" };
 
   function setTab(next: string) {
-    const active = panels[next] ? next : "characters";
+    const active = panels[next] ? next : "worlds";
     state.tab = active;
     const panel = panels[active];
     if (!panel) return active;

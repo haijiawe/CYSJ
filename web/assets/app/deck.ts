@@ -61,7 +61,7 @@ function openPanelTab(tab: string) {
   focusWhenReady(".right-tabs .tab.active");
 }
 
-function openAdmin(tab = "characters") {
+function openAdmin(tab = "worlds") {
   const target = `#admin/${tab}`;
   if (location.hash !== target) location.hash = target;
   else window.dispatchEvent(new HashChangeEvent("hashchange"));

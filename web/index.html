@@ -22,7 +22,7 @@
       <button class="on" type="button" data-deck-rail="chat" data-tip="对话" title="对话" aria-label="对话" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg><span class="sr-label">对话</span></button>
       <button type="button" data-deck-rail="scene" data-tip="本场目录（场景与人物）" title="本场目录（场景与人物）" aria-label="本场目录" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg><span class="sr-label">目录</span></button>
       <button type="button" data-deck-rail="inspector" data-tip="场景信息（地点 / 记忆 / 世界书）" title="场景信息（地点 / 记忆 / 世界书）" aria-label="场景信息" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg><span class="sr-label">场景</span></button>
-      <button type="button" data-deck-rail="admin" data-tip="后台（创作资产 / 运行记录 / 系统服务）" title="后台（创作资产 / 运行记录 / 系统服务）" aria-label="后台" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="sr-label">后台</span></button>
+      <button type="button" data-deck-rail="admin" data-tip="后台（世界 → 角色 / 群像 / 场景 → 记忆 → 系统）" title="后台（世界 → 角色 / 群像 / 场景 → 记忆 → 系统）" aria-label="后台" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="sr-label">后台</span></button>
       <button type="button" data-deck-rail="settings" data-tip="本场设置（角色 / 世界 / 记忆 / 心智 / 预设 / 服务）" title="本场设置（角色 / 世界 / 记忆 / 心智 / 预设 / 服务）" aria-label="本场设置" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M4 6h5M15 6h5M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg><span class="sr-label">设置</span></button>
       <button class="studio-rail-proxy" type="button" data-studio-proxy="#interBtn" title="幕间：回看、书签、时间线与分支" aria-label="幕间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg><span class="sr-label">幕间</span></button>
       <span class="deck-rail-sep"></span>
@@ -833,19 +833,22 @@
     </header>
     <div class="backstage-shell">
       <nav class="backstage-nav" aria-label="后台分区">
-        <section class="bs-group" data-group="asset">
-          <div class="bs-label"><span>创作资产</span><small>ASSET</small></div>
-          <button class="bs-item active" type="button" data-tab="characters"><span>角色库</span><i>→</i></button>
-          <button class="bs-item" type="button" data-tab="groups"><span>群像</span><i>→</i></button>
-          <button class="bs-item" type="button" data-tab="worlds"><span>世界书</span><i>→</i></button>
+        <section class="bs-group" data-group="world">
+          <div class="bs-label"><span>世界</span><small>父级</small></div>
+          <button class="bs-item active" type="button" data-tab="worlds"><span>世界书</span><i>→</i></button>
         </section>
-        <section class="bs-group" data-group="runtime">
-          <div class="bs-label"><span>运行记录</span><small>RUNTIME</small></div>
-          <button class="bs-item" type="button" data-tab="scene"><span>会话场景</span><i>→</i></button>
+        <section class="bs-group" data-group="under">
+          <div class="bs-label"><span>世界之下</span><small>角色 · 群像 · 场景</small></div>
+          <button class="bs-item" type="button" data-tab="characters"><span>角色</span><i>→</i></button>
+          <button class="bs-item" type="button" data-tab="groups"><span>群像</span><i>→</i></button>
+          <button class="bs-item" type="button" data-tab="scene"><span>场景</span><i>→</i></button>
+        </section>
+        <section class="bs-group" data-group="memory">
+          <div class="bs-label"><span>记忆</span><small>MEMORY</small></div>
           <button class="bs-item" type="button" data-tab="memory"><span>记忆库</span><i>→</i></button>
         </section>
         <section class="bs-group" data-group="service">
-          <div class="bs-label"><span>系统与服务</span><small>SYSTEM</small></div>
+          <div class="bs-label"><span>系统</span><small>SYSTEM</small></div>
           <button class="bs-item" type="button" data-tab="presets"><span>预设</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="actions"><span>快捷与规则</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="extensions"><span>扩展</span><i>→</i></button>
@@ -856,8 +859,8 @@
         </div>
       </nav>
       <main class="manage-main">
-        <section id="panel-characters" class="manage-panel"></section>
-        <section id="panel-worlds" class="manage-panel" hidden></section>
+        <section id="panel-characters" class="manage-panel" hidden></section>
+        <section id="panel-worlds" class="manage-panel"></section>
         <section id="panel-memory" class="manage-panel" hidden></section>
         <section id="panel-scene" class="manage-panel" hidden></section>
         <section id="panel-presets" class="manage-panel" hidden></section>
