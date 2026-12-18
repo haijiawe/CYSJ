@@ -400,18 +400,6 @@ export interface Persona {
   [key: string]: unknown;
 }
 
-export interface PresetRecord {
-  name: string;
-  system_prefix?: string;
-  system_suffix?: string;
-  user_prefix?: string;
-  user_suffix?: string;
-  assistant_prefix?: string;
-  assistant_suffix?: string;
-  enabled?: boolean;
-  [key: string]: unknown;
-}
-
 export interface RecentChatHit {
   kind?: "group" | "chat" | string;
   owner_name?: string;

@@ -78,7 +78,7 @@ import {
 } from "./services.ts";
 
 export function bind() {
-  // 本场设置二级入口：预设 / 语音与图像，以及回本场、去后台
+  // 本场设置二级入口：采样与提示词 / 语音与图像，以及回本场、去后台
   $("#rightSubnav")?.addEventListener("click", (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
@@ -92,7 +92,7 @@ export function bind() {
       return;
     }
     if (target.closest("#rightAdminBtn")) {
-      location.hash = "#admin/presets";
+      location.hash = "#admin/extensions";
     }
   });
   document.addEventListener(EVENTS.composerModeChanged, () => renderMessages());
@@ -200,7 +200,6 @@ export function bind() {
     onChange: () => refreshContext(),
   });
   $("#saveSettingsBtn").addEventListener("click", () => persistSettings(true));
-  $("#setPresetSelect")?.addEventListener("change", () => persistSettings(false));
   $("#promptOrderList").addEventListener("click", (event: MouseEvent) => {
     const button = (event.target as HTMLElement).closest("[data-order-action]");
     const row = button?.closest("[data-section]");
@@ -288,7 +287,7 @@ export function bind() {
 
   $("#rightCloseBtn")?.addEventListener("click", () => $(".right")?.classList.remove("open"));
   $("#personaEditBtn").addEventListener("click", () => {
-    // 手机上单独打开预设面板很容易找不到“备用显示名”；这里直接改当前会话的“你”。
+    // 手机上单独打开采样面板很容易找不到“备用显示名”；这里直接改当前会话的“你”。
     const displayName = userDisplayName();
     const currentName = displayName === "你" ? "" : displayName;
     const currentDesc = effective("persona_description") || "";
@@ -312,7 +311,7 @@ export function bind() {
         if (!name) throw new Error("名字不能为空");
         if (!state.chatReady || !state.chatId) throw new Error("先选中一个对话，再改名字");
         if (state.chatSettings?.persona_id) {
-          throw new Error("当前绑定了 Persona，名字由 Persona 管理；先在预设里取消绑定或改 Persona 名称");
+          throw new Error("当前绑定了 Persona，名字由 Persona 管理；先在采样与提示词里取消绑定或改 Persona 名称");
         }
         const nameField = $("#setUserName");
         const descField = $("#setPersona");
@@ -440,7 +439,7 @@ export function setTab(name: string) {
   const subTitle = $("#rightSubnavTitle");
   if (subTitle) {
     subTitle.hidden = !deep;
-    subTitle.textContent = name === "preset" ? "预设与采样" : name === "tools" ? "语音与图像" : "";
+    subTitle.textContent = name === "preset" ? "采样与提示词" : name === "tools" ? "语音与图像" : "";
   }
   $$<HTMLElement>(".right-subnav .subnav-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.subtab === name));
   const back = $("#rightSubnavBack");
@@ -462,16 +461,14 @@ export async function boot() {
   initIntermission();
   try {
     setStatus("连接中…");
-    const [server, settings, usage, presets] = await Promise.all([
+    const [server, settings, usage] = await Promise.all([
       getJSON("api/server"),
       getJSON("api/settings"),
       getJSON("api/usage").catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; }),
-      getJSON("api/presets").catch((err: unknown) => { console.warn("可选数据读取失败，使用空列表", err); return []; }),
     ]);
     state.server = server;
     state.globalSettings = settings;
     state.usage = usage;
-    state.presets = presets;
     setStatus(`${server.model} · 已连接`);
     await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats(), loadModelCatalog()]);
     // 显示正则要在第一条消息渲染前就位，否则首屏会闪一下原文。

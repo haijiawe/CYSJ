@@ -1,5 +1,5 @@
 import { EVENTS } from "../events.ts";
-// 工作台 · 提示词顺序、自定义提示词、采样参数与预设面板
+// 工作台 · 提示词顺序、自定义提示词、采样参数面板
 import { escapeAttr, escapeHtml, getJSON, providerDisplayName } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
@@ -541,14 +541,6 @@ export function renderPreset() {
   bindUsagePopover();
   const defaults = state.globalSettings || {};
   const chat = state.chatSettings || {};
-  const presetSelect = $("#setPresetSelect");
-  if (presetSelect) {
-    const current = chat.preset_name || "";
-    presetSelect.innerHTML = '<option value="">服务默认预设</option>' + (state.presets || [])
-      .map((preset) => `<option value="${escapeHtml(preset.name)}">${escapeHtml(preset.name)}</option>`)
-      .join("");
-    presetSelect.value = current;
-  }
   const modelRows = $("#modelRows");
   if (modelRows) {
     modelRows.innerHTML = `

@@ -99,8 +99,8 @@ function reasoningOptionsHtml(selected: string, levels: string[]): string {
   if (value && !supported.includes(value)) supported.push(value);
   const fallback = defaultReasoningEffort();
   const followLabel = fallback
-    ? `跟随会话/预设（默认 ${escapeHtml(fallback)}）`
-    : "跟随会话/预设（不指定）";
+    ? `跟随会话/默认（默认 ${escapeHtml(fallback)}）`
+    : "跟随会话/默认（不指定）";
   const options = [
     `<option value=""${value ? "" : " selected"}>${followLabel}</option>`,
     ...supported.map((level) => {
@@ -214,7 +214,7 @@ export function renderCharacterInspector() {
         <label class="field-input-label" style="margin-top:8px">思路强度<select class="field-input" id="actorReasoningEffort">
           ${reasoningOptionsHtml(actorEffort, actorLevels)}
         </select></label>
-        <div class="field-text dim">留空时不发送 reasoning_effort，跟随会话预设或模型/网关默认；该网关未声明每模型默认档位，可能需要显式选一档才会推理。角色单独设置会覆盖本角色。</div>
+        <div class="field-text dim">留空时不发送 reasoning_effort，跟随会话设置或模型/网关默认；该网关未声明每模型默认档位，可能需要显式选一档才会推理。角色单独设置会覆盖本角色。</div>
         <label class="check-inline"><input type="checkbox" id="actorAutoExtract" ${state.actor?.memory_policy?.auto_extract ? "checked" : ""}> 生成后自动抽取记忆</label>
         <label class="check-inline"><input type="checkbox" id="actorAutoScene" ${state.actor?.memory_policy?.auto_scene ? "checked" : ""}> 生成后自动更新场景/认知</label>
         <label class="check-inline"><input type="checkbox" id="actorAutoSpeak" ${state.actor?.auto_speak === false ? "" : "checked"}> 允许群聊自动选中</label>

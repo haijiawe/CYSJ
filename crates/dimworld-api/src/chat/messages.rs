@@ -924,26 +924,6 @@ pub(crate) async fn export_group(
         .into_response())
 }
 
-pub(crate) async fn export_preset(
-    State(state): State<Arc<ApiState>>,
-    Path(name): Path<String>,
-) -> Result<Response, ApiError> {
-    let preset = state
-        .engine
-        .store
-        .load_preset(&name)
-        .map_err(ApiError::from_store)?;
-    let value = serde_json::to_value(&preset)
-        .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
-    let bytes = serde_json::to_vec_pretty(&value)
-        .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
-    Ok((
-        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-        bytes,
-    )
-        .into_response())
-}
-
 pub(crate) async fn list_worlds(
     State(state): State<Arc<ApiState>>,
 ) -> Result<Json<Vec<serde_json::Value>>, ApiError> {

@@ -14,7 +14,7 @@
 //! 兼容性搞坏。
 
 use dimworld_domain::{
-    ActorBelief, CharacterCard, ChatSettings, GenerationPreset, InstructSettings, MemoryHit,
+    ActorBelief, CharacterCard, ChatSettings, InstructSettings, MemoryHit,
     MemoryRecord, MemoryScope, PromptSection, SceneState,
 };
 use serde::{Deserialize, Serialize};
@@ -390,14 +390,6 @@ pub struct WorldCreatedResponse {
 pub struct WorldSavedResponse {
     pub ok: bool,
     pub entries: usize,
-}
-
-/// 新建或导入预设；`name` 同样是落盘用的名字。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PresetSavedResponse {
-    pub ok: bool,
-    pub name: String,
-    pub preset: GenerationPreset,
 }
 
 /// 一次导入多张角色卡的结果。

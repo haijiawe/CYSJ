@@ -212,7 +212,7 @@ export function openDataModal() {
   openModal({
     title: "数据与迁移",
     body: `
-        <div class="data-note">备份复制整个 data 目录（角色、聊天、记忆、世界书、预设），不含旧备份。恢复会覆盖当前数据，但会先自动创建 safety 备份。</div>
+        <div class="data-note">备份复制整个 data 目录（角色、聊天、记忆、世界书），不含旧备份。恢复会覆盖当前数据，但会先自动创建 safety 备份。</div>
         <div class="chat-action-row">
           <button type="button" class="ghost-btn" id="dataBackupBtn">创建备份</button>
           <button type="button" class="ghost-btn" id="dataBackupListBtn">备份列表</button>

@@ -122,15 +122,15 @@ export async function openCharacterCardEditor() {
       ${textField(
         "cardSystemPrompt",
         "角色系统提示（可选）",
-        "只在生成这个角色时覆盖预设的系统提示；留空表示用预设。",
+        "只在生成这个角色时覆盖系统提示；留空表示用默认。",
         card.system_prompt || "",
         3,
-        "留空用预设",
+        "留空用默认",
       )}
       ${textField(
         "cardPostHistory",
         "历史后置指令（可选）",
-        "放在聊天历史之后的最后一道指令，管住本轮演法；留空表示用预设。",
+        "放在聊天历史之后的最后一道指令，管住本轮演法；留空表示用默认。",
         card.post_history_instructions || "",
         3,
         "保持角色口吻，不要替用户做决定。",

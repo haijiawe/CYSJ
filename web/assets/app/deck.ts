@@ -215,7 +215,7 @@ const DECK_COMMANDS: DeckCommand[] = [
   { label: "世界书面板", hint: "当前会话世界书与扫描参数", group: "设定", run: () => openPanelTab("world") },
   { label: "编辑世界书条目", hint: "打开世界书编辑器", group: "设定", run: openWorldEditor },
   { label: "记忆与摘要", hint: "剧情摘要、长期记忆注入", group: "设定", run: () => openPanelTab("memory") },
-  { label: "预设与采样", hint: "模型、采样、提示词顺序", group: "设定", run: () => openPanelTab("preset") },
+  { label: "采样与提示词", hint: "模型、采样、提示词顺序", group: "设定", run: () => openPanelTab("preset") },
   { label: "角色档案", hint: "角色卡与上下文预算", group: "设定", run: () => openPanelTab("character") },
   { label: "文本表情风格", hint: "颜文字 / 小黄脸切换", group: "体验", run: () => { click("#textExpressionBtn"); } },
   { label: "小说导入", hint: "整本索引、六段提取与改编", group: "创作", run: () => openCreatorKind("novel") },

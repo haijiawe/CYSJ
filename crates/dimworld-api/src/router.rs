@@ -473,16 +473,6 @@ pub fn router(state: Arc<ApiState>) -> Router {
                 .delete(delete_world),
         )
         .route("/api/worlds/{name}/export", get(export_world))
-        .route("/api/presets", get(list_presets).post(create_preset))
-        .route("/api/presets/import", post(import_preset))
-        .route(
-            "/api/presets/{name}",
-            get(get_preset)
-                .post(save_preset)
-                .put(save_preset)
-                .delete(delete_preset),
-        )
-        .route("/api/presets/{name}/export", get(export_preset))
         .route("/api/tts", post(tts))
         .route("/api/asr", post(asr))
         .route("/api/asr/stream", get(asr_stream))

@@ -29,7 +29,7 @@ use dimworld_contract::{
     ExtensionsResponse, ExtractMemoryResponse, GenerateMode, GenerateRequest, GroupGreetingItem,
     GroupGreetingsResponse, GroupSummarizeResponse, GroupVectorIndexResponse, Health,
     ImageResponse, ImportResponse, MemoryGraphResponse, MemoryListResponse, MemoryOverviewResponse,
-    MemoryRecordResponse, MemoryScopeSummary, OkResponse, PresetSavedResponse, PromptSectionInfo,
+    MemoryRecordResponse, MemoryScopeSummary, OkResponse, PromptSectionInfo,
     ProviderSummary, ProvidersResponse, RecallResponse, RestoreBackupResponse, SceneCamera,
     ServerInfo, ServiceFlags, SettingsResponse, StreamEvent, SummarizeResponse, TimelineDay,
     TimelineResponse, TranslateResponse, TtsResponse, UsageResponse, VectorHitSummary,
@@ -43,7 +43,7 @@ use dimworld_core::{
 };
 use dimworld_domain::{
     ActorProfile, CharacterCard, ChatFile, ChatMessage, ChatSettings, DEFAULT_PROMPT_ORDER,
-    GenerationPreset, Group, GroupMemberProfile, InstructSettings, MemoryBundle, MemoryHit,
+    Group, GroupMemberProfile, InstructSettings, MemoryBundle, MemoryHit,
     MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryStatus, MemoryVisibility, Persona,
     PromptSection, QuickReply, RegexRule, RegexTarget, WorldInfoBook, WorldInfoEntry,
 };

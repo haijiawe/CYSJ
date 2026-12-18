@@ -201,7 +201,7 @@ function renderModeMenu() {
       ),
     ).join("")}
     <div class="composer-menu-sep"></div>
-    <button type="button" class="composer-menu-link" data-composer-action="preset">打开「预设与采样」调整文风</button>`;
+    <button type="button" class="composer-menu-link" data-composer-action="preset">打开「采样与提示词」调整文风</button>`;
 }
 
 function renderSceneMenu() {

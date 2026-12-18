@@ -331,13 +331,6 @@ pub fn builtin_manifests() -> Vec<ExtensionManifest> {
             &["/api/groups"],
         ),
         ExtensionManifest::new(
-            "presets",
-            "生成预设",
-            "采样参数、上下文预算与主/后置指令的读写",
-            ExtensionScope::Backend,
-            &["/api/presets"],
-        ),
-        ExtensionManifest::new(
             "worldbook",
             "世界书",
             "关键词触发、常量条目、递归扫描与位置注入",

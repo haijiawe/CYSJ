@@ -24,7 +24,6 @@ export function buildSettingsFromForm() {
       ? state.chatSettings?.persona_description || null
       : $("#setPersona").value.trim() || null,
     persona_id: personaId,
-    preset_name: $("#setPresetSelect")?.value || null,
     hidden: !!state.chatSettings?.hidden,
     auto_summarize_after: Math.max(0, Number($("#setAutoSummary")?.value || 0) || 0),
     auto_vector_index: $("#setAutoVector") ? $("#setAutoVector").checked : true,

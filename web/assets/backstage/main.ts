@@ -69,7 +69,6 @@ import type {
   CharacterCard,
   DepthPrompt,
   GroupRecord,
-  PresetRecord,
   QuickReply,
   WorldRecord,
 } from "../app/types.ts";
@@ -589,134 +588,6 @@ function bindWorlds(panel: HTMLElement) {
   });
 }
 
-// ── 预设 ────────────────────────────────────────────────────────────
-type PresetDetail = PresetRecord & { max_context?: number; max_tokens?: number };
-
-const presets: { list: PresetDetail[]; name: string; preset: PresetDetail | null } = { list: [], name: "", preset: null };
-
-function renderPresets(panel: HTMLElement) {
-  const list = presets.list || [];
-  const rows = list.length
-    ? list.map((item) => `
-      <button class="bsx-row ${item.name === presets.name ? "active" : ""}" type="button" data-preset="${esc(item.name)}">
-        <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
-        <span class="bsx-row-text"><b>${esc(item.name)}</b><small>${esc(String(item.max_context ?? ""))} ctx · ${esc(String(item.max_tokens ?? ""))} tokens</small></span>
-      </button>`).join("")
-    : empty("还没有预设", "可新建一份预设，或基于当前配置另存一份方便切换。");
-  const detail = presets.preset
-    ? `
-      <div class="bsx-detail-head">
-        <div><h3>${esc(presets.name)}</h3><span class="sub">JSON · 保存后覆盖同名预设</span></div>
-        <div class="bsx-actions">
-          <button class="bsx-btn" type="button" data-act="preset-new">新建</button>
-          <button class="bsx-btn" type="button" data-act="preset-import">导入 JSON</button>
-          <button class="bsx-btn" type="button" data-act="preset-export">导出</button>
-          <button class="bsx-btn danger" type="button" data-act="preset-delete">删除</button>
-          <button class="bsx-btn primary" type="button" data-act="preset-save">保存</button>
-        </div>
-      </div>
-      <p class="bsx-note">这是完整的 GenerationPreset。采样参数、上下文预算、提示词顺序都可以直接改。</p>
-      <textarea class="bsx-json" id="bsx-preset-json" name="preset-json" aria-label="预设 JSON" data-role="preset-json" spellcheck="false">${esc(JSON.stringify(presets.preset, null, 2))}</textarea>`
-    : `<div class="bsx-detail-head"><div><h3>预设</h3><span class="sub">选择左侧预设，或新建一份</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="preset-new">新建预设</button></div></div>`;
-  panel.innerHTML = shell({ kicker: "Tone", title: "预设", count: `${list.length} 份`, rows, detail });
-}
-
-async function loadPresets(panel: HTMLElement) {
-  panel.innerHTML = `<div class="bsx-loading">读取预设…</div>`;
-  presets.list = await getJSON<PresetDetail[]>("api/presets");
-  if (presets.name && !presets.list.some((item) => item.name === presets.name)) presets.preset = null;
-  if (!presets.preset && presets.list.length) {
-    presets.name = presets.list[0].name;
-    presets.preset = await getJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`);
-  }
-  renderPresets(panel);
-}
-
-function bindPresets(panel: HTMLElement) {
-  if (panel.dataset.bound) return;
-  panel.dataset.bound = "1";
-  panel.addEventListener("click", async (event: MouseEvent) => {
-    const target = event.target as HTMLElement;
-    const row = target.closest<HTMLElement>("[data-preset]");
-    if (row && panel.contains(row)) {
-      try {
-        presets.name = row.dataset.preset || "";
-        presets.preset = await getJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`);
-        renderPresets(panel);
-      } catch (err) {
-        toast(errorMessage(err), true);
-      }
-      return;
-    }
-    const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
-    if (act === "preset-import") {
-      try {
-        const file = await pickJsonFile();
-        if (!file) return;
-        const data = await readJsonFile(file) as { name?: string; [key: string]: unknown };
-        const name = String(data?.name || file.name.replace(/\.json$/i, "") || "导入预设").trim();
-        if (presets.list?.some((item) => item.name === name) && !(await askConfirm(`预设「${name}」已存在，覆盖？`, { title: "覆盖预设", confirmLabel: "覆盖" }))) {
-          return;
-        }
-        const saved = await postJSON<{ name?: string }>("api/presets/import", { name, data });
-        presets.name = saved.name || name;
-        presets.preset = await getJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`);
-        await loadPresets(panel);
-        toast(`预设「${presets.name}」已导入`);
-      } catch (err) {
-        toast(`导入预设失败：${errorMessage(err)}`, true);
-      }
-    }
-    if (act === "preset-export" && presets.name) {
-      try {
-        await downloadFile(
-          `api/presets/${encodeURIComponent(presets.name)}/export`,
-          safeFilename(presets.name, "preset"),
-        );
-      } catch (err) {
-        toast(`导出预设失败：${errorMessage(err)}`, true);
-      }
-    }
-    if (act === "preset-new") {
-      const name = await askText({ title: "新建预设", message: "预设名称", placeholder: "例如：我的常用预设", confirmLabel: "创建" });
-      if (!name) return;
-      try {
-        const saved = await postJSON<{ name?: string }>("api/presets", { name: name.trim(), preset: {} });
-        presets.name = saved.name || name.trim();
-        presets.preset = await getJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`);
-        await loadPresets(panel);
-        toast("预设已创建");
-      } catch (err) {
-        toast(errorMessage(err), true);
-      }
-    }
-    if (act === "preset-save" && presets.name) {
-      try {
-        const raw = textValue(panel, '[data-role="preset-json"]') || "{}";
-        const preset: unknown = JSON.parse(raw);
-        if (!preset || typeof preset !== "object" || Array.isArray(preset)) throw new Error("预设必须是对象");
-        presets.preset = await putJSON<PresetDetail>(`api/presets/${encodeURIComponent(presets.name)}`, preset);
-        await loadPresets(panel);
-        toast("预设已保存");
-      } catch (err) {
-        toast(errorMessage(err), true);
-      }
-    }
-    if (act === "preset-delete" && presets.name) {
-      if (!(await askConfirm(`删除预设「${presets.name}」？`, { title: "删除预设", confirmLabel: "删除" }))) return;
-      try {
-        await send("DELETE", `api/presets/${encodeURIComponent(presets.name)}`);
-        presets.name = "";
-        presets.preset = null;
-        await loadPresets(panel);
-        toast("预设已删除");
-      } catch (err) {
-        toast(errorMessage(err), true);
-      }
-    }
-  });
-}
-
 // ── 群像 ────────────────────────────────────────────────────────────
 const groups: { list: GroupRecord[]; id: string; group: GroupRecord | null; view: "detail" | "memory" } = { list: [], id: "", group: null, view: "detail" };
 
@@ -981,7 +852,6 @@ const panelsOf = (root: HTMLElement): Record<string, HTMLElement | null> => ({
   characters: root.querySelector("#panel-characters"),
   worlds: root.querySelector("#panel-worlds"),
   scene: root.querySelector("#panel-scene"),
-  presets: root.querySelector("#panel-presets"),
   groups: root.querySelector("#panel-groups"),
   actions: root.querySelector("#panel-actions"),
   extensions: root.querySelector("#panel-extensions"),
@@ -991,7 +861,6 @@ const loaders: Record<string, (panel: HTMLElement) => Promise<void> | void> = {
   characters: loadCharacters,
   worlds: loadWorlds,
   scene: loadScene,
-  presets: loadPresets,
   groups: loadGroups,
   actions: loadActions,
   extensions: loadExtensions,
@@ -1001,7 +870,6 @@ const binders: Record<string, (panel: HTMLElement) => void> = {
   characters: bindCharacters,
   worlds: bindWorlds,
   scene: bindScene,
-  presets: bindPresets,
   groups: bindGroups,
   actions: bindActions,
   extensions: bindExtensions,

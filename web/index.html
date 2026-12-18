@@ -23,7 +23,7 @@
       <button type="button" data-deck-rail="scene" data-tip="本场目录（场景与人物）" title="本场目录（场景与人物）" aria-label="本场目录" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg><span class="sr-label">目录</span></button>
       <button type="button" data-deck-rail="inspector" data-tip="场景信息（地点 / 记忆 / 世界书）" title="场景信息（地点 / 记忆 / 世界书）" aria-label="场景信息" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg><span class="sr-label">场景</span></button>
       <button type="button" data-deck-rail="admin" data-tip="后台（世界 → 角色 / 群像 / 场景，记忆在角色与群像里 → 系统）" title="后台（世界 → 角色 / 群像 / 场景，记忆在角色与群像里 → 系统）" aria-label="后台" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="sr-label">后台</span></button>
-      <button type="button" data-deck-rail="settings" data-tip="本场设置（角色 / 世界 / 记忆 / 心智 / 预设 / 服务）" title="本场设置（角色 / 世界 / 记忆 / 心智 / 预设 / 服务）" aria-label="本场设置" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M4 6h5M15 6h5M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg><span class="sr-label">设置</span></button>
+      <button type="button" data-deck-rail="settings" data-tip="本场设置（角色 / 世界 / 记忆 / 心智 / 采样 / 服务）" title="本场设置（角色 / 世界 / 记忆 / 心智 / 采样 / 服务）" aria-label="本场设置" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M4 6h5M15 6h5M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg><span class="sr-label">设置</span></button>
       <button class="studio-rail-proxy" type="button" data-studio-proxy="#interBtn" title="幕间：回看、书签、时间线与分支" aria-label="幕间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg><span class="sr-label">幕间</span></button>
       <span class="deck-rail-sep"></span>
       <span class="deck-rail-gap"></span>
@@ -109,7 +109,7 @@
           </button>
           <button type="button" class="ghost-btn" data-tab-jump="preset">
             <svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1-16,16A16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0H216a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></svg>
-            预设
+            采样
           </button>
           <button class="icon-btn dk-max deck-max" type="button" data-deck-max title="放大 / 还原" aria-label="放大或还原卡片">⤢</button>
           <button type="button" class="icon-btn" id="chatMoreBtn" title="会话操作" aria-label="会话操作">
@@ -252,12 +252,12 @@
               <button type="button" data-studio-settings-tab="world">世界</button>
               <button type="button" data-studio-settings-tab="memory">记忆</button>
               <button type="button" data-studio-settings-tab="mind">心智</button>
-              <button type="button" data-studio-settings-tab="preset">预设</button>
+              <button type="button" data-studio-settings-tab="preset">采样与提示词</button>
               <button type="button" data-studio-settings-tab="tools">工具</button>
             </div>
             <div class="studio-lrow"><b>上下文</b><span id="studioLedgerContext">—</span></div>
             <div class="studio-lrow"><b>角色卡</b><span id="studioLedgerRole">—</span></div>
-            <div class="studio-lrow"><b>模型预设</b><span id="studioLedgerModel">—</span></div>
+            <div class="studio-lrow"><b>模型</b><span id="studioLedgerModel">—</span></div>
             <div class="studio-lrow"><b>工具</b><span>语音朗读 · 翻译 · 场景图 · 向量记忆 · 插件钩子</span></div>
             <div class="studio-lbtns">
               <button type="button" data-studio-proxy="#saveSettingsBtn">保存设置</button>
@@ -274,11 +274,10 @@
               <button type="button" data-studio-admin="groups">群像</button>
               <button type="button" data-studio-admin="worlds">世界书</button>
               <button type="button" data-studio-admin="scene">场景状态</button>
-              <button class="hot" type="button" data-studio-admin="presets">预设</button>
               <button type="button" data-studio-admin="actions">快捷与规则</button>
               <button type="button" data-studio-admin="extensions">扩展</button>
             </div>
-            <p class="studio-ldesc" style="margin-top:auto"><b>改完即存，无需重启。</b> 世界（世界书）→ 世界之下（角色 / 群像 / 场景，记忆跟着角色与群像走）→ 系统（预设 / 快捷与规则 / 扩展）。</p>
+            <p class="studio-ldesc" style="margin-top:auto"><b>改完即存，无需重启。</b> 世界（世界书）→ 世界之下（角色 / 群像 / 场景，记忆跟着角色与群像走）→ 系统（快捷与规则 / 扩展）。</p>
           </article>
 
           <article class="studio-lcard">
@@ -472,13 +471,13 @@
         <button type="button" class="icon-btn right-close" id="rightCloseBtn" title="关闭本场设置" aria-label="关闭本场设置">×</button>
       </div>
       <div class="right-subnav" id="rightSubnav">
-        <button type="button" class="tab subnav-reg" data-tab="preset" role="tab" aria-selected="false" hidden>预设</button>
+        <button type="button" class="tab subnav-reg" data-tab="preset" role="tab" aria-selected="false" hidden>采样</button>
         <button type="button" class="tab subnav-reg" data-tab="tools" role="tab" aria-selected="false" hidden></button>
         <button type="button" class="subnav-back" id="rightSubnavBack" hidden>← 返回本场</button>
-        <span class="subnav-title" id="rightSubnavTitle" hidden>预设与采样</span>
-        <button type="button" class="subnav-btn" data-subtab="preset" title="本场模型、采样、提示词顺序与作者注释">预设与采样</button>
+        <span class="subnav-title" id="rightSubnavTitle" hidden>采样与提示词</span>
+        <button type="button" class="subnav-btn" data-subtab="preset" title="本场模型、采样、提示词顺序与作者注释">采样与提示词</button>
         <button type="button" class="subnav-btn" data-subtab="tools" title="角色表情、语音、图像与向量服务">语音与图像</button>
-        <button type="button" class="subnav-admin" id="rightAdminBtn" title="全局预设库与扩展在后台管理">到后台管理 →</button>
+        <button type="button" class="subnav-admin" id="rightAdminBtn" title="快捷与规则、扩展在后台管理">到后台管理 →</button>
       </div>
       <div class="right-scroll">
         <section class="panel active" data-panel="character">
@@ -580,14 +579,9 @@
               <div class="model-rows" id="modelRows"></div>
             </div>
             <div class="field">
-              <div class="field-head"><span class="field-label">生成预设</span><span class="spacer"></span><span class="badge">会话级</span></div>
-              <label class="field-input-label">预设<select class="field-input" id="setPresetSelect"><option value="">服务默认预设</option></select></label>
-              <div class="field-text dim">预设提供采样默认值、story string、上下文模板和预设提示词；会话级字段仍可覆盖。</div>
-            </div>
-            <div class="field">
               <div class="field-head"><span class="field-label">采样</span><span class="spacer"></span><span class="badge">会话级</span></div>
-              <label class="check-inline mb-8"><input type="checkbox" id="setSamplingFollowPreset"> 采样跟随预设</label>
-              <div class="field-text dim mb-8">勾选时不写入会话覆盖，直接使用当前预设或服务默认值；取消后可逐项手填。</div>
+              <label class="check-inline mb-8"><input type="checkbox" id="setSamplingFollowPreset"> 采样跟随服务默认</label>
+              <div class="field-text dim mb-8">勾选时不写入会话覆盖，直接使用服务默认值；取消后可逐项手填。</div>
               <div class="form-grid">
                 <label class="field-input-label">温度<input class="field-input" id="setTemperature" type="number" min="0" max="2" step="0.05" inputmode="decimal"></label>
                 <label class="field-input-label">Top P<input class="field-input" id="setTopP" type="number" min="0" max="1" step="0.01" inputmode="decimal"></label>
@@ -596,7 +590,7 @@
                 <label class="field-input-label">重复惩罚<input class="field-input" id="setRepPenalty" type="number" min="0" max="4" step="0.01" inputmode="decimal" placeholder="1=关闭"></label>
                 <label class="field-input-label">动态温度范围<input class="field-input" id="setDynatemp" type="number" min="0" max="5" step="0.05" inputmode="decimal" placeholder="0=关闭"></label>
                 <label class="field-input-label">动态温度指数<input class="field-input" id="setDynatempExp" type="number" min="0" max="10" step="0.05" inputmode="decimal"></label>
-                <label class="field-input-label">推理强度<select class="field-input" id="setReasoningEffort"><option value="">跟随预设</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></label>
+                <label class="field-input-label">推理强度<select class="field-input" id="setReasoningEffort"><option value="">跟随服务默认</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></label>
                 <label class="field-input-label">最大回复<input class="field-input" id="setMaxTokens" type="number" min="1" step="1" inputmode="numeric"></label>
                 <label class="field-input-label">频率惩罚<input class="field-input" id="setFrequency" type="number" min="0" max="2" step="0.05" inputmode="decimal"></label>
                 <label class="field-input-label">存在惩罚<input class="field-input" id="setPresence" type="number" min="0" max="2" step="0.05" inputmode="decimal"></label>
@@ -627,7 +621,7 @@
             <div class="field">
               <div class="field-head"><span class="field-label">会话覆盖</span><span class="spacer"></span><span class="badge">只改本会话</span></div>
               <label class="field-input-label">场景（留空使用角色卡）<textarea class="field-input" id="setScenarioOverride" rows="3" placeholder="例如：暴风雪封住了旅店，所有人被困在大厅。"></textarea></label>
-              <label class="field-input-label mt-8">系统提示词（留空使用预设/角色卡）<textarea class="field-input" id="setSystemPromptOverride" rows="3" placeholder="例如：You are {{char}}. Stay in character."></textarea></label>
+              <label class="field-input-label mt-8">系统提示词（留空使用角色卡）<textarea class="field-input" id="setSystemPromptOverride" rows="3" placeholder="例如：You are {{char}}. Stay in character."></textarea></label>
               <div class="field-text dim">覆盖只写进 chat_metadata，不改磁盘上的角色卡；清空即可恢复。</div>
             </div>
             <div class="field">
@@ -845,7 +839,6 @@
         </section>
         <section class="bs-group" data-group="service">
           <div class="bs-label"><span>系统</span><small>SYSTEM</small></div>
-          <button class="bs-item" type="button" data-tab="presets"><span>预设</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="actions"><span>快捷与规则</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="extensions"><span>扩展</span><i>→</i></button>
         </section>
@@ -858,7 +851,6 @@
         <section id="panel-characters" class="manage-panel" hidden></section>
         <section id="panel-worlds" class="manage-panel"></section>
         <section id="panel-scene" class="manage-panel" hidden></section>
-        <section id="panel-presets" class="manage-panel" hidden></section>
         <section id="panel-groups" class="manage-panel" hidden></section>
         <section id="panel-actions" class="manage-panel" hidden></section>
         <section id="panel-extensions" class="manage-panel" hidden></section>

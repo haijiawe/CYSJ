@@ -1,4 +1,4 @@
-// 工作台 · 设置表单的纯值编解码（无 DOM / state 依赖，设置与预设可共用）。
+// 工作台 · 设置表单的纯值编解码（无 DOM / state 依赖）。
 export function numberOrNull(value: unknown): number | null {
   const trimmed = String(value ?? "").trim();
   if (!trimmed) return null;

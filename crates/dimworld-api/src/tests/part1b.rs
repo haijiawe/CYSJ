@@ -478,35 +478,6 @@ pub(super) async fn cors_stays_shut_unless_an_origin_is_configured() {
 pub(super) async fn creating_with_a_name_that_cleans_into_an_existing_file_is_a_conflict() {
     let app = test_app();
 
-    // 预设：POST 是新建，撞名要 409；PUT 是覆盖，照旧 200。
-    let (status, value) = call(
-        &app,
-        Method::POST,
-        "/api/presets",
-        Some(json!({ "name": "我的预设~", "preset": {} })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{value}");
-    assert_eq!(value["name"], "我的预设");
-
-    let (status, value) = call(
-        &app,
-        Method::POST,
-        "/api/presets",
-        Some(json!({ "name": "我的预设!", "preset": {} })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{value}");
-
-    let (status, _) = call(
-        &app,
-        Method::PUT,
-        "/api/presets/%E6%88%91%E7%9A%84%E9%A2%84%E8%AE%BE",
-        Some(json!({})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-
     // 世界书：POST 一个清洗后同名的名字要 409，PUT 覆盖才能过。
     let book = json!({ "entries": {} });
     let (status, value) = call(

@@ -14,7 +14,6 @@ import type {
   MemoryHit,
   ModelCatalogEntry,
   Persona,
-  PresetRecord,
   QuickReply,
   RecentChatHit,
   RegexRuleRecord,
@@ -68,8 +67,7 @@ export interface AppState {
   chatTotal: number;
   server: ServerInfo | null;
   globalSettings: GlobalSettings | null;
-  presets: PresetRecord[];
-  /** 网关 /v1/models 的型号、上下文、输出上限与思考档位。 */
+    /** 网关 /v1/models 的型号、上下文、输出上限与思考档位。 */
   modelCatalog: ModelCatalogEntry[];
   modelCatalogDefault: string;
   modelCatalogCurrent: string;
@@ -132,7 +130,6 @@ export const state: AppState = {
   chatTotal: 0,
   server: null,
   globalSettings: null,
-  presets: [],
   modelCatalog: [],
   modelCatalogDefault: "",
   modelCatalogCurrent: "",
