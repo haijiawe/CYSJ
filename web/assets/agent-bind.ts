@@ -22,6 +22,7 @@ import {
   saveRoleSettings,
 } from "./agent-roles.ts";
 import {
+  applyProviderPreset,
   closeModelMenu,
   deleteProvider,
   editProvider,
@@ -449,6 +450,11 @@ export function bind(): void {
     editProvider(null);
   });
   el.modelProviderList?.addEventListener("click", (event: MouseEvent) => {
+    const preset = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-preset]");
+    if (preset) {
+      applyProviderPreset(String(preset.dataset.providerPreset || ""));
+      return;
+    }
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-edit]");
     if (!button) return;
     const id = String(button.dataset.providerEdit || "");
@@ -456,6 +462,11 @@ export function bind(): void {
       state.providers?.providers.find((item) => item.id === id) ||
       (state.providers?.default.id === id ? state.providers.default : undefined);
     if (provider) editProvider(provider);
+  });
+  document.getElementById("providerPresets")?.addEventListener("click", (event: MouseEvent) => {
+    const preset = (event.target as HTMLElement).closest<HTMLElement>("[data-provider-preset]");
+    if (!preset) return;
+    applyProviderPreset(String(preset.dataset.providerPreset || ""));
   });
   el.providerCancel?.addEventListener("click", () => {
     state.providerEditing = null;

@@ -384,6 +384,184 @@ const PROVIDER_PROTOCOL_LABELS: Record<string, string> = {
   gemini: "Gemini",
 };
 
+type ProviderPreset = {
+  id: string;
+  name: string;
+  note: string;
+  protocol: string;
+  base_url: string;
+  models: ProviderModelDraft[];
+};
+
+/** 常用平台模板：只预填协议、地址和起步模型，密钥由用户自己填。 */
+const PROVIDER_PRESETS: ProviderPreset[] = [
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    note: "api.deepseek.com",
+    protocol: "openai-compatible",
+    base_url: "https://api.deepseek.com/v1",
+    models: [
+      { id: "deepseek-chat", display_name: "DeepSeek Chat", context_length: 131072, tool_call: true, reasoning: false, reasoning_levels: [] },
+      { id: "deepseek-reasoner", display_name: "DeepSeek Reasoner", context_length: 131072, tool_call: true, reasoning: false, reasoning_levels: [] },
+    ],
+  },
+  {
+    id: "openai",
+    name: "OpenAI",
+    note: "api.openai.com",
+    protocol: "openai-compatible",
+    base_url: "https://api.openai.com/v1",
+    models: [
+      { id: "gpt-4o-mini", display_name: "GPT-4o mini", context_length: 128000, tool_call: true, reasoning: false, reasoning_levels: [] },
+      { id: "gpt-4.1", display_name: "GPT-4.1", context_length: 1047576, tool_call: true, reasoning: false, reasoning_levels: [] },
+      { id: "o4-mini", display_name: "o4-mini", context_length: 200000, tool_call: true, reasoning: true, reasoning_levels: ["low", "medium", "high"] },
+    ],
+  },
+  {
+    id: "claude",
+    name: "Anthropic Claude",
+    note: "api.anthropic.com",
+    protocol: "anthropic",
+    base_url: "https://api.anthropic.com/v1",
+    models: [
+      { id: "claude-sonnet-4-5", display_name: "Claude Sonnet 4.5", context_length: 200000, tool_call: true, reasoning: true, reasoning_levels: ["low", "medium", "high"] },
+    ],
+  },
+  {
+    id: "gemini",
+    name: "Google Gemini",
+    note: "generativelanguage.googleapis.com",
+    protocol: "gemini",
+    base_url: "https://generativelanguage.googleapis.com/v1beta",
+    models: [
+      { id: "gemini-2.5-flash", display_name: "Gemini 2.5 Flash", context_length: 1048576, tool_call: true, reasoning: true, reasoning_levels: ["low", "medium", "high"] },
+      { id: "gemini-2.5-pro", display_name: "Gemini 2.5 Pro", context_length: 1048576, tool_call: true, reasoning: true, reasoning_levels: ["low", "medium", "high"] },
+    ],
+  },
+  {
+    id: "moonshot",
+    name: "Moonshot Kimi",
+    note: "api.moonshot.cn",
+    protocol: "openai-compatible",
+    base_url: "https://api.moonshot.cn/v1",
+    models: [
+      { id: "moonshot-v1-8k", display_name: "Moonshot 8K", context_length: 8192, tool_call: true, reasoning: false, reasoning_levels: [] },
+      { id: "moonshot-v1-32k", display_name: "Moonshot 32K", context_length: 32768, tool_call: true, reasoning: false, reasoning_levels: [] },
+      { id: "moonshot-v1-128k", display_name: "Moonshot 128K", context_length: 131072, tool_call: true, reasoning: false, reasoning_levels: [] },
+    ],
+  },
+  {
+    id: "siliconflow",
+    name: "硅基流动 SiliconFlow",
+    note: "api.siliconflow.cn",
+    protocol: "openai-compatible",
+    base_url: "https://api.siliconflow.cn/v1",
+    models: [
+      { id: "deepseek-ai/DeepSeek-V3", display_name: "DeepSeek V3", context_length: 65536, tool_call: true, reasoning: false, reasoning_levels: [] },
+    ],
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    note: "openrouter.ai",
+    protocol: "openai-compatible",
+    base_url: "https://openrouter.ai/api/v1",
+    models: [
+      { id: "openai/gpt-4o-mini", display_name: "GPT-4o mini", context_length: 128000, tool_call: true, reasoning: false, reasoning_levels: [] },
+    ],
+  },
+  {
+    id: "dashscope",
+    name: "阿里云百炼",
+    note: "dashscope.aliyuncs.com",
+    protocol: "openai-compatible",
+    base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    models: [
+      { id: "qwen-plus", display_name: "通义千问 Plus", context_length: 131072, tool_call: true, reasoning: false, reasoning_levels: [] },
+      { id: "qwen-max", display_name: "通义千问 Max", context_length: 32768, tool_call: true, reasoning: false, reasoning_levels: [] },
+    ],
+  },
+  {
+    id: "zhipu",
+    name: "智谱 BigModel",
+    note: "open.bigmodel.cn",
+    protocol: "openai-compatible",
+    base_url: "https://open.bigmodel.cn/api/paas/v4",
+    models: [
+      { id: "glm-4-plus", display_name: "GLM-4 Plus", context_length: 128000, tool_call: true, reasoning: false, reasoning_levels: [] },
+      { id: "glm-4-flash", display_name: "GLM-4 Flash", context_length: 128000, tool_call: true, reasoning: false, reasoning_levels: [] },
+    ],
+  },
+  {
+    id: "volcengine",
+    name: "火山方舟",
+    note: "ark.cn-beijing.volces.com",
+    protocol: "openai-compatible",
+    base_url: "https://ark.cn-beijing.volces.com/api/v3",
+    models: [],
+  },
+  {
+    id: "ollama",
+    name: "Ollama 本地",
+    note: "127.0.0.1:11434",
+    protocol: "openai-compatible",
+    base_url: "http://127.0.0.1:11434/v1",
+    models: [],
+  },
+];
+
+function providerPresetButtonsHtml(selected = "") {
+  return PROVIDER_PRESETS.map((preset) => `<button class="provider-preset${preset.id === selected ? " is-on" : ""}" type="button" data-provider-preset="${escapeHtml(preset.id)}" title="${escapeHtml(preset.base_url)}">
+    <b>${escapeHtml(preset.name)}</b>
+    <small>${escapeHtml(preset.note)}</small>
+  </button>`).join("");
+}
+
+function matchedProviderPreset(draft: ProviderDraft | null) {
+  if (!draft) return null;
+  const base = String(draft.base_url || "").trim().replace(/\/+$/, "").toLowerCase();
+  const name = String(draft.name || "").trim().toLowerCase();
+  return (
+    PROVIDER_PRESETS.find(
+      (preset) =>
+        preset.base_url.replace(/\/+$/, "").toLowerCase() === base ||
+        preset.name.toLowerCase() === name,
+    ) || null
+  );
+}
+
+/** 把常用平台模板填进新建表单；已存在的 id 自动加序号，保留同一平台多账号。 */
+function applyProviderPreset(presetId: string) {
+  const preset = PROVIDER_PRESETS.find((item) => item.id === presetId);
+  if (!preset) return;
+  const existing = new Set((state.providers?.providers || []).map((item) => item.id));
+  let providerId = preset.id;
+  let suffix = 2;
+  while (existing.has(providerId)) {
+    providerId = `${preset.id}-${suffix}`;
+    suffix += 1;
+  }
+  state.providerError = "";
+  state.providerDeleteArmed = "";
+  state.providerEditing = {
+    id: null,
+    builtin: false,
+    name: preset.name,
+    protocol: preset.protocol,
+    base_url: preset.base_url,
+    has_key: false,
+    models: preset.models.map((model) => ({
+      ...model,
+      reasoning_levels: [...(model.reasoning_levels || [])],
+    })),
+  };
+  syncProviderInputs();
+  if (el.providerId) el.providerId.value = providerId;
+  renderProviders();
+  el.providerKey?.focus();
+}
+
 function providerProtocolLabel(protocol: string) {
   return PROVIDER_PROTOCOL_LABELS[protocol] || protocol || "内置";
 }
@@ -422,12 +600,31 @@ function renderProviders() {
   const custom = data.providers;
   el.modelProviderList.innerHTML = custom.length
     ? custom.map((item) => providerCardHtml(item)).join("")
-    : `<p class="provider-empty">还没有自定义服务商。点下面的“添加服务商”，填协议、地址和密钥就能接上。</p>`;
+    : `<div class="provider-empty-wrap">
+        <p class="provider-empty">还没有添加平台服务商。选一个常用平台填入 API Key 就能接入，也可以点下面“添加服务商”自定义。</p>
+        <div class="provider-preset-grid provider-preset-grid-empty" role="group" aria-label="常用模型平台">${providerPresetButtonsHtml()}</div>
+      </div>`;
   if (el.providerEditor) el.providerEditor.hidden = !state.providerEditing;
+  const presetWrap = document.getElementById("providerPresets");
+  const presetGrid = document.getElementById("providerPresetGrid");
+  const editingNew = Boolean(state.providerEditing && !state.providerEditing.id);
+  if (presetWrap) presetWrap.hidden = !editingNew;
+  if (presetGrid) {
+    const active = matchedProviderPreset(state.providerEditing);
+    presetGrid.innerHTML = editingNew ? providerPresetButtonsHtml(active?.id || "") : "";
+  }
   if (state.providerEditing) {
-    if (el.providerEditorTitle) el.providerEditorTitle.textContent = state.providerEditing.id ? "编辑服务商" : "添加服务商";
+    const active = matchedProviderPreset(state.providerEditing);
+    if (el.providerEditorTitle) el.providerEditorTitle.textContent = state.providerEditing.id ? "编辑服务商" : active ? `添加 ${active.name}` : "添加服务商";
+    if (el.providerEditorSub) {
+      el.providerEditorSub.textContent = state.providerEditing.id
+        ? "修改名称、地址、密钥和模型；密钥留空表示不修改"
+        : active
+          ? `已套用 ${active.name} 模板：填入 API Key 后保存，也可以点“探测模型”拉取账号下的最新模型`
+          : "自定义 OpenAI 兼容、Anthropic 或 Gemini 端点";
+    }
     if (el.providerEditorBadge) {
-      el.providerEditorBadge.textContent = state.providerEditing.id ? state.providerEditing.id : "新建";
+      el.providerEditorBadge.textContent = state.providerEditing.id ? state.providerEditing.id : active ? active.id : "新建";
       el.providerEditorBadge.classList.toggle("is-warn", !state.providerEditing.has_key);
     }
     if (el.providerDelete) el.providerDelete.hidden = !state.providerEditing.id || state.providerEditing.builtin;
@@ -712,4 +909,4 @@ function setModelSettingsTab(tab: "providers" | "workspaces") {
   }
   if (tab === "providers") renderProviders();
 }
-export { globalModelName, roleProfile, modelInfo, shortModel, formatContext, effortLabel, roleDisplayName, renderModelSeat, openModelMenu, closeModelMenu, modelMenuHeader, modelGroups, fuzzyScore, modelMatches, renderModelList, renderEffortList, renderModelMenu, saveModelSeat, reasoningOptionsFor, providerProtocolLabel, providerModelPrefix, providerCardHtml, renderProviders, providerModelRowHtml, renderProviderModels, syncProviderInputs, editProvider, readProviderModelRows, structSyncProviderModels, collectProviderDraft, saveProvider, probeProvider, deleteProvider, setModelSettingsTab, PROVIDER_PROTOCOL_LABELS };
+export { globalModelName, roleProfile, modelInfo, shortModel, formatContext, effortLabel, roleDisplayName, renderModelSeat, openModelMenu, closeModelMenu, modelMenuHeader, modelGroups, fuzzyScore, modelMatches, renderModelList, renderEffortList, renderModelMenu, saveModelSeat, reasoningOptionsFor, providerProtocolLabel, providerModelPrefix, providerCardHtml, renderProviders, applyProviderPreset, providerModelRowHtml, renderProviderModels, syncProviderInputs, editProvider, readProviderModelRows, structSyncProviderModels, collectProviderDraft, saveProvider, probeProvider, deleteProvider, setModelSettingsTab, PROVIDER_PROTOCOL_LABELS };
