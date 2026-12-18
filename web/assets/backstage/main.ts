@@ -274,7 +274,7 @@ function renderCharacters(panel: HTMLElement) {
     ? list.map((item) => `
       <button class="bsx-row ${item.id === chars.selected ? "active" : ""}" type="button" data-char="${esc(item.id)}">
         <span class="bsx-avatar" data-role="char-row-avatar">${item.has_avatar ? `<img src="${esc(characterAvatarUrl(item.id))}" alt="">` : esc(firstChar(item.name))}</span>
-        <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc([actorWorlds[item.id], ...(item.tags || []).slice(0, 2)].filter(Boolean).join(" · ") || item.id)}</small></span>
+        <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc(Array.from(new Set([actorWorlds[item.id], ...(item.tags || []).slice(0, 2)].filter(Boolean))).join(" · ") || item.id)}</small></span>
       </button>`).join("")
     : empty("还没有角色", "去设定师「成团」生成第一组，或从角色卡导入；新建后会在左侧出现。");
   const detail = chars.card
