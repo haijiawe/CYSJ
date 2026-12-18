@@ -320,7 +320,7 @@ function renderModelMenu() {
         <span class="model-entry-arrow" aria-hidden="true">›</span>
       </button>
       <button class="model-menu-settings" type="button" data-model-option data-model-settings>模型设置…</button>
-      <p class="model-menu-foot">${state.models.length} 个可用模型 · 只影响当前内置 Agent 或扮演角色的下一次运行</p>`;
+      <p class="model-menu-foot">${state.models.length ? `${state.models.length} 个可用模型` : `当前跟随 ${escapeHtml(shortModel(globalModelName()))}`} · 只影响当前内置 Agent 或扮演角色的下一次运行</p>`;
   }
   if (state.modelMenuError) {
     html += `<p class="model-menu-error" role="alert">${escapeHtml(state.modelMenuError)}</p>`;
