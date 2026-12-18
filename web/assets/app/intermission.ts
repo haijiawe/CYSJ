@@ -76,10 +76,10 @@ function roleLabel(msg: ChatMessage) {
   return "cast";
 }
 
-function shotHtml(msg: ChatMessage, index: number, extra = "") {
+function shotHtml(msg: ChatMessage, index: number, extra = "", clickable = false) {
   const text = messageText(msg);
   const hidden = msg.extra?.dimworld_hidden;
-  return `<div class="shot" data-shot-index="${index}">
+  return `<div class="shot${clickable ? " shot-click" : ""}" data-shot-index="${index}">
     <div class="shot-time">${timecode(msg, index)}</div>
     <div class="shot-card${msg.is_system ? " narration" : ""}">
       <div class="shot-speaker">
@@ -98,12 +98,13 @@ function renderReel() {
   if (!list.length) {
     return `<div class="inter-empty"><b>还没有可回看的镜头</b>先在本场说一句话，或者点“继续”让角色开口。</div>`;
   }
-  return `<div class="inter-list">${list
+  return `<div class="inter-lead">点击任意镜头跳回正文；加书签只记位置，不进入上下文。</div><div class="inter-list">${list
     .map((msg, index) =>
       shotHtml(
         msg,
         index,
-        `<div class="draft-actions"><button class="continue-btn" type="button" data-bookmark-index="${index}">加书签</button><span class="ghost-link">书签不进入上下文</span></div>`,
+        `<div class="draft-actions"><button class="continue-btn shot-action" type="button" data-bookmark-index="${index}">加书签</button></div>`,
+        true,
       ),
     )
     .join("")}</div>`;
@@ -191,12 +192,12 @@ function renderBranch() {
   if (!list.length) {
     return `<div class="inter-empty"><b>还没有可分叉的节点</b>分叉会从你选中的那条消息切出去，原会话不动。</div>`;
   }
-  return `<div class="inter-list">${list
+  return `<div class="inter-lead">选一条消息从这里切出新会话，原会话会保留。</div><div class="inter-list">${list
     .map((msg, index) =>
       shotHtml(
         msg,
         index,
-        `<div class="draft-actions"><button class="continue-btn" type="button" data-branch-index="${index}">从这处分叉</button><span class="ghost-link">原会话保留</span></div>`,
+        `<div class="draft-actions"><button class="continue-btn shot-action" type="button" data-branch-index="${index}">从这处分叉</button></div>`,
       ),
     )
     .join("")}</div>`;
@@ -249,10 +250,20 @@ function render() {
           : currentTab === "timeline"
             ? renderTimeline()
             : renderReel();
-  document.querySelectorAll("#interTabs [data-inter]").forEach((button) => {
-    button.classList.toggle("on", button.dataset.inter === currentTab);
-    button.setAttribute("aria-selected", String(button.dataset.inter === currentTab));
+  document.querySelectorAll<HTMLElement>("#interTabs [data-inter]").forEach((button) => {
+    const on = button.dataset.inter === currentTab;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-selected", String(on));
+    button.tabIndex = on ? 0 : -1;
   });
+}
+
+function selectInterTab(tab: string, focus = false) {
+  currentTab = TITLES[tab] ? tab : "reel";
+  render();
+  if (focus) {
+    document.querySelector<HTMLElement>(`#interTabs [data-inter="${currentTab}"]`)?.focus();
+  }
 }
 
 async function loadBookmarks() {
@@ -383,8 +394,20 @@ export function initIntermission() {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest<HTMLElement>("[data-inter]");
     if (!button) return;
-    currentTab = button.dataset.inter || "reel";
-    render();
+    selectInterTab(button.dataset.inter || "reel");
+  });
+  $("#interTabs")?.addEventListener("keydown", (event: KeyboardEvent) => {
+    const tabs = [...document.querySelectorAll<HTMLElement>("#interTabs [data-inter]")];
+    if (!tabs.length) return;
+    const index = tabs.indexOf(document.activeElement as HTMLElement);
+    let next = -1;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (Math.max(index, 0) + 1) % tabs.length;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index <= 0 ? tabs.length : index) - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    selectInterTab(tabs[next]?.dataset.inter || "reel", true);
   });
   $("#interCloseBtn")?.addEventListener("click", closeIntermission);
   $("#interBody")?.addEventListener("click", (event: MouseEvent) => {

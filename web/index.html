@@ -28,7 +28,6 @@
       <button class="studio-rail-proxy" type="button" data-studio-proxy="#interBtn" title="幕间" aria-label="幕间"><span class="sr-ico" aria-hidden="true">◷</span><span class="sr-label">幕间</span></button>
       <span class="deck-rail-sep"></span>
       <span class="deck-rail-gap"></span>
-      <button class="studio-rail-theme" id="studioThemeRail" type="button" title="切换界面主题" aria-label="切换界面主题"><span class="sr-ico" aria-hidden="true">◐</span><span class="sr-label">主题</span></button>
     </nav>
     <div class="deck-main" id="deckMain">
       <header class="topbar stage-topbar deck-top">
@@ -62,7 +61,7 @@
       </div>
       <div class="topbar-actions">
         <span class="status" id="statusPill"><i class="dot" id="statusDot"></i><span id="statusText">连接中…</span></span>
-        <button class="studio-pill gold" id="studioThemePill" type="button" title="切换界面主题">星夜放映</button>
+        <span class="studio-pill gold" id="studioThemePill" title="片场总控台固定使用星夜放映配色">星夜放映</span>
         <button class="tb-btn cast-toggle" id="castToggle" type="button" title="打开本场目录（角色与场景）">本场</button>
         <button class="clean-top-btn" id="cleanInspectorBtn" type="button" title="打开场景信息面板">场景信息</button>
         <button class="clean-top-btn" id="topCreatorBtn" type="button" title="打开设定师：成团、角色、世界、场景、小说与考证">设定师</button>
@@ -845,15 +844,15 @@
         <div class="inter-title" id="interTitle">本场回看</div>
       </div>
       <div class="inter-tabs" id="interTabs" role="tablist">
-        <button type="button" data-inter="reel" class="on" role="tab">回看</button>
-        <button type="button" data-inter="bookmarks" role="tab">书签</button>
-        <button type="button" data-inter="timeline" role="tab">时间线</button>
-        <button type="button" data-inter="branch" role="tab">分支</button>
-        <button type="button" data-inter="summary" role="tab">小结</button>
+        <button type="button" data-inter="reel" class="on" role="tab" aria-controls="interBody" aria-selected="true">回看</button>
+        <button type="button" data-inter="bookmarks" role="tab" aria-controls="interBody" aria-selected="false" tabindex="-1">书签</button>
+        <button type="button" data-inter="timeline" role="tab" aria-controls="interBody" aria-selected="false" tabindex="-1">时间线</button>
+        <button type="button" data-inter="branch" role="tab" aria-controls="interBody" aria-selected="false" tabindex="-1">分支</button>
+        <button type="button" data-inter="summary" role="tab" aria-controls="interBody" aria-selected="false" tabindex="-1">小结</button>
       </div>
       <button class="icon-btn inter-close" id="interCloseBtn" type="button" aria-label="关闭幕间">×</button>
     </div>
-    <div class="inter-body" id="interBody"></div>
+    <div class="inter-body" id="interBody" role="tabpanel" aria-live="polite"></div>
   </section>
 
   <div class="grid-overlay" id="gridOverlay">

@@ -3,7 +3,6 @@ import { EVENTS } from "../events.ts";
 // 只增强既有工作台的入口与布局，不接管聊天/会话/后台原有业务逻辑。
 import { $, $$ } from "./dom.ts";
 import { toast } from "./api.ts";
-import { cycleTheme } from "../theme.ts";
 import { EXPRESSION_STYLES, expressionStyleLabel, getExpressionStyle, setExpressionStyle } from "./expressions.ts";
 import { setCast } from "./shell.ts";
 
@@ -221,7 +220,6 @@ const DECK_COMMANDS: DeckCommand[] = [
   { label: "角色表情设置", hint: "打开表情风格与语音设置", group: "设置", run: () => openPanelTab("tools") },
   { label: "后台 · 角色库", hint: "角色、群像与数据管理", group: "后台", run: () => openAdmin("characters") },
   { label: "后台 · 场景状态", hint: "编辑场景状态与推断", group: "后台", run: () => openAdmin("scene") },
-  { label: "切换界面主题", hint: "樱花 / 青空 / 星夜 / 暖纸 / 赛博 / 漫画 / 浮世绘", group: "体验", run: () => { toast(`主题：${cycleTheme()}`); } },
   { label: "切换角色表情风格", hint: "颜文字 / 小黄脸", group: "体验", run: () => {
     const current = getExpressionStyle();
     const index = EXPRESSION_STYLES.findIndex((item) => item.id === current);

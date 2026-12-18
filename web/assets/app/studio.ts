@@ -1,7 +1,7 @@
 // 片场总控台外壳接线：只增强既有入口、绑定真实数据回显与打开真实面板，
 // 不接管对话、Agent、后台、设定师与幕间的业务逻辑。
 import { EVENTS } from "../events.ts";
-import { THEME_KEY, THEMES, currentThemeId, cycleTheme, setTheme } from "../theme.ts";
+import { setTheme } from "../theme.ts";
 import { toast } from "./api.ts";
 
 function qs<T extends Element = HTMLElement>(selector: string): T | null {
@@ -34,15 +34,9 @@ function markGroup(group: ParentNode | null, active: Element | null): void {
   active?.classList.add("on");
 }
 
-function themeName(): string {
-  const id = currentThemeId();
-  return THEMES.find((theme) => theme.id === id)?.name || "星夜放映";
-}
-
 function syncTheme(): void {
-  const name = themeName();
-  setText("studioThemePill", name);
-  setText("studioStatusTheme", `主题 ${name}`);
+  setText("studioThemePill", "星夜放映");
+  setText("studioStatusTheme", "主题 星夜放映");
 }
 
 function setLedgerOpen(open: boolean): void {
@@ -194,14 +188,6 @@ function bindActions(): void {
     }
   });
 
-  const cycle = () => {
-    const id = cycleTheme();
-    const name = THEMES.find((theme) => theme.id === id)?.name || id;
-    syncTheme();
-    toast(`主题：${name}`);
-  };
-  qs("#studioThemePill")?.addEventListener("click", cycle);
-  qs("#studioThemeRail")?.addEventListener("click", cycle);
   document.addEventListener(EVENTS.themechange, syncTheme);
   document.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Escape") closeLedger();
@@ -352,11 +338,8 @@ let started = false;
 export function initStudio(): void {
   if (started || !document.body.classList.contains("studio-ui")) return;
   started = true;
-  try {
-    if (!localStorage.getItem(THEME_KEY)) setTheme("night");
-  } catch {
-    // 隐私模式下不持久化主题，不影响当前页面。
-  }
+  // 片场总控台只保留「星夜放映」这一套深色配色；不再暴露点了没变化的主题轮换按钮。
+  setTheme("night");
   syncTheme();
   bindActions();
   syncData();
