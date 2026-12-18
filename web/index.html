@@ -464,17 +464,17 @@
     <aside class="right" id="backstagePanel">
       <div class="right-head">
         <div class="tabs right-tabs" role="tablist" aria-label="编辑面板">
-          <span class="tab-cat" role="presentation">内容</span>
-          <button type="button" class="tab active" data-tab="character" role="tab" aria-selected="true" title="角色卡与上下文预算">角色</button>
-          <button type="button" class="tab" data-tab="world" role="tab" aria-selected="false" title="世界书与扫描参数">世界</button>
-          <button type="button" class="tab" data-tab="memory" role="tab" aria-selected="false" title="剧情摘要与记忆召回">记忆</button>
+          <span class="tab-cat" role="presentation">本场</span>
+          <button type="button" class="tab active" data-tab="character" role="tab" aria-selected="true" title="本场角色：显示名、模型、记忆策略与上下文预算">角色</button>
+          <button type="button" class="tab" data-tab="world" role="tab" aria-selected="false" title="本场世界书与扫描参数">世界</button>
+          <button type="button" class="tab" data-tab="memory" role="tab" aria-selected="false" title="本场剧情摘要与记忆召回">记忆</button>
           <button type="button" class="tab" data-tab="mind" role="tab" aria-selected="false" title="角色心智">心智</button>
           <span class="tab-sep" role="presentation"></span>
-          <span class="tab-cat" role="presentation">系统</span>
-          <button type="button" class="tab" data-tab="preset" role="tab" aria-selected="false" title="模型、采样与提示词顺序">预设</button>
-          <button type="button" class="tab" data-tab="tools" role="tab" aria-selected="false" title="工具、语音、图像与向量服务">工具</button>
+          <span class="tab-cat" role="presentation">服务</span>
+          <button type="button" class="tab" data-tab="preset" role="tab" aria-selected="false" title="本场模型、采样与提示词顺序">预设</button>
+          <button type="button" class="tab" data-tab="tools" role="tab" aria-selected="false" title="语音、图像与向量服务">工具</button>
         </div>
-        <button type="button" class="icon-btn right-close" id="rightCloseBtn" title="关闭内容与设置" aria-label="关闭内容与设置">×</button>
+        <button type="button" class="icon-btn right-close" id="rightCloseBtn" title="关闭本场设置" aria-label="关闭本场设置">×</button>
       </div>
       <div class="right-scroll">
         <section class="panel active" data-panel="character">
@@ -828,24 +828,21 @@
     </header>
     <div class="backstage-shell">
       <nav class="backstage-nav" aria-label="后台分区">
-        <section class="bs-group" data-group="people">
-          <div class="bs-label"><span>人物</span><small>CAST</small></div>
+        <section class="bs-group" data-group="asset">
+          <div class="bs-label"><span>创作资产</span><small>ASSET</small></div>
           <button class="bs-item active" type="button" data-tab="characters"><span>角色库</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="groups"><span>群像</span><i>→</i></button>
-        </section>
-        <section class="bs-group" data-group="world">
-          <div class="bs-label"><span>世界与记忆</span><small>LORE</small></div>
           <button class="bs-item" type="button" data-tab="worlds"><span>世界书</span><i>→</i></button>
-          <button class="bs-item" type="button" data-tab="memory"><span>记忆</span><i>→</i></button>
-          <button class="bs-item" type="button" data-tab="scene"><span>场景状态</span><i>→</i></button>
         </section>
-        <section class="bs-group" data-group="tone">
-          <div class="bs-label"><span>预设与规则</span><small>RULES</small></div>
+        <section class="bs-group" data-group="runtime">
+          <div class="bs-label"><span>运行记录</span><small>RUNTIME</small></div>
+          <button class="bs-item" type="button" data-tab="scene"><span>会话场景</span><i>→</i></button>
+          <button class="bs-item" type="button" data-tab="memory"><span>记忆库</span><i>→</i></button>
+        </section>
+        <section class="bs-group" data-group="service">
+          <div class="bs-label"><span>系统与服务</span><small>SYSTEM</small></div>
           <button class="bs-item" type="button" data-tab="presets"><span>预设</span><i>→</i></button>
           <button class="bs-item" type="button" data-tab="actions"><span>快捷与规则</span><i>→</i></button>
-        </section>
-        <section class="bs-group" data-group="gear">
-          <div class="bs-label"><span>扩展</span><small>EXT</small></div>
           <button class="bs-item" type="button" data-tab="extensions"><span>扩展</span><i>→</i></button>
         </section>
         <div class="bs-foot">

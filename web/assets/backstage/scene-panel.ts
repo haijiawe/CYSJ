@@ -226,7 +226,7 @@ export function sceneDetail() {
 export function renderScene(panel: HTMLElement) {
   panel.innerHTML = shell({
     kicker: "World · Scene",
-    title: "场景状态",
+    title: "会话场景",
     count: `${scene.chats.length} 个会话`,
     rows: sceneRows(),
     detail: sceneDetail(),

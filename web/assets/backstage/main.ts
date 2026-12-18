@@ -742,7 +742,7 @@ function renderMemory(panel: HTMLElement) {
     ${memory.showGraph && memory.graph ? renderMemoryGraph(memory.graph) : ""}
     <div class="bsx-cards">${recordCards}</div>
     ${form}`;
-  panel.innerHTML = shell({ kicker: "Memory", title: "记忆", count: `${records.length} 条`, rows: scopeRows, detail });
+  panel.innerHTML = shell({ kicker: "Memory", title: "记忆库", count: `${records.length} 条`, rows: scopeRows, detail });
 }
 
 function memoryForm(record: MemoryRecord, isNew: boolean) {
