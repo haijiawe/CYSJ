@@ -436,6 +436,12 @@ export function setTab(name: string) {
   $$(".panel").forEach((panel) => (panel as HTMLElement).classList.toggle("active", (panel as HTMLElement).dataset.panel === name));
   const deep = name === "preset" || name === "tools";
   $(".right-subnav")?.classList.toggle("is-deep", deep);
+  $("#backstagePanel")?.classList.toggle("is-deep-tab", deep);
+  const subTitle = $("#rightSubnavTitle");
+  if (subTitle) {
+    subTitle.hidden = !deep;
+    subTitle.textContent = name === "preset" ? "预设与采样" : name === "tools" ? "语音与图像" : "";
+  }
   $$<HTMLElement>(".right-subnav .subnav-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.subtab === name));
   const back = $("#rightSubnavBack");
   if (back) back.hidden = !deep;

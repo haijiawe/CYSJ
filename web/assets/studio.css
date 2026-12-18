@@ -2290,6 +2290,13 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     font-weight: 600;
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-admin:hover { color: var(--ink); }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right.is-deep-tab .right-tabs { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-title {
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .04em;
+  }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav.is-deep .subnav-btn { display: none; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-head::before {
     content: "本场设置";

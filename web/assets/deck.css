@@ -451,6 +451,8 @@ body.deck-ui .right .right-subnav .subnav-back{background:var(--ui-control-bg);c
 body.deck-ui .right .right-subnav .subnav-admin{margin-left:auto;padding:0;border:0;background:none;color:var(--ui-text-faint);font-size:11px;font-weight:600}
 body.deck-ui .right .right-subnav .subnav-admin:hover{color:var(--ui-text-meta)}
 body.deck-ui .right .right-subnav.is-deep .subnav-btn{display:none}
+body.deck-ui .right.is-deep-tab .right-tabs{display:none}
+body.deck-ui .right .right-subnav .subnav-title{color:var(--ui-text);font-size:12px;font-weight:700}
 body.deck-ui .right-tabs .tab:hover{color:#173b37;background:rgba(32,120,110,.08)}
 body.deck-ui .right-tabs .tab.active{color:#125c53;background:rgba(32,140,125,.14);border-color:rgba(32,140,125,.3);font-weight:700}
 body.deck-ui .right .right-close{color:#52666a}
