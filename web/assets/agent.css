@@ -2025,6 +2025,151 @@ details.observation { margin-top: 5px; }
   white-space: nowrap;
 }
 .agent-composer-tool:hover { color: var(--anime-cyan); border-color: rgba(116, 240, 255, .22); }
+/* 输入区 Agent 切换：一个按钮打开完整列表，替代原来的编程模式占位 */
+.composer-agent-wrap {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.composer-agent-btn {
+  max-width: 170px;
+  border-color: rgba(255, 158, 192, .22);
+  background: rgba(255, 158, 192, .07);
+  color: var(--ag-ink);
+  font-weight: 600;
+}
+.composer-agent-btn:hover,
+.composer-agent-btn[aria-expanded="true"] {
+  border-color: rgba(255, 158, 192, .5);
+  background: rgba(255, 158, 192, .13);
+  color: var(--ag-ink-strong);
+}
+.composer-agent-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  border-radius: 99px;
+  background: rgba(255, 158, 192, .18);
+  color: var(--ag-accent);
+  font-size: 9px;
+  line-height: 1;
+}
+.composer-agent-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-agent-caret {
+  color: var(--ag-meta);
+  font-size: 9px;
+  line-height: 1;
+}
+.composer-agent-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 190;
+  width: min(292px, calc(100vw - 32px));
+  max-height: min(420px, 60vh);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid rgba(116, 240, 255, .22);
+  border-radius: 10px;
+  background: rgba(9, 14, 30, .97);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .48);
+  backdrop-filter: blur(12px);
+}
+.composer-agent-menu[hidden] { display: none; }
+.composer-agent-menu-title {
+  padding: 2px 6px 6px;
+  color: var(--ag-ink-strong);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.composer-agent-group-label {
+  padding: 7px 6px 4px;
+  color: var(--ag-mute);
+  font-size: 9.5px;
+  letter-spacing: .06em;
+}
+.composer-agent-group {
+  display: grid;
+  gap: 2px;
+}
+.composer-agent-option {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ag-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.composer-agent-option:hover,
+.composer-agent-option:focus-visible {
+  border-color: rgba(116, 240, 255, .2);
+  background: rgba(116, 240, 255, .07);
+  outline: none;
+}
+.composer-agent-option.is-on {
+  border-color: rgba(255, 158, 192, .32);
+  background: rgba(255, 158, 192, .1);
+}
+.composer-agent-option-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(116, 240, 255, .08);
+  color: var(--ag-cyan);
+  font-size: 11px;
+}
+.composer-agent-option.is-on .composer-agent-option-icon {
+  background: rgba(255, 158, 192, .16);
+  color: var(--ag-accent);
+}
+.composer-agent-option-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.composer-agent-option-copy b {
+  color: var(--ag-ink-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-agent-option-copy small {
+  color: var(--ag-meta);
+  font-size: 9.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-agent-option-check {
+  color: var(--ag-accent);
+  font-size: 10px;
+  opacity: 0;
+}
+.composer-agent-option.is-on .composer-agent-option-check { opacity: 1; }
+.composer-agent-empty {
+  margin: 0;
+  padding: 6px 7px 8px;
+  color: var(--ag-mute);
+  font-size: 10px;
+}
 .permission-wrap {
   display: inline-flex;
   min-width: 0;

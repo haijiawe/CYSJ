@@ -67,6 +67,124 @@ function characterRoleViews(): AgentRoleView[] {
     });
 }
 
+const COMPOSER_AGENTS: Array<{ id: string; desc: string }> = [
+  { id: "agent", desc: "读设定、写草稿、查资料与日常任务" },
+  { id: "creator", desc: "成团、角色、世界、场景、小说与考证" },
+  { id: "director", desc: "场间调度与剧情推进" },
+  { id: "watch", desc: "带着当前现场排查卡点" },
+  { id: "event", desc: "按事件触发自动处理" },
+  { id: "team", desc: "多视角并行读一遍再合并结论" },
+];
+
+function closeComposerAgentMenu(restoreFocus = false) {
+  if (!el.composerAgentMenu) return;
+  const wasOpen = !el.composerAgentMenu.hidden;
+  el.composerAgentMenu.hidden = true;
+  el.composerAgentBtn?.setAttribute("aria-expanded", "false");
+  if (wasOpen && restoreFocus) el.composerAgentBtn?.focus({ preventScroll: true });
+}
+
+export function renderComposerAgentSwitch() {
+  if (!el.composerAgentBtn || !el.composerAgentMenu) return;
+  const current = roleMetaFor(state.role);
+  if (el.composerAgentAvatar) el.composerAgentAvatar.textContent = current.avatar;
+  if (el.composerAgentName) el.composerAgentName.textContent = current.name;
+  el.composerAgentBtn.title = `切换 Agent（当前：${current.name}）`;
+  el.composerAgentBtn.setAttribute("aria-label", `切换 Agent，当前：${current.name}`);
+  const builtinOptions = COMPOSER_AGENTS.map((item) => {
+    const meta = ROLE_META[item.id];
+    const on = state.role === item.id;
+    return `<button class="composer-agent-option${on ? " is-on" : ""}" type="button" role="menuitemradio"
+      aria-checked="${on}" data-composer-agent="${escapeHtml(item.id)}">
+      <span class="composer-agent-option-icon" aria-hidden="true">${escapeHtml(meta.avatar)}</span>
+      <span class="composer-agent-option-copy"><b>${escapeHtml(meta.name)}</b><small>${escapeHtml(item.desc)}</small></span>
+      <span class="composer-agent-option-check" aria-hidden="true">✓</span>
+    </button>`;
+  }).join("");
+  const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
+  const characters = state.agentCharacters.filter((item) => item.id && !builtinIds.includes(item.id));
+  const characterOptions = characters.map((character) => {
+    const id = character.id;
+    const name = character.name || id;
+    const on = state.role === id;
+    return `<button class="composer-agent-option${on ? " is-on" : ""}" type="button" role="menuitemradio"
+      aria-checked="${on}" data-composer-agent="${escapeHtml(id)}">
+      <span class="composer-agent-option-icon" aria-hidden="true">${escapeHtml(collectionInitial(name))}</span>
+      <span class="composer-agent-option-copy"><b>${escapeHtml(name)}</b><small>扮演角色 · 只做聊天</small></span>
+      <span class="composer-agent-option-check" aria-hidden="true">✓</span>
+    </button>`;
+  }).join("");
+  el.composerAgentMenu.innerHTML = `
+    <div class="composer-agent-menu-title">切换 Agent</div>
+    <div class="composer-agent-group-label">内置 Agent</div>
+    <div class="composer-agent-group">${builtinOptions}</div>
+    <div class="composer-agent-group-label">扮演角色</div>
+    ${characterOptions
+      ? `<div class="composer-agent-group">${characterOptions}</div>`
+      : '<p class="composer-agent-empty">角色库暂无扮演角色。</p>'}`;
+}
+
+function initComposerAgentSwitch() {
+  const wrap = el.composerAgentWrap;
+  const btn = el.composerAgentBtn;
+  const menu = el.composerAgentMenu;
+  if (!wrap || !btn || !menu) return;
+  const open = () => {
+    closeRoleMenus();
+    closeModelMenu();
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    requestAnimationFrame(() => {
+      if (menu.hidden) return;
+      (menu.querySelector<HTMLElement>(".is-on") || menu.querySelector<HTMLElement>("[data-composer-agent]"))?.focus();
+    });
+  };
+  btn.addEventListener("click", (event: MouseEvent) => {
+    event.stopPropagation();
+    if (menu.hidden) open();
+    else closeComposerAgentMenu();
+  });
+  menu.addEventListener("click", (event: MouseEvent) => {
+    const option = (event.target as HTMLElement).closest<HTMLElement>("[data-composer-agent]");
+    if (!option) return;
+    event.stopPropagation();
+    closeComposerAgentMenu();
+    const nextRole = option.dataset.composerAgent || "agent";
+    if (nextRole === "creator") {
+      document.dispatchEvent(new CustomEvent(EVENTS.openCreator));
+      return;
+    }
+    document.dispatchEvent(new CustomEvent(EVENTS.openAgent));
+    setRole(nextRole);
+    if (nextRole === "watch") document.getElementById("agentWatchBtn")?.click();
+    else if (nextRole === "event") document.getElementById("agentEventsBtn")?.click();
+    else if (nextRole === "team") document.getElementById("agentTeamBtn")?.click();
+  });
+  menu.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const options = [...menu.querySelectorAll<HTMLElement>("[data-composer-agent]")];
+    if (!options.length) return;
+    const current = options.findIndex((option) => option === document.activeElement);
+    let next = current;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = options.length - 1;
+    else if (current < 0) next = event.key === "ArrowUp" ? options.length - 1 : 0;
+    else if (event.key === "ArrowDown") next = (current + 1) % options.length;
+    else next = (current - 1 + options.length) % options.length;
+    event.preventDefault();
+    options[next].focus();
+  });
+  document.addEventListener("click", (event: MouseEvent) => {
+    if (!(event.target as HTMLElement).closest("#composerAgentWrap")) closeComposerAgentMenu();
+  });
+  document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || menu.hidden) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeComposerAgentMenu(true);
+  }, true);
+}
+
 export function renderRolePickerOptions() {
   el.rolePickers.forEach((picker) => {
     const box = picker.querySelector<HTMLElement>("[data-role-options]");
@@ -525,6 +643,7 @@ export function setRole(role: string) {
     state.codingMode = false;
   }
   renderRolePickerOptions();
+  renderComposerAgentSwitch();
   el.rolePickers.forEach((picker) => {
     const { trigger, avatar, name } = roleParts(picker);
     if (!trigger) return;
@@ -625,6 +744,7 @@ export function initRolePickers() {
       if (!picker.contains(event.relatedTarget as Node | null)) closeRoleMenus();
     });
   });
+  initComposerAgentSwitch();
   document.addEventListener("click", (event: MouseEvent) => {
     if (!(event.target as HTMLElement).closest("[data-role-picker]")) closeRoleMenus();
   });

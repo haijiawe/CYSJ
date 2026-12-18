@@ -251,10 +251,17 @@
                     <button class="agent-composer-tool" type="button" data-open-settings="run" data-desktop-only="1">
                       <span aria-hidden="true">⚙</span> <span class="tool-label">运行设置</span>
                     </button>
-                    <button class="agent-composer-tool" id="codingModeBtn" type="button" data-desktop-only="1"
-                      title="编程模式：打开文件、索引、Git、诊断、测试与自动修复，并把步数调到 24">
-                      <span aria-hidden="true">&lt;/&gt;</span> <span class="tool-label">编程</span>
-                    </button>
+                    <div class="composer-agent-wrap" id="composerAgentWrap">
+                      <button class="agent-composer-tool composer-agent-btn" id="composerAgentBtn" type="button"
+                        aria-haspopup="menu" aria-controls="composerAgentMenu" aria-expanded="false"
+                        title="切换 Agent">
+                        <span class="composer-agent-avatar" id="composerAgentAvatar" aria-hidden="true">✦</span>
+                        <span class="composer-agent-name" id="composerAgentName">通用 Agent</span>
+                        <span class="composer-agent-caret" aria-hidden="true">⌄</span>
+                      </button>
+                      <div class="composer-agent-menu" id="composerAgentMenu" role="menu" aria-label="切换 Agent" hidden></div>
+                    </div>
+                    <button id="codingModeBtn" type="button" hidden></button>
                     <div class="permission-wrap">
                       <button class="permission-summary" id="permissionSummary" type="button"
                         aria-haspopup="menu" aria-controls="permissionMenu" aria-expanded="false"
