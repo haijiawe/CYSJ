@@ -49,7 +49,7 @@ pub(crate) struct MessageUpdate {
     hidden: Option<bool>,
 }
 
-/// 编辑保存时这条消息对应的正则作用域（对齐酒馆 updateMessage）：
+/// 编辑保存时这条消息对应的正则作用域（沿用既有约定 updateMessage）：
 /// 用户消息走 `user_input`，旁白走 `slash_command`，其余角色消息走 `assistant`；
 /// 系统消息是舞台元数据，不跑正则。
 pub(crate) fn edit_regex_target(message: &ChatMessage) -> Option<RegexTarget> {
@@ -317,7 +317,7 @@ pub(crate) async fn delete_message(
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct RollbackRequest {
-    /// 保留到第几条（0 起算，含这条）。等价于酒馆"回到这个检查点"。
+    /// 保留到第几条（0 起算，含这条）。等价于既有规则"回到这个检查点"。
     #[serde(default)]
     message_index: Option<usize>,
     /// 也可以直接给消息 id（uuid 或旧数据的 `idx-N`），比下标抗插入删除。

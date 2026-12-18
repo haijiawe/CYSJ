@@ -179,7 +179,7 @@ pub(crate) fn entry_groups(entry: &WorldInfoEntry) -> Vec<String> {
 
 /// 固定种子 + 可选 nonce。
 /// `nonce = 0` 时同一轮输入可复现；`nonce != 0` 时每次生成换一组概率结果，
-/// 对应酒馆那种"每次重新掷一次"的手感。
+/// 对应既有规则那种"每次重新掷一次"的手感。
 pub(crate) fn probability_seed(base: &str, entries: &[WorldInfoEntry], nonce: u64) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
     if nonce != 0 {

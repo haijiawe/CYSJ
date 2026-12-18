@@ -3,12 +3,12 @@
 //! 放在领域层是因为 prompt（拼提示词时替换世界书正文）和 core（输入/AI 输出/推理）
 //! 都要用同一套口径：`both` 只覆盖用户输入 + AI 输出，世界书和推理各有独立 target。
 //!
-//! 三种执行阶段（对齐酒馆 regex 扩展）：
+//! 三种执行阶段（沿用既有约定 regex 扩展）：
 //! - 输出阶段（落盘正文、推理、代写草稿）：跳过 `display_only` 与 `prompt_only`；
 //! - 提示词阶段（世界书正文、送进 prompt 的历史/当前输入副本）：跳过 `display_only`，
 //!   包含 `prompt_only` 规则；带深度的规则按深度窗口过滤；
 //! - 编辑阶段（用户改已保存消息）：只套 `run_on_edit = true` 的普通规则，跳过
-//!   `display_only` / `prompt_only`，深度字段不参与过滤（酒馆编辑保存不传 depth）。
+//!   `display_only` / `prompt_only`，深度字段不参与过滤（既有规则编辑保存不传 depth）。
 
 use super::{CharacterCard, RegexRule, RegexTarget};
 
@@ -98,7 +98,7 @@ pub fn apply_prompt_only_regex_rules(
     apply_global(rules, text, target, Pass::PromptOnly, depth)
 }
 
-/// 编辑已保存消息时套用规则（对齐酒馆 `isEdit: true`）：只执行 `run_on_edit` 的
+/// 编辑已保存消息时套用规则（沿用既有约定 `isEdit: true`）：只执行 `run_on_edit` 的
 /// 普通规则，`display_only` / `prompt_only` 不参与，深度字段不参与过滤。
 pub fn apply_regex_rules_on_edit(rules: &[RegexRule], text: &str, target: RegexTarget) -> String {
     apply_global(rules, text, target, Pass::Edit, None)
@@ -116,7 +116,7 @@ fn placement_for(target: RegexTarget) -> i64 {
     }
 }
 
-/// 角色卡脚本的深度窗口（对齐酒馆 engine.js）：`minDepth >= -1` 且小于下限跳过，
+/// 角色卡脚本的深度窗口（沿用既有约定 engine.js）：`minDepth >= -1` 且小于下限跳过，
 /// `maxDepth >= 0` 且大于上限跳过；None 或负数视为不设该边界。
 fn card_depth_matches(script: &super::CharacterRegexScript, depth: Option<usize>) -> bool {
     let Some(depth) = depth else {
@@ -175,7 +175,7 @@ fn apply_character_scripts(
 }
 
 /// 角色卡自带 regex：placement 1=用户输入，2=AI 输出，3=旁白/斜杠命令，5=世界书，
-/// 6=推理（对齐酒馆）。正则写成 `/pattern/flags` 或裸 pattern；坏规则跳过，不影响
+/// 6=推理（沿用既有约定）。正则写成 `/pattern/flags` 或裸 pattern；坏规则跳过，不影响
 /// 整轮生成。输出阶段跳过 `promptOnly` 脚本，深度字段不参与过滤。
 pub fn apply_character_regex_scripts(
     card: &CharacterCard,
@@ -194,7 +194,7 @@ pub fn apply_character_regex_scripts_for_prompt(
     apply_character_regex_scripts_for_prompt_at_depth(card, text, target, None)
 }
 
-/// 拼提示词时套用角色卡脚本，并按酒馆 `minDepth`/`maxDepth` 过滤深度。
+/// 拼提示词时套用角色卡脚本，并按既有约定 `minDepth`/`maxDepth` 过滤深度。
 /// `depth = Some(0)` 表示最后一条历史消息 / 当前输入。
 pub fn apply_character_regex_scripts_for_prompt_at_depth(
     card: &CharacterCard,

@@ -225,7 +225,7 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
   }
 }
 
-// 对齐酒馆 /impersonate：AI 以玩家口吻代写下一句。结果不写进聊天记录，
+// 代写玩家发言：AI 以玩家口吻代写下一句。结果不写进聊天记录，
 // 生成完成后塞进输入框，让玩家改完自己发。
 export async function impersonate(instruction: string | null = null) {
   if (state.streaming || state.memoryGenerating) return;

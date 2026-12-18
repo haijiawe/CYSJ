@@ -70,7 +70,7 @@ pub(crate) async fn generate(
         card: &card,
     };
     // 代写玩家发言时，导演、演员目标、心智卡、节拍这些“角色侧”注入都不该出现：
-    // 酒馆 impersonate 只带常规上下文 + impersonation 控制提示。
+    // 既有规则 impersonate 只带常规上下文 + impersonation 控制提示。
     let impersonate = request.mode == GenerateMode::Impersonate;
     let (director_note, mut director_changed) = if request.mode == GenerateMode::Normal {
         let director_input = sanitize_user_input(&base_round, request.user_input.trim());

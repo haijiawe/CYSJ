@@ -10,7 +10,7 @@ pub(crate) fn finalize_text(rules: &[RegexRule], card: &CharacterCard, text: &st
     strip_leading_assistant_tag(&text)
 }
 
-/// 推理文本清洗：对齐酒馆 `regex_placement.REASONING`，只套 `target = reasoning`
+/// 推理文本清洗：沿用既有约定 `regex_placement.REASONING`，只套 `target = reasoning`
 /// 的全局规则和角色卡 placement 6 脚本；不改正文，也不动 display_only 规则。
 pub(crate) fn finalize_reasoning(rules: &[RegexRule], card: &CharacterCard, text: &str) -> String {
     if text.trim().is_empty() {
@@ -20,7 +20,7 @@ pub(crate) fn finalize_reasoning(rules: &[RegexRule], card: &CharacterCard, text
     apply_character_regex_scripts(card, &text, RegexTarget::Reasoning)
 }
 
-/// 代写玩家发言的清洗：对齐酒馆 `cleanUpMessage` 的 impersonate 分支——走
+/// 代写玩家发言的清洗：沿用既有约定 `cleanUpMessage` 的 impersonate 分支——走
 /// `USER_INPUT` 正则与角色卡脚本，再按 trimWrongNames / trimNames 修剪名字前缀。
 pub(crate) fn finalize_impersonation_text(
     rules: &[RegexRule],
@@ -51,7 +51,7 @@ pub(crate) fn finalize_impersonation_text_with_names(
     trim_impersonation_names(wrong_names, user_name.trim(), &text)
 }
 
-/// 酒馆 trimWrongNames / trimNames 的 impersonate 版：
+/// 既有规则 trimWrongNames / trimNames 的 impersonate 版：
 /// - 开头就是 `{{char}}:`（半角或全角冒号）说明模型替角色开口了，整段作废；
 /// - 行首出现 `{{char}}:` 的尾段截掉，别让用户台词里混进角色发言；
 /// - 开头的 `{{user}}:` 去掉，只留玩家要说的内容。

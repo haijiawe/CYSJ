@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// 酒馆 `default_impersonation_prompt` 原文；预设未配置 `impersonation_prompt` 时兜底。
+/// 既有约定 `default_impersonation_prompt` 原文；预设未配置 `impersonation_prompt` 时兜底。
 pub const DEFAULT_IMPERSONATION_PROMPT: &str = "[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Don't write as {{char}} or system. Don't describe actions of {{char}}. ]";
 
 /// 提示词末尾怎么收：
@@ -82,7 +82,7 @@ pub(crate) fn push_section(
     }
 }
 
-/// 酒馆的 `personality_format` / `scenario_format` 语义：模板里用占位符表示
+/// 既有约定的 `personality_format` / `scenario_format` 语义：模板里用占位符表示
 /// 字段正文，替换后原样作为该字段；空模板表示不包装。
 pub(crate) fn apply_field_format(format: &str, placeholder: &str, text: &str) -> String {
     if format.trim().is_empty() {
@@ -177,7 +177,7 @@ impl CompileEnv<'_, '_> {
 /// placement 5 的脚本；`display_only` 规则留给前端显示，后端不碰。
 /// `prompt_only` 规则在提示词阶段生效；`depth` 是条目的 atDepth 深度（非 atDepth
 /// 条目传 `None`，不按深度过滤），规则 `max_depth > 0` 时按 `min_depth..=max_depth`
-/// 过滤（对齐酒馆 world-info.js 把 atDepth 条目的 depth 传给正则引擎）。
+/// 过滤（沿用既有约定 world-info.js 把 atDepth 条目的 depth 传给正则引擎）。
 fn apply_world_info_regex(
     text: &str,
     rules: &[RegexRule],
@@ -223,8 +223,8 @@ pub(crate) fn scan_world_budgeted(input: &PromptInput<'_>, env: &CompileEnv<'_, 
 
     for entry in activated {
         let content = env.text(&entry.content);
-        // 对齐酒馆：世界书正则只在拼提示词时套到条目正文上，不改条目本身；
-        // 改完为空就和酒馆一样整条跳过。只有 atDepth 条目参与深度窗口过滤。
+        // 沿用既有约定：世界书正则只在拼提示词时套到条目正文上，不改条目本身；
+        // 改完为空就与既有约定一样整条跳过。只有 atDepth 条目参与深度窗口过滤。
         let entry_depth = (entry.position_number() == 4).then(|| entry.depth.max(0) as usize);
         let content = apply_world_info_regex(
             &content,
@@ -980,7 +980,7 @@ pub(crate) fn compile_impl(
     let user_message_content = if append_user {
         let content = base.text(input.user_input);
         // prompt_only 规则只临时改写送进 prompt 的当前输入副本，不动已保存消息；
-        // 当前输入深度按 0 处理（对齐酒馆把最后一条消息的 depth 记为 0）。
+        // 当前输入深度按 0 处理（沿用既有约定把最后一条消息的 depth 记为 0）。
         let content = apply_prompt_only_regex_rules(
             &input.settings.world_info_regex_rules,
             &content,
@@ -1100,7 +1100,7 @@ pub(crate) fn compile_impl(
             }
         }
         TailMode::Impersonate => {
-            // 对齐酒馆：impersonation_prompt 作为最后一条 system 控制提示；没配置时用
+            // 沿用既有约定：impersonation_prompt 作为最后一条 system 控制提示；没配置时用
             // 内置默认。`/impersonate <提示>` 的附加要求排在它后面。
             let raw = if input.preset.impersonation_prompt.trim().is_empty() {
                 DEFAULT_IMPERSONATION_PROMPT
@@ -1115,7 +1115,7 @@ pub(crate) fn compile_impl(
             if !instruction.is_empty() {
                 messages.push(PromptMessage::new("system", base.text(instruction)));
             }
-            // 对齐酒馆 `assistant_impersonation`（Claude 的 assistant_prefill）：
+            // 沿用既有约定 `assistant_impersonation`（Claude 的 assistant_prefill）：
             // CYSJ 走 OpenAI 兼容 messages，等价实现为末尾追加一条 assistant 预填消息。
             let prefill = input.preset.assistant_impersonation.trim();
             if !prefill.is_empty() {

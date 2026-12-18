@@ -17,7 +17,7 @@ pub(crate) enum FinishMode {
         index: usize,
         previous: String,
     },
-    /// 对齐酒馆 impersonate：结果不写进聊天，只随 done 交给前端填进输入框。
+    /// 沿用既有约定 impersonate：结果不写进聊天，只随 done 交给前端填进输入框。
     Discard,
 }
 

@@ -83,7 +83,7 @@ pub(crate) async fn run_generation(
             }
         }
         let text = match generation.finish {
-            // 代写玩家发言按酒馆走“用户输入”一路清洗：USER_INPUT 正则 + 名字前缀修剪。
+            // 代写玩家发言按既有规则走“用户输入”一路清洗：USER_INPUT 正则 + 名字前缀修剪。
             FinishMode::Discard => finalize_impersonation_text(
                 &generation.regex_rules,
                 &generation.card,

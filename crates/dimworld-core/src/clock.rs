@@ -210,7 +210,7 @@ pub(crate) fn idle_duration_label(chat: &ChatFile) -> String {
     humanize_duration(seconds)
 }
 
-/// 与酒馆一致：找最近一条“后面还有非系统消息”的用户发言，
+/// 与既有约定一致：找最近一条“后面还有非系统消息”的用户发言，
 /// 而不是最后一条消息（那一轮还没被角色接上）。
 fn last_answered_user_message(chat: &ChatFile) -> Option<&ChatMessage> {
     let mut take_next = false;

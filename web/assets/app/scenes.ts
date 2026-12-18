@@ -328,7 +328,7 @@ export function renderSceneNav() {
     const chainable = Boolean(state.sceneMode === "group" && state.scene?.group && (state.scene.castIds?.length || 0) > 1);
     chainBtn.hidden = !chainable;
   }
-  // 单聊与群聊都支持代写（群聊由后端随机选一个群成员当当前角色，对齐酒馆 /impersonate）。
+  // 单聊与群聊都支持代写（群聊由后端随机选一个群成员当当前角色）。
   const impersonateBtn = $("#impersonateBtn");
   if (impersonateBtn) impersonateBtn.hidden = false;
   syncComposerControls();

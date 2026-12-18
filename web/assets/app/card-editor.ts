@@ -1,7 +1,7 @@
 // 工作台 · 角色卡正文编辑：描述、性格、场景、开场白、示例、PHI 与深度提示。
 //
-// 只读写 `api/characters/{id}`，不改聊天、不改 Actor 侧车。角色卡字段分工和酒馆
-// 一致：description 写客观事实，personality 写短行为倾向，scenario 写当下情境，
+// 只读写 `api/characters/{id}`，不改聊天、不改 Actor 侧车。角色卡字段分工约定如下：
+// description 写客观事实，personality 写短行为倾向，scenario 写当下情境，
 // mes_example 写语气样本。编辑器里把这条规则直接写在字段提示上。
 import { errorMessage, escapeAttr, escapeHtml, getJSON, putJSON, toast } from "./api.ts";
 import { state } from "./state.ts";

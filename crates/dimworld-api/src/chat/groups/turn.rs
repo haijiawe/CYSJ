@@ -17,7 +17,7 @@ pub(crate) struct GroupGenerateRequest {
     /// 前端传入的输出风格/语言注；与导演舞台注合并后进入作者注。
     #[serde(default)]
     pub(super) author_note: Option<String>,
-    /// 对齐酒馆群聊 `/impersonate`：随机选一个群成员当当前角色，用群上下文代写玩家下一句，
+    /// 沿用既有约定群聊 `/impersonate`：随机选一个群成员当当前角色，用群上下文代写玩家下一句，
     /// 结果不落盘，只随 SSE done 返回给前端填输入框。
     #[serde(default)]
     pub(super) impersonate: bool,

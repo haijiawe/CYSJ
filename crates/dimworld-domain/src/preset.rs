@@ -89,7 +89,7 @@ pub struct GenerationPreset {
     pub prompt_order_groups: Vec<StPromptOrderGroup>,
     /// 非空时包裹每条聊天历史与用户输入；支持 {{name}} / {{message}} / {{role}}。
     pub context_template: String,
-    /// Persona 注入位置，沿用酒馆枚举：
+    /// Persona 注入位置，沿用既有枚举：
     /// 0=Prompt 内 1=角色描述后 2=作者注上 3=作者注下 4=指定深度 9=不注入。
     pub persona_position: i64,
     /// `persona_position=4` 时从历史末尾往前数的深度。
@@ -108,9 +108,9 @@ pub struct GenerationPreset {
     pub continue_nudge_prompt: String,
     /// 群聊单发言者提醒；空表示沿用内置地板控制文案。
     pub group_nudge_prompt: String,
-    /// 代写玩家发言（impersonate）时的系统提示；空表示用酒馆默认文案。
+    /// 代写玩家发言（impersonate）时的系统提示；空表示用既有默认文案。
     pub impersonation_prompt: String,
-    /// 代写玩家发言时追加在末尾的 assistant 预填文本（对齐酒馆 `assistant_impersonation`
+    /// 代写玩家发言时追加在末尾的 assistant 预填文本（沿用既有约定 `assistant_impersonation`
     /// / Claude assistant_prefill）；空表示不预填。
     pub assistant_impersonation: String,
 }
@@ -161,7 +161,7 @@ impl Default for GenerationPreset {
             prompts: Vec::new(),
             prompt_order_groups: Vec::new(),
             context_template: String::new(),
-            // 酒馆默认是 Persona 作为普通 prompt 项；深度 4、system。
+            // 既有默认是 Persona 作为普通 prompt 项；深度 4、system。
             persona_position: 0,
             persona_depth: 4,
             persona_role: 0,
@@ -170,7 +170,7 @@ impl Default for GenerationPreset {
             new_chat_prompt: "[Start a new Chat]".into(),
             new_example_chat_prompt: "[Example Chat]".into(),
             // 这两个默认留空：CYSJ 现有的续写/群聊地板控制已经有一套更细的
-            // 运行时文案，不能在升级时被酒馆默认句覆盖。
+            // 运行时文案，不能在升级时被既有默认句覆盖。
             continue_nudge_prompt: String::new(),
             group_nudge_prompt: String::new(),
             impersonation_prompt: String::new(),

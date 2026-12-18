@@ -213,7 +213,7 @@ pub(crate) async fn generate_scene_narrator_text(
             "旁白没有返回可用正文",
         ));
     }
-    // 旁白对齐酒馆 SLASH_COMMAND 作用域（placement 3）：生成落盘前跑一次全局规则。
+    // 旁白沿用既有约定 SLASH_COMMAND 作用域（placement 3）：生成落盘前跑一次全局规则。
     let rules = state
         .engine
         .store

@@ -59,7 +59,7 @@ pub enum GenerateMode {
     Normal,
     Regenerate,
     Continue,
-    /// 对齐酒馆 `/impersonate`：AI 以玩家口吻代写下一句，结果只随 SSE done 回给
+    /// 沿用既有约定 `/impersonate`：AI 以玩家口吻代写下一句，结果只随 SSE done 回给
     /// 前端填进输入框，不落盘、不进聊天记录。
     Impersonate,
 }
@@ -76,7 +76,7 @@ pub struct GenerateRequest {
     /// 缺省时沿用旧行为，重生成最后一条 assistant。
     #[serde(default)]
     pub regenerate_index: Option<usize>,
-    /// 仅 `mode=impersonate` 使用：对应酒馆 `/impersonate <提示>` 的附加要求，
+    /// 仅 `mode=impersonate` 使用：对应既有规则 `/impersonate <提示>` 的附加要求，
     /// 作为最后一条 system 控制提示注入。
     #[serde(default)]
     pub impersonate_instruction: Option<String>,

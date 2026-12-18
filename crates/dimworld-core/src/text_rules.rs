@@ -84,7 +84,7 @@ pub fn rewrite_history_with_regex(
     rewrite_history_with_regex_for_character(rules, None, messages)
 }
 
-/// 历史正则（含角色卡脚本）：全局规则沿用深度 1 起算的旧口径；角色卡脚本按酒馆
+/// 历史正则（含角色卡脚本）：全局规则沿用深度 1 起算的旧口径；角色卡脚本按既有规则
 /// `minDepth` / `maxDepth` 口径执行，0 = 最后一条历史消息。两者都只改送进 prompt
 /// 的副本，不写回聊天文件。
 pub fn rewrite_history_with_regex_for_character(

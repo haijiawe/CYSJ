@@ -6,7 +6,7 @@ pub(super) fn select_group_impersonate_index(len: usize, seed: u64) -> usize {
     if len == 0 { 0 } else { (seed as usize) % len }
 }
 
-/// 群聊 impersonate：对齐酒馆 `generateGroupWrapper` 的 `activateImpersonate` —
+/// 群聊 impersonate：沿用既有约定 `generateGroupWrapper` 的 `activateImpersonate` —
 /// 从群成员里随机挑一个作为当前角色，用群聊上下文 + impersonation 控制提示生成玩家草稿。
 /// 结果不写进群聊记录、不推进变量/时间轴，只随 SSE done 回给前端。
 #[allow(clippy::too_many_arguments)]

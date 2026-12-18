@@ -126,7 +126,7 @@ impl Group {
     }
 
     /// 带重掷参数的选人版本。`roll` 只影响 `Natural`：每次生成换一个值，
-    /// 就会重新掷一遍"谁想说话"，与酒馆每次生成重 roll 的行为一致。
+    /// 就会重新掷一遍"谁想说话"，与既有约定每次生成重 roll 的行为一致。
     pub fn pick_speaker_rolled(
         &self,
         chat: &ChatFile,
@@ -456,7 +456,7 @@ impl Group {
             .unwrap_or(GroupMemberConfig::default().activation_percent())
     }
 
-    /// 酒馆 `NATURAL` 的选人口径：
+    /// 既有约定 `NATURAL` 的选人口径：
     /// 1. 每个可用成员按 `talkativeness` 掷一次，掷中的进"想说话"集合；
     /// 2. 集合非空时按 talkativeness 加权挑一位先说；
     /// 3. 没人掷中时退回到 talkativeness > 0 的成员里挑，保证这一轮有人接话。

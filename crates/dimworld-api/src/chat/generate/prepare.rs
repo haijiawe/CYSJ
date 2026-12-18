@@ -270,7 +270,7 @@ pub(crate) async fn prepare_continue(
     })
 }
 
-/// 对齐酒馆 `/impersonate [prompt]`：以玩家口吻代写下一句。
+/// 沿用既有约定 `/impersonate [prompt]`：以玩家口吻代写下一句。
 /// 历史照旧（不追加用户消息、不推进时间笔画）；`impersonate_instruction` 是附加要求，
 /// 经 `user_input` 槽位传进 compile，由 prompt 层作为最后一条 system 控制提示注入。
 pub(crate) async fn prepare_impersonate(

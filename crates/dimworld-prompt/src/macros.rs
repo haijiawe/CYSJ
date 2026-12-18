@@ -1,4 +1,4 @@
-// 从 lib.rs 拆出：SillyTavern 宏展开（变量、if 块、骰子）。
+// 从 lib.rs 拆出：宏展开（变量、if 块、骰子）。
 // 代码原样搬移；顶层条目与跨模块用到的字段放宽到 crate 内可见。
 
 use super::*;
