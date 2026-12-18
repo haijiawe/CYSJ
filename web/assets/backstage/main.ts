@@ -266,10 +266,10 @@ function renderCharacters(panel: HTMLElement) {
     : empty("还没有角色", "去设定师「成团」生成第一组，或从角色卡导入；新建后会在左侧出现。");
   const detail = chars.card
     ? characterForm(chars.card)
-    : `<div class="bsx-detail-head"><div><h3>角色库</h3><span class="sub">选择左侧角色，或新建一张卡</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="char-new">新建角色</button></div></div>`;
+    : `<div class="bsx-detail-head"><div><h3>角色</h3><span class="sub">角色卡是跨世界素材，出场到哪个世界由演员的世界决定</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="char-new">新建角色</button></div></div>`;
   panel.innerHTML = shell({
-    kicker: "Cast",
-    title: "角色库",
+    kicker: "Under World",
+    title: "角色",
     count: `${list.length} 张`,
     rows,
     detail,
