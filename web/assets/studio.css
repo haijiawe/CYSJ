@@ -3937,3 +3937,40 @@ body.deck-ui.studio-ui[data-theme] :is(.toast, .manage-toast).error::before { ba
     animation-duration: .01ms !important;
   }
 }
+
+/* 角色扮演对话气泡：统一深色影院风格，覆盖夜场主题的亮纸面样式，保证正文、引用与链接对比一致。 */
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg .bubble {
+  padding: 11px 14px;
+  border: 1px solid rgba(255, 92, 158, .24);
+  border-radius: 10px 10px 10px 3px;
+  background: rgba(255, 92, 158, .075);
+  color: var(--ink);
+  box-shadow: none;
+  font-size: 14px;
+  line-height: 1.78;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .bubble {
+  border: 1px solid rgba(183, 164, 255, .32);
+  border-radius: 10px 10px 3px 10px;
+  background: rgba(183, 164, 255, .16);
+  color: var(--ink);
+  box-shadow: none;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.narrator .bubble {
+  padding: 8px 12px;
+  border: 0;
+  border-left: 2px solid rgba(255, 200, 87, .45);
+  border-radius: 0;
+  background: rgba(255, 200, 87, .045);
+  color: var(--ink-soft);
+  box-shadow: none;
+  font-size: 13px;
+  line-height: 1.85;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubble :is(a,strong,em) { color: inherit; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubble a { color: var(--dk-cyan); text-decoration: underline; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubble .quote,
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .bubble mark {
+  color: var(--gold);
+  background: rgba(255, 200, 87, .14);
+}

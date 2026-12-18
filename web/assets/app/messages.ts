@@ -301,8 +301,8 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
             ${isNarrator ? cameraHtml(msg.extra?.dimworld_camera) : ""}
             ${reasoningBlock}
             <div class="bubble"><span class="bubble-content">${hidden ? '<span class="hidden-note">已隐藏，不进入上下文</span>' : formatMessage(displayText(msg))}</span></div>
+            ${groupMessageActions(index, msg)}
           </div>
-          ${groupMessageActions(index, msg)}
         </div>`);
   });
   mountMessageRows(container, earlier, rows);
