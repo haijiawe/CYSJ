@@ -629,7 +629,7 @@ function openNewSceneModal() {
   if (!state.characters.length) {
     toast("角色库还是空的，先让设定师生成一组，或导入角色卡", true);
     document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
-      detail: { fromAgent: false, kind: "ensemble" },
+      detail: { fromAgent: true, kind: "ensemble" },
     }));
     return;
   }

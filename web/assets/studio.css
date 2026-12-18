@@ -2375,6 +2375,18 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     border-color: var(--line-strong) !important;
     box-shadow: 0 24px 64px rgba(0, 0, 0, .55) !important;
   }
+  /* 设定师复用最右侧 Agent 栏位：覆盖在 Agent 上，不再另开一列 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-from-agent > .creator {
+    top: 54px;
+    bottom: 26px;
+    left: auto !important;
+    right: 0 !important;
+    width: var(--creator-agent-width, min(var(--agent-dock-w, 400px), 38vw)) !important;
+    border-radius: 0;
+    border: 0 !important;
+    border-left: 1px solid rgba(151, 199, 201, .12) !important;
+    box-shadow: none !important;
+  }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-empty {
     background: transparent !important;
     border: 0 !important;

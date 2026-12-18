@@ -88,7 +88,7 @@ function openCreatorKind(kind: string, trigger?: Element | null): void {
     return;
   }
   document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
-    detail: { kind, fromAgent: false },
+    detail: { kind, fromAgent: true },
   }));
   window.setTimeout(() => click(`#creatorTabs [data-kind="${kind}"]`), 40);
   if (trigger) markGroup(trigger.closest(".studio-lcard"), trigger);
