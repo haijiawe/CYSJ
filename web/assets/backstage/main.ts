@@ -221,24 +221,36 @@ function characterForm(card: CharacterDraft) {
       </div>
       <div class="bsx-grid">
         ${field("名称", "name", card.name)}
-        ${field("创作者", "creator", card.creator)}
         ${field("标签（逗号分隔）", "tags", (card.tags || []).join(", "))}
-        ${field("版本", "character_version", card.character_version)}
-        <div class="bsx-field"><label for="bsx-character-voice">朗读音色</label><select id="bsx-character-voice" name="voice">${voiceOptions(card.voice || "")}</select></div>
       </div>
+      <div class="bsx-field"><label for="bsx-character-voice">朗读音色</label><select id="bsx-character-voice" name="voice">${voiceOptions(card.voice || "")}</select></div>
       ${field("描述", "description", card.description, { textarea: true, rows: 4 })}
       ${field("人格", "personality", card.personality, { textarea: true, rows: 3 })}
       ${field("场景", "scenario", card.scenario, { textarea: true, rows: 3 })}
       ${field("开场白", "first_mes", card.first_mes, { textarea: true, rows: 3 })}
-      ${field("备选开场（每行一条）", "alternate_greetings_text", (card.alternate_greetings || []).join("\n"), { textarea: true, rows: 3 })}
-      ${field("群专用开场（每行一条）", "group_only_greetings_text", (card.group_only_greetings || []).join("\n"), { textarea: true, rows: 3 })}
-      ${field("对话示例", "mes_example", card.mes_example, { textarea: true, rows: 4 })}
-      ${field("作者注", "creator_notes", card.creator_notes, { textarea: true, rows: 3 })}
-      ${field("系统提示", "system_prompt", card.system_prompt, { textarea: true, rows: 3 })}
-      ${field("后置指令", "post_history_instructions", card.post_history_instructions, { textarea: true, rows: 3 })}
-      ${field("内嵌世界书 JSON（entries 数组）", "character_book_json", card.character_book ? JSON.stringify(card.character_book, null, 2) : "", { textarea: true, rows: 4 })}
-      ${field("正则脚本 JSON 数组（find / replace / enabled / placement / minDepth / maxDepth / runOnEdit / promptOnly）", "regex_scripts_json", JSON.stringify(card.regex_scripts || [], null, 2), { textarea: true, rows: 4 })}
-      ${field("深度提示 JSON（depth / prompt / role）", "depth_prompt_json", card.depth_prompt ? JSON.stringify(card.depth_prompt, null, 2) : "", { textarea: true, rows: 3 })}
+      <details class="bsx-more">
+        <summary>进阶设定：提示词与开场变体</summary>
+        <div class="bsx-more-body">
+          ${field("系统提示", "system_prompt", card.system_prompt, { textarea: true, rows: 3 })}
+          ${field("后置指令", "post_history_instructions", card.post_history_instructions, { textarea: true, rows: 3 })}
+          ${field("备选开场（每行一条）", "alternate_greetings_text", (card.alternate_greetings || []).join("\n"), { textarea: true, rows: 3 })}
+          ${field("群专用开场（每行一条）", "group_only_greetings_text", (card.group_only_greetings || []).join("\n"), { textarea: true, rows: 3 })}
+          ${field("对话示例", "mes_example", card.mes_example, { textarea: true, rows: 4 })}
+          ${field("作者注", "creator_notes", card.creator_notes, { textarea: true, rows: 3 })}
+        </div>
+      </details>
+      <details class="bsx-more">
+        <summary>兼容与脚本：酒馆角色卡扩展字段</summary>
+        <div class="bsx-more-body">
+          <div class="bsx-grid">
+            ${field("创作者", "creator", card.creator)}
+            ${field("版本", "character_version", card.character_version)}
+          </div>
+          ${field("内嵌世界书 JSON（entries 数组）", "character_book_json", card.character_book ? JSON.stringify(card.character_book, null, 2) : "", { textarea: true, rows: 4 })}
+          ${field("正则脚本 JSON 数组（find / replace / enabled / placement / minDepth / maxDepth / runOnEdit / promptOnly）", "regex_scripts_json", JSON.stringify(card.regex_scripts || [], null, 2), { textarea: true, rows: 4 })}
+          ${field("深度提示 JSON（depth / prompt / role）", "depth_prompt_json", card.depth_prompt ? JSON.stringify(card.depth_prompt, null, 2) : "", { textarea: true, rows: 3 })}
+        </div>
+      </details>
     </form>`;
 }
 

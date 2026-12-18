@@ -285,6 +285,16 @@ export const CSS = `
 #panel-characters .bsx-list{position:static;top:auto;height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 #panel-characters .bsx-rows{flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain}
 #panel-characters .bsx-detail{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+#adminView .bsx-more{margin-top:14px;border:1px solid rgba(236,227,212,.12);border-radius:10px;background:rgba(0,0,0,.12)}
+#adminView .bsx-more>summary{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:11px 14px;cursor:pointer;list-style:none;font-size:12.5px;color:#b4a48c;
+}
+#adminView .bsx-more>summary::-webkit-details-marker{display:none}
+#adminView .bsx-more>summary::after{content:"展开";font-size:11px;color:#8f806c}
+#adminView .bsx-more[open]>summary::after{content:"收起"}
+#adminView .bsx-more[open]>summary{border-bottom:1px solid rgba(236,227,212,.1)}
+#adminView .bsx-more-body{display:grid;gap:14px;padding:14px}
 @media (max-width:820px){
   #adminView:not([hidden]){display:block;overflow:auto}
   #adminView .backstage-shell{flex:none;height:auto;overflow:visible}
