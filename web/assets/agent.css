@@ -2069,11 +2069,11 @@ details.observation { margin-top: 5px; }
 }
 .composer-agent-menu {
   position: absolute;
-  right: 0;
-  left: auto;
+  left: 0;
+  right: auto;
   bottom: calc(100% + 8px);
   z-index: 190;
-  width: min(292px, calc(100vw - 32px));
+  width: min(250px, calc(100vw - 32px));
   max-height: min(420px, 60vh);
   overflow: auto;
   padding: 8px;
