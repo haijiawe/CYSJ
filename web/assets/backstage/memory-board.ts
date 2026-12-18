@@ -82,6 +82,7 @@ interface MemoryGraphData {
 export interface MemoryBoardFilter {
   characterId?: string;
   groupId?: string;
+  worldId?: string;
   title?: string;
 }
 
@@ -112,13 +113,17 @@ function boardState(key: string): BoardState {
 }
 
 function boardKey(filter: MemoryBoardFilter) {
-  return filter.characterId ? `character:${filter.characterId}` : `group:${filter.groupId || ""}`;
+  if (filter.characterId) return `character:${filter.characterId}`;
+  if (filter.worldId) return `world:${filter.worldId}`;
+  return `group:${filter.groupId || ""}`;
 }
 
-/// 角色记忆 = 所有带这个 character_id 的作用域（个人、群内成员、会话）；群记忆只看群共享作用域。
+/// 角色记忆 = 所有带这个 character_id 的作用域（个人、群内成员、会话）；群记忆只看群共享作用域；
+/// 世界记忆只看 type=world 且 world_id 等于这本世界书的作用域。
 export function scopeMatchesFilter(scope: MemoryScope | null | undefined, filter: MemoryBoardFilter) {
   if (!scope) return false;
   if (filter.characterId) return String(scope.character_id || "") === filter.characterId;
+  if (filter.worldId) return scope.type === "world" && String(scope.world_id || "") === filter.worldId;
   if (filter.groupId) return scope.type === "group" && String(scope.group_id || "") === filter.groupId;
   return false;
 }
@@ -134,7 +139,7 @@ async function fetchOverview(force = false) {
 }
 
 function visibleScopes(filter: MemoryBoardFilter) {
-  const typeRank: Record<string, number> = { character: 0, chat: 1, group_member: 2, group: 0 };
+  const typeRank: Record<string, number> = { character: 0, chat: 1, group_member: 2, group: 0, world: 0 };
   return (overview.scopes || [])
     .filter((item) => {
       if (!scopeMatchesFilter(item.scope, filter)) return false;
@@ -185,6 +190,7 @@ function scopeChipLabel(item: MemoryScopeSummary, single: boolean) {
   const count = ` ${item.count ?? 0}`;
   if (scope.type === "character") return `个人${count}`;
   if (scope.type === "group") return `群共享${count}`;
+  if (scope.type === "world") return `世界共享${count}`;
   if (scope.type === "chat") return `会话${single && item.label ? ` · ${item.label}` : ""}${count}`;
   if (scope.type === "group_member") {
     const raw = String(item.label || "群像");
@@ -315,7 +321,7 @@ function pickDefaultScope(state: BoardState, visible: MemoryScopeSummary[]) {
 function render(host: HTMLElement, filter: MemoryBoardFilter, state: BoardState, visible: MemoryScopeSummary[]) {
   if (!visible.length) {
     host.innerHTML = empty(
-      filter.characterId ? "这个角色还没有记忆作用域" : "这个群像还没有群记忆",
+      filter.characterId ? "这个角色还没有记忆作用域" : filter.worldId ? "这本世界书还没有世界记忆作用域" : "这个群像还没有群记忆",
       "先在舞台里聊几句，长期记忆会按作用域沉淀在这里。",
     );
     return;
@@ -341,7 +347,11 @@ function render(host: HTMLElement, filter: MemoryBoardFilter, state: BoardState,
   const form = state.record
     ? memoryForm(state.record, state.isNew, scope)
     : `<p class="bsx-note">选择一条记忆进行编辑，或新增一条。</p>`;
-  const heading = filter.characterId ? `记忆${filter.title ? ` · ${filter.title}` : ""}` : `群记忆${filter.title ? ` · ${filter.title}` : ""}`;
+  const heading = filter.characterId
+    ? `记忆${filter.title ? ` · ${filter.title}` : ""}`
+    : filter.worldId
+      ? `世界记忆${filter.title ? ` · ${filter.title}` : ""}`
+      : `群记忆${filter.title ? ` · ${filter.title}` : ""}`;
   host.innerHTML = `
     <div class="bsx-detail-head">
       <div><h3>${esc(heading)}</h3><span class="sub">${esc(scopeItem ? `${single ? scopeItem.label || scopeItem.scope.type : scopeChipLabel(scopeItem, false).replace(/\s\d+$/, "")}` : "记忆")} · 按作用域隔离 · 有有效期 · 归档不物理删除</span></div>

@@ -429,7 +429,7 @@ interface WorldBookDetail {
   [key: string]: unknown;
 }
 
-const worlds: { list: WorldRecord[]; name: string; book: WorldBookDetail | null } = { list: [], name: "", book: null };
+const worlds: { list: WorldRecord[]; name: string; book: WorldBookDetail | null; view: "book" | "memory" } = { list: [], name: "", book: null, view: "book" };
 
 function renderWorlds(panel: HTMLElement) {
   const list = worlds.list || [];
@@ -440,8 +440,17 @@ function renderWorlds(panel: HTMLElement) {
         <span class="bsx-row-text"><b>${esc(item.name)}</b><small>${esc(String(item.entries ?? 0))} 条设定</small></span>
       </button>`).join("")
     : empty("还没有世界书", "可去设定师「世界」生成，或新建一本世界书后添加条目。");
+  const view: "book" | "memory" = worlds.view === "memory" ? "memory" : "book";
+  const subTabs = worlds.book
+    ? `<div class="bsx-tabs" role="tablist" aria-label="世界书详情">
+        <button class="bsx-tab ${view === "book" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "book" ? "true" : "false"}" data-world-view="book">世界书</button>
+        <button class="bsx-tab ${view === "memory" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "memory" ? "true" : "false"}" data-world-view="memory">世界记忆</button>
+      </div>`
+    : "";
   const detail = worlds.book
-    ? `
+    ? view === "memory"
+      ? `${subTabs}<div class="bsx-mem-host" data-role="world-memory"></div>`
+      : `${subTabs}
       <div class="bsx-detail-head">
         <div><h3>${esc(worlds.name)}</h3><span class="sub">JSON · 保存时按 entries 对象写入</span></div>
         <div class="bsx-actions">
@@ -456,6 +465,10 @@ function renderWorlds(panel: HTMLElement) {
       <textarea class="bsx-json" id="bsx-world-json" name="world-json" aria-label="世界书 entries JSON" data-role="world-json" spellcheck="false">${esc(JSON.stringify(worlds.book.entries || {}, null, 2))}</textarea>`
     : `<div class="bsx-detail-head"><div><h3>世界书</h3><span class="sub">选择左侧世界书，或新建一本</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="world-new">新建世界书</button></div></div>`;
   panel.innerHTML = shell({ kicker: "World", title: "世界书", count: `${list.length} 本`, rows, detail });
+  if (view === "memory" && worlds.book && worlds.name) {
+    const host = panel.querySelector<HTMLElement>('[data-role="world-memory"]');
+    if (host) void mountMemoryBoard(host, { worldId: worlds.name, title: worlds.name });
+  }
 }
 
 async function loadWorlds(panel: HTMLElement) {
@@ -481,6 +494,12 @@ function bindWorlds(panel: HTMLElement) {
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: MouseEvent) => {
     const target = event.target as HTMLElement;
+    const viewButton = target.closest<HTMLElement>("[data-world-view]");
+    if (viewButton && panel.contains(viewButton)) {
+      worlds.view = viewButton.dataset.worldView === "memory" ? "memory" : "book";
+      renderWorlds(panel);
+      return;
+    }
     const row = target.closest<HTMLElement>("[data-world]");
     if (row && panel.contains(row)) {
       try {
