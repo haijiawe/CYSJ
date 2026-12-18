@@ -5,12 +5,9 @@ use crate::*;
 impl Engine {
     /// 合并聊天级覆盖和默认配置。UI 改的是 ChatSettings，真正生效在这里。
     /// 绑定 persona 时，persona 的名称/描述优先于会话里手填的 user_name。
-    /// 会话绑定的预设优先；预设被删除或读取失败时回落到服务启动预设。
-    pub fn effective_preset(&self, chat: &ChatFile) -> GenerationPreset {
-        let name = chat.settings().preset_name;
-        name.filter(|name| !name.trim().is_empty())
-            .and_then(|name| self.store.load_preset(&name).ok())
-            .unwrap_or_else(|| self.config.preset.clone())
+    /// 统一使用服务默认生成配置（采样、提示词编排、上下文预算）。
+    pub fn effective_preset(&self, _chat: &ChatFile) -> GenerationPreset {
+        self.config.preset.clone()
     }
 
     pub fn effective_settings(&self, chat: &ChatFile) -> GenerationSettings {
@@ -117,7 +114,6 @@ impl Engine {
             user_name: Some(self.config.user_name.clone()),
             persona_description: Some(self.config.persona_description.clone()),
             persona_id: None,
-            preset_name: None,
             hidden: false,
             memory_summary: None,
             author_note: None,

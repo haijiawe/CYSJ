@@ -73,19 +73,15 @@ fn group_append_merges_member_fields_and_global_variables_persist() {
             ..Default::default()
         })
         .unwrap();
-    let preset = GenerationPreset {
+    let mut config = EngineConfig::default();
+    config.preset = GenerationPreset {
         system_prompt: "{{setglobalvar::weather::snow}}Weather is set.".into(),
         ..Default::default()
     };
-    store.save_preset("vars", &preset).unwrap();
     let mut chat = ChatFile::default();
-    chat.set_settings(&ChatSettings {
-        preset_name: Some("vars".into()),
-        ..Default::default()
-    });
     store.save_group_chat("inn", "night", &chat).unwrap();
 
-    let engine = Engine::new(store.clone(), Arc::new(NullModel), EngineConfig::default());
+    let engine = Engine::new(store.clone(), Arc::new(NullModel), config);
     let build = engine
         .build_group_context(GroupContextInput {
             group: &store.load_group("inn").unwrap(),

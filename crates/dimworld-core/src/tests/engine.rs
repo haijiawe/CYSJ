@@ -274,38 +274,34 @@ fn preset_prompt_order_applies_until_chat_saves_its_own_order() {
 
     let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
     let store = Store::new(&root).unwrap();
-    store
-        .save_preset(
-            "ordered",
-            &GenerationPreset {
-                custom_prompts: vec![CustomPrompt {
-                    id: "main-mark".into(),
-                    name: "主指令标记".into(),
-                    content: "MAIN-MARK".into(),
-                    role: "system".into(),
-                    section: PromptSection::System,
-                    position: PromptPosition::Before,
-                    order: 1,
-                    depth: None,
+    let mut config = EngineConfig::default();
+    config.preset = GenerationPreset {
+        custom_prompts: vec![CustomPrompt {
+            id: "main-mark".into(),
+            name: "主指令标记".into(),
+            content: "MAIN-MARK".into(),
+            role: "system".into(),
+            section: PromptSection::System,
+            position: PromptPosition::Before,
+            order: 1,
+            depth: None,
+            enabled: true,
+        }],
+        prompt_order_groups: vec![StPromptOrderGroup {
+            character_id: json!("hero"),
+            order: vec![
+                StPromptOrderEntry {
+                    identifier: "chardescription".into(),
                     enabled: true,
-                }],
-                prompt_order_groups: vec![StPromptOrderGroup {
-                    character_id: json!("hero"),
-                    order: vec![
-                        StPromptOrderEntry {
-                            identifier: "chardescription".into(),
-                            enabled: true,
-                        },
-                        StPromptOrderEntry {
-                            identifier: "chathistory".into(),
-                            enabled: true,
-                        },
-                    ],
-                }],
-                ..Default::default()
-            },
-        )
-        .unwrap();
+                },
+                StPromptOrderEntry {
+                    identifier: "chathistory".into(),
+                    enabled: true,
+                },
+            ],
+        }],
+        ..Default::default()
+    };
     store
         .save_character_json(&CharacterCard {
             id: "hero".into(),
@@ -314,12 +310,8 @@ fn preset_prompt_order_applies_until_chat_saves_its_own_order() {
             ..Default::default()
         })
         .unwrap();
-    let engine = Engine::new(store, Arc::new(NullModel), EngineConfig::default());
+    let engine = Engine::new(store, Arc::new(NullModel), config);
     let mut chat = ChatFile::default();
-    chat.set_settings(&ChatSettings {
-        preset_name: Some("ordered".into()),
-        ..Default::default()
-    });
     let build = engine
         .build_context_from_chat("hero", &chat, "hello", None, false)
         .unwrap();
@@ -334,7 +326,7 @@ fn preset_prompt_order_applies_until_chat_saves_its_own_order() {
     assert!(system.contains("CARD-DESC"), "system={system}");
     assert!(
         !system.contains("MAIN-MARK"),
-        "预设未列出的 System 区块不应注入：{system}"
+        "默认编排未列出的 System 区块不应注入：{system}"
     );
 
     let mut settings = chat.settings();
@@ -420,70 +412,5 @@ fn scene_state_and_private_beliefs_are_injected_into_prompt() {
     assert!(system.contains("信任：42/100"), "system={system}");
     assert!(system.contains("用户带着一把旧剑"), "system={system}");
     assert!(!system.contains("别人的秘密"), "system={system}");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn chat_preset_binding_changes_sampling_and_prompt_defaults() {
-    let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
-    let store = Store::new(&root).unwrap();
-    store
-        .save_preset(
-            "night",
-            &GenerationPreset {
-                temperature: 0.55,
-                story_string: "NIGHT-STORY".into(),
-                context_template: "[{{role}}] {{message}}".into(),
-                custom_prompts: vec![dimworld_domain::CustomPrompt {
-                    id: "preset-rule".into(),
-                    name: "预设规则".into(),
-                    content: "PRESET-RULE".into(),
-                    role: "system".into(),
-                    section: PromptSection::System,
-                    position: dimworld_domain::PromptPosition::Before,
-                    order: 1,
-                    depth: None,
-                    enabled: true,
-                }],
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    let engine = Engine::new(store.clone(), Arc::new(NullModel), EngineConfig::default());
-    let mut chat = ChatFile::default();
-    chat.set_settings(&ChatSettings {
-        preset_name: Some("night".into()),
-        ..Default::default()
-    });
-    let preset = engine.effective_preset(&chat);
-    assert_eq!(preset.temperature, 0.55);
-    assert_eq!(preset.story_string, "NIGHT-STORY");
-    let settings = engine.effective_settings(&chat);
-    assert_eq!(settings.temperature, 0.55);
-    assert_eq!(settings.custom_prompts.len(), 1);
-    assert_eq!(settings.custom_prompts[0].content, "PRESET-RULE");
-
-    store
-        .save_character_json(&CharacterCard {
-            id: "hero".into(),
-            name: "Hero".into(),
-            description: "CARD-DESC".into(),
-            ..Default::default()
-        })
-        .unwrap();
-    let build = engine
-        .build_context_from_chat("hero", &chat, "hello", None, false)
-        .unwrap();
-    let system = build
-        .plan
-        .messages
-        .iter()
-        .filter(|message| message.role == "system")
-        .map(|message| message.content.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(system.contains("NIGHT-STORY"), "system={system}");
-    assert!(system.contains("PRESET-RULE"));
-
     let _ = std::fs::remove_dir_all(&root);
 }

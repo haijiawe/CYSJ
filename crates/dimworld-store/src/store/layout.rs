@@ -93,10 +93,6 @@ impl Store {
         self.usage_dir().join("usage.jsonl")
     }
 
-    pub fn presets_dir(&self) -> PathBuf {
-        self.root.join("presets")
-    }
-
     pub fn media_dir(&self) -> PathBuf {
         self.root.join("media")
     }

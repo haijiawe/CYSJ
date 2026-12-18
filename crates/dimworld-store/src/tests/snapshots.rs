@@ -243,16 +243,8 @@ fn group_and_preset_roundtrip() {
     store.save_group_chat("北境旅店", "night-1", &chat).unwrap();
     assert_eq!(store.list_group_chats("北境旅店").unwrap(), vec!["night-1"]);
 
-    let preset = GenerationPreset {
-        temperature: 0.7,
-        ..GenerationPreset::default()
-    };
-    store.save_preset("warm", &preset).unwrap();
-    assert_eq!(store.load_preset("warm").unwrap().temperature, 0.7);
-    assert_eq!(store.list_presets().unwrap(), vec!["warm"]);
     store.delete_group("night").unwrap();
     assert!(!root.join("group_chats").join("night").exists());
-    store.delete_preset("warm").unwrap();
     assert!(store.load_group("night").is_err());
     let _ = fs::remove_dir_all(&root);
 }

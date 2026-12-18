@@ -78,7 +78,7 @@ import {
 } from "./services.ts";
 
 export function bind() {
-  // 本场设置二级入口：采样与提示词 / 语音与图像，以及回本场、去后台
+  // 本场设置二级入口：生成配置 / 语音与图像，以及回本场、去后台
   $("#rightSubnav")?.addEventListener("click", (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
@@ -311,7 +311,7 @@ export function bind() {
         if (!name) throw new Error("名字不能为空");
         if (!state.chatReady || !state.chatId) throw new Error("先选中一个对话，再改名字");
         if (state.chatSettings?.persona_id) {
-          throw new Error("当前绑定了 Persona，名字由 Persona 管理；先在采样与提示词里取消绑定或改 Persona 名称");
+          throw new Error("当前绑定了 Persona，名字由 Persona 管理；先在生成配置里取消绑定或改 Persona 名称");
         }
         const nameField = $("#setUserName");
         const descField = $("#setPersona");
@@ -439,7 +439,7 @@ export function setTab(name: string) {
   const subTitle = $("#rightSubnavTitle");
   if (subTitle) {
     subTitle.hidden = !deep;
-    subTitle.textContent = name === "preset" ? "采样与提示词" : name === "tools" ? "语音与图像" : "";
+    subTitle.textContent = name === "preset" ? "生成配置" : name === "tools" ? "语音与图像" : "";
   }
   $$<HTMLElement>(".right-subnav .subnav-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.subtab === name));
   const back = $("#rightSubnavBack");

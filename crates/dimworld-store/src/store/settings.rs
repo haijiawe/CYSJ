@@ -78,59 +78,6 @@ impl Store {
         })
     }
 
-    // ---------- 预设 ----------
-
-    pub fn list_presets(&self) -> Result<Vec<String>, StoreError> {
-        let mut out = Vec::new();
-        for entry in fs::read_dir(self.presets_dir())? {
-            let path = entry?.path();
-            if path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
-                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-            {
-                out.push(stem.to_string());
-            }
-        }
-        out.sort();
-        Ok(out)
-    }
-
-    pub fn load_preset(&self, name: &str) -> Result<GenerationPreset, StoreError> {
-        let path = self.presets_dir().join(format!("{}.json", safe_id(name)));
-        if !path.exists() {
-            return Err(StoreError::NotFound(format!("预设 {name}")));
-        }
-        let value: serde_json::Value = serde_json::from_str(&fs::read_to_string(path)?)?;
-        Ok(serde_json::from_value(value)?)
-    }
-
-    pub fn save_preset(&self, name: &str, preset: &GenerationPreset) -> Result<(), StoreError> {
-        let json = serde_json::to_vec_pretty(preset)?;
-        atomic_write(
-            &self.presets_dir().join(format!("{}.json", safe_id(name))),
-            &json,
-        )
-    }
-
-    /// 预设名清洗后会不会撞上已有文件。新建（POST）用它拦冲突，
-    /// 保存（PUT）不用——那本来就是覆盖语义。
-    pub fn preset_exists(&self, name: &str) -> bool {
-        self.presets_dir()
-            .join(format!("{}.json", safe_id(name)))
-            .exists()
-    }
-
-    pub fn delete_preset(&self, name: &str) -> Result<(), StoreError> {
-        let path = self.presets_dir().join(format!("{}.json", safe_id(name)));
-        if !path.exists() {
-            return Err(StoreError::NotFound(format!("预设 {name}")));
-        }
-        fs::remove_file(path)?;
-        Ok(())
-    }
-
     // ---------- 世界书 ----------
 
     pub fn load_world(&self, name: &str) -> Result<WorldInfoBook, StoreError> {

@@ -129,33 +129,9 @@ fn repeated_lease_cycles_reuse_one_lock_file() {
 }
 
 #[test]
-fn preset_and_variable_files_are_loadable() {
+fn variable_files_are_loadable() {
     let root = std::env::temp_dir().join(format!("dimworld-vars-{}", Uuid::new_v4()));
     let store = Store::new(&root).unwrap();
-    fs::write(
-        store.presets_dir().join("portable.json"),
-        serde_json::to_vec(&serde_json::json!({
-            "name": "portable",
-            "story_string": "{{description}}",
-            "chat_start": "***",
-            "system_prompt": "MAIN",
-            "post_history_instructions": "JAIL",
-            "prompt_order_groups": [
-                { "character_id": 100001, "order": [
-                    { "identifier": "main", "enabled": true },
-                    { "identifier": "jailbreak", "enabled": true }
-                ] }
-            ]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let preset = store.load_preset("portable").unwrap();
-    assert_eq!(preset.story_string, "{{description}}");
-    assert_eq!(preset.chat_start, "***");
-    assert_eq!(preset.system_prompt, "MAIN");
-    assert_eq!(preset.post_history_instructions, "JAIL");
-
     let global = BTreeMap::from([
         ("weather".to_string(), serde_json::json!("snow")),
         ("trust".to_string(), serde_json::json!(3)),

@@ -491,9 +491,6 @@ pub struct ChatSettings {
     pub persona_description: Option<String>,
     /// 绑定的 persona id；存在时覆盖 user_name/persona_description。
     pub persona_id: Option<String>,
-    /// 绑定的预设名；None 使用服务启动预设。预设会提供采样默认值、
-    /// story string、context template 和提示词条目。
-    pub preset_name: Option<String>,
     /// 从会话列表/最近会话中隐藏；仍可通过 id 直接打开。
     pub hidden: bool,
     /// 手动压缩的剧情摘要；作为 system 消息注入，不删除原始聊天记录。
@@ -599,9 +596,6 @@ impl ChatFile {
         if settings.persona_id.is_none() {
             settings.persona_id = meta_string(metadata, "persona");
         }
-        if settings.preset_name.is_none() {
-            settings.preset_name = meta_string(metadata, "preset");
-        }
         if settings.variables.is_none() {
             settings.variables =
                 metadata
@@ -655,7 +649,6 @@ impl ChatFile {
         );
         set_meta_string(metadata, "world_info", settings.world_id.as_deref());
         set_meta_string(metadata, "persona", settings.persona_id.as_deref());
-        set_meta_string(metadata, "preset", settings.preset_name.as_deref());
         if let Some(variables) = &settings.variables {
             metadata.insert(
                 "variables".into(),

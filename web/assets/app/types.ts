@@ -313,7 +313,6 @@ export interface ChatRecord {
   logit_bias?: string;
   persona_description?: string;
   persona_id?: string;
-  preset_name?: string;
   reasoning_effort?: string;
   scenario_override?: string;
   system_prompt_override?: string;
@@ -347,7 +346,6 @@ export interface ChatSettings {
   hidden?: boolean;
   disabled_world_info?: Array<string | number>;
   memory_summary?: string;
-  preset_name?: string;
   prompt_order?: string[];
   custom_prompts?: CustomPromptEntry[];
   instruct?: InstructTemplate;

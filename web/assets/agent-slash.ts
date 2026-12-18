@@ -80,9 +80,9 @@ export function installSlashCommands(): void {
     {
       id: "preset",
       word: "preset",
-      label: "采样与提示词",
+      label: "生成配置",
       hint: "采样参数、提示词顺序、作者注释都在这儿",
-      words: ["采样", "提示词", "prompt"],
+      words: ["采样", "提示词", "prompt", "配置", "生成配置"],
       run: () => { window.location.href = apiUrl("?tab=preset"); },
     },
     {

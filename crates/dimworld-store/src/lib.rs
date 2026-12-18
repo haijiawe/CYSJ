@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dimworld_domain::{
-    ActorProfile, CharacterCard, ChatFile, ChatLineageNode, ChatMessage, GenerationPreset, Group,
+    ActorProfile, CharacterCard, ChatFile, ChatLineageNode, ChatMessage, Group,
     MemoryKind, MemoryRecord, MemoryScope, MemorySource, MemoryVisibility, Persona, QuickReply,
     RegexRule, VariableStore, WorldInfoBook,
 };
