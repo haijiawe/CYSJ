@@ -101,27 +101,10 @@ export function renderComposerAgentSwitch() {
       <span class="composer-agent-option-check" aria-hidden="true">✓</span>
     </button>`;
   }).join("");
-  const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
-  const characters = state.agentCharacters.filter((item) => item.id && !builtinIds.includes(item.id));
-  const characterOptions = characters.map((character) => {
-    const id = character.id;
-    const name = character.name || id;
-    const on = state.role === id;
-    return `<button class="composer-agent-option${on ? " is-on" : ""}" type="button" role="menuitemradio"
-      aria-checked="${on}" data-composer-agent="${escapeHtml(id)}">
-      <span class="composer-agent-option-icon" aria-hidden="true">${escapeHtml(collectionInitial(name))}</span>
-      <span class="composer-agent-option-copy"><b>${escapeHtml(name)}</b><small>扮演角色 · 只做聊天</small></span>
-      <span class="composer-agent-option-check" aria-hidden="true">✓</span>
-    </button>`;
-  }).join("");
   el.composerAgentMenu.innerHTML = `
     <div class="composer-agent-menu-title">切换 Agent</div>
     <div class="composer-agent-group-label">内置 Agent</div>
-    <div class="composer-agent-group">${builtinOptions}</div>
-    <div class="composer-agent-group-label">扮演角色</div>
-    ${characterOptions
-      ? `<div class="composer-agent-group">${characterOptions}</div>`
-      : '<p class="composer-agent-empty">角色库暂无扮演角色。</p>'}`;
+    <div class="composer-agent-group">${builtinOptions}</div>`;
 }
 
 function initComposerAgentSwitch() {
