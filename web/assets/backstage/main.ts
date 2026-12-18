@@ -192,6 +192,19 @@ type CharacterDraft = {
 
 const chars: { list: CharacterCard[]; card: CharacterDraft | null; selected: string } = { list: [], card: null, selected: "" };
 
+/** 演员记录里带 world_id，用它把「角色」挂回所属世界（角色卡本身跨世界复用）。 */
+const actorWorlds: Record<string, string> = {};
+
+async function loadActorWorlds() {
+  if (Object.keys(actorWorlds).length) return;
+  try {
+    const list = await getJSON<Array<{ id: string; world_id?: string }>>("api/actors");
+    for (const actor of list) if (actor.world_id) actorWorlds[actor.id] = actor.world_id;
+  } catch (err) {
+    console.warn("可选数据读取失败，角色暂不显示所属世界", err);
+  }
+}
+
 function characterForm(card: CharacterDraft) {
   const isNew = !card.id;
   const avatar = card.has_avatar && card.id
@@ -261,7 +274,7 @@ function renderCharacters(panel: HTMLElement) {
     ? list.map((item) => `
       <button class="bsx-row ${item.id === chars.selected ? "active" : ""}" type="button" data-char="${esc(item.id)}">
         <span class="bsx-avatar" data-role="char-row-avatar">${item.has_avatar ? `<img src="${esc(characterAvatarUrl(item.id))}" alt="">` : esc(firstChar(item.name))}</span>
-        <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc((item.tags || []).slice(0, 3).join(" · ") || item.id)}</small></span>
+        <span class="bsx-row-text"><b>${esc(item.name || item.id)}</b><small>${esc([actorWorlds[item.id], ...(item.tags || []).slice(0, 2)].filter(Boolean).join(" · ") || item.id)}</small></span>
       </button>`).join("")
     : empty("还没有角色", "去设定师「成团」生成第一组，或从角色卡导入；新建后会在左侧出现。");
   const detail = chars.card
@@ -270,7 +283,7 @@ function renderCharacters(panel: HTMLElement) {
   panel.innerHTML = shell({
     kicker: "Under World",
     title: "角色",
-    count: `${list.length} 张`,
+    count: `${list.length} 张 · ${new Set(list.map((item) => actorWorlds[item.id]).filter(Boolean)).size} 个世界`,
     rows,
     detail,
   });
@@ -292,6 +305,7 @@ function updateCharacterAvatarVisuals(panel: HTMLElement, id: string, hasAvatar:
 
 async function loadCharacters(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取角色库…</div>`;
+  await loadActorWorlds();
   chars.list = await getJSON<CharacterCard[]>("api/characters");
   if (chars.card && !chars.list.some((item) => item.id === chars.card!.id)) chars.card = null;
   if (!chars.card && chars.list.length) {
