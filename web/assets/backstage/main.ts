@@ -236,19 +236,7 @@ function characterForm(card: CharacterDraft) {
           ${field("备选开场（每行一条）", "alternate_greetings_text", (card.alternate_greetings || []).join("\n"), { textarea: true, rows: 3 })}
           ${field("群专用开场（每行一条）", "group_only_greetings_text", (card.group_only_greetings || []).join("\n"), { textarea: true, rows: 3 })}
           ${field("对话示例", "mes_example", card.mes_example, { textarea: true, rows: 4 })}
-          ${field("作者注", "creator_notes", card.creator_notes, { textarea: true, rows: 3 })}
-        </div>
-      </details>
-      <details class="bsx-more">
-        <summary>兼容与脚本：酒馆角色卡扩展字段</summary>
-        <div class="bsx-more-body">
-          <div class="bsx-grid">
-            ${field("创作者", "creator", card.creator)}
-            ${field("版本", "character_version", card.character_version)}
-          </div>
-          ${field("内嵌世界书 JSON（entries 数组）", "character_book_json", card.character_book ? JSON.stringify(card.character_book, null, 2) : "", { textarea: true, rows: 4 })}
-          ${field("正则脚本 JSON 数组（find / replace / enabled / placement / minDepth / maxDepth / runOnEdit / promptOnly）", "regex_scripts_json", JSON.stringify(card.regex_scripts || [], null, 2), { textarea: true, rows: 4 })}
-          ${field("深度提示 JSON（depth / prompt / role）", "depth_prompt_json", card.depth_prompt ? JSON.stringify(card.depth_prompt, null, 2) : "", { textarea: true, rows: 3 })}
+          ${field("补充说明", "creator_notes", card.creator_notes, { textarea: true, rows: 3 })}
         </div>
       </details>
     </form>`;
@@ -376,24 +364,14 @@ function bindCharacters(panel: HTMLElement) {
     event.preventDefault();
     const data = new FormData(form);
     const card: Record<string, unknown> = { ...chars.card };
-    for (const key of ["name", "creator", "character_version", "description", "personality", "scenario", "first_mes", "mes_example", "creator_notes", "system_prompt", "post_history_instructions"]) {
-      card[key] = String(data.get(key) ?? "");
+    for (const key of ["name", "description", "personality", "scenario", "first_mes", "mes_example", "creator_notes", "system_prompt", "post_history_instructions"]) {
+      if (data.has(key)) card[key] = String(data.get(key) ?? "");
     }
     card.tags = String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean);
     card.voice = String(data.get("voice") || "").trim() || null;
     try {
-      card.alternate_greetings = linesOf(data.get("alternate_greetings_text"));
-      card.group_only_greetings = linesOf(data.get("group_only_greetings_text"));
-      card.character_book = jsonOf(data.get("character_book_json"), null) as Record<string, unknown> | null;
-      card.regex_scripts = jsonOf(data.get("regex_scripts_json"), []) as unknown[];
-      card.depth_prompt = jsonOf(data.get("depth_prompt_json"), null) as DepthPrompt | null;
-      if (card.character_book !== null && (typeof card.character_book !== "object" || Array.isArray(card.character_book))) {
-        throw new Error("内嵌世界书必须是 JSON 对象");
-      }
-      if (!Array.isArray(card.regex_scripts)) throw new Error("正则脚本必须是 JSON 数组");
-      if (card.depth_prompt !== null && (typeof card.depth_prompt !== "object" || Array.isArray(card.depth_prompt))) {
-        throw new Error("深度提示必须是 JSON 对象");
-      }
+      if (data.has("alternate_greetings_text")) card.alternate_greetings = linesOf(data.get("alternate_greetings_text"));
+      if (data.has("group_only_greetings_text")) card.group_only_greetings = linesOf(data.get("group_only_greetings_text"));
       delete card.has_avatar;
       const id = typeof card.id === "string" ? card.id : "";
       const saved = id
