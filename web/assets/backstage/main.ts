@@ -11,7 +11,7 @@ import {
   withToken,
   toast,
 } from "./core.ts";
-import { SCOPE_EVENT, currentWorld, inWorld, loadOwnerWorlds, loadWorldNames, renderWorldScope, rowsByWorld } from "./scope.ts";
+import { SCOPE_EVENT, currentWorld, inWorld, loadOwnerWorlds, loadWorldNames, ownerWorld, renderWorldScope, rowsByWorld } from "./scope.ts";
 import { assetUrl, downloadFile, errorMessage } from "../shared.ts";
 import { askConfirm, askText } from "../dialog-overlay.ts";
 import {
@@ -622,6 +622,16 @@ const memory: {
   showGraph: boolean;
 } = { scopes: [], scope: null, records: [], record: null, isNew: false, status: "", graph: null, showGraph: false };
 
+/// 记忆作用域归到哪个世界：优先看 scope.world_id，其次跟随群像 / 角色的世界。
+function memoryScopeWorld(scope: MemoryScope | null | undefined): string {
+  if (!scope) return "";
+  const direct = String(scope.world_id || "");
+  if (direct) return direct;
+  if (scope.group_id) return ownerWorld("group", String(scope.group_id));
+  if (scope.character_id) return ownerWorld("character", String(scope.character_id));
+  return "";
+}
+
 function memoryQuery(scope: MemoryScope) {
   const params = new URLSearchParams();
   params.set("scope_type", scope.type);
@@ -729,14 +739,16 @@ function renderMemoryGraph(data: MemoryGraphData) {
 }
 
 function renderMemory(panel: HTMLElement) {
-  const scopes = memory.scopes || [];
+  const scopes = (memory.scopes || []).filter((item) => inWorld(memoryScopeWorld(item.scope)));
   const scopeRows = scopes.length
-    ? scopes.map((item) => `
+    ? rowsByWorld(scopes, (item) => memoryScopeWorld(item.scope), (item) => `
       <button class="bsx-row ${memory.scope && JSON.stringify(item.scope) === JSON.stringify(memory.scope) ? "active" : ""}" type="button" data-mem-scope="${esc(JSON.stringify(item.scope))}">
         <span class="bsx-avatar">${esc(firstChar(memoryScopeLabel(item)))}</span>
         <span class="bsx-row-text"><b>${esc(memoryScopeLabel(item))}</b><small>${esc(item.owner || "")} · ${esc(String(item.count ?? 0))} 条</small></span>
-      </button>`).join("")
-    : empty("暂无记忆作用域", "先在会话里聊几句，记忆会按作用域出现在这里。");
+      </button>`)
+    : currentWorld()
+      ? empty(`${currentWorld()} 还没有记忆作用域`, "记忆跟着会话走；切换「全部世界」能看到其它世界，或回舞台聊几句再回来。")
+      : empty("暂无记忆作用域", "先在会话里聊几句，记忆会按作用域出现在这里。");
   const records = memory.records || [];
   const recordCards = records.length
     ? records.map((item) => `
@@ -762,7 +774,13 @@ function renderMemory(panel: HTMLElement) {
     ${memory.showGraph && memory.graph ? renderMemoryGraph(memory.graph) : ""}
     <div class="bsx-cards">${recordCards}</div>
     ${form}`;
-  panel.innerHTML = shell({ kicker: "Memory", title: "记忆库", count: `${records.length} 条`, rows: scopeRows, detail });
+  panel.innerHTML = shell({
+    kicker: "Under World",
+    title: "记忆",
+    count: currentWorld() ? `${records.length} 条 · ${currentWorld()}` : `${records.length} 条`,
+    rows: scopeRows,
+    detail,
+  });
 }
 
 function memoryForm(record: MemoryRecord, isNew: boolean) {
@@ -806,9 +824,14 @@ function memoryForm(record: MemoryRecord, isNew: boolean) {
 
 async function loadMemory(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取记忆库…</div>`;
+  await loadOwnerWorlds();
   const overview = await getJSON<{ scopes?: MemoryScopeSummary[] }>("api/memory/overview?all=true");
   memory.scopes = overview.scopes || [];
-  if (!memory.scope && memory.scopes.length) memory.scope = memory.scopes[0].scope;
+  const visible = memory.scopes.filter((item) => inWorld(memoryScopeWorld(item.scope)));
+  const currentVisible = memory.scope
+    ? visible.some((item) => JSON.stringify(item.scope) === JSON.stringify(memory.scope))
+    : false;
+  if (!currentVisible) memory.scope = visible.length ? visible[0].scope : null;
   if (!memory.scope) {
     memory.records = [];
     renderMemory(panel);
