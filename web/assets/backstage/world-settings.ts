@@ -401,7 +401,7 @@ function detailHtml(): string {
   const scopeWorld = currentWorld() || lore.worlds[0];
   return `${viewTabs}
     <div class="bsx-detail-head">
-      <div><h3>设定库</h3><span class="sub">当前世界：${esc(scopeWorld)} · 物品 / 势力 / 国家 / 历史 / 规则 / 种族 / 职业 / 关系</span></div>
+      <div><h3>设定库</h3><span class="sub">当前世界：${esc(scopeWorld)} · 物品 / 势力 / 国家 / 地点 / 历史 / 规则 / 种族 / 职业 / 关系</span></div>
       <div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="lore-new">新建设定</button></div>
     </div>
     <p class="bsx-note">选择左侧条目编辑；新建会写进当前世界的世界书，和世界书条目共用数据。</p>`;

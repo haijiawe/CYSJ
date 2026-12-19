@@ -109,10 +109,11 @@ pub struct WorldRelation {
 }
 
 /// 后台「设定」分类的稳定键与显示名；前端顺序与文案以此为准。
-pub const WORLD_ENTRY_KINDS: [(&str, &str); 9] = [
+pub const WORLD_ENTRY_KINDS: [(&str, &str); 10] = [
     ("item", "物品"),
     ("faction", "势力"),
     ("nation", "国家"),
+    ("location", "地点"),
     ("event", "历史事件"),
     ("rule", "规则体系"),
     ("race", "种族生物"),

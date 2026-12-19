@@ -4,6 +4,7 @@ export const LORE_KINDS = [
   { key: "item", label: "物品" },
   { key: "faction", label: "势力" },
   { key: "nation", label: "国家" },
+  { key: "location", label: "地点" },
   { key: "event", label: "历史事件" },
   { key: "rule", label: "规则体系" },
   { key: "race", label: "种族生物" },
