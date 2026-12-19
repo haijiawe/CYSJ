@@ -201,39 +201,32 @@ function formatModelContext(entry: { context_length?: number | null; context_win
 
 const MIXED_MODEL_VALUE = "__mixed__";
 
-function sceneModelOptionsHtml(selected: string) {
+function sceneChatModelListHtml(selected: string) {
   const models = Array.isArray(state.modelCatalog) ? state.modelCatalog : [];
-  const known = models.some((entry) => entry.id === selected);
   const globalName = shortModelLabel(state.server?.model || state.modelCatalogCurrent || "");
-  const options: string[] = [
-    `<option value=""${selected ? "" : " selected"}>跟随全局${globalName ? ` · ${escapeHtml(globalName)}` : ""}</option>`,
+  const item = (value: string, title: string, sub: string, active: boolean) => {
+    const search = `${title} ${sub} ${value}`.toLowerCase();
+    return `<button type="button" class="composer-menu-item scene-chat-model-item" role="option" aria-selected="${active ? "true" : "false"}" data-composer-model="${escapeAttr(value)}" data-model-search="${escapeAttr(search)}">
+      <span><b>${escapeHtml(title)}</b>${sub ? `<small>${escapeHtml(sub)}</small>` : ""}</span>
+      <span class="check" aria-hidden="true">✓</span>
+    </button>`;
+  };
+  const buttons: string[] = [
+    item("", `跟随全局${globalName ? ` · ${globalName}` : ""}`, "使用服务器默认模型", !selected),
   ];
-  if (selected === MIXED_MODEL_VALUE) {
-    options.push(`<option value="${MIXED_MODEL_VALUE}" selected>当前角色模型不一致，选择后将统一</option>`);
-  } else if (selected && !known) {
-    options.push(`<option value="${escapeAttr(selected)}" selected>${escapeHtml(selected)}（当前手填）</option>`);
-  }
-  const grouped = new Map<string, typeof models>();
+  const seen = new Set<string>(["", selected]);
   for (const entry of models) {
     const id = String(entry?.id || "").trim();
-    if (!id) continue;
-    const slash = id.indexOf("/");
-    const group = slash > 0 ? id.slice(0, slash) : "模型";
-    const list = grouped.get(group) || [];
-    list.push(entry);
-    grouped.set(group, list);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const name = entry.display_name && entry.display_name !== id ? String(entry.display_name) : shortModelLabel(id);
+    const ctx = formatModelContext(entry);
+    buttons.push(item(id, name, `${id}${ctx ? ` · ${ctx}` : ""}`, id === selected));
   }
-  for (const [group, entries] of [...grouped.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const rows = entries.map((entry) => {
-      const id = String(entry.id || "");
-      const ctx = formatModelContext(entry);
-      const name = entry.display_name && entry.display_name !== id ? ` · ${entry.display_name}` : "";
-      const label = `${id}${name}${ctx ? ` · ${ctx}` : ""}`;
-      return `<option value="${escapeAttr(id)}"${id === selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
-    }).join("");
-    options.push(`<optgroup label="${escapeAttr(group)}">${rows}</optgroup>`);
+  if (selected && !models.some((entry) => entry.id === selected)) {
+    buttons.push(item(selected, shortModelLabel(selected), `${selected}（当前配置）`, true));
   }
-  return options.join("");
+  return buttons.join("");
 }
 
 function sceneChatModelValue() {
@@ -246,15 +239,19 @@ function sceneChatModelValue() {
 function sceneModelMenuHtml() {
   const ids = sceneCastIds();
   const selected = sceneChatModelValue();
-  const disabled = ids.length ? "" : " disabled";
-  const select = `<select id="sceneChatModel" class="scene-chat-model-select" aria-label="当前对话模型"${disabled}>${sceneModelOptionsHtml(selected)}</select>`;
+  const mixed = selected === MIXED_MODEL_VALUE;
   const note = state.modelCatalog?.length
     ? "为当前对话统一选择模型；单个角色模型请在后台「角色」页设置。"
     : "上游模型目录暂时为空，正在尝试重新读取；也可以先跟随全局。";
+  const body = ids.length
+    ? `${mixed ? '<p class="composer-menu-note scene-model-mixed">当前角色模型不一致，选择后将统一。</p>' : ""}
+      <input type="search" class="scene-model-search" id="sceneModelSearch" placeholder="搜索模型…" aria-label="搜索模型" autocomplete="off">
+      <div class="scene-chat-model-list" role="listbox" aria-label="对话模型">${sceneChatModelListHtml(mixed ? "" : selected)}</div>`
+    : '<p class="composer-menu-note">先选择一个场景或角色，再选择模型。</p>';
   return `
     <div class="composer-menu-head">对话模型</div>
     <p class="composer-menu-note">${note}</p>
-    <div class="scene-model-list">${ids.length ? select : '<p class="composer-menu-note">先选择一个场景或角色，再选择模型。</p>'}</div>`;
+    <div class="scene-model-list">${body}</div>`;
 }
 
 export function syncSceneModelLabel() {
@@ -502,6 +499,12 @@ function handleMenuClick(event: MouseEvent) {
   if (!(event.target instanceof Element)) return;
   const target = event.target.closest("button");
   if (!target) return;
+  if (target.dataset.composerModel !== undefined) {
+    const value = target.dataset.composerModel || "";
+    closeMenu();
+    void saveSceneChatModel(value);
+    return;
+  }
   if (target.dataset.expressionStyle) {
     if (target.dataset.expressionStyle === "emoji" || target.dataset.expressionStyle === "kaomoji") {
       setExpressionStyle(target.dataset.expressionStyle);
@@ -583,11 +586,15 @@ export function initComposerControls() {
     openMenu("model", modelButton as HTMLElement);
   });
   menu.addEventListener("click", handleMenuClick);
-  menu.addEventListener("change", (event: Event) => {
+  menu.addEventListener("input", (event: Event) => {
     const target = event.target;
-    if (!(target instanceof HTMLSelectElement)) return;
-    if (target.id !== "sceneChatModel") return;
-    void saveSceneChatModel(target.value);
+    if (!(target instanceof HTMLInputElement) || target.id !== "sceneModelSearch") return;
+    const query = target.value.trim().toLowerCase();
+    const items = menu.querySelectorAll<HTMLElement>(".scene-chat-model-item");
+    for (const item of items) {
+      const hit = !query || String(item.dataset.modelSearch || "").includes(query);
+      item.hidden = !hit;
+    }
   });
   document.addEventListener("pointerdown", (event: PointerEvent) => {
     if (menu.hidden) return;

@@ -385,8 +385,14 @@ a{color:inherit;text-decoration:none}
 .scene-model-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:10px}
 .scene-model-row select{width:100%;min-width:0;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:5px;background:rgba(0,0,0,.18);color:var(--ink);font:inherit;font-size:10px}
 .scene-model-row select:focus-visible{outline:0;border-color:var(--brass)}
-.scene-chat-model-select{width:100%;min-width:0;height:32px;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:rgba(0,0,0,.18);color:var(--ink);font:inherit;font-size:11px}
-.scene-chat-model-select:focus-visible{outline:0;border-color:var(--brass)}
+.scene-chat-model-list{display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto;padding-right:2px}
+.scene-model-search{width:100%;box-sizing:border-box;height:28px;margin:0 0 5px;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:rgba(0,0,0,.18);color:var(--ink);font:inherit;font-size:10px}
+.scene-model-search:focus-visible{outline:0;border-color:var(--brass)}
+.scene-chat-model-item[hidden]{display:none}
+.scene-chat-model-item[aria-selected="true"]{color:var(--ink);border-color:rgba(211,165,102,.5);background:rgba(211,165,102,.12)}
+.scene-chat-model-item[aria-selected="true"] .check{opacity:1}
+.scene-chat-model-item > span:first-child{min-width:0}
+.scene-chat-model-item b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .composer-menu-item{
   width:100%;display:flex;align-items:flex-start;gap:8px;padding:8px;border:1px solid transparent;
   border-radius:6px;color:var(--muted);background:transparent;text-align:left;font:inherit;cursor:pointer;

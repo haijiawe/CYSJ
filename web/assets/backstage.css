@@ -135,3 +135,25 @@
 .group-context-memory div span{display:inline-block;margin-right:6px;padding:1px 5px;border-radius:4px;background:rgba(211,165,102,.12);color:#c8a978;font-size:9px}
 .group-context-error{color:#d8998b}
 .member-tuning{flex-wrap:wrap}
+
+/* 角色模型：紧凑可搜索选择器，替代原生超长下拉 */
+.bsx-model-picker{position:relative;max-width:420px}
+.bsx-model-trigger{width:100%;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;height:34px;padding:0 10px;border:1px solid rgba(255,255,255,.12);border-radius:6px;background:rgba(0,0,0,.2);color:inherit;font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.bsx-model-trigger > span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bsx-model-trigger:hover,.bsx-model-trigger[aria-expanded="true"]{border-color:rgba(211,165,102,.55)}
+.bsx-model-trigger:focus-visible{outline:0;border-color:rgba(211,165,102,.75)}
+.bsx-model-caret{flex:0 0 auto;opacity:.6;font-size:11px}
+.bsx-model-pop{position:absolute;z-index:40;left:0;right:0;top:calc(100% + 6px);padding:6px;border:1px solid rgba(255,255,255,.16);border-radius:8px;background:#17141a;box-shadow:0 18px 40px rgba(0,0,0,.5)}
+.bsx-model-pop[hidden]{display:none}
+.bsx-model-search{width:100%;box-sizing:border-box;height:30px;margin:0 0 5px;padding:0 8px;border:1px solid rgba(255,255,255,.12);border-radius:5px;background:rgba(0,0,0,.25);color:inherit;font:inherit;font-size:12px}
+.bsx-model-search:focus-visible{outline:0;border-color:rgba(211,165,102,.7)}
+.bsx-model-list{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow:auto}
+.bsx-model-option[hidden]{display:none}
+.bsx-model-option{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 8px;border:1px solid transparent;border-radius:5px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.bsx-model-option:hover,.bsx-model-option:focus-visible{outline:0;border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.05)}
+.bsx-model-option.active{border-color:rgba(211,165,102,.5);background:rgba(211,165,102,.12)}
+.bsx-model-option-text{min-width:0;display:flex;flex-direction:column;gap:1px}
+.bsx-model-option-text b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600}
+.bsx-model-option-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.55;font-size:10px}
+.bsx-model-check{flex:0 0 auto;opacity:0;font-size:11px;color:#d3a566}
+.bsx-model-option.active .bsx-model-check{opacity:1}

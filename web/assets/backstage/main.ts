@@ -156,35 +156,55 @@ async function loadCharacterModelCatalog() {
   }
 }
 
-function characterModelOptionsHtml(selected: string) {
-  const models = characterModelCatalog.models;
-  const known = models.some((entry) => entry.id === selected);
-  const current = characterModelCatalog.current;
-  const out: string[] = [
-    `<option value=""${selected ? "" : " selected"}>跟随全局${current ? ` · ${esc(current)}` : ""}</option>`,
-  ];
-  if (selected && !known) {
-    out.push(`<option value="${esc(selected)}" selected>${esc(selected)}（当前配置）</option>`);
+function characterModelLabel(selected: string) {
+  if (!selected) {
+    return `跟随全局${characterModelCatalog.current ? ` · ${characterModelCatalog.current}` : ""}`;
   }
-  const grouped = new Map<string, ModelCatalogEntry[]>();
+  const entry = characterModelCatalog.models.find((item) => item.id === selected);
+  return entry?.display_name && entry.display_name !== selected ? `${entry.display_name}（${selected}）` : selected;
+}
+
+function characterModelPickerHtml(selected: string) {
+  const models = characterModelCatalog.models;
+  const current = characterModelCatalog.current;
+  const rows: string[] = [];
+  const option = (value: string, title: string, sub: string) => {
+    const active = value === selected;
+    const search = `${title} ${sub} ${value}`.toLowerCase();
+    return `<button type="button" class="bsx-model-option${active ? " active" : ""}" role="option" aria-selected="${active ? "true" : "false"}" data-char-model-option="${esc(value)}" data-model-search="${esc(search)}">
+      <span class="bsx-model-option-text"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>
+      <span class="bsx-model-check" aria-hidden="true">✓</span>
+    </button>`;
+  };
+  rows.push(option("", "跟随全局", current ? `使用全局演员模型 · ${current}` : "使用全局演员模型"));
+  const seen = new Set<string>(["", selected]);
   for (const entry of models) {
     const id = String(entry?.id || "").trim();
-    if (!id) continue;
-    const slash = id.indexOf("/");
-    const group = slash > 0 ? id.slice(0, slash) : "模型";
-    const list = grouped.get(group) || [];
-    list.push(entry);
-    grouped.set(group, list);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const name = entry.display_name && entry.display_name !== id ? String(entry.display_name) : id;
+    const ctxValue = Number(entry.context_length || entry.context_window || entry.max_input_tokens || 0);
+    const ctx = !Number.isFinite(ctxValue) || ctxValue <= 0
+      ? ""
+      : ctxValue >= 1_000_000
+        ? `${(ctxValue / 1_000_000).toFixed(ctxValue % 1_000_000 === 0 ? 0 : 1)}M`
+        : `${Math.round(ctxValue / 1_000)}K`;
+    rows.push(option(id, name, `${id}${ctx ? ` · ${ctx}` : ""}`));
   }
-  for (const [group, entries] of [...grouped.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const rows = entries.map((entry) => {
-      const id = String(entry.id || "");
-      const label = entry.display_name && entry.display_name !== id ? `${id} · ${entry.display_name}` : id;
-      return `<option value="${esc(id)}"${id === selected ? " selected" : ""}>${esc(label)}</option>`;
-    }).join("");
-    out.push(`<optgroup label="${esc(group)}">${rows}</optgroup>`);
+  if (selected && !models.some((entry) => entry.id === selected)) {
+    rows.push(option(selected, selected, "当前配置"));
   }
-  return out.join("");
+  return `<div class="bsx-model-picker" data-role="char-model-picker">
+    <input type="hidden" name="actor_model" value="${esc(selected)}" data-role="char-model-value">
+    <button type="button" class="bsx-model-trigger" data-act="char-model-toggle" aria-haspopup="listbox" aria-expanded="false">
+      <span data-role="char-model-label">${esc(characterModelLabel(selected))}</span>
+      <span class="bsx-model-caret" aria-hidden="true">⌄</span>
+    </button>
+    <div class="bsx-model-pop" hidden data-role="char-model-pop">
+      <input type="search" class="bsx-model-search" placeholder="搜索模型…" aria-label="搜索模型" autocomplete="off" data-role="char-model-search">
+      <div class="bsx-model-list" role="listbox" aria-label="角色模型">${rows.join("")}</div>
+    </div>
+  </div>`;
 }
 
 interface CharacterCustomFieldRow {
@@ -255,7 +275,7 @@ function characterForm(card: CharacterDraft) {
         ${field("标签（逗号分隔）", "tags", (card.tags || []).join(", "))}
       </div>
       <div class="bsx-field"><label for="bsx-character-voice">朗读音色</label><select id="bsx-character-voice" name="voice">${voiceOptions(card.voice || "")}</select></div>
-      <div class="bsx-field"><label for="bsx-character-model">角色模型</label><select id="bsx-character-model" name="actor_model">${characterModelOptionsHtml(actorModel)}</select></div>
+      <div class="bsx-field"><label>角色模型</label>${characterModelPickerHtml(actorModel)}</div>
       ${field("描述", "description", card.description, { textarea: true, rows: 4 })}
       ${field("人格", "personality", card.personality, { textarea: true, rows: 3 })}
       ${field("场景", "scenario", card.scenario, { textarea: true, rows: 3 })}
@@ -401,6 +421,46 @@ function bindCharacters(panel: HTMLElement) {
   panel.dataset.bound = "1";
   panel.addEventListener("click", async (event: MouseEvent) => {
     const target = event.target as HTMLElement;
+    const modelOption = target.closest<HTMLElement>("[data-char-model-option]");
+    if (modelOption) {
+      const picker = modelOption.closest<HTMLElement>("[data-role='char-model-picker']");
+      if (picker) {
+        const value = modelOption.dataset.charModelOption || "";
+        const input = picker.querySelector<HTMLInputElement>("[data-role='char-model-value']");
+        const label = picker.querySelector<HTMLElement>("[data-role='char-model-label']");
+        const pop = picker.querySelector<HTMLElement>("[data-role='char-model-pop']");
+        const trigger = picker.querySelector<HTMLElement>("[data-act='char-model-toggle']");
+        if (input) input.value = value;
+        if (label) label.textContent = characterModelLabel(value);
+        for (const item of picker.querySelectorAll<HTMLElement>("[data-char-model-option]")) {
+          const active = (item.dataset.charModelOption || "") === value;
+          item.classList.toggle("active", active);
+          item.setAttribute("aria-selected", active ? "true" : "false");
+        }
+        if (pop) pop.hidden = true;
+        if (trigger) trigger.setAttribute("aria-expanded", "false");
+      }
+      return;
+    }
+    const modelToggle = target.closest<HTMLElement>("[data-act='char-model-toggle']");
+    if (modelToggle) {
+      const picker = modelToggle.closest<HTMLElement>("[data-role='char-model-picker']");
+      const pop = picker?.querySelector<HTMLElement>("[data-role='char-model-pop']");
+      if (picker && pop) {
+        const open = pop.hidden;
+        pop.hidden = !open;
+        modelToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) {
+          const search = pop.querySelector<HTMLInputElement>("[data-role='char-model-search']");
+          if (search) {
+            search.value = "";
+            for (const item of pop.querySelectorAll<HTMLElement>("[data-char-model-option]")) item.hidden = false;
+            search.focus();
+          }
+        }
+      }
+      return;
+    }
     const viewButton = target.closest<HTMLElement>("[data-char-view]");
     if (viewButton && panel.contains(viewButton)) {
       const nextView = viewButton.dataset.charView;
@@ -474,6 +534,22 @@ function bindCharacters(panel: HTMLElement) {
         toast(errorMessage(err), true);
       }
     }
+  });
+  panel.addEventListener("input", (event: Event) => {
+    const search = (event.target as HTMLElement).closest<HTMLInputElement>('[data-role="char-model-search"]');
+    if (!search) return;
+    const picker = search.closest<HTMLElement>('[data-role="char-model-picker"]');
+    if (!picker) return;
+    const query = search.value.trim().toLowerCase();
+    for (const item of picker.querySelectorAll<HTMLElement>("[data-char-model-option]")) {
+      item.hidden = !!query && !String(item.dataset.modelSearch || "").includes(query);
+    }
+  });
+  document.addEventListener("click", (event: MouseEvent) => {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest("[data-role='char-model-picker']")) return;
+    for (const pop of panel.querySelectorAll<HTMLElement>('[data-role="char-model-pop"]')) pop.hidden = true;
+    for (const trigger of panel.querySelectorAll<HTMLElement>("[data-act='char-model-toggle']")) trigger.setAttribute("aria-expanded", "false");
   });
   panel.addEventListener("change", async (event: Event) => {
     const input = (event.target as HTMLElement).closest<HTMLInputElement>('[data-role="char-avatar-input"]');
