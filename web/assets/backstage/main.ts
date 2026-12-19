@@ -68,9 +68,11 @@ import {
   bindScene,
 } from "./scene-panel.ts";
 import type {
+  ActorRecord,
   CharacterCard,
   DepthPrompt,
   GroupRecord,
+  ModelCatalogEntry,
   QuickReply,
   WorldRecord,
 } from "../app/types.ts";
@@ -127,15 +129,62 @@ const chars: { list: CharacterCard[]; card: CharacterDraft | null; selected: str
 
 /** 演员记录里带 world_id，用它把「角色」挂回所属世界（角色卡本身跨世界复用）。 */
 const actorWorlds: Record<string, string> = {};
+const actorRecords: Record<string, ActorRecord> = {};
+const characterModelCatalog: { models: ModelCatalogEntry[]; current: string } = { models: [], current: "" };
 
 async function loadActorWorlds() {
   if (Object.keys(actorWorlds).length) return;
   try {
-    const list = await getJSON<Array<{ id: string; world_id?: string }>>("api/actors");
-    for (const actor of list) if (actor.world_id) actorWorlds[actor.id] = actor.world_id;
+    const list = await getJSON<ActorRecord[]>("api/actors");
+    for (const actor of list) {
+      actorRecords[actor.id] = actor;
+      if (actor.world_id) actorWorlds[actor.id] = actor.world_id;
+    }
   } catch (err) {
     console.warn("可选数据读取失败，角色暂不显示所属世界", err);
   }
+}
+
+async function loadCharacterModelCatalog() {
+  if (characterModelCatalog.models.length) return;
+  try {
+    const data = await getJSON<{ models?: ModelCatalogEntry[]; current?: string }>("api/models");
+    characterModelCatalog.models = Array.isArray(data.models) ? data.models : [];
+    characterModelCatalog.current = String(data.current || "");
+  } catch (err) {
+    console.warn("模型目录读取失败，角色模型暂只显示跟随全局", err);
+  }
+}
+
+function characterModelOptionsHtml(selected: string) {
+  const models = characterModelCatalog.models;
+  const known = models.some((entry) => entry.id === selected);
+  const current = characterModelCatalog.current;
+  const out: string[] = [
+    `<option value=""${selected ? "" : " selected"}>跟随全局${current ? ` · ${esc(current)}` : ""}</option>`,
+  ];
+  if (selected && !known) {
+    out.push(`<option value="${esc(selected)}" selected>${esc(selected)}（当前配置）</option>`);
+  }
+  const grouped = new Map<string, ModelCatalogEntry[]>();
+  for (const entry of models) {
+    const id = String(entry?.id || "").trim();
+    if (!id) continue;
+    const slash = id.indexOf("/");
+    const group = slash > 0 ? id.slice(0, slash) : "模型";
+    const list = grouped.get(group) || [];
+    list.push(entry);
+    grouped.set(group, list);
+  }
+  for (const [group, entries] of [...grouped.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const rows = entries.map((entry) => {
+      const id = String(entry.id || "");
+      const label = entry.display_name && entry.display_name !== id ? `${id} · ${entry.display_name}` : id;
+      return `<option value="${esc(id)}"${id === selected ? " selected" : ""}>${esc(label)}</option>`;
+    }).join("");
+    out.push(`<optgroup label="${esc(group)}">${rows}</optgroup>`);
+  }
+  return out.join("");
 }
 
 interface CharacterCustomFieldRow {
@@ -175,6 +224,7 @@ function characterForm(card: CharacterDraft) {
   const isNew = !card.id;
   const profile = card.profile || {};
   const customRows = characterCustomFields(card);
+  const actorModel = card.id ? String(actorRecords[card.id]?.model || "").trim() : "";
   const avatar = card.has_avatar && card.id
     ? `<img src="${esc(characterAvatarUrl(card.id))}" alt="">`
     : esc(firstChar(card.name));
@@ -205,6 +255,7 @@ function characterForm(card: CharacterDraft) {
         ${field("标签（逗号分隔）", "tags", (card.tags || []).join(", "))}
       </div>
       <div class="bsx-field"><label for="bsx-character-voice">朗读音色</label><select id="bsx-character-voice" name="voice">${voiceOptions(card.voice || "")}</select></div>
+      <div class="bsx-field"><label for="bsx-character-model">角色模型</label><select id="bsx-character-model" name="actor_model">${characterModelOptionsHtml(actorModel)}</select></div>
       ${field("描述", "description", card.description, { textarea: true, rows: 4 })}
       ${field("人格", "personality", card.personality, { textarea: true, rows: 3 })}
       ${field("场景", "scenario", card.scenario, { textarea: true, rows: 3 })}
@@ -330,7 +381,7 @@ function updateCharacterAvatarVisuals(panel: HTMLElement, id: string, hasAvatar:
 
 async function loadCharacters(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取角色库…</div>`;
-  await loadActorWorlds();
+  await Promise.all([loadActorWorlds(), loadCharacterModelCatalog()]);
   chars.list = await getJSON<CharacterCard[]>("api/characters");
   if (chars.card && !chars.list.some((item) => item.id === chars.card!.id)) chars.card = null;
   if (!chars.card && chars.list.length) {
@@ -442,6 +493,7 @@ function bindCharacters(panel: HTMLElement) {
     }
     card.tags = String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean);
     card.voice = String(data.get("voice") || "").trim() || null;
+    const actorModel = String(data.get("actor_model") || "").trim();
     const profile: Record<string, unknown> = { ...(card.profile as Record<string, unknown> | undefined) };
     for (const key of ["gender", "age", "species", "occupation", "appearance", "values", "goals", "fears", "secrets"]) {
       if (data.has(`profile-${key}`)) profile[key] = String(data.get(`profile-${key}`) ?? "").trim();
@@ -474,6 +526,21 @@ function bindCharacters(panel: HTMLElement) {
         : await postJSON<CharacterDraft>("api/characters", card);
       chars.card = saved;
       chars.selected = saved.id || "";
+      if (saved.id) {
+        const existingActor = actorRecords[saved.id] || {};
+        try {
+          const savedActor = await putJSON<ActorRecord>(`api/actors/${encodeURIComponent(saved.id)}`, {
+            ...existingActor,
+            id: saved.id,
+            kind: existingActor.kind || "character",
+            display_name: existingActor.display_name || saved.name || saved.id,
+            model: actorModel || null,
+          });
+          actorRecords[saved.id] = savedActor;
+        } catch (err) {
+          toast(`角色已保存，但角色模型保存失败：${errorMessage(err)}`, true);
+        }
+      }
       await loadCharacters(panel);
       toast("角色已保存");
     } catch (err) {

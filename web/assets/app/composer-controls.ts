@@ -199,6 +199,8 @@ function formatModelContext(entry: { context_length?: number | null; context_win
   return `${Math.round(value / 1_000)}K`;
 }
 
+const MIXED_MODEL_VALUE = "__mixed__";
+
 function sceneModelOptionsHtml(selected: string) {
   const models = Array.isArray(state.modelCatalog) ? state.modelCatalog : [];
   const known = models.some((entry) => entry.id === selected);
@@ -206,7 +208,9 @@ function sceneModelOptionsHtml(selected: string) {
   const options: string[] = [
     `<option value=""${selected ? "" : " selected"}>跟随全局${globalName ? ` · ${escapeHtml(globalName)}` : ""}</option>`,
   ];
-  if (selected && !known) {
+  if (selected === MIXED_MODEL_VALUE) {
+    options.push(`<option value="${MIXED_MODEL_VALUE}" selected>当前角色模型不一致，选择后将统一</option>`);
+  } else if (selected && !known) {
     options.push(`<option value="${escapeAttr(selected)}" selected>${escapeHtml(selected)}（当前手填）</option>`);
   }
   const grouped = new Map<string, typeof models>();
@@ -232,27 +236,25 @@ function sceneModelOptionsHtml(selected: string) {
   return options.join("");
 }
 
+function sceneChatModelValue() {
+  const ids = sceneCastIds();
+  if (!ids.length) return "";
+  const models = ids.map((id) => String(actorForCast(id)?.model || "").trim());
+  return models.every((model) => model === models[0]) ? models[0] : MIXED_MODEL_VALUE;
+}
+
 function sceneModelMenuHtml() {
   const ids = sceneCastIds();
-  const names = new Map((state.characters || []).map((card) => [card.id, card.name || card.id]));
-  const rows = ids.length
-    ? ids.map((id) => {
-      const actor = actorForCast(id);
-      const name = actor?.display_name || names.get(id) || id;
-      const selected = String(actor?.model || "").trim();
-      return `<label class="scene-model-row">
-        <span class="scene-model-name" title="${escapeAttr(name)}">${escapeHtml(name)}</span>
-        <select data-scene-actor-model="${escapeAttr(id)}" aria-label="${escapeAttr(name)} 的模型">${sceneModelOptionsHtml(selected)}</select>
-      </label>`;
-    }).join("")
-    : '<p class="composer-menu-note">先选择一个场景或角色，再设置模型。</p>';
+  const selected = sceneChatModelValue();
+  const disabled = ids.length ? "" : " disabled";
+  const select = `<select id="sceneChatModel" class="scene-chat-model-select" aria-label="当前对话模型"${disabled}>${sceneModelOptionsHtml(selected)}</select>`;
   const note = state.modelCatalog?.length
-    ? "每个角色独立选模型；留空跟随全局演员模型。"
+    ? "为当前对话统一选择模型；单个角色模型请在后台「角色」页设置。"
     : "上游模型目录暂时为空，正在尝试重新读取；也可以先跟随全局。";
   return `
-    <div class="composer-menu-head">本场模型</div>
+    <div class="composer-menu-head">对话模型</div>
     <p class="composer-menu-note">${note}</p>
-    <div class="scene-model-list">${rows}</div>`;
+    <div class="scene-model-list">${ids.length ? select : '<p class="composer-menu-note">先选择一个场景或角色，再选择模型。</p>'}</div>`;
 }
 
 export function syncSceneModelLabel() {
@@ -260,53 +262,55 @@ export function syncSceneModelLabel() {
   const label = $("#sceneModelLabel");
   if (!btn || !label) return;
   const ids = sceneCastIds();
-  const models = ids.map((id) => String(actorForCast(id)?.model || "").trim());
+  const value = ids.length ? sceneChatModelValue() : "";
   let text = "模型";
   if (!ids.length) {
     text = "模型 · 未选场景";
-  } else if (ids.length === 1) {
-    text = `模型 · ${models[0] ? shortModelLabel(models[0]) : "跟随全局"}`;
+  } else if (value === MIXED_MODEL_VALUE) {
+    text = "模型 · 多模型";
   } else {
-    const unique = new Set(models);
-    text = unique.size === 1
-      ? `模型 · ${models[0] ? shortModelLabel(models[0]) : "跟随全局"}`
-      : `模型 · 分角色(${ids.length})`;
+    text = `模型 · ${value ? shortModelLabel(value) : "跟随全局"}`;
   }
   label.textContent = text;
-  btn.title = ids.length > 1
-    ? "为当前场景的每个角色分别设置模型"
-    : "设置当前角色使用的模型";
+  btn.title = "为当前对话选择模型";
 }
 
-async function saveSceneActorModel(actorId: string, value: string) {
-  const existing = actorForCast(actorId);
+async function saveSceneChatModel(value: string) {
+  const ids = sceneCastIds();
+  if (!ids.length) return;
+  const model = value === MIXED_MODEL_VALUE ? "" : String(value || "").trim();
   const names = new Map((state.characters || []).map((card) => [card.id, card.name || card.id]));
-  const payload = {
-    ...(existing || {}),
-    id: actorId,
-    kind: existing?.kind || "character",
-    display_name: existing?.display_name || names.get(actorId) || actorId,
-    model: String(value || "").trim() || null,
-  };
   try {
-    const saved = await putJSON(`api/actors/${encodeURIComponent(actorId)}`, payload);
-    const index = (state.actors || []).findIndex((actor) => actor.id === actorId);
-    if (index >= 0) state.actors[index] = saved;
-    else state.actors = [...(state.actors || []), saved];
-    if (state.actor?.id === actorId) state.actor = saved;
+    const savedActors = await Promise.all(ids.map(async (actorId) => {
+      const existing = actorForCast(actorId);
+      const payload = {
+        ...(existing || {}),
+        id: actorId,
+        kind: existing?.kind || "character",
+        display_name: existing?.display_name || names.get(actorId) || actorId,
+        model: model || null,
+      };
+      const saved = await putJSON(`api/actors/${encodeURIComponent(actorId)}`, payload);
+      const index = (state.actors || []).findIndex((actor) => actor.id === actorId);
+      if (index >= 0) state.actors[index] = saved;
+      else state.actors = [...(state.actors || []), saved];
+      if (state.actor?.id === actorId) state.actor = saved;
+      return saved;
+    }));
     syncSceneModelLabel();
     const menu = $("#composerMenu");
     if (menu && activeKind === "model") {
       menu.innerHTML = sceneModelMenuHtml();
       positionMenu();
     }
-    if (state.character?.id === actorId) {
+    if (state.character?.id && ids.includes(state.character.id)) {
       const { renderCharacterInspector } = await import("./inspector.ts");
       renderCharacterInspector();
     }
-    toast(`已更新 ${saved.display_name || actorId} 的模型`);
+    toast(model ? `已为当前对话选择模型：${shortModelLabel(model)}` : "已恢复跟随全局模型");
+    void savedActors;
   } catch (err: unknown) {
-    toast(`保存角色模型失败：${errorMessage(err)}`, true);
+    toast(`保存对话模型失败：${errorMessage(err)}`, true);
     const menu = $("#composerMenu");
     if (menu && activeKind === "model") {
       menu.innerHTML = sceneModelMenuHtml();
@@ -582,9 +586,8 @@ export function initComposerControls() {
   menu.addEventListener("change", (event: Event) => {
     const target = event.target;
     if (!(target instanceof HTMLSelectElement)) return;
-    const actorId = target.dataset.sceneActorModel || "";
-    if (!actorId) return;
-    void saveSceneActorModel(actorId, target.value);
+    if (target.id !== "sceneChatModel") return;
+    void saveSceneChatModel(target.value);
   });
   document.addEventListener("pointerdown", (event: PointerEvent) => {
     if (menu.hidden) return;
