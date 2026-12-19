@@ -1529,6 +1529,7 @@ export async function groupMessageAction(action: string, index: number) {
   const current = at >= 0 ? state.groupChat?.messages?.[at] : undefined;
   if (!current) return;
   if (action === "edit") {
+    if (!current.is_user) return;
     openModal({
       title: "编辑群聊消息",
       body: '<textarea class="field-input" id="modalEditor" rows="10"></textarea><div class="modal-note">只改这一条消息；会直接保存到群聊文件，并同步当前候选。</div>',
@@ -1581,7 +1582,7 @@ export async function groupMessageAction(action: string, index: number) {
   if (action === "regenerate") {
     openModal({
       title: "重新生成群聊发言",
-      body: "<div>会删除这条发言以及它后面的群聊消息，然后让同一位角色重新接话。</div><div class=\"modal-note\">如果只想换一句，请改用编辑；删除后无法撤销。</div>",
+      body: "<div>会删除这条发言以及它后面的群聊消息，然后让同一位角色重新接话。</div><div class=\"modal-note\">删除后无法撤销；想让角色换一种说法，请确认后重新生成。</div>",
       confirmText: "重新生成",
       danger: true,
       onConfirm: async () => {

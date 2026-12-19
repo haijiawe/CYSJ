@@ -101,7 +101,7 @@ export function messageActions(index: number, msg: ChatMessage) {
         ${toggle}
         <div class="msg-actions">
         ${canRegenerateMessage(index) && !state.streaming ? `<button type="button" class="msg-action" data-action="regenerate" title="重新生成这条回复"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"/></svg></button>` : ""}
-        <button type="button" class="msg-action" data-action="edit" title="${lockTitle("编辑")}"${lockedAttr}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg></button>
+        ${msg.is_user ? `<button type="button" class="msg-action" data-action="edit" title="${lockTitle("编辑")}"${lockedAttr}><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg></button>` : ""}
         <button type="button" class="msg-action" data-action="copy" title="复制"><svg class="ic" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H176a8,8,0,0,0,8-8V176h48a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32Zm-64,176H48V96H152Zm64-64H176V48H96V80h80a8,8,0,0,0,8,8Z"/></svg></button>
         <button type="button" class="msg-action" data-action="bookmark" title="${lockTitle("加书签")}"${lockedAttr}>★</button>
         <button type="button" class="msg-action" data-action="hide" title="${lockTitle(msg.extra?.dimworld_hidden ? "取消隐藏" : "隐藏这条消息")}"${lockedAttr}>${msg.extra?.dimworld_hidden ? "◉" : "◌"}</button>
@@ -143,7 +143,7 @@ function groupMessageActions(index: number, msg: ChatMessage) {
       <button class="msg-tools-toggle" type="button" data-action="toggle-actions" aria-label="消息操作" aria-haspopup="true" aria-expanded="false">⋯</button>
       <div class="msg-actions">
         ${!msg.is_user && !state.streaming ? `<button type="button" class="msg-action" data-action="group-regenerate" title="重新生成这条发言">↻</button>` : ""}
-        <button type="button" class="msg-action" data-action="group-edit" title="编辑"${lockedAttr}>✎</button>
+        ${msg.is_user ? `<button type="button" class="msg-action" data-action="group-edit" title="编辑"${lockedAttr}>✎</button>` : ""}
         <button type="button" class="msg-action" data-action="group-copy" title="复制">⧉</button>
         <button type="button" class="msg-action" data-action="group-hide" title="${hidden ? "取消隐藏" : "隐藏这条消息"}"${lockedAttr}>${hidden ? "◉" : "◌"}</button>
         <button type="button" class="msg-action" data-action="group-delete" title="删除"${lockedAttr}>✕</button>

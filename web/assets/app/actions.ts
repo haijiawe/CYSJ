@@ -50,7 +50,7 @@ function applyWritten(index: number, written: MessageWriteResponse | undefined) 
 
 export async function editMessage(index: number) {
   const msg = messageAt(index);
-  if (!msg) return;
+  if (!msg || !msg.is_user) return;
   openModal({
     title: "编辑消息",
     body: '<textarea class="field-input" id="modalEditor" rows="10"></textarea><div class="modal-note">保存后会直接改写聊天文件；如果这条消息属于 swipe 候选，会同步当前候选。</div>',
