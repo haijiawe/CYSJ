@@ -430,6 +430,43 @@ fn parses_model_catalog_with_and_without_reasoning_levels() {
     assert!(catalog[2].reasoning_levels.is_empty());
 }
 
+#[test]
+fn parses_model_catalog_from_models_key_and_nested_limits() {
+    let catalog = parse_model_catalog(&json!({
+        "models": [
+            {
+                "name": "deepseek-v4.1-flash",
+                "display_name": "DeepSeek V4.1 Flash",
+                "limit": { "context": 1000000, "output": 64000 },
+                "reasoning": true
+            },
+            {
+                "id": "deepseek-v4.1-flash",
+                "limit": { "context": 1000000, "output": 64000 }
+            }
+        ]
+    }))
+    .unwrap();
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0].id, "deepseek-v4.1-flash");
+    assert_eq!(
+        catalog[0].display_name.as_deref(),
+        Some("DeepSeek V4.1 Flash")
+    );
+    assert_eq!(catalog[0].context_length, Some(1_000_000));
+    assert_eq!(catalog[0].max_output_tokens, Some(64_000));
+    assert!(catalog[0].reasoning);
+
+    let bare = parse_model_catalog(&json!([
+        { "id": "a", "context_length": 0 },
+        { "id": "b", "top_provider": { "context_length": 262144 } }
+    ]))
+    .unwrap();
+    assert_eq!(bare.len(), 2);
+    assert_eq!(bare[0].context_length, None);
+    assert_eq!(bare[1].context_length, Some(262_144));
+}
+
 struct TaggedModel {
     tag: &'static str,
     seen: Arc<std::sync::Mutex<Vec<String>>>,
@@ -513,6 +550,29 @@ async fn router_dispatches_by_provider_prefix_and_aggregates_models() {
         .collect();
     assert!(ids.contains(&"default".to_string()));
     assert!(ids.contains(&"vendor/vendor".to_string()));
+}
+
+#[tokio::test]
+async fn router_model_catalog_propagates_default_error_unless_other_provider_has_models() {
+    let router = ProviderRouter::new(Arc::new(BrokenModel));
+    assert!(router.list_models().await.is_err());
+
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    router.install(
+        "vendor",
+        Arc::new(TaggedModel {
+            tag: "vendor",
+            seen,
+        }),
+    );
+    let ids: Vec<String> = router
+        .list_models()
+        .await
+        .expect("still list configured provider models")
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect();
+    assert_eq!(ids, ["vendor/vendor"]);
 }
 
 struct BrokenModel;

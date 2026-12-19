@@ -5439,7 +5439,7 @@ paths:
       tags:
       - 路由清单
       summary: GET /api/models
-      description: 读取当前模型目录及其上下文、输出上限和思路档位。
+      description: 读取当前模型目录；模型来自已配置上游的 `/models` 并合并自定义服务商模型，包含上下文、输出上限和思路档位；上游不可达且没有其他可用模型时返回 502。
       operationId: list_models
       responses:
         '200':

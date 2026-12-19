@@ -35,6 +35,7 @@ import {
   openRoleSettings,
   openTeamDialog,
   providerLabel,
+  refreshModelCatalog,
   refreshRoleModelFields,
   refreshRoleSettings,
   renderRoleSettings,
@@ -1320,7 +1321,7 @@ async function init() {
   });
   initAgentModels({
     state,
-    hooks: { updateRoleMenuMeta, renderRoleSettings, refreshRoleSettings, renderContextMeter, renderContextPop },
+    hooks: { updateRoleMenuMeta, renderRoleSettings, refreshRoleSettings, refreshModelCatalog, renderContextMeter, renderContextPop },
   });
   bind();
   initThemePicker();

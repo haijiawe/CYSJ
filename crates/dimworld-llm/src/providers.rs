@@ -282,13 +282,22 @@ impl ModelPort for OpenAiCompatible {
 }
 
 pub(crate) fn parse_model_catalog(value: &Value) -> Result<Vec<ModelCatalogEntry>, LlmError> {
+    // 不同网关的模型目录形状不完全一致：标准 OpenAI 兼容端点用
+    // `{"data":[...]}`，部分本地网关用 `{"models":[...]}` 或直接返回数组。
+    // 只要每项带 id，就尽量收进列表，而不是因为多包一层就整页为空。
     let rows = value
         .get("data")
         .and_then(Value::as_array)
+        .or_else(|| value.get("models").and_then(Value::as_array))
+        .or_else(|| value.as_array())
         .ok_or_else(|| LlmError::Protocol("模型目录缺少 data 数组".into()))?;
     let mut models = Vec::new();
     for row in rows {
-        let Some(id) = row.get("id").and_then(Value::as_str) else {
+        let id = row
+            .get("id")
+            .and_then(Value::as_str)
+            .or_else(|| row.get("name").and_then(Value::as_str));
+        let Some(id) = id else {
             continue;
         };
         let levels = row
@@ -323,20 +332,28 @@ pub(crate) fn parse_model_catalog(value: &Value) -> Result<Vec<ModelCatalogEntry
             .get("reasoning")
             .and_then(Value::as_bool)
             .unwrap_or(!levels.is_empty());
+        let display_name = row
+            .get("display_name")
+            .and_then(Value::as_str)
+            .or_else(|| row.get("name").and_then(Value::as_str).filter(|name| *name != id))
+            .map(str::to_string);
+        let context_length = positive_u64(row.get("context_length"))
+            .or_else(|| positive_u64(row.pointer("/limit/context")))
+            .or_else(|| positive_u64(row.pointer("/top_provider/context_length")));
+        let max_output_tokens = positive_u64(row.get("max_output_tokens"))
+            .or_else(|| positive_u64(row.pointer("/limit/output")))
+            .or_else(|| positive_u64(row.pointer("/top_provider/max_completion_tokens")));
         models.push(ModelCatalogEntry {
             id: id.to_string(),
-            display_name: row
-                .get("display_name")
-                .and_then(Value::as_str)
-                .map(str::to_string),
+            display_name,
             owned_by: row
                 .get("owned_by")
                 .and_then(Value::as_str)
                 .map(str::to_string),
-            context_length: row.get("context_length").and_then(Value::as_u64),
-            context_window: row.get("context_window").and_then(Value::as_u64),
-            max_input_tokens: row.get("max_input_tokens").and_then(Value::as_u64),
-            max_output_tokens: row.get("max_output_tokens").and_then(Value::as_u64),
+            context_length,
+            context_window: positive_u64(row.get("context_window")),
+            max_input_tokens: positive_u64(row.get("max_input_tokens")),
+            max_output_tokens,
             created: row.get("created").and_then(Value::as_i64),
             created_at: row
                 .get("created_at")
@@ -367,6 +384,10 @@ pub(crate) fn parse_model_catalog(value: &Value) -> Result<Vec<ModelCatalogEntry
     models.sort_by(|left, right| left.id.cmp(&right.id));
     models.dedup_by(|left, right| left.id == right.id);
     Ok(models)
+}
+
+fn positive_u64(value: Option<&Value>) -> Option<u64> {
+    value.and_then(Value::as_u64).filter(|number| *number > 0)
 }
 
 pub(crate) fn json_string_array(value: Option<&Value>) -> Vec<String> {

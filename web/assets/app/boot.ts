@@ -115,8 +115,13 @@ export function bind() {
     openSearchHit(hit).catch((err: unknown) => toast(errorMessage(err), true));
   });
   $("#characterInspector").addEventListener("change", (event: Event) => {
-    if ((event.target as HTMLInputElement).id !== "greetingSelect") return;
-    state.greetingIndex = Number((event.target as HTMLInputElement).value) || 0;
+    const target = event.target as HTMLInputElement;
+    if (target.id === "actorModel") {
+      refreshActorModelMeta();
+      return;
+    }
+    if (target.id !== "greetingSelect") return;
+    state.greetingIndex = Number(target.value) || 0;
     renderCharacterInspector();
   });
   $("#characterInspector").addEventListener("input", (event: Event) => {

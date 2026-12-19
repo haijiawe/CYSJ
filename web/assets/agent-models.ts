@@ -53,6 +53,7 @@ type ModelsHooks = {
   updateRoleMenuMeta: () => void;
   renderRoleSettings: () => void;
   refreshRoleSettings: () => Promise<void>;
+  refreshModelCatalog: () => Promise<void>;
   renderContextMeter: () => void;
   renderContextPop: () => void;
 };
@@ -62,6 +63,7 @@ let hooks: ModelsHooks = {
   updateRoleMenuMeta: () => {},
   renderRoleSettings: () => {},
   refreshRoleSettings: async () => {},
+  refreshModelCatalog: async () => {},
   renderContextMeter: () => {},
   renderContextPop: () => {},
 };
@@ -138,6 +140,11 @@ function openModelMenu(view: "root" | "model" | "effort" = "root") {
   el.modelMenu.hidden = false;
   el.modelBtn.setAttribute("aria-expanded", "true");
   renderModelMenu();
+  if (view === "model" && (!state.models.length || state.modelsError)) {
+    void hooks.refreshModelCatalog().then(() => {
+      if (!el.modelMenu?.hidden && state.modelMenuView === "model") renderModelMenu();
+    });
+  }
   requestAnimationFrame(() => {
     const target = el.modelMenu?.querySelector<HTMLElement>(
       view === "root"

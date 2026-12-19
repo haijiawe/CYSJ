@@ -14,8 +14,8 @@ import {
   openEventAgents,
   openRoleSettings,
   openTeamDialog,
+  refreshModelCatalog,
   refreshRoleModelFields,
-  refreshRoleSettings,
   renderRoleSettings,
   runAgentTeam,
   saveEventAgents,
@@ -514,7 +514,14 @@ export function bind(): void {
   el.roleSettingsReset?.addEventListener("click", () => {
     void saveRoleSettings({ model: null, reasoning_effort: null, max_context: null });
   });
-  el.roleSettingsModel?.addEventListener("change", refreshRoleModelFields);
+  el.roleSettingsModel?.addEventListener("change", () => {
+    if (String(el.roleSettingsModel?.value || "") === "__manual__") {
+      el.roleSettingsModelCustom?.focus();
+    }
+    refreshRoleModelFields();
+  });
+  el.roleSettingsModelCustom?.addEventListener("input", refreshRoleModelFields);
+  el.roleSettingsModelCustom?.addEventListener("change", refreshRoleModelFields);
   el.roleSettingsModel?.addEventListener("input", refreshRoleModelFields);
   el.roleSettingsTarget?.addEventListener("change", () => {
     state.roleSettingsTarget = String(el.roleSettingsTarget.value || state.role);
@@ -535,10 +542,7 @@ export function bind(): void {
     const target = event.target as HTMLElement;
     event.stopPropagation();
     if (target.closest("[data-model-retry]")) {
-      void (async () => {
-        await refreshRoleSettings();
-        renderModelMenu();
-      })();
+      void refreshModelCatalog().then(() => renderModelMenu());
       return;
     }
     if (target.closest("[data-model-close]")) {

@@ -603,9 +603,12 @@
             </div>
             <p class="role-settings-note" id="roleSettingsNote"></p>
             <label class="model-editor-field">
-              <span>模型 <small>输入，或从模型目录里选</small></span>
-              <input id="roleSettingsModel" type="text" list="roleSettingsModelList" autocomplete="off" spellcheck="false" placeholder="留空跟随全局模型">
-              <datalist id="roleSettingsModelList"></datalist>
+              <span>模型 <small id="roleSettingsModelHint">从上游模型列表里选择</small></span>
+              <select id="roleSettingsModel"></select>
+            </label>
+            <label class="model-editor-field" id="roleSettingsModelCustomField" hidden>
+              <span>手动输入模型 ID <small>上游目录里没有时使用</small></span>
+              <input id="roleSettingsModelCustom" type="text" autocomplete="off" spellcheck="false" placeholder="例如 deepseek-v4.1-flash">
             </label>
             <div class="model-editor-pair">
               <label class="model-editor-field">

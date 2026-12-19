@@ -21,6 +21,14 @@ const EFFORT_LABELS: Record<string, string> = {
   xhigh: "xhigh",
 };
 
+function formatCatalogContext(value: unknown): string {
+  const number = Number(value || 0);
+  if (!Number.isFinite(number) || number <= 0) return "";
+  if (number >= 1_000_000) return `${(number / 1_000_000).toFixed(number % 1_000_000 ? 1 : 0)}M 上下文`;
+  if (number >= 1_000) return `${Math.round(number / 1_000)}K 上下文`;
+  return `${number} 上下文`;
+}
+
 const ACTOR_TEXT_FIELDS = [
   "actorDisplayName",
   "actorFaction",
@@ -160,14 +168,23 @@ export function renderCharacterInspector() {
   const selectionStart = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active.selectionStart : null;
   const selectionEnd = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active.selectionEnd : null;
   if (!sameScope) inspectorScope = character.id;
-  const modelOptions = (state.modelCatalog || [])
-    .map((entry) => {
-      const id = String(entry?.id || "").trim();
-      if (!id) return "";
-      const label = entry?.display_name ? ` — ${entry.display_name}` : "";
-      return `<option value="${escapeAttr(id)}">${escapeHtml(id + label)}</option>`;
-    })
-    .join("");
+  const actorModelSelected = String(state.actor?.model || "").trim();
+  const actorModelKnown = (state.modelCatalog || []).some((entry) => String(entry?.id || "").trim() === actorModelSelected);
+  const modelOptions = [
+    `<option value=""${actorModelSelected ? "" : " selected"}>跟随全局${state.server?.model ? ` · ${escapeAttr(state.server.model)}` : ""}</option>`,
+    ...(actorModelSelected && !actorModelKnown
+      ? [`<option value="${escapeAttr(actorModelSelected)}" selected>${escapeHtml(actorModelSelected)}（当前手填）</option>`]
+      : []),
+    ...(state.modelCatalog || [])
+      .map((entry) => {
+        const id = String(entry?.id || "").trim();
+        if (!id) return "";
+        const context = formatCatalogContext(entry?.context_length || entry?.context_window || entry?.max_input_tokens);
+        const name = entry?.display_name && entry.display_name !== id ? ` · ${entry.display_name}` : "";
+        const label = `${id}${name}${context ? ` · ${context}` : ""}`;
+        return `<option value="${escapeAttr(id)}"${id === actorModelSelected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+      }),
+  ].join("");
   root.innerHTML = `
       <div class="portrait-card${avatar ? "" : " portrait-card-fallback"}">
         ${avatar
@@ -212,8 +229,7 @@ export function renderCharacterInspector() {
         <label class="field-input-label" style="margin-top:8px">阵营<input class="field-input" id="actorFaction" type="text" value="${escapeAttr(state.actor?.faction || "")}" placeholder="例如：北境商会"></label>
         <label class="field-input-label" style="margin-top:8px">长期目标<textarea class="field-input" id="actorGoal" rows="2" placeholder="例如：查清师父的死因，但不暴露身份">${escapeAttr(state.actor?.goal || "")}</textarea></label>
         <div class="field-text dim">导演会按这个目标给没开口的角色写暗线；留空时由导演从角色描述里推断短期意图。</div>
-        <label class="field-input-label" style="margin-top:8px">角色模型<input class="field-input" id="actorModel" list="actorModelOptions" type="text" value="${escapeAttr(state.actor?.model || "")}" placeholder="留空用全局演员模型；可从网关型号里选"></label>
-        <datalist id="actorModelOptions">${modelOptions}</datalist>
+        <label class="field-input-label" style="margin-top:8px">角色模型<select class="field-input" id="actorModel">${modelOptions}</select></label>
         <div class="field-text dim" id="actorModelMeta">${escapeHtml(modelHint(actorModelId))}</div>
         <div class="field-text dim" id="actorModelDetail">${escapeHtml(modelDetail(actorModelId))}</div>
         <label class="field-input-label" style="margin-top:8px">思路强度<select class="field-input" id="actorReasoningEffort">

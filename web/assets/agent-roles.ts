@@ -207,6 +207,45 @@ export function updateRoleMenuMeta() {
   renderComposerAgentSwitch();
 }
 
+const MANUAL_MODEL_VALUE = "__manual__";
+
+function selectedRoleModelValue() {
+  const selected = String(el.roleSettingsModel?.value || "").trim();
+  if (selected === MANUAL_MODEL_VALUE) {
+    return String(el.roleSettingsModelCustom?.value || "").trim();
+  }
+  return selected;
+}
+
+function roleModelSelectHtml(selected: string) {
+  const known = state.models.some((item) => item.id === selected);
+  const manual = Boolean(selected) && !known;
+  const options = [`<option value=""${selected ? "" : " selected"}>跟随全局 · ${escapeHtml(globalModelName())}</option>`];
+  const groups = new Map<string, typeof state.models>();
+  for (const item of state.models) {
+    const id = String(item.id || "").trim();
+    if (!id) continue;
+    const slash = id.indexOf("/");
+    const provider = slash > 0 ? id.slice(0, slash) : "网关";
+    const list = groups.get(provider) || [];
+    list.push(item);
+    groups.set(provider, list);
+  }
+  for (const [provider, items] of [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const rows = items.map((item) => {
+      const id = String(item.id || "");
+      const context = item.context_length || item.context_window || item.max_input_tokens || 0;
+      const name = item.display_name && item.display_name !== id ? `${id} · ${item.display_name}` : id;
+      const label = context > 0 ? `${name} · 上下文 ${formatContext(context)}` : name;
+      return `<option value="${escapeHtml(id)}"${id === selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+    }).join("");
+    options.push(`<optgroup label="${escapeHtml(provider)}">${rows}</optgroup>`);
+  }
+  const manualLabel = manual ? `手动输入 · ${selected}` : "手动输入模型 ID…";
+  options.push(`<option value="${escapeHtml(MANUAL_MODEL_VALUE)}"${manual ? " selected" : ""}>${escapeHtml(manualLabel)}</option>`);
+  return options.join("");
+}
+
 export function renderRoleSettings() {
   if (!el.roleSettingsDialog) return;
   const workspaces = baseRoleViews();
@@ -285,17 +324,24 @@ export function renderRoleSettings() {
   }
   if (el.roleSettingsModel) {
     el.roleSettingsModel.disabled = state.roleSettingsSaving;
-    el.roleSettingsModel.value = model;
-    el.roleSettingsModel.placeholder = `留空跟随全局：${globalModelName()}`;
+    el.roleSettingsModel.innerHTML = roleModelSelectHtml(model);
     el.roleSettingsModel.title = modelHintText(effective);
   }
-  if (el.roleSettingsModelList) {
-    el.roleSettingsModelList.innerHTML = state.models
-      .map((item) => {
-        const label = [item.id, item.display_name].filter(Boolean).join(" · ");
-        return `<option value="${escapeHtml(item.id)}" label="${escapeHtml(label)}"></option>`;
-      })
-      .join("");
+  if (el.roleSettingsModelHint) {
+    el.roleSettingsModelHint.textContent = state.modelsError
+      ? "模型目录读取失败，可手动输入"
+      : state.models.length
+        ? `${state.models.length} 个上游模型可选`
+        : "上游没有返回模型，可手动输入";
+  }
+  if (el.roleSettingsModelCustom) {
+    el.roleSettingsModelCustom.disabled = state.roleSettingsSaving;
+    if (String(el.roleSettingsModel?.value || "") === MANUAL_MODEL_VALUE) {
+      el.roleSettingsModelCustom.value = model;
+    }
+  }
+  if (el.roleSettingsModelCustomField) {
+    el.roleSettingsModelCustomField.hidden = String(el.roleSettingsModel?.value || "") !== MANUAL_MODEL_VALUE;
   }
   if (el.roleSettingsReasoning) {
     const { options, disabled } = reasoningOptionsFor(model || effective, profile.reasoning_effort || "");
@@ -381,6 +427,11 @@ export async function refreshRoleSettings() {
   if (el.modelMenu && !el.modelMenu.hidden) renderModelMenu();
 
   // 目录类信息各自兜底，慢的那个只影响自己的面板。
+  await refreshModelCatalog();
+}
+
+/** 只刷新模型目录与模型相关设置；打开模型选择列表时可直接重拉上游。 */
+export async function refreshModelCatalog() {
   const [models, settings, providers, server] = await Promise.all([
     getJSON("/api/models").then((value) => ({ value, error: "" })).catch((err) => ({ value: null, error: errorMessage(err) })),
     getJSON("/api/settings").catch((err: unknown) => { console.warn("可选数据读取失败，使用空值", err); return null; }),
@@ -396,8 +447,10 @@ export async function refreshRoleSettings() {
   state.providerName = provider ? providerLabel(provider) : "模型网关";
   state.providerBase = String(settings?.api_base || "").trim();
   updateRoleMenuMeta();
+  renderModelSeat();
   renderRoleSettings();
   renderProviders();
+  if (el.modelMenu && !el.modelMenu.hidden) renderModelMenu();
 }
 
 export function providerLabel(id: string) {
@@ -510,7 +563,7 @@ export async function saveRoleSettings(profile: AgentRoleProfile) {
 }
 
 export function collectRoleProfile(): AgentRoleProfile {
-  const model = String(el.roleSettingsModel?.value || "").trim();
+  const model = selectedRoleModelValue();
   const effort = String(el.roleSettingsReasoning?.value || "").trim();
   const contextRaw = String(el.roleSettingsContext?.value || "").trim();
   const maxContext = contextRaw ? Number(contextRaw) : null;
@@ -525,7 +578,10 @@ export function collectRoleProfile(): AgentRoleProfile {
 }
 
 export function refreshRoleModelFields() {
-  const model = String(el.roleSettingsModel?.value || "").trim();
+  const selected = String(el.roleSettingsModel?.value || "").trim();
+  const manual = selected === MANUAL_MODEL_VALUE;
+  if (el.roleSettingsModelCustomField) el.roleSettingsModelCustomField.hidden = !manual;
+  const model = selectedRoleModelValue();
   const effective = model || globalModelName();
   const current = String(el.roleSettingsReasoning?.value || "");
   const { options, disabled } = reasoningOptionsFor(effective, current);

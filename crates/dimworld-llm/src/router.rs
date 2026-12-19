@@ -233,7 +233,16 @@ impl ModelPort for ProviderRouter {
     }
 
     async fn list_models(&self) -> Result<Vec<ModelCatalogEntry>, LlmError> {
-        let mut models = self.default_port().list_models().await.unwrap_or_default();
+        // 默认网关的错误不能悄悄吞成空目录：界面需要知道是“上游没拉动”，
+        // 还是“上游明确返回了 0 个模型”。但如果其他已配置服务商还能给出模型，
+        // 仍然把它们列出来，避免一个坏掉的默认口挡住所有可选模型。
+        let (mut models, default_error) = match self.default_port().list_models().await {
+            Ok(models) => (models, None),
+            Err(err) => {
+                tracing::warn!(error = %err, "默认网关模型目录读取失败");
+                (Vec::new(), Some(err))
+            }
+        };
         let routes: Vec<(String, Arc<dyn ModelPort>)> = self
             .routes
             .read()
@@ -253,11 +262,24 @@ impl ModelPort for ProviderRouter {
             let entries = if let Some(catalog) = catalogs.get(&id) {
                 catalog.clone()
             } else {
-                port.list_models().await.unwrap_or_default()
+                match port.list_models().await {
+                    Ok(entries) => entries,
+                    Err(err) => {
+                        tracing::warn!(provider = %id, error = %err, "服务商模型目录读取失败");
+                        Vec::new()
+                    }
+                }
             };
             for mut entry in entries {
                 entry.id = format!("{id}/{}", entry.id);
                 models.push(entry);
+            }
+        }
+        models.sort_by(|left, right| left.id.cmp(&right.id));
+        models.dedup_by(|left, right| left.id == right.id);
+        if models.is_empty() {
+            if let Some(err) = default_error {
+                return Err(err);
             }
         }
         Ok(models)
