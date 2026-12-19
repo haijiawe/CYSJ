@@ -110,7 +110,7 @@ cargo run -p dimworld-cli
 
 ## 5. 前端构建
 
-`web/index.html`、`web/backstage.html` 加载 `web/assets/dist/*.bundle.js`；Agent 工作台只在主界面右侧常驻面板内展示，标记片段来自 `web/agent-shell.html`（旧 `/agent` 会重定向到 `/?agent=1`）。Agent 入口会按需拆出 `web/assets/dist/chunks/` 分块（语音、项目值守、团队工作板首次点击时才加载）。改 `web/assets/**` 后必须重打：
+`web/index.html`、`web/backstage.html` 加载 `web/assets/dist/*.bundle.js`；Agent 工作台不是独立页面，只在主界面右侧常驻面板内展示（窄屏从顶栏「助手」打开），标记片段来自 `web/agent-shell.html`（旧 `/agent` 链接只做兼容跳转回 `/?agent=1`）。Agent 入口会按需拆出 `web/assets/dist/chunks/` 分块（语音、团队工作板等首次点击时才加载）。改 `web/assets/**` 后必须重打：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File web/build-bundles.ps1
