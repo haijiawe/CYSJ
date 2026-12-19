@@ -70,16 +70,6 @@
         </div>
         <div class="sidebar-foot">
           <div class="sidebar-foot-group">
-            <span class="sidebar-foot-label">内置 Agent</span>
-            <div class="sidebar-foot-links">
-              <button class="side-link" id="agentTeamBtn" type="button">多 Agent 会诊</button>
-              <button class="side-link watch-entry" id="agentWatchBtn" type="button">
-                项目值守<span class="watch-entry-badge">审批</span>
-              </button>
-              <button class="side-link" id="agentEventsBtn" type="button">事件 Agent</button>
-            </div>
-          </div>
-          <div class="sidebar-foot-group">
             <span class="sidebar-foot-label">工具</span>
             <div class="sidebar-foot-links">
               <button class="side-link" id="agentBoardBtn" type="button">团队工作板</button>
@@ -593,7 +583,7 @@
         </section>
 
         <section class="settings-section role-settings-section model-settings-section" id="modelWorkspacesPane" role="tabpanel" hidden>
-          <p class="model-settings-intro">内置 Agent 是系统功能（通用、设定师、导演、项目值守、事件 Agent、多 Agent 会诊），不是角色扮演；角色扮演是角色库里的角色。两类分开配置，只影响各自之后的调用；没有单独指定时按各自默认回落。</p>
+          <p class="model-settings-intro">内置 Agent 是系统功能（通用、设定师、导演），不是角色扮演；角色扮演是角色库里的角色。两类分开配置，只影响各自之后的调用；没有单独指定时按各自默认回落。</p>
           <div class="model-role-list" id="modelRoleList" role="list"></div>
           <select class="model-target-hidden" id="roleSettingsTarget" tabindex="-1" aria-hidden="true"></select>
           <div class="model-editor" id="roleSettingsFields">

@@ -4,7 +4,6 @@ import { $, el } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
 import { cycleTheme, THEMES } from "./theme.ts";
 import { openModelMenu } from "./agent-models.ts";
-import { openTeamDialog } from "./agent-roles.ts";
 
 // 主模块注入的动作：命令台要能开设置、换会话、发消息，但不该反向依赖 agent.ts。
 export const slashHooks = {
@@ -193,22 +192,6 @@ export function installSlashCommands(): void {
       hint: "打开右侧那个受控浏览器",
       words: ["浏览器", "网页", "打开网页"],
       run: () => slashHooks.setBrowserDock(true, { focus: true }),
-    },
-    {
-      id: "watch",
-      word: "watch",
-      label: "项目值守",
-      hint: "带着当前现场去查项目",
-      words: ["值守", "项目值守", "卡住"],
-      run: () => document.getElementById("agentWatchBtn")?.click(),
-    },
-    {
-      id: "team",
-      word: "team",
-      label: "多 Agent 会诊",
-      hint: "几个视角并行读一遍再合",
-      words: ["会诊", "多agent", "评审"],
-      run: () => openTeamDialog(),
     },
     {
       id: "voice",

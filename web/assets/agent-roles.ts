@@ -31,7 +31,8 @@ function roleMetaFor(role: string) {
 
 function baseRoleViews(): AgentRoleView[] {
   const fromServer = state.roleSettings?.roles || [];
-  return BUILTIN_AGENT_ROLE_IDS.map((id) => {
+  const visibleIds = BUILTIN_AGENT_ROLE_IDS.filter((id) => !["watch", "event", "team"].includes(id));
+  return visibleIds.map((id) => {
     const existing = fromServer.find((item) => item.id === id);
     if (existing) return existing;
     return {
@@ -71,9 +72,6 @@ const COMPOSER_AGENTS: Array<{ id: string; desc: string }> = [
   { id: "agent", desc: "读设定、写草稿、查资料与日常任务" },
   { id: "creator", desc: "成团、角色、世界、场景、小说与考证" },
   { id: "director", desc: "场间调度与剧情推进" },
-  { id: "watch", desc: "带着当前现场排查卡点" },
-  { id: "event", desc: "按事件触发自动处理" },
-  { id: "team", desc: "多视角并行读一遍再合并结论" },
 ];
 
 function closeComposerAgentMenu(restoreFocus = false) {
@@ -139,9 +137,6 @@ function initComposerAgentSwitch() {
     }
     document.dispatchEvent(new CustomEvent(EVENTS.openAgent));
     setRole(nextRole);
-    if (nextRole === "watch") document.getElementById("agentWatchBtn")?.click();
-    else if (nextRole === "event") document.getElementById("agentEventsBtn")?.click();
-    else if (nextRole === "team") document.getElementById("agentTeamBtn")?.click();
   });
   menu.addEventListener("keydown", (event: KeyboardEvent) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
