@@ -4203,7 +4203,7 @@ body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg:
 body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user {
   border-radius: 6px;
   background: rgba(183, 164, 255, .055);
-  box-shadow: inset 2px 0 0 rgba(183, 164, 255, .38);
+  box-shadow: inset -2px 0 0 rgba(183, 164, 255, .38);
 }
 body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user:hover { background: rgba(183, 164, 255, .075); }
 body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.streaming { background: rgba(255, 92, 158, .035); }
@@ -4238,6 +4238,34 @@ body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg 
 }
 body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg .msg-top > * { max-width: 100%; }
 body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg .msg-body > :not(.msg-top) { grid-column: 2; }
+/* 用户消息靠右：整行单列，名字/时间、正文、操作区依次右对齐。 */
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .msg-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .msg-top {
+  grid-column: 1;
+  grid-row: auto;
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  text-align: right;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .msg-body > :not(.msg-top) {
+  grid-column: 1;
+  justify-self: end;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .bubble {
+  max-width: min(82%, 760px);
+  padding: 6px 10px;
+  border: 1px solid rgba(183, 164, 255, .18);
+  border-radius: 10px 10px 3px 10px;
+  background: rgba(183, 164, 255, .09);
+  text-align: left;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .msg-tools {
+  justify-content: flex-end;
+}
 body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg .msg-name {
   font-size: 12px;
   font-weight: 700;
@@ -4317,4 +4345,9 @@ body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg:
     margin-bottom: 2px;
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg .msg-body > :not(.msg-top) { grid-column: 1; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .msg-top {
+    justify-content: flex-end;
+    text-align: right;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .bubble { max-width: 88%; }
 }

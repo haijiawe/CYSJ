@@ -535,7 +535,7 @@ export function renderReasoning(target: Element | null, text: string) {
       if (!box.classList.contains("expanded")) toggle.textContent = `展开全部 ${chars} 字`;
     }
   }
-  followStreamingScroll();
+  // 思考阶段不跟随滚动：思考块增高时保持视口稳定，等正文开始输出再跟随到底部。
 }
 
 export function appendStreamingBubble() {
