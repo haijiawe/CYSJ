@@ -69,7 +69,7 @@ export function modelHint(id: string): string {
   const entry = modelEntry(key);
   if (!entry) {
     return key
-      ? `目录未声明 ${key} 的能力；仍可手填，思路档位按网关实际支持生效。`
+      ? `目录未声明 ${key} 的能力；仍按网关实际支持生效。`
       : "留空使用全局演员模型。";
   }
   const name = entry.display_name ? `${entry.display_name}（${entry.id}）` : entry.id;

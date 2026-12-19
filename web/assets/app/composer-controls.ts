@@ -5,9 +5,10 @@ import { EVENTS } from "../events.ts";
 // 真实菜单：模式与语言会写进生成请求的 author_note，场景菜单复用左侧场景
 // 导航的 openScene，不另造一套状态。
 import { $ } from "./dom.ts";
-import { escapeAttr, escapeHtml, toast } from "./api.ts";
+import { errorMessage, escapeAttr, escapeHtml, putJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { insertComposerText } from "./composer-input.ts";
+import { loadModelCatalog } from "./models.ts";
 import {
   EXPRESSION_STYLES,
   TEXT_EXPRESSION_LIST,
@@ -174,6 +175,146 @@ function menuOption(attributes: string, label: string, hint: string, checked: bo
   </button>`;
 }
 
+function sceneCastIds(): string[] {
+  const cast = (state.scene?.castIds || []).filter(Boolean);
+  if (cast.length) return cast;
+  return state.character?.id ? [state.character.id] : [];
+}
+
+function actorForCast(id: string) {
+  return (state.actors || []).find((actor) => actor.id === id) || (state.actor?.id === id ? state.actor : null);
+}
+
+function shortModelLabel(id: string) {
+  const text = String(id || "").trim();
+  if (!text) return "";
+  const parts = text.split("/");
+  return parts[parts.length - 1] || text;
+}
+
+function formatModelContext(entry: { context_length?: number | null; context_window?: number | null; max_input_tokens?: number | null }) {
+  const value = Number(entry.context_length || entry.context_window || entry.max_input_tokens || 0);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M`;
+  return `${Math.round(value / 1_000)}K`;
+}
+
+function sceneModelOptionsHtml(selected: string) {
+  const models = Array.isArray(state.modelCatalog) ? state.modelCatalog : [];
+  const known = models.some((entry) => entry.id === selected);
+  const globalName = shortModelLabel(state.server?.model || state.modelCatalogCurrent || "");
+  const options: string[] = [
+    `<option value=""${selected ? "" : " selected"}>跟随全局${globalName ? ` · ${escapeHtml(globalName)}` : ""}</option>`,
+  ];
+  if (selected && !known) {
+    options.push(`<option value="${escapeAttr(selected)}" selected>${escapeHtml(selected)}（当前手填）</option>`);
+  }
+  const grouped = new Map<string, typeof models>();
+  for (const entry of models) {
+    const id = String(entry?.id || "").trim();
+    if (!id) continue;
+    const slash = id.indexOf("/");
+    const group = slash > 0 ? id.slice(0, slash) : "模型";
+    const list = grouped.get(group) || [];
+    list.push(entry);
+    grouped.set(group, list);
+  }
+  for (const [group, entries] of [...grouped.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const rows = entries.map((entry) => {
+      const id = String(entry.id || "");
+      const ctx = formatModelContext(entry);
+      const name = entry.display_name && entry.display_name !== id ? ` · ${entry.display_name}` : "";
+      const label = `${id}${name}${ctx ? ` · ${ctx}` : ""}`;
+      return `<option value="${escapeAttr(id)}"${id === selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+    }).join("");
+    options.push(`<optgroup label="${escapeAttr(group)}">${rows}</optgroup>`);
+  }
+  return options.join("");
+}
+
+function sceneModelMenuHtml() {
+  const ids = sceneCastIds();
+  const names = new Map((state.characters || []).map((card) => [card.id, card.name || card.id]));
+  const rows = ids.length
+    ? ids.map((id) => {
+      const actor = actorForCast(id);
+      const name = actor?.display_name || names.get(id) || id;
+      const selected = String(actor?.model || "").trim();
+      return `<label class="scene-model-row">
+        <span class="scene-model-name" title="${escapeAttr(name)}">${escapeHtml(name)}</span>
+        <select data-scene-actor-model="${escapeAttr(id)}" aria-label="${escapeAttr(name)} 的模型">${sceneModelOptionsHtml(selected)}</select>
+      </label>`;
+    }).join("")
+    : '<p class="composer-menu-note">先选择一个场景或角色，再设置模型。</p>';
+  const note = state.modelCatalog?.length
+    ? "每个角色独立选模型；留空跟随全局演员模型。"
+    : "上游模型目录暂时为空，正在尝试重新读取；也可以先跟随全局。";
+  return `
+    <div class="composer-menu-head">本场模型</div>
+    <p class="composer-menu-note">${note}</p>
+    <div class="scene-model-list">${rows}</div>`;
+}
+
+export function syncSceneModelLabel() {
+  const btn = $("#sceneModelBtn");
+  const label = $("#sceneModelLabel");
+  if (!btn || !label) return;
+  const ids = sceneCastIds();
+  const models = ids.map((id) => String(actorForCast(id)?.model || "").trim());
+  let text = "模型";
+  if (!ids.length) {
+    text = "模型 · 未选场景";
+  } else if (ids.length === 1) {
+    text = `模型 · ${models[0] ? shortModelLabel(models[0]) : "跟随全局"}`;
+  } else {
+    const unique = new Set(models);
+    text = unique.size === 1
+      ? `模型 · ${models[0] ? shortModelLabel(models[0]) : "跟随全局"}`
+      : `模型 · 分角色(${ids.length})`;
+  }
+  label.textContent = text;
+  btn.title = ids.length > 1
+    ? "为当前场景的每个角色分别设置模型"
+    : "设置当前角色使用的模型";
+}
+
+async function saveSceneActorModel(actorId: string, value: string) {
+  const existing = actorForCast(actorId);
+  const names = new Map((state.characters || []).map((card) => [card.id, card.name || card.id]));
+  const payload = {
+    ...(existing || {}),
+    id: actorId,
+    kind: existing?.kind || "character",
+    display_name: existing?.display_name || names.get(actorId) || actorId,
+    model: String(value || "").trim() || null,
+  };
+  try {
+    const saved = await putJSON(`api/actors/${encodeURIComponent(actorId)}`, payload);
+    const index = (state.actors || []).findIndex((actor) => actor.id === actorId);
+    if (index >= 0) state.actors[index] = saved;
+    else state.actors = [...(state.actors || []), saved];
+    if (state.actor?.id === actorId) state.actor = saved;
+    syncSceneModelLabel();
+    const menu = $("#composerMenu");
+    if (menu && activeKind === "model") {
+      menu.innerHTML = sceneModelMenuHtml();
+      positionMenu();
+    }
+    if (state.character?.id === actorId) {
+      const { renderCharacterInspector } = await import("./inspector.ts");
+      renderCharacterInspector();
+    }
+    toast(`已更新 ${saved.display_name || actorId} 的模型`);
+  } catch (err: unknown) {
+    toast(`保存角色模型失败：${errorMessage(err)}`, true);
+    const menu = $("#composerMenu");
+    if (menu && activeKind === "model") {
+      menu.innerHTML = sceneModelMenuHtml();
+      positionMenu();
+    }
+  }
+}
+
 function worldSceneList() {
   const world = state.activeWorld || "__unbound";
   return (state.scenes || []).filter((scene) => (scene.worldId || "__unbound") === world);
@@ -301,7 +442,19 @@ function openMenu(kind: string, button: HTMLElement) {
   if (kind === "scene") menu.innerHTML = renderSceneMenu();
   else if (kind === "language") menu.innerHTML = renderLanguageMenu();
   else if (kind === "expression") menu.innerHTML = renderExpressionMenu();
-  else menu.innerHTML = renderModeMenu();
+  else if (kind === "model") {
+    syncSceneModelLabel();
+    menu.innerHTML = sceneModelMenuHtml();
+    if (!state.modelCatalog?.length) {
+      void loadModelCatalog().then(() => {
+        if (activeKind === "model" && !menu.hidden) {
+          menu.innerHTML = sceneModelMenuHtml();
+          positionMenu();
+          syncSceneModelLabel();
+        }
+      });
+    }
+  } else menu.innerHTML = renderModeMenu();
   menu.hidden = false;
   menu.style.visibility = "hidden";
   button.setAttribute("aria-expanded", "true");
@@ -399,9 +552,11 @@ export function initComposerControls() {
   const sceneButton = $("#sceneModeChip");
   const languageButton = $("#composerLanguageBtn");
   const expressionButton = $("#textExpressionBtn");
+  const modelButton = $("#sceneModelBtn");
   const menu = $("#composerMenu");
   if (!modeButton || !languageButton || !menu) return;
   loadComposerState();
+  syncSceneModelLabel();
 
   modeButton.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
@@ -419,7 +574,18 @@ export function initComposerControls() {
     event.stopPropagation();
     openMenu("expression", expressionButton as HTMLElement);
   });
+  modelButton?.addEventListener("click", (event: MouseEvent) => {
+    event.stopPropagation();
+    openMenu("model", modelButton as HTMLElement);
+  });
   menu.addEventListener("click", handleMenuClick);
+  menu.addEventListener("change", (event: Event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLSelectElement)) return;
+    const actorId = target.dataset.sceneActorModel || "";
+    if (!actorId) return;
+    void saveSceneActorModel(actorId, target.value);
+  });
   document.addEventListener("pointerdown", (event: PointerEvent) => {
     if (menu.hidden) return;
     if (!(event.target instanceof Element)) return;
@@ -431,6 +597,9 @@ export function initComposerControls() {
   });
   window.addEventListener("resize", closeMenu);
   for (const name of [EVENTS.chatLoaded, EVENTS.sceneChanged, EVENTS.sceneChatsChanged]) {
-    document.addEventListener(name, loadComposerState);
+    document.addEventListener(name, () => {
+      loadComposerState();
+      syncSceneModelLabel();
+    });
   }
 }

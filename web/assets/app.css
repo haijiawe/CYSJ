@@ -378,6 +378,13 @@ a{color:inherit;text-decoration:none}
 .composer-menu[hidden]{display:none}
 .composer-menu-head{padding:5px 8px 3px;color:var(--faint);font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
 .composer-menu-note{margin:0 8px 5px;color:var(--faint);font-size:9.5px;line-height:1.5}
+.composer-top .scene-model-btn{max-width:180px;}
+.composer-top .scene-model-btn > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scene-model-list{display:flex;flex-direction:column;gap:6px;padding:2px 4px 4px}
+.scene-model-row{display:grid;grid-template-columns:minmax(68px,96px) minmax(0,1fr);align-items:center;gap:8px;padding:6px;border:1px solid var(--line);border-radius:6px;background:rgba(211,165,102,.03)}
+.scene-model-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:10px}
+.scene-model-row select{width:100%;min-width:0;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:5px;background:rgba(0,0,0,.18);color:var(--ink);font:inherit;font-size:10px}
+.scene-model-row select:focus-visible{outline:0;border-color:var(--brass)}
 .composer-menu-item{
   width:100%;display:flex;align-items:flex-start;gap:8px;padding:8px;border:1px solid transparent;
   border-radius:6px;color:var(--muted);background:transparent;text-align:left;font:inherit;cursor:pointer;
