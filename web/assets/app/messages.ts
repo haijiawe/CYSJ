@@ -129,9 +129,9 @@ export function reasoningHtml(text: string | undefined, open = true) {
   return `<details class="reasoning-box"${open ? " open" : ""} data-chars="${chars}"><summary><span class="reasoning-label">思考过程</span><span class="reasoning-meta">${chars} 字${long ? " · 精简显示" : ""}</span></summary><div class="reasoning-content">${escapeHtml(text).replace(/\n/g, "<br>")}</div>${long ? `<button class="reasoning-toggle" type="button" data-action="reasoning-toggle" aria-expanded="false">展开全部 ${chars} 字</button>` : ""}</details>`;
 }
 
-/** 有些开场白或旧回复本身没有留下思考记录；给一条明确的占位，避免看起来像界面漏了。 */
+/** 有些开场白或旧回复本身没有留下思考记录；用可点击占位说明，避免看起来像点了没反应。 */
 export function emptyReasoningHtml() {
-  return `<div class="reasoning-box reasoning-empty"><span class="reasoning-label">思考过程</span><span class="reasoning-meta">本条回复未记录</span></div>`;
+  return `<button class="reasoning-box reasoning-empty" type="button" data-action="reasoning-missing" title="本条回复没有保存思考过程"><span class="reasoning-label">思考过程</span><span class="reasoning-meta">本条回复未记录</span></button>`;
 }
 
 function groupMessageActions(index: number, msg: ChatMessage) {

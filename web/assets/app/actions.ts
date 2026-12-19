@@ -224,6 +224,10 @@ export async function handleMessageAction(event: MouseEvent) {
     $("#composerInput")?.focus();
     return;
   }
+  if (preAction === "reasoning-missing") {
+    toast("这条回复生成时没有保存思考过程（旧消息无法补回）；新生成的回复会正常显示，并可点标题展开或收起。");
+    return;
+  }
   if (preAction === "reasoning-toggle") {
     const box = button.closest<HTMLDetailsElement>(".reasoning-box");
     if (box) {
