@@ -181,6 +181,11 @@ export function renderCharacterInspector() {
           </div>
         </div>
       </div>
+      ${character.turnaround_url ? `
+      <details class="portrait-turnaround">
+        <summary>三视图设定</summary>
+        <img src="${escapeAttr(character.turnaround_url)}" alt="${escapeAttr(character.name)} 三视图">
+      </details>` : ""}
       <div class="tool-row" style="margin:2px 0 8px">
         <button class="ghost-btn" type="button" data-action="edit-character-card">编辑角色卡</button>
         <span class="field-text dim">描述 / 性格 / 场景 / 示例 / 深度提示</span>

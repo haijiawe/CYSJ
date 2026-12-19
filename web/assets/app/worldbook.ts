@@ -117,6 +117,9 @@ function blankEntry(uid: number): WorldEntry {
     delay: 0,
     outletName: "",
     triggers: [],
+    kind: "",
+    tags: [],
+    relations: [],
   };
 }
 
@@ -537,6 +540,12 @@ async function deleteEntry(mapKey: string): Promise<void> {
   if (!editor) return;
   const index = editor.drafts.indexOf(draft);
   editor.drafts.splice(index, 1);
+  // 其他条目指向被删条目的关系一起清掉，保持关系网没有悬空目标。
+  for (const item of editor.drafts) {
+    if (!item.entry.relations?.length) continue;
+    const kept = item.entry.relations.filter((rel) => rel.target !== mapKey);
+    if (kept.length !== item.entry.relations.length) item.entry.relations = kept;
+  }
   if (!editor.drafts.length) editor.selectedKey = "";
   else editor.selectedKey = editor.drafts[Math.min(index, editor.drafts.length - 1)].mapKey;
   markDirty();

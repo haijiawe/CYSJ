@@ -83,12 +83,15 @@ pub(crate) async fn list_characters(
                 summary.has_custom_avatar =
                     state.engine.store.has_custom_character_avatar(&summary.id);
                 if let Ok(assets) = state.engine.store.list_character_assets(&summary.id) {
+                    // 同分类可存多张；取最新上传的一张作为当前展示图。
                     summary.portrait_url = assets
                         .iter()
+                        .rev()
                         .find(|item| item.kind == "portrait")
                         .map(|item| format!("api/characters/{}/assets/{}", summary.id, item.id));
                     summary.turnaround_url = assets
                         .iter()
+                        .rev()
                         .find(|item| item.kind == "turnaround")
                         .map(|item| format!("api/characters/{}/assets/{}", summary.id, item.id));
                 }

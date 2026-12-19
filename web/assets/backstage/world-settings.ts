@@ -264,7 +264,7 @@ function entryFormHtml(entry: WorldEntry): string {
         <div class="bsx-field">
           <label for="bsx-lore-kind">分类</label>
           <select id="bsx-lore-kind" data-lore-field="kind">
-            ${LORE_KINDS.filter((item) => item.key).map((item) => `<option value="${esc(item.key)}"${(entry.kind || "") === item.key ? " selected" : ""}>${esc(item.label)}</option>`).join("")}
+            ${LORE_KINDS.map((item) => `<option value="${esc(item.key)}"${(entry.kind || "") === item.key ? " selected" : ""}>${esc(item.key ? item.label : "未分类")}</option>`).join("")}
           </select>
         </div>
       </div>
@@ -304,7 +304,7 @@ function graphHtml(): string {
         byKey.get(entryKey(item.world, rel.target)) ||
         byName.get(`${item.world}:${rel.target}`) ||
         null;
-      const toId = target ? entryKey(target.world, target.key) : `external:${rel.target}`;
+      const toId = target ? entryKey(target.world, target.key) : `external:${item.world}:${rel.target}`;
       edges.push({
         from: entryKey(item.world, item.key),
         fromLabel: item.entry.comment || item.key,
@@ -469,6 +469,14 @@ async function saveDraft(panel: HTMLElement, form: HTMLFormElement) {
   const checked = (name: string) => form.querySelector<HTMLInputElement>(`[data-lore-field="${name}"]`)?.checked === true;
   draft.constant = checked("constant");
   draft.disable = checked("disable");
+  // 空目标的关系没有意义，顺手清掉；标签与备注做去空白，避免存进脏数据。
+  draft.relations = (draft.relations || [])
+    .map((rel) => ({
+      target: String(rel.target || "").trim(),
+      label: String(rel.label || "").trim() || "关联",
+      note: String(rel.note || "").trim(),
+    }))
+    .filter((rel) => rel.target);
   const world = lore.selection.world;
   const key = lore.selection.key;
   const book = { ...(lore.books.get(world) || {}) };
@@ -504,6 +512,15 @@ async function deleteEntry(panel: HTMLElement) {
   if (!(await askConfirm(`删除设定「${name}」？世界书里的这条内容会一起删除。`, { title: "删除设定", confirmLabel: "删除" }))) return;
   const book = { ...(lore.books.get(world) || {}) };
   delete book[key];
+  // 删除条目时清掉其他条目指向它的关系，避免留下悬空连线。
+  for (const itemKey of Object.keys(book)) {
+    const entry = book[itemKey];
+    if (!entry.relations?.length) continue;
+    const kept = entry.relations.filter((rel) => rel.target !== key);
+    if (kept.length !== entry.relations.length) {
+      book[itemKey] = { ...entry, relations: kept };
+    }
+  }
   try {
     await putJSON(`api/worlds/${encodeURIComponent(world)}`, { entries: book });
     lore.books.set(world, book);

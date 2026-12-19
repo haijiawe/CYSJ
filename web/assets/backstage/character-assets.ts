@@ -9,8 +9,8 @@ import type { CharacterAssetSummary } from "../app/types.ts";
 const esc = escapeHtml;
 
 const ASSET_KINDS: Array<{ key: string; label: string; hint: string }> = [
-  { key: "portrait", label: "主立绘", hint: "全身立绘；舞台右栏的角色卡会优先显示这张。" },
-  { key: "turnaround", label: "三视图", hint: "正面 / 侧面 / 背面设定图，用于保持角色造型一致。" },
+  { key: "portrait", label: "主立绘", hint: "全身立绘；新上传的一张会成为舞台右栏角色卡的当前展示图。" },
+  { key: "turnaround", label: "三视图", hint: "正面 / 侧面 / 背面设定图；新上传的一张可在舞台右栏展开查看。" },
   { key: "expression", label: "表情差分", hint: "表情变化参考，可以上传多张。" },
   { key: "other", label: "其他参考", hint: "服装、道具、配色等补充参考图。" },
 ];
