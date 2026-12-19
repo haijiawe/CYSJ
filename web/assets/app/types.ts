@@ -535,6 +535,7 @@ export interface GroupSession {
 
 export interface ServerInfo {
   model?: string;
+  api_base?: string;
   max_context?: number;
   summary_trigger_ratio?: number;
   summary_keep_ratio?: number;
@@ -569,6 +570,9 @@ export interface PromptSection {
 }
 
 export interface GlobalSettings {
+  model?: string;
+  api_base?: string;
+  provider?: string;
   defaults?: ChatSettings;
   prompt_sections?: PromptSection[];
   prompt_order?: string[];

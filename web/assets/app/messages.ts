@@ -5,6 +5,7 @@ import { $, $$ } from "./dom.ts";
 import { avatarUrl, formatMessage, messageText, timeLabel, userDisplayName } from "./format.ts";
 import { displayText } from "./display-regex.ts";
 import { textExpressionForMessage } from "./expressions.ts";
+import { firstRunHtml } from "./firstrun.ts";
 import { renderNovelMessages } from "./novel.ts";
 import type { CharacterCard, ChatMessage, SceneCamera } from "./types.ts";
 
@@ -325,10 +326,12 @@ function assistantGroupAvatar(character: CharacterCard | null, fallbackName: str
 
 export function renderMessages(options: { keepScroll?: boolean } = {}) {
   if (state.composerMode === "novel") {
+    emptyChatSnapshot = null;
     renderNovelMessages();
     return;
   }
   if (state.sceneMode === "group") {
+    emptyChatSnapshot = null;
     renderGroupMessages();
     return;
   }
@@ -337,7 +340,8 @@ export function renderMessages(options: { keepScroll?: boolean } = {}) {
   container.classList.remove("novel-mode");
   container.classList.remove("group-chat");
   if (!state.character) {
-    showEmptyChat("先选一个场景", "从左侧世界与场景里选一个场景，或者新建一个。");
+    const title = state.characters.length ? "先选一个场景" : "第一幕，从这里开始";
+    showEmptyChat(title, "从左侧世界与场景里选一个场景，或者新建一个。");
     return;
   }
   const messages = state.chat?.messages || [];
@@ -345,6 +349,7 @@ export function renderMessages(options: { keepScroll?: boolean } = {}) {
     showEmptyChat("这个会话还没有消息", "在下方写下动作或对白，或者点“继续”让角色先开口。");
     return;
   }
+  emptyChatSnapshot = null;
   // 窗口化之后列表里只有最近的一段，`data-index` 必须是整份会话里的下标，
   // 否则编辑/删除会打到错的消息上。
   const base = state.chatBase;
@@ -435,33 +440,26 @@ export function removeMessageRow(index: number): boolean {
   return true;
 }
 
+let emptyChatSnapshot: { title: string; body: string } | null = null;
+
+/** 模型检查重跑后刷新当前空态，保留调用方给出的上下文标题。 */
+export function refreshEmptyChat() {
+  if (!emptyChatSnapshot) return;
+  showEmptyChat(emptyChatSnapshot.title, emptyChatSnapshot.body);
+}
+
 export function showEmptyChat(title: string, body: string) {
   const container = $("#messages");
   if (!container) return;
-  if (!state.character) {
-    container.innerHTML = `<div class="empty-state studio-empty-start">
+  emptyChatSnapshot = { title, body };
+  if (!state.server) {
+    container.innerHTML = `<div class="empty-state">
       <strong>${escapeHtml(title)}</strong>
-      <p class="empty-lead">先准备世界、角色和一个场景。可以让设定师一句话生成，也可以导入现成角色卡。</p>
-      <ol class="empty-steps" aria-label="开演三步">
-        <li><b>1</b><span>准备世界与角色</span></li>
-        <li><b>2</b><span>选场景开场</span></li>
-        <li><b>3</b><span>写下第一句</span></li>
-      </ol>
-      <div class="empty-actions">
-        <button class="empty-action empty-primary" type="button" data-action="empty-creator">让设定师生成第一幕</button>
-        <button class="empty-action" type="button" data-action="import-empty">导入角色卡</button>
-      </div>
+      <p class="empty-lead">${escapeHtml(body)}</p>
     </div>`;
     return;
   }
-  container.innerHTML = `<div class="empty-state">
-    <strong>${escapeHtml(title)}</strong>
-    <p class="empty-lead">${escapeHtml(body)}</p>
-    <div class="empty-actions">
-      <button class="empty-action empty-primary" type="button" data-action="empty-continue">让角色先开口</button>
-      <button class="empty-action" type="button" data-action="empty-focus">去写第一句</button>
-    </div>
-  </div>`;
+  container.innerHTML = firstRunHtml(title);
 }
 
 let streamingScrollFrame = 0;

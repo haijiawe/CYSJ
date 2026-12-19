@@ -227,6 +227,7 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     flex: none;
   }
   body.deck-ui.studio-ui .deck-top #topCreatorBtn { display: none; }
+  body.deck-ui.studio-ui .deck-top .backstage-menu .menu-actions button#compactCreatorBtn { display: grid; }
   body.deck-ui.studio-ui .studio-topnav button {
     height: 30px;
     padding: 0 12px;
@@ -4073,6 +4074,263 @@ body.deck-ui.studio-ui #messages .empty-state .empty-actions .empty-action.empty
   color: var(--ink);
   background: linear-gradient(112deg, rgba(255, 92, 158, .34), rgba(255, 133, 94, .2));
   box-shadow: 3px 3px 0 rgba(255, 92, 158, .16);
+}
+
+/* 首屏开演引导：三步入口 + 模型接入检查 */
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun {
+  position: relative;
+  max-width: 820px;
+  margin: 22px auto;
+  padding: 24px 24px 20px;
+  text-align: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background:
+    radial-gradient(460px 200px at 50% -12%, rgba(255, 92, 158, .12), transparent 72%),
+    linear-gradient(180deg, rgba(16, 23, 43, .94), rgba(9, 14, 27, .94));
+  box-shadow: 0 18px 52px rgba(0, 0, 0, .28);
+  overflow: hidden;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun::before,
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun::after,
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-title::before,
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-title::after {
+  content: none;
+  display: none;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-kicker {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 200, 87, .3);
+  border-radius: 99px;
+  background: rgba(255, 200, 87, .08);
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .14em;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-title {
+  margin: 10px 0 6px;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: .03em;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-lead {
+  max-width: 520px;
+  margin: 0 auto;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.75;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 16px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .028);
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, .04);
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model.is-ready .firstrun-model-dot {
+  background: var(--moss);
+  box-shadow: 0 0 10px rgba(125, 240, 184, .55);
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model.is-error {
+  border-color: rgba(255, 92, 158, .26);
+  background: rgba(255, 92, 158, .055);
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model.is-error .firstrun-model-dot {
+  background: var(--wine);
+  box-shadow: 0 0 10px rgba(255, 92, 158, .45);
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model-copy b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model-copy span {
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+body.deck-ui.studio-ui .firstrun-btn {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .035);
+  color: var(--ink-soft);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .14s ease, border-color .14s ease, background .14s ease;
+}
+body.deck-ui.studio-ui .firstrun-btn:hover {
+  color: var(--ink);
+  border-color: rgba(255, 200, 87, .42);
+  background: rgba(255, 200, 87, .09);
+}
+body.deck-ui.studio-ui .firstrun-btn.is-primary {
+  border-color: rgba(255, 92, 158, .42);
+  background: linear-gradient(112deg, rgba(255, 92, 158, .3), rgba(255, 133, 94, .16));
+  color: var(--ink);
+  box-shadow: 2px 2px 0 rgba(255, 92, 158, .13);
+}
+body.deck-ui.studio-ui .firstrun-btn.is-primary:hover {
+  border-color: rgba(255, 92, 158, .6);
+  background: linear-gradient(112deg, rgba(255, 92, 158, .4), rgba(255, 133, 94, .22));
+}
+body.deck-ui.studio-ui .firstrun-btn:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+body.deck-ui.studio-ui .firstrun-link {
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--gold);
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+body.deck-ui.studio-ui .firstrun-link:hover { background: rgba(255, 200, 87, .09); }
+body.deck-ui.studio-ui .firstrun-btn:focus-visible,
+body.deck-ui.studio-ui .firstrun-link:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-paths {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  width: 100%;
+  margin-top: 12px;
+  text-align: left;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-path {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px 13px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .022);
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-path-chat {
+  border-color: rgba(255, 92, 158, .24);
+  background: linear-gradient(180deg, rgba(255, 92, 158, .075), rgba(255, 255, 255, .02));
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-path-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-step {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 200, 87, .32);
+  background: rgba(255, 200, 87, .08);
+  color: var(--gold);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-path h3 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-desc {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-foot {
+  margin: 14px 0 0;
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.model-help { color: var(--ink-soft); font-size: 12px; line-height: 1.75; }
+.model-help p { margin: 0 0 8px; }
+.model-help ol { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; padding-left: 20px; }
+.model-help code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .06);
+  color: var(--gold);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+.model-help-code {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .26);
+  color: var(--ink-soft);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.model-help-note { margin: 0 0 6px; color: var(--faint); font-size: 11px; }
+@media (max-width: 640px) {
+  body.deck-ui.studio-ui #messages .empty-state.studio-firstrun { margin: 12px auto; padding: 18px 14px 16px; }
+  body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-title { font-size: 20px; }
+  body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model { align-items: flex-start; flex-wrap: wrap; }
+  body.deck-ui.studio-ui #messages .empty-state.studio-firstrun .firstrun-model-actions { width: 100%; padding-left: 18px; }
 }
 
 @media (max-width: 1500px) {

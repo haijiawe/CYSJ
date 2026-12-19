@@ -71,6 +71,9 @@ export interface AppState {
   modelCatalog: ModelCatalogEntry[];
   modelCatalogDefault: string;
   modelCatalogCurrent: string;
+  /** 首屏模型接入检查的状态；只描述目录读取结果，不等同于一次真实生成。 */
+  modelCatalogState: "idle" | "loading" | "ready" | "error";
+  modelCatalogError: string;
   usage: Usage | null;
   readonly groupSession: GroupSession | null;
   chatSettings: ChatSettings;
@@ -133,6 +136,8 @@ export const state: AppState = {
   modelCatalog: [],
   modelCatalogDefault: "",
   modelCatalogCurrent: "",
+  modelCatalogState: "idle",
+  modelCatalogError: "",
   usage: null,
   /// 后台群聊最近载入的会话快照；由共享 group-session 模块写入。
   get groupSession() {

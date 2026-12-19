@@ -515,11 +515,14 @@ body.deck-ui .backstage-menu#backstageMenu{
 }
 body.deck-ui .backstage-menu .menu-actions{gap:3px}
 
-/* 极窄屏：顶栏收起设定师按钮，改从“更多”菜单进入，避免拥挤 */
-body.deck-ui .backstage-menu .menu-actions button.menu-narrow-only{display:none !important}
+/* 入口收束：桌面端「幕间」只留在左轨；设定师在顶栏按钮看不见时才进「更多」 */
+@media (min-width:961px){
+  body.deck-ui .backstage-menu .menu-actions button#interBtn{display:none}
+}
+body.deck-ui .backstage-menu .menu-actions button#compactCreatorBtn{display:none}
 @media (max-width:420px){
   body.deck-ui .deck-top #topCreatorBtn{display:none !important}
-  body.deck-ui .backstage-menu .menu-actions button.menu-narrow-only{display:flex !important}
+  body.deck-ui .backstage-menu .menu-actions button#compactCreatorBtn{display:flex}
 }
 
 /* 交互打磨：左轨当前项、设定师按钮激活态、页签指针与焦点 */

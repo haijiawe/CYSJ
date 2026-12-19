@@ -4,7 +4,7 @@
 .group-memory-section{margin-top:12px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.1)}
 .group-memory-chips{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0}
 .group-memory-chip{display:flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid var(--line);border-radius:6px;background:rgba(0,0,0,.12);font-size:10px;color:var(--muted)}
-.group-memory-chip b{font-family:var(--serif);font-weight:500;color:#d3a566}
+.group-memory-chip b{font-family:var(--serif);font-weight:500;color:var(--t-accent)}
 .group-memory-chip small{color:var(--faint);font-size:9px}
 .group-memory-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:7px 0}
 .group-memory-actions select{max-width:150px}

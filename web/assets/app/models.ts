@@ -1,5 +1,5 @@
 // 工作台 · 模型目录与能力
-import { getJSON } from "./api.ts";
+import { errorMessage, getJSON } from "./api.ts";
 import { state } from "./state.ts";
 
 export interface ModelCatalogEntry {
@@ -28,16 +28,26 @@ export interface ModelCatalogEntry {
 const FALLBACK_LEVELS = ["none", "low", "medium", "high", "max"];
 
 export async function loadModelCatalog(): Promise<void> {
+  state.modelCatalogState = "loading";
+  state.modelCatalogError = "";
   try {
     const data = await getJSON("api/models");
     state.modelCatalog = Array.isArray(data.models) ? data.models : [];
     state.modelCatalogDefault = data.default_reasoning_effort || "";
     state.modelCatalogCurrent = data.current || "";
+    if (state.modelCatalog.length) {
+      state.modelCatalogState = "ready";
+    } else {
+      state.modelCatalogState = "error";
+      state.modelCatalogError = "网关没有返回可用模型";
+    }
   } catch (err: unknown) {
     // 网关目录只是设置辅助；失败不能挡住角色和聊天。
     state.modelCatalog = [];
     state.modelCatalogDefault = "";
     state.modelCatalogCurrent = "";
+    state.modelCatalogState = "error";
+    state.modelCatalogError = errorMessage(err) || "模型目录不可用";
     console.warn("模型目录读取失败", err);
   }
 }

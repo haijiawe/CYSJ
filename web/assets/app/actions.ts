@@ -6,7 +6,9 @@ import { $ } from "./dom.ts";
 import { chatPath, messageText } from "./format.ts";
 import { loadChat, loadEarlierMessages } from "./chats.ts";
 import { loadEarlierGroupMessages } from "./scenes.ts";
-import { renderMessages, patchMessageRow, removeMessageRow } from "./messages.ts";
+import { openModelHelp } from "./firstrun.ts";
+import { loadModelCatalog } from "./models.ts";
+import { renderMessages, patchMessageRow, removeMessageRow, refreshEmptyChat } from "./messages.ts";
 import { send } from "./generate.ts";
 import { openModal } from "./modal.ts";
 import type { ChatMessage, MessageWriteResponse } from "./types.ts";
@@ -210,10 +212,28 @@ export async function handleMessageAction(event: MouseEvent) {
     $("#cardFile").click();
     return;
   }
-  if (preAction === "empty-creator") {
+  if (preAction === "empty-creator" || preAction === "empty-creator-ensemble") {
     document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
       detail: { kind: "ensemble", fromAgent: true },
     }));
+    return;
+  }
+  if (preAction === "empty-creator-character") {
+    document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
+      detail: { kind: "character", fromAgent: true },
+    }));
+    return;
+  }
+  if (preAction === "empty-creator-novel") {
+    document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
+      detail: { kind: "novel", fromAgent: true },
+    }));
+    return;
+  }
+  if (preAction === "empty-pick-character") {
+    const firstCard = document.querySelector<HTMLElement>("#charList .char");
+    if (firstCard) firstCard.click();
+    else $("#cardFile").click();
     return;
   }
   if (preAction === "empty-continue") {
@@ -222,6 +242,20 @@ export async function handleMessageAction(event: MouseEvent) {
   }
   if (preAction === "empty-focus") {
     $("#composerInput")?.focus();
+    return;
+  }
+  if (preAction === "empty-model-help") {
+    openModelHelp();
+    return;
+  }
+  if (preAction === "empty-model-recheck") {
+    const recheck = button as HTMLButtonElement;
+    recheck.disabled = true;
+    recheck.textContent = "检测中…";
+    await loadModelCatalog();
+    refreshEmptyChat();
+    if (state.modelCatalogState === "ready") toast("模型接入正常");
+    else toast("仍未读到模型目录，请检查接入配置", true);
     return;
   }
   if (preAction === "reasoning-missing") {
