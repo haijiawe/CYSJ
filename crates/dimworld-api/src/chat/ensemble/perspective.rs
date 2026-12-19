@@ -272,6 +272,7 @@ pub(crate) fn select_scene_focus(
     group: &Group,
     user_input: &str,
     silence: &HashMap<String, i32>,
+    context: Option<&DirectorContext>,
     limit: usize,
 ) -> Vec<String> {
     let mut focus: Vec<String> = Vec::new();
@@ -303,15 +304,19 @@ pub(crate) fn select_scene_focus(
         .filter(|(id, _)| !focus.iter().any(|known| known == id))
         .collect();
     rest.sort_by_key(|(id, card)| {
-        std::cmp::Reverse(actor_priority(
-            group,
-            user_input,
-            id,
-            &card.name,
-            0,
-            last_speaker,
-            silence.get(id).copied().unwrap_or(99),
-        ))
+        std::cmp::Reverse(
+            actor_priority_breakdown(
+                group,
+                user_input,
+                id,
+                &card.name,
+                0,
+                last_speaker,
+                silence.get(id).copied().unwrap_or(99),
+                context,
+            )
+            .total,
+        )
     });
     for (id, _) in rest {
         if focus.len() >= limit {

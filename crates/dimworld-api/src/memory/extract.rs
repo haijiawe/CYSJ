@@ -355,7 +355,12 @@ pub(super) fn apply_belief_updates(
         }
     }
     if changed {
-        chat.set_actor_beliefs(&beliefs);
+        crate::relationship::commit_beliefs(
+            &mut chat,
+            &beliefs,
+            "memory_extract",
+            dimworld_store::current_time_ms(),
+        );
         state
             .engine
             .store

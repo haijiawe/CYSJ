@@ -665,7 +665,85 @@ interface WorldBookDetail {
   [key: string]: unknown;
 }
 
-const worlds: { list: WorldRecord[]; name: string; book: WorldBookDetail | null; view: "book" | "memory" } = { list: [], name: "", book: null, view: "book" };
+interface ConsistencyIssue {
+  code: string;
+  severity: "error" | "warning" | "info" | string;
+  message: string;
+  evidence?: Record<string, unknown>;
+}
+
+interface ConsistencyReport {
+  ok: boolean;
+  checked: Record<string, unknown>;
+  counts: { error: number; warning: number; info: number; total: number };
+  issues: ConsistencyIssue[];
+}
+
+const worlds: {
+  list: WorldRecord[];
+  name: string;
+  book: WorldBookDetail | null;
+  view: "book" | "memory";
+  consistency: ConsistencyReport | null;
+  consistencyLoading: boolean;
+  consistencyError: string;
+} = {
+  list: [],
+  name: "",
+  book: null,
+  view: "book",
+  consistency: null,
+  consistencyLoading: false,
+  consistencyError: "",
+};
+
+function consistencyEvidenceText(item: ConsistencyIssue): string {
+  const evidence = item.evidence || {};
+  if (typeof evidence.snippet === "string" && evidence.snippet.trim()) return `原文：${evidence.snippet}`;
+  if (Array.isArray(evidence.entries)) return `涉及条目：${evidence.entries.map((entry) => String(entry)).join("、")}`;
+  if (Array.isArray(evidence.ids)) return `涉及记忆：${evidence.ids.map((id) => String(id)).join("、")}`;
+  return item.code;
+}
+
+function consistencyCard(): string {
+  if (worlds.consistencyLoading) {
+    return `<section class="bsx-note" data-role="world-consistency" aria-live="polite">正在核对触发词、条目正文、角色与记忆…</section>`;
+  }
+  if (worlds.consistencyError) {
+    return `<section class="bsx-note" data-role="world-consistency">检查失败：${esc(worlds.consistencyError)}</section>`;
+  }
+  const report = worlds.consistency;
+  if (!report) return "";
+  const checked = report.checked || {};
+  const summary: string[] = [];
+  if (checked.world_entries != null) summary.push(`${String(checked.world_entries)} 条世界书设定`);
+  if (checked.characters != null) summary.push(`${String(checked.characters)} 位角色`);
+  if (checked.memories != null) summary.push(`${String(checked.memories)} 条记忆`);
+  const severityLabel = (severity: string) => (severity === "error" ? "错误" : severity === "warning" ? "提醒" : "提示");
+  const severityGlyph = (severity: string) => (severity === "error" ? "错" : severity === "warning" ? "醒" : "提");
+  const rows = report.issues.length
+    ? report.issues
+        .map((item) => `<div class="bsx-row" data-consistency-severity="${esc(item.severity)}">
+        <span class="bsx-avatar">${severityGlyph(item.severity)}</span>
+        <span class="bsx-row-text"><b>${severityLabel(item.severity)} · ${esc(item.message)}</b><small>${esc(consistencyEvidenceText(item))}</small></span>
+      </div>`)
+        .join("")
+    : `<p class="sub">没有发现规则层面的冲突、重复或缺口。</p>`;
+  return `<section class="bsx-note" data-role="world-consistency" aria-label="一致性检查结果">
+    <div><h4>一致性检查 · ${report.ok ? "没有硬伤" : "有错误项"}</h4><p class="sub">严重 ${report.counts.error} · 提醒 ${report.counts.warning} · 提示 ${report.counts.info}${summary.length ? ` · 已检查 ${summary.join("、")}` : ""}</p></div>
+    ${rows}
+  </section>`;
+}
+
+function syncConsistencyUi(panel: HTMLElement): void {
+  const host = panel.querySelector<HTMLElement>('[data-role="world-consistency-host"]');
+  if (host) host.innerHTML = consistencyCard();
+  const button = panel.querySelector<HTMLButtonElement>('[data-act="world-consistency"]');
+  if (button) {
+    button.disabled = worlds.consistencyLoading;
+    button.textContent = worlds.consistencyLoading ? "检查中…" : "一致性检查";
+  }
+}
 
 interface WorldCustomFieldRow {
   key: string;
@@ -749,10 +827,12 @@ function renderWorlds(panel: HTMLElement) {
           <button class="bsx-btn" type="button" data-act="world-new">新建</button>
           <button class="bsx-btn" type="button" data-act="world-import">导入 JSON</button>
           <button class="bsx-btn" type="button" data-act="world-export">导出</button>
+          <button class="bsx-btn" type="button" data-act="world-consistency" title="检查已保存的世界书；有未保存改动请先保存">一致性检查</button>
           <button class="bsx-btn danger" type="button" data-act="world-delete">删除</button>
           <button class="bsx-btn primary" type="button" data-act="world-save">保存</button>
         </div>
       </div>
+      <div data-role="world-consistency-host">${consistencyCard()}</div>
       <section class="bsx-world-profile" data-role="world-profile" aria-label="世界资料">
         <div><h4>世界资料</h4><p class="sub">通用字段所有世界共用；题材不设限，特殊规则写进自定义字段，方便 Agent 按题材创造。</p></div>
         <div class="bsx-grid">
@@ -780,6 +860,9 @@ function renderWorlds(panel: HTMLElement) {
 
 async function loadWorlds(panel: HTMLElement) {
   panel.innerHTML = `<div class="bsx-loading">读取世界书…</div>`;
+  worlds.consistency = null;
+  worlds.consistencyError = "";
+  worlds.consistencyLoading = false;
   worlds.list = await getJSON<WorldRecord[]>("api/worlds");
   const scopeWorld = currentWorld();
   const hasScopeBook = !!scopeWorld && worlds.list.some((item) => item.name === scopeWorld);
@@ -811,6 +894,8 @@ function bindWorlds(panel: HTMLElement) {
     if (row && panel.contains(row)) {
       try {
         worlds.name = row.dataset.world || "";
+        worlds.consistency = null;
+        worlds.consistencyError = "";
         worlds.book = await getJSON<WorldBookDetail>(`api/worlds/${encodeURIComponent(worlds.name)}`);
         renderWorlds(panel);
       } catch (err) {
@@ -832,6 +917,21 @@ function bindWorlds(panel: HTMLElement) {
       row?.remove();
       if (host && !host.querySelector("[data-world-custom-row]")) {
         host.innerHTML = worldCustomRowsHtml([]);
+      }
+      return;
+    }
+    if (act === "world-consistency" && worlds.name) {
+      worlds.consistencyLoading = true;
+      worlds.consistencyError = "";
+      syncConsistencyUi(panel);
+      try {
+        worlds.consistency = await postJSON<ConsistencyReport>("api/creator/consistency/check", { world: worlds.name });
+      } catch (err) {
+        worlds.consistency = null;
+        worlds.consistencyError = errorMessage(err);
+      } finally {
+        worlds.consistencyLoading = false;
+        syncConsistencyUi(panel);
       }
       return;
     }

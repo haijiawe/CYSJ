@@ -178,6 +178,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(agent::board::reassign_task),
         )
         .route("/api/creator/draft", post(creator::draft))
+        .route(
+            "/api/creator/consistency/check",
+            post(consistency::consistency_check),
+        )
         .route("/api/creator/novel/adopt", post(novel::adopt))
         .route("/api/creator/novel/remix", post(novel::remix))
         .route(

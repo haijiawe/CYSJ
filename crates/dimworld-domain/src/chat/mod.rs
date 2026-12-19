@@ -1,5 +1,8 @@
 use super::*;
 
+/// 聊天 header 里保留的关系变化条数上限，避免长会话无限膨胀。
+pub const RELATIONSHIP_LOG_LIMIT: usize = 80;
+
 /// 聊天页快捷回复。`command` 非空时按命令执行；否则点击后填入输入框。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -699,6 +702,46 @@ impl ChatFile {
                 serde_json::to_value(beliefs).unwrap_or(serde_json::json!([])),
             );
         }
+    }
+
+    /// 最近的角色关系变化（旧 → 新），最多保留 [`RELATIONSHIP_LOG_LIMIT`] 条。
+    pub fn relationship_log(&self) -> Vec<RelationshipChange> {
+        self.header
+            .get("chat_metadata")
+            .and_then(|metadata| metadata.get("dimworld_relationship_log"))
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn set_relationship_log(&mut self, changes: &[RelationshipChange]) {
+        let metadata = self.metadata_object();
+        let kept: Vec<&RelationshipChange> = changes
+            .iter()
+            .rev()
+            .take(RELATIONSHIP_LOG_LIMIT)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        if kept.is_empty() {
+            metadata.remove("dimworld_relationship_log");
+        } else {
+            metadata.insert(
+                "dimworld_relationship_log".into(),
+                serde_json::to_value(kept).unwrap_or(serde_json::json!([])),
+            );
+        }
+    }
+
+    /// 追加关系变化并裁掉过旧记录；返回保留后的总条数。
+    pub fn append_relationship_changes(&mut self, changes: &[RelationshipChange]) -> usize {
+        if changes.is_empty() {
+            return self.relationship_log().len();
+        }
+        let mut log = self.relationship_log();
+        log.extend(changes.iter().cloned());
+        self.set_relationship_log(&log);
+        log.len().min(RELATIONSHIP_LOG_LIMIT)
     }
 
     /// 当前发言角色持有的认知；其他角色的私有认知不进入提示词。

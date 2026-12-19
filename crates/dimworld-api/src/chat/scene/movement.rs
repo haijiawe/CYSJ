@@ -4,8 +4,9 @@ use super::*;
 
 pub(super) fn apply_update(chat: &mut ChatFile, body: ChatStateUpdate) -> Result<(), ApiError> {
     let update = normalize_update(body)?;
+    let now = dimworld_store::current_time_ms();
     chat.set_scene_state(&update.scene);
-    chat.set_actor_beliefs(&update.beliefs);
+    crate::relationship::commit_beliefs(chat, &update.beliefs, "manual", now);
     Ok(())
 }
 

@@ -98,7 +98,7 @@ pub(crate) async fn recall_memory(
     character: &str,
     chat_id: &str,
     query: &str,
-) -> Vec<String> {
+) -> Vec<crate::recall::SemanticCandidate> {
     let query = query.trim();
     if query.is_empty() {
         return Vec::new();
@@ -138,7 +138,14 @@ pub(crate) async fn recall_memory(
         .services
         .vectors
         .search(character, chat_id, &vectors, 4)
-        .map(|hits| hits.into_iter().map(|hit| hit.text).collect())
+        .map(|hits| {
+            hits.into_iter()
+                .map(|hit| crate::recall::SemanticCandidate {
+                    text: hit.text,
+                    score: hit.score,
+                })
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -147,7 +154,7 @@ pub(crate) async fn recall_group_chat_memory(
     group_id: &str,
     chat_id: &str,
     query: &str,
-) -> Vec<String> {
+) -> Vec<crate::recall::SemanticCandidate> {
     let query = query.trim();
     if query.is_empty() {
         return Vec::new();
@@ -188,7 +195,14 @@ pub(crate) async fn recall_group_chat_memory(
         .services
         .vectors
         .search(&namespace, chat_id, &vectors, 4)
-        .map(|hits| hits.into_iter().map(|hit| hit.text).collect())
+        .map(|hits| {
+            hits.into_iter()
+                .map(|hit| crate::recall::SemanticCandidate {
+                    text: hit.text,
+                    score: hit.score,
+                })
+                .collect()
+        })
         .unwrap_or_default()
 }
 

@@ -15,7 +15,7 @@
 
 use dimworld_domain::{
     ActorBelief, CharacterCard, ChatSettings, InstructSettings, MemoryHit, MemoryRecord,
-    MemoryScope, PromptSection, SceneState,
+    MemoryScope, PromptSection, RelationshipChange, SceneState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -485,6 +485,9 @@ pub struct ChatStateResponse {
     /// 只读：角色当前计划，来自导演暗线沉淀，供后台时间线展示。
     #[serde(default)]
     pub plans: Vec<serde_json::Value>,
+    /// 只读：最近的角色关系变化（谁对谁、信任从多少到多少、来源）。
+    #[serde(default)]
+    pub relationship_log: Vec<RelationshipChange>,
 }
 
 /// 写入整份场景状态。`scene`/`beliefs` 都是全量替换，不做增量合并。
@@ -494,6 +497,34 @@ pub struct ChatStateUpdate {
     pub scene: SceneState,
     #[serde(default)]
     pub beliefs: Vec<ActorBelief>,
+}
+
+/// 一条一致性问题：严重级别、机器可读 code、中文说明与证据。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConsistencyIssue {
+    pub code: String,
+    /// `error` / `warning` / `info`。
+    pub severity: String,
+    pub message: String,
+    #[serde(default)]
+    pub evidence: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ConsistencyCounts {
+    pub error: usize,
+    pub warning: usize,
+    pub info: usize,
+    pub total: usize,
+}
+
+/// 创作者一致性检查结果。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConsistencyCheckResponse {
+    pub ok: bool,
+    pub checked: serde_json::Value,
+    pub counts: ConsistencyCounts,
+    pub issues: Vec<ConsistencyIssue>,
 }
 
 /// 一份备份的概要。

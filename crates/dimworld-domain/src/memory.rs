@@ -45,6 +45,26 @@ impl ActorBelief {
     }
 }
 
+/// 一次角色关系变化记录：谁对谁的态度/信任变了、从哪来。
+/// 只追加最近若干条到聊天 header，跟着会话分支与导出一起走。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct RelationshipChange {
+    pub at_ms: u64,
+    /// `manual`（后台手改）/ `auto_scene`（场景推断）/ `memory_extract`（记忆抽取）。
+    pub source: String,
+    /// `formed`（新形成）/ `shift`（变化）/ `removed`（移除）。
+    pub kind: String,
+    pub actor_id: String,
+    pub target_id: String,
+    pub before_trust: i32,
+    pub after_trust: i32,
+    pub trust_delta: i32,
+    pub before_attitude: String,
+    pub after_attitude: String,
+    pub summary: String,
+}
+
 /// 聊天文件：首行 header（chat_metadata 等），后续每行一条消息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatFile {

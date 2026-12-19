@@ -207,6 +207,7 @@ pub(super) fn update_preview(update: ChatStateUpdate) -> Result<ChatStateRespons
         causal: Vec::new(),
         offscreen: Vec::new(),
         plans: Vec::new(),
+        relationship_log: Vec::new(),
     })
 }
 
@@ -319,6 +320,7 @@ pub(crate) async fn auto_update_state(
         latest.set_scene_state(&scene);
     }
     let mut beliefs = latest.actor_beliefs();
+    let mut beliefs_changed = false;
     for incoming in update.beliefs {
         if incoming.actor_id.trim().is_empty() || incoming.target_id.trim().is_empty() {
             continue;
@@ -326,12 +328,23 @@ pub(crate) async fn auto_update_state(
         if let Some(existing) = beliefs.iter_mut().find(|belief| {
             belief.actor_id == incoming.actor_id && belief.target_id == incoming.target_id
         }) {
-            *existing = incoming;
+            if *existing != incoming {
+                *existing = incoming;
+                beliefs_changed = true;
+            }
         } else {
             beliefs.push(incoming);
+            beliefs_changed = true;
         }
     }
-    latest.set_actor_beliefs(&beliefs);
+    if beliefs_changed {
+        crate::relationship::commit_beliefs(
+            &mut latest,
+            &beliefs,
+            "auto_scene",
+            dimworld_store::current_time_ms(),
+        );
+    }
     save_chat(state, target, chat_id, &latest).map_err(|error| error.message)
 }
 

@@ -400,6 +400,8 @@ mod agent_general;
 mod aux_stream;
 #[path = "browser/ui.rs"]
 mod browser_ui;
+#[path = "creation/consistency.rs"]
+mod consistency;
 #[path = "chat/continuity.rs"]
 mod continuity;
 #[path = "creation/creator.rs"]
@@ -413,6 +415,8 @@ mod mcp_admin;
 mod narrator;
 #[path = "creation/novel/mod.rs"]
 mod novel;
+#[path = "chat/relationship.rs"]
+mod relationship;
 use dimworld_core::{expression, performance};
 #[path = "memory/recall.rs"]
 mod recall;
@@ -430,7 +434,7 @@ pub mod tokenizer;
 pub use agent::{ProviderRegistry, WatchService, spawn_watch_worker};
 pub use agent_approval::AgentApprovalHub;
 pub use mcp_admin::{clear_mcp_client_cache, load_persisted_mcp_config, save_persisted_mcp_config};
-use recall::rank_memory_records;
+use recall::*;
 
 /// 启动或重载前刷新配置里的 OAuth token，并把轮换后的 token 写回磁盘。
 /// 返回实际写回的 server 数；错误以字符串返回，调用方可以降级为只记日志。

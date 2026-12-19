@@ -3377,6 +3377,29 @@ paths:
         default:
           description: 错误；具体状态码和结构见核心路由或源码
       x-dimworld-contract-level: core
+  /api/creator/consistency/check:
+    post:
+      tags:
+      - 创作者
+      summary: 创作者一致性检查
+      description: 只读规则检查：世界书条目重复/触发词遮蔽/疑似矛盾、角色缺口、小说草稿、活跃记忆重复或矛盾，以及文本中触发词附近的否定表述。不会调用模型或修改数据。
+      operationId: creator_consistency_check
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsistencyCheckRequest'
+      responses:
+        '200':
+          description: 一致性检查结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsistencyCheckResponse'
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: core
   /api/creator/novel/adopt:
     post:
       tags:
@@ -6605,6 +6628,132 @@ components:
           items:
             type: object
             additionalProperties: true
+        relationship_log:
+          type: array
+          description: 最近的关系变化日志（最多 80 条，按时间倒序返回）；每个来源的 formed / shift / removed 变更含前后信任、差值与摘要。
+          items:
+            $ref: '#/components/schemas/RelationshipChange'
+    RelationshipChange:
+      type: object
+      required:
+      - at_ms
+      - source
+      - kind
+      - target_id
+      - before_trust
+      - after_trust
+      - trust_delta
+      - summary
+      properties:
+        at_ms:
+          type: integer
+        source:
+          type: string
+          enum:
+          - manual
+          - auto_scene
+          - memory_extract
+        kind:
+          type: string
+          enum:
+          - formed
+          - shift
+          - removed
+        actor_id:
+          type: string
+        target_id:
+          type: string
+        before_trust:
+          type: integer
+        after_trust:
+          type: integer
+        trust_delta:
+          type: integer
+        before_attitude:
+          type: string
+        after_attitude:
+          type: string
+        summary:
+          type: string
+    ConsistencyCheckRequest:
+      type: object
+      properties:
+        world:
+          type: string
+          description: 世界书名；省略时不检查世界书。
+        characters:
+          type: array
+          items:
+            type: string
+          description: 追加检查的角色 id；省略时自动检查挂在该世界下的角色。
+        project_id:
+          type: string
+          description: 小说项目 id；检查草稿里的世界书条目、角色与场景开场白。
+        text:
+          type: string
+          description: 额外检查的文本；省略时使用项目场景开场白拼接。
+        max_issues:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 80
+    ConsistencyIssue:
+      type: object
+      required:
+      - code
+      - severity
+      - message
+      properties:
+        code:
+          type: string
+        severity:
+          type: string
+          enum:
+          - error
+          - warning
+          - info
+        message:
+          type: string
+        evidence:
+          type: object
+          additionalProperties: true
+    ConsistencyCounts:
+      type: object
+      required:
+      - error
+      - warning
+      - info
+      - total
+      properties:
+        error:
+          type: integer
+        warning:
+          type: integer
+        info:
+          type: integer
+        total:
+          type: integer
+    ConsistencyCheckResponse:
+      type: object
+      required:
+      - ok
+      - checked
+      - counts
+      - issues
+      properties:
+        ok:
+          type: boolean
+          description: 没有 error 级问题时为 true。
+        checked:
+          type: object
+          additionalProperties: true
+          description: 实际检查到的世界书条目数、角色数、记忆数、文本字数与截断前问题数。
+        counts:
+          $ref: '#/components/schemas/ConsistencyCounts'
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsistencyIssue'
     AgentRun:
       type: object
       additionalProperties: true

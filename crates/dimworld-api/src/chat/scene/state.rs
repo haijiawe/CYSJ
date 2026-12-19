@@ -92,6 +92,7 @@ pub(super) fn response(chat: &ChatFile) -> ChatStateResponse {
         plans: crate::continuity::SceneLedger::load(chat)
             .map(|ledger| ledger.plans_json())
             .unwrap_or_default(),
+        relationship_log: chat.relationship_log(),
     }
 }
 

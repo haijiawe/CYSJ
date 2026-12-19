@@ -326,11 +326,47 @@ pub(crate) async fn prepare_scene(
     // 这一拍之前每个人已经多久没开口：久未发言的人在焦点簇和接话位里加权，
     // 避免十轮下来只有两三个人轮流说话。
     let silence = silence_turns_by_speaker(&chat, &cast);
+    // 导演调度的额外信号：最近 2–3 个发言人的递减冷却、角色对被讨论者的
+    // 认知（亲近/敌意都会更想接话）、beat 欲望/长期目标与玩家话题的重合。
+    let recent_speakers = recent_public_speakers(&chat, &cast, 3);
+    let target_ids: Vec<String> = addressees
+        .names
+        .iter()
+        .filter_map(|name| {
+            actor_ids_by_name
+                .iter()
+                .find(|(known_name, _)| known_name == name)
+                .map(|(_, id)| id.clone())
+        })
+        .collect();
+    let mut wants: HashMap<String, String> = HashMap::new();
+    for (id, _) in &cast_cards {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(contract) = super::beat::group_latest(&chat, id)
+            && !contract.want.trim().is_empty()
+        {
+            parts.push(contract.want.trim().to_string());
+        }
+        if let Some(actor) = load_optional_actor(&state.engine.store, id)
+            && !actor.goal.trim().is_empty()
+        {
+            parts.push(actor.goal.trim().to_string());
+        }
+        if !parts.is_empty() {
+            wants.insert(id.clone(), parts.join("；"));
+        }
+    }
+    let director_context = DirectorContext {
+        recent_speakers,
+        beliefs: chat.actor_beliefs(),
+        wants,
+        target_ids,
+    };
     let fallback_baton = cast_cards
         .iter()
         .enumerate()
         .max_by_key(|(order, (id, card))| {
-            actor_priority(
+            actor_priority_breakdown(
                 &group,
                 &user_input,
                 id,
@@ -338,7 +374,9 @@ pub(crate) async fn prepare_scene(
                 *order,
                 last_speaker.as_deref(),
                 silence.get(id).copied().unwrap_or(99),
+                Some(&director_context),
             )
+            .total
         })
         .map(|(_, (id, card))| (id.clone(), card.name.clone()))
         .unwrap_or_else(|| (cast[0].clone(), cast[0].clone()));
@@ -377,6 +415,7 @@ pub(crate) async fn prepare_scene(
         &group,
         &user_input,
         &silence,
+        Some(&director_context),
         focus_limit,
     );
 
@@ -392,7 +431,7 @@ pub(crate) async fn prepare_scene(
                         && !addressees.names.iter().any(|name| name == &card.name)
                 })
                 .max_by_key(|(id, card)| {
-                    actor_priority(
+                    actor_priority_breakdown(
                         &group,
                         &user_input,
                         id,
@@ -400,7 +439,9 @@ pub(crate) async fn prepare_scene(
                         0,
                         last_speaker.as_deref(),
                         silence.get(id).copied().unwrap_or(99),
+                        Some(&director_context),
                     )
+                    .total
                 })
                 .map(|(id, _)| id.clone())
         } else {
@@ -629,7 +670,7 @@ pub(crate) async fn prepare_scene(
             user_name: build.settings.user_name.clone(),
             prompt_tokens: build.plan.stats.total_tokens,
             order,
-            priority: actor_priority(
+            priority: actor_priority_breakdown(
                 &group,
                 &user_input,
                 &speaker_id,
@@ -637,7 +678,9 @@ pub(crate) async fn prepare_scene(
                 order,
                 last_speaker.as_deref(),
                 silence.get(&speaker_id).copied().unwrap_or(99),
-            ),
+                Some(&director_context),
+            )
+            .total,
             reaction_only,
             reaction_required,
             progress: None,

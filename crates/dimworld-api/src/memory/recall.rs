@@ -6,12 +6,31 @@
 
 use dimworld_domain::{MemoryHit, MemoryKind, MemoryRecord};
 use dimworld_store::current_time_ms;
+
+/// 当前召回视角：给“和当前角色直接相关”的记忆一个小幅加分。
+/// 只影响同分带内的排序，不会让不相关的记忆越过关键词命中组。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RecallPerspective {
+    pub viewer_id: String,
+    pub viewer_name: String,
+}
+
 /// 把一组记忆按关键词、重要性、新鲜度排序；没有 embedding 也能跑。
 pub(crate) fn rank_memory_records(
     records: Vec<MemoryRecord>,
     query: &str,
     subject: Option<&str>,
     limit: usize,
+) -> Vec<MemoryHit> {
+    rank_memory_records_for(records, query, subject, limit, None)
+}
+
+pub(crate) fn rank_memory_records_for(
+    records: Vec<MemoryRecord>,
+    query: &str,
+    subject: Option<&str>,
+    limit: usize,
+    perspective: Option<&RecallPerspective>,
 ) -> Vec<MemoryHit> {
     let query = query.trim();
     let now = current_time_ms();
@@ -37,6 +56,9 @@ pub(crate) fn rank_memory_records(
         })
         .filter(|record| !record.text.trim().is_empty())
         .collect();
+    // 同一 subject/kind 下的近似旧事实让位给更新的那条：模型抽取常换语序
+    // 或加否定词，如果不压掉旧句，两条会同时被召回并互相矛盾。
+    let candidates = suppress_older_revisions(candidates);
 
     let query_terms = query_token_counts(query);
     let docs: Vec<_> = candidates
@@ -68,20 +90,29 @@ pub(crate) fn rank_memory_records(
             } else {
                 0.0
             };
+            let viewer_related = perspective
+                .map(|view| viewer_related_memory(&record, view))
+                .unwrap_or(false);
+            let perspective_bonus = if viewer_related { 0.06 } else { 0.0 };
+            let perspective_suffix = if viewer_related { "·视角" } else { "" };
             // 命中与不命中分两个分数带：命中组落在 0.5～1.0，兜底组落在 0～0.49。
             // 否则一条 importance=100 的无关记忆会盖过真正被查到的记录，
             // 而「按重要性兜底」只在一条都没命中时才该生效。
             if matched && best > 0.0 && bm25 > 0.0 {
                 // 关键词命中时让 BM25 主导：三项里只有它对查询有感知。
-                let base =
-                    0.72 * (bm25 / best) + 0.18 * importance + 0.10 * recency + summary_bonus;
+                let base = 0.72 * (bm25 / best)
+                    + 0.18 * importance
+                    + 0.10 * recency
+                    + summary_bonus
+                    + perspective_bonus;
                 MemoryHit {
                     record,
                     score: (0.5 + 0.5 * base).min(1.0),
-                    reason: "关键词".into(),
+                    reason: format!("关键词{perspective_suffix}"),
                 }
             } else {
-                let base = 0.55 * importance + 0.30 * recency + 0.15 * confidence;
+                let base =
+                    0.55 * importance + 0.30 * recency + 0.15 * confidence + perspective_bonus;
                 let base = if record.kind == MemoryKind::Summary {
                     base + summary_bonus
                 } else {
@@ -95,7 +126,7 @@ pub(crate) fn rank_memory_records(
                 MemoryHit {
                     record,
                     score: (0.49 * base).min(0.49),
-                    reason: reason.into(),
+                    reason: format!("{reason}{perspective_suffix}"),
                 }
             }
         })
@@ -288,6 +319,131 @@ fn bm25_scores(
         })
         .collect()
 }
+/// 过滤语料噪声（空白、标点）后的字符二元组集合；短文本返回单字集合。
+fn revision_grams(text: &str) -> std::collections::HashSet<(char, char)> {
+    let chars: Vec<char> = text
+        .chars()
+        .filter(|ch| {
+            !ch.is_whitespace()
+                && !ch.is_ascii_punctuation()
+                && !"，。！？；：、（）《》“”‘’…—".contains(*ch)
+        })
+        .collect();
+    chars.windows(2).map(|pair| (pair[0], pair[1])).collect()
+}
+
+/// 两条记忆文本的近似度：字符二元组 Jaccard。短文本只认完全相等。
+pub(crate) fn memory_revision_similarity(left: &str, right: &str) -> f32 {
+    let left_trim = left.trim();
+    let right_trim = right.trim();
+    if left_trim == right_trim {
+        return 1.0;
+    }
+    if left_trim.chars().count() < 4 || right_trim.chars().count() < 4 {
+        return 0.0;
+    }
+    let left_grams = revision_grams(left_trim);
+    let right_grams = revision_grams(right_trim);
+    if left_grams.is_empty() || right_grams.is_empty() {
+        return 0.0;
+    }
+    let shared = left_grams.intersection(&right_grams).count();
+    let union = left_grams.union(&right_grams).count();
+    shared as f32 / union as f32
+}
+
+/// 同一 subject/kind 下，较新的记录若与较旧记录高度相似，视为对旧事实的改写
+/// 或否定（如“信任”→“不再信任”），旧记录不再参与召回。返回结果保持原顺序。
+fn suppress_older_revisions(candidates: Vec<MemoryRecord>) -> Vec<MemoryRecord> {
+    if candidates.len() < 2 {
+        return candidates;
+    }
+    let mut order: Vec<usize> = (0..candidates.len()).collect();
+    order.sort_by(|&a, &b| {
+        candidates[b]
+            .updated_at_ms
+            .cmp(&candidates[a].updated_at_ms)
+            .then_with(|| b.cmp(&a))
+    });
+    let mut kept: Vec<(usize, MemoryRecord)> = Vec::new();
+    for index in order {
+        let record = &candidates[index];
+        let shadowed = kept.iter().any(|(_, newer)| {
+            newer.scope == record.scope
+                && newer.subject == record.subject
+                && newer.kind == record.kind
+                && memory_revision_similarity(&newer.text, &record.text) >= 0.55
+        });
+        if !shadowed {
+            kept.push((index, candidates[index].clone()));
+        }
+    }
+    kept.sort_by_key(|(index, _)| *index);
+    kept.into_iter().map(|(_, record)| record).collect()
+}
+
+/// 记忆是否和当前角色直接相关：主体是本人，或正文提到角色名。
+fn viewer_related_memory(record: &MemoryRecord, view: &RecallPerspective) -> bool {
+    let viewer_id = view.viewer_id.trim();
+    if !viewer_id.is_empty() {
+        let scoped = format!("character:{viewer_id}");
+        if let Some(subject) = record.subject.as_deref() {
+            let subject = subject.trim();
+            if subject == viewer_id || subject == scoped || subject.contains(viewer_id) {
+                return true;
+            }
+        }
+    }
+    let viewer_name = view.viewer_name.trim();
+    !viewer_name.is_empty() && viewer_name.chars().count() >= 2 && record.text.contains(viewer_name)
+}
+
+/// 语义召回的候选：正文 + 余弦相似度（0..1）。
+#[derive(Debug, Clone)]
+pub(crate) struct SemanticCandidate {
+    pub text: String,
+    pub score: f32,
+}
+
+/// 语义命中缩放到关键词命中同一分数带（0.52～0.92），避免 cosine 绝对值口径
+/// 不同导致语义永远压过或永远压不过关键词。
+pub(crate) fn semantic_hit_score(cosine: f32) -> f32 {
+    (0.52 + 0.34 * cosine.clamp(0.0, 1.0)).min(0.92)
+}
+
+/// 合并关键词命中与语义命中：文本近似时只保留一条并标“+语义”，
+/// 语义独立命中按分数插入，最后按分数截断到 `limit`。
+pub(crate) fn merge_semantic_hits(
+    mut lexical: Vec<MemoryHit>,
+    semantic: Vec<MemoryHit>,
+    limit: usize,
+) -> Vec<MemoryHit> {
+    for hit in semantic {
+        if let Some(existing) = lexical.iter_mut().find(|existing| {
+            memory_revision_similarity(&existing.record.text, &hit.record.text) >= 0.6
+        }) {
+            let best = existing.score.max(hit.score);
+            existing.score = (best + 0.03).min(1.0);
+            if !existing.reason.contains("语义") {
+                existing.reason = format!("{}+语义", existing.reason);
+            }
+            // 让展示文本保留信息量更大的那条（通常是更长的关键词命中原文）。
+            if hit.record.text.chars().count() > existing.record.text.chars().count() * 2 {
+                existing.record.text = hit.record.text;
+            }
+        } else {
+            lexical.push(hit);
+        }
+    }
+    lexical.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    lexical.truncate(limit);
+    lexical
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -535,5 +691,84 @@ mod tests {
             new_hit3 > old_hit3,
             "top3 必须严格优于旧口径：旧 {old_hit3}，新 {new_hit3}"
         );
+    }
+
+    #[test]
+    fn newer_revision_suppresses_older_contradiction() {
+        let mut old = recall_record("old", "沈照微信任沈砚之", 60);
+        old.subject = Some("character:shen".into());
+        old.kind = MemoryKind::Relationship;
+        old.updated_at_ms = current_time_ms().saturating_sub(3_600_000);
+        let mut new = recall_record("new", "沈照微不再信任沈砚之", 60);
+        new.subject = Some("character:shen".into());
+        new.kind = MemoryKind::Relationship;
+        new.updated_at_ms = current_time_ms();
+        let hits = rank_memory_records(vec![old, new], "沈照微 信任 沈砚之", None, 6);
+        let ids: Vec<&str> = hits.iter().map(|hit| hit.record.id.as_str()).collect();
+        assert!(ids.contains(&"new"));
+        assert!(
+            !ids.contains(&"old"),
+            "同主体同类型的旧事实应让位给更新版本：{ids:?}"
+        );
+    }
+
+    #[test]
+    fn perspective_boosts_character_related_memory_within_band() {
+        let mut mine = recall_record("mine", "她记得钟楼的钥匙在神父手里", 50);
+        mine.subject = Some("character:shen".into());
+        let other = recall_record("other", "钟楼的钥匙挂在门房墙上", 50);
+        let perspective = RecallPerspective {
+            viewer_id: "shen".into(),
+            viewer_name: "沈照微".into(),
+        };
+        let plain = rank_memory_records(vec![mine.clone(), other.clone()], "钟楼钥匙", None, 6);
+        let biased =
+            rank_memory_records_for(vec![mine, other], "钟楼钥匙", None, 6, Some(&perspective));
+        let plain_mine = plain
+            .iter()
+            .find(|hit| hit.record.id == "mine")
+            .expect("mine");
+        let biased_mine = biased
+            .iter()
+            .find(|hit| hit.record.id == "mine")
+            .expect("mine");
+        assert!(biased_mine.score > plain_mine.score);
+        assert!(biased_mine.reason.contains("视角"));
+        assert_eq!(biased[0].record.id, "mine");
+    }
+
+    #[test]
+    fn semantic_hits_merge_dedupes_and_blend_scores() {
+        let lexical = rank_memory_records(
+            vec![recall_record("a", "旅店二楼有六间客房", 60)],
+            "客房",
+            None,
+            6,
+        );
+        let make_hit = |id: &str, text: &str, score: f32| MemoryHit {
+            record: recall_record(id, text, 50),
+            score,
+            reason: "语义".into(),
+        };
+        let merged = merge_semantic_hits(
+            lexical,
+            vec![
+                make_hit("dup", "旅店二楼一共有六间客房", semantic_hit_score(0.92)),
+                make_hit("sem", "地窖里藏着三桶麦酒", semantic_hit_score(0.8)),
+                make_hit("low", "门口的雪很深", semantic_hit_score(0.1)),
+            ],
+            6,
+        );
+        let ids: Vec<&str> = merged.iter().map(|hit| hit.record.id.as_str()).collect();
+        assert_eq!(
+            ids.iter().filter(|id| **id == "a" || **id == "dup").count(),
+            1
+        );
+        assert!(ids.contains(&"a"), "保留关键词命中的原始记录");
+        assert!(ids.contains(&"sem"));
+        let a = merged.iter().find(|hit| hit.record.id == "a").expect("a");
+        assert!(a.reason.contains("+语义"));
+        assert!(merged[0].score >= merged[1].score);
+        assert!(merged.iter().all(|hit| hit.score <= 1.0));
     }
 }

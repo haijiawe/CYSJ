@@ -829,6 +829,7 @@ fn large_cast_focus_keeps_small_cluster_and_saved_focus() {
         &group,
         "角色9 在吗",
         &silence,
+        None,
         3,
     );
     assert_eq!(focus.len(), 3);
@@ -860,6 +861,146 @@ fn actor_priority_rotates_away_from_last_public_speaker() {
     // 久未开口的人要压过刚刚说过话的人，避免只有最近两三个人轮流开口。
     let silent = actor_priority(&group, "今晚怎么样", "lyra", "Lyra", 0, Some("lyra"), 12);
     assert!(silent > rotated);
+}
+
+#[test]
+fn actor_priority_breakdown_cools_recent_speakers_with_decay() {
+    let group = Group {
+        id: "inn".into(),
+        members: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+        ..Default::default()
+    };
+    let context = DirectorContext {
+        recent_speakers: vec!["a".into(), "b".into(), "c".into()],
+        ..Default::default()
+    };
+    let a = actor_priority_breakdown(
+        &group,
+        "今晚怎么样",
+        "a",
+        "阿",
+        0,
+        Some("a"),
+        0,
+        Some(&context),
+    );
+    let b = actor_priority_breakdown(
+        &group,
+        "今晚怎么样",
+        "b",
+        "白",
+        0,
+        Some("a"),
+        0,
+        Some(&context),
+    );
+    let c = actor_priority_breakdown(
+        &group,
+        "今晚怎么样",
+        "c",
+        "迟",
+        0,
+        Some("a"),
+        0,
+        Some(&context),
+    );
+    let d = actor_priority_breakdown(
+        &group,
+        "今晚怎么样",
+        "d",
+        "丁",
+        0,
+        Some("a"),
+        0,
+        Some(&context),
+    );
+    assert_eq!(a.recency, -180);
+    assert_eq!(b.recency, -125);
+    assert_eq!(c.recency, -70);
+    assert_eq!(d.recency, 0);
+    assert!(d.total > a.total && d.total > b.total && d.total > c.total);
+}
+
+#[test]
+fn director_context_relation_and_goal_tilt_priority() {
+    let group = Group {
+        id: "inn".into(),
+        members: vec!["rowan".into(), "lyra".into(), "guard".into()],
+        ..Default::default()
+    };
+    let belief = |actor: &str, trust: i32| dimworld_domain::ActorBelief {
+        actor_id: actor.into(),
+        target_id: "lyra".into(),
+        trust,
+        ..Default::default()
+    };
+    let mut wants = HashMap::new();
+    wants.insert("rowan".to_string(), "去钟楼帮 Lyra 找回钥匙".to_string());
+    let context = DirectorContext {
+        recent_speakers: vec!["lyra".into()],
+        beliefs: vec![belief("rowan", 85), belief("guard", -80)],
+        wants,
+        target_ids: vec!["lyra".into()],
+    };
+    // 不点名 Lyra，让关系与目标成为区分项；Lyra 本身刚说过话被冷却。
+    let rowan = actor_priority_breakdown(
+        &group,
+        "钟楼的钥匙还在吗",
+        "rowan",
+        "Rowan",
+        0,
+        Some("lyra"),
+        0,
+        Some(&context),
+    );
+    let guard = actor_priority_breakdown(
+        &group,
+        "钟楼的钥匙还在吗",
+        "guard",
+        "Guard",
+        0,
+        Some("lyra"),
+        0,
+        Some(&context),
+    );
+    let lyra = actor_priority_breakdown(
+        &group,
+        "钟楼的钥匙还在吗",
+        "lyra",
+        "Lyra",
+        0,
+        Some("lyra"),
+        0,
+        Some(&context),
+    );
+    assert!(rowan.relational > 0, "高信任会主动帮腔：{rowan:?}");
+    assert!(guard.relational > 0, "高敌意也会主动拆台：{guard:?}");
+    assert!(lyra.relational == 0, "被讨论者本人不吃关系加成");
+    assert!(rowan.goal > 0, "beat 欲望与玩家话题重合应加分：{rowan:?}");
+    assert_eq!(guard.goal, 0);
+    let plain_rowan = actor_priority(
+        &group,
+        "钟楼的钥匙还在吗",
+        "rowan",
+        "Rowan",
+        0,
+        Some("lyra"),
+        0,
+    );
+    assert!(
+        rowan.total > plain_rowan,
+        "导演上下文应让相关演员更容易接话"
+    );
+    assert_eq!(
+        rowan.total,
+        rowan.mentioned
+            + rowan.weight
+            + rowan.order
+            + rowan.recency
+            + rowan.silence
+            + rowan.relational
+            + rowan.goal
+    );
 }
 
 struct PacedActorModel {

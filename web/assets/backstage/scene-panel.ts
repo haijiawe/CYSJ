@@ -75,12 +75,28 @@ export interface ScenePlan {
   [key: string]: unknown;
 }
 
+export interface SceneRelationshipChange {
+  at_ms?: number;
+  source?: string;
+  kind?: string;
+  actor_id?: string;
+  target_id?: string;
+  before_trust?: number;
+  after_trust?: number;
+  trust_delta?: number;
+  before_attitude?: string;
+  after_attitude?: string;
+  summary?: string;
+  [key: string]: unknown;
+}
+
 export interface SceneState {
   scene?: SceneValue;
   beliefs?: SceneBelief[];
   causal?: SceneCausalBeat[];
   offscreen?: SceneOffscreenBeat[];
   plans?: ScenePlan[];
+  relationship_log?: SceneRelationshipChange[];
   [key: string]: unknown;
 }
 
@@ -197,6 +213,42 @@ export function sceneLedgerCard(data: SceneState) {
   </div>`;
 }
 
+export function sceneRelationshipCard(data: SceneState) {
+  const log = Array.isArray(data.relationship_log) ? data.relationship_log : [];
+  const sourceLabel = (source?: string) => {
+    if (source === "manual") return "手动保存";
+    if (source === "auto_scene") return "场景推断";
+    if (source === "memory_extract") return "记忆抽取";
+    return source || "未知来源";
+  };
+  const kindLabel = (kind?: string) => {
+    if (kind === "formed") return "新形成";
+    if (kind === "shift") return "变化";
+    if (kind === "removed") return "移除";
+    return kind || "变化";
+  };
+  const timeLabel = (ms?: number) => {
+    if (!ms) return "";
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
+  const rows = log.length
+    ? log.slice().reverse().slice(0, 12).map((item) => {
+        const delta = Number(item.trust_delta || 0);
+        const deltaText = delta > 0 ? `+${delta}` : `${delta}`;
+        const trustChanged = Number(item.before_trust ?? 0) !== Number(item.after_trust ?? 0);
+        return `<li><b>${esc(item.actor_id || "?")} → ${esc(item.target_id || "?")}</b>
+          <span class="sub">${esc(kindLabel(item.kind))} · ${esc(sourceLabel(item.source))}${item.at_ms ? ` · ${esc(timeLabel(item.at_ms))}` : ""}</span><br />
+          ${esc(item.summary || "关系发生变化")}${trustChanged ? ` <span class="sub">信任 ${esc(item.before_trust ?? 0)} → ${esc(item.after_trust ?? 0)}（${esc(deltaText)}）</span>` : ""}</li>`;
+      }).join("")
+    : `<li class="bsx-note">还没有关系变化。保存角色认知、自动推断场景或从记忆抽取关系后，会在这里按时间留下记录。</li>`;
+  return `<div class="bsx-card" style="margin-bottom:10px">
+    <header><b>最近关系变化</b><span class="sub">只读 · 最多保留最近 80 条</span></header>
+    <ul style="margin:6px 0 0;padding-left:18px;line-height:1.7;font-size:12px" data-role="scene-relationship-log">${rows}</ul>
+  </div>`;
+}
+
 export function sceneDetail() {
   if (!scene.selected) return empty("从左侧选择一个会话");
   if (scene.error) return `<div class="bsx-error">${esc(scene.error)}</div>`;
@@ -215,6 +267,7 @@ export function sceneDetail() {
     </div>
     <div class="bsx-note">场景状态和角色认知存在聊天 header 里，会跟着分支、导出和恢复一起走。角色认知只注入对应角色自己的提示词。</div>
     ${sceneLedgerCard(scene.data)}
+    ${sceneRelationshipCard(scene.data)}
     <div class="bsx-card" style="margin-bottom:10px">
       <header><b>场景图</b><button class="bsx-btn" type="button" data-act="scene-image">${value.image_url ? "重新生成" : "按本场状态生成"}</button></header>
       ${value.image_url

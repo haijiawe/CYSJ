@@ -277,24 +277,33 @@ pub(crate) async fn recall_memory_bundle(
     let limit = 6usize;
     let viewer = load_optional_actor(&state.engine.store, character_id);
     let faction = viewer.as_ref().and_then(|actor| actor.faction.as_deref());
+    let perspective = crate::recall::RecallPerspective {
+        viewer_id: character_id.to_string(),
+        viewer_name: viewer
+            .as_ref()
+            .map(|actor| actor.display_name.clone())
+            .unwrap_or_default(),
+    };
 
     if let Ok(records) = state.engine.store.load_memory(&MemoryScope::Global) {
-        bundle.global = rank_memory_records(
+        bundle.global = rank_memory_records_for(
             visible_memory_records(records, character_id, faction),
             query,
             None,
             limit,
+            Some(&perspective),
         );
     }
     let character_scope = MemoryScope::Character {
         character_id: character_id.to_string(),
     };
     if let Ok(records) = state.engine.store.load_memory(&character_scope) {
-        bundle.character = rank_memory_records(
+        bundle.character = rank_memory_records_for(
             visible_memory_records(records, character_id, faction),
             query,
             None,
             limit,
+            Some(&perspective),
         );
     }
     // 单聊角色如果挂了 actor.world_id，也召回世界记忆；没有挂就不跨世界串记忆。
@@ -307,11 +316,12 @@ pub(crate) async fn recall_memory_bundle(
             world_id: world_id.to_string(),
         };
         if let Ok(records) = state.engine.store.load_memory(&world_scope) {
-            bundle.world = rank_memory_records(
+            bundle.world = rank_memory_records_for(
                 visible_memory_records(records, character_id, faction),
                 query,
                 None,
                 limit,
+                Some(&perspective),
             );
         }
     }
@@ -336,24 +346,28 @@ pub(crate) async fn recall_memory_bundle(
             .import_chat_summary(character_id, chat_id, &summary);
     }
     if let Ok(records) = state.engine.store.load_memory(&chat_scope) {
-        bundle.chat = rank_memory_records(
+        bundle.chat = rank_memory_records_for(
             visible_memory_records(records, character_id, faction),
             query,
             None,
             limit,
+            Some(&perspective),
         );
     }
 
-    // 兼容现有聊天向量索引：命中转成 chat scope 的临时记忆，UI 能看到来源。
+    // 兼容现有聊天向量索引：命中也参与同一套分数带排序，文本近似时与关键词
+    // 命中合并，避免同一段对话在记忆块里出现两次。
     let vector_hits = recall_memory(state, character_id, chat_id, query).await;
     let now = current_time_ms();
-    for (index, text) in vector_hits.into_iter().enumerate() {
-        bundle.chat.push(MemoryHit {
+    let semantic: Vec<MemoryHit> = vector_hits
+        .into_iter()
+        .enumerate()
+        .map(|(index, candidate)| MemoryHit {
             record: MemoryRecord {
                 id: format!("vector-{index}"),
                 scope: chat_scope.clone(),
                 kind: MemoryKind::Fact,
-                text,
+                text: candidate.text,
                 importance: 50,
                 confidence: 0.8,
                 visibility: MemoryVisibility::Shared,
@@ -367,10 +381,11 @@ pub(crate) async fn recall_memory_bundle(
                 updated_at_ms: now,
                 ..Default::default()
             },
-            score: 0.55,
-            reason: "向量".into(),
-        });
-    }
+            score: semantic_hit_score(candidate.score),
+            reason: "语义".into(),
+        })
+        .collect();
+    bundle.chat = merge_semantic_hits(bundle.chat, semantic, limit);
 
     let budget = (state.engine.config.max_context * 15 / 100).clamp(600, 2048);
     cap_memory_bundle(&state.engine, bundle, budget)
@@ -391,14 +406,22 @@ pub(crate) async fn recall_group_memory_bundle(
         .as_ref()
         .map(|actor| actor.memory_policy.clone())
         .unwrap_or_default();
+    let perspective = crate::recall::RecallPerspective {
+        viewer_id: speaker_id.to_string(),
+        viewer_name: actor
+            .as_ref()
+            .map(|actor| actor.display_name.clone())
+            .unwrap_or_default(),
+    };
     if policy.allow_global
         && let Ok(records) = state.engine.store.load_memory(&MemoryScope::Global)
     {
-        bundle.global = rank_memory_records(
+        bundle.global = rank_memory_records_for(
             visible_memory_records(records, speaker_id, faction),
             query,
             None,
             limit,
+            Some(&perspective),
         );
     }
     let character_scope = MemoryScope::Character {
@@ -407,11 +430,12 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_character
         && let Ok(records) = state.engine.store.load_memory(&character_scope)
     {
-        bundle.character = rank_memory_records(
+        bundle.character = rank_memory_records_for(
             visible_memory_records(records, speaker_id, faction),
             query,
             None,
             limit,
+            Some(&perspective),
         );
     }
     let group_scope = MemoryScope::Group {
@@ -420,11 +444,12 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_group_shared
         && let Ok(records) = state.engine.store.load_memory(&group_scope)
     {
-        bundle.group = rank_memory_records(
+        bundle.group = rank_memory_records_for(
             visible_memory_records(records, speaker_id, faction),
             query,
             None,
             limit,
+            Some(&perspective),
         );
     }
     let member_scope = MemoryScope::GroupMember {
@@ -434,11 +459,12 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_group_private
         && let Ok(records) = state.engine.store.load_memory(&member_scope)
     {
-        bundle.group_member = rank_memory_records(
+        bundle.group_member = rank_memory_records_for(
             visible_memory_records(records, speaker_id, faction),
             query,
             None,
             limit,
+            Some(&perspective),
         );
     }
     if let Some(world_id) = group.world_id.as_deref().filter(|v| !v.trim().is_empty()) {
@@ -446,11 +472,12 @@ pub(crate) async fn recall_group_memory_bundle(
             world_id: world_id.to_string(),
         };
         if let Ok(records) = state.engine.store.load_memory(&world_scope) {
-            bundle.world = rank_memory_records(
+            bundle.world = rank_memory_records_for(
                 visible_memory_records(records, speaker_id, faction),
                 query,
                 None,
                 limit,
+                Some(&perspective),
             );
         }
     }
@@ -459,13 +486,15 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_group_shared {
         let vector_hits = recall_group_chat_memory(state, &group.id, chat_id, query).await;
         let now = current_time_ms();
-        for (index, text) in vector_hits.into_iter().enumerate() {
-            bundle.chat.push(MemoryHit {
+        let semantic: Vec<MemoryHit> = vector_hits
+            .into_iter()
+            .enumerate()
+            .map(|(index, candidate)| MemoryHit {
                 record: MemoryRecord {
                     id: format!("group-vector-{index}"),
                     scope: group_scope.clone(),
                     kind: MemoryKind::Fact,
-                    text,
+                    text: candidate.text,
                     importance: 50,
                     confidence: 0.8,
                     visibility: MemoryVisibility::Shared,
@@ -479,10 +508,11 @@ pub(crate) async fn recall_group_memory_bundle(
                     updated_at_ms: now,
                     ..Default::default()
                 },
-                score: 0.55,
-                reason: "向量".into(),
-            });
-        }
+                score: semantic_hit_score(candidate.score),
+                reason: "语义".into(),
+            })
+            .collect();
+        bundle.chat = merge_semantic_hits(bundle.chat, semantic, limit);
     }
 
     let budget = (state.engine.config.max_context * 18 / 100).clamp(700, 2200);
