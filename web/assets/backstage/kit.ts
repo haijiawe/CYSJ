@@ -138,6 +138,9 @@ export const CSS = `
 }
 #adminView .bsx-custom-row input:focus{border-color:rgba(211,165,102,.55);background:rgba(211,165,102,.04)}
 #adminView .bsx-custom-empty{margin:0;font-size:10.5px;color:var(--faint)}
+#adminView .bsx-mut-badge{display:inline-block;margin-left:4px;padding:1px 5px;border-radius:999px;font-size:9px;line-height:1.5;font-weight:500;vertical-align:1px;letter-spacing:0}
+#adminView .bsx-mut-badge.fixed{color:#8fb8d8;background:rgba(120,170,220,.13);border:1px solid rgba(120,170,220,.22)}
+#adminView .bsx-mut-badge.mutable{color:#e0b77a;background:rgba(211,165,102,.13);border:1px solid rgba(211,165,102,.28)}
 #adminView .bsx-actions select{
   padding:6px 9px;border:1px solid var(--line);border-radius:6px;
   background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:11px;outline:none;
