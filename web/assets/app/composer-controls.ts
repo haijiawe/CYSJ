@@ -53,6 +53,8 @@ const LANGUAGES: LanguageOption[] = [
 let bound = false;
 let activeKind = "";
 let activeButton: HTMLElement | null = null;
+let modelScope: "all" | "single" = "all";
+let modelSingleId = "";
 
 function safeGet(key: string) {
   try {
@@ -238,20 +240,43 @@ function sceneChatModelValue() {
 
 function sceneModelMenuHtml() {
   const ids = sceneCastIds();
-  const selected = sceneChatModelValue();
-  const mixed = selected === MIXED_MODEL_VALUE;
+  if (!ids.length) {
+    return `
+      <div class="composer-menu-head">对话模型</div>
+      <p class="composer-menu-note">先选择一个场景或角色，再选择模型。</p>`;
+  }
+  if (!ids.includes(modelSingleId)) {
+    modelSingleId = state.character?.id && ids.includes(state.character.id) ? state.character.id : ids[0];
+  }
+  const allValue = sceneChatModelValue();
+  const singleActor = actorForCast(modelSingleId);
+  const singleValue = String(singleActor?.model || "").trim();
+  const selected = modelScope === "single" ? singleValue : (allValue === MIXED_MODEL_VALUE ? "" : allValue);
+  const mixed = modelScope === "all" && allValue === MIXED_MODEL_VALUE;
+  const names = new Map((state.characters || []).map((card) => [card.id, card.name || card.id]));
   const note = state.modelCatalog?.length
-    ? "为当前对话统一选择模型；单个角色模型请在后台「角色」页设置。"
+    ? modelScope === "single"
+      ? `只修改选中的这一个角色，不影响其他角色。`
+      : `应用到当前场景的 ${ids.length} 个角色；只改本场，不影响其他场景和其他角色。`
     : "上游模型目录暂时为空，正在尝试重新读取；也可以先跟随全局。";
-  const body = ids.length
-    ? `${mixed ? '<p class="composer-menu-note scene-model-mixed">当前角色模型不一致，选择后将统一。</p>' : ""}
-      <input type="search" class="scene-model-search" id="sceneModelSearch" placeholder="搜索模型…" aria-label="搜索模型" autocomplete="off">
-      <div class="scene-chat-model-list" role="listbox" aria-label="对话模型">${sceneChatModelListHtml(mixed ? "" : selected)}</div>`
-    : '<p class="composer-menu-note">先选择一个场景或角色，再选择模型。</p>';
+  const scopeToggle = `<div class="scene-model-scope" role="tablist" aria-label="模型应用范围">
+    <button type="button" class="scene-model-scope-btn${modelScope === "all" ? " is-on" : ""}" role="tab" aria-selected="${modelScope === "all" ? "true" : "false"}" data-composer-model-scope="all">全场角色</button>
+    <button type="button" class="scene-model-scope-btn${modelScope === "single" ? " is-on" : ""}" role="tab" aria-selected="${modelScope === "single" ? "true" : "false"}" data-composer-model-scope="single">单个角色</button>
+  </div>`;
+  const roleSelect = modelScope === "single"
+    ? `<select id="sceneModelRole" class="scene-model-role-select" aria-label="选择角色">${ids.map((id) => {
+      const name = actorForCast(id)?.display_name || names.get(id) || id;
+      return `<option value="${escapeAttr(id)}"${id === modelSingleId ? " selected" : ""}>${escapeHtml(name)}</option>`;
+    }).join("")}</select>`
+    : "";
   return `
     <div class="composer-menu-head">对话模型</div>
+    ${scopeToggle}
+    ${roleSelect}
     <p class="composer-menu-note">${note}</p>
-    <div class="scene-model-list">${body}</div>`;
+    ${mixed ? '<p class="composer-menu-note scene-model-mixed">当前角色模型不一致，选择后将统一。</p>' : ""}
+    <input type="search" class="scene-model-search" id="sceneModelSearch" placeholder="搜索模型…" aria-label="搜索模型" autocomplete="off">
+    <div class="scene-chat-model-list" role="listbox" aria-label="对话模型">${sceneChatModelListHtml(selected)}</div>`;
 }
 
 export function syncSceneModelLabel() {
@@ -314,6 +339,46 @@ async function saveSceneChatModel(value: string) {
       positionMenu();
     }
   }
+}
+
+async function saveSceneActorModel(actorId: string, value: string) {
+  if (!actorId) return;
+  const model = value === MIXED_MODEL_VALUE ? "" : String(value || "").trim();
+  const existing = actorForCast(actorId);
+  const names = new Map((state.characters || []).map((card) => [card.id, card.name || card.id]));
+  try {
+    const saved = await putJSON(`api/actors/${encodeURIComponent(actorId)}`, {
+      ...(existing || {}),
+      id: actorId,
+      kind: existing?.kind || "character",
+      display_name: existing?.display_name || names.get(actorId) || actorId,
+      model: model || null,
+    });
+    const index = (state.actors || []).findIndex((actor) => actor.id === actorId);
+    if (index >= 0) state.actors[index] = saved;
+    else state.actors = [...(state.actors || []), saved];
+    if (state.actor?.id === actorId) state.actor = saved;
+    syncSceneModelLabel();
+    const menu = $("#composerMenu");
+    if (menu && activeKind === "model" && !menu.hidden) {
+      menu.innerHTML = sceneModelMenuHtml();
+      positionMenu();
+    }
+    if (state.character?.id === actorId) {
+      const { renderCharacterInspector } = await import("./inspector.ts");
+      renderCharacterInspector();
+    }
+    toast(`${saved.display_name || actorId}：${model ? `已选择 ${shortModelLabel(model)}` : "已恢复跟随全局"}`);
+  } catch (err: unknown) {
+    toast(`保存角色模型失败：${errorMessage(err)}`, true);
+  }
+}
+
+function renderModelMenuInPlace() {
+  const menu = $("#composerMenu");
+  if (!menu || activeKind !== "model" || menu.hidden) return;
+  menu.innerHTML = sceneModelMenuHtml();
+  positionMenu();
 }
 
 function worldSceneList() {
@@ -499,8 +564,21 @@ function handleMenuClick(event: MouseEvent) {
   if (!(event.target instanceof Element)) return;
   const target = event.target.closest("button");
   if (!target) return;
+  if (target.dataset.composerModelScope) {
+    const next = target.dataset.composerModelScope === "single" ? "single" : "all";
+    if (modelScope !== next) {
+      modelScope = next;
+      renderModelMenuInPlace();
+    }
+    return;
+  }
   if (target.dataset.composerModel !== undefined) {
     const value = target.dataset.composerModel || "";
+    if (modelScope === "single") {
+      const actorId = modelSingleId || sceneCastIds()[0] || "";
+      void saveSceneActorModel(actorId, value);
+      return;
+    }
     closeMenu();
     void saveSceneChatModel(value);
     return;
@@ -595,6 +673,12 @@ export function initComposerControls() {
       const hit = !query || String(item.dataset.modelSearch || "").includes(query);
       item.hidden = !hit;
     }
+  });
+  menu.addEventListener("change", (event: Event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLSelectElement) || target.id !== "sceneModelRole") return;
+    modelSingleId = target.value || modelSingleId;
+    renderModelMenuInPlace();
   });
   document.addEventListener("pointerdown", (event: PointerEvent) => {
     if (menu.hidden) return;
