@@ -122,7 +122,7 @@ export function messageActions(index: number, msg: ChatMessage) {
 
 const REASONING_PREVIEW_CHARS = 260;
 
-export function reasoningHtml(text: string | undefined, open = true) {
+export function reasoningHtml(text: string | undefined, open = false) {
   if (!text) return "";
   const chars = text.replace(/\s+/g, "").length;
   const long = chars > REASONING_PREVIEW_CHARS;
@@ -572,12 +572,32 @@ export function appendStreamingBubble() {
   return row;
 }
 
-/** 第一段正文到达：显示真正消息行和正文气泡。 */
+/** 推理结束、正文开始输出时收起思考块，让阅读焦点回到答复本身。 */
+function collapseReasoningForAnswer(row: HTMLElement) {
+  const box = row.querySelector<HTMLDetailsElement>(".reasoning-box");
+  if (!box) return;
+  box.open = false;
+  box.classList.remove("expanded");
+  const chars = box.dataset.chars || "";
+  const meta = box.querySelector(".reasoning-meta");
+  if (meta && chars) {
+    const long = Number(chars) > REASONING_PREVIEW_CHARS;
+    meta.textContent = `${chars} 字${long ? " · 精简显示" : ""}`;
+  }
+  const toggle = box.querySelector<HTMLButtonElement>(".reasoning-toggle");
+  if (toggle) {
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.textContent = `展开全部 ${chars} 字`;
+  }
+}
+
+/** 第一段正文到达：显示真正消息行和正文气泡，并自动收起已结束的思考过程。 */
 export function revealStreaming(row: HTMLElement | null, withText = true) {
   if (!row) return;
   row.classList.remove("pending");
   row.style.display = "";
   if (!withText) return;
+  collapseReasoningForAnswer(row);
   const bubble = row.querySelector<HTMLElement>(".bubble");
   if (bubble) bubble.style.display = "";
 }
