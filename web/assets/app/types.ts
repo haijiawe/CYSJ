@@ -10,6 +10,38 @@ export interface DepthPrompt {
   role?: string;
 }
 
+export interface CustomField {
+  key: string;
+  value: string;
+  note?: string;
+}
+
+export interface CharacterProfile {
+  gender?: string;
+  age?: string;
+  species?: string;
+  occupation?: string;
+  appearance?: string;
+  values?: string;
+  goals?: string;
+  fears?: string;
+  secrets?: string;
+  custom_fields?: CustomField[];
+}
+
+export interface SceneProfile {
+  place?: string;
+  time?: string;
+  mood?: string;
+  goal?: string;
+  summary?: string;
+  entry?: string;
+  exit?: string;
+  props?: string;
+  danger?: string;
+  custom_fields?: CustomField[];
+}
+
 export interface CharacterCard {
   id: string;
   name: string;
@@ -33,6 +65,7 @@ export interface CharacterCard {
   has_avatar?: boolean;
   has_custom_avatar?: boolean;
   voice?: string | null;
+  profile?: CharacterProfile;
   portrait_url?: string | null;
   turnaround_url?: string | null;
   [key: string]: unknown;
@@ -91,6 +124,7 @@ export interface GroupRecord {
   metadata?: GroupMetadata;
   speaker_strategy?: string;
   scenario?: string;
+  scene_profile?: SceneProfile;
   [key: string]: unknown;
 }
 
@@ -406,7 +440,9 @@ export interface WorldEntry {
   automationId?: string;
   secondary_keys?: string[];
   kind?: string;
+  summary?: string;
   tags?: string[];
+  custom_fields?: CustomField[];
   relations?: WorldRelation[];
   [key: string]: unknown;
 }

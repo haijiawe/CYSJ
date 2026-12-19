@@ -5,6 +5,7 @@ use super::book::{
     string_field, string_list, unique_character_name, unique_group_name, unique_world_name,
 };
 use super::*;
+use dimworld_domain::{CharacterProfile, SceneProfile};
 
 pub(crate) async fn adopt(
     State(state): State<Arc<ApiState>>,
@@ -190,6 +191,22 @@ pub(crate) async fn adopt(
                 } else {
                     Some(voice)
                 },
+                profile: CharacterProfile {
+                    gender: string_field(&character, "gender"),
+                    age: string_field(&character, "age"),
+                    species: string_field(&character, "species"),
+                    occupation: string_field(&character, "occupation"),
+                    appearance: string_field(&character, "appearance"),
+                    values: string_field(&character, "values"),
+                    goals: string_field(&character, "goals"),
+                    fears: string_field(&character, "fears"),
+                    secrets: string_field(&character, "secrets"),
+                    custom_fields: character
+                        .get("custom_fields")
+                        .cloned()
+                        .and_then(|value| serde_json::from_value(value).ok())
+                        .unwrap_or_default(),
+                },
                 // 角色卡只承载可生成字段；把完整小说字段留在 raw 里，后续
                 // 改编/追踪还能找回 knows、unknown、relationships 和 playable。
                 raw: json!({ "novel_import": character.clone() }),
@@ -255,6 +272,18 @@ pub(crate) async fn adopt(
                 unique_group_name(store, &format!("{}·{}", world_name, scene_name), index);
             let scene_text = string_field(scene, "scene");
             let goal = string_field(scene, "goal");
+            let scene_profile = SceneProfile {
+                place: scene_place.clone(),
+                time: scene_time.clone(),
+                mood: string_field(scene, "mood"),
+                goal: goal.clone(),
+                summary: scene_text.clone(),
+                entry: scene_entry.clone(),
+                exit: scene_exit.clone(),
+                props: string_field(scene, "props"),
+                danger: string_field(scene, "danger"),
+                ..Default::default()
+            };
             let mut scenario_parts = vec![scene_text.clone()];
             if !goal.trim().is_empty() {
                 scenario_parts.push(format!("本场目标：{goal}"));
@@ -274,6 +303,7 @@ pub(crate) async fn adopt(
                 world_id: Some(world_name.clone()),
                 scene_name: Some(scene_name.clone()),
                 scenario: Some(scenario_text.clone()),
+                scene_profile,
                 metadata: json!({
                     "content_pack": "小说导入",
                     "source_title": title,
@@ -374,6 +404,7 @@ pub(crate) async fn adopt(
                 "unit": scene_unit,
                 "place": scene_place,
                 "time": scene_time,
+                "goal": goal,
                 "entry": scene_entry,
                 "exit": scene_exit,
                 "starter": is_starter,

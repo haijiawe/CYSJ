@@ -138,8 +138,43 @@ async function loadActorWorlds() {
   }
 }
 
+interface CharacterCustomFieldRow {
+  key: string;
+  value: string;
+  note: string;
+}
+
+function characterCustomRowHtml(row: CharacterCustomFieldRow = { key: "", value: "", note: "" }) {
+  return `<div class="bsx-custom-row" data-char-cf-row>
+    <input type="text" data-char-cf-key value="${esc(row.key)}" placeholder="字段名，例如 惯用武器 / 口头禅" aria-label="角色自定义字段名" autocomplete="off" />
+    <input type="text" data-char-cf-value value="${esc(row.value)}" placeholder="内容" aria-label="角色自定义字段内容" autocomplete="off" />
+    <input type="text" data-char-cf-note value="${esc(row.note)}" placeholder="备注（可选）" aria-label="角色自定义字段备注" autocomplete="off" />
+    <button class="bsx-btn danger" type="button" data-act="char-cf-remove">删除</button>
+  </div>`;
+}
+
+function characterCustomFields(card: CharacterDraft): CharacterCustomFieldRow[] {
+  const raw = card.profile?.custom_fields;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => ({ key: String(item.key ?? "").trim(), value: String(item.value ?? "").trim(), note: String(item.note ?? "").trim() }))
+    .filter((row) => row.key || row.value || row.note);
+}
+
+function characterCustomFieldsFromPanel(panel: HTMLElement): CharacterCustomFieldRow[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>("[data-char-cf-row]"))
+    .map((row) => ({
+      key: (row.querySelector<HTMLInputElement>("[data-char-cf-key]")?.value ?? "").trim(),
+      value: (row.querySelector<HTMLInputElement>("[data-char-cf-value]")?.value ?? "").trim(),
+      note: (row.querySelector<HTMLInputElement>("[data-char-cf-note]")?.value ?? "").trim(),
+    }))
+    .filter((row) => row.key || row.value || row.note);
+}
+
 function characterForm(card: CharacterDraft) {
   const isNew = !card.id;
+  const profile = card.profile || {};
+  const customRows = characterCustomFields(card);
   const avatar = card.has_avatar && card.id
     ? `<img src="${esc(characterAvatarUrl(card.id))}" alt="">`
     : esc(firstChar(card.name));
@@ -174,6 +209,29 @@ function characterForm(card: CharacterDraft) {
       ${field("人格", "personality", card.personality, { textarea: true, rows: 3 })}
       ${field("场景", "scenario", card.scenario, { textarea: true, rows: 3 })}
       ${field("开场白", "first_mes", card.first_mes, { textarea: true, rows: 3 })}
+      <section class="bsx-world-profile" data-role="character-profile" aria-label="角色基础资料">
+        <div><h4>角色基础资料</h4><p class="sub">结构化记录身份、外貌、价值观、目标、恐惧和秘密，方便筛选、设定互检与后续配置编辑；留空不写。</p></div>
+        <div class="bsx-grid">
+          ${field("性别 / 称谓", "profile-gender", profile.gender || "", { placeholder: "例如：女 / 无" })}
+          ${field("年龄", "profile-age", profile.age || "", { placeholder: "例如：27 / 三百余岁" })}
+          ${field("种族", "profile-species", profile.species || "", { placeholder: "例如：人类 / 灵体" })}
+          ${field("职业 / 身份", "profile-occupation", profile.occupation || "", { placeholder: "例如：丹房执事" })}
+        </div>
+        ${field("外貌特征", "profile-appearance", profile.appearance || "", { textarea: true, rows: 2 })}
+        <div class="bsx-grid">
+          ${field("价值观 / 底线", "profile-values", profile.values || "", { textarea: true, rows: 2 })}
+          ${field("目标 / 动机", "profile-goals", profile.goals || "", { textarea: true, rows: 2 })}
+        </div>
+        <div class="bsx-grid">
+          ${field("恐惧 / 软肋", "profile-fears", profile.fears || "", { textarea: true, rows: 2 })}
+          ${field("秘密（仅配置用）", "profile-secrets", profile.secrets || "", { textarea: true, rows: 2 })}
+        </div>
+        <div class="bsx-field">
+          <label>自定义字段</label>
+          <div class="bsx-custom-rows" data-role="character-custom-rows">${customRows.length ? customRows.map(characterCustomRowHtml).join("") : `<p class="bsx-custom-empty">还没有自定义字段。可按题材添加“惯用武器”“口头禅”等专属信息。</p>`}</div>
+          <div><button class="bsx-btn" type="button" data-act="char-cf-add">+ 添加自定义字段</button></div>
+        </div>
+      </section>
       <details class="bsx-more">
         <summary>进阶设定：提示词与开场变体</summary>
         <div class="bsx-more-body">
@@ -333,6 +391,20 @@ function bindCharacters(panel: HTMLElement) {
       }
       return;
     }
+    if (act === "char-cf-add" && chars.card) {
+      const host = panel.querySelector<HTMLElement>('[data-role="character-custom-rows"]');
+      if (host) {
+        host.querySelector(".bsx-custom-empty")?.remove();
+        host.insertAdjacentHTML("beforeend", characterCustomRowHtml());
+        host.querySelector<HTMLElement>("[data-char-cf-row]:last-child [data-char-cf-key]")?.focus();
+      }
+      return;
+    }
+    const cfRow = target.closest<HTMLElement>("[data-char-cf-row]");
+    if (cfRow && act === "char-cf-remove") {
+      cfRow.remove();
+      return;
+    }
     if (act === "char-new") {
       chars.selected = "";
       chars.card = { name: "新角色", tags: [], has_avatar: false, has_custom_avatar: false };
@@ -370,6 +442,12 @@ function bindCharacters(panel: HTMLElement) {
     }
     card.tags = String(data.get("tags") || "").split(",").map((v) => v.trim()).filter(Boolean);
     card.voice = String(data.get("voice") || "").trim() || null;
+    const profile: Record<string, unknown> = { ...(card.profile as Record<string, unknown> | undefined) };
+    for (const key of ["gender", "age", "species", "occupation", "appearance", "values", "goals", "fears", "secrets"]) {
+      if (data.has(`profile-${key}`)) profile[key] = String(data.get(`profile-${key}`) ?? "").trim();
+    }
+    profile.custom_fields = characterCustomFieldsFromPanel(form);
+    card.profile = profile;
     try {
       if (data.has("alternate_greetings_text")) card.alternate_greetings = linesOf(data.get("alternate_greetings_text"));
       if (data.has("group_only_greetings_text")) card.group_only_greetings = linesOf(data.get("group_only_greetings_text"));
@@ -703,6 +781,31 @@ function bindWorlds(panel: HTMLElement) {
 // ── 群像 ────────────────────────────────────────────────────────────
 const groups: { list: GroupRecord[]; id: string; group: GroupRecord | null; view: "detail" | "memory" } = { list: [], id: "", group: null, view: "detail" };
 
+interface GroupCustomFieldRow {
+  key: string;
+  value: string;
+  note: string;
+}
+
+function groupCustomRowHtml(row: GroupCustomFieldRow = { key: "", value: "", note: "" }) {
+  return `<div class="bsx-custom-row" data-group-cf-row>
+    <input type="text" data-group-cf-key value="${esc(row.key)}" placeholder="字段名，例如 天气规则 / 暗线" aria-label="场景自定义字段名" autocomplete="off" />
+    <input type="text" data-group-cf-value value="${esc(row.value)}" placeholder="内容" aria-label="场景自定义字段内容" autocomplete="off" />
+    <input type="text" data-group-cf-note value="${esc(row.note)}" placeholder="备注（可选）" aria-label="场景自定义字段备注" autocomplete="off" />
+    <button class="bsx-btn danger" type="button" data-act="group-cf-remove">删除</button>
+  </div>`;
+}
+
+function groupCustomFieldsFromPanel(panel: HTMLElement): GroupCustomFieldRow[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>("[data-group-cf-row]"))
+    .map((row) => ({
+      key: (row.querySelector<HTMLInputElement>("[data-group-cf-key]")?.value ?? "").trim(),
+      value: (row.querySelector<HTMLInputElement>("[data-group-cf-value]")?.value ?? "").trim(),
+      note: (row.querySelector<HTMLInputElement>("[data-group-cf-note]")?.value ?? "").trim(),
+    }))
+    .filter((row) => row.key || row.value || row.note);
+}
+
 function renderGroups(panel: HTMLElement) {
   const all = groups.list || [];
   const list = all.filter((item) => inWorld(item.world_id || ""));
@@ -723,9 +826,22 @@ function renderGroups(panel: HTMLElement) {
         <button class="bsx-tab ${view === "memory" ? "active" : ""}" type="button" role="tab" aria-selected="${view === "memory" ? "true" : "false"}" data-group-view="memory">群记忆</button>
       </div>`
     : "";
+  const cfg: Partial<GroupRecord> = groups.group || {};
+  const sceneProfile = cfg.scene_profile || {};
+  const sceneCustomRows = (sceneProfile.custom_fields || [])
+    .map((row: { key?: unknown; value?: unknown; note?: unknown }) => ({ key: String(row.key ?? ""), value: String(row.value ?? ""), note: String(row.note ?? "") }))
+    .filter((row) => row.key || row.value || row.note);
+  const groupField = (label: string, key: string, value: unknown, opts: { textarea?: boolean; rows?: number; placeholder?: string } = {}) => {
+    const options: FieldOptions = { ...opts };
+    return field(label, `group-${key}`, String(value ?? ""), options).replace(`name="group-${key}"`, `name="group-${key}" data-group-field="${key}"`);
+  };
+  const sceneField = (label: string, key: string, value: unknown, opts: { textarea?: boolean; rows?: number; placeholder?: string } = {}) => {
+    const options: FieldOptions = { ...opts };
+    return field(label, `scene-${key}`, String(value ?? ""), options).replace(`name="scene-${key}"`, `name="scene-${key}" data-scene-field="${key}"`);
+  };
   const groupConfig = `
       <div class="bsx-detail-head">
-        <div><h3>${esc(groups.group?.name || groups.id)}</h3><span class="sub">群像 · ${esc(groups.id)}</span></div>
+        <div><h3>${esc(cfg.name || groups.id)}</h3><span class="sub">群像 / 场景 · ${esc(groups.id)}</span></div>
         <div class="bsx-actions">
           <button class="bsx-btn" type="button" data-act="group-import">导入群像</button>
           <button class="bsx-btn" type="button" data-act="group-export">导出群像</button>
@@ -733,7 +849,38 @@ function renderGroups(panel: HTMLElement) {
           <button class="bsx-btn primary" type="button" data-act="group-save">保存</button>
         </div>
       </div>
-      <p class="bsx-note">至少保留一位成员；成员是角色卡 id。群会话和聊天记录在舞台里管理；成员各自的记忆在角色的「记忆」页里。</p>
+      <p class="bsx-note">上方是常用基础资料，保存时写回群像配置；下方 JSON 仍可编辑成员、发言策略等进阶字段。至少保留一位成员；成员是角色卡 id。</p>
+      <section class="bsx-world-profile" data-role="group-profile" aria-label="群像基础资料">
+        <div><h4>基础资料</h4></div>
+        <div class="bsx-grid">
+          ${groupField("名称", "name", cfg.name)}
+          ${groupField("所属世界", "world_id", cfg.world_id || "", { placeholder: "留空表示独立群像" })}
+          ${groupField("场景名", "scene_name", cfg.scene_name || "", { placeholder: "例如：东廊灯影台" })}
+        </div>
+        ${groupField("场景提示文本（会进入提示词）", "scenario", cfg.scenario || "", { textarea: true, rows: 3 })}
+        <div><h4>场景资料</h4><p class="sub">结构化记录地点、时间、氛围、目标与出入条件，方便筛选和后续配置编辑；不替代上方场景提示文本。</p></div>
+        <div class="bsx-grid">
+          ${sceneField("地点", "place", sceneProfile.place || "", { placeholder: "例如：云海山门·东廊灯影台" })}
+          ${sceneField("时间", "time", sceneProfile.time || "", { placeholder: "例如：夜巡时分" })}
+          ${sceneField("氛围", "mood", sceneProfile.mood || "", { placeholder: "例如：潮湿、压抑" })}
+        </div>
+        ${sceneField("本场目标", "goal", sceneProfile.goal || "", { textarea: true, rows: 2 })}
+        ${sceneField("场景概要", "summary", sceneProfile.summary || "", { textarea: true, rows: 3 })}
+        <div class="bsx-grid">
+          ${sceneField("入场条件 / 入口", "entry", sceneProfile.entry || "", { textarea: true, rows: 2 })}
+          ${sceneField("退场条件 / 出口", "exit", sceneProfile.exit || "", { textarea: true, rows: 2 })}
+        </div>
+        <div class="bsx-grid">
+          ${sceneField("道具 / 环境细节", "props", sceneProfile.props || "", { textarea: true, rows: 2 })}
+          ${sceneField("危险 / 禁忌", "danger", sceneProfile.danger || "", { textarea: true, rows: 2 })}
+        </div>
+        <div class="bsx-field">
+          <label>场景自定义字段</label>
+          <div class="bsx-custom-rows" data-role="group-custom-rows">${sceneCustomRows.length ? sceneCustomRows.map(groupCustomRowHtml).join("") : `<p class="bsx-custom-empty">还没有自定义字段。可按场景添加“暗线”“规则”等专属信息。</p>`}</div>
+          <div><button class="bsx-btn" type="button" data-act="group-cf-add">+ 添加自定义字段</button></div>
+        </div>
+      </section>
+      <p class="bsx-note">进阶 JSON（成员 / 发言策略 / 元数据）：</p>
       <textarea class="bsx-json" id="bsx-group-json" name="group-json" aria-label="群像 JSON" data-role="group-json" spellcheck="false">${esc(JSON.stringify(groups.group || {}, null, 2))}</textarea>`;
   const detail = groups.group
     ? view === "memory"
@@ -811,13 +958,46 @@ function bindGroups(panel: HTMLElement) {
         toast(`导出群像失败：${errorMessage(err)}`, true);
       }
     }
+    if (act === "group-cf-add") {
+      const host = panel.querySelector<HTMLElement>('[data-role="group-custom-rows"]');
+      if (host) {
+        host.querySelector(".bsx-custom-empty")?.remove();
+        host.insertAdjacentHTML("beforeend", groupCustomRowHtml());
+        host.querySelector<HTMLElement>("[data-group-cf-row]:last-child [data-group-cf-key]")?.focus();
+      }
+      return;
+    }
+    const cfRow = target.closest<HTMLElement>("[data-group-cf-row]");
+    if (cfRow && act === "group-cf-remove") {
+      cfRow.remove();
+      return;
+    }
     if (act === "group-save" && groups.id) {
       try {
         const raw = textValue(panel, '[data-role="group-json"]') || "{}";
         const group: unknown = JSON.parse(raw);
         if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error("群像必须是对象");
-        if (!Array.isArray((group as GroupRecord).members) || !(group as GroupRecord).members?.length) throw new Error("群像至少需要一个成员");
-        groups.group = await putJSON<GroupRecord>(`api/groups/${encodeURIComponent(groups.id)}`, group);
+        const parsed = group as GroupRecord;
+        if (!Array.isArray(parsed.members) || !parsed.members?.length) throw new Error("群像至少需要一个成员");
+        const value = (selector: string) => panel.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value.trim() ?? "";
+        parsed.name = value('[data-group-field="name"]') || parsed.name || "未命名群像";
+        parsed.world_id = value('[data-group-field="world_id"]') || null;
+        parsed.scene_name = value('[data-group-field="scene_name"]') || undefined;
+        parsed.scenario = value('[data-group-field="scenario"]') || undefined;
+        parsed.scene_profile = {
+          ...(parsed.scene_profile || {}),
+          place: value('[data-scene-field="place"]'),
+          time: value('[data-scene-field="time"]'),
+          mood: value('[data-scene-field="mood"]'),
+          goal: value('[data-scene-field="goal"]'),
+          summary: value('[data-scene-field="summary"]'),
+          entry: value('[data-scene-field="entry"]'),
+          exit: value('[data-scene-field="exit"]'),
+          props: value('[data-scene-field="props"]'),
+          danger: value('[data-scene-field="danger"]'),
+          custom_fields: groupCustomFieldsFromPanel(panel),
+        };
+        groups.group = await putJSON<GroupRecord>(`api/groups/${encodeURIComponent(groups.id)}`, parsed);
         await loadGroups(panel);
         toast("群像已保存");
       } catch (err) {

@@ -84,13 +84,19 @@ pub struct WorldInfoEntry {
     /// `triggers`：自动化扩展使用的触发描述，当前原样保留。
     #[serde(default)]
     pub triggers: Vec<Value>,
-    /// 设定分类：`item` / `faction` / `nation` / `event` / `rule` / `race` /
-    /// `profession` / `other`；空串表示普通世界书条目（未归类）。
+    /// 设定分类：`item` / `faction` / `nation` / `location` / `event` / `rule` /
+    /// `race` / `profession` / `relation` / `other`；空串表示普通世界书条目（未归类）。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
+    /// 给目录、检索和配置编辑器看的短摘要；不代替 content，也不参与触发。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
     /// 自由标签，用于后台筛选；与 `key`（触发词）分开，不影响提示词激活。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// 分类基础字段：用统一 key/value/note 收纳不同题材和分类的专属信息。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_fields: Vec<WorldCustomField>,
     /// 设定之间的关系网；`target` 存目标条目的 uid（字符串）或外部名称。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relations: Vec<WorldRelation>,
@@ -233,7 +239,8 @@ pub struct WorldProfile {
     pub custom_fields: Vec<WorldCustomField>,
 }
 
-/// 世界自定义字段；键值自由，后台表单和 agent 工具共用同一结构。
+/// 通用自定义字段：世界、设定条目、角色资料、场景资料共用同一形状，
+/// 让后台表单和 agent 工具不需要为每种题材重复造字段。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct WorldCustomField {
@@ -241,6 +248,88 @@ pub struct WorldCustomField {
     pub value: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+}
+
+/// 角色的通用基础资料：与平台角色卡正文分开存，方便编辑和题材扩展。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CharacterProfile {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub gender: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub age: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub species: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub occupation: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub appearance: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub values: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub goals: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fears: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub secrets: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_fields: Vec<WorldCustomField>,
+}
+
+impl CharacterProfile {
+    pub fn is_empty(&self) -> bool {
+        self.gender.trim().is_empty()
+            && self.age.trim().is_empty()
+            && self.species.trim().is_empty()
+            && self.occupation.trim().is_empty()
+            && self.appearance.trim().is_empty()
+            && self.values.trim().is_empty()
+            && self.goals.trim().is_empty()
+            && self.fears.trim().is_empty()
+            && self.secrets.trim().is_empty()
+            && self.custom_fields.is_empty()
+    }
+}
+
+/// 场景/群像的通用基础资料；世界 ID、成员和发言策略仍留在 Group 顶层。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SceneProfile {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub place: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub time: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mood: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub goal: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub entry: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub exit: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub props: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub danger: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_fields: Vec<WorldCustomField>,
+}
+
+impl SceneProfile {
+    pub fn is_empty(&self) -> bool {
+        self.place.trim().is_empty()
+            && self.time.trim().is_empty()
+            && self.mood.trim().is_empty()
+            && self.goal.trim().is_empty()
+            && self.summary.trim().is_empty()
+            && self.entry.trim().is_empty()
+            && self.exit.trim().is_empty()
+            && self.props.trim().is_empty()
+            && self.danger.trim().is_empty()
+            && self.custom_fields.is_empty()
+    }
 }
 
 /// 世界书文件：`{ 通用字段..., "custom_fields": [...], "entries": { "0": {...}, ... } }`。
@@ -333,7 +422,13 @@ mod tests {
 
         let entry = WorldInfoEntry {
             kind: "faction".into(),
+            summary: "修仙界第一剑宗".into(),
             tags: vec!["主线".into(), "青岚".into()],
+            custom_fields: vec![WorldCustomField {
+                key: "领袖".into(),
+                value: "玄霄".into(),
+                note: "闭死关中".into(),
+            }],
             relations: vec![WorldRelation {
                 target: "41".into(),
                 label: "敌对".into(),
@@ -344,10 +439,40 @@ mod tests {
         let text = serde_json::to_string(&entry).unwrap();
         let back: WorldInfoEntry = serde_json::from_str(&text).unwrap();
         assert_eq!(back.kind, "faction");
+        assert_eq!(back.summary, "修仙界第一剑宗");
+        assert_eq!(back.custom_fields.len(), 1);
+        assert_eq!(back.custom_fields[0].key, "领袖");
         assert_eq!(back.tags, vec!["主线", "青岚"]);
         assert_eq!(back.relations.len(), 1);
         assert_eq!(back.relations[0].target, "41");
         assert_eq!(back.relations[0].label, "敌对");
+
+        let empty_card = serde_json::to_string(&CharacterProfile::default()).unwrap();
+        assert_eq!(empty_card, "{}");
+        let profile: CharacterProfile = serde_json::from_str(
+            r#"{"gender":"女","goals":"查清飞升","custom_fields":[{"key":"灵根","value":"火"}]}"#,
+        )
+        .unwrap();
+        assert!(!profile.is_empty());
+        assert_eq!(profile.goals, "查清飞升");
+        assert_eq!(profile.custom_fields[0].value, "火");
+        let scene: SceneProfile = serde_json::from_str(
+            r#"{"place":"东廊","time":"夜巡","custom_fields":[{"key":"天气","value":"雨"}]}"#,
+        )
+        .unwrap();
+        assert!(!scene.is_empty());
+        assert_eq!(scene.place, "东廊");
+        assert!(SceneProfile::default().is_empty());
+
+        let card: crate::CharacterCard = serde_json::from_value(serde_json::json!({
+            "name": "沈照微",
+            "profile": { "occupation": "丹房执事", "fears": "炉火失控" }
+        }))
+        .unwrap();
+        assert_eq!(card.profile.occupation, "丹房执事");
+        let exported = card.to_card_json();
+        let reimported = crate::CharacterCard::from_card_json(&exported);
+        assert_eq!(reimported.profile.fears, "炉火失控");
 
         // 旧数据没有新字段时也能反序列化。
         let legacy: WorldInfoEntry = serde_json::from_str("{}").unwrap();

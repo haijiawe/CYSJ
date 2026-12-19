@@ -7,9 +7,23 @@ import { empty, field, shell } from "./kit.ts";
 import { currentWorld } from "./scope.ts";
 import { askConfirm } from "../dialog-overlay.ts";
 import { LORE_KINDS, loreKindLabel } from "../lore-kinds.ts";
-import type { WorldEntry, WorldRecord, WorldRelation } from "../app/types.ts";
+import type { CustomField, WorldEntry, WorldRecord, WorldRelation } from "../app/types.ts";
 
 const esc = escapeHtml;
+
+/// 各分类最常用的基础字段名；只提供一键补位，不限制题材，也可以自由增删改名。
+const KIND_FIELD_TEMPLATES: Record<string, string[]> = {
+  item: ["类别", "品阶", "持有者", "效果", "代价"],
+  faction: ["领袖", "驻地", "立场", "成员构成", "资源"],
+  nation: ["政体", "首都", "人口", "信仰", "军力"],
+  location: ["上级区域", "地形", "气候", "危险", "入口"],
+  event: ["时间", "地点", "参与者", "经过", "结果"],
+  rule: ["适用范围", "触发条件", "代价", "例外"],
+  race: ["外形特征", "寿命", "栖息地", "优势", "弱点"],
+  profession: ["核心能力", "入门门槛", "流派", "代表装备"],
+  relation: ["双方", "关系性质", "现状", "共同利益"],
+  other: ["补充信息"],
+};
 
 function kindLabel(kind: string | undefined): string {
   return loreKindLabel(kind);
@@ -90,7 +104,9 @@ function blankEntry(uid: number, kind: string): WorldEntry {
     outletName: "",
     extensions: {},
     kind: kind || "item",
+    summary: "",
     tags: [],
+    custom_fields: [],
     relations: [],
   };
 }
@@ -125,8 +141,10 @@ function visibleEntries(): Array<{ world: string; key: string; entry: WorldEntry
     if (!query) return true;
     const haystack = [
       item.entry.comment,
+      item.entry.summary,
       item.entry.content,
       ...(item.entry.tags || []),
+      ...(item.entry.custom_fields || []).flatMap((field) => [field.key, field.value, field.note || ""]),
       ...(item.entry.key || []),
       kindLabel(item.entry.kind),
     ]
@@ -232,6 +250,47 @@ function relationTargetOptions(current: WorldEntry, selected: string): string {
   return options.join("");
 }
 
+const KIND_FIELD_HINTS: Record<string, string> = {
+  item: "物品：类别、品阶、持有者、效果、代价",
+  faction: "势力：领袖、驻地、立场、成员构成、资源",
+  nation: "国家：政体、首都、人口、信仰、军力",
+  location: "地点：上级区域、地形、气候、危险、入口",
+  event: "事件：时间、地点、参与者、经过、结果",
+  rule: "规则：适用范围、触发条件、代价、例外",
+  race: "种族生物：外形、寿命、栖息地、优势、弱点",
+  profession: "职业：核心能力、门槛、流派、装备",
+  relation: "关系：双方、性质、现状、共同利益",
+  other: "其他：按题材自由补充",
+};
+
+function customFieldRowHtml(row: CustomField = { key: "", value: "", note: "" }): string {
+  return `
+    <div class="bsx-custom-row" data-cf-row>
+      <input type="text" data-cf-key value="${esc(row.key || "")}" placeholder="字段名，如 领袖 / 代价" aria-label="基础字段名" autocomplete="off" />
+      <input type="text" data-cf-value value="${esc(row.value || "")}" placeholder="内容" aria-label="基础字段内容" autocomplete="off" />
+      <input type="text" data-cf-note value="${esc(row.note || "")}" placeholder="备注（可选）" aria-label="基础字段备注" autocomplete="off" />
+      <button class="bsx-btn danger" type="button" data-act="lore-cf-remove">删除</button>
+    </div>`;
+}
+
+function customFieldsHtml(entry: WorldEntry): string {
+  const rows = entry.custom_fields || [];
+  const body = rows.length
+    ? rows.map((row) => customFieldRowHtml(row)).join("")
+    : `<p class="bsx-custom-empty">还没有基础字段。可点「补常用字段」按分类加入建议项，也可以自定义。</p>`;
+  return `<div class="bsx-custom-rows" data-role="lore-custom-fields">${body}</div>`;
+}
+
+function readCustomFields(root: ParentNode): CustomField[] {
+  return Array.from(root.querySelectorAll<HTMLElement>("[data-cf-row]"))
+    .map((row) => ({
+      key: (row.querySelector<HTMLInputElement>("[data-cf-key]")?.value ?? "").trim(),
+      value: (row.querySelector<HTMLInputElement>("[data-cf-value]")?.value ?? "").trim(),
+      note: (row.querySelector<HTMLInputElement>("[data-cf-note]")?.value ?? "").trim(),
+    }))
+    .filter((row) => row.key || row.value || row.note);
+}
+
 function relationRowsHtml(entry: WorldEntry): string {
   const relations = entry.relations || [];
   if (!relations.length) {
@@ -278,7 +337,18 @@ function entryFormHtml(entry: WorldEntry): string {
         ${field("标签（逗号分隔，仅后台筛选）", "lore-tags", (entry.tags || []).join(", "))}
         ${field("触发词 / 别名（逗号分隔）", "lore-keys", (entry.key || []).join(", "))}
       </div>
+      ${field("短摘要（目录与配置用，可为空）", "lore-summary", entry.summary || "", { textarea: true, rows: 2, placeholder: "一两句话说明这是什么、为什么重要" })}
       ${field("设定正文", "lore-content", entry.content || "", { textarea: true, rows: 10 })}
+      <div class="bsx-lore-block">
+        <div class="bsx-detail-head" style="margin-bottom:8px">
+          <div><h3 style="font-size:15px">基础字段</h3><span class="sub" data-role="lore-kind-hint">${esc(KIND_FIELD_HINTS[entry.kind || "other"] || KIND_FIELD_HINTS.other)}</span></div>
+          <div class="bsx-actions">
+            <button class="bsx-btn" type="button" data-act="lore-cf-template">补常用字段</button>
+            <button class="bsx-btn" type="button" data-act="lore-cf-add">添加字段</button>
+          </div>
+        </div>
+        ${customFieldsHtml(entry)}
+      </div>
       <div class="bsx-inline-checks">
         <label class="bsx-check"><input type="checkbox" data-lore-field="constant"${entry.constant ? " checked" : ""}> <span>常驻注入（不靠触发词，每轮都带）</span></label>
         <label class="bsx-check"><input type="checkbox" data-lore-field="disable"${entry.disable ? " checked" : ""}> <span>停用（保留文本，不进入提示词）</span></label>
@@ -469,9 +539,11 @@ async function saveDraft(panel: HTMLElement, form: HTMLFormElement) {
   const draft = lore.draft;
   draft.comment = String(data.get("lore-comment") ?? "").trim() || "未命名设定";
   draft.kind = String(data.get("lore-kind") ?? draft.kind ?? "other");
+  draft.summary = String(data.get("lore-summary") ?? "").trim();
   draft.tags = splitList(data.get("lore-tags"));
   draft.key = splitList(data.get("lore-keys"));
   draft.content = String(data.get("lore-content") ?? "");
+  draft.custom_fields = readCustomFields(form);
   const checked = (name: string) => form.querySelector<HTMLInputElement>(`[data-lore-field="${name}"]`)?.checked === true;
   draft.constant = checked("constant");
   draft.disable = checked("disable");
@@ -565,6 +637,7 @@ function syncDraftFromField(panel: HTMLElement, target: HTMLInputElement | HTMLT
   else if (fieldName === "key") lore.draft.key = splitList(target.value);
   else if (fieldName === "kind") lore.draft.kind = target.value;
   else if (fieldName === "comment") lore.draft.comment = target.value;
+  else if (fieldName === "summary") lore.draft.summary = target.value;
   else if (fieldName === "content") lore.draft.content = target.value;
 }
 
@@ -610,6 +683,37 @@ export async function mountWorldSettings(panel: HTMLElement): Promise<void> {
         if (host) host.innerHTML = relationRowsHtml(lore.draft);
         return;
       }
+      if (act === "lore-cf-add" && lore.draft) {
+        const host = panel.querySelector<HTMLElement>('[data-role="lore-custom-fields"]');
+        if (host) {
+          host.querySelector(".bsx-custom-empty")?.remove();
+          host.insertAdjacentHTML("beforeend", customFieldRowHtml());
+          host.querySelector<HTMLElement>("[data-cf-row]:last-child [data-cf-key]")?.focus();
+        }
+        return;
+      }
+      if (act === "lore-cf-template" && lore.draft) {
+        const host = panel.querySelector<HTMLElement>('[data-role="lore-custom-fields"]');
+        if (host) {
+          const existing = readCustomFields(host);
+          const keys = new Set(existing.map((row) => row.key));
+          const kind = panel.querySelector<HTMLSelectElement>('[data-lore-field="kind"]')?.value || lore.draft.kind || "other";
+          const missing = (KIND_FIELD_TEMPLATES[kind] || KIND_FIELD_TEMPLATES.other).filter((key) => !keys.has(key));
+          if (!missing.length) {
+            toast("当前分类的常用字段已齐全，可直接改名字或继续添加");
+            return;
+          }
+          host.querySelector(".bsx-custom-empty")?.remove();
+          for (const key of missing) host.insertAdjacentHTML("beforeend", customFieldRowHtml({ key, value: "", note: "" }));
+          lore.draft.kind = kind;
+        }
+        return;
+      }
+      const cfRow = target.closest<HTMLElement>("[data-cf-row]");
+      if (cfRow && target.closest("[data-act]")?.getAttribute("data-act") === "lore-cf-remove") {
+        cfRow.remove();
+        return;
+      }
       const removeIndex = target.closest<HTMLElement>("[data-lore-rel-remove]")?.dataset.loreRelRemove;
       if (removeIndex !== undefined && lore.draft) {
         lore.draft.relations = (lore.draft.relations || []).filter((_, index) => index !== Number(removeIndex));
@@ -631,6 +735,10 @@ export async function mountWorldSettings(panel: HTMLElement): Promise<void> {
       const target = event.target;
       if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) return;
       syncDraftFromField(panel, target);
+      const hint = panel.querySelector<HTMLElement>('[data-role="lore-kind-hint"]');
+      if (hint && target.matches('[data-lore-field="kind"]')) {
+        hint.textContent = KIND_FIELD_HINTS[target.value] || KIND_FIELD_HINTS.other;
+      }
     });
     panel.addEventListener("submit", (event: SubmitEvent) => {
       const form = event.target as HTMLFormElement;

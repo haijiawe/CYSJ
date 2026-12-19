@@ -347,16 +347,16 @@ fn system_prompt(kind: &str, limits: &CreatorConstraints) -> String {
     };
     let shape = match kind {
         "world" => {
-            r#"{"book_name":"世界书名","genre":"题材（自由文本，如 修仙/现代/末世/自创题材）","summary":"世界一句话简介","era":"时代与舞台","tone":"基调与氛围","tags":["标签"],"custom_fields":[{"key":"本世界特有属性名","value":"内容","note":"可选说明"}],"entries":[{"keys":["触发词"],"content":"条目正文","comment":"一句话备注","kind":"item|faction|nation|location|event|rule|race|profession|relation|other","tags":["标签"],"position":0,"depth":4}]}"#
+            r#"{"book_name":"世界书名","genre":"题材（自由文本，如 修仙/现代/末世/自创题材）","summary":"世界一句话简介","era":"时代与舞台","tone":"基调与氛围","tags":["标签"],"custom_fields":[{"key":"本世界特有属性名","value":"内容","note":"可选说明"}],"entries":[{"keys":["触发词"],"content":"条目正文","comment":"一句话备注","summary":"短摘要","kind":"item|faction|nation|location|event|rule|race|profession|relation|other","tags":["标签"],"custom_fields":[{"key":"分类基础字段名","value":"内容","note":"可选说明"}],"position":0,"depth":4}]}"#
         }
         "plot" => {
             r#"{"summary":"本场一句话","scene":"时间、地点、谁在场","beats":[{"kind":"action|dialogue|narration","text":"节拍正文","branch":"可选分支方向"}]}"#
         }
         "ensemble" => {
-            r#"{"world":{"book_name":"世界书名","genre":"题材（自由文本，如 修仙/现代/末世/自创题材）","summary":"世界一句话简介","era":"时代与舞台","tone":"基调与氛围","tags":["标签"],"custom_fields":[{"key":"本世界特有属性名","value":"内容","note":"可选说明"}],"entries":[{"keys":["触发词"],"content":"条目正文","comment":"一句话备注","kind":"item|faction|nation|location|event|rule|race|profession|relation|other","tags":["标签"],"position":0,"depth":4}]},"characters":[{"name":"名字","tagline":"一句话","description":"身份、来历、当前处境","personality":"性格与说话方式","scenario":"初次见面的场景","first_mes":"这个角色的开场白","mes_example":"{{user}}: …\n{{char}}: …","tags":["标签"],"avatar_prompt":"头像提示词"}],"opening":{"speaker":"角色名","summary":"第一幕一句话","scene":"时间、地点、谁在场、气氛","text":"可直接开演的第一幕旁白","beats":["节拍一","节拍二","节拍三"]}}"#
+            r#"{"world":{"book_name":"世界书名","genre":"题材（自由文本，如 修仙/现代/末世/自创题材）","summary":"世界一句话简介","era":"时代与舞台","tone":"基调与氛围","tags":["标签"],"custom_fields":[{"key":"本世界特有属性名","value":"内容","note":"可选说明"}],"entries":[{"keys":["触发词"],"content":"条目正文","comment":"一句话备注","summary":"短摘要","kind":"item|faction|nation|location|event|rule|race|profession|relation|other","tags":["标签"],"custom_fields":[{"key":"分类基础字段名","value":"内容","note":"可选说明"}],"position":0,"depth":4}]},"characters":[{"name":"名字","tagline":"一句话","description":"身份、来历、当前处境","personality":"性格与说话方式","scenario":"初次见面的场景","first_mes":"这个角色的开场白","mes_example":"{{user}}: …\n{{char}}: …","tags":["标签"],"avatar_prompt":"头像提示词","profile":{"gender":"性别/称谓","age":"年龄","species":"种族","occupation":"职业/身份","appearance":"外貌","values":"价值观/底线","goals":"目标/动机","fears":"恐惧/软肋","secrets":"秘密","custom_fields":[{"key":"角色特有字段名","value":"内容","note":"可选说明"}]}}],"opening":{"speaker":"角色名","summary":"第一幕一句话","scene":"时间、地点、谁在场、气氛","text":"可直接开演的第一幕旁白","beats":["节拍一","节拍二","节拍三"]}}"#
         }
         _ => {
-            r#"{"name":"名字","tagline":"一句话","description":"身份、来历、当前处境","personality":"性格与说话方式","scenario":"初次见面的场景","first_mes":"开场白","mes_example":"{{user}}: …\n{{char}}: …","tags":["标签"],"avatar_prompt":"头像提示词"}"#
+            r#"{"name":"名字","tagline":"一句话","description":"身份、来历、当前处境","personality":"性格与说话方式","scenario":"初次见面的场景","first_mes":"开场白","mes_example":"{{user}}: …\n{{char}}: …","tags":["标签"],"avatar_prompt":"头像提示词","profile":{"gender":"性别/称谓","age":"年龄","species":"种族","occupation":"职业/身份","appearance":"外貌","values":"价值观/底线","goals":"目标/动机","fears":"恐惧/软肋","secrets":"秘密","custom_fields":[{"key":"角色特有字段名","value":"内容","note":"可选说明"}]}}"#
         }
     };
     let scope = "你是剧团设定师，只做三件事：世界观（地点、规矩、禁忌、代价）、角色（身份、当下欲望、秘密、说话方式）、场景（时间地点、在场关系、可互动的第一件事和钩子）。你不写小说章节、不写创作方法、不扮演角色、不续写对话、不聊天、不解释，也不生成图片，只输出可直接采用的设定素材。";
@@ -395,7 +395,8 @@ fn system_prompt(kind: &str, limits: &CreatorConstraints) -> String {
              4. opening.speaker 必须是 characters 里的名字；scene 写清时间、地点、谁在场；text 按“单人可开演”来写，约 120–220 字，结尾留一个能遇到其他角色的钩子；beats 写 3 个具体可演的选择，不要概括剧情。\n\
              5. 输出前自检：世界规则是否具体到能被角色触碰、违反或付出代价？三个角色是否各有欲望、秘密和不同说话方式？第一幕是否写清时间地点、谁在场、谁先开口，并留了钩子？三项缺一不可。\n\
              6. 不替用户做决定，不扩写用户没要求的设定；不要输出头像图片，只给 avatar_prompt 文本。\n\
-             7. world 里要填通用资料（genre/summary/era/tone/tags）和 1–3 个贴合本题材的 custom_fields（如“灵气等级”“科技水平”“魔法代价”）；非现实题材必须写 custom_fields 说明该题材特有规则，世界书条目按 kind 分类。"
+             7. world 里要填通用资料（genre/summary/era/tone/tags）和 1–3 个贴合本题材的 custom_fields（如“灵气等级”“科技水平”“魔法代价”）；非现实题材必须写 custom_fields 说明该题材特有规则，世界书条目按 kind 分类并写 summary 与分类基础字段。\n\
+             8. 每个角色的 profile 写清性别/年龄/种族/职业/外貌，以及价值观、目标、恐惧和秘密；与题材相关的额外信息放进 profile.custom_fields。"
         )
     } else {
         format!(
@@ -406,7 +407,7 @@ fn system_prompt(kind: &str, limits: &CreatorConstraints) -> String {
              字段形状：{shape}\n\
              {field_division}\n\
              角色要能立刻开口说话；世界书条目要能被关键词触发；场景节拍要能直接演。\n\
-             写世界观时：genre/summary/era/tone/tags 是通用资料，题材不设限；题材特有设定（灵气等级、科技树、魔法代价等）放进 custom_fields，不要硬套预设分类；世界书条目按 kind 分类，并写清 tags。\n\
+             写世界观时：genre/summary/era/tone/tags 是通用资料，题材不设限；题材特有设定（灵气等级、科技树、魔法代价等）放进 custom_fields，不要硬套预设分类；世界书条目按 kind 分类，并写清 summary、tags 和分类基础字段。角色卡写 profile（身份、外貌、价值观/目标/恐惧/秘密与自定义字段），不要把全部信息堆进 description。\n\
              不替用户做决定，不写用户没要求的设定。"
         )
     }

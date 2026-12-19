@@ -145,6 +145,9 @@ pub struct CharacterCard {
     /// OpenAI 兼容 TTS 的音色名；为空时使用服务端全局音色。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<String>,
+    /// 结构化基础资料：身份、外貌、价值观/目标/恐惧/秘密与自定义字段。
+    #[serde(default, skip_serializing_if = "CharacterProfile::is_empty")]
+    pub profile: CharacterProfile,
     /// 原样保留未识别字段，导出时不丢作者信息。
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub raw: Value,
@@ -199,6 +202,17 @@ fn parse_depth_prompt(data: &Value) -> Option<DepthPrompt> {
 
 fn parse_group_only_greetings(data: &Value) -> Vec<String> {
     arr(data, "group_only_greetings")
+}
+
+fn parse_character_profile(data: &Value) -> CharacterProfile {
+    let source = data.get("profile").or_else(|| {
+        data.get("extensions")
+            .and_then(|extensions| extensions.get("dimworld_profile"))
+    });
+    source
+        .cloned()
+        .and_then(|value| serde_json::from_value::<CharacterProfile>(value).ok())
+        .unwrap_or_default()
 }
 
 fn parse_regex_scripts(data: &Value) -> Vec<CharacterRegexScript> {
@@ -607,6 +621,7 @@ impl CharacterCard {
                 .map(str::trim)
                 .filter(|voice| !voice.is_empty())
                 .map(ToString::to_string),
+            profile: parse_character_profile(data),
             raw: value.clone(),
             ..Default::default()
         };
@@ -638,6 +653,10 @@ impl CharacterCard {
         }
         if let Some(voice) = &self.voice {
             extensions["dimworld_voice"] = Value::String(voice.clone());
+        }
+        if !self.profile.is_empty() {
+            extensions["dimworld_profile"] =
+                serde_json::to_value(&self.profile).unwrap_or(Value::Null);
         }
         if !self.regex_scripts.is_empty() {
             extensions["regex_scripts"] = Value::Array(

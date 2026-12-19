@@ -42,6 +42,10 @@ pub struct Group {
     pub scene_name: Option<String>,
     /// 群场景覆盖文本；会进入每位发言者的 system prompt。
     pub scenario: Option<String>,
+    /// 场景基础资料：地点、时间、氛围、目标、入场/退场条件、道具、危险与自定义字段。
+    /// 只作配置编辑与目录信息，不自动替代 `scenario` 的提示词文本。
+    #[serde(default, skip_serializing_if = "SceneProfile::is_empty")]
+    pub scene_profile: SceneProfile,
     /// 预留的扩展元数据，不参与生成。
     pub metadata: Value,
 }
@@ -72,6 +76,7 @@ impl Default for Group {
             world_id: None,
             scene_name: None,
             scenario: None,
+            scene_profile: SceneProfile::default(),
             metadata: Value::Null,
         }
     }
