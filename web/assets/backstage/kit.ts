@@ -127,6 +127,17 @@ export const CSS = `
   background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:11.5px;line-height:1.55;outline:none;
 }
 #adminView .bsx-field textarea{resize:vertical;min-height:64px}
+#adminView .bsx-world-profile{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;padding:12px;border:1px solid rgba(211,165,102,.18);border-radius:10px;background:rgba(211,165,102,.03)}
+#adminView .bsx-world-profile h4{margin:0;font-size:12px;font-weight:600;color:var(--ink)}
+#adminView .bsx-world-profile .sub{margin:2px 0 0;font-size:10px;color:var(--faint)}
+#adminView .bsx-custom-rows{display:flex;flex-direction:column;gap:6px}
+#adminView .bsx-custom-row{display:grid;grid-template-columns:minmax(90px,1fr) minmax(130px,1.6fr) minmax(90px,1fr) auto;gap:6px;align-items:center}
+#adminView .bsx-custom-row input{
+  width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--line);border-radius:6px;
+  background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:11.5px;line-height:1.55;outline:none;min-width:0;
+}
+#adminView .bsx-custom-row input:focus{border-color:rgba(211,165,102,.55);background:rgba(211,165,102,.04)}
+#adminView .bsx-custom-empty{margin:0;font-size:10.5px;color:var(--faint)}
 #adminView .bsx-actions select{
   padding:6px 9px;border:1px solid var(--line);border-radius:6px;
   background:rgba(0,0,0,.2);color:var(--ink);font:inherit;font-size:11px;outline:none;
@@ -306,6 +317,8 @@ export const CSS = `
   #adminView .bsx-form{gap:12px}
   #adminView .bsx-grid{gap:12px}
   #adminView .bsx-field input,#adminView .bsx-field textarea,#adminView .bsx-field select{font-size:16px}
+  #adminView .bsx-custom-row{grid-template-columns:1fr 1fr}
+  #adminView .bsx-custom-row .bsx-btn{grid-column:2;justify-self:end}
 }
 /* 后台固定工作区：左侧列表不随右侧编辑区滚动，只让各自容器内部滚动 */
 #adminView:not([hidden]){display:flex;flex-direction:column;overflow:hidden}

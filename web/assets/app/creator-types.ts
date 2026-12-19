@@ -19,10 +19,31 @@ export interface CreatorEntry {
   content?: string;
   comment?: string;
   kind?: string;
+  tags?: string[];
+  relations?: Array<{ target?: string; label?: string; note?: string }>;
   secondary_keys?: string[];
   constant?: boolean;
   priority?: number | string;
   evidence?: string;
+  [key: string]: unknown;
+}
+
+export interface CreatorCustomField {
+  key?: string;
+  value?: string;
+  note?: string;
+  [key: string]: unknown;
+}
+
+export interface CreatorWorld {
+  book_name?: string;
+  genre?: string | string[];
+  summary?: string;
+  era?: string;
+  tone?: string;
+  tags?: string | string[];
+  custom_fields?: CreatorCustomField[];
+  entries?: CreatorEntry[];
   [key: string]: unknown;
 }
 
@@ -125,7 +146,7 @@ export interface CreatorDraft {
   playable?: boolean;
   characters?: CreatorCharacter[];
   entries?: CreatorEntry[];
-  world?: { book_name?: string; entries?: CreatorEntry[] };
+  world?: CreatorWorld;
   opening?: { speaker?: string; summary?: string; scene?: string; text?: string; beats?: CreatorBeat[] };
   beats?: CreatorBeat[];
   scene?: string | CreatorScene;

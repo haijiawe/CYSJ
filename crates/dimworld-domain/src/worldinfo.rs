@@ -208,10 +208,47 @@ impl WorldInfoEntry {
     }
 }
 
-/// 世界书文件：`{ "entries": { "0": {...}, ... } }`。
+/// 世界通用资料：不绑定具体题材，所有世界共用；字段留空时不落盘。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct WorldProfile {
+    /// 题材 / 类型（修仙、奇幻、科幻、现代、末世、自定义…），自由文本不设枚举。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub genre: String,
+    /// 世界简介 / 核心概念。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    /// 时代与舞台。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub era: String,
+    /// 基调与氛围。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub tone: String,
+    /// 标签，仅用于整理与筛选。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// 自定义字段：任意题材特有的属性（灵气等级、科技树、魔法代价…）。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_fields: Vec<WorldCustomField>,
+}
+
+/// 世界自定义字段；键值自由，后台表单和 agent 工具共用同一结构。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct WorldCustomField {
+    pub key: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+/// 世界书文件：`{ 通用字段..., "custom_fields": [...], "entries": { "0": {...}, ... } }`。
+/// 通用与自定义字段和 entries 同级平铺；旧文件只有 entries 时自动按空资料读取。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct WorldInfoBook {
+    #[serde(flatten)]
+    pub profile: WorldProfile,
     pub entries: BTreeMap<String, WorldInfoEntry>,
 }
 
@@ -316,5 +353,39 @@ mod tests {
         assert!(legacy.kind.is_empty());
         assert!(legacy.tags.is_empty());
         assert!(legacy.relations.is_empty());
+    }
+
+    #[test]
+    fn world_profile_and_custom_fields_round_trip() {
+        let mut book = WorldInfoBook {
+            profile: WorldProfile {
+                genre: "修仙".into(),
+                summary: "灵气复苏三百年后的宗门世界".into(),
+                era: "灵气纪元".into(),
+                tone: "克制、悬疑".into(),
+                tags: vec!["东方玄幻".into(), "宗门".into()],
+                custom_fields: vec![WorldCustomField {
+                    key: "灵气等级".into(),
+                    value: "炼气→筑基→金丹→元婴".into(),
+                    note: "突破需要灵石".into(),
+                }],
+            },
+            entries: BTreeMap::new(),
+        };
+        book.entries.insert("1".into(), WorldInfoEntry::default());
+        let text = serde_json::to_string(&book).unwrap();
+        let value: Value = serde_json::from_str(&text).unwrap();
+        // 资料字段与 entries 同级平铺，旧读取方仍可直接读 entries。
+        assert_eq!(value["genre"], "修仙");
+        assert_eq!(value["custom_fields"][0]["key"], "灵气等级");
+        assert!(value["entries"].is_object());
+        let back: WorldInfoBook = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.profile, book.profile);
+        assert_eq!(back.entries.len(), 1);
+
+        // 旧世界文件只有 entries 时资料为空，不报错。
+        let legacy: WorldInfoBook = serde_json::from_str(r#"{"entries":{}}"#).unwrap();
+        assert!(legacy.profile.genre.is_empty());
+        assert!(legacy.profile.custom_fields.is_empty());
     }
 }

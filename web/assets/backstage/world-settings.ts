@@ -23,6 +23,9 @@ interface LoreSelection {
 interface LoreState {
   worlds: string[];
   books: Map<string, Record<string, WorldEntry>>;
+  /// 世界文件的顶层资料字段（genre/summary/era/tone/tags/custom_fields 等），
+  /// 保存条目时必须原样带回，不能被 { entries } 覆盖清空。
+  profiles: Map<string, Record<string, unknown>>;
   kind: string;
   search: string;
   selection: LoreSelection | null;
@@ -35,6 +38,7 @@ interface LoreState {
 const lore: LoreState = {
   worlds: [],
   books: new Map(),
+  profiles: new Map(),
   kind: "",
   search: "",
   selection: null,
@@ -153,13 +157,15 @@ async function loadLore(panel: HTMLElement) {
       : lore.worlds;
     const books = await Promise.all(
       targets.map(async (name) => {
-        const book = await getJSON<{ entries?: Record<string, WorldEntry> }>(
+        const book = await getJSON<{ entries?: Record<string, WorldEntry>; [key: string]: unknown }>(
           `api/worlds/${encodeURIComponent(name)}`,
         );
-        return [name, book.entries || {}] as const;
+        const { entries, ...profile } = book || {};
+        return [name, entries || {}, profile] as const;
       }),
     );
-    lore.books = new Map(books);
+    lore.books = new Map(books.map(([name, entries]) => [name, entries]));
+    lore.profiles = new Map(books.map(([name, , profile]) => [name, profile]));
     if (lore.selection) {
       const book = lore.books.get(lore.selection.world);
       if (!book || !(lore.selection.key in book)) {
@@ -492,7 +498,8 @@ async function saveDraft(panel: HTMLElement, form: HTMLFormElement) {
   const mapKey = key in book ? key : String(draft.uid);
   book[mapKey] = draft;
   try {
-    await putJSON(`api/worlds/${encodeURIComponent(world)}`, { entries: book });
+    const profile = lore.profiles.get(world) || {};
+    await putJSON(`api/worlds/${encodeURIComponent(world)}`, { ...profile, entries: book });
     lore.books.set(world, book);
     lore.selection = { world, key: mapKey };
     lore.draft = cloneEntry(draft);
@@ -522,7 +529,8 @@ async function deleteEntry(panel: HTMLElement) {
     }
   }
   try {
-    await putJSON(`api/worlds/${encodeURIComponent(world)}`, { entries: book });
+    const profile = lore.profiles.get(world) || {};
+    await putJSON(`api/worlds/${encodeURIComponent(world)}`, { ...profile, entries: book });
     lore.books.set(world, book);
     lore.selection = null;
     lore.draft = null;

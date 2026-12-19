@@ -134,6 +134,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn worldbook_patch_profile_merges_without_touching_entries() {
+        let (store, dir) = new_store("worldbook-profile");
+        let mut book = WorldInfoBook::default();
+        book.entries.insert(
+            "0".into(),
+            WorldInfoEntry {
+                content: "旧设定".into(),
+                ..Default::default()
+            },
+        );
+        store.save_world("玄洲", &book).unwrap();
+        let tool = WorldbookPatchTool {
+            store: store.clone(),
+            default_world: "玄洲".into(),
+        };
+
+        let saved = call(
+            &tool,
+            json!({
+                "profile": {
+                    "genre": "修仙",
+                    "summary": "旧简介",
+                    "custom_fields": [{"key": "灵气等级", "value": "炼气→筑基", "note": "突破需灵石"}]
+                }
+            }),
+            &ToolContext::default(),
+        )
+        .await;
+        assert_eq!(saved["saved"], json!(true));
+        assert_eq!(
+            saved["profile_changed_fields"],
+            json!(["custom_fields", "genre", "summary"])
+        );
+        let loaded = store.load_world("玄洲").unwrap();
+        assert_eq!(loaded.profile.genre, "修仙");
+        assert_eq!(loaded.profile.custom_fields[0].key, "灵气等级");
+        assert_eq!(loaded.entries["0"].content, "旧设定");
+
+        // 只改部分字段：其余资料与 entries 原样保留。
+        let merged = call(
+            &tool,
+            json!({"profile": {"summary": "新简介"}}),
+            &ToolContext::default(),
+        )
+        .await;
+        assert_eq!(merged["profile_changed_fields"], json!(["summary"]));
+        let loaded = store.load_world("玄洲").unwrap();
+        assert_eq!(loaded.profile.genre, "修仙");
+        assert_eq!(loaded.profile.summary, "新简介");
+        assert_eq!(loaded.profile.custom_fields.len(), 1);
+
+        // dry_run 不落盘。
+        let dry = call(
+            &tool,
+            json!({"dry_run": true, "profile": {"tone": "克制"}}),
+            &ToolContext::default(),
+        )
+        .await;
+        assert_eq!(dry["saved"], json!(false));
+        assert!(store.load_world("玄洲").unwrap().profile.tone.is_empty());
+
+        assert!(
+            tool.call(json!({"profile": {"genre": 123}}), &ToolContext::default())
+                .await
+                .is_err()
+        );
+        assert!(tool.call(json!({}), &ToolContext::default()).await.is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
     async fn character_patch_only_changes_whitelisted_fields() {
         let (store, dir) = new_store("character-patch");
         let card = store

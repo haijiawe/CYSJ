@@ -7,6 +7,56 @@ pub(super) fn build_book(draft: &Value) -> WorldInfoBook {
     let title = string_field(draft, "title");
     let logline = string_field(draft, "logline");
     let genre = string_list(draft, "genre").join(" / ");
+    let world_draft = draft.get("world");
+    let mut profile = dimworld_domain::WorldProfile {
+        genre: world_draft
+            .map(|w| string_field(w, "genre"))
+            .unwrap_or_default(),
+        summary: world_draft
+            .map(|w| string_field(w, "summary"))
+            .unwrap_or_default(),
+        era: world_draft
+            .map(|w| string_field(w, "era"))
+            .unwrap_or_default(),
+        tone: world_draft
+            .map(|w| string_field(w, "tone"))
+            .unwrap_or_default(),
+        tags: world_draft
+            .map(|w| string_list(w, "tags"))
+            .unwrap_or_default(),
+        custom_fields: Vec::new(),
+    };
+    if profile.genre.trim().is_empty() {
+        profile.genre = genre.clone();
+    }
+    if profile.summary.trim().is_empty() {
+        profile.summary = logline.clone();
+    }
+    if profile.tone.trim().is_empty() {
+        profile.tone = string_field(draft, "tone");
+    }
+    if profile.tags.is_empty() {
+        profile.tags = string_list(draft, "genre");
+    }
+    if let Some(custom) = world_draft
+        .and_then(|w| w.get("custom_fields"))
+        .and_then(Value::as_array)
+    {
+        profile.custom_fields = custom
+            .iter()
+            .filter_map(|item| {
+                let key = string_field(item, "key");
+                if key.is_empty() {
+                    return None;
+                }
+                Some(dimworld_domain::WorldCustomField {
+                    key,
+                    value: string_field(item, "value"),
+                    note: string_field(item, "note"),
+                })
+            })
+            .collect();
+    }
     let mut order = 0i64;
 
     let mut intro_parts = Vec::new();
@@ -97,6 +147,7 @@ pub(super) fn build_book(draft: &Value) -> WorldInfoBook {
             false,
         );
     }
+    book.profile = profile;
     book
 }
 

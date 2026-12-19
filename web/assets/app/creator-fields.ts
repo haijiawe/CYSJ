@@ -126,6 +126,19 @@ export function ensembleFields(draft: CreatorDraft) {
   const characters = ensembleCharacters(draft);
   const opening = ensembleOpening(draft);
   const book = draft?.world?.book_name || "未命名世界";
+  const world = draft?.world || {};
+  const genreText = Array.isArray(world.genre)
+    ? world.genre.map((item) => String(item ?? "").trim()).filter(Boolean).join(" / ")
+    : String(world.genre || "").trim();
+  const worldMeta = [genreText, String(world.era || "").trim(), String(world.tone || "").trim()].filter(Boolean).join(" · ");
+  const worldSummary = String(world.summary || "").trim();
+  const worldCustom = (Array.isArray(world.custom_fields) ? world.custom_fields : [])
+    .map((item) => ({
+      key: String(item?.key ?? "").trim(),
+      value: String(item?.value ?? "").trim(),
+    }))
+    .filter((item) => item.key || item.value)
+    .map((item) => (item.key && item.value ? `${item.key}：${item.value}` : item.key || item.value));
   const beats = Array.isArray(opening.beats) ? opening.beats : [];
   const worldNotes = entries.length
     ? entries
@@ -142,6 +155,9 @@ export function ensembleFields(draft: CreatorDraft) {
     <div class="ensemble-world">
       <div class="ensemble-kicker">世界观 · 一页纸</div>
       <b>${escapeHtml(book)}</b>
+      ${worldMeta ? `<span>${escapeHtml(worldMeta)}</span>` : ""}
+      ${worldSummary ? `<span>${escapeHtml(worldSummary)}</span>` : ""}
+      ${worldCustom.length ? `<span>本世界设定：${escapeHtml(worldCustom.join("；"))}</span>` : ""}
       <span>${entries.length} 条世界规则 · ${characters.length} 位角色</span>
       <div class="ensemble-world-notes">${worldNotes}</div>
       ${entries.length > 3 ? `<span class="ensemble-more">还有 ${entries.length - 3} 条，采用后全部写入世界书</span>` : ""}

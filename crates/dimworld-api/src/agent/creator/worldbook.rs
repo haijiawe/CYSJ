@@ -13,16 +13,39 @@ impl Tool for WorldbookPatchTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec::new(
             "worldbook.patch",
-            "修改世界书条目：按 operations 逐条 upsert 或 delete，支持 dry_run 预览和逐字段合并；未提供的字段保持原值。写操作需要审批。",
+            "修改世界资料与世界书条目：profile 按字段合并世界通用/自定义字段（genre/summary/era/tone/tags/custom_fields，未提供的保持原值），operations 逐条 upsert 或 delete 条目；支持 dry_run 预览；写操作需要审批。",
             json!({
                 "type": "object",
                 "properties": {
                     "world": {"type": "string", "description": "世界名；省略时使用当前世界"},
                     "create_world": {"type": "boolean", "description": "世界不存在时是否创建，默认 false"},
                     "dry_run": {"type": "boolean", "description": "只预览 diff，不保存"},
+                    "profile": {
+                        "type": "object",
+                        "description": "世界资料（通用字段 + 自定义字段），只合并传入的键；数组字段整体替换",
+                        "properties": {
+                            "genre": {"type": "string", "description": "题材/类型，自由文本，如修仙、末日、现代、自创题材"},
+                            "summary": {"type": "string", "description": "世界简介/核心概念"},
+                            "era": {"type": "string", "description": "时代与舞台"},
+                            "tone": {"type": "string", "description": "基调与氛围"},
+                            "tags": {"type": "array", "items": {"type": "string"}, "description": "标签"},
+                            "custom_fields": {
+                                "type": "array",
+                                "description": "任意题材特有的自定义字段",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "key": {"type": "string", "description": "字段名，如 灵气等级"},
+                                        "value": {"type": "string", "description": "字段内容"},
+                                        "note": {"type": "string", "description": "可选说明"}
+                                    },
+                                    "required": ["key", "value"]
+                                }
+                            }
+                        }
+                    },
                     "operations": {
                         "type": "array",
-                        "minItems": 1,
                         "maxItems": 50,
                         "items": {
                             "type": "object",
@@ -31,14 +54,13 @@ impl Tool for WorldbookPatchTool {
                                 "id": {"type": "string", "description": "条目 id；upsert 省略时新建"},
                                 "entry": {
                                     "type": "object",
-                                    "description": "要合并进条目的字段，如 key/content/comment/disable"
+                                    "description": "要合并进条目的字段，如 comment/content/kind/tags/relations/disable/constant/key"
                                 }
                             },
                             "required": ["op"]
                         }
                     }
-                },
-                "required": ["operations"]
+                }
             }),
             ToolPermission::Write,
         )
@@ -63,11 +85,40 @@ impl Tool for WorldbookPatchTool {
             WorldInfoBook::default()
         };
         let before_count = book.entries.len();
-        let operations = arguments
+        let profile_patch = arguments
+            .get("profile")
+            .filter(|value| !value.is_null())
+            .cloned();
+        if let Some(patch) = &profile_patch
+            && !patch.is_object()
+        {
+            return Err(ToolError::InvalidArguments("profile 必须是对象".into()));
+        }
+        let before_profile_value = serde_json::to_value(&book.profile).unwrap_or(Value::Null);
+        let mut profile_changed_fields = Vec::new();
+        if let Some(patch) = &profile_patch {
+            let mut merged = before_profile_value.clone();
+            merge_json(&mut merged, patch);
+            let profile: dimworld_domain::WorldProfile =
+                serde_json::from_value(merged).map_err(|err| {
+                    ToolError::InvalidArguments(format!("profile 合并后字段不合法: {err}"))
+                })?;
+            profile_changed_fields = changed_fields(
+                &before_profile_value,
+                &serde_json::to_value(&profile).unwrap_or(Value::Null),
+            );
+            book.profile = profile;
+        }
+        let operations: Vec<Value> = arguments
             .get("operations")
             .and_then(Value::as_array)
-            .filter(|items| !items.is_empty())
-            .ok_or_else(|| ToolError::InvalidArguments("operations 必须是非空数组".into()))?;
+            .cloned()
+            .unwrap_or_default();
+        if operations.is_empty() && profile_patch.is_none() {
+            return Err(ToolError::InvalidArguments(
+                "operations 与 profile 至少提供一个".into(),
+            ));
+        }
         if operations.len() > 50 {
             return Err(ToolError::InvalidArguments(
                 "一次最多 50 个 operation".into(),
@@ -90,7 +141,7 @@ impl Tool for WorldbookPatchTool {
             .saturating_add(1);
         let mut changes = Vec::new();
 
-        for operation in operations {
+        for operation in &operations {
             let op = required_text(operation, "op")?;
             match op.as_str() {
                 "upsert" => {
@@ -175,7 +226,9 @@ impl Tool for WorldbookPatchTool {
         }
 
         let after_count = book.entries.len();
-        let saved = !dry_run && !changes.is_empty();
+        let after_profile_value = serde_json::to_value(&book.profile).unwrap_or(Value::Null);
+        let has_edits = !changes.is_empty() || !profile_changed_fields.is_empty();
+        let saved = !dry_run && has_edits;
         if saved {
             self.store
                 .save_world(&world, &book)
@@ -187,6 +240,9 @@ impl Tool for WorldbookPatchTool {
             "saved": saved,
             "before_count": before_count,
             "after_count": after_count,
+            "profile_changed_fields": profile_changed_fields,
+            "profile_before": before_profile_value,
+            "profile_after": after_profile_value,
             "changes": changes
         }))
     }

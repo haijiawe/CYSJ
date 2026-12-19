@@ -50,7 +50,13 @@ async fn generate_group_records_timed_world_info() {
         },
     );
     app.store
-        .save_world("lighthouse", &dimworld_domain::WorldInfoBook { entries })
+        .save_world(
+            "lighthouse",
+            &dimworld_domain::WorldInfoBook {
+                entries,
+                ..Default::default()
+            },
+        )
         .unwrap();
     let mut group = app.store.load_group("inn").unwrap();
     group.world_id = Some("lighthouse".into());

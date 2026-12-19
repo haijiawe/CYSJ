@@ -446,14 +446,70 @@ interface WorldBookDetail {
 
 const worlds: { list: WorldRecord[]; name: string; book: WorldBookDetail | null; view: "book" | "memory" } = { list: [], name: "", book: null, view: "book" };
 
+interface WorldCustomFieldRow {
+  key: string;
+  value: string;
+  note: string;
+}
+
+function worldCustomRowHtml(row: WorldCustomFieldRow) {
+  return `<div class="bsx-custom-row" data-world-custom-row>
+    <input type="text" data-custom-key value="${esc(row.key)}" placeholder="字段名，例如 灵气等级" aria-label="自定义字段名" autocomplete="off" />
+    <input type="text" data-custom-value value="${esc(row.value)}" placeholder="内容，例如 炼气→筑基→金丹" aria-label="自定义字段内容" autocomplete="off" />
+    <input type="text" data-custom-note value="${esc(row.note)}" placeholder="备注（可选）" aria-label="自定义字段备注" autocomplete="off" />
+    <button class="bsx-btn danger" type="button" data-act="world-custom-remove">删除</button>
+  </div>`;
+}
+
+function worldCustomRowsHtml(rows: WorldCustomFieldRow[]) {
+  if (!rows.length) return `<p class="bsx-custom-empty">还没有自定义字段。可添加“灵气等级”“科技水平”等本世界专属字段。</p>`;
+  return rows.map(worldCustomRowHtml).join("");
+}
+
+function worldCustomFields(book: WorldBookDetail): WorldCustomFieldRow[] {
+  const raw = book.custom_fields;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === "object" && !Array.isArray(item))
+    .map((item) => ({
+      key: String(item.key ?? "").trim(),
+      value: String(item.value ?? "").trim(),
+      note: String(item.note ?? "").trim(),
+    }))
+    .filter((row) => row.key || row.value || row.note);
+}
+
+function worldProfileFromPanel(panel: HTMLElement, base: WorldBookDetail): WorldBookDetail {
+  const value = (name: string) => panel.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`)?.value ?? "";
+  const customRows = Array.from(panel.querySelectorAll<HTMLElement>("[data-world-custom-row]"))
+    .map((row) => ({
+      key: (row.querySelector<HTMLInputElement>("[data-custom-key]")?.value ?? "").trim(),
+      value: (row.querySelector<HTMLInputElement>("[data-custom-value]")?.value ?? "").trim(),
+      note: (row.querySelector<HTMLInputElement>("[data-custom-note]")?.value ?? "").trim(),
+    }))
+    .filter((row) => row.key || row.value || row.note);
+  return {
+    ...base,
+    genre: value("world-genre").trim(),
+    summary: value("world-summary").trim(),
+    era: value("world-era").trim(),
+    tone: value("world-tone").trim(),
+    tags: value("world-tags").split(/[,，、\n]/).map((item) => item.trim()).filter(Boolean),
+    custom_fields: customRows,
+  };
+}
+
 function renderWorlds(panel: HTMLElement) {
   const list = worlds.list || [];
   const rows = list.length
-    ? list.map((item) => `
+    ? list.map((item) => {
+        const genre = typeof item.genre === "string" ? item.genre.trim() : "";
+        return `
       <button class="bsx-row ${item.name === worlds.name ? "active" : ""}" type="button" data-world="${esc(item.name)}">
         <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
-        <span class="bsx-row-text"><b>${esc(item.name)}</b><small>${esc(String(item.entries ?? 0))} 条设定</small></span>
-      </button>`).join("")
+        <span class="bsx-row-text"><b>${esc(item.name)}</b><small>${esc(String(item.entries ?? 0))} 条设定${genre ? ` · ${esc(genre)}` : ""}</small></span>
+      </button>`;
+      }).join("")
     : empty("还没有世界书", "可去设定师「世界」生成，或新建一本世界书后添加条目。");
   const view: "book" | "memory" = worlds.view === "memory" ? "memory" : "book";
   const subTabs = worlds.book
@@ -467,7 +523,7 @@ function renderWorlds(panel: HTMLElement) {
       ? `${subTabs}<div class="bsx-mem-host" data-role="world-memory"></div>`
       : `${subTabs}
       <div class="bsx-detail-head">
-        <div><h3>${esc(worlds.name)}</h3><span class="sub">JSON · 保存时按 entries 对象写入</span></div>
+        <div><h3>${esc(worlds.name)}</h3><span class="sub">世界资料 + 设定条目 · JSON 按 entries 对象写入</span></div>
         <div class="bsx-actions">
           <button class="bsx-btn" type="button" data-act="world-new">新建</button>
           <button class="bsx-btn" type="button" data-act="world-import">导入 JSON</button>
@@ -476,6 +532,21 @@ function renderWorlds(panel: HTMLElement) {
           <button class="bsx-btn primary" type="button" data-act="world-save">保存</button>
         </div>
       </div>
+      <section class="bsx-world-profile" data-role="world-profile" aria-label="世界资料">
+        <div><h4>世界资料</h4><p class="sub">通用字段所有世界共用；题材不设限，特殊规则写进自定义字段，方便 Agent 按题材创造。</p></div>
+        <div class="bsx-grid">
+          ${field("题材 / 类型", "world-genre", typeof worlds.book.genre === "string" ? worlds.book.genre : "", { placeholder: "修仙、现代、末世或自创题材" })}
+          ${field("时代与舞台", "world-era", typeof worlds.book.era === "string" ? worlds.book.era : "", { placeholder: "例如：灵气复苏三百年后" })}
+          ${field("基调与氛围", "world-tone", typeof worlds.book.tone === "string" ? worlds.book.tone : "", { placeholder: "例如：克制、悬疑、冷幽默" })}
+          ${field("标签（逗号分隔）", "world-tags", Array.isArray(worlds.book.tags) ? worlds.book.tags.join("、") : "", { placeholder: "东方玄幻, 宗门" })}
+        </div>
+        ${field("一句话简介", "world-summary", typeof worlds.book.summary === "string" ? worlds.book.summary : "", { textarea: true, rows: 2 })}
+        <div class="bsx-field">
+          <label>自定义字段</label>
+          <div class="bsx-custom-rows" data-role="world-custom-rows">${worldCustomRowsHtml(worldCustomFields(worlds.book))}</div>
+          <div><button class="bsx-btn" type="button" data-act="world-custom-add">+ 添加自定义字段</button></div>
+        </div>
+      </section>
       <p class="bsx-note">键名是条目 UID，值是世界书条目。可以直接改 JSON；保存前会校验对象结构。</p>
       <textarea class="bsx-json" id="bsx-world-json" name="world-json" aria-label="世界书 entries JSON" data-role="world-json" spellcheck="false">${esc(JSON.stringify(worlds.book.entries || {}, null, 2))}</textarea>`
     : `<div class="bsx-detail-head"><div><h3>世界书</h3><span class="sub">选择左侧世界书，或新建一本</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="world-new">新建世界书</button></div></div>`;
@@ -527,6 +598,22 @@ function bindWorlds(panel: HTMLElement) {
       return;
     }
     const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
+    if (act === "world-custom-add" && worlds.book) {
+      const host = panel.querySelector<HTMLElement>('[data-role="world-custom-rows"]');
+      if (!host) return;
+      host.querySelector(".bsx-custom-empty")?.remove();
+      host.insertAdjacentHTML("beforeend", worldCustomRowHtml({ key: "", value: "", note: "" }));
+      return;
+    }
+    if (act === "world-custom-remove" && worlds.book) {
+      const row = target.closest<HTMLElement>("[data-world-custom-row]");
+      const host = row?.parentElement;
+      row?.remove();
+      if (host && !host.querySelector("[data-world-custom-row]")) {
+        host.innerHTML = worldCustomRowsHtml([]);
+      }
+      return;
+    }
     if (act === "world-import") {
       try {
         const file = await pickJsonFile();
@@ -535,18 +622,25 @@ function bindWorlds(panel: HTMLElement) {
         const raw = rawValue && typeof rawValue === "object" && !Array.isArray(rawValue)
           ? rawValue as Record<string, unknown>
           : null;
-        const entries = raw ? (raw.entries ?? raw) : null;
+        const hasEnvelope = !!raw && !!raw.entries && typeof raw.entries === "object" && !Array.isArray(raw.entries);
+        const entries = raw ? (hasEnvelope ? raw.entries : raw) : null;
         if (!entries || typeof entries !== "object" || Array.isArray(entries)) {
           throw new Error("世界书 JSON 必须是 { entries: {...} } 或条目对象");
+        }
+        const profile: Record<string, unknown> = {};
+        if (raw && hasEnvelope) {
+          for (const key of ["genre", "summary", "era", "tone", "tags", "custom_fields"]) {
+            if (raw[key] !== undefined) profile[key] = raw[key];
+          }
         }
         const fallbackName = file.name.replace(/\.json$/i, "");
         const name = String(raw?.name || fallbackName || "导入世界书").trim();
         if (worlds.list?.some((item) => item.name === name) && !(await askConfirm(`世界书「${name}」已存在，覆盖？`, { title: "覆盖世界书", confirmLabel: "覆盖" }))) {
           return;
         }
-        await postJSON(`api/worlds/${encodeURIComponent(name)}`, { entries });
+        await postJSON(`api/worlds/${encodeURIComponent(name)}`, { ...profile, entries });
         worlds.name = name;
-        worlds.book = { entries: entries as Record<string, unknown> };
+        worlds.book = { ...profile, entries: entries as Record<string, unknown> };
         await loadWorlds(panel);
         toast(`世界书「${name}」已导入 ${Object.keys(entries).length} 条`);
       } catch (err) {
@@ -581,8 +675,10 @@ function bindWorlds(panel: HTMLElement) {
         const raw = textValue(panel, '[data-role="world-json"]') || "{}";
         const entries: unknown = JSON.parse(raw);
         if (!entries || typeof entries !== "object" || Array.isArray(entries)) throw new Error("entries 必须是对象");
-        await putJSON(`api/worlds/${encodeURIComponent(worlds.name)}`, { entries });
-        worlds.book = { entries: entries as Record<string, unknown> };
+        const profile = worldProfileFromPanel(panel, worlds.book || {});
+        const savedBook = { ...profile, entries: entries as Record<string, unknown> };
+        await putJSON(`api/worlds/${encodeURIComponent(worlds.name)}`, savedBook);
+        worlds.book = savedBook;
         await loadWorlds(panel);
         toast("世界书已保存");
       } catch (err) {

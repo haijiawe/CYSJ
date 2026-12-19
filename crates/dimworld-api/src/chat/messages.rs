@@ -940,13 +940,22 @@ pub(crate) async fn list_worlds(
             .is_some_and(|e| e.eq_ignore_ascii_case("json"))
             && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
         {
-            let entries = state
+            let (entries, profile) = state
                 .engine
                 .store
                 .load_world(stem)
-                .map(|book| book.entries.len())
-                .unwrap_or(0);
-            out.push(json!({ "name": stem, "entries": entries }));
+                .map(|book| (book.entries.len(), book.profile))
+                .unwrap_or_default();
+            out.push(json!({
+                "name": stem,
+                "entries": entries,
+                "genre": profile.genre,
+                "summary": profile.summary,
+                "era": profile.era,
+                "tone": profile.tone,
+                "tags": profile.tags,
+                "custom_fields": profile.custom_fields,
+            }));
         }
     }
     out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));

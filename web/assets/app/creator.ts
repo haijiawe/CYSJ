@@ -16,7 +16,7 @@ import { renderResearchHome, fetchResearchSource, runResearch, saveResearchNote 
 import { bindCreatorKind, setBusy } from "./creator-busy.ts";
 import { askConfirm, askText } from "./dialogs.ts";
 import { characterFields, entryKeys, worldFields, plotFields, worldEntries, ensembleCharacters, ensembleOpening, ensembleFields, novelScenes, novelReview, novelReviewStatePayload, novelFields, checkNovel, checkEnsemble } from "./creator-fields.ts";
-import type { CreatorBeat, CreatorEntry, CreatorCharacter, CreatorScene, CreatorAct, CreatorReviewIssue, CreatorStart, CreatorMeta, CreatorDraft, ResearchResult, ResearchPage, CreatorCardData, CreatorResponse, AppendOptions, CreatorLastDraft, NovelChapter, NovelVersion, NovelProject, NovelSearchHit, AgentDraftEntry, AgentWorkspaceResponse, AgentFileResponse, CreatorSceneResult, CreatorCharacterResult, CreatorAdoptResult } from "./creator-types.ts";
+import type { CreatorBeat, CreatorEntry, CreatorCharacter, CreatorScene, CreatorAct, CreatorReviewIssue, CreatorStart, CreatorMeta, CreatorDraft, CreatorWorld, ResearchResult, ResearchPage, CreatorCardData, CreatorResponse, AppendOptions, CreatorLastDraft, NovelChapter, NovelVersion, NovelProject, NovelSearchHit, AgentDraftEntry, AgentWorkspaceResponse, AgentFileResponse, CreatorSceneResult, CreatorCharacterResult, CreatorAdoptResult } from "./creator-types.ts";
 
 let kind = "ensemble";
 bindCreatorKind(() => kind);
@@ -754,24 +754,69 @@ function uniqueWorldName(base: unknown, existing: string[]) {
   return `${clean}-${index}`;
 }
 
+function draftTextList(value: unknown) {
+  if (Array.isArray(value)) return value.map((item) => String(item ?? "").trim()).filter(Boolean);
+  if (typeof value === "string") return value.split(/[,，、\n]/).map((item) => item.trim()).filter(Boolean);
+  return [];
+}
+
+function draftWorldProfile(draft: CreatorDraft) {
+  const world = (draft?.world || {}) as CreatorWorld;
+  const genre = Array.isArray(world.genre)
+    ? world.genre.map((item) => String(item ?? "").trim()).filter(Boolean).join(" / ")
+    : String(world.genre || "").trim();
+  const tags = draftTextList(world.tags);
+  const customFields = (Array.isArray(world.custom_fields) ? world.custom_fields : [])
+    .map((item) => ({
+      key: String(item?.key ?? "").trim(),
+      value: String(item?.value ?? "").trim(),
+      note: String(item?.note ?? "").trim(),
+    }))
+    .filter((item) => item.key || item.value || item.note);
+  return {
+    genre,
+    summary: String(world.summary || draft.logline || draft.description || "").trim(),
+    era: String(world.era || "").trim(),
+    tone: String(world.tone || "").trim(),
+    tags: tags.length ? tags : draftTextList(draft.genre),
+    custom_fields: customFields,
+  };
+}
+
 async function saveWorldBook(draft: CreatorDraft, quiet = false) {
   const entries = worldEntries(draft);
   if (!entries.length) throw new Error("世界书没有条目");
   const existing = (await getJSON<Array<{ name?: string }>>("api/worlds").catch((err: unknown) => { console.warn("可选数据读取失败，使用空列表", err); return []; })).map((item) => item.name).filter((name): name is string => Boolean(name));
   const name = uniqueWorldName(draft?.world?.book_name || draft?.book_name, existing);
-  const body: { entries: Record<string, CreatorEntry> } = { entries: {} };
+  const body: ReturnType<typeof draftWorldProfile> & { entries: Record<string, CreatorEntry> } = {
+    ...draftWorldProfile(draft),
+    entries: {},
+  };
   entries.forEach((entry, index) => {
+    const kind = String(entry.kind ?? "").trim();
+    const tags = draftTextList(entry.tags);
+    const relations = (Array.isArray(entry.relations) ? entry.relations : [])
+      .map((item) => ({
+        target: String(item?.target ?? "").trim(),
+        label: String(item?.label ?? "").trim(),
+        note: String(item?.note ?? "").trim(),
+      }))
+      .filter((item) => item.target && item.label);
     body.entries[String(index)] = {
       uid: Date.now() + index,
       key: entryKeys(entry),
-      keysecondary: [],
+      keysecondary: draftTextList(entry.secondary_keys),
       comment: entry.comment || "",
       content: entry.content || "",
       position: entry.position ?? 0,
       depth: entry.depth ?? 4,
       order: 100 + index,
       disable: false,
+      constant: entry.constant === true,
       selective: true,
+      ...(kind ? { kind } : {}),
+      ...(tags.length ? { tags } : {}),
+      ...(relations.length ? { relations } : {}),
     };
   });
   await putJSON(`api/worlds/${encodeURIComponent(name)}`, body);

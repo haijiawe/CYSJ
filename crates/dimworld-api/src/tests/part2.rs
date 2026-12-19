@@ -547,7 +547,13 @@ async fn generate_records_sticky_world_info_into_chat_header() {
         },
     );
     app.store
-        .save_world("lighthouse", &dimworld_domain::WorldInfoBook { entries })
+        .save_world(
+            "lighthouse",
+            &dimworld_domain::WorldInfoBook {
+                entries,
+                ..Default::default()
+            },
+        )
         .unwrap();
     app.store
         .save_actor(&dimworld_domain::ActorProfile {
