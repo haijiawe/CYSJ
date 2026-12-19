@@ -10,9 +10,7 @@ use dimworld_api::{
 };
 use dimworld_core::{Engine, EngineConfig};
 use dimworld_ext::ExtensionHost;
-use dimworld_llm::{
-    RetryPolicy, RetryingModel, create_provider, discover_public_context_window,
-};
+use dimworld_llm::{RetryPolicy, RetryingModel, create_provider, discover_public_context_window};
 use dimworld_prompt::TokenizerKind;
 use dimworld_services::{
     CdpBrowser, ComfyUiImage, EmbeddingPort, HashEmbedding, ImageBackend, ImagePort,

@@ -176,7 +176,10 @@ pub fn strip_pseudo_expression_tags(text: &str) -> (String, Option<&'static str>
         let body_lower = body.to_ascii_lowercase();
         let (inner, next) = if let Some(close_pos) = body_lower.find("</expression") {
             let close_tail = &body[close_pos..];
-            let skip = close_tail.find('>').map(|index| index + 1).unwrap_or(close_tail.len());
+            let skip = close_tail
+                .find('>')
+                .map(|index| index + 1)
+                .unwrap_or(close_tail.len());
             (&body[..close_pos], &close_tail[skip..])
         } else {
             ("", body)
@@ -247,13 +250,15 @@ mod tests {
 
     #[test]
     fn strips_pseudo_expression_tags_from_body() {
-        let (text, emotion) =
-            strip_pseudo_expression_tags("<expression_pick>neutral</expression_pick>\n\n（侧身挤过）");
+        let (text, emotion) = strip_pseudo_expression_tags(
+            "<expression_pick>neutral</expression_pick>\n\n（侧身挤过）",
+        );
         assert_eq!(text, "（侧身挤过）");
         assert_eq!(emotion, Some("neutral"));
 
-        let (text, emotion) =
-            strip_pseudo_expression_tags("先看看<expression_pick emotion=\"smile\">。</expression_pick>嗯");
+        let (text, emotion) = strip_pseudo_expression_tags(
+            "先看看<expression_pick emotion=\"smile\">。</expression_pick>嗯",
+        );
         assert_eq!(text, "先看看 嗯".replace(' ', ""));
         assert_eq!(emotion, Some("smile"));
 

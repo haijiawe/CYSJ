@@ -277,10 +277,10 @@ impl ModelPort for ProviderRouter {
         }
         models.sort_by(|left, right| left.id.cmp(&right.id));
         models.dedup_by(|left, right| left.id == right.id);
-        if models.is_empty() {
-            if let Some(err) = default_error {
-                return Err(err);
-            }
+        if models.is_empty()
+            && let Some(err) = default_error
+        {
+            return Err(err);
         }
         Ok(models)
     }

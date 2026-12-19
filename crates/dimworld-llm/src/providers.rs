@@ -335,7 +335,11 @@ pub(crate) fn parse_model_catalog(value: &Value) -> Result<Vec<ModelCatalogEntry
         let display_name = row
             .get("display_name")
             .and_then(Value::as_str)
-            .or_else(|| row.get("name").and_then(Value::as_str).filter(|name| *name != id))
+            .or_else(|| {
+                row.get("name")
+                    .and_then(Value::as_str)
+                    .filter(|name| *name != id)
+            })
             .map(str::to_string);
         let context_length = positive_u64(row.get("context_length"))
             .or_else(|| positive_u64(row.pointer("/limit/context")))

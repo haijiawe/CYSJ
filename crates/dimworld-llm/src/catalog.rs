@@ -31,7 +31,9 @@ fn normalize_model_id(id: &str) -> String {
 
 fn valid_window(value: Option<u64>) -> Option<usize> {
     let value = value? as usize;
-    (MIN_CONTEXT..=MAX_CONTEXT).contains(&value).then_some(value)
+    (MIN_CONTEXT..=MAX_CONTEXT)
+        .contains(&value)
+        .then_some(value)
 }
 
 /// OpenRouter 的 `/api/v1/models`：`data[].id` + `context_length` /
@@ -49,12 +51,13 @@ pub fn context_from_openrouter(value: &Value, model_id: &str) -> Option<usize> {
         if normalize_model_id(id) != wanted {
             continue;
         }
-        let window = valid_window(row.get("context_length").and_then(Value::as_u64)).or_else(|| {
-            valid_window(
-                row.pointer("/top_provider/context_length")
-                    .and_then(Value::as_u64),
-            )
-        });
+        let window =
+            valid_window(row.get("context_length").and_then(Value::as_u64)).or_else(|| {
+                valid_window(
+                    row.pointer("/top_provider/context_length")
+                        .and_then(Value::as_u64),
+                )
+            });
         if let Some(window) = window {
             best = Some(best.map_or(window, |current| current.min(window)));
         }
@@ -82,7 +85,9 @@ pub fn context_from_models_dev(value: &Value, model_id: &str) -> Option<usize> {
             if normalize_model_id(id) != wanted {
                 continue;
             }
-            if let Some(window) = valid_window(row.pointer("/limit/context").and_then(Value::as_u64)) {
+            if let Some(window) =
+                valid_window(row.pointer("/limit/context").and_then(Value::as_u64))
+            {
                 *counts.entry(window).or_default() += 1;
             }
         }
@@ -106,24 +111,20 @@ pub async fn discover_public_context_window(model_id: &str) -> Option<(usize, &'
         .build()
         .ok()?;
 
-    if let Ok(response) = client.get(OPENROUTER_MODELS_URL).send().await {
-        if response.status().is_success() {
-            if let Ok(value) = response.json::<Value>().await {
-                if let Some(window) = context_from_openrouter(&value, model_id) {
-                    return Some((window, "openrouter"));
-                }
-            }
-        }
+    if let Ok(response) = client.get(OPENROUTER_MODELS_URL).send().await
+        && response.status().is_success()
+        && let Ok(value) = response.json::<Value>().await
+        && let Some(window) = context_from_openrouter(&value, model_id)
+    {
+        return Some((window, "openrouter"));
     }
 
-    if let Ok(response) = client.get(MODELS_DEV_URL).send().await {
-        if response.status().is_success() {
-            if let Ok(value) = response.json::<Value>().await {
-                if let Some(window) = context_from_models_dev(&value, model_id) {
-                    return Some((window, "models.dev"));
-                }
-            }
-        }
+    if let Ok(response) = client.get(MODELS_DEV_URL).send().await
+        && response.status().is_success()
+        && let Ok(value) = response.json::<Value>().await
+        && let Some(window) = context_from_models_dev(&value, model_id)
+    {
+        return Some((window, "models.dev"));
     }
 
     None
@@ -181,10 +182,7 @@ mod tests {
             context_from_openrouter(&catalog, "qwen3.8-max"),
             Some(1_000_000)
         );
-        assert_eq!(
-            context_from_openrouter(&catalog, "gpt-5.6"),
-            Some(400_000)
-        );
+        assert_eq!(context_from_openrouter(&catalog, "gpt-5.6"), Some(400_000));
         assert_eq!(context_from_openrouter(&catalog, "broken/model"), None);
         assert_eq!(context_from_openrouter(&catalog, "unknown/model"), None);
     }
@@ -226,10 +224,7 @@ mod tests {
             context_from_models_dev(&catalog, "moonshotai/kimi-k3"),
             Some(1_048_576)
         );
-        assert_eq!(
-            context_from_models_dev(&catalog, "deepseek-v3"),
-            None
-        );
+        assert_eq!(context_from_models_dev(&catalog, "deepseek-v3"), None);
     }
 
     #[tokio::test]
