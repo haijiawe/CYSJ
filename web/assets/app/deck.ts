@@ -5,6 +5,7 @@ import { $, $$ } from "./dom.ts";
 import { toast } from "./api.ts";
 import { EXPRESSION_STYLES, expressionStyleLabel, getExpressionStyle, setExpressionStyle } from "./expressions.ts";
 import { setCast } from "./shell.ts";
+import { openCapabilityGuide } from "./capabilities.ts";
 
 interface DeckCommand {
   label: string;
@@ -209,6 +210,7 @@ const DECK_COMMANDS: DeckCommand[] = [
     try { localStorage.removeItem("dimworld.studio.onboard.v1"); } catch { /* 忽略存储异常 */ }
     (document.getElementById("studioOnboard") as HTMLElement | null)?.removeAttribute("hidden");
   } },
+  { label: "能力速览", hint: "群聊、小说导入、世界书、表情与本地数据", group: "帮助", run: openCapabilityGuide },
   { label: "打开 / 收起 Agent 窗口", hint: "工具、审批、运行轨迹", group: "Agent", run: () => (($("#agentStage") as HTMLElement | null)?.hidden ? openAgentWindow() : click("#agentBtn")) },
   { label: "新建对话", hint: "为当前场景开一条新会话", group: "会话", run: () => { click("#newChatBtn"); } },
   { label: "世界书面板", hint: "当前会话世界书与扫描参数", group: "设定", run: () => openPanelTab("world") },

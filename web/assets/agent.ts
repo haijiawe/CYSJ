@@ -657,7 +657,7 @@ function startNewChat() {
   el.goalMessage.hidden = true;
   el.agentTurn.hidden = true;
   el.traceTitle.textContent = "新任务";
-  el.traceSub.textContent = "给 Agent 一个目标，它会拆解步骤、调用工具，写操作会先请你批准。";
+  el.traceSub.textContent = "给助手一个目标，它会拆解步骤、调用工具，写操作会先请你批准。";
   el.traceSub.hidden = true;
   setComposerText("");
   if (state.attachments.length) clearComposerAttachments(false);

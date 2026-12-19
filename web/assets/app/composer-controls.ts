@@ -418,7 +418,7 @@ function renderSceneMenu() {
     ? scenes.map((scene) => {
       const multi = scene.mode === "group" || (scene.castIds || []).length > 1;
       const agentCount = (scene.castIds || []).length;
-      const hint = `${multi ? "多人" : "单人"} · ${agentCount} 个 Agent${scene.subtitle ? ` · ${scene.subtitle}` : ""}`;
+      const hint = `${multi ? "多人" : "单人"} · ${agentCount} 位角色${scene.subtitle ? ` · ${scene.subtitle}` : ""}`;
       return menuOption(
         `data-scene-id="${escapeAttr(scene.id)}"`,
         scene.title || scene.name || "未命名场景",

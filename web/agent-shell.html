@@ -9,7 +9,7 @@
         </div>
       </a>
       <div class="topbar-scene">
-        <span class="scene-kicker">Agent</span>
+        <span class="scene-kicker">助手</span>
         <span class="scene-title" id="shellSceneTitle">通用任务执行</span>
         <span class="scene-dot" aria-hidden="true"></span>
         <span class="scene-meta">
@@ -31,14 +31,14 @@
     <div class="agent-body" id="agentBody">
       <aside class="agent-sidebar" id="agentSidebar" aria-label="工作区与任务历史">
         <div class="sidebar-workspace">
-          <span class="sidebar-workspace-label">内置 Agent</span>
+          <span class="sidebar-workspace-label">内置助手</span>
           <div class="workspace-role-row">
             <div class="agent-role-wrap" data-role-picker>
               <button class="agent-role-btn" id="agentRoleBtn" type="button" data-role-trigger
                 aria-haspopup="menu" aria-controls="agentRoleMenu" aria-expanded="false"
-                title="切换内置 Agent 或扮演角色" aria-label="切换内置 Agent 或扮演角色，当前：通用 Agent">
+                title="切换内置助手或扮演角色" aria-label="切换内置助手或扮演角色，当前：通用助手">
                 <span class="agent-role-avatar" data-role-avatar aria-hidden="true">✦</span>
-                <span class="agent-role-name" data-role-name>通用 Agent</span>
+                <span class="agent-role-name" data-role-name>通用助手</span>
                 <span class="agent-role-caret" aria-hidden="true">⌄</span>
               </button>
               <div class="agent-role-menu" id="agentRoleMenu" data-role-menu role="menu" aria-label="角色扮演" hidden>
@@ -49,7 +49,7 @@
               </div>
             </div>
             <button class="workspace-general-btn" id="agentGeneralRoleBtn" type="button" data-role-general
-              title="切回通用 Agent" aria-label="切回通用 Agent">通用</button>
+              title="切回通用助手" aria-label="切回通用助手">通用</button>
             <button class="workspace-settings-btn" id="agentRoleSettingsBtn" type="button"
               title="角色模型设置" aria-label="角色模型设置">⚙</button>
           </div>
@@ -91,7 +91,7 @@
               <div class="head-title-row">
                 <h1 id="traceTitle">新任务</h1>
               </div>
-              <p id="traceSub" hidden>给 Agent 一个目标，它会拆解步骤、调用工具，写操作会先请你批准。</p>
+              <p id="traceSub" hidden>给助手一个目标，它会拆解步骤、调用工具，写操作会先请你批准。</p>
             </div>
           </div>
           <div class="head-actions" id="agentHeadActions">
@@ -150,7 +150,7 @@
               </div>
               <p class="thread-browser-entry">
                 <button class="thread-browser-btn" id="threadBrowserBtn" type="button">打开内置浏览器 <span aria-hidden="true">◫</span></button>
-                <span>Agent 可以在里面打开网页、点击、输入、滚动</span>
+                <span>助手可以在里面打开网页、点击、输入、滚动</span>
               </p>
               <div class="image-entry" aria-label="免费生图入口">
                 <span class="image-entry-label">✦ 生图入口</span>
@@ -178,7 +178,7 @@
               <div class="agent-turn-head">
                 <span class="agent-avatar" aria-hidden="true">次</span>
                 <div class="agent-identity">
-                  <strong>Agent</strong>
+                  <strong>助手</strong>
                   <span>执行轨迹</span>
                 </div>
               </div>
@@ -223,8 +223,8 @@
               </div>
               <div class="agent-composer-box" id="composerBox" data-composer-card>
                 <div class="composer-editor" id="composerEditor" contenteditable="true" role="textbox"
-                  aria-multiline="true" aria-label="给 Agent 一个目标" spellcheck="false"
-                  data-placeholder="给 Agent 一个目标，例如：先查最近的聊天，再总结北境相关设定"></div>
+                  aria-multiline="true" aria-label="给助手一个目标" spellcheck="false"
+                  data-placeholder="给助手一个目标，例如：先查最近的聊天，再总结北境相关设定"></div>
                 <span class="composer-ghost" id="composerGhost" aria-hidden="true" hidden></span>
                 <textarea id="goal" class="composer-mirror" rows="1" maxlength="8000"
                   aria-hidden="true" tabindex="-1"></textarea>
@@ -244,12 +244,12 @@
                     <div class="composer-agent-wrap" id="composerAgentWrap">
                       <button class="agent-composer-tool composer-agent-btn" id="composerAgentBtn" type="button"
                         aria-haspopup="menu" aria-controls="composerAgentMenu" aria-expanded="false"
-                        title="切换 Agent">
+                        title="切换助手">
                         <span class="composer-agent-avatar" id="composerAgentAvatar" aria-hidden="true">✦</span>
-                        <span class="composer-agent-name" id="composerAgentName">通用 Agent</span>
+                        <span class="composer-agent-name" id="composerAgentName">通用助手</span>
                         <span class="composer-agent-caret" aria-hidden="true">⌄</span>
                       </button>
-                      <div class="composer-agent-menu" id="composerAgentMenu" role="menu" aria-label="切换 Agent" hidden></div>
+                      <div class="composer-agent-menu" id="composerAgentMenu" role="menu" aria-label="切换助手" hidden></div>
                     </div>
                     <button id="codingModeBtn" type="button" hidden></button>
                     <div class="permission-wrap">
@@ -516,7 +516,7 @@
         <div>
           <p class="eyebrow">MODELS</p>
           <h2 id="roleSettingsTitle">模型与服务商</h2>
-          <p>添加自定义服务商和协议，再分别决定内置 Agent 和每个扮演角色用哪一个模型。</p>
+          <p>添加自定义服务商和协议，再分别决定内置助手和每个扮演角色用哪一个模型。</p>
         </div>
         <button class="icon-btn dialog-close" id="closeRoleSettings" type="button" aria-label="关闭">×</button>
       </header>
@@ -583,12 +583,12 @@
         </section>
 
         <section class="settings-section role-settings-section model-settings-section" id="modelWorkspacesPane" role="tabpanel" hidden>
-          <p class="model-settings-intro">内置 Agent 是系统功能（通用、设定师、导演），不是角色扮演；角色扮演是角色库里的角色。两类分开配置，只影响各自之后的调用；没有单独指定时按各自默认回落。</p>
+          <p class="model-settings-intro">内置助手是系统功能（通用、设定师、导演），不是角色扮演；角色扮演是角色库里的角色。两类分开配置，只影响各自之后的调用；没有单独指定时按各自默认回落。</p>
           <div class="model-role-list" id="modelRoleList" role="list"></div>
           <select class="model-target-hidden" id="roleSettingsTarget" tabindex="-1" aria-hidden="true"></select>
           <div class="model-editor" id="roleSettingsFields">
             <div class="model-editor-head">
-              <h3 id="roleSettingsName">通用 Agent</h3>
+              <h3 id="roleSettingsName">通用助手</h3>
               <span class="model-source-pill" id="roleSettingsSource">全局</span>
             </div>
             <p class="role-settings-note" id="roleSettingsNote"></p>
@@ -616,7 +616,7 @@
         </section>
       </div>
       <footer class="dialog-foot">
-        <span class="muted" id="roleSettingsStatus">只影响对应内置 Agent 或扮演角色调用，不改角色卡。</span>
+        <span class="muted" id="roleSettingsStatus">只影响对应内置助手或扮演角色调用，不改角色卡。</span>
         <div class="dialog-actions" id="roleSettingsFooterActions">
           <button class="btn" id="roleSettingsReset" type="button">跟随全局</button>
           <button class="btn primary" id="roleSettingsSave" type="button">保存</button>
@@ -703,7 +703,7 @@
           </div>
           <label class="check-row auto-repair-row">
             <input id="autoRepair" type="checkbox">
-            <span><strong>测试失败后自动继续修复</strong><small>最近一次 test.run / code.diagnostics 未通过时，Agent 不能直接结束，最多继续 3 轮</small></span>
+            <span><strong>测试失败后自动继续修复</strong><small>最近一次 test.run / code.diagnostics 未通过时，助手不能直接结束，最多继续 3 轮</small></span>
           </label>
           <label class="field">
             <span>系统提示 <small>可选</small></span>

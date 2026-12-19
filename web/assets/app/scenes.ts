@@ -206,7 +206,7 @@ function renderSceneList() {
       <span class="scene-kind ${scene.mode}">${kind}</span>
       <span class="scene-copy">
         <span class="scene-name">${escapeHtml(scene.title)}</span>
-        <span class="scene-sub">${escapeHtml(scene.subtitle || "")}${(scene.castIds || []).length ? ` · ${(scene.castIds || []).length} 个 Agent` : ""}</span>
+        <span class="scene-sub">${escapeHtml(scene.subtitle || "")}${(scene.castIds || []).length ? ` · ${(scene.castIds || []).length} 位角色` : ""}</span>
       </span>
       <span class="scene-arrow" aria-hidden="true">${scene.completed ? '<span class="scene-done" title="已走完">✓</span>' : ""}›</span>
     </button>`;
@@ -271,8 +271,8 @@ function renderSpeakerSelect() {
     chip.textContent = !scene
       ? "未选择场景"
       : state.sceneMode === "group"
-        ? `${multi ? "多人" : "单人"}场景 · ${castCount} 个 Agent`
-        : "单人场景 · 1 个 Agent";
+        ? `${multi ? "多人" : "单人"}场景 · ${castCount} 位角色`
+        : "单人场景 · 1 位角色";
     chip.title = scene
       ? `当前场景：${scene.title || scene.name || "未命名"}。点击切换`
       : "当前未选择场景；点击选择或新建";

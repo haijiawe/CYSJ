@@ -109,7 +109,7 @@ export interface ProviderDraft {
 
 /** 角色种子元数据；模型座位与角色菜单共用。 */
 export const ROLE_META: Record<string, { name: string; avatar: string }> = {
-  agent: { name: "通用 Agent", avatar: "✦" },
+  agent: { name: "通用助手", avatar: "✦" },
   creator: { name: "设定师", avatar: "✎" },
   director: { name: "导演", avatar: "▶" },
   watch: { name: "项目值守", avatar: "◷" },

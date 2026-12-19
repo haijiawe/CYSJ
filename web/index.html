@@ -70,6 +70,7 @@
             <div class="menu-group-label"><span>工具与数据</span><small>按需打开，不占舞台常驻位置</small></div>
             <div class="menu-actions">
               <button type="button" data-studio-onboard="show" title="打开三步上手指南"><span>开演指南</span><small>三步上手：选角色、写一句、问助手</small></button>
+              <button type="button" data-open-capabilities title="看看次元世界现在能做什么"><span>能力速览</span><small>群聊、小说导入、记忆、分支与本地数据</small></button>
               <button id="compactCreatorBtn" class="menu-creator-only" type="button" title="打开设定师"><span>设定师</span><small>成团、角色、世界、小说与考证</small></button>
               <button id="interBtn" type="button" aria-haspopup="dialog" title="回看、书签、时间线与分支"><span>幕间</span><small>回看、书签、时间线与分支</small></button>
               <button type="button" id="topMoreBtn" title="导入导出、备份与数据管理"><span>数据管理</span><small>导入导出、备份与数据</small></button>
@@ -85,7 +86,7 @@
         <img class="chat-avatar" id="chatAvatar" alt="" hidden>
         <span class="chat-avatar chat-avatar-fallback" id="chatAvatarFallback" hidden>R</span>
         <div>
-          <div class="studio-stage-kicker">主舞台 · 默认会话 · 由 CYSJ</div>
+          <div class="studio-stage-kicker">主舞台 · 当前会话</div>
           <h1 class="chat-title" id="chatTitle">未选择角色</h1>
           <div class="chat-sub" id="chatSub"><span>先从左侧选择一张角色卡</span></div>
         </div>
@@ -96,8 +97,8 @@
           </div>
           <div class="studio-stage-actions">
             <button class="studio-mini" type="button" data-studio-ledger-toggle aria-expanded="false">场记带</button>
-            <button class="studio-mini" type="button" data-studio-proxy="#lineageBtn">分支谱系</button>
-            <button class="studio-mini" type="button" data-studio-proxy="#snapshotsBtn">会话快照</button>
+            <button class="studio-mini" type="button" data-studio-proxy="#lineageBtn">剧情分支</button>
+            <button class="studio-mini" type="button" data-studio-proxy="#snapshotsBtn">存档点</button>
             <button class="studio-mini gold" type="button" data-studio-proxy="#newSceneBtn">新场景</button>
           </div>
         </aside>
@@ -123,17 +124,17 @@
         <span id="sceneWorld">世界书 —</span>
         <div class="scene-right">
           <select id="chatSelect" class="chat-select" aria-label="切换会话"></select>
-          <button type="button" class="icon-btn" id="lineageBtn" title="分支谱系：这张卡开过哪些线" aria-label="分支谱系">
+          <button type="button" class="icon-btn" id="lineageBtn" title="剧情分支：这张卡开过哪些线" aria-label="剧情分支">
             <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a40,40,0,1,0-48,39.2V112a8,8,0,0,1-8,8H80a24,24,0,0,0-24,24v8.8a40,40,0,1,0,16,0V144a8,8,0,0,1,8-8H176a24,24,0,0,0,24-24V103.2A40,40,0,0,0,232,64ZM56,192a24,24,0,1,1,24-24A24,24,0,0,1,56,192Zm144-104a24,24,0,1,1,24-24A24,24,0,0,1,200,88Z"/></svg>
           </button>
-          <button type="button" class="icon-btn" id="snapshotsBtn" title="会话快照：把这条会话恢复到某次改动之前" aria-label="会话快照">
+          <button type="button" class="icon-btn" id="snapshotsBtn" title="存档点：把这条会话恢复到之前的状态" aria-label="存档点">
             <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128A104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,192,128Z" opacity="0"/><path d="M128,24A104,104,0,1,0,232,128A104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM184,132a8,8,0,0,1-8,8H130l24,24a8,8,0,0,1-11.31,11.31l-38-38a8,8,0,0,1,0-11.32l38-38A8,8,0,0,1,154,99.31l-24,24h46A8,8,0,0,1,184,132Z"/></svg>
           </button>
           <button type="button" class="icon-btn new-chat-btn" id="newChatBtn" title="新建对话" aria-label="新对话">
             <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,1-104,104A104.11,104.11,0,0,1,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm48-88a8,8,0,0,1-8,8H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32A8,8,0,0,1,176,128Z"/></svg>
             <span class="new-chat-label">新对话</span>
           </button>
-          <button class="continue-btn next-scene-btn" id="distillSceneBtn" type="button" title="从本场对话提取有证据的新事实，预览后写入世界书" hidden>沉淀本场</button>
+          <button class="continue-btn next-scene-btn" id="distillSceneBtn" type="button" title="从本场对话提取有证据的新事实，预览后写入世界书" hidden>写入世界书</button>
           <button class="continue-btn next-scene-btn" id="nextSceneBtn" type="button" title="当前场景走完后，进入本章下一场" hidden>下一场</button>
           <span class="usage-chip" id="usageChip" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="usagePopover" aria-expanded="false" title="统计日 token 用量，点击查看完整明细">Token —</span>
           <span class="weather" id="sceneModel">—</span>
@@ -311,8 +312,8 @@
             <p class="studio-ldesc" id="studioLedgerBranch">已记录会话 — · 当前场景 —<br>回看、书签、时间线、分支与小结统一收在幕间。</p>
             <div class="studio-lbtns">
               <button type="button" data-studio-proxy="#deckCmdBtn">搜索消息 ⌘K</button>
-              <button type="button" data-studio-proxy="#snapshotsBtn">会话快照</button>
-              <button type="button" data-studio-proxy="#lineageBtn">分支谱系</button>
+              <button type="button" data-studio-proxy="#snapshotsBtn">存档点</button>
+              <button type="button" data-studio-proxy="#lineageBtn">剧情分支</button>
               <button type="button" data-studio-proxy="#topMoreBtn">数据管理</button>
             </div>
           </article>
@@ -905,7 +906,7 @@
     <span class="on" id="studioStatusConn">● 已连接</span>
     <span>本地运行</span>
     <span id="studioStatusStage">舞台：—</span>
-    <span id="studioStatusAgent">助手：单 Agent · 准备就绪</span>
+    <span id="studioStatusAgent">助手：准备就绪</span>
     <span>Token <b id="studioStatusToken">—</b></span>
     <span>上下文 <b id="studioStatusContext">—</b></span>
     <span class="sp"></span>

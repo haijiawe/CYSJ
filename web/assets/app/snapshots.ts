@@ -62,9 +62,9 @@ export async function openSnapshotsPanel() {
     return;
   }
   openModal({
-    title: `会话快照 · ${chatId}`,
+    title: `存档点 · ${chatId}`,
     wide: true,
-    body: `<div class="modal-scroll-panel"><div class="lineage-hint">点一份就用它覆盖回会话；恢复前会先给当前状态留一份快照，点错还能回来。每会话最多保留 10 份。</div>${renderSnapshotsHtml(items)}</div>`,
+    body: `<div class="modal-scroll-panel"><div class="lineage-hint">选一份存档，可把会话恢复到当时的状态；恢复前会自动留一份当前存档，点错还能回来。每会话最多保留 10 份。</div>${renderSnapshotsHtml(items)}</div>`,
     confirmText: "关闭",
     onConfirm: () => {},
     onOpen: () => {
@@ -76,7 +76,7 @@ export async function openSnapshotsPanel() {
         closeModal(true);
         postJSON(`/api/chats/${encodeURIComponent(character.id)}/${encodeURIComponent(chatId)}/snapshots/${encodeURIComponent(snapshotId)}/restore`, {})
           .then(() => loadChat(character.id, chatId))
-          .then(() => toast("已恢复这份快照"))
+          .then(() => toast("已恢复这份存档"))
           .catch((err: unknown) => toast(errorMessage(err), true));
       };
     },

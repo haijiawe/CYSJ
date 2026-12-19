@@ -45,7 +45,7 @@ export function renderChatHeader() {
   $("#crumbChat").textContent = state.chatId ? chatLabel(state.chatId) : "未选择对话";
   const bits = [
     character.scenario ? clampText(character.scenario, 34) : "",
-    character.creator ? `by ${creatorLabel(character.creator)}` : "",
+    character.creator ? `创作者 ${creatorLabel(character.creator)}` : "",
     state.chatId ? chatLabel(state.chatId) : "",
   ].filter(Boolean);
   $("#chatSub").innerHTML = bits.map((b) => `<span>${escapeHtml(b)}</span>`).join('<i class="sep"></i>');

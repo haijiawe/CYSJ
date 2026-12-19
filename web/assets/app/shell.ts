@@ -141,7 +141,7 @@ export function initShell() {
 
   $("#backstageMenu")?.addEventListener("click", (event: MouseEvent) => {
     if (!(event.target instanceof Element)) return;
-    if (event.target.closest("#topMoreBtn, #interBtn, #compactCreatorBtn")) setMenu(false);
+    if (event.target.closest("#topMoreBtn, #interBtn, #compactCreatorBtn, [data-open-capabilities]")) setMenu(false);
   });
 
   // setTab() 会直接给 .right 加 open；用观察器同步遮罩，避免两处各关各的。

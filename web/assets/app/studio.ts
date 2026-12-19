@@ -3,6 +3,7 @@
 import { EVENTS } from "../events.ts";
 import { setTheme } from "../theme.ts";
 import { toast } from "./api.ts";
+import { openCapabilityGuide } from "./capabilities.ts";
 
 function qs<T extends Element = HTMLElement>(selector: string): T | null {
   return document.querySelector<T>(selector);
@@ -370,7 +371,7 @@ function syncData(): void {
   if (kicker) {
     const subParts = [...document.querySelectorAll("#chatSub > span")].map((s) => clean(s.textContent)).filter(Boolean);
     const session = subParts.length ? subParts[subParts.length - 1] : "默认会话";
-    const kickerText = `主舞台 · ${session} · 由 CYSJ`;
+    const kickerText = `主舞台 · ${session}`;
     if (kicker.textContent !== kickerText) kicker.textContent = kickerText;
   }
 
@@ -396,7 +397,7 @@ function syncData(): void {
   setText("studioStatusConn", `● ${statusText}`);
   qs("#studioStatusConn")?.classList.toggle("on", statusText.includes("已连接") || statusText.includes("完成"));
   setText("studioStatusStage", `舞台：${chatTitle === "—" ? "未选择场景" : chatTitle}${sceneChat && sceneChat !== "—" ? ` · ${sceneChat}` : ""}`);
-  setText("studioStatusAgent", `助手：单 Agent · ${agentStatus}`);
+  setText("studioStatusAgent", `助手：${agentStatus}`);
   setText("studioStatusToken", usage || "—");
   setText("studioStatusContext", contextPct !== "—" ? contextPct : tokenValue);
 }
@@ -415,6 +416,9 @@ export function initStudio(): void {
     showOnboard();
     const menuBtn = document.getElementById("panelMenuBtn");
     if (menuBtn?.getAttribute("aria-expanded") === "true") menuBtn.click();
+  });
+  document.querySelector<HTMLElement>('#backstageMenu [data-open-capabilities]')?.addEventListener("click", () => {
+    openCapabilityGuide();
   });
   syncData();
   window.setTimeout(syncData, 500);

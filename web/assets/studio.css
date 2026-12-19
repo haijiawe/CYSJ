@@ -1527,7 +1527,7 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
     position: relative;
   }
   body.deck-ui.studio-ui .agent-stage .agent-head::before {
-    content: "本场助手 · 单 Agent · 通用 Agent";
+    content: "本场助手 · 通用助手";
     position: absolute;
     left: 12px;
     top: 7px;
@@ -3499,6 +3499,171 @@ body.deck-ui.studio-ui[data-theme] .modal-scroll-panel::-webkit-scrollbar { widt
 body.deck-ui.studio-ui[data-theme] .modal-scroll-panel::-webkit-scrollbar-thumb {
   background: var(--line-strong);
   border-radius: 6px;
+}
+/* 能力速览：把分散入口收成可直接点开的六张卡 */
+body.deck-ui.studio-ui[data-theme] .capability-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+body.deck-ui.studio-ui[data-theme] .capability-lead {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+body.deck-ui.studio-ui[data-theme] .capability-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+body.deck-ui.studio-ui[data-theme] .capability-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 15px 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .015));
+}
+body.deck-ui.studio-ui[data-theme] .capability-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+body.deck-ui.studio-ui[data-theme] .capability-no {
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+body.deck-ui.studio-ui[data-theme] .capability-tag {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--wine-soft);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+body.deck-ui.studio-ui[data-theme] .capability-card h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+body.deck-ui.studio-ui[data-theme] .capability-card p {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+body.deck-ui.studio-ui[data-theme] .capability-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+body.deck-ui.studio-ui[data-theme] .capability-actions .ghost-btn {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ui-control-bg);
+  color: var(--ink-soft);
+  font-size: 12px;
+  transition: color .15s ease, background .15s ease, border-color .15s ease;
+}
+body.deck-ui.studio-ui[data-theme] .capability-actions .ghost-btn:hover {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--ink);
+}
+/* 本地数据弹窗：先交代本地优先，再分区给动作 */
+body.deck-ui.studio-ui[data-theme] .data-trust {
+  margin-bottom: 14px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(150deg, var(--gold-soft), rgba(255, 255, 255, .02));
+}
+body.deck-ui.studio-ui[data-theme] .data-trust-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+body.deck-ui.studio-ui[data-theme] .data-trust-kicker {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--paper-deep);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+body.deck-ui.studio-ui[data-theme] .data-trust-head strong {
+  color: var(--ink);
+  font-size: 13.5px;
+}
+body.deck-ui.studio-ui[data-theme] .data-trust p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+body.deck-ui.studio-ui[data-theme] .data-trust-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 9px;
+}
+body.deck-ui.studio-ui[data-theme] .data-trust-stats span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+body.deck-ui.studio-ui[data-theme] .data-trust-stats b {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+body.deck-ui.studio-ui[data-theme] .data-section {
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+body.deck-ui.studio-ui[data-theme] .data-section h3 {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .03em;
+}
+body.deck-ui.studio-ui[data-theme] .data-section p {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+body.deck-ui.studio-ui[data-theme] .data-section .chat-action-row {
+  margin-top: 6px;
+}
+@media (max-width: 640px) {
+  body.deck-ui.studio-ui[data-theme] .capability-panel {
+    padding: 14px 16px 18px;
+  }
+  body.deck-ui.studio-ui[data-theme] .capability-grid {
+    grid-template-columns: 1fr;
+  }
+  body.deck-ui.studio-ui[data-theme] .capability-card {
+    padding: 14px;
+  }
 }
 body.deck-ui.studio-ui[data-theme] .modal-foot {
   gap: 10px;

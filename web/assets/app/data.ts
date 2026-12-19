@@ -51,7 +51,7 @@ export function openBackupList() {
   getJSON<{ backups?: BackupRecord[] }>("api/backups").then((data) => {
     const backups = data.backups || [];
     openModal({
-      title: "备份列表",
+      title: "本地备份",
       body: backups.length
         ? `<div class="backup-list">${backups.map((backup) => `<div class="backup-row">
               <div><b>${escapeHtml(backup.label || backup.id)}</b><small>${escapeHtml(backup.id)} · ${backup.files} 文件 · ${Math.round(Number(backup.bytes || 0) / 1024)} KB</small></div>
@@ -60,7 +60,7 @@ export function openBackupList() {
                 <button type="button" class="ghost-btn danger" data-delete-backup="${escapeAttr(backup.id)}">删除</button>
               </div>
             </div>`).join("")}</div>`
-        : '<div class="empty-state small"><span>还没有备份。备份会复制整个 data 目录（不含旧备份）。</span></div>',
+        : '<div class="empty-state small"><span>还没有本地备份。创建备份会复制本机数据目录（不含旧备份）。</span></div>',
       confirmText: "关闭",
       onOpen: () => {
         $$("[data-restore-backup]").forEach((button) => {
@@ -209,27 +209,47 @@ export function openPersonaManager() {
 export function openDataModal() {
   const hasChat = Boolean(state.character && state.chatId);
   const hasCharacter = Boolean(state.character?.id);
+  const localStats: Array<[string, number]> = [
+    ["角色卡", state.characters.length],
+    ["世界书", state.worlds.length],
+    ["场景", state.scenes.length],
+    ["群像", state.groups.length],
+  ];
   openModal({
-    title: "数据与迁移",
+    title: "本地数据与备份",
     body: `
-        <div class="data-note">备份复制整个 data 目录（角色、聊天、记忆、世界书），不含旧备份。恢复会覆盖当前数据，但会先自动创建 safety 备份。</div>
-        <div class="chat-action-row">
-          <button type="button" class="ghost-btn" id="dataBackupBtn">创建备份</button>
-          <button type="button" class="ghost-btn" id="dataBackupListBtn">备份列表</button>
+        <div class="data-trust">
+          <div class="data-trust-head"><span class="data-trust-kicker">本地优先</span><strong>内容只保存在这台电脑</strong></div>
+          <p>角色卡、聊天、记忆和世界书都保存在本机数据目录；备份与导出由你亲手保存，不经过云端。</p>
+          <div class="data-trust-stats">${localStats.map(([label, count]) => `<span><b>${count}</b>${label}</span>`).join("")}</div>
         </div>
-        <div class="chat-action-row">
-          <button type="button" class="ghost-btn" id="dataExportChatBtn" ${hasChat ? "" : "disabled"}>导出当前会话 JSONL</button>
-          <button type="button" class="ghost-btn" id="dataImportChatBtn" ${hasCharacter ? "" : "disabled"}>导入聊天到新会话</button>
-        </div>
-        <div class="chat-action-row">
-          <button type="button" class="ghost-btn" id="dataExportPngBtn" ${hasCharacter ? "" : "disabled"}>导出角色 PNG</button>
-          <button type="button" class="ghost-btn" id="dataExportJsonBtn" ${hasCharacter ? "" : "disabled"}>导出角色 JSON</button>
-          <button type="button" class="ghost-btn" id="dataImportJsonBtn">导入角色 JSON</button>
-        </div>
-        <div class="chat-action-row">
-          <button type="button" class="ghost-btn" id="dataHideChatBtn" ${hasChat ? "" : "disabled"}>${state.chatSettings?.hidden ? "取消隐藏当前会话" : "隐藏当前会话"}</button>
-        </div>
-        <div class="modal-note">导出文件直接下载；导入聊天默认不覆盖已有会话。</div>`,
+        <section class="data-section">
+          <h3>备份与恢复</h3>
+          <p>整库备份包含角色、聊天、记忆和世界书，不含旧备份；恢复会覆盖当前数据，但会先自动留一份安全备份。</p>
+          <div class="chat-action-row">
+            <button type="button" class="ghost-btn" id="dataBackupBtn">创建备份</button>
+            <button type="button" class="ghost-btn" id="dataBackupListBtn">查看本地备份</button>
+          </div>
+        </section>
+        <section class="data-section">
+          <h3>导出与迁移</h3>
+          <p>导出文件直接下载到浏览器下载目录；导入聊天默认不覆盖已有会话。换一台电脑时，用整库备份或这些导出文件迁移即可。</p>
+          <div class="chat-action-row">
+            <button type="button" class="ghost-btn" id="dataExportChatBtn" ${hasChat ? "" : "disabled"}>导出当前会话 JSONL</button>
+            <button type="button" class="ghost-btn" id="dataImportChatBtn" ${hasCharacter ? "" : "disabled"}>导入聊天到新会话</button>
+          </div>
+          <div class="chat-action-row">
+            <button type="button" class="ghost-btn" id="dataExportPngBtn" ${hasCharacter ? "" : "disabled"}>导出角色 PNG</button>
+            <button type="button" class="ghost-btn" id="dataExportJsonBtn" ${hasCharacter ? "" : "disabled"}>导出角色 JSON</button>
+            <button type="button" class="ghost-btn" id="dataImportJsonBtn">导入角色 JSON</button>
+          </div>
+        </section>
+        <section class="data-section">
+          <h3>当前会话</h3>
+          <div class="chat-action-row">
+            <button type="button" class="ghost-btn" id="dataHideChatBtn" ${hasChat ? "" : "disabled"}>${state.chatSettings?.hidden ? "取消隐藏当前会话" : "隐藏当前会话"}</button>
+          </div>
+        </section>`,
     confirmText: "关闭",
     onOpen: () => {
       $("#dataBackupBtn").addEventListener("click", createBackupNow);

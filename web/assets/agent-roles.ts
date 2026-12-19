@@ -25,7 +25,7 @@ function roleMetaFor(role: string) {
   const fixed = ROLE_META[role];
   if (fixed) return fixed;
   const character = state.agentCharacters.find((item) => item.id === role);
-  const name = character?.name || role || "通用 Agent";
+  const name = character?.name || role || "通用助手";
   return { name, avatar: Array.from(name.trim())[0] || "角" };
 }
 
@@ -87,8 +87,8 @@ export function renderComposerAgentSwitch() {
   const current = roleMetaFor(state.role);
   if (el.composerAgentAvatar) el.composerAgentAvatar.textContent = current.avatar;
   if (el.composerAgentName) el.composerAgentName.textContent = current.name;
-  el.composerAgentBtn.title = `切换 Agent（当前：${current.name}）`;
-  el.composerAgentBtn.setAttribute("aria-label", `切换 Agent，当前：${current.name}`);
+  el.composerAgentBtn.title = `切换助手（当前：${current.name}）`;
+  el.composerAgentBtn.setAttribute("aria-label", `切换助手，当前：${current.name}`);
   const builtinOptions = COMPOSER_AGENTS.map((item) => {
     const meta = ROLE_META[item.id];
     const on = state.role === item.id;
@@ -100,8 +100,8 @@ export function renderComposerAgentSwitch() {
     </button>`;
   }).join("");
   el.composerAgentMenu.innerHTML = `
-    <div class="composer-agent-menu-title">切换 Agent</div>
-    <div class="composer-agent-group-label">内置 Agent</div>
+    <div class="composer-agent-menu-title">切换助手</div>
+    <div class="composer-agent-group-label">内置助手</div>
     <div class="composer-agent-group">${builtinOptions}</div>`;
 }
 
@@ -279,7 +279,7 @@ export function renderRoleSettings() {
         </button>`;
     };
     el.modelRoleList.innerHTML = `
-      <div class="model-role-group-label">内置 Agent（系统功能，非扮演）</div>
+      <div class="model-role-group-label">内置助手（系统功能，非扮演）</div>
       <div class="model-role-group">${workspaces.map(cardHtml).join("")}</div>
       <div class="model-role-group-label">角色扮演（角色库）</div>
       ${characterRoles.length
@@ -309,7 +309,7 @@ export function renderRoleSettings() {
   }
   if (el.roleSettingsNote) {
     const builtinIds: readonly string[] = BUILTIN_AGENT_ROLE_IDS;
-    const kind = builtinIds.includes(role) ? "内置 Agent" : "扮演角色";
+    const kind = builtinIds.includes(role) ? "内置助手" : "扮演角色";
     el.roleSettingsNote.textContent = followed
       ? `没有单独指定模型，当前使用全局的 ${globalModelName()}。`
       : `这个${kind}有独立模型；清空模型即可重新跟随全局。`;
@@ -375,7 +375,7 @@ export function renderRoleSettings() {
   }
   if (el.roleSettingsStatus) {
     el.roleSettingsStatus.textContent =
-      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应内置 Agent 或扮演角色调用，不改角色卡。";
+      state.settingsTab === "providers" ? "密钥只保存在本机数据目录，不回传页面。" : "只影响对应内置助手或扮演角色调用，不改角色卡。";
   }
   renderModelSeat();
   renderProviders();
@@ -635,11 +635,11 @@ export function setRole(role: string) {
   if (creator && previousRole !== "creator") state.roleBeforeCreator = previousRole;
   state.role = nextRole;
   if (el.historySectionLabel) {
-    el.historySectionLabel.textContent = creator ? "通用 Agent 任务" : "最近任务";
+    el.historySectionLabel.textContent = creator ? "通用助手任务" : "最近任务";
   }
-  if (el.newChatLabel) el.newChatLabel.textContent = creator ? "新 Agent 任务" : "新任务";
-  el.newChatBtn?.setAttribute("title", creator ? "新建通用 Agent 任务" : "新建任务");
-  const kindLabel = nextBuiltin ? "内置 Agent" : "角色扮演";
+  if (el.newChatLabel) el.newChatLabel.textContent = creator ? "新助手任务" : "新任务";
+  el.newChatBtn?.setAttribute("title", creator ? "新建通用助手任务" : "新建任务");
+  const kindLabel = nextBuiltin ? "内置助手" : "角色扮演";
   document.querySelectorAll<HTMLElement>(".sidebar-workspace-label").forEach((label) => {
     label.textContent = kindLabel;
   });
@@ -684,7 +684,7 @@ export function setRole(role: string) {
     if (!trigger) return;
     trigger.classList.toggle("is-creator", creator);
     trigger.classList.toggle("is-builtin", nextBuiltin);
-    trigger.setAttribute("aria-label", `切换内置 Agent 或扮演角色，当前：${meta.name}`);
+    trigger.setAttribute("aria-label", `切换内置助手或扮演角色，当前：${meta.name}`);
     if (avatar) avatar.textContent = meta.avatar;
     if (name) name.textContent = meta.name;
     picker.querySelectorAll<HTMLElement>("[data-agent-role]").forEach((option) => {
@@ -843,7 +843,7 @@ export async function runAgentTeam() {
     return;
   }
   if (state.streaming) {
-    toast("当前单 Agent 任务还在执行，先停止或等它结束", true);
+    toast("当前助手任务还在执行，先停止或等它结束", true);
     return;
   }
   if (el.teamRunBtn) {
