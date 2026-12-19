@@ -17,6 +17,13 @@
 - 群聊已有 `POST /api/groups/{id}/chats/{chat}/context` 预览，返回本轮发言者、悄悄话对象、token、激活世界书和注入记忆；它不写消息、不调用模型。
 - `auto_extract=true` 时生成后会后台触发抽取；`auto_scene=true` 时生成后会后台推断场景/角色认知并写回聊天 header。两者默认都关闭，避免静默扣费。失败只写 `tracing::warn`，可在日志排查；自动状态更新落盘前会抢生成租约，抢不到就跳过，避免覆盖下一轮消息。
 - 暗场导演在群聊和单聊都可用：单聊只在新用户回合前跑一次，把 `add_event` / `add_scene` / `reveal_clue` 等舞台变化合并成 `[当前舞台]` 注，注入角色系统提示词；单聊没有群 cast，提示词和动作层都会禁用 `add_character`，不会凭空创建无法发言的角色卡。导演状态同样写在 `dimworld_director`，单聊 header 变化时会整份落盘。
-- `data/memory/index/` 仍只是预留目录：记忆召回以关键词 + 重要性 + 新鲜度 + 置信度为主，没有把每条记忆预先 embedding 存盘；聊天消息的向量索引是另一条能力，命中会转成 chat scope 的临时记忆。`ChatSettings.auto_vector_index` 打开且嵌入服务可用时，单聊每轮生成后会重建本会话的聊天向量索引；群聊同样会重建 `group-<群 id>` 命名空间的索引，命中作为临时 `group` 记忆进入本轮 bundle；共享索引只收公开消息，悄悄话不会进入，避免成员间串私密内容。群聊也可手动调用 `/vectors/index` 与 `/vectors/search`。
+- `data/memory/index/` 仍只是预留目录：记忆召回的核心排序仍是关键词命中 + 重要性 + 新鲜度 + 置信度，没有把每条记忆预先 embedding 存盘；聊天消息的向量索引是另一条能力，命中会折算成语义分数（余弦相似度映射到 0.52–0.92）进入同一排序带，并与关键词命中按文本近似（>= 0.6）合并去重、保留「+语义」标记，不再是固定 0.55 的硬塞文本。`ChatSettings.auto_vector_index` 打开且嵌入服务可用时，单聊每轮生成后会重建本会话的聊天向量索引；群聊同样会重建 `group-<群 id>` 命名空间的索引，命中作为临时 `group` 记忆进入本轮 bundle；共享索引只收公开消息，悄悄话不会进入，避免成员间串私密内容。群聊也可手动调用 `/vectors/index` 与 `/vectors/search`。
 - Actor 身份在角色库页只做了简化编辑（世界 ID、自动抽取、群聊自动选中）；群成员行可改 `kind`，`display_name` 由角色名同步，`faction` 暂未做独立编辑 UI。
-- 近似去重用字符 bigram Jaccard，不做语义向量合并；同义改写但词面差异很大的两条事实仍可能并存。
+- 近似去重与事实压制用字符 bigram Jaccard，不做语义向量合并；同义改写但词面差异很大的两条事实仍可能并存。同一 scope / subject / kind 下，较新且与旧事实相似度 >= 0.55 的记录会压制旧记录，避免新旧矛盾设定同时进入上下文。
+- 单聊/群聊召回会带当前角色视角：与查看者相关（文本含其名称或为其实例）的命中在相近分数带内 +0.06，并在理由后加「·视角」；不会越过明显更高分的命中。
+
+## 11. 算法落地（当前）
+
+- **关系闭环**：`RelationshipChange` 随聊天 header 的 `dimworld_relationship_log` 持久化（上限 80 条）；手动保存场景认知、场景自动推断、记忆抽取三条来源都走同一 `commit_beliefs` 计算 formed / shift / removed、前后信任、差值与态度摘要，`ChatStateResponse.relationship_log` 只读暴露，后台场景状态页展示最近 12 条。
+- **群像导演调度**：`DirectorContext` 汇总最近 3 个公开发言人、聊天 header 的角色认知、演员 beat 的 `want` 与角色档案 `goal`、玩家本句点到的目标角色。`ActorPriorityBreakdown` 拆分 total / mentioned / weight / order / recency / silence / relational / goal；冷却按最近 3 位 -180 / -125 / -70 递减；高信任与高敌意都获得关系加权；目标/欲望与用户输入按中文二元组或英文词重合 +6/项、封顶 +12。`scene_prep` 的 fallback 接话、焦点簇、reaction anchor 与计划优先级，以及 `select_scene_focus` 都使用同一份 breakdown。
+- **创作者一致性助手**：`POST /api/creator/consistency/check` 与后台世界书页「一致性检查」；只读规则检查世界书/草稿条目、角色、活跃记忆和待检文本，返回分级问题与证据；不做模型改写。
