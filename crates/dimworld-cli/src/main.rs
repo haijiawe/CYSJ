@@ -10,7 +10,9 @@ use dimworld_api::{
 };
 use dimworld_core::{Engine, EngineConfig};
 use dimworld_ext::ExtensionHost;
-use dimworld_llm::{RetryPolicy, RetryingModel, create_provider};
+use dimworld_llm::{
+    RetryPolicy, RetryingModel, create_provider, discover_public_context_window,
+};
 use dimworld_prompt::TokenizerKind;
 use dimworld_services::{
     CdpBrowser, ComfyUiImage, EmbeddingPort, HashEmbedding, ImageBackend, ImagePort,
@@ -597,13 +599,15 @@ async fn main() -> anyhow::Result<()> {
         policy,
     ));
     let model: Arc<dyn dimworld_llm::ModelPort> = model_router;
-    // 窗口优先级：显式参数 > 端点自报（/models 的 context_length）> 模型族推断 > 保守回退。
-    // 端点自报最可信：同样是 128K 的模型，也有把窗口开到 1M 的部署，猜不出来。
-    // 认不出的模型给保守值——窗口估大会让摘要永不触发，最后整轮被上游 400 打回。
+    // 窗口优先级：显式参数 > 端点自报（/models 的 context_length）> 公共目录
+    // （OpenRouter / models.dev）> 模型族推断 > 保守回退。端点自报最可信；
+    // 本地代理不报窗口时，用公共目录里的同名模型兜底，而不是套旧家族常量。
     let (max_context, window_source) = if args.max_context > 0 {
         (args.max_context, "flag")
     } else if let Some(reported) = discover_context_window(&model, &args.model).await {
         (reported, "provider")
+    } else if let Some((reported, source)) = discover_public_context_window(&args.model).await {
+        (reported, source)
     } else if let Some(hint) = dimworld_prompt::context_window_hint(&args.model) {
         (hint, "model")
     } else {

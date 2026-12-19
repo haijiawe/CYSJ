@@ -453,6 +453,11 @@ pub fn context_window_hint(model: &str) -> Option<usize> {
     if has(&["-1m", "_1m", "1m-"]) {
         return Some(1_000_000);
     }
+    // 新一代 DeepSeek V4（含 v4.1-flash）公开目录里是百万级窗口；
+    // 老的 v3 仍是 128K，不能再用一条 deepseek 规则把新模型也压回 128K。
+    if has(&["deepseek-v4", "deepseekv4", "deepseek-4"]) {
+        return Some(1_000_000);
+    }
     if has(&[
         "deepseek", "qwen", "llama", "mistral", "glm", "kimi", "moonshot",
     ]) {

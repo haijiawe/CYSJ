@@ -427,8 +427,9 @@ fn context_window_hint_covers_known_families_and_refuses_unknown() {
     assert_eq!(context_window_hint("claude-sonnet-4"), Some(200_000));
     assert_eq!(
         context_window_hint("workbuddy-ai/deepseek-v4.1-flash"),
-        Some(128_000)
+        Some(1_000_000)
     );
+    assert_eq!(context_window_hint("deepseek-v3"), Some(128_000));
     // gpt-4.1 是 1M，不能被 "gpt-4" 前缀规则错判成 8K。
     assert_eq!(context_window_hint("gpt-4.1-mini"), Some(1_047_576));
     assert_eq!(context_window_hint("qwen2.5-1m-instruct"), Some(1_000_000));

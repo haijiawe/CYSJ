@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 
 mod types;
 pub use types::*;
+mod catalog;
+pub use catalog::*;
 mod router;
 pub use router::*;
 mod providers;
