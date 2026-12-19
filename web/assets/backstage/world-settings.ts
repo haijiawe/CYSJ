@@ -11,18 +11,117 @@ import type { CustomField, WorldEntry, WorldRecord, WorldRelation } from "../app
 
 const esc = escapeHtml;
 
-/// 各分类最常用的基础字段名；只提供一键补位，不限制题材，也可以自由增删改名。
-const KIND_FIELD_TEMPLATES: Record<string, string[]> = {
-  item: ["类别", "品阶", "持有者", "效果", "代价"],
-  faction: ["领袖", "驻地", "立场", "成员构成", "资源"],
-  nation: ["政体", "首都", "人口", "信仰", "军力"],
-  location: ["上级区域", "地形", "气候", "危险", "入口"],
-  event: ["时间", "地点", "参与者", "经过", "结果"],
-  rule: ["适用范围", "触发条件", "代价", "例外"],
-  race: ["外形特征", "寿命", "栖息地", "优势", "弱点"],
-  profession: ["核心能力", "入门门槛", "流派", "代表装备"],
-  relation: ["双方", "关系性质", "现状", "共同利益"],
-  other: ["补充信息"],
+/// 每类设定对象的基础字段表。字段值统一存进 `custom_fields` 的 key/value/note，
+/// 前端的标签与文案由这里决定；未来配置编辑器沿用同一套 key 即可继续扩展题材专属字段。
+interface EntryBaseField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  long?: boolean;
+}
+
+const KIND_BASE_FIELDS: Record<string, EntryBaseField[]> = {
+  item: [
+    { key: "类别", label: "物品类别", placeholder: "法宝 / 丹药 / 兵器 / 消耗品" },
+    { key: "品阶", label: "品阶 / 稀有度", placeholder: "凡品 / 灵品 / 传说" },
+    { key: "外观", label: "外观与特征", long: true },
+    { key: "来源", label: "来源 / 产地" },
+    { key: "持有者", label: "持有者 / 归属" },
+    { key: "效果", label: "效果 / 用途", long: true },
+    { key: "代价", label: "代价 / 副作用", long: true },
+    { key: "规则限制", label: "使用限制" },
+  ],
+  faction: [
+    { key: "类型", label: "势力类型", placeholder: "宗门 / 公司 / 帮派 / 组织" },
+    { key: "领袖", label: "领袖 / 首领" },
+    { key: "驻地", label: "驻地 / 总部" },
+    { key: "立场", label: "立场 / 阵营" },
+    { key: "成员构成", label: "成员构成", long: true },
+    { key: "资源实力", label: "资源 / 实力", long: true },
+    { key: "目标", label: "核心目标", long: true },
+    { key: "敌友关系", label: "盟友 / 敌对" },
+    { key: "加入条件", label: "加入条件 / 规矩" },
+  ],
+  nation: [
+    { key: "政体", label: "政体 / 统治方式" },
+    { key: "首都", label: "首都 / 权力中心" },
+    { key: "领土范围", label: "领土 / 疆域" },
+    { key: "人口", label: "人口规模" },
+    { key: "种族构成", label: "种族 / 民族构成" },
+    { key: "信仰", label: "信仰 / 宗教" },
+    { key: "经济资源", label: "经济 / 资源", long: true },
+    { key: "军力", label: "军事力量", long: true },
+    { key: "法律禁忌", label: "法律 / 禁忌", long: true },
+    { key: "外交关系", label: "外交关系" },
+  ],
+  location: [
+    { key: "类型", label: "地点类型", placeholder: "城市 / 遗迹 / 宗门 / 自然地貌" },
+    { key: "上级区域", label: "上级区域 / 归属" },
+    { key: "位置交通", label: "位置 / 交通" },
+    { key: "地形环境", label: "地形 / 环境", long: true },
+    { key: "气候", label: "气候 / 天气" },
+    { key: "控制势力", label: "控制势力 / 居民" },
+    { key: "危险", label: "危险 / 禁忌", long: true },
+    { key: "入口规则", label: "入口 / 进入规则", long: true },
+    { key: "资源", label: "资源 / 常见物产" },
+    { key: "氛围", label: "氛围 / 印象" },
+  ],
+  event: [
+    { key: "时间", label: "发生时间" },
+    { key: "地点", label: "发生地点" },
+    { key: "参与者", label: "参与者 / 双方" },
+    { key: "起因", label: "起因", long: true },
+    { key: "经过", label: "经过", long: true },
+    { key: "结果", label: "结果 / 影响", long: true },
+    { key: "遗留", label: "遗留问题 / 现状", long: true },
+    { key: "相关势力", label: "相关势力 / 人物" },
+  ],
+  rule: [
+    { key: "类别", label: "规则类别", placeholder: "力量体系 / 世界铁律 / 禁忌" },
+    { key: "适用范围", label: "适用范围", long: true },
+    { key: "触发条件", label: "触发条件", long: true },
+    { key: "效果", label: "效果 / 作用", long: true },
+    { key: "代价", label: "代价 / 消耗", long: true },
+    { key: "例外", label: "例外 / 漏洞", long: true },
+    { key: "违反后果", label: "违反后果", long: true },
+    { key: "来源", label: "来源 / 制定者" },
+  ],
+  race: [
+    { key: "类型", label: "种族 / 生物类型" },
+    { key: "外形特征", label: "外形特征", long: true },
+    { key: "寿命", label: "寿命 / 生命周期" },
+    { key: "栖息地", label: "栖息地 / 分布" },
+    { key: "社会结构", label: "社会结构 / 习性", long: true },
+    { key: "优势", label: "能力 / 优势", long: true },
+    { key: "弱点", label: "弱点 / 限制", long: true },
+    { key: "繁衍数量", label: "繁衍 / 数量" },
+    { key: "文化信仰", label: "文化 / 信仰" },
+  ],
+  profession: [
+    { key: "类型", label: "职业 / 流派类型" },
+    { key: "核心能力", label: "核心能力", long: true },
+    { key: "入门门槛", label: "入门门槛 / 要求", long: true },
+    { key: "成长体系", label: "成长 / 进阶体系", long: true },
+    { key: "流派分支", label: "流派 / 分支" },
+    { key: "装备工具", label: "装备 / 工具" },
+    { key: "社会地位", label: "社会地位 / 收入" },
+    { key: "代表人物", label: "代表人物 / 组织" },
+  ],
+  relation: [
+    { key: "双方", label: "关系双方" },
+    { key: "关系类型", label: "关系类型", placeholder: "同盟 / 敌对 / 从属 / 亲缘" },
+    { key: "状态", label: "当前状态 / 强度" },
+    { key: "起因", label: "关系起因", long: true },
+    { key: "现状", label: "当前局势", long: true },
+    { key: "共同利益", label: "共同利益", long: true },
+    { key: "矛盾风险", label: "矛盾 / 风险", long: true },
+    { key: "持续时间", label: "持续时间 / 期限" },
+  ],
+  other: [
+    { key: "类别", label: "补充类别" },
+    { key: "关键信息", label: "关键信息", long: true },
+    { key: "备注", label: "补充说明", long: true },
+  ],
 };
 
 function kindLabel(kind: string | undefined): string {
@@ -251,44 +350,82 @@ function relationTargetOptions(current: WorldEntry, selected: string): string {
 }
 
 const KIND_FIELD_HINTS: Record<string, string> = {
-  item: "物品：类别、品阶、持有者、效果、代价",
-  faction: "势力：领袖、驻地、立场、成员构成、资源",
-  nation: "国家：政体、首都、人口、信仰、军力",
-  location: "地点：上级区域、地形、气候、危险、入口",
-  event: "事件：时间、地点、参与者、经过、结果",
-  rule: "规则：适用范围、触发条件、代价、例外",
-  race: "种族生物：外形、寿命、栖息地、优势、弱点",
-  profession: "职业：核心能力、门槛、流派、装备",
-  relation: "关系：双方、性质、现状、共同利益",
-  other: "其他：按题材自由补充",
+  item: "物品：类别、品阶、外观、来源、持有者、效果、代价、使用限制",
+  faction: "势力：类型、领袖、驻地、立场、成员、资源、目标、敌友、加入条件",
+  nation: "国家：政体、首都、领土、人口、种族、信仰、经济、军力、法律、外交",
+  location: "地点：类型、上级区域、位置、环境、气候、归属、危险、入口、资源、氛围",
+  event: "事件：时间、地点、参与者、起因、经过、结果、遗留、相关势力",
+  rule: "规则：类别、适用范围、触发、效果、代价、例外、违反后果、来源",
+  race: "种族生物：类型、外形、寿命、栖息地、社会、优势、弱点、数量、文化",
+  profession: "职业：类型、核心能力、门槛、成长、流派、装备、地位、代表人物",
+  relation: "关系：双方、类型、状态、起因、现状、共同利益、矛盾风险、期限",
+  other: "其他：补充类别、关键信息与说明；也可继续加自定义字段",
 };
 
 function customFieldRowHtml(row: CustomField = { key: "", value: "", note: "" }): string {
   return `
     <div class="bsx-custom-row" data-cf-row>
-      <input type="text" data-cf-key value="${esc(row.key || "")}" placeholder="字段名，如 领袖 / 代价" aria-label="基础字段名" autocomplete="off" />
-      <input type="text" data-cf-value value="${esc(row.value || "")}" placeholder="内容" aria-label="基础字段内容" autocomplete="off" />
-      <input type="text" data-cf-note value="${esc(row.note || "")}" placeholder="备注（可选）" aria-label="基础字段备注" autocomplete="off" />
+      <input type="text" data-cf-key value="${esc(row.key || "")}" placeholder="字段名，如 领袖 / 代价" aria-label="自定义字段名" autocomplete="off" />
+      <input type="text" data-cf-value value="${esc(row.value || "")}" placeholder="内容" aria-label="自定义字段内容" autocomplete="off" />
+      <input type="text" data-cf-note value="${esc(row.note || "")}" placeholder="备注（可选）" aria-label="自定义字段备注" autocomplete="off" />
       <button class="bsx-btn danger" type="button" data-act="lore-cf-remove">删除</button>
     </div>`;
 }
 
-function customFieldsHtml(entry: WorldEntry): string {
-  const rows = entry.custom_fields || [];
-  const body = rows.length
+function baseFieldsFor(kind: string | undefined): EntryBaseField[] {
+  return KIND_BASE_FIELDS[kind || "other"] || KIND_BASE_FIELDS.other;
+}
+
+function baseFieldsHtml(kind: string | undefined, rows: CustomField[]): string {
+  const byKey = new Map(rows.filter((row) => row.key).map((row) => [row.key, row]));
+  return `<div class="bsx-grid bsx-base-fields">${baseFieldsFor(kind)
+    .map((def) => {
+      const row = byKey.get(def.key);
+      const control = def.long
+        ? `<textarea rows="2" data-cf-value placeholder="${esc(def.placeholder || "")}">${esc(row?.value || "")}</textarea>`
+        : `<input type="text" data-cf-value value="${esc(row?.value || "")}" placeholder="${esc(def.placeholder || "")}" autocomplete="off" />`;
+      return `<div class="bsx-field" data-cf-row data-base-field="1">
+        <label>${esc(def.label)}</label>
+        <input type="hidden" data-cf-key value="${esc(def.key)}" />
+        <input type="hidden" data-cf-note value="${esc(row?.note || "")}" />
+        ${control}
+      </div>`;
+    })
+    .join("")}</div>`;
+}
+
+function extrasFor(entry: WorldEntry): CustomField[] {
+  const fixed = new Set(baseFieldsFor(entry.kind).map((item) => item.key));
+  return (entry.custom_fields || []).filter((row) => !row.key || !fixed.has(row.key));
+}
+
+function extraRowsHtml(rows: CustomField[]): string {
+  return rows.length
     ? rows.map((row) => customFieldRowHtml(row)).join("")
-    : `<p class="bsx-custom-empty">还没有基础字段。可点「补常用字段」按分类加入建议项，也可以自定义。</p>`;
-  return `<div class="bsx-custom-rows" data-role="lore-custom-fields">${body}</div>`;
+    : `<p class="bsx-custom-empty">没有额外自定义字段。需要题材专属信息时可继续添加，不影响上面的分类基础字段。</p>`;
 }
 
 function readCustomFields(root: ParentNode): CustomField[] {
   return Array.from(root.querySelectorAll<HTMLElement>("[data-cf-row]"))
     .map((row) => ({
       key: (row.querySelector<HTMLInputElement>("[data-cf-key]")?.value ?? "").trim(),
-      value: (row.querySelector<HTMLInputElement>("[data-cf-value]")?.value ?? "").trim(),
+      value: (row.querySelector<HTMLInputElement | HTMLTextAreaElement>("[data-cf-value]")?.value ?? "").trim(),
       note: (row.querySelector<HTMLInputElement>("[data-cf-note]")?.value ?? "").trim(),
     }))
     .filter((row) => row.key || row.value || row.note);
+}
+
+function renderKindFields(panel: HTMLElement, kind: string) {
+  const form = panel.querySelector<HTMLFormElement>('form[data-form="lore"]');
+  if (!form) return;
+  const rows = readCustomFields(form).filter((row) => (row.key && (row.value || row.note)) || (!row.key && row.value));
+  const baseHost = form.querySelector<HTMLElement>('[data-role="lore-base-fields"]');
+  const extraHost = form.querySelector<HTMLElement>('[data-role="lore-extra-fields"]');
+  const baseKeys = new Set(baseFieldsFor(kind).map((item) => item.key));
+  if (baseHost) baseHost.innerHTML = baseFieldsHtml(kind, rows);
+  if (extraHost) extraHost.innerHTML = extraRowsHtml(rows.filter((row) => !row.key || !baseKeys.has(row.key)));
+  const hint = panel.querySelector<HTMLElement>('[data-role="lore-kind-hint"]');
+  if (hint) hint.textContent = KIND_FIELD_HINTS[kind] || KIND_FIELD_HINTS.other;
 }
 
 function relationRowsHtml(entry: WorldEntry): string {
@@ -343,11 +480,16 @@ function entryFormHtml(entry: WorldEntry): string {
         <div class="bsx-detail-head" style="margin-bottom:8px">
           <div><h3 style="font-size:15px">基础字段</h3><span class="sub" data-role="lore-kind-hint">${esc(KIND_FIELD_HINTS[entry.kind || "other"] || KIND_FIELD_HINTS.other)}</span></div>
           <div class="bsx-actions">
-            <button class="bsx-btn" type="button" data-act="lore-cf-template">补常用字段</button>
-            <button class="bsx-btn" type="button" data-act="lore-cf-add">添加字段</button>
+            <button class="bsx-btn" type="button" data-act="lore-cf-add">添加自定义字段</button>
           </div>
         </div>
-        ${customFieldsHtml(entry)}
+        <div data-role="lore-base-fields">${baseFieldsHtml(entry.kind, entry.custom_fields || [])}</div>
+      </div>
+      <div class="bsx-lore-block">
+        <div class="bsx-detail-head" style="margin-bottom:8px">
+          <div><h3 style="font-size:15px">额外自定义字段</h3><span class="sub">保存后和分类基础字段一起进 custom_fields，方便题材扩展。</span></div>
+        </div>
+        <div class="bsx-custom-rows" data-role="lore-extra-fields">${extraRowsHtml(extrasFor(entry))}</div>
       </div>
       <div class="bsx-inline-checks">
         <label class="bsx-check"><input type="checkbox" data-lore-field="constant"${entry.constant ? " checked" : ""}> <span>常驻注入（不靠触发词，每轮都带）</span></label>
@@ -543,7 +685,9 @@ async function saveDraft(panel: HTMLElement, form: HTMLFormElement) {
   draft.tags = splitList(data.get("lore-tags"));
   draft.key = splitList(data.get("lore-keys"));
   draft.content = String(data.get("lore-content") ?? "");
-  draft.custom_fields = readCustomFields(form);
+  draft.custom_fields = readCustomFields(form)
+    .filter((row) => row.value || row.note)
+    .map((row, index) => ({ ...row, key: row.key || `补充字段${index + 1}`, note: row.note || "" }));
   const checked = (name: string) => form.querySelector<HTMLInputElement>(`[data-lore-field="${name}"]`)?.checked === true;
   draft.constant = checked("constant");
   draft.disable = checked("disable");
@@ -684,7 +828,7 @@ export async function mountWorldSettings(panel: HTMLElement): Promise<void> {
         return;
       }
       if (act === "lore-cf-add" && lore.draft) {
-        const host = panel.querySelector<HTMLElement>('[data-role="lore-custom-fields"]');
+        const host = panel.querySelector<HTMLElement>('[data-role="lore-extra-fields"]');
         if (host) {
           host.querySelector(".bsx-custom-empty")?.remove();
           host.insertAdjacentHTML("beforeend", customFieldRowHtml());
@@ -692,25 +836,8 @@ export async function mountWorldSettings(panel: HTMLElement): Promise<void> {
         }
         return;
       }
-      if (act === "lore-cf-template" && lore.draft) {
-        const host = panel.querySelector<HTMLElement>('[data-role="lore-custom-fields"]');
-        if (host) {
-          const existing = readCustomFields(host);
-          const keys = new Set(existing.map((row) => row.key));
-          const kind = panel.querySelector<HTMLSelectElement>('[data-lore-field="kind"]')?.value || lore.draft.kind || "other";
-          const missing = (KIND_FIELD_TEMPLATES[kind] || KIND_FIELD_TEMPLATES.other).filter((key) => !keys.has(key));
-          if (!missing.length) {
-            toast("当前分类的常用字段已齐全，可直接改名字或继续添加");
-            return;
-          }
-          host.querySelector(".bsx-custom-empty")?.remove();
-          for (const key of missing) host.insertAdjacentHTML("beforeend", customFieldRowHtml({ key, value: "", note: "" }));
-          lore.draft.kind = kind;
-        }
-        return;
-      }
       const cfRow = target.closest<HTMLElement>("[data-cf-row]");
-      if (cfRow && target.closest("[data-act]")?.getAttribute("data-act") === "lore-cf-remove") {
+      if (cfRow && !cfRow.hasAttribute("data-base-field") && target.closest("[data-act]")?.getAttribute("data-act") === "lore-cf-remove") {
         cfRow.remove();
         return;
       }
@@ -735,9 +862,9 @@ export async function mountWorldSettings(panel: HTMLElement): Promise<void> {
       const target = event.target;
       if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) return;
       syncDraftFromField(panel, target);
-      const hint = panel.querySelector<HTMLElement>('[data-role="lore-kind-hint"]');
-      if (hint && target.matches('[data-lore-field="kind"]')) {
-        hint.textContent = KIND_FIELD_HINTS[target.value] || KIND_FIELD_HINTS.other;
+      if (target.matches('[data-lore-field="kind"]')) {
+        if (lore.draft) lore.draft.kind = target.value;
+        renderKindFields(panel, target.value);
       }
     });
     panel.addEventListener("submit", (event: SubmitEvent) => {
