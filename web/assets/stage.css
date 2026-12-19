@@ -899,7 +899,8 @@ body.agent-stage-open .chat-title{font-size:16px;white-space:nowrap;overflow:hid
 body.agent-stage-open .chat-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.agent-stage-open .chat-actions{gap:0}
 body.agent-stage-open .chat-actions .ghost-btn{display:none}
-body.agent-stage-open .composer-top .mode:not(.scene-mode-chip):not(.speaker-mode){display:none}
+body.agent-stage-open .composer-top .mode:not(.scene-mode-chip):not(.speaker-mode):not(.scene-model-btn){display:none}
+body.agent-stage-open .composer-top .scene-model-btn{max-width:150px}
 body.agent-stage-open .composer-top > span[style]{display:none}
 body.agent-stage-open .composer-top .mode{white-space:nowrap}
 
