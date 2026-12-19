@@ -60,7 +60,7 @@ import { initShell } from "./shell.ts";
 import { initAdmin } from "./admin.ts";
 import { initCreator } from "./creator.ts";
 import { initIntermission } from "./intermission.ts";
-import { initVoice } from "./voice.ts";
+import { initVoice, syncVoiceAvailability } from "./voice.ts";
 import { initComposerControls } from "./composer-controls.ts";
 import { initMindPanel } from "./mind.ts";
 import { initHooks } from "./hooks.ts";
@@ -474,6 +474,7 @@ export async function boot() {
     state.server = server;
     state.globalSettings = settings;
     state.usage = usage;
+    syncVoiceAvailability();
     setStatus(`${server.model} · 已连接`);
     await Promise.all([loadCharacters(false), loadQuickReplies(), loadPersonas(), loadRecentChats(), loadModelCatalog()]);
     // 显示正则要在第一条消息渲染前就位，否则首屏会闪一下原文。

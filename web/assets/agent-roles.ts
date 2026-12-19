@@ -69,8 +69,8 @@ function characterRoleViews(): AgentRoleView[] {
 }
 
 const COMPOSER_AGENTS: Array<{ id: string; desc: string }> = [
-  { id: "agent", desc: "读设定、写草稿、查资料与日常任务" },
-  { id: "creator", desc: "成团、角色、世界、场景、小说与考证" },
+  { id: "agent", desc: "日常对话、读设定、查资料与整理" },
+  { id: "creator", desc: "助手里的创作工作台：成团、世界、小说与考证" },
   { id: "director", desc: "场间调度与剧情推进" },
 ];
 
@@ -101,7 +101,7 @@ export function renderComposerAgentSwitch() {
   }).join("");
   el.composerAgentMenu.innerHTML = `
     <div class="composer-agent-menu-title">切换助手</div>
-    <div class="composer-agent-group-label">内置助手</div>
+    <div class="composer-agent-group-label">助手模式 · 设定师负责结构化创作</div>
     <div class="composer-agent-group">${builtinOptions}</div>`;
 }
 

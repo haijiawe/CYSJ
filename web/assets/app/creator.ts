@@ -11,6 +11,7 @@ import { renderAll } from "./render.ts";
 import { loadCharacters, selectCharacter } from "./characters.ts";
 import { loadChat } from "./chats.ts";
 import { loadSceneCatalog, openScene } from "./scenes.ts";
+import { openStarterLibrary } from "./starter-library.ts";
 
 import { renderResearchHome, fetchResearchSource, runResearch, saveResearchNote } from "./creator-research.ts";
 import { bindCreatorKind, setBusy } from "./creator-busy.ts";
@@ -1123,6 +1124,12 @@ export function initCreator() {
     searchNovelProjects((event.target as HTMLInputElement).value).catch((err: unknown) => toast(errorMessage(err), true));
   });
   $("#creatorThread")?.addEventListener("click", async (event: MouseEvent) => {
+    const libraryButton = (event.target as HTMLElement).closest<HTMLElement>("[data-open-library]");
+    if (libraryButton) {
+      closeCreator();
+      openStarterLibrary(libraryButton.dataset.openLibrary === "templates" ? "templates" : "worlds");
+      return;
+    }
     const template = (event.target as HTMLElement).closest<HTMLElement>("[data-ensemble-template]");
     if (template) {
       const prompt = ENSEMBLE_TEMPLATES[template.dataset.ensembleTemplate || ""];

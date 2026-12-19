@@ -3,13 +3,14 @@
 // 浏览器端不做流式识别：一段话说完后上传整段 webm，由后端调用本地/远端
 // 转写服务。播放回复时仍然监听麦克风，检测到用户开口会立刻暂停 TTS，
 // 形成可打断的免提对话。所有麦克风访问都必须由用户点击按钮触发。
-import { errorMessage, apiUrl, askToken, clearToken, readToken, setStatus, toast, withToken } from "./api.ts";
+import { errorMessage, apiUrl, askToken, clearToken, escapeHtml, readToken, setStatus, toast, withToken } from "./api.ts";
 import { $ } from "./dom.ts";
 import { state } from "./state.ts";
 import { send } from "./generate.ts";
 import { sendSceneMessage } from "./scenes.ts";
 import { lastAssistantMessage, speakMessage, stopSpeaking } from "./services.ts";
 import { getComposerText, setComposerText } from "./composer-input.ts";
+import { closeModal, openModal } from "./modal.ts";
 
 const SILENCE_MS = 900;
 const MIN_VOICED_MS = 320;
@@ -57,6 +58,85 @@ function setButtonState(label: string, listening = false) {
   el.textContent = label;
   el.classList.toggle("listening", listening);
   el.setAttribute("aria-pressed", listening ? "true" : "false");
+  const hud = $("#voiceHud");
+  if (hud) hud.classList.toggle("is-live", listening);
+}
+
+type VoiceHudTone = "listening" | "recognizing" | "sending" | "speaking" | "notice";
+
+function voiceServices(): { asr: boolean; tts: boolean } {
+  const services = (state.globalSettings?.services || {}) as { asr?: boolean; tts?: boolean };
+  return { asr: Boolean(services.asr), tts: Boolean(services.tts) };
+}
+
+/** 启动加载完设置后刷新“语音”按钮的可用状态与提示，不改变按钮文案。 */
+export function syncVoiceAvailability(): void {
+  const el = button();
+  if (!el) return;
+  const { asr, tts } = voiceServices();
+  el.classList.toggle("is-unavailable", !asr);
+  el.classList.toggle("has-tts", asr && tts);
+  el.title = !asr
+    ? "语音对话还没接入转写服务；点击查看需要配置什么"
+    : tts
+      ? "免提语音：点击开启麦克风，说完自动发送并朗读回复"
+      : "免提语音：点击开启麦克风，说完自动发送（朗读未配置，回复只显示文字）";
+}
+
+function setVoiceHud(tone: VoiceHudTone, title: string, detail: string, transcript = ""): void {
+  const hud = $("#voiceHud");
+  if (!hud) return;
+  hud.hidden = false;
+  hud.dataset.tone = tone;
+  const titleEl = $("#voiceHudTitle");
+  const detailEl = $("#voiceHudDetail");
+  const transcriptEl = $("#voiceHudTranscript");
+  if (titleEl) titleEl.textContent = title;
+  if (detailEl) detailEl.textContent = detail;
+  if (transcriptEl) {
+    transcriptEl.hidden = !transcript.trim();
+    transcriptEl.textContent = transcript.trim();
+  }
+}
+
+function hideVoiceHud(): void {
+  const hud = $("#voiceHud");
+  if (!hud) return;
+  hud.hidden = true;
+  hud.dataset.tone = "";
+  hud.style.removeProperty("--voice-level");
+}
+
+function resetListeningHud(): void {
+  if (!active) return;
+  setVoiceHud("listening", "正在聆听", "说完停顿约 1 秒自动发送 · 再点「语音」可暂停");
+  setStatus("正在听你说话…");
+}
+
+function openVoiceHelp(): void {
+  const { asr, tts } = voiceServices();
+  const row = (label: string, ready: boolean, readyText: string, missingText: string) => `
+    <div class="voice-help-row ${ready ? "is-ready" : "is-missing"}">
+      <div><b>${label}</b><span>${ready ? readyText : missingText}</span></div>
+      <em>${ready ? "已配置" : "未配置"}</em>
+    </div>`;
+  const body = `<div class="voice-help">
+    <p>免提语音需要两项能力：先把你说的话转成文字（转写），再把角色的回复读出来（朗读）。语音只在本机服务里处理，不会交给云端。</p>
+    <div class="voice-help-rows">
+      ${row("语音转写（ASR）", asr, "可以开启免提，说完自动发送。", "转写还没接入，暂时无法开启免提语音。")}
+      ${row("语音朗读（TTS）", tts, "回复生成后会自动朗读，开口可打断。", "仍可语音输入，但回复只显示文字、不朗读。")}
+    </div>
+    <p class="modal-note">${asr
+      ? (tts ? "两项都已就绪，直接点输入区的「语音」即可开始。" : "转写已就绪，可以先用语音输入；想听角色朗读，请在右侧助手输入框按 ⌘K 搜索「语音与媒体」完成朗读配置。")
+      : "请先在右侧助手输入框按 ⌘K 搜索「语音与媒体」，配置语音转写服务后再回来点「语音」；也可以先直接用文字开演。"}</p>
+    <p class="voice-help-note">${escapeHtml(`浏览器需要麦克风权限；首次开启时请在地址栏允许本页使用麦克风。`)}</p>
+  </div>`;
+  openModal({
+    title: asr ? "语音对话状态" : "语音对话还差一步",
+    body,
+    confirmText: "关闭",
+    onConfirm: () => closeModal(true),
+  });
 }
 
 function messageCount() {
@@ -135,6 +215,7 @@ function beginStreaming() {
       session.heard = true;
       if (data.text) setComposerText(data.text);
       setStatus("正在识别…");
+      setVoiceHud("recognizing", "正在识别…", "继续说，或停下等自动发送", String(data.text || ""));
     } else if (data.type === "final" && data.text) {
       session.heard = true;
       session.finalText = String(data.text).trim();
@@ -243,10 +324,12 @@ function startRecorder() {
   recorder.start(200);
   setButtonState("正在听…", true);
   setStatus("正在听你说话…");
+  setVoiceHud("recognizing", "正在听写…", "说完停顿约 1 秒自动发送", getComposerText());
 }
 
 function finishRecording() {
   if (!recorder) return;
+  setVoiceHud("recognizing", "正在识别…", "正在把这段话转成文字…", getComposerText());
   stopRecorder();
 }
 
@@ -331,6 +414,7 @@ async function replyWithText(text: string) {
   if (state.streaming) throw new Error("上一条回复还在生成，请稍后再试");
   const before = messageCount();
   setStatus("已识别，正在发送…");
+  setVoiceHud("sending", "正在发送…", "已识别，等角色接话", text);
   if (state.sceneMode === "group") {
     await sendSceneMessage("normal");
   } else {
@@ -339,13 +423,40 @@ async function replyWithText(text: string) {
   // 发送被前置条件拦下时不会产生新消息，此时不要朗读旧回复。
   if (!active || messageCount() <= before) return;
   const reply = lastAssistantMessage();
-  if (!reply) return;
+  if (!reply) {
+    if (active) resetListeningHud();
+    return;
+  }
+  if (!voiceServices().tts) {
+    setVoiceHud("notice", "回复已生成", "未配置朗读服务，回复只显示在舞台上", text);
+    window.setTimeout(() => {
+      if (active && !busy && $("#voiceHud")?.dataset.tone === "notice") resetListeningHud();
+    }, 1600);
+    return;
+  }
+  setVoiceHud("speaking", "正在朗读", "开口说话可以直接打断", text);
   currentAudio = await speakMessage(reply) as HTMLAudioElement | null;
   if (currentAudio) {
     currentAudio.addEventListener("ended", () => {
       currentAudio = null;
       ignoreUntil = performance.now() + 300;
+      if (active && !busy) resetListeningHud();
     }, { once: true });
+  } else if (active) {
+    resetListeningHud();
+  }
+}
+
+function settleVoiceTurn(): void {
+  busy = false;
+  if (!active) return;
+  setButtonState("语音中", true);
+  const playing = Boolean(currentAudio && !currentAudio.paused && !currentAudio.ended);
+  const tone = $("#voiceHud")?.dataset.tone || "";
+  if (!playing && tone !== "notice") {
+    resetListeningHud();
+  } else {
+    setStatus("");
   }
 }
 
@@ -359,9 +470,7 @@ async function runTranscript(text: string) {
   } catch (err: unknown) {
     toast(errorMessage(err) || "语音处理失败", true);
   } finally {
-    busy = false;
-    if (active) setButtonState("语音中", true);
-    setStatus("");
+    settleVoiceTurn();
   }
 }
 
@@ -370,6 +479,7 @@ async function transcribeAndReply(blob: Blob) {
   busy = true;
   setButtonState("识别中…", true);
   setStatus("正在识别语音…");
+  setVoiceHud("recognizing", "正在识别…", "正在把这段话转成文字…", getComposerText());
   try {
     const result = await uploadAudio(blob);
     const text = String(result.text || "").trim();
@@ -378,9 +488,7 @@ async function transcribeAndReply(blob: Blob) {
   } catch (err: unknown) {
     toast(errorMessage(err) || "语音处理失败", true);
   } finally {
-    busy = false;
-    if (active) setButtonState("语音中", true);
-    setStatus("");
+    settleVoiceTurn();
   }
 }
 
@@ -395,6 +503,8 @@ function meterTick() {
     sum += value * value;
   }
   const level = Math.sqrt(sum / data.length);
+  const hud = $("#voiceHud");
+  if (hud && !hud.hidden) hud.style.setProperty("--voice-level", Math.min(1, level * 6).toFixed(2));
   const audioPlaying = currentAudio && !currentAudio.paused && !currentAudio.ended;
   const threshold = audioPlaying ? BARGE_IN_THRESHOLD : SPEECH_THRESHOLD;
   const voiced = level > threshold && now >= ignoreUntil;
@@ -460,6 +570,7 @@ async function startVoice() {
   active = true;
   ignoreUntil = 0;
   setButtonState("语音中", true);
+  setVoiceHud("listening", "正在聆听", "说完停顿约 1 秒自动发送 · 再点「语音」可暂停");
   meterTimer = window.setInterval(meterTick, FRAME_MS);
   toast("免提语音已开启：说完停顿约 1 秒自动发送，播放回复时开口可打断");
 }
@@ -467,6 +578,7 @@ async function startVoice() {
 function stopVoice() {
   active = false;
   busy = false;
+  hideVoiceHud();
   window.clearInterval(meterTimer);
   meterTimer = 0;
   stopRecorder();
@@ -500,17 +612,32 @@ function stopVoice() {
 export function initVoice() {
   const el = button();
   if (!el) return;
+  syncVoiceAvailability();
+  $("#voiceHudStopBtn")?.addEventListener("click", () => {
+    if (!active) return;
+    stopVoice();
+    toast("语音对话已关闭");
+  });
   el.addEventListener("click", async () => {
     if (active) {
       stopVoice();
       toast("语音对话已关闭");
       return;
     }
+    if (!voiceServices().asr) {
+      openVoiceHelp();
+      return;
+    }
     try {
       await startVoice();
     } catch (err: unknown) {
       stopVoice();
-      toast(errorMessage(err) || "无法开启语音", true);
+      const message = errorMessage(err) || "无法开启语音";
+      if (/NotAllowed|Permission|denied/i.test(message)) {
+        toast("麦克风权限没有开启：请在地址栏允许本页使用麦克风后再点「语音」", true);
+      } else {
+        toast(message, true);
+      }
     }
   });
 }

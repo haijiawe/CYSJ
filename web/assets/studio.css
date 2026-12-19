@@ -4774,3 +4774,360 @@ body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg:
   }
   body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .bubble { max-width: 88%; }
 }
+
+/* ── 阅读设置：字号 / 行距 / 版心宽度 ───────────────────────── */
+html[data-reading-font="small"] { --reading-font-size: 13px; }
+html[data-reading-font="medium"] { --reading-font-size: 14px; }
+html[data-reading-font="large"] { --reading-font-size: 16px; }
+html[data-reading-line="tight"] { --reading-line-height: 1.52; }
+html[data-reading-line="normal"] { --reading-line-height: 1.68; }
+html[data-reading-line="loose"] { --reading-line-height: 1.92; }
+html[data-reading-width="narrow"] { --reading-measure: 680px; }
+html[data-reading-width="standard"] { --reading-measure: 900px; }
+html[data-reading-width="wide"] { --reading-measure: 100%; }
+
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg .bubble,
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .bubble {
+  font-size: var(--reading-font-size, 14px);
+  line-height: var(--reading-line-height, 1.68);
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.narrator .bubble {
+  font-size: calc(var(--reading-font-size, 14px) - .5px);
+  line-height: calc(var(--reading-line-height, 1.68) + .08);
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg .msg-body,
+body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg.user .msg-body {
+  max-width: var(--reading-measure, 100%);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+body.deck-ui.studio-ui .deck-top .topbar-actions { position: relative; }
+body.deck-ui.studio-ui .reading-btn { font-weight: 700; letter-spacing: .02em; }
+body.deck-ui.studio-ui .reading-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 90;
+  width: min(300px, calc(100vw - 24px));
+  max-height: calc(100vh - 84px);
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--paper-raised), var(--ui-surface-deep));
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .03);
+  flex-direction: column;
+  gap: 11px;
+  color: var(--ink);
+}
+body.deck-ui.studio-ui .reading-popover:not([hidden]) { display: flex; }
+body.deck-ui.studio-ui .reading-popover-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+body.deck-ui.studio-ui .reading-popover-head b { font-size: 13px; color: var(--ink); }
+body.deck-ui.studio-ui .reading-popover-head span { font-size: 10.5px; color: var(--faint); }
+body.deck-ui.studio-ui .reading-group { display: flex; align-items: center; gap: 10px; }
+body.deck-ui.studio-ui .reading-label { flex: none; width: 32px; font-size: 11px; color: var(--muted); }
+body.deck-ui.studio-ui .reading-seg {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .025);
+}
+body.deck-ui.studio-ui .reading-seg button {
+  height: 27px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+body.deck-ui.studio-ui .reading-seg button:hover { color: var(--ink); background: rgba(255, 255, 255, .04); }
+body.deck-ui.studio-ui .reading-seg button.on {
+  color: var(--ink);
+  background: rgba(255, 92, 158, .17);
+  box-shadow: inset 0 0 0 1px rgba(255, 92, 158, .35);
+}
+body.deck-ui.studio-ui .reading-preview {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .02);
+}
+body.deck-ui.studio-ui .reading-preview span { display: block; font-size: 10px; color: var(--faint); margin-bottom: 4px; }
+body.deck-ui.studio-ui .reading-preview p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--reading-font-size, 14px);
+  line-height: var(--reading-line-height, 1.68);
+}
+body.deck-ui.studio-ui .reading-popover-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+body.deck-ui.studio-ui .reading-popover-foot span { font-size: 10.5px; color: var(--faint); }
+body.deck-ui.studio-ui .reading-reset {
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--gold);
+  font-size: 11px;
+  cursor: pointer;
+}
+body.deck-ui.studio-ui .reading-reset:hover { background: rgba(255, 200, 87, .08); }
+
+/* ── 示例世界与模板库 ─────────────────────────────────────── */
+body.deck-ui.studio-ui .starter-library { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+body.deck-ui.studio-ui .starter-library-lead { font-size: 12.5px; line-height: 1.7; color: var(--muted); }
+body.deck-ui.studio-ui .starter-library-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+body.deck-ui.studio-ui .starter-library-tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, .02);
+  text-align: left;
+  cursor: pointer;
+}
+body.deck-ui.studio-ui .starter-library-tabs button b { font-size: 13px; color: var(--ink-soft); }
+body.deck-ui.studio-ui .starter-library-tabs button small { font-size: 11px; color: var(--faint); }
+body.deck-ui.studio-ui .starter-library-tabs button.on {
+  border-color: rgba(255, 200, 87, .4);
+  background: rgba(255, 200, 87, .07);
+}
+body.deck-ui.studio-ui .starter-library-tabs button.on b { color: var(--gold); }
+body.deck-ui.studio-ui .starter-library-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-height: min(60vh, 590px);
+  overflow-y: auto;
+  padding: 2px 4px 2px 0;
+}
+body.deck-ui.studio-ui .starter-library-loading { grid-column: 1 / -1; padding: 36px 12px; text-align: center; color: var(--muted); font-size: 12.5px; }
+body.deck-ui.studio-ui .starter-world-card,
+body.deck-ui.studio-ui .starter-template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .025);
+  transition: border-color .16s ease, background .16s ease;
+}
+body.deck-ui.studio-ui .starter-world-card:hover,
+body.deck-ui.studio-ui .starter-template-card:hover {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, .04);
+}
+body.deck-ui.studio-ui .starter-world-card.is-installed { border-color: rgba(125, 240, 184, .3); background: rgba(125, 240, 184, .035); }
+body.deck-ui.studio-ui .starter-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+body.deck-ui.studio-ui .starter-card-no { font-size: 10.5px; font-weight: 700; letter-spacing: .12em; color: var(--gold); }
+body.deck-ui.studio-ui .starter-card-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(111, 230, 255, .22);
+  background: rgba(111, 230, 255, .06);
+  color: var(--dk-cyan);
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.deck-ui.studio-ui .starter-world-card h3,
+body.deck-ui.studio-ui .starter-template-card h3 { margin: 0; font-size: 16px; line-height: 1.35; color: var(--ink); }
+body.deck-ui.studio-ui .starter-card-desc { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--ink-soft); }
+body.deck-ui.studio-ui .starter-card-hook {
+  margin: 0;
+  padding: 7px 9px;
+  border-left: 2px solid rgba(255, 200, 87, .42);
+  border-radius: 0 6px 6px 0;
+  background: rgba(255, 200, 87, .045);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+body.deck-ui.studio-ui .starter-card-hook span { margin-right: 6px; color: var(--gold); font-size: 10px; font-weight: 700; }
+body.deck-ui.studio-ui .starter-card-cast { display: flex; flex-direction: column; gap: 2px; }
+body.deck-ui.studio-ui .starter-card-cast span { font-size: 11.5px; color: var(--muted); }
+body.deck-ui.studio-ui .starter-card-cast small { font-size: 10.5px; color: var(--faint); }
+body.deck-ui.studio-ui .starter-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 3px; }
+body.deck-ui.studio-ui .starter-card-state { font-size: 10.5px; color: var(--faint); line-height: 1.4; }
+body.deck-ui.studio-ui .starter-world-card.is-installed .starter-card-state { color: var(--moss); }
+body.deck-ui.studio-ui .starter-card-btn { flex: none; white-space: nowrap; }
+
+/* ── 本地数据：世界包与数据位置 ───────────────────────────── */
+body.deck-ui.studio-ui .data-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+body.deck-ui.studio-ui .data-section-head h3 { margin: 0; }
+body.deck-ui.studio-ui .data-kicker {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 200, 87, .26);
+  background: rgba(255, 200, 87, .06);
+  color: var(--gold);
+  font-size: 10px;
+  white-space: nowrap;
+}
+body.deck-ui.studio-ui .data-path-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 11px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .02);
+}
+body.deck-ui.studio-ui .data-path-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+body.deck-ui.studio-ui .data-path-copy span { font-size: 10px; color: var(--faint); }
+body.deck-ui.studio-ui .data-path-copy code { font-size: 11px; color: var(--ink-soft); word-break: break-all; }
+body.deck-ui.studio-ui .data-copy-path { flex: none; white-space: nowrap; }
+body.deck-ui.studio-ui .data-worldpack {
+  border-color: rgba(255, 200, 87, .22);
+  background: rgba(255, 200, 87, .025);
+}
+body.deck-ui.studio-ui .data-worldpack-row { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+body.deck-ui.studio-ui .data-worldpack-select { flex: 1 1 190px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+body.deck-ui.studio-ui .data-worldpack-select span { font-size: 10.5px; color: var(--faint); }
+body.deck-ui.studio-ui .data-worldpack-select select {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field-bg);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+body.deck-ui.studio-ui .data-worldpack-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+body.deck-ui.studio-ui .data-worldpack-actions .ghost-btn { height: 34px; white-space: nowrap; }
+body.deck-ui.studio-ui .data-worldpack-actions .data-primary {
+  border-color: rgba(255, 200, 87, .42);
+  background: rgba(255, 200, 87, .09);
+  color: var(--gold);
+}
+body.deck-ui.studio-ui .data-worldpack-actions .data-primary:hover { background: rgba(255, 200, 87, .15); }
+body.deck-ui.studio-ui .data-worldpack-foot { margin-top: 7px; font-size: 11px; line-height: 1.6; color: var(--faint); }
+
+/* ── 语音 HUD 与配置说明 ──────────────────────────────────── */
+body.deck-ui.studio-ui .voice-btn.is-unavailable { color: var(--gold); border-color: rgba(255, 200, 87, .32); }
+body.deck-ui.studio-ui .voice-hud {
+  align-items: center;
+  gap: 10px;
+  margin: 7px auto 0;
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid rgba(255, 92, 158, .34);
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(255, 92, 158, .14), rgba(15, 23, 41, .94));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .35);
+  animation: studio-overlay-in .16s cubic-bezier(.2, .7, .2, 1);
+}
+body.deck-ui.studio-ui .voice-hud:not([hidden]) { display: flex; }
+body.deck-ui.studio-ui .voice-hud[data-tone="recognizing"] { border-color: rgba(255, 200, 87, .38); background: linear-gradient(90deg, rgba(255, 200, 87, .12), rgba(15, 23, 41, .94)); }
+body.deck-ui.studio-ui .voice-hud[data-tone="speaking"] { border-color: rgba(111, 230, 255, .36); background: linear-gradient(90deg, rgba(111, 230, 255, .11), rgba(15, 23, 41, .94)); }
+body.deck-ui.studio-ui .voice-hud[data-tone="notice"] { border-color: rgba(125, 240, 184, .32); background: linear-gradient(90deg, rgba(125, 240, 184, .09), rgba(15, 23, 41, .94)); }
+body.deck-ui.studio-ui .voice-hud-orb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 32px;
+  height: 24px;
+  --voice-level: .45;
+}
+body.deck-ui.studio-ui .voice-hud-orb i {
+  display: block;
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--wine);
+  transform-origin: center;
+  transform: scaleY(calc(.3 + var(--voice-level, .45) * 1.05));
+  transition: transform .12s linear;
+}
+body.deck-ui.studio-ui .voice-hud-orb i:nth-child(2),
+body.deck-ui.studio-ui .voice-hud-orb i:nth-child(4) { background: var(--gold); }
+body.deck-ui.studio-ui .voice-hud[data-tone="speaking"] .voice-hud-orb i { background: var(--dk-cyan); }
+body.deck-ui.studio-ui .voice-hud[data-tone="notice"] .voice-hud-orb i { background: var(--moss); }
+body.deck-ui.studio-ui .voice-hud-copy { flex: 1; min-width: 0; }
+body.deck-ui.studio-ui .voice-hud-line { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+body.deck-ui.studio-ui .voice-hud-line b { font-size: 12px; color: var(--ink); }
+body.deck-ui.studio-ui .voice-hud-line span { font-size: 11px; color: var(--muted); }
+body.deck-ui.studio-ui .voice-hud-transcript {
+  margin: 3px 0 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.deck-ui.studio-ui .voice-hud-transcript[hidden] { display: none; }
+body.deck-ui.studio-ui .voice-hud-stop {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 92, 158, .35);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .04);
+  color: var(--ink-soft);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+body.deck-ui.studio-ui .voice-hud-stop:hover { border-color: rgba(255, 92, 158, .6); color: var(--ink); }
+body.deck-ui.studio-ui .voice-help p { line-height: 1.72; color: var(--ink-soft); }
+body.deck-ui.studio-ui .voice-help-rows { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+body.deck-ui.studio-ui .voice-help-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .02);
+}
+body.deck-ui.studio-ui .voice-help-row div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+body.deck-ui.studio-ui .voice-help-row b { font-size: 12.5px; color: var(--ink); }
+body.deck-ui.studio-ui .voice-help-row span { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+body.deck-ui.studio-ui .voice-help-row em { flex: none; font-style: normal; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+body.deck-ui.studio-ui .voice-help-row.is-ready em { color: var(--moss); border-color: rgba(125, 240, 184, .3); background: rgba(125, 240, 184, .07); }
+body.deck-ui.studio-ui .voice-help-row.is-missing em { color: var(--gold); border-color: rgba(255, 200, 87, .3); background: rgba(255, 200, 87, .07); }
+body.deck-ui.studio-ui .voice-help-note { font-size: 11.5px; color: var(--faint); }
+
+/* ── 创作工作台模板库入口 ────────────────────────────────── */
+body.deck-ui.studio-ui .creator-template-all {
+  width: 100%;
+  height: 33px;
+  margin-top: 8px;
+  border: 1px solid rgba(255, 200, 87, .28);
+  border-radius: 8px;
+  background: rgba(255, 200, 87, .06);
+  color: var(--gold);
+  font-size: 12px;
+  cursor: pointer;
+}
+body.deck-ui.studio-ui .creator-template-all:hover { background: rgba(255, 200, 87, .11); }
+
+@media (max-width: 720px) {
+  body.deck-ui.studio-ui .starter-library-body { grid-template-columns: minmax(0, 1fr); max-height: min(64vh, 620px); }
+  body.deck-ui.studio-ui .reading-popover { right: 0; }
+}
+@media (max-width: 640px) {
+  body.deck-ui.studio-ui .starter-library-tabs { grid-template-columns: minmax(0, 1fr); }
+  body.deck-ui.studio-ui .data-worldpack-actions { width: 100%; }
+  body.deck-ui.studio-ui .data-worldpack-actions .ghost-btn { flex: 1; }
+  body.deck-ui.studio-ui .voice-hud { align-items: flex-start; flex-wrap: wrap; }
+  body.deck-ui.studio-ui .voice-hud-stop { margin-left: 42px; }
+}

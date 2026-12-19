@@ -7,6 +7,7 @@ import { chatPath, messageText } from "./format.ts";
 import { loadChat, loadEarlierMessages } from "./chats.ts";
 import { loadEarlierGroupMessages } from "./scenes.ts";
 import { openModelHelp } from "./firstrun.ts";
+import { openStarterLibrary } from "./starter-library.ts";
 import { loadModelCatalog } from "./models.ts";
 import { renderMessages, patchMessageRow, removeMessageRow, refreshEmptyChat } from "./messages.ts";
 import { send } from "./generate.ts";
@@ -228,6 +229,10 @@ export async function handleMessageAction(event: MouseEvent) {
     document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
       detail: { kind: "novel", fromAgent: true },
     }));
+    return;
+  }
+  if (preAction === "empty-open-library") {
+    openStarterLibrary("worlds");
     return;
   }
   if (preAction === "empty-pick-character") {

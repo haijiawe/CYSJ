@@ -6,6 +6,8 @@ import { toast } from "./api.ts";
 import { EXPRESSION_STYLES, expressionStyleLabel, getExpressionStyle, setExpressionStyle } from "./expressions.ts";
 import { setCast } from "./shell.ts";
 import { openCapabilityGuide } from "./capabilities.ts";
+import { openStarterLibrary } from "./starter-library.ts";
+import { openReadingSettings } from "./reading.ts";
 
 interface DeckCommand {
   label: string;
@@ -211,7 +213,8 @@ const DECK_COMMANDS: DeckCommand[] = [
     (document.getElementById("studioOnboard") as HTMLElement | null)?.removeAttribute("hidden");
   } },
   { label: "能力速览", hint: "群聊、小说导入、世界书、表情与本地数据", group: "帮助", run: openCapabilityGuide },
-  { label: "打开 / 收起 Agent 窗口", hint: "工具、审批、运行轨迹", group: "Agent", run: () => (($("#agentStage") as HTMLElement | null)?.hidden ? openAgentWindow() : click("#agentBtn")) },
+  { label: "示例世界与模板库", hint: "8 套直接开演的示例世界，8 个题材模板", group: "创作", run: () => openStarterLibrary("worlds") },
+  { label: "打开 / 收起助手窗口", hint: "工具、审批、运行轨迹", group: "助手", run: () => (($("#agentStage") as HTMLElement | null)?.hidden ? openAgentWindow() : click("#agentBtn")) },
   { label: "新建对话", hint: "为当前场景开一条新会话", group: "会话", run: () => { click("#newChatBtn"); } },
   { label: "世界书面板", hint: "当前会话世界书与扫描参数", group: "设定", run: () => openPanelTab("world") },
   { label: "编辑世界书条目", hint: "打开世界书编辑器", group: "设定", run: openWorldEditor },
@@ -219,8 +222,9 @@ const DECK_COMMANDS: DeckCommand[] = [
   { label: "生成配置", hint: "模型、采样、提示词顺序", group: "设定", run: () => openPanelTab("preset") },
   { label: "角色档案", hint: "角色卡与上下文预算", group: "设定", run: () => openPanelTab("character") },
   { label: "文本表情风格", hint: "颜文字 / 小黄脸切换", group: "体验", run: () => { click("#textExpressionBtn"); } },
+  { label: "阅读设置", hint: "字号、行距与版心宽度", group: "体验", run: openReadingSettings },
   { label: "小说导入", hint: "整本索引、六段提取与改编", group: "创作", run: () => openCreatorKind("novel") },
-  { label: "设定师 · 成团", hint: "一句话生成世界、角色与第一幕", group: "创作", run: () => openCreatorKind("ensemble") },
+  { label: "创作 · 成团", hint: "一句话生成世界、角色与第一幕", group: "创作", run: () => openCreatorKind("ensemble") },
   { label: "设定考证", hint: "查人物、地点、年代与术语", group: "创作", run: () => openCreatorKind("research") },
   { label: "幕间回看", hint: "回看、书签、时间线、分支", group: "会话", run: () => { click("#interBtn"); } },
   { label: "语音与媒体", hint: "TTS、翻译、图像与向量记忆", group: "媒体", run: () => openPanelTab("tools") },

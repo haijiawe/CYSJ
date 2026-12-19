@@ -1,9 +1,11 @@
 // 工作台 · 能力速览：把分散在设定师、幕间与数据管理里的能力收成一张可直达的清单。
 import { EVENTS } from "../events.ts";
 import { closeModal, openModal } from "./modal.ts";
+import { openStarterLibrary } from "./starter-library.ts";
 
 type CapabilityDestination =
   | "start"
+  | "library"
   | "ensemble"
   | "novel"
   | "world"
@@ -25,9 +27,10 @@ const CAPABILITY_CARDS: CapabilityCard[] = [
     no: "01",
     tag: "开场",
     title: "单聊、群聊，都能开演",
-    desc: "选一张角色卡直接对话；或者把几张卡放进同一场，角色会按各自立场接话、沉默或反驳。",
+    desc: "选一张角色卡直接对话，或者直接载入现成的示例世界；也可以把几张卡放进同一场，角色会按各自立场接话、沉默或反驳。",
     actions: [
       { label: "直接开聊", destination: "start" },
+      { label: "逛示例世界", destination: "library" },
       { label: "一键成团", destination: "ensemble" },
     ],
   },
@@ -66,7 +69,7 @@ const CAPABILITY_CARDS: CapabilityCard[] = [
     no: "06",
     tag: "本地",
     title: "本地优先，数据在你自己手里",
-    desc: "角色、聊天、记忆和世界书保存在这台电脑，可整库备份、导出会话，或把角色卡迁移到别处。",
+    desc: "角色、聊天、记忆和世界书保存在这台电脑。可把一整个「世界包」打包迁移，也能整库备份、导出会话或单独带走角色卡。",
     actions: [{ label: "管理本地数据", destination: "data" }],
   },
 ];
@@ -96,6 +99,9 @@ function runDestination(destination: string): void {
       }
       break;
     }
+    case "library":
+      openStarterLibrary("worlds");
+      break;
     case "ensemble":
       openCreator("ensemble");
       break;

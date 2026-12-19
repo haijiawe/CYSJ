@@ -82,10 +82,10 @@ function pathOneHtml(): string {
   }
   return `<article class="firstrun-path firstrun-path-chat">
     <div class="firstrun-path-head"><span class="firstrun-step">01</span><h3>和角色开聊</h3></div>
-    <p class="firstrun-desc">先导入一张角色卡，或让设定师现捏一个角色。</p>
+    <p class="firstrun-desc">先导入一张角色卡，或让助手里的设定师现捏一个角色。</p>
     <div class="firstrun-actions">
       <button class="firstrun-btn is-primary" type="button" data-action="import-empty">导入角色卡</button>
-      <button class="firstrun-btn" type="button" data-action="empty-creator-character">让设定师捏角色</button>
+      <button class="firstrun-btn" type="button" data-action="empty-creator-character">让助手创作角色</button>
     </div>
   </article>`;
 }
@@ -108,10 +108,11 @@ export function firstRunHtml(title: string): string {
     <div class="firstrun-paths">
       ${pathOneHtml()}
       <article class="firstrun-path">
-        <div class="firstrun-path-head"><span class="firstrun-step">02</span><h3>一句生成世界</h3></div>
-        <p class="firstrun-desc">告诉设定师一个题材，生成世界、角色与第一幕草稿。</p>
+        <div class="firstrun-path-head"><span class="firstrun-step">02</span><h3>挑一个世界开演</h3></div>
+        <p class="firstrun-desc">直接载入 8 个现成示例世界，或写一句题材，让助手里的设定师生成世界、角色与第一幕草稿。</p>
         <div class="firstrun-actions">
-          <button class="firstrun-btn is-primary" type="button" data-action="empty-creator-ensemble">写一句题材</button>
+          <button class="firstrun-btn is-primary" type="button" data-action="empty-open-library">逛示例世界</button>
+          <button class="firstrun-btn" type="button" data-action="empty-creator-ensemble">写一句题材</button>
         </div>
       </article>
       <article class="firstrun-path">

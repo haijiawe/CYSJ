@@ -40,7 +40,7 @@
         <button class="on" type="button" data-studio-nav="stage" data-studio-proxy="#deckRail [data-deck-rail='chat']">演出</button>
         <button type="button" data-studio-nav="assistant" data-studio-action="assistant"><span class="nav-dot" aria-hidden="true"></span>助手</button>
         <button type="button" data-studio-nav="admin" data-studio-proxy="#deckRail [data-deck-rail='admin']">后台</button>
-        <button type="button" data-studio-nav="creator" data-studio-proxy="#topCreatorBtn">设定师</button>
+        <button type="button" data-studio-nav="creator" data-studio-proxy="#topCreatorBtn">创作</button>
         <button type="button" data-studio-nav="inter" data-studio-proxy="#interBtn">幕间</button>
         <button type="button" data-studio-nav="data" data-studio-proxy="#topMoreBtn">数据管理</button>
       </nav>
@@ -62,7 +62,8 @@
         <span class="studio-pill gold" id="studioThemePill" title="片场总控台固定使用星夜放映配色">星夜放映</span>
         <button class="tb-btn cast-toggle" id="castToggle" type="button" title="打开本场目录（角色与场景）">目录</button>
         <button class="clean-top-btn" id="cleanInspectorBtn" type="button" title="打开场景信息面板">场景信息</button>
-        <button class="clean-top-btn" id="topCreatorBtn" type="button" title="打开设定师：成团、角色、世界、场景、小说与考证">设定师</button>
+        <button class="clean-top-btn" id="topCreatorBtn" type="button" title="打开创作工作台（助手里的设定师）：成团、角色、世界、场景、小说与考证">创作</button>
+        <button class="tb-btn reading-btn" id="readingBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="readingPopover" title="阅读设置：字号、行距与版心宽度">Aa</button>
         <button class="tb-btn" id="panelMenuBtn" type="button" title="更多工具" aria-expanded="false" aria-controls="backstageMenu">更多</button>
         <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="Agent 已停靠在右侧" aria-expanded="true"><span class="agent-entry-dot" aria-hidden="true"></span>助手<span class="agent-entry-extra"> 在线</span></a>
         <div class="backstage-menu" id="backstageMenu" hidden role="group" aria-label="更多工具">
@@ -71,11 +72,43 @@
             <div class="menu-actions">
               <button type="button" data-studio-onboard="show" title="打开三步上手指南"><span>开演指南</span><small>三步上手：选角色、写一句、问助手</small></button>
               <button type="button" data-open-capabilities title="看看次元世界现在能做什么"><span>能力速览</span><small>群聊、小说导入、记忆、分支与本地数据</small></button>
-              <button id="compactCreatorBtn" class="menu-creator-only" type="button" title="打开设定师"><span>设定师</span><small>成团、角色、世界、小说与考证</small></button>
+              <button id="compactCreatorBtn" class="menu-creator-only" type="button" title="打开创作工作台（助手里的设定师）"><span>创作</span><small>助手里的设定师：成团、世界、小说与考证</small></button>
               <button id="interBtn" type="button" aria-haspopup="dialog" title="回看、书签、时间线与分支"><span>幕间</span><small>回看、书签、时间线与分支</small></button>
-              <button type="button" id="topMoreBtn" title="导入导出、备份与数据管理"><span>数据管理</span><small>导入导出、备份与数据</small></button>
+              <button type="button" id="topMoreBtn" title="导入导出、备份与数据管理"><span>数据管理</span><small>世界包、导出、备份与本地数据</small></button>
             </div>
           </section>
+        </div>
+        <div class="reading-popover" id="readingPopover" hidden role="dialog" aria-label="阅读设置">
+          <div class="reading-popover-head"><b>阅读设置</b><span>只保存在这台设备</span></div>
+          <div class="reading-group">
+            <span class="reading-label">字号</span>
+            <div class="reading-seg" role="group" aria-label="正文字号">
+              <button type="button" data-reading-key="font" data-reading-value="small" aria-pressed="false">小</button>
+              <button type="button" data-reading-key="font" data-reading-value="medium" aria-pressed="false">中</button>
+              <button type="button" data-reading-key="font" data-reading-value="large" aria-pressed="false">大</button>
+            </div>
+          </div>
+          <div class="reading-group">
+            <span class="reading-label">行距</span>
+            <div class="reading-seg" role="group" aria-label="正文行距">
+              <button type="button" data-reading-key="line" data-reading-value="tight" aria-pressed="false">紧</button>
+              <button type="button" data-reading-key="line" data-reading-value="normal" aria-pressed="false">适中</button>
+              <button type="button" data-reading-key="line" data-reading-value="loose" aria-pressed="false">松</button>
+            </div>
+          </div>
+          <div class="reading-group">
+            <span class="reading-label">版心</span>
+            <div class="reading-seg" role="group" aria-label="正文版心宽度">
+              <button type="button" data-reading-key="width" data-reading-value="narrow" aria-pressed="false">聚焦</button>
+              <button type="button" data-reading-key="width" data-reading-value="standard" aria-pressed="false">舒适</button>
+              <button type="button" data-reading-key="width" data-reading-value="wide" aria-pressed="false">铺满</button>
+            </div>
+          </div>
+          <div class="reading-preview"><span>正文预览</span><p>夜色落在窗外，故事正好从这一句开始。</p></div>
+          <div class="reading-popover-foot">
+            <span>只影响舞台正文显示</span>
+            <button type="button" class="reading-reset" data-reading-reset>恢复默认</button>
+          </div>
         </div>
             </div>
       </header>
@@ -153,7 +186,7 @@
           <li><b>2</b> 下方写一句动作或对白</li>
           <li><b>3</b> 右侧助手帮你续写、整理记忆</li>
         </ol>
-        <button class="studio-onboard-cta" type="button" data-studio-onboard="creator">从设定师开局</button>
+        <button class="studio-onboard-cta" type="button" data-studio-onboard="creator">让助手创作开局</button>
         <button class="studio-onboard-dismiss" type="button" data-studio-onboard="dismiss">知道了</button>
       </section>
 
@@ -214,6 +247,14 @@
             </button>
           </div>
         </div>
+        <div class="voice-hud" id="voiceHud" hidden role="status" aria-live="polite">
+          <span class="voice-hud-orb" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <div class="voice-hud-copy">
+            <div class="voice-hud-line"><b id="voiceHudTitle">正在聆听</b><span id="voiceHudDetail">说完停顿约 1 秒自动发送</span></div>
+            <p class="voice-hud-transcript" id="voiceHudTranscript" hidden></p>
+          </div>
+          <button class="voice-hud-stop" id="voiceHudStopBtn" type="button">停止语音</button>
+        </div>
       </div>
       <section class="studio-ledger" aria-label="场记带">
         <div class="studio-ledger-head">
@@ -221,7 +262,7 @@
             <button class="on" type="button" data-studio-inspector-tab="scene">场景信息 · 四页</button>
             <button type="button" data-studio-settings-tab="character">本场设置 · 六页</button>
             <button type="button" data-studio-proxy="#deckRail [data-deck-rail='admin']">后台 · 制作委员会</button>
-            <button type="button" data-studio-proxy="#topCreatorBtn">设定师 · 草稿箱</button>
+            <button type="button" data-studio-proxy="#topCreatorBtn">创作 · 草稿箱</button>
             <button type="button" data-studio-inter-tab="branch">幕间 · 历史与分支</button>
           </div>
           <span class="studio-ledger-note">只改本会话 · 草稿采用后才落盘</span>
@@ -283,7 +324,7 @@
           </article>
 
           <article class="studio-lcard">
-            <h4>设定师 <small>草稿箱</small></h4>
+            <h4>设定师 <small>助手 · 草稿箱</small></h4>
             <div class="studio-ltabs">
               <button type="button" data-studio-creator="ensemble">成团</button>
               <button class="on" type="button" data-studio-creator="character">角色</button>
@@ -335,7 +376,7 @@
               <b>还没有场景可以查看</b>
               <span>先在左侧选择一个角色并开场，这里会汇总地点、记忆、世界书和上下文占用。</span>
               <div class="clean-insp-empty-actions">
-                <button type="button" data-studio-onboard="creator">让设定师生成第一幕</button>
+                <button type="button" data-studio-onboard="creator">让助手生成第一幕</button>
                 <button type="button" id="cleanInspBackBtn">回到舞台</button>
               </div>
             </div>
@@ -386,8 +427,8 @@
           </aside>
           <div class="clean-insp-scrim" id="cleanInspScrim" hidden></div>
         </div>
-        <section class="agent-stage agent-page" id="agentStage" hidden aria-label="Agent 工作台"></section>
-        <button class="deck-agent-stub" id="deckAgentStub" type="button" title="展开 Agent 窗口" aria-label="展开 Agent 窗口"><span>Agent</span></button>
+        <section class="agent-stage agent-page" id="agentStage" hidden aria-label="助手工作台"></section>
+        <button class="deck-agent-stub" id="deckAgentStub" type="button" title="展开助手窗口" aria-label="展开助手窗口"><span>助手</span></button>
       </div>
 
     </div>
@@ -453,8 +494,8 @@
             <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg>
           </button>
         </div>
-        <a class="stage-nav-agent" id="drawerAgentBtn" href="./?agent=1" title="打开 Agent 工作台">
-          <span>Agent 工作台</span><span>打开 →</span>
+        <a class="stage-nav-agent" id="drawerAgentBtn" href="./?agent=1" title="打开助手工作台">
+          <span>助手 · 创作与整理</span><span>打开 →</span>
         </a>
       </div>
     </aside>
@@ -754,15 +795,15 @@
     </aside>
 
     
-    <aside class="creator" id="creatorPanel" aria-label="设定师" aria-hidden="true" inert>
+    <aside class="creator" id="creatorPanel" aria-label="创作工作台 · 设定师" aria-hidden="true" inert>
       <div class="creator-head">
         <div class="creator-head-main">
-          <div class="creator-workspace-name">设定师</div>
-          <div class="creator-scope">世界观 · 角色 · 场景 · 考证，草稿采用后才落盘</div>
+          <div class="creator-workspace-name">助手 · 设定师</div>
+          <div class="creator-scope">创作工作台：世界 · 角色 · 场景 · 小说 · 考证，草稿采用后才落盘</div>
         </div>
-        <button class="icon-btn" id="creatorCloseBtn" type="button" aria-label="收起设定师">×</button>
+        <button class="icon-btn" id="creatorCloseBtn" type="button" aria-label="收起创作工作台">×</button>
       </div>
-      <div class="creator-tabs" id="creatorTabs" role="tablist" aria-label="设定师工作面">
+      <div class="creator-tabs" id="creatorTabs" role="tablist" aria-label="创作工作台">
         <button class="on" data-kind="ensemble" role="tab" type="button">成团</button>
         <button data-kind="character" role="tab" type="button">角色</button>
         <button data-kind="world" role="tab" type="button">世界</button>
@@ -770,17 +811,18 @@
         <button data-kind="novel" role="tab" type="button">小说</button>
         <button data-kind="research" role="tab" type="button">考证</button>
       </div>
-      <div class="creator-hint">生成和导入先出草稿，确认后才落盘。</div>
+      <div class="creator-hint">设定师是助手里的结构化创作：生成和导入先出草稿，确认后才落盘。</div>
       <div class="creator-scroll" id="creatorThread">
-        <div class="creator-empty"><b>先定世界，再定人，最后开第一幕。</b>生成世界观、角色和场景，或导入一章小说拆成可开演的设定；要查人物、地点、年代和术语，就切到「考证」。生成和导入都先出草稿，采用后才写入项目。
+        <div class="creator-empty"><b>先定世界，再定人，最后开第一幕。</b>让助手里的设定师生成世界观、角色和场景，或导入一章小说拆成可开演的设定；要查人物、地点、年代和术语，就切到「考证」。生成和导入都先出草稿，采用后才写入项目。
           <div class="creator-templates" data-ensemble-templates>
-            <div class="creator-templates-head"><b>没想好？点一个题材模板</b><span>填进下方输入框，可改完再点「生成一组」</span></div>
+            <div class="creator-templates-head"><b>没想好？先逛示例世界，或点一个题材模板</b><span>示例世界免生成直接演；模板会填进下方输入框，可改完再点「生成一组」</span></div>
             <div class="creator-template-grid">
               <button type="button" data-ensemble-template="snow"><b>雪原旅店</b><small>悬疑群像 · 封闭空间</small></button>
               <button type="button" data-ensemble-template="rain"><b>雨夜书店</b><small>都市奇谈 · 命运相遇</small></button>
               <button type="button" data-ensemble-template="train"><b>午夜列车</b><small>奇幻冒险 · 旅途困局</small></button>
               <button type="button" data-ensemble-template="academy"><b>雾港学院</b><small>校园悬疑 · 被抹去的一届</small></button>
             </div>
+            <button class="creator-template-all" type="button" data-open-library="worlds">浏览 8 个示例世界与全部模板 →</button>
           </div>
         </div>
       </div>

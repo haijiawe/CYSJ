@@ -17,6 +17,7 @@ import { loadChat, loadRecentChats, toggleHiddenChat } from "./chats.ts";
 import { renderQuickStrip } from "./render.ts";
 import { closeModal, openModal } from "./modal.ts";
 import { askConfirm, askText } from "./dialogs.ts";
+import { exportWorldPackage, importWorldPackageFile } from "./world-package.ts";
 import type { Persona } from "./types.ts";
 
 interface BackupRecord {
@@ -215,6 +216,12 @@ export function openDataModal() {
     ["场景", state.scenes.length],
     ["群像", state.groups.length],
   ];
+  const worldNames = (state.worlds || [])
+    .map((item: { name?: string }) => String(item.name || "").trim())
+    .filter(Boolean);
+  const selectedWorld = worldNames.includes(state.activeWorld) ? state.activeWorld : (worldNames[0] || "");
+  const dataDir = String((state.server as { data_dir?: string } | null)?.data_dir || "").trim();
+  const worldOptions = worldNames.map((name) => `<option value="${escapeAttr(name)}" ${name === selectedWorld ? "selected" : ""}>${escapeHtml(name)}</option>`).join("");
   openModal({
     title: "本地数据与备份",
     body: `
@@ -222,9 +229,26 @@ export function openDataModal() {
           <div class="data-trust-head"><span class="data-trust-kicker">本地优先</span><strong>内容只保存在这台电脑</strong></div>
           <p>角色卡、聊天、记忆和世界书都保存在本机数据目录；备份与导出由你亲手保存，不经过云端。</p>
           <div class="data-trust-stats">${localStats.map(([label, count]) => `<span><b>${count}</b>${label}</span>`).join("")}</div>
+          <div class="data-path-row">
+            <div class="data-path-copy"><span>本机数据位置</span><code id="dataDirPath">${escapeHtml(dataDir || "正在读取…")}</code></div>
+            <button type="button" class="ghost-btn data-copy-path" id="dataCopyPathBtn" ${dataDir ? "" : "disabled"}>复制路径</button>
+          </div>
         </div>
+        <section class="data-section data-worldpack">
+          <div class="data-section-head"><h3>世界包</h3><span class="data-kicker">推荐迁移</span></div>
+          <p>把一个世界的世界书、绑定角色卡与群像设定打成一包；不含聊天记录。导入时自动换新名，不覆盖已有世界或角色。</p>
+          <div class="data-worldpack-row">
+            <label class="data-worldpack-select"><span>选择世界</span><select id="dataWorldPackSelect" ${worldOptions ? "" : "disabled"}>${worldOptions || '<option value="">还没有世界书</option>'}</select></label>
+            <div class="data-worldpack-actions">
+              <button type="button" class="ghost-btn data-primary" id="dataWorldPackExportBtn" ${worldOptions ? "" : "disabled"}>导出世界包</button>
+              <button type="button" class="ghost-btn" id="dataWorldPackImportBtn">导入世界包</button>
+            </div>
+          </div>
+          <input type="file" id="dataWorldPackFile" accept=".json,application/json" hidden>
+          <div class="data-worldpack-foot">适合把一整套设定分享给朋友，或搬到另一台电脑；换机整库迁移仍可用下面的「备份与恢复」。</div>
+        </section>
         <section class="data-section">
-          <h3>备份与恢复</h3>
+          <div class="data-section-head"><h3>备份与恢复</h3><span class="data-kicker">整库</span></div>
           <p>整库备份包含角色、聊天、记忆和世界书，不含旧备份；恢复会覆盖当前数据，但会先自动留一份安全备份。</p>
           <div class="chat-action-row">
             <button type="button" class="ghost-btn" id="dataBackupBtn">创建备份</button>
@@ -232,8 +256,8 @@ export function openDataModal() {
           </div>
         </section>
         <section class="data-section">
-          <h3>导出与迁移</h3>
-          <p>导出文件直接下载到浏览器下载目录；导入聊天默认不覆盖已有会话。换一台电脑时，用整库备份或这些导出文件迁移即可。</p>
+          <h3>单个文件导出与迁移</h3>
+          <p>导出文件直接下载到浏览器下载目录；导入聊天默认不覆盖已有会话。只想带一个世界走，优先用上面的「世界包」。</p>
           <div class="chat-action-row">
             <button type="button" class="ghost-btn" id="dataExportChatBtn" ${hasChat ? "" : "disabled"}>导出当前会话 JSONL</button>
             <button type="button" class="ghost-btn" id="dataImportChatBtn" ${hasCharacter ? "" : "disabled"}>导入聊天到新会话</button>
@@ -252,6 +276,72 @@ export function openDataModal() {
         </section>`,
     confirmText: "关闭",
     onOpen: () => {
+      const pathEl = $("#dataDirPath");
+      const copyPathBtn = $<HTMLButtonElement>("#dataCopyPathBtn");
+      const bindPath = (dir: string) => {
+        const value = dir.trim();
+        if (pathEl) pathEl.textContent = value || "当前实例未返回数据目录";
+        if (!copyPathBtn) return;
+        copyPathBtn.disabled = !value;
+        copyPathBtn.onclick = async () => {
+          if (!value) return;
+          try {
+            await navigator.clipboard.writeText(value);
+            toast("数据位置已复制");
+          } catch {
+            toast("复制失败，请手动选择路径", true);
+          }
+        };
+      };
+      if (dataDir) bindPath(dataDir);
+      else {
+        getJSON<{ data_dir?: string }>("api/server")
+          .then((info) => bindPath(String(info?.data_dir || "")))
+          .catch(() => bindPath(""));
+      }
+
+      const packSelect = $<HTMLSelectElement>("#dataWorldPackSelect");
+      const packExportBtn = $<HTMLButtonElement>("#dataWorldPackExportBtn");
+      const packImportBtn = $<HTMLButtonElement>("#dataWorldPackImportBtn");
+      const packFile = $<HTMLInputElement>("#dataWorldPackFile");
+      packExportBtn?.addEventListener("click", async () => {
+        const worldName = packSelect?.value || "";
+        if (!worldName) return;
+        packExportBtn.disabled = true;
+        packExportBtn.textContent = "正在打包…";
+        try {
+          await exportWorldPackage(worldName);
+        } catch (err: unknown) {
+          toast(`导出世界包失败：${errorMessage(err)}`, true);
+        } finally {
+          packExportBtn.disabled = false;
+          packExportBtn.textContent = "导出世界包";
+        }
+      });
+      packImportBtn?.addEventListener("click", () => packFile?.click());
+      packFile?.addEventListener("change", async () => {
+        const file = packFile.files?.[0];
+        packFile.value = "";
+        if (!file) return;
+        if (packImportBtn) {
+          packImportBtn.disabled = true;
+          packImportBtn.textContent = "正在导入…";
+        }
+        try {
+          const summary = await importWorldPackageFile(file);
+          closeModal(true);
+          const reused = summary.reusedCharacters ? ` · 复用 ${summary.reusedCharacters} 位已有角色` : "";
+          const skipped = summary.skippedGroups ? ` · 跳过 ${summary.skippedGroups} 个群像` : "";
+          toast(`世界包已导入为「${summary.worldName}」：${summary.entries} 条世界书 · 新增 ${summary.characters} 位角色${reused} · ${summary.groups} 个群像${skipped}`);
+        } catch (err: unknown) {
+          toast(`导入世界包失败：${errorMessage(err)}`, true);
+          if (packImportBtn) {
+            packImportBtn.disabled = false;
+            packImportBtn.textContent = "导入世界包";
+          }
+        }
+      });
+
       $("#dataBackupBtn").addEventListener("click", createBackupNow);
       $("#dataBackupListBtn").addEventListener("click", openBackupList);
       $("#dataExportChatBtn").addEventListener("click", () => {
