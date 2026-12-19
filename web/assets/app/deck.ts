@@ -210,7 +210,6 @@ const DECK_COMMANDS: DeckCommand[] = [
     (document.getElementById("studioOnboard") as HTMLElement | null)?.removeAttribute("hidden");
   } },
   { label: "打开 / 收起 Agent 窗口", hint: "工具、审批、运行轨迹", group: "Agent", run: () => (($("#agentStage") as HTMLElement | null)?.hidden ? openAgentWindow() : click("#agentBtn")) },
-  { label: "打开本场目录", hint: "场景、出场人物、对话列表", group: "导航", run: () => toggleCast(true) },
   { label: "新建对话", hint: "为当前场景开一条新会话", group: "会话", run: () => { click("#newChatBtn"); } },
   { label: "世界书面板", hint: "当前会话世界书与扫描参数", group: "设定", run: () => openPanelTab("world") },
   { label: "编辑世界书条目", hint: "打开世界书编辑器", group: "设定", run: openWorldEditor },
