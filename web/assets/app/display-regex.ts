@@ -55,7 +55,18 @@ export function applyDisplayRules(text: string, isUser: boolean, isNarrator = fa
   return out;
 }
 
+/** 清理模型误写进正文的表情工具伪标签，例如 `<expression_pick>neutral</expression_pick>`。 */
+function stripPseudoExpressionTags(text: string): string {
+  if (!/<expression/i.test(text)) return text;
+  return text
+    .replace(/<expression(?:[_.-]?(?:pick|emotion))?(?:\s[^>]*)?>[\s\S]*?<\/expression(?:[_.-]?(?:pick|emotion))?\s*>/gi, "")
+    .replace(/<\/?expression(?:[_.-]?(?:pick|emotion))?(?:\s[^>]*)?\/?>/gi, "")
+    .trim();
+}
+
 /** 渲染用文本：原文再过一遍显示正则。编辑框、复制、保存仍走 `messageText`。 */
 export function displayText(msg: ChatMessage | null | undefined): string {
-  return applyDisplayRules(messageText(msg), !!msg?.is_user, msg?.extra?.narrator === true);
+  const raw = messageText(msg);
+  const text = msg?.is_user ? raw : stripPseudoExpressionTags(raw);
+  return applyDisplayRules(text, !!msg?.is_user, msg?.extra?.narrator === true);
 }

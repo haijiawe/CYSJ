@@ -458,6 +458,26 @@ pub(crate) async fn generate_group(
     }
 
     let mut chat_request = state.engine.chat_request_for(&build);
+    // 群聊也要认角色自己配的模型和思路强度，和单聊保持一致；没配才回落全局。
+    // 之前这里直接吃全局默认，角色卡上的 model / reasoning_effort 在群聊里失效。
+    if let Ok(actor) = state.engine.store.load_actor(&speaker_id) {
+        if let Some(model) = actor
+            .model
+            .clone()
+            .map(|model| model.trim().to_string())
+            .filter(|model| !model.is_empty())
+        {
+            chat_request.model = model;
+        }
+        if let Some(effort) = actor
+            .reasoning_effort
+            .clone()
+            .map(|effort| effort.trim().to_string())
+            .filter(|effort| !effort.is_empty())
+        {
+            chat_request.reasoning_effort = Some(effort);
+        }
+    }
     super::expression::apply_expression_tool(&mut chat_request);
     let engine = state.engine.clone();
     let auto_extract = state
@@ -493,6 +513,7 @@ pub(crate) async fn generate_group(
         // 第二次给更大的 token 预算；两次都没有正文才向客户端报错。
         let mut attempt: i32 = 0;
         let mut expression_emotion: Option<String> = None;
+        let mut reasoning_parts: Vec<String> = Vec::new();
         let mut tool_rounds = 0;
         let mut tool_fallback = false;
         let (reply, text) = loop {
@@ -519,9 +540,15 @@ pub(crate) async fn generate_group(
             };
 
             // 取消、上游报错、客户端断开：和单聊走同一条 pump，语义只有一份。
-            let Some(reply) = pump(&mut stream, &tx).await else {
+            let Some(mut reply) = pump(&mut stream, &tx).await else {
                 return;
             };
+            let (clean_text, pseudo_emotion) =
+                super::expression::strip_pseudo_expression_tags(&reply.text);
+            if pseudo_emotion.is_some() && expression_emotion.is_none() {
+                expression_emotion = pseudo_emotion.map(str::to_string);
+            }
+            reply.text = clean_text;
             if !reply.tool_calls.is_empty() && tool_rounds < 2 {
                 tool_rounds += 1;
                 super::expression::handle_expression_tool_calls(
@@ -530,6 +557,9 @@ pub(crate) async fn generate_group(
                     &mut expression_emotion,
                 );
                 if reply.text.trim().is_empty() {
+                    if !reply.reasoning.trim().is_empty() {
+                        reasoning_parts.push(std::mem::take(&mut reply.reasoning));
+                    }
                     attempt = attempt.saturating_sub(1);
                     continue;
                 }
@@ -549,6 +579,9 @@ pub(crate) async fn generate_group(
                     next_max_tokens = chat_request.max_tokens.unwrap_or_default(),
                     "群聊上游只返回推理或空正文，自动重试一次"
                 );
+                if !reply.reasoning.trim().is_empty() {
+                    reasoning_parts.push(std::mem::take(&mut reply.reasoning));
+                }
                 continue;
             }
             let message = if reply.reasoning.trim().is_empty() {
@@ -568,8 +601,18 @@ pub(crate) async fn generate_group(
         let Reply {
             reasoning, usage, ..
         } = reply;
+        let combined_reasoning = if reasoning_parts.is_empty() {
+            reasoning
+        } else if reasoning.trim().is_empty() {
+            reasoning_parts.join("\n\n")
+        } else {
+            let mut joined = reasoning_parts.join("\n\n");
+            joined.push_str("\n\n");
+            joined.push_str(&reasoning);
+            joined
+        };
         // 推理文本走 target = reasoning 的正则与角色卡 placement 6 脚本。
-        let reasoning = finalize_reasoning(&rules, &card_regex, &reasoning);
+        let reasoning = finalize_reasoning(&rules, &card_regex, &combined_reasoning);
         let turn = GroupTurn {
             group_id: &group_id,
             chat_id: &chat_id,

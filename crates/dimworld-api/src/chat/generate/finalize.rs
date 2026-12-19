@@ -5,6 +5,7 @@ use super::*;
 /// 上游正文落地前的统一清洗：去掉混进正文的推理块 → 全局正则 → 角色卡脚本 → 去掉开头的角色名前缀。
 pub(crate) fn finalize_text(rules: &[RegexRule], card: &CharacterCard, text: &str) -> String {
     let text = strip_think_blocks(text);
+    let (text, _) = dimworld_core::expression::strip_pseudo_expression_tags(&text);
     let text = apply_regex_rules(rules, &text, RegexTarget::Assistant);
     let text = apply_character_regex_scripts(card, &text, RegexTarget::Assistant);
     strip_leading_assistant_tag(&text)

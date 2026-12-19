@@ -17,6 +17,7 @@ pub(crate) async fn run_generation(
     let mut novel_retry = false;
     let mut leak_retry = false;
     let mut expression_emotion: Option<String> = None;
+    let mut reasoning_parts: Vec<String> = Vec::new();
     let mut tool_rounds = 0;
     let mut tool_fallback = false;
     let (reply, text) = loop {
@@ -59,9 +60,17 @@ pub(crate) async fn run_generation(
             }
         };
 
-        let Some(reply) = pump(&mut stream, &tx).await else {
+        let Some(mut reply) = pump(&mut stream, &tx).await else {
             return;
         };
+        // 有的模型不走原生工具调用，会把表情工具写成正文标签；先从正文里
+        // 清掉，并把标签里的情绪当作工具结果，避免标签漏给用户。
+        let (clean_text, pseudo_emotion) =
+            super::expression::strip_pseudo_expression_tags(&reply.text);
+        if pseudo_emotion.is_some() && expression_emotion.is_none() {
+            expression_emotion = pseudo_emotion.map(str::to_string);
+        }
+        reply.text = clean_text;
         if !reply.tool_calls.is_empty()
             && tool_rounds < 2
             && matches!(
@@ -77,7 +86,10 @@ pub(crate) async fn run_generation(
             );
             if reply.text.trim().is_empty() {
                 // 模型这一轮只调用了表情工具；把结果塞回历史后继续写正文。
-                // 工具往返不占空正文重试次数。
+                // 工具往返不占空正文重试次数；这一轮的思考不能跟着丢掉。
+                if !reply.reasoning.trim().is_empty() {
+                    reasoning_parts.push(std::mem::take(&mut reply.reasoning));
+                }
                 attempt = attempt.saturating_sub(1);
                 continue;
             }
@@ -105,6 +117,9 @@ pub(crate) async fn run_generation(
                     "上游只返回推理或空正文，自动重试一次"
                 );
                 dimworld_agent::metrics::bump("chat.generate.retry.empty_text");
+                if !reply.reasoning.trim().is_empty() {
+                    reasoning_parts.push(std::mem::take(&mut reply.reasoning));
+                }
                 continue;
             }
             let message = if matches!(generation.finish, FinishMode::Discard) {
@@ -140,6 +155,9 @@ pub(crate) async fn run_generation(
                 ));
                 tracing::warn!(?leaks, attempt, "正文混入英文碎片，重试一次");
                 dimworld_agent::metrics::bump("chat.generate.retry.latin_leak");
+                if !reply.reasoning.trim().is_empty() {
+                    reasoning_parts.push(std::mem::take(&mut reply.reasoning));
+                }
                 continue;
             }
             tracing::warn!(?leaks, attempt, "重试后仍有英文碎片，按原文落盘");
@@ -164,15 +182,32 @@ pub(crate) async fn run_generation(
                     "小说回合缺选项或结尾截断，自动重试一次"
                 );
                 dimworld_agent::metrics::bump("chat.generate.retry.novel_incomplete");
+                if !reply.reasoning.trim().is_empty() {
+                    reasoning_parts.push(std::mem::take(&mut reply.reasoning));
+                }
                 continue;
             }
         }
         break (reply, text);
     };
+    let combined_reasoning = if reasoning_parts.is_empty() {
+        reply.reasoning.clone()
+    } else if reply.reasoning.trim().is_empty() {
+        reasoning_parts.join("\n\n")
+    } else {
+        let mut joined = reasoning_parts.join("\n\n");
+        joined.push_str("\n\n");
+        joined.push_str(&reply.reasoning);
+        joined
+    };
     let mut reasoning = match generation.finish {
         // 代写不落盘，推理只用于日志，不做正则清洗。
-        FinishMode::Discard => reply.reasoning,
-        _ => finalize_reasoning(&generation.regex_rules, &generation.card, &reply.reasoning),
+        FinishMode::Discard => combined_reasoning,
+        _ => finalize_reasoning(
+            &generation.regex_rules,
+            &generation.card,
+            &combined_reasoning,
+        ),
     };
     let advance_world_info = matches!(
         &generation.finish,

@@ -134,6 +134,83 @@ pub fn handle_expression_tool_calls(
     true
 }
 
+/// 清洗模型把表情工具写成正文标签的伪调用，例如
+/// `<expression_pick>neutral</expression_pick>`。返回清理后的正文和标签里
+/// 携带的情绪；支持属性写法 `<expression_pick emotion="smile">`。
+pub fn strip_pseudo_expression_tags(text: &str) -> (String, Option<&'static str>) {
+    if !text.to_ascii_lowercase().contains("<expression") {
+        return (text.to_string(), None);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut emotion: Option<&'static str> = None;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let Some(start) = lower.find("<expression") else {
+            out.push_str(rest);
+            break;
+        };
+        let after = &rest[start..];
+        let Some(open_end) = after.find('>') else {
+            out.push_str(rest);
+            break;
+        };
+        let open_tag = &after[..=open_end];
+        let open_lower = open_tag.to_ascii_lowercase();
+        let head_end = open_lower
+            .find(|ch: char| ch.is_whitespace() || ch == '>')
+            .unwrap_or(open_lower.len());
+        let tag_name = &open_lower[..head_end];
+        let is_tool_tag = tag_name == "<expression"
+            || tag_name.starts_with("<expression_")
+            || tag_name.starts_with("<expression.")
+            || tag_name.starts_with("<expression-");
+        if !is_tool_tag {
+            let keep_to = start + open_end + 1;
+            out.push_str(&rest[..keep_to]);
+            rest = &rest[keep_to..];
+            continue;
+        }
+        out.push_str(&rest[..start]);
+        let body = &after[open_end + 1..];
+        let body_lower = body.to_ascii_lowercase();
+        let (inner, next) = if let Some(close_pos) = body_lower.find("</expression") {
+            let close_tail = &body[close_pos..];
+            let skip = close_tail.find('>').map(|index| index + 1).unwrap_or(close_tail.len());
+            (&body[..close_pos], &close_tail[skip..])
+        } else {
+            ("", body)
+        };
+        if emotion.is_none() {
+            let candidate = inner.trim();
+            emotion = parse_expression_emotion(candidate)
+                .or_else(|| emotion_from_tag_attributes(open_tag));
+        }
+        rest = next;
+    }
+    (out.trim().to_string(), emotion)
+}
+
+fn emotion_from_tag_attributes(tag: &str) -> Option<&'static str> {
+    let lower = tag.to_ascii_lowercase();
+    let key = lower.find("emotion")?;
+    let after_key = &tag[key + "emotion".len()..];
+    let eq = after_key.find('=')?;
+    let value_part = after_key[eq + 1..].trim_start();
+    let quote = value_part.chars().next()?;
+    let value = if quote == '"' || quote == '\'' {
+        let tail = &value_part[quote.len_utf8()..];
+        let end = tail.find(quote)?;
+        &tail[..end]
+    } else {
+        let end = value_part
+            .find(|ch: char| ch.is_whitespace() || ch == '>' || ch == '/')
+            .unwrap_or(value_part.len());
+        &value_part[..end]
+    };
+    parse_expression_emotion(value)
+}
+
 /// 把流式返回的工具调用片段按 index 合并成完整调用。
 pub fn merge_tool_call(list: &mut Vec<ChatToolCall>, delta: ChatToolCall) {
     if let Some(existing) = list.iter_mut().find(|call| call.index == delta.index) {
@@ -166,6 +243,24 @@ mod tests {
         assert_eq!(parse_expression_emotion("EXCITED"), Some("excited"));
         assert_eq!(parse_expression_emotion(""), None);
         assert_eq!(parse_expression_emotion(r#"{"emotion":"nope"}"#), None);
+    }
+
+    #[test]
+    fn strips_pseudo_expression_tags_from_body() {
+        let (text, emotion) =
+            strip_pseudo_expression_tags("<expression_pick>neutral</expression_pick>\n\n（侧身挤过）");
+        assert_eq!(text, "（侧身挤过）");
+        assert_eq!(emotion, Some("neutral"));
+
+        let (text, emotion) =
+            strip_pseudo_expression_tags("先看看<expression_pick emotion=\"smile\">。</expression_pick>嗯");
+        assert_eq!(text, "先看看 嗯".replace(' ', ""));
+        assert_eq!(emotion, Some("smile"));
+
+        // 普通正文不受影响。
+        let (text, emotion) = strip_pseudo_expression_tags("普通的一行正文");
+        assert_eq!(text, "普通的一行正文");
+        assert_eq!(emotion, None);
     }
 
     #[test]
