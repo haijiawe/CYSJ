@@ -8,6 +8,7 @@ impl Store {
             root: root.into(),
             usage_lock: Arc::new(Mutex::new(())),
             memory_lock: Arc::new(Mutex::new(())),
+            memory_vector_lock: Arc::new(Mutex::new(())),
             search_cache: Arc::new(Mutex::new(ChatTextCache::default())),
             messages: Arc::new(RwLock::new(None)),
         };

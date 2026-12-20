@@ -3,6 +3,8 @@
 use crate::clock::{idle_duration_label, next_roll_nonce};
 use crate::*;
 
+const RELATIONSHIP_LOG_PROMPT_LIMIT: usize = 6;
+
 impl Engine {
     pub fn new(store: Store, model: Arc<dyn ModelPort>, config: EngineConfig) -> Self {
         Self {
@@ -367,6 +369,21 @@ impl Engine {
             scene_block.push_str("【角色认知】\n");
             scene_block.push_str(&lines);
         }
+        if settings.relationship_log_in_prompt {
+            let lines = self.relationship_log_prompt_lines(
+                chat,
+                character_id,
+                &effective_character.name,
+                &settings.user_name,
+            );
+            if !lines.is_empty() {
+                if !scene_block.is_empty() {
+                    scene_block.push_str("\n\n");
+                }
+                scene_block.push_str("【最近关系变化】\n");
+                scene_block.push_str(&lines.join("\n"));
+            }
+        }
         if !scene_block.is_empty() {
             let scenario = effective_character.scenario.trim_end();
             let scene_block = clip_chars(&scene_block, 6000);
@@ -555,5 +572,104 @@ impl Engine {
             settings,
             memory: memory.clone(),
         })
+    }
+
+    /// 只把「当前发言角色自己作为 actor」的最近关系变化渲染成提示词行。
+    /// 群聊里其他角色对其他角色的关系变化属于私有认知，不在这里泄露。
+    fn relationship_log_prompt_lines(
+        &self,
+        chat: &ChatFile,
+        character_id: &str,
+        character_name: &str,
+        user_name: &str,
+    ) -> Vec<String> {
+        let changes = chat.relationship_log();
+        changes
+            .iter()
+            .rev()
+            .filter(|change| change.actor_id.trim() == character_id.trim())
+            .take(RELATIONSHIP_LOG_PROMPT_LIMIT)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(|change| {
+                let target = self.relationship_target_name(
+                    &change.target_id,
+                    character_id,
+                    character_name,
+                    user_name,
+                );
+                let after = change.after_trust.clamp(-100, 100);
+                let before = change.before_trust.clamp(-100, 100);
+                let attitude = change.after_attitude.trim();
+                match change.kind.as_str() {
+                    "formed" => {
+                        if attitude.is_empty() {
+                            format!("- 对{target}：新形成认知，信任 {after}/100")
+                        } else {
+                            format!("- 对{target}：新形成认知，信任 {after}/100，态度：{attitude}")
+                        }
+                    }
+                    "removed" => {
+                        format!("- 对{target}：不再保留旧认知（原信任 {before}/100）")
+                    }
+                    _ => {
+                        if change.trust_delta != 0 {
+                            let delta = if change.trust_delta > 0 {
+                                format!("+{}", change.trust_delta)
+                            } else {
+                                change.trust_delta.to_string()
+                            };
+                            let mut line =
+                                format!("- 对{target}：信任 {before}→{after}（{delta}）");
+                            if !attitude.is_empty() {
+                                line.push_str(&format!("，态度：{attitude}"));
+                            }
+                            line
+                        } else if !attitude.is_empty() && attitude != change.before_attitude.trim()
+                        {
+                            format!("- 对{target}：态度更新为 {attitude}")
+                        } else {
+                            format!("- 对{target}：认知更新")
+                        }
+                    }
+                }
+            })
+            .collect()
+    }
+
+    fn relationship_target_name(
+        &self,
+        target_id: &str,
+        character_id: &str,
+        character_name: &str,
+        user_name: &str,
+    ) -> String {
+        let target_id = target_id.trim();
+        if target_id.is_empty() {
+            return "对方".into();
+        }
+        if target_id == character_id {
+            return character_name.trim().to_string();
+        }
+        if target_id.eq_ignore_ascii_case("user") || target_id.eq_ignore_ascii_case("player") {
+            let user_name = user_name.trim();
+            return if user_name.is_empty() {
+                "玩家".into()
+            } else {
+                user_name.to_string()
+            };
+        }
+        if let Ok(card) = self.store.load_character(target_id)
+            && !card.name.trim().is_empty()
+        {
+            return card.name.trim().to_string();
+        }
+        if let Ok(actor) = self.store.load_actor(target_id)
+            && !actor.display_name.trim().is_empty()
+        {
+            return actor.display_name.trim().to_string();
+        }
+        target_id.to_string()
     }
 }

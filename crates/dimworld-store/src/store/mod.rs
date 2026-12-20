@@ -12,5 +12,6 @@ mod groups;
 mod layout;
 mod memory;
 mod novels;
+pub use memory::MemoryVectorEntry;
 mod settings;
 mod usage;

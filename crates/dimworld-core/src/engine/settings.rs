@@ -105,6 +105,7 @@ impl Engine {
                 .or_else(|| preset.instruct.clone())
                 .unwrap_or_default(),
             vector_memory_enabled: overrides.vector_memory_enabled.unwrap_or(true),
+            relationship_log_in_prompt: overrides.relationship_log_in_prompt.unwrap_or(false),
         }
     }
 
@@ -146,6 +147,7 @@ impl Engine {
             // 更旧的进入 memory_summary，再由向量记忆按需召回。
             auto_summarize_after: Some(16),
             auto_vector_index: Some(true),
+            relationship_log_in_prompt: Some(false),
         }
     }
 

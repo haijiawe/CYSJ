@@ -1,5 +1,6 @@
 //! 记忆库 CRUD、列表、图谱、归档、删除与 API 召回。
 
+use super::embedding::{embed_memory_query, memory_semantic_scores};
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -542,11 +543,18 @@ pub(crate) async fn recall_memory_api(
         Some(actor_id) => visible_memory_records(records, actor_id, body.faction.as_deref()),
         None => records,
     };
-    let hits = rank_memory_records(
+    let query_vector = embed_memory_query(&state, &body.query).await;
+    let semantic = match query_vector.as_deref() {
+        Some(vector) => memory_semantic_scores(&state, &body.scope, &records, vector).await,
+        None => Default::default(),
+    };
+    let hits = rank_memory_records_with_semantics(
         records,
         &body.query,
         body.subject.as_deref(),
         body.limit.unwrap_or(8).clamp(1, 30),
+        None,
+        &semantic,
     );
     Ok(Json(RecallResponse {
         scope: body.scope,

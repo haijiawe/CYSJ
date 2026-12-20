@@ -82,7 +82,7 @@ pub(crate) async fn context_preview(
             "truncated": offset > 0,
         },
         "memory": memory_hits_json(&state, &build.memory),
-        "vector_memory": memory.chat.iter().filter(|hit| hit.reason == "向量").map(|hit| hit.record.text.clone()).collect::<Vec<_>>(),
+        "vector_memory": memory.chat.iter().filter(|hit| hit.reason.contains("语义")).map(|hit| hit.record.text.clone()).collect::<Vec<_>>(),
         "settings": {
             "temperature": build.settings.temperature,
             "top_p": build.settings.top_p,
@@ -91,16 +91,15 @@ pub(crate) async fn context_preview(
     })))
 }
 
-/// 生成前检索本会话的向量记忆。索引不存在、未配置嵌入或检索失败时返回空，
-/// 不让记忆层把聊天打挂。
-pub(crate) async fn recall_memory(
+/// 生成前检索本会话的向量记忆，复用调用方已经算好的查询向量。索引不存在、
+/// 未配置嵌入或检索失败时返回空，不让记忆层把聊天打挂。
+pub(crate) fn recall_memory_with_vector(
     state: &ApiState,
     character: &str,
     chat_id: &str,
-    query: &str,
+    query_vector: &[f32],
 ) -> Vec<crate::recall::SemanticCandidate> {
-    let query = query.trim();
-    if query.is_empty() {
+    if query_vector.is_empty() {
         return Vec::new();
     }
     let chat = match state.engine.store.load_chat_header(character, chat_id) {
@@ -114,9 +113,6 @@ pub(crate) async fn recall_memory(
     if !chat.settings().vector_memory_enabled.unwrap_or(true) {
         return Vec::new();
     }
-    let Some(embedding) = state.services.embedding.as_ref() else {
-        return Vec::new();
-    };
     let (count, _) = match state.services.vectors.status(character, chat_id) {
         Ok(status) => status,
         Err(_) => return Vec::new(),
@@ -124,20 +120,10 @@ pub(crate) async fn recall_memory(
     if count == 0 {
         return Vec::new();
     }
-    let vectors = match embedding
-        .embed(EmbeddingRequest {
-            texts: vec![query.to_string()],
-            model: None,
-        })
-        .await
-    {
-        Ok(mut vectors) if !vectors.is_empty() => vectors.remove(0),
-        _ => return Vec::new(),
-    };
     state
         .services
         .vectors
-        .search(character, chat_id, &vectors, 4)
+        .search(character, chat_id, query_vector, 4)
         .map(|hits| {
             hits.into_iter()
                 .map(|hit| crate::recall::SemanticCandidate {
@@ -149,14 +135,13 @@ pub(crate) async fn recall_memory(
         .unwrap_or_default()
 }
 
-pub(crate) async fn recall_group_chat_memory(
+pub(crate) fn recall_group_chat_memory_with_vector(
     state: &ApiState,
     group_id: &str,
     chat_id: &str,
-    query: &str,
+    query_vector: &[f32],
 ) -> Vec<crate::recall::SemanticCandidate> {
-    let query = query.trim();
-    if query.is_empty() {
+    if query_vector.is_empty() {
         return Vec::new();
     }
     let chat = match state.engine.store.load_group_chat_header(group_id, chat_id) {
@@ -170,9 +155,6 @@ pub(crate) async fn recall_group_chat_memory(
     if !chat.settings().vector_memory_enabled.unwrap_or(true) {
         return Vec::new();
     }
-    let Some(embedding) = state.services.embedding.as_ref() else {
-        return Vec::new();
-    };
     let namespace = group_vector_namespace(group_id);
     let (count, _) = match state.services.vectors.status(&namespace, chat_id) {
         Ok(status) => status,
@@ -181,20 +163,10 @@ pub(crate) async fn recall_group_chat_memory(
     if count == 0 {
         return Vec::new();
     }
-    let vectors = match embedding
-        .embed(EmbeddingRequest {
-            texts: vec![query.to_string()],
-            model: None,
-        })
-        .await
-    {
-        Ok(mut vectors) if !vectors.is_empty() => vectors.remove(0),
-        _ => return Vec::new(),
-    };
     state
         .services
         .vectors
-        .search(&namespace, chat_id, &vectors, 4)
+        .search(&namespace, chat_id, query_vector, 4)
         .map(|hits| {
             hits.into_iter()
                 .map(|hit| crate::recall::SemanticCandidate {

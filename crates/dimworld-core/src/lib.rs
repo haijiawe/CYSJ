@@ -229,6 +229,7 @@ pub struct GenerationSettings {
     pub custom_prompts: Vec<dimworld_domain::CustomPrompt>,
     pub instruct: InstructSettings,
     pub vector_memory_enabled: bool,
+    pub relationship_log_in_prompt: bool,
 }
 
 /// 群聊 APPEND / APPEND_DISABLED：把成员卡字段拼到当前发言者卡上。

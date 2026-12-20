@@ -1,8 +1,26 @@
 //! 记忆总览、校验、命中 JSON 与召回包裁剪/召回。
 
-use super::context::{recall_group_chat_memory, recall_memory};
+use super::context::{recall_group_chat_memory_with_vector, recall_memory_with_vector};
+use super::embedding::{embed_memory_query, memory_semantic_scores};
 use super::handlers::{MemoryListQuery, visible_memory_records};
 use super::*;
+
+/// 给一个 scope 的可见记录算记忆条目语义分，再走统一的召回排序。
+async fn rank_scope_records(
+    state: &ApiState,
+    scope: &MemoryScope,
+    records: Vec<MemoryRecord>,
+    query: &str,
+    limit: usize,
+    perspective: &crate::recall::RecallPerspective,
+    query_vector: Option<&[f32]>,
+) -> Vec<MemoryHit> {
+    let semantic = match query_vector {
+        Some(vector) => memory_semantic_scores(state, scope, &records, vector).await,
+        None => Default::default(),
+    };
+    rank_memory_records_with_semantics(records, query, None, limit, Some(perspective), &semantic)
+}
 
 pub(crate) async fn memory_overview(
     State(state): State<Arc<ApiState>>,
@@ -284,27 +302,35 @@ pub(crate) async fn recall_memory_bundle(
             .map(|actor| actor.display_name.clone())
             .unwrap_or_default(),
     };
+    let query_vector = embed_memory_query(state, query).await;
 
     if let Ok(records) = state.engine.store.load_memory(&MemoryScope::Global) {
-        bundle.global = rank_memory_records_for(
+        let scope = MemoryScope::Global;
+        bundle.global = rank_scope_records(
+            state,
+            &scope,
             visible_memory_records(records, character_id, faction),
             query,
-            None,
             limit,
-            Some(&perspective),
-        );
+            &perspective,
+            query_vector.as_deref(),
+        )
+        .await;
     }
     let character_scope = MemoryScope::Character {
         character_id: character_id.to_string(),
     };
     if let Ok(records) = state.engine.store.load_memory(&character_scope) {
-        bundle.character = rank_memory_records_for(
+        bundle.character = rank_scope_records(
+            state,
+            &character_scope,
             visible_memory_records(records, character_id, faction),
             query,
-            None,
             limit,
-            Some(&perspective),
-        );
+            &perspective,
+            query_vector.as_deref(),
+        )
+        .await;
     }
     // 单聊角色如果挂了 actor.world_id，也召回世界记忆；没有挂就不跨世界串记忆。
     if let Some(world_id) = viewer
@@ -316,13 +342,16 @@ pub(crate) async fn recall_memory_bundle(
             world_id: world_id.to_string(),
         };
         if let Ok(records) = state.engine.store.load_memory(&world_scope) {
-            bundle.world = rank_memory_records_for(
+            bundle.world = rank_scope_records(
+                state,
+                &world_scope,
                 visible_memory_records(records, character_id, faction),
                 query,
-                None,
                 limit,
-                Some(&perspective),
-            );
+                &perspective,
+                query_vector.as_deref(),
+            )
+            .await;
         }
     }
     let chat_scope = MemoryScope::Chat {
@@ -346,18 +375,24 @@ pub(crate) async fn recall_memory_bundle(
             .import_chat_summary(character_id, chat_id, &summary);
     }
     if let Ok(records) = state.engine.store.load_memory(&chat_scope) {
-        bundle.chat = rank_memory_records_for(
+        bundle.chat = rank_scope_records(
+            state,
+            &chat_scope,
             visible_memory_records(records, character_id, faction),
             query,
-            None,
             limit,
-            Some(&perspective),
-        );
+            &perspective,
+            query_vector.as_deref(),
+        )
+        .await;
     }
 
     // 兼容现有聊天向量索引：命中也参与同一套分数带排序，文本近似时与关键词
     // 命中合并，避免同一段对话在记忆块里出现两次。
-    let vector_hits = recall_memory(state, character_id, chat_id, query).await;
+    let vector_hits = query_vector
+        .as_deref()
+        .map(|vector| recall_memory_with_vector(state, character_id, chat_id, vector))
+        .unwrap_or_default();
     let now = current_time_ms();
     let semantic: Vec<MemoryHit> = vector_hits
         .into_iter()
@@ -413,16 +448,21 @@ pub(crate) async fn recall_group_memory_bundle(
             .map(|actor| actor.display_name.clone())
             .unwrap_or_default(),
     };
+    let query_vector = embed_memory_query(state, query).await;
     if policy.allow_global
         && let Ok(records) = state.engine.store.load_memory(&MemoryScope::Global)
     {
-        bundle.global = rank_memory_records_for(
+        let scope = MemoryScope::Global;
+        bundle.global = rank_scope_records(
+            state,
+            &scope,
             visible_memory_records(records, speaker_id, faction),
             query,
-            None,
             limit,
-            Some(&perspective),
-        );
+            &perspective,
+            query_vector.as_deref(),
+        )
+        .await;
     }
     let character_scope = MemoryScope::Character {
         character_id: speaker_id.to_string(),
@@ -430,13 +470,16 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_character
         && let Ok(records) = state.engine.store.load_memory(&character_scope)
     {
-        bundle.character = rank_memory_records_for(
+        bundle.character = rank_scope_records(
+            state,
+            &character_scope,
             visible_memory_records(records, speaker_id, faction),
             query,
-            None,
             limit,
-            Some(&perspective),
-        );
+            &perspective,
+            query_vector.as_deref(),
+        )
+        .await;
     }
     let group_scope = MemoryScope::Group {
         group_id: group.id.clone(),
@@ -444,13 +487,16 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_group_shared
         && let Ok(records) = state.engine.store.load_memory(&group_scope)
     {
-        bundle.group = rank_memory_records_for(
+        bundle.group = rank_scope_records(
+            state,
+            &group_scope,
             visible_memory_records(records, speaker_id, faction),
             query,
-            None,
             limit,
-            Some(&perspective),
-        );
+            &perspective,
+            query_vector.as_deref(),
+        )
+        .await;
     }
     let member_scope = MemoryScope::GroupMember {
         group_id: group.id.clone(),
@@ -459,32 +505,41 @@ pub(crate) async fn recall_group_memory_bundle(
     if policy.allow_group_private
         && let Ok(records) = state.engine.store.load_memory(&member_scope)
     {
-        bundle.group_member = rank_memory_records_for(
+        bundle.group_member = rank_scope_records(
+            state,
+            &member_scope,
             visible_memory_records(records, speaker_id, faction),
             query,
-            None,
             limit,
-            Some(&perspective),
-        );
+            &perspective,
+            query_vector.as_deref(),
+        )
+        .await;
     }
     if let Some(world_id) = group.world_id.as_deref().filter(|v| !v.trim().is_empty()) {
         let world_scope = MemoryScope::World {
             world_id: world_id.to_string(),
         };
         if let Ok(records) = state.engine.store.load_memory(&world_scope) {
-            bundle.world = rank_memory_records_for(
+            bundle.world = rank_scope_records(
+                state,
+                &world_scope,
                 visible_memory_records(records, speaker_id, faction),
                 query,
-                None,
                 limit,
-                Some(&perspective),
-            );
+                &perspective,
+                query_vector.as_deref(),
+            )
+            .await;
         }
     }
     // 群聊向量索引属于群共享记忆，只有导演/舞台层能看；演员策略关闭时
     // 不能把命中塞进演员的 memory 块。
     if policy.allow_group_shared {
-        let vector_hits = recall_group_chat_memory(state, &group.id, chat_id, query).await;
+        let vector_hits = query_vector
+            .as_deref()
+            .map(|vector| recall_group_chat_memory_with_vector(state, &group.id, chat_id, vector))
+            .unwrap_or_default();
         let now = current_time_ms();
         let semantic: Vec<MemoryHit> = vector_hits
             .into_iter()

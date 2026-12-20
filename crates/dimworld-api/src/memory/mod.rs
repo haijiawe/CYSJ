@@ -5,6 +5,7 @@ use crate::scene;
 use dimworld_contract::{MemoryGraphEdge, MemoryGraphNode};
 
 mod context;
+mod embedding;
 mod extract;
 mod handlers;
 mod overview;

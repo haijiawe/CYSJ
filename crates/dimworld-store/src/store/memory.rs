@@ -2,39 +2,115 @@
 
 use crate::*;
 
+/// 记忆条目的向量缓存条目，按 scope 存放在 `data/memory/index/` 下。
+///
+/// `text_hash` 用稳定指纹记录生成向量时的正文；正文或模型变了就视为过期，
+/// 召回时只补算缺失/过期的那几条，未变化的直接复用磁盘缓存。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MemoryVectorEntry {
+    pub id: String,
+    pub model: String,
+    pub text_hash: String,
+    pub vector: Vec<f32>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct MemoryVectorFile {
+    entries: Vec<MemoryVectorEntry>,
+}
+
+fn memory_scope_rel_path(scope: &MemoryScope) -> PathBuf {
+    match scope {
+        MemoryScope::Global => PathBuf::from("global.jsonl"),
+        MemoryScope::Character { character_id } => {
+            PathBuf::from("characters").join(format!("{}.jsonl", safe_id(character_id)))
+        }
+        MemoryScope::Chat {
+            character_id,
+            chat_id,
+        } => PathBuf::from("chats")
+            .join(safe_id(character_id))
+            .join(format!("{}.jsonl", safe_id(chat_id))),
+        MemoryScope::Group { group_id } => PathBuf::from("groups")
+            .join(safe_id(group_id))
+            .join("shared.jsonl"),
+        MemoryScope::GroupMember {
+            group_id,
+            character_id,
+        } => PathBuf::from("groups")
+            .join(safe_id(group_id))
+            .join("members")
+            .join(format!("{}.jsonl", safe_id(character_id))),
+        MemoryScope::World { world_id } => {
+            PathBuf::from("worlds").join(format!("{}.jsonl", safe_id(world_id)))
+        }
+    }
+}
+
 impl Store {
     // ---------- 记忆库 ----------
 
+    fn memory_vector_path(&self, scope: &MemoryScope) -> PathBuf {
+        let mut rel = memory_scope_rel_path(scope);
+        rel.set_extension("json");
+        self.memory_index_dir().join(rel)
+    }
+
     /// 每个 scope 一个 JSONL 文件。路径对用户可读，也方便直接备份。
     pub fn memory_path(&self, scope: &MemoryScope) -> PathBuf {
-        let base = self.memory_dir();
-        match scope {
-            MemoryScope::Global => base.join("global.jsonl"),
-            MemoryScope::Character { character_id } => base
-                .join("characters")
-                .join(format!("{}.jsonl", safe_id(character_id))),
-            MemoryScope::Chat {
-                character_id,
-                chat_id,
-            } => base
-                .join("chats")
-                .join(safe_id(character_id))
-                .join(format!("{}.jsonl", safe_id(chat_id))),
-            MemoryScope::Group { group_id } => base
-                .join("groups")
-                .join(safe_id(group_id))
-                .join("shared.jsonl"),
-            MemoryScope::GroupMember {
-                group_id,
-                character_id,
-            } => base
-                .join("groups")
-                .join(safe_id(group_id))
-                .join("members")
-                .join(format!("{}.jsonl", safe_id(character_id))),
-            MemoryScope::World { world_id } => base
-                .join("worlds")
-                .join(format!("{}.jsonl", safe_id(world_id))),
+        self.memory_dir().join(memory_scope_rel_path(scope))
+    }
+
+    /// 读取 scope 的记忆向量缓存。缓存只是派生数据，文件缺失或损坏时按空缓存处理，
+    /// 下次召回会按当前正文重新补齐。
+    pub fn load_memory_vectors(
+        &self,
+        scope: &MemoryScope,
+    ) -> Result<Vec<MemoryVectorEntry>, StoreError> {
+        let path = self.memory_vector_path(scope);
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(err) => return Err(err.into()),
+        };
+        Ok(serde_json::from_str::<MemoryVectorFile>(&text)
+            .map(|file| file.entries)
+            .unwrap_or_default())
+    }
+
+    /// 整份写回 scope 的记忆向量缓存；空缓存会删掉对应文件。
+    pub fn save_memory_vectors(
+        &self,
+        scope: &MemoryScope,
+        entries: &[MemoryVectorEntry],
+    ) -> Result<(), StoreError> {
+        let _guard = memory_guard(&self.memory_vector_lock);
+        let path = self.memory_vector_path(scope);
+        if entries.is_empty() {
+            if path.exists() {
+                fs::remove_file(path)?;
+            }
+            return Ok(());
+        }
+        let file = MemoryVectorFile {
+            entries: entries.to_vec(),
+        };
+        atomic_write(&path, &serde_json::to_vec(&file)?)
+    }
+
+    fn remove_memory_vector_ids(&self, scope: &MemoryScope, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
+        // 向量缓存是派生数据；清理失败不阻断记忆删除，下次召回保存时会顺带清掉。
+        let Ok(mut entries) = self.load_memory_vectors(scope) else {
+            return;
+        };
+        let before = entries.len();
+        entries.retain(|entry| !ids.iter().any(|id| id == &entry.id));
+        if entries.len() != before {
+            let _ = self.save_memory_vectors(scope, &entries);
         }
     }
 
@@ -96,12 +172,19 @@ impl Store {
         saved.updated_at_ms = now.max(saved.created_at_ms);
         saved.importance = saved.importance.min(100);
         saved.confidence = saved.confidence.clamp(0.0, 1.0);
+        let text_changed = records
+            .iter()
+            .find(|item| item.id == saved.id)
+            .is_none_or(|existing| existing.text.trim() != saved.text.trim());
         if let Some(existing) = records.iter_mut().find(|item| item.id == saved.id) {
             *existing = saved.clone();
         } else {
             records.push(saved.clone());
         }
         self.write_memory(&record.scope, &records)?;
+        if text_changed {
+            self.remove_memory_vector_ids(&record.scope, &[saved.id.clone()]);
+        }
         Ok(saved)
     }
 
@@ -144,6 +227,7 @@ impl Store {
             .filter(|record| record.id != id)
             .collect();
         self.write_memory(scope, &kept)?;
+        self.remove_memory_vector_ids(scope, &[id.to_string()]);
         Ok(true)
     }
 
@@ -161,6 +245,7 @@ impl Store {
             record.supersedes.retain(|item| item != id);
         }
         self.write_memory(scope, &records)?;
+        self.remove_memory_vector_ids(scope, &[id.to_string()]);
         Ok(true)
     }
 
@@ -211,6 +296,23 @@ impl Store {
         self.write_memory(&new_scope, &moved)?;
         fs::remove_file(old_path)?;
         self.cleanup_empty_parents(&old_scope);
+        // 保留已算好的向量：记录 id 和正文都没变，只是 scope 路径换了。
+        let old_vectors = self.load_memory_vectors(&old_scope).unwrap_or_default();
+        if !old_vectors.is_empty() {
+            let mut merged = self.load_memory_vectors(&new_scope).unwrap_or_default();
+            for entry in old_vectors {
+                if let Some(existing) = merged.iter_mut().find(|item| item.id == entry.id) {
+                    *existing = entry;
+                } else {
+                    merged.push(entry);
+                }
+            }
+            let _ = self.save_memory_vectors(&new_scope, &merged);
+        }
+        let old_index = self.memory_vector_path(&old_scope);
+        if old_index.exists() {
+            let _ = fs::remove_file(old_index);
+        }
         Ok(true)
     }
 
@@ -231,6 +333,10 @@ impl Store {
         }
         fs::remove_file(path)?;
         self.cleanup_empty_parents(&scope);
+        let index_path = self.memory_vector_path(&scope);
+        if index_path.exists() {
+            let _ = fs::remove_file(index_path);
+        }
         Ok(true)
     }
 
@@ -257,6 +363,7 @@ impl Store {
         let records = self.load_memory(&source_scope)?;
         let mut copied = 0usize;
         let mut out = Vec::new();
+        let mut vector_remap: Vec<(String, String)> = Vec::new();
         for record in records {
             let within = match record.source.message_to {
                 Some(to) => to <= message_index,
@@ -270,6 +377,7 @@ impl Store {
             {
                 continue;
             }
+            let old_id = record.id.clone();
             let mut item = record;
             item.id = Uuid::new_v4().to_string();
             item.scope = target_scope.clone();
@@ -279,10 +387,29 @@ impl Store {
             }
             item.source.character_id = Some(character_id.to_string());
             item.source.chat_id = target_chat_id.to_string();
+            vector_remap.push((old_id, item.id.clone()));
             out.push(item);
             copied += 1;
         }
         self.write_memory(&target_scope, &out)?;
+        let old_vectors = self.load_memory_vectors(&source_scope).unwrap_or_default();
+        if !old_vectors.is_empty() {
+            let cloned: Vec<MemoryVectorEntry> = vector_remap
+                .iter()
+                .filter_map(|(old_id, new_id)| {
+                    old_vectors
+                        .iter()
+                        .find(|entry| &entry.id == old_id)
+                        .map(|entry| MemoryVectorEntry {
+                            id: new_id.clone(),
+                            ..entry.clone()
+                        })
+                })
+                .collect();
+            if !cloned.is_empty() {
+                let _ = self.save_memory_vectors(&target_scope, &cloned);
+            }
+        }
         Ok(copied)
     }
 
@@ -309,6 +436,10 @@ impl Store {
         }
         fs::remove_file(path)?;
         self.cleanup_empty_parents(&scope);
+        let index_path = self.memory_vector_path(&scope);
+        if index_path.exists() {
+            let _ = fs::remove_file(index_path);
+        }
         Ok(true)
     }
 

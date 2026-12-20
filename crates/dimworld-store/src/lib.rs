@@ -327,6 +327,9 @@ pub struct Store {
     root: PathBuf,
     usage_lock: Arc<Mutex<()>>,
     memory_lock: Arc<Mutex<()>>,
+    /// 记忆向量缓存的读写锁，与记忆正文锁分开：保存记忆时会顺手清理向量缓存，
+    /// 共用一把非重入锁会在调用点自锁。
+    memory_vector_lock: Arc<Mutex<()>>,
     /// 聊天正文的常驻索引。真源是 JSONL 或消息库，这里只是省掉重复解析。
     search_cache: Arc<Mutex<ChatTextCache>>,
     /// 可选的消息库。`None` 时聊天正文照旧走 `chats/**/*.jsonl`；
@@ -336,6 +339,7 @@ pub struct Store {
 }
 
 mod store;
+pub use store::MemoryVectorEntry;
 
 /// 递归复制目录与普通文件；`skip_root_names` 只对 `root` 直属条目生效，
 /// 用于备份时排除正在使用的 SQLite 文件，避免误伤子目录里的同名文件。

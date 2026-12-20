@@ -27,6 +27,7 @@ export function buildSettingsFromForm() {
     hidden: !!state.chatSettings?.hidden,
     auto_summarize_after: Math.max(0, Number($("#setAutoSummary")?.value || 0) || 0),
     auto_vector_index: $("#setAutoVector") ? $("#setAutoVector").checked : true,
+    relationship_log_in_prompt: !!$("#setRelationshipLog")?.checked,
     vector_memory_enabled: !!state.chatSettings?.vector_memory_enabled,
     memory_summary: $("#setMemorySummary").value.trim() || null,
     author_note: $("#setAuthorNote").value.trim() || null,

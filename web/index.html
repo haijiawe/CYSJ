@@ -592,6 +592,13 @@
             <div class="field-text dim">长期记忆跟着角色 / 群像走：在后台「角色 → 记忆」或「群像 → 群记忆」维护；这里只保留摘要与本轮注入预览。</div>
           </div>
           <div class="field">
+            <div class="field-head">
+              <span class="field-label">关系变化</span><span class="spacer"></span><span class="badge">可选</span>
+            </div>
+            <label class="field-input-label">把最近关系变化带回提示词<input type="checkbox" id="setRelationshipLog" class="field-check"></label>
+            <div class="field-text dim">开启后只注入当前发言角色自己的最近 6 条关系变化，避免群聊里泄露其他角色的私有认知。默认关闭。</div>
+          </div>
+          <div class="field">
             <div class="field-head"><span class="field-label">本轮注入</span><span class="spacer"></span><span class="badge" id="memoryInjectedCount">—</span></div>
             <div class="memory-injected" id="memoryInjected"><div class="field-text dim">刷新上下文后显示本轮实际带进 prompt 的记忆。</div></div>
           </div>

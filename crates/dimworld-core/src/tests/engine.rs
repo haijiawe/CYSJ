@@ -1,6 +1,7 @@
 //! Core 测试：engine
 
 use super::*;
+use dimworld_domain::RelationshipChange;
 
 pub(super) struct NullModel;
 
@@ -414,5 +415,100 @@ fn scene_state_and_private_beliefs_are_injected_into_prompt() {
     assert!(system.contains("信任：42/100"), "system={system}");
     assert!(system.contains("用户带着一把旧剑"), "system={system}");
     assert!(!system.contains("别人的秘密"), "system={system}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn relationship_log_prompt_is_optional_and_scoped_to_current_speaker() {
+    let root = std::env::temp_dir().join(format!("dimworld-core-{}", Uuid::new_v4()));
+    let store = Store::new(&root).unwrap();
+    store
+        .save_character_json(&CharacterCard {
+            id: "hero".into(),
+            name: "沈照微".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    store
+        .save_character_json(&CharacterCard {
+            id: "other".into(),
+            name: "阿岚".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let engine = Engine::new(store, Arc::new(NullModel), EngineConfig::default());
+    let mut chat = ChatFile::default();
+    chat.set_relationship_log(&[
+        RelationshipChange {
+            at_ms: 1,
+            source: "auto_scene".into(),
+            kind: "shift".into(),
+            actor_id: "hero".into(),
+            target_id: "user".into(),
+            before_trust: 20,
+            after_trust: 45,
+            trust_delta: 25,
+            before_attitude: "观望".into(),
+            after_attitude: "信任".into(),
+            summary: "对 user 信任 20→45（+25）；态度：信任".into(),
+        },
+        RelationshipChange {
+            at_ms: 2,
+            source: "auto_scene".into(),
+            kind: "formed".into(),
+            actor_id: "other".into(),
+            target_id: "hero".into(),
+            after_trust: 90,
+            trust_delta: 90,
+            after_attitude: "依赖".into(),
+            summary: "形成对 hero 的认知：信任 90，依赖".into(),
+            ..Default::default()
+        },
+    ]);
+    let mut settings = ChatSettings {
+        user_name: Some("旅人".into()),
+        relationship_log_in_prompt: Some(true),
+        ..Default::default()
+    };
+    chat.set_settings(&settings);
+    let build = engine
+        .build_context_from_chat("hero", &chat, "你怎么看我？", None, false)
+        .unwrap();
+    let system = build
+        .plan
+        .messages
+        .iter()
+        .filter(|message| message.role == "system")
+        .map(|message| message.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(system.contains("【最近关系变化】"), "system={system}");
+    assert!(
+        system.contains("对旅人：信任 20→45（+25）"),
+        "system={system}"
+    );
+    assert!(system.contains("态度：信任"), "system={system}");
+    assert!(
+        !system.contains("阿岚"),
+        "其他角色的私有关系变化不应泄露：{system}"
+    );
+
+    settings.relationship_log_in_prompt = Some(false);
+    chat.set_settings(&settings);
+    let build = engine
+        .build_context_from_chat("hero", &chat, "你怎么看我？", None, false)
+        .unwrap();
+    let system = build
+        .plan
+        .messages
+        .iter()
+        .filter(|message| message.role == "system")
+        .map(|message| message.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !system.contains("【最近关系变化】"),
+        "默认关闭时不应注入：{system}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

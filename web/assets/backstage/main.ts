@@ -679,6 +679,15 @@ interface ConsistencyReport {
   issues: ConsistencyIssue[];
 }
 
+interface NovelProjectSummary {
+  id: string;
+  title?: string;
+  adopted_world?: string | null;
+  chapter_count?: number;
+  source_chars?: number;
+  updated_at_ms?: number;
+}
+
 const worlds: {
   list: WorldRecord[];
   name: string;
@@ -687,6 +696,10 @@ const worlds: {
   consistency: ConsistencyReport | null;
   consistencyLoading: boolean;
   consistencyError: string;
+  consistencyScope: "world" | "project";
+  consistencyProjectId: string;
+  consistencyText: string;
+  projects: NovelProjectSummary[];
 } = {
   list: [],
   name: "",
@@ -695,6 +708,10 @@ const worlds: {
   consistency: null,
   consistencyLoading: false,
   consistencyError: "",
+  consistencyScope: "world",
+  consistencyProjectId: "",
+  consistencyText: "",
+  projects: [],
 };
 
 function consistencyEvidenceText(item: ConsistencyIssue): string {
@@ -717,8 +734,11 @@ function consistencyCard(): string {
   const checked = report.checked || {};
   const summary: string[] = [];
   if (checked.world_entries != null) summary.push(`${String(checked.world_entries)} 条世界书设定`);
+  if (checked.project_entries != null) summary.push(`${String(checked.project_entries)} 条草稿设定`);
   if (checked.characters != null) summary.push(`${String(checked.characters)} 位角色`);
+  if (checked.project_characters != null) summary.push(`${String(checked.project_characters)} 位草稿角色`);
   if (checked.memories != null) summary.push(`${String(checked.memories)} 条记忆`);
+  if (checked.text_chars != null) summary.push(`待检正文 ${String(checked.text_chars)} 字`);
   const severityLabel = (severity: string) => (severity === "error" ? "错误" : severity === "warning" ? "提醒" : "提示");
   const severityGlyph = (severity: string) => (severity === "error" ? "错" : severity === "warning" ? "醒" : "提");
   const rows = report.issues.length
@@ -735,9 +755,47 @@ function consistencyCard(): string {
   </section>`;
 }
 
+function consistencyControls(): string {
+  const projectMode = worlds.consistencyScope === "project";
+  const selectedProject = worlds.consistencyProjectId || (projectMode ? worlds.projects[0]?.id || "" : "");
+  const projectOptions = worlds.projects.length
+    ? worlds.projects
+        .map((project) => {
+          const meta = [
+            project.adopted_world ? `世界：${project.adopted_world}` : "",
+            typeof project.chapter_count === "number" ? `${project.chapter_count} 章` : "",
+          ].filter(Boolean);
+          return `<option value="${esc(project.id)}" ${project.id === selectedProject ? "selected" : ""}>${esc(project.title || project.id)}${meta.length ? `（${esc(meta.join(" · "))}）` : ""}</option>`;
+        })
+        .join("")
+    : `<option value="">暂无小说草稿</option>`;
+  return `<section class="bsx-world-profile" data-role="world-consistency-controls" aria-label="一致性检查范围">
+    <div><h4>一致性检查范围</h4><p class="sub">世界书范围检查已保存设定；小说草稿范围读取项目绑定的世界书、角色与场景文本。待检正文可选，小说草稿范围留空时检查草稿全文。</p></div>
+    <div class="bsx-grid">
+      <div class="bsx-field">
+        <label for="consistencyScope">检查范围</label>
+        <select id="consistencyScope" data-role="consistency-scope">
+          <option value="world" ${projectMode ? "" : "selected"}>当前世界书</option>
+          <option value="project" ${projectMode ? "selected" : ""}>小说草稿 + 待检正文</option>
+        </select>
+      </div>
+      <div class="bsx-field" data-role="consistency-project-field" ${projectMode ? "" : "hidden"}>
+        <label for="consistencyProject">小说项目</label>
+        <select id="consistencyProject" data-role="consistency-project" ${worlds.projects.length ? "" : "disabled"}>${projectOptions}</select>
+      </div>
+    </div>
+    <div class="bsx-field">
+      <label for="consistencyText">待检正文（可选）</label>
+      <textarea id="consistencyText" data-role="consistency-text" rows="3" placeholder="粘贴要检查的正文片段；小说草稿范围留空时使用草稿正文">${esc(worlds.consistencyText)}</textarea>
+    </div>
+  </section>`;
+}
+
 function syncConsistencyUi(panel: HTMLElement): void {
   const host = panel.querySelector<HTMLElement>('[data-role="world-consistency-host"]');
   if (host) host.innerHTML = consistencyCard();
+  const projectField = panel.querySelector<HTMLElement>('[data-role="consistency-project-field"]');
+  if (projectField) projectField.hidden = worlds.consistencyScope !== "project";
   const button = panel.querySelector<HTMLButtonElement>('[data-act="world-consistency"]');
   if (button) {
     button.disabled = worlds.consistencyLoading;
@@ -827,11 +885,12 @@ function renderWorlds(panel: HTMLElement) {
           <button class="bsx-btn" type="button" data-act="world-new">新建</button>
           <button class="bsx-btn" type="button" data-act="world-import">导入 JSON</button>
           <button class="bsx-btn" type="button" data-act="world-export">导出</button>
-          <button class="bsx-btn" type="button" data-act="world-consistency" title="检查已保存的世界书；有未保存改动请先保存">一致性检查</button>
+          <button class="bsx-btn" type="button" data-act="world-consistency" title="检查当前世界书、小说草稿或一段待检正文；有未保存改动请先保存">一致性检查</button>
           <button class="bsx-btn danger" type="button" data-act="world-delete">删除</button>
           <button class="bsx-btn primary" type="button" data-act="world-save">保存</button>
         </div>
       </div>
+      ${consistencyControls()}
       <div data-role="world-consistency-host">${consistencyCard()}</div>
       <section class="bsx-world-profile" data-role="world-profile" aria-label="世界资料">
         <div><h4>世界资料</h4><p class="sub">通用字段所有世界共用；题材不设限，特殊规则写进自定义字段，方便 Agent 按题材创造。</p></div>
@@ -863,7 +922,16 @@ async function loadWorlds(panel: HTMLElement) {
   worlds.consistency = null;
   worlds.consistencyError = "";
   worlds.consistencyLoading = false;
+  worlds.consistencyScope = "world";
+  worlds.consistencyProjectId = "";
+  worlds.consistencyText = "";
   worlds.list = await getJSON<WorldRecord[]>("api/worlds");
+  try {
+    const response = await getJSON<{ projects?: NovelProjectSummary[] }>("api/creator/novel/projects");
+    worlds.projects = Array.isArray(response?.projects) ? response.projects : [];
+  } catch {
+    worlds.projects = [];
+  }
   const scopeWorld = currentWorld();
   const hasScopeBook = !!scopeWorld && worlds.list.some((item) => item.name === scopeWorld);
   if (hasScopeBook && worlds.name !== scopeWorld) {
@@ -896,6 +964,9 @@ function bindWorlds(panel: HTMLElement) {
         worlds.name = row.dataset.world || "";
         worlds.consistency = null;
         worlds.consistencyError = "";
+        worlds.consistencyScope = "world";
+        worlds.consistencyProjectId = "";
+        worlds.consistencyText = "";
         worlds.book = await getJSON<WorldBookDetail>(`api/worlds/${encodeURIComponent(worlds.name)}`);
         renderWorlds(panel);
       } catch (err) {
@@ -921,11 +992,28 @@ function bindWorlds(panel: HTMLElement) {
       return;
     }
     if (act === "world-consistency" && worlds.name) {
+      const scopeSelect = panel.querySelector<HTMLSelectElement>('[data-role="consistency-scope"]');
+      const projectSelect = panel.querySelector<HTMLSelectElement>('[data-role="consistency-project"]');
+      const textarea = panel.querySelector<HTMLTextAreaElement>('[data-role="consistency-text"]');
+      const scope = scopeSelect?.value === "project" ? "project" : "world";
+      const projectId = scope === "project" ? (projectSelect?.value || worlds.consistencyProjectId).trim() : "";
+      if (scope === "project" && !projectId) {
+        worlds.consistency = null;
+        worlds.consistencyError = "请选择小说草稿";
+        syncConsistencyUi(panel);
+        return;
+      }
+      worlds.consistencyScope = scope;
+      worlds.consistencyProjectId = projectId;
+      worlds.consistencyText = textarea?.value ?? worlds.consistencyText;
       worlds.consistencyLoading = true;
       worlds.consistencyError = "";
       syncConsistencyUi(panel);
+      const body: Record<string, unknown> = scope === "project" ? { project_id: projectId } : { world: worlds.name };
+      const text = worlds.consistencyText.trim();
+      if (text) body.text = text;
       try {
-        worlds.consistency = await postJSON<ConsistencyReport>("api/creator/consistency/check", { world: worlds.name });
+        worlds.consistency = await postJSON<ConsistencyReport>("api/creator/consistency/check", body);
       } catch (err) {
         worlds.consistency = null;
         worlds.consistencyError = errorMessage(err);
@@ -1017,6 +1105,31 @@ function bindWorlds(panel: HTMLElement) {
       } catch (err) {
         toast(errorMessage(err), true);
       }
+    }
+  });
+  panel.addEventListener("change", (event) => {
+    const target = event.target as HTMLElement;
+    if (target.matches('[data-role="consistency-scope"]')) {
+      const select = target as HTMLSelectElement;
+      worlds.consistencyScope = select.value === "project" ? "project" : "world";
+      if (worlds.consistencyScope === "project" && !worlds.consistencyProjectId && worlds.projects.length) {
+        worlds.consistencyProjectId = worlds.projects[0].id;
+      }
+      const projectSelect = panel.querySelector<HTMLSelectElement>('[data-role="consistency-project"]');
+      if (projectSelect && worlds.consistencyScope === "project" && !projectSelect.value && worlds.consistencyProjectId) {
+        projectSelect.value = worlds.consistencyProjectId;
+      }
+      syncConsistencyUi(panel);
+      return;
+    }
+    if (target.matches('[data-role="consistency-project"]')) {
+      worlds.consistencyProjectId = (target as HTMLSelectElement).value;
+    }
+  });
+  panel.addEventListener("input", (event) => {
+    const target = event.target as HTMLElement;
+    if (target.matches('[data-role="consistency-text"]')) {
+      worlds.consistencyText = (target as HTMLTextAreaElement).value;
     }
   });
 }

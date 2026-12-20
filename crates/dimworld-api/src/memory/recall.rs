@@ -16,6 +16,7 @@ pub(crate) struct RecallPerspective {
 }
 
 /// 把一组记忆按关键词、重要性、新鲜度排序；没有 embedding 也能跑。
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn rank_memory_records(
     records: Vec<MemoryRecord>,
     query: &str,
@@ -25,12 +26,48 @@ pub(crate) fn rank_memory_records(
     rank_memory_records_for(records, query, subject, limit, None)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn rank_memory_records_for(
     records: Vec<MemoryRecord>,
     query: &str,
     subject: Option<&str>,
     limit: usize,
     perspective: Option<&RecallPerspective>,
+) -> Vec<MemoryHit> {
+    rank_memory_records_inner(records, query, subject, limit, perspective, None)
+}
+
+/// 记忆条目自身 embedding 命中的最低余弦分；低于它不进入语义命中组，
+/// 避免完全不相关的条目全部落进 0.52+ 的分数带。
+const SEMANTIC_RECALL_MIN_COSINE: f32 = 0.30;
+
+/// 带记忆条目语义分的排序入口：`semantic_scores` 的键是 `MemoryRecord.id`，
+/// 值是查询向量与该条记忆向量的余弦相似度。没有语义分时退回纯关键词排序。
+pub(crate) fn rank_memory_records_with_semantics(
+    records: Vec<MemoryRecord>,
+    query: &str,
+    subject: Option<&str>,
+    limit: usize,
+    perspective: Option<&RecallPerspective>,
+    semantic_scores: &std::collections::HashMap<String, f32>,
+) -> Vec<MemoryHit> {
+    rank_memory_records_inner(
+        records,
+        query,
+        subject,
+        limit,
+        perspective,
+        Some(semantic_scores),
+    )
+}
+
+fn rank_memory_records_inner(
+    records: Vec<MemoryRecord>,
+    query: &str,
+    subject: Option<&str>,
+    limit: usize,
+    perspective: Option<&RecallPerspective>,
+    semantic_scores: Option<&std::collections::HashMap<String, f32>>,
 ) -> Vec<MemoryHit> {
     let query = query.trim();
     let now = current_time_ms();
@@ -95,6 +132,13 @@ pub(crate) fn rank_memory_records_for(
                 .unwrap_or(false);
             let perspective_bonus = if viewer_related { 0.06 } else { 0.0 };
             let perspective_suffix = if viewer_related { "·视角" } else { "" };
+            let semantic_cosine = semantic_scores
+                .and_then(|scores| scores.get(record.id.as_str()).copied())
+                .filter(|cosine| *cosine >= SEMANTIC_RECALL_MIN_COSINE);
+            let semantic_score = semantic_cosine.map(|cosine| {
+                let perspective_semantic = if viewer_related { 0.03 } else { 0.0 };
+                (semantic_hit_score(cosine) + perspective_semantic).min(0.95)
+            });
             // 命中与不命中分两个分数带：命中组落在 0.5～1.0，兜底组落在 0～0.49。
             // 否则一条 importance=100 的无关记忆会盖过真正被查到的记录，
             // 而「按重要性兜底」只在一条都没命中时才该生效。
@@ -105,10 +149,22 @@ pub(crate) fn rank_memory_records_for(
                     + 0.10 * recency
                     + summary_bonus
                     + perspective_bonus;
+                let mut score = (0.5 + 0.5 * base).min(1.0);
+                let mut reason = format!("关键词{perspective_suffix}");
+                if let Some(semantic_score) = semantic_score {
+                    score = (score.max(semantic_score) + 0.03).min(1.0);
+                    reason = format!("关键词+语义{perspective_suffix}");
+                }
                 MemoryHit {
                     record,
-                    score: (0.5 + 0.5 * base).min(1.0),
-                    reason: format!("关键词{perspective_suffix}"),
+                    score,
+                    reason,
+                }
+            } else if let Some(semantic_score) = semantic_score {
+                MemoryHit {
+                    record,
+                    score: semantic_score,
+                    reason: format!("语义{perspective_suffix}"),
                 }
             } else {
                 let base =
@@ -525,6 +581,40 @@ mod tests {
         let hits = rank_memory_records(vec![archived, expired, future, active], "北边", None, 10);
         let ids: Vec<&str> = hits.iter().map(|hit| hit.record.id.as_str()).collect();
         assert_eq!(ids, vec!["active"]);
+    }
+
+    #[test]
+    fn semantic_scores_promote_records_without_keyword_overlap() {
+        let records = vec![
+            recall_record("mine", "掌柜把铜钥匙藏在柜台下面的暗格里", 20),
+            recall_record("filler", "门外积雪已经没过脚踝", 80),
+        ];
+        let mut scores = std::collections::HashMap::new();
+        scores.insert("mine".to_string(), 0.8);
+        let hits =
+            rank_memory_records_with_semantics(records, "怎么打开地窖", None, 2, None, &scores);
+        assert_eq!(hits[0].record.id, "mine");
+        assert_eq!(hits[0].reason, "语义");
+        assert!(hits[0].score > 0.49, "语义命中应落在命中分数带");
+        assert_eq!(hits[1].reason, "重要/最近");
+        assert!(hits[1].score <= 0.49);
+    }
+
+    #[test]
+    fn semantic_score_below_threshold_and_keyword_merge_are_handled() {
+        let records = vec![recall_record("clock", "钟楼每天黄昏敲钟", 50)];
+        let mut weak = std::collections::HashMap::new();
+        weak.insert("clock".to_string(), 0.29);
+        let hits =
+            rank_memory_records_with_semantics(records.clone(), "月亮", None, 1, None, &weak);
+        assert_ne!(hits[0].reason, "语义");
+        assert!(hits[0].score <= 0.49, "低于阈值的语义分不进入命中组");
+
+        let mut scores = std::collections::HashMap::new();
+        scores.insert("clock".to_string(), 0.6);
+        let hits = rank_memory_records_with_semantics(records, "钟楼", None, 1, None, &scores);
+        assert_eq!(hits[0].reason, "关键词+语义");
+        assert!(hits[0].score > 0.9);
     }
 
     #[test]

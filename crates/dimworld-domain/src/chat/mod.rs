@@ -543,6 +543,8 @@ pub struct ChatSettings {
     pub auto_summarize_after: Option<usize>,
     /// 每轮生成完成后自动增量重建聊天向量索引。None 视为开启（需要嵌入服务）。
     pub auto_vector_index: Option<bool>,
+    /// 是否把当前发言角色最近的 `relationship_log` 变化带进提示词。None/Some(false) 关闭。
+    pub relationship_log_in_prompt: Option<bool>,
 }
 
 impl ChatFile {
