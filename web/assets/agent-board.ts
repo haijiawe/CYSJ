@@ -1,7 +1,7 @@
 // 团队工作板：一个纯前端视图，读写走 /api/agent/boards。
 // 工作板是多人/多 Agent 共享的任务队列；所有写操作都带 revision，
 // 页面拿到 409 就刷新，不替用户覆盖别人的认领。
-import { escapeHtml } from "./html.ts";
+import { escapeHtml, html } from "./html.ts";
 
 type TaskStatus = "pending" | "in_progress" | "completed";
 
@@ -88,13 +88,13 @@ function taskMeta(task: BoardTask): string {
 
 function taskButtons(task: BoardTask): string {
   if (task.status === "pending") {
-    return `<button class="btn board-task-btn" type="button" data-action="claim" data-id="${escapeHtml(task.id)}">认领</button>`;
+    return html`<button class="btn board-task-btn" type="button" data-action="claim" data-id="${task.id}">认领</button>`;
   }
   if (task.status === "in_progress") {
-    return `<button class="btn primary board-task-btn" type="button" data-action="complete" data-id="${escapeHtml(task.id)}">完成</button>
-      <button class="btn board-task-btn" type="button" data-action="reassign" data-id="${escapeHtml(task.id)}">改派</button>`;
+    return html`<button class="btn primary board-task-btn" type="button" data-action="complete" data-id="${task.id}">完成</button>
+      <button class="btn board-task-btn" type="button" data-action="reassign" data-id="${task.id}">改派</button>`;
   }
-  return `<button class="btn board-task-btn" type="button" data-action="reopen" data-id="${escapeHtml(task.id)}">重开</button>`;
+  return html`<button class="btn board-task-btn" type="button" data-action="reopen" data-id="${task.id}">重开</button>`;
 }
 
 const STATUS_LABEL: Record<TaskStatus, string> = {
@@ -111,26 +111,25 @@ function render(snapshot: BoardSnapshot): void {
   byId<HTMLElement>("boardCount").textContent = `${snapshot.tasks.length} 个任务 · ${snapshot.ready.length} 个可认领`;
   const list = byId<HTMLElement>("boardList");
   if (snapshot.tasks.length === 0) {
-    list.innerHTML = `<p class="board-empty">还没有任务。先加一件，写清标题、依赖和允许碰的范围。</p>`;
+    list.innerHTML = html`<p class="board-empty">还没有任务。先加一件，写清标题、依赖和允许碰的范围。</p>`;
     return;
   }
-  list.innerHTML = snapshot.tasks
+  list.innerHTML = html`${snapshot.tasks
     .map(
-      (task) => `
+      (task) => html`
       <article class="board-task" data-status="${task.status}">
         <div class="board-task-head">
           <div>
-            <span class="board-task-id">${escapeHtml(task.id)}</span>
-            <strong>${escapeHtml(task.title)}</strong>
+            <span class="board-task-id">${task.id}</span>
+            <strong>${task.title}</strong>
           </div>
           <span class="board-task-status status-${task.status}">${STATUS_LABEL[task.status]}</span>
         </div>
-        ${task.detail ? `<p class="board-task-detail">${escapeHtml(task.detail)}</p>` : ""}
-        ${taskMeta(task) ? `<p class="board-task-meta">${escapeHtml(taskMeta(task))}</p>` : ""}
+        ${task.detail ? html`<p class="board-task-detail">${task.detail}</p>` : ""}
+        ${taskMeta(task) ? html`<p class="board-task-meta">${taskMeta(task)}</p>` : ""}
         <div class="board-task-actions">${taskButtons(task)}</div>
       </article>`,
-    )
-    .join("");
+    )}`;
   const problems = byId<HTMLElement>("boardProblems");
   if (snapshot.problems.length === 0) {
     problems.hidden = true;
@@ -161,13 +160,12 @@ async function loadBoards(): Promise<void> {
     const data = await request<BoardList>("/api/agent/boards");
     const select = byId<HTMLSelectElement>("boardSelect");
     const previous = select.value || currentBoard;
-    select.innerHTML = data.boards
-      .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
-      .join("");
+    select.innerHTML = html`${data.boards
+      .map((name) => html`<option value="${name}">${name}</option>`)}`;
     if (!data.boards.length) {
-      select.innerHTML = `<option value="">（还没有工作板）</option>`;
+      select.innerHTML = html`<option value="">（还没有工作板）</option>`;
       byId<HTMLElement>("boardList").innerHTML =
-        `<p class="board-empty">还没有工作板。在右边输入名字，点“打开/新建”。</p>`;
+        html`<p class="board-empty">还没有工作板。在右边输入名字，点“打开/新建”。</p>`;
       return;
     }
     setStatus(`已发现 ${data.boards.length} 个工作板`);
