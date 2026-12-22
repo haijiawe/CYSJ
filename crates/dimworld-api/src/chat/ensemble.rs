@@ -1112,117 +1112,17 @@ pub(crate) async fn generate_group_scene(
 
         // 演员都结束后再启动导演：导演是下一拍的舞台注，不该和主回答
         // 抢同一个模型网关。它仍然只读拍前快照，后续由后台任务合并。
-        let director_task = if !is_private_scene && state_for_task.director_enabled {
-            let mut director_chat = director_snapshot;
-            let director_state = state_for_task.clone();
-            let director_chat_id = chat_id_for_task.clone();
-            let director_turn = turn_index_for_task as u32;
-            Some(tokio::spawn(async move {
-                let result = tokio::time::timeout(
-                    Duration::from_secs(45),
-                    director::run(
-                        &director_state,
-                        &director_group_for_task,
-                        &mut director_chat,
-                        &director_chat_id,
-                        &director_input_for_task,
-                        director_turn,
-                    ),
-                )
-                .await;
-                (director_chat, result)
-            }))
-        } else {
-            None
-        };
-
-        if let Some(handle) = director_task {
-            let merge_state = state_for_task.clone();
-            let merge_group = group_id_for_task.clone();
-            let merge_chat = chat_id_for_task.clone();
-            let merge_turn = turn_index_for_task;
-            let merge_present = present_names_for_tick.clone();
-            tokio::spawn(async move {
-                let (director_chat, result) = match handle.await {
-                    Ok(value) => value,
-                    Err(err) => {
-                        tracing::warn!(error = %err, "自由接话：导演任务失败");
-                        return;
-                    }
-                };
-                let turn = match result {
-                    Ok(turn) => turn,
-                    Err(_) => {
-                        tracing::warn!("自由接话：导演超时，跳过本轮后置");
-                        return;
-                    }
-                };
-                // 不和新一拍抢锁：导演结果只对产生它的那一拍有效，
-                // 等不到空档就直接放弃，避免把新状态覆盖回旧值。
-                let mut lease = None;
-                for _ in 0..150 {
-                    match merge_state.engine.store.try_lock_generation(
-                        "group",
-                        &merge_group,
-                        &merge_chat,
-                    ) {
-                        Ok(Some(value)) => {
-                            lease = Some(value);
-                            break;
-                        }
-                        Ok(None) => {
-                            tokio::time::sleep(Duration::from_millis(200)).await;
-                        }
-                        Err(err) => {
-                            tracing::warn!(error = %err, "自由接话：导演状态合并取锁失败");
-                            return;
-                        }
-                    }
-                }
-                let Some(_lease) = lease else {
-                    tracing::warn!("自由接话：导演状态合并等待超时，跳过");
-                    return;
-                };
-                let mut latest = match merge_state
-                    .engine
-                    .store
-                    .load_group_chat(&merge_group, &merge_chat)
-                {
-                    Ok(chat) => chat,
-                    Err(err) => {
-                        tracing::warn!(error = %err, "自由接话：读取聊天以合并导演状态失败");
-                        return;
-                    }
-                };
-                let latest_turn = latest
-                    .messages
-                    .iter()
-                    .filter(|message| message.is_user)
-                    .count();
-                if latest_turn != merge_turn {
-                    tracing::debug!(
-                        expected = merge_turn,
-                        actual = latest_turn,
-                        "自由接话：导演结果已过期，丢弃"
-                    );
-                    return;
-                }
-                // 导演跑在拍前快照上；只把它的世界状态和下一拍舞台注
-                // 合并回来，演员刚写进去的台词不会被旧快照覆盖。
-                director::copy_state_from(&mut latest, &director_chat);
-                // 导演没覆盖到的离场角色，按回合结算他们上一拍写下的
-                // “下一步”。世界不能只停留在一条静态计划上。
-                director::advance_offscreen(&mut latest, &merge_present, merge_turn as u32);
-                director::set_pending_note(&mut latest, turn.note);
-                if let Err(err) =
-                    merge_state
-                        .engine
-                        .store
-                        .save_group_chat(&merge_group, &merge_chat, &latest)
-                {
-                    tracing::warn!(error = %err, "自由接话：导演状态落盘失败");
-                }
-            });
+        if !is_private_scene && state_for_task.director_enabled {
+            director::spawn_post_merge(
+                state_for_task.clone(),
+                director_group_for_task,
+                group_id_for_task.clone(),
+                chat_id_for_task.clone(),
+                director_input_for_task,
+                turn_index_for_task,
+                present_names_for_tick,
+                director_snapshot,
+            );
         }
 
         // 旁白和演员并行生成；演员落盘后把旁白插回这一轮用户消息

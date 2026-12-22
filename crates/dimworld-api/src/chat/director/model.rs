@@ -74,6 +74,108 @@ pub(crate) async fn ask_model(
     }
 }
 
+/// 群聊一拍结束后在后台跑导演，并把结果合并回最新会话。
+///
+/// 导演读的是拍前快照；合并时重新抢会话租约、重读会话、核对用户轮次，
+/// 只把导演状态和下一拍舞台注写回去，避免覆盖演员刚落盘的台词。
+/// 从 `ensemble.rs` 主闭包抽出来，保持“调度 → 等结果 → 抢锁 → 合并”独立成段。
+pub(crate) fn spawn_post_merge(
+    state: Arc<ApiState>,
+    group: Group,
+    group_id: String,
+    chat_id: String,
+    user_input: String,
+    turn_index: usize,
+    present_names: Vec<String>,
+    mut director_chat: ChatFile,
+) {
+    if !state.director_enabled {
+        return;
+    }
+    tokio::spawn(async move {
+        let director_turn = turn_index as u32;
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(45),
+            run(
+                &state,
+                &group,
+                &mut director_chat,
+                &chat_id,
+                &user_input,
+                director_turn,
+            ),
+        )
+        .await;
+        let turn = match result {
+            Ok(turn) => turn,
+            Err(_) => {
+                tracing::warn!("自由接话：导演超时，跳过本轮后置");
+                return;
+            }
+        };
+        // 不和新一拍抢锁：导演结果只对产生它的那一拍有效，
+        // 等不到空档就直接放弃，避免把新状态覆盖回旧值。
+        let mut lease = None;
+        for _ in 0..150 {
+            match state
+                .engine
+                .store
+                .try_lock_generation("group", &group_id, &chat_id)
+            {
+                Ok(Some(value)) => {
+                    lease = Some(value);
+                    break;
+                }
+                Ok(None) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "自由接话：导演状态合并取锁失败");
+                    return;
+                }
+            }
+        }
+        let Some(_lease) = lease else {
+            tracing::warn!("自由接话：导演状态合并等待超时，跳过");
+            return;
+        };
+        let mut latest = match state.engine.store.load_group_chat(&group_id, &chat_id) {
+            Ok(chat) => chat,
+            Err(err) => {
+                tracing::warn!(error = %err, "自由接话：读取聊天以合并导演状态失败");
+                return;
+            }
+        };
+        let latest_turn = latest
+            .messages
+            .iter()
+            .filter(|message| message.is_user)
+            .count();
+        if latest_turn != turn_index {
+            tracing::debug!(
+                expected = turn_index,
+                actual = latest_turn,
+                "自由接话：导演结果已过期，丢弃"
+            );
+            return;
+        }
+        // 导演跑在拍前快照上；只把它的世界状态和下一拍舞台注
+        // 合并回来，演员刚写进去的台词不会被旧快照覆盖。
+        copy_state_from(&mut latest, &director_chat);
+        // 导演没覆盖到的离场角色，按回合结算他们上一拍写下的
+        // “下一步”。世界不能只停留在一条静态计划上。
+        advance_offscreen(&mut latest, &present_names, turn_index as u32);
+        set_pending_note(&mut latest, turn.note);
+        if let Err(err) = state
+            .engine
+            .store
+            .save_group_chat(&group_id, &chat_id, &latest)
+        {
+            tracing::warn!(error = %err, "自由接话：导演状态落盘失败");
+        }
+    });
+}
+
 pub(crate) fn parse_json(text: &str) -> Option<Value> {
     let trimmed = text.trim();
     if let Ok(value) = serde_json::from_str(trimmed) {
