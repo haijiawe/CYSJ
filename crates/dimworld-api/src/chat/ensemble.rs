@@ -1128,63 +1128,17 @@ pub(crate) async fn generate_group_scene(
         // 旁白和演员并行生成；演员落盘后把旁白插回这一轮用户消息
         // 前面，保持“旁白 → 玩家 → 角色”的阅读顺序。
         if let Some(handle) = narrator_task {
-            match handle.await {
-                Ok(Some((text, camera))) => {
-                    if let Ok(mut latest) = engine
-                        .store
-                        .load_group_chat(&group_id_for_task, &chat_id_for_task)
-                    {
-                        let insert_at = if latest
-                            .messages
-                            .get(user_message_index)
-                            .is_some_and(|message| message.is_user)
-                        {
-                            user_message_index
-                        } else {
-                            latest
-                                .messages
-                                .iter()
-                                .rposition(|message| message.is_user)
-                                .unwrap_or(latest.messages.len())
-                        };
-                        let mut message = ChatMessage::assistant("旁白", &text);
-                        let mut extra = json!({
-                            "narrator": true,
-                            "scene": narrator_scene_key,
-                            "perspective": perspective.as_str(),
-                            "dimworld_scene_location": latest
-                                .scene_state()
-                                .map(|state| state.location.trim().to_string())
-                                .unwrap_or_default(),
-                        });
-                        if let Some(camera) = &camera
-                            && !camera.is_empty()
-                        {
-                            extra["dimworld_camera"] =
-                                serde_json::to_value(camera).unwrap_or(Value::Null);
-                        }
-                        message.extra = extra;
-                        dimworld_core::story_time::stamp_next(
-                            &latest.messages[..insert_at],
-                            &mut message,
-                        );
-                        latest.messages.insert(insert_at, message);
-                        if let Err(err) = engine.store.save_group_chat(
-                            &group_id_for_task,
-                            &chat_id_for_task,
-                            &latest,
-                        ) {
-                            tracing::warn!(error = %err, "自由接话：旁白落盘失败");
-                        } else {
-                            message_count = latest.messages.len();
-                        }
-                    }
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    tracing::warn!(error = %err, "自由接话：旁白任务失败");
-                }
-            }
+            apply_narrator_insert(
+                handle,
+                &engine,
+                &group_id_for_task,
+                &chat_id_for_task,
+                user_message_index,
+                &narrator_scene_key,
+                perspective,
+                &mut message_count,
+            )
+            .await;
         }
 
         // 旁白已经插回用户消息前面；现在放开租约，让场景记忆和
@@ -1270,6 +1224,8 @@ pub(crate) async fn generate_group_scene(
 mod actor_attempts;
 #[path = "ensemble/messages.rs"]
 mod messages;
+#[path = "ensemble/narrator_stage.rs"]
+mod narrator_stage;
 #[path = "ensemble/offscreen.rs"]
 mod offscreen;
 #[path = "ensemble/perspective.rs"]
@@ -1285,6 +1241,7 @@ mod types;
 
 use actor_attempts::*;
 use messages::*;
+use narrator_stage::*;
 use offscreen::*;
 pub(crate) use perspective::*;
 use rules::*;
