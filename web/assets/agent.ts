@@ -200,6 +200,8 @@ import {
 
 
 let composerObserver: ResizeObserver | null = null;
+import { setBrowserAgentLabel, setBrowserDock, setPageStatus, updateBrowserPageLabel } from "./agent-browser-dock.ts";
+import { formBody, requestStream, resumeBody, validationBody } from "./agent-run-request.ts";
 
 function emitAgentVoiceEvent(name: string, detail: Record<string, unknown> = {}) {
   try {
@@ -681,74 +683,6 @@ async function copyAnswer() {
   }
 }
 
-function setBrowserAgentLabel(text: string, mode = "idle") {
-  if (!el.browserAgent) return;
-  const label = el.browserAgent.querySelector("span");
-  if (label) label.textContent = text;
-  el.browserAgent.classList.toggle("is-busy", mode === "busy");
-  el.browserAgent.classList.toggle("is-active", mode === "active");
-}
-
-function setBrowserDock(open: boolean, { focus = false }: { focus?: boolean } = {}) {
-  if (!el.browserDock) return;
-  el.browserDock.hidden = !open;
-  el.agentBody?.classList.toggle("browser-open", open);
-  document.querySelectorAll<HTMLElement>("[data-browser-toggle]").forEach((button) => {
-    button.setAttribute("aria-expanded", String(open));
-    button.classList.toggle("on", open);
-  });
-  if (el.browserScrim) el.browserScrim.hidden = !open;
-
-  if (open) {
-    if (!state.browserDockLoaded && el.browserFrame) {
-      state.browserDockLoaded = true;
-      el.browserFrame.src = "./browser?embed=1";
-    }
-    setBrowserAgentLabel(
-      state.browserToolActive ? "Agent 正在操作浏览器" : state.streaming ? "Agent 运行中" : "Agent 待命",
-      state.browserToolActive ? "active" : state.streaming ? "busy" : "idle",
-    );
-    if (focus) window.setTimeout(() => el.browserFrame?.focus(), 60);
-  } else {
-    if (state.browserDockLoaded && el.browserFrame) {
-      state.browserDockLoaded = false;
-      el.browserFrame.src = "about:blank";
-    }
-    if (el.browserPage) el.browserPage.textContent = "还没有打开页面";
-    setBrowserAgentLabel("Agent 待命");
-  }
-}
-
-function updateBrowserPageLabel(data: { url?: string; title?: string; error?: string }) {
-  if (!el.browserPage) return;
-  const url = String(data?.url || "");
-  if (!url || url === "about:blank") {
-    el.browserPage.textContent = data?.error ? "浏览器不可用" : "还没有打开页面";
-    return;
-  }
-  let host = "";
-  try {
-    host = new URL(url).host;
-  } catch {}
-  const title = String(data?.title || "").trim();
-  el.browserPage.textContent = title ? `${title}${host ? ` · ${host}` : ""}` : host || url;
-}
-
-function setPageStatus(text: string, mode = "ok") {
-  const label = el.agentStatus.querySelector("span");
-  if (label) label.textContent = text;
-  el.agentStatus.classList.toggle("busy", mode === "busy");
-  el.agentStatus.classList.toggle("error", mode === "error");
-  if (mode === "busy") {
-    setBrowserAgentLabel(
-      state.browserToolActive ? "Agent 正在操作浏览器" : "Agent 运行中",
-      state.browserToolActive ? "active" : "busy",
-    );
-  } else {
-    setBrowserAgentLabel("Agent 待命");
-  }
-}
-
 function setStreamingUi(streaming: boolean) {
   // 运行中在发送键旁边单独立一颗停止键（参考实现的 stop + primary 并存），
   // 主键留给「排队发送 / 继续」，不再一个人兼两种意思。
@@ -795,102 +729,6 @@ function pushStreamText(text: string) {
   state.streamText += piece;
   el.answerBody.append(document.createTextNode(piece));
   scheduleStreamScroll();
-}
-
-function validationBody({ requireGoal }: { requireGoal: boolean }) {
-  const goal = el.goal.value.trim();
-  const readyAttachments = requireGoal
-    ? state.attachments.filter((item) => item.status === "ready" && item.id)
-    : [];
-  if (requireGoal && composerUploadsPending()) {
-    throw new Error("还有文件在上传或没传上去，传完再发。");
-  }
-  if (requireGoal && !goal && !readyAttachments.length) {
-    throw new Error("写一句目标，或先添加附件");
-  }
-  const maxSteps = Number(el.maxSteps.value);
-  const maxToolCalls = Number(el.maxToolCalls.value);
-  if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 24) {
-    throw new Error("最大步数必须是 1–24 的整数");
-  }
-  if (!Number.isInteger(maxToolCalls) || maxToolCalls < 0 || maxToolCalls > 24) {
-    throw new Error("最大工具调用必须是 0–24 的整数");
-  }
-  const roleplay = isRoleplayRole(state.role);
-  const body: AgentRunRequestBody = {
-    protocol: el.protocol.value,
-    max_steps: maxSteps,
-    max_tool_calls: maxToolCalls,
-    allow_write: roleplay ? true : el.allowWrite.checked,
-    allow_network: roleplay ? false : el.allowNetwork.checked,
-    allow_process: roleplay ? false : el.allowProcess.checked,
-    allow_filesystem: roleplay ? false : el.allowFilesystem.checked,
-    auto_repair: roleplay ? false : Boolean(el.autoRepair?.checked),
-    max_repair_attempts: 3,
-    profile: roleplay ? "roleplay" : (el.profile?.value || "all"),
-    role: state.role,
-  };
-  if (requireGoal) body.goal = goal;
-  if (readyAttachments.length) {
-    body.attachments = readyAttachments.map((item) => ({ id: String(item.id) }));
-  }
-  const system = el.system.value.trim();
-  if (system) body.system = system;
-  const denied = state.tools
-    .filter((tool) => state.disabledTools.has(tool.name))
-    .map((tool) => tool.name);
-  if (denied.length) body.denied_tools = denied;
-  const context =
-    (typeof window.__dimworldGetAgentContext === "function"
-      ? window.__dimworldGetAgentContext()
-      : null) ||
-    state.context ||
-    window.__dimworldAgentContext;
-  if (context?.kind === "single" && context.actor_id) {
-    body.actor_id = String(context.actor_id);
-    if (context.chat_id) body.chat_id = String(context.chat_id);
-  }
-  if (state.conversation.length) {
-    body.history = state.conversation.slice(-12);
-  }
-  return body;
-}
-
-function formBody() {
-  return validationBody({ requireGoal: true });
-}
-
-function resumeBody() {
-  return validationBody({ requireGoal: false });
-}
-
-async function requestStream(path: string, body: unknown, signal?: AbortSignal) {
-  const options: RequestInit = {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
-  };
-  let res = await fetch(apiUrl(path), withToken(options));
-  if (res.status === 401) {
-    if (!readToken() && !(await askToken())) throw new Error("需要访问令牌");
-    res = await fetch(apiUrl(path), withToken(options));
-    if (res.status === 401) {
-      clearToken();
-      if (!(await askToken())) throw new Error("需要访问令牌");
-      res = await fetch(apiUrl(path), withToken(options));
-    }
-  }
-  if (!res.ok) {
-    let message = `${res.status} ${res.statusText}`;
-    try {
-      const payload = await res.json();
-      message = payload.error || message;
-    } catch {}
-    throw new Error(message);
-  }
-  if (!res.body) throw new Error("服务端没有返回事件流");
-  return res;
 }
 
 function handleEvent(event: AgentStreamEvent) {
