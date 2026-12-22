@@ -252,49 +252,48 @@ pub(crate) async fn batch_update_messages(
             "批量编辑一次需要 1–200 条消息",
         ));
     }
-    let mut chat = state
-        .engine
-        .store
-        .load_chat(&character, &chat_id)
-        .map_err(ApiError::from_store)?;
-    for update in &body.updates {
-        if update.index >= chat.messages.len() {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                format!("消息下标越界: {}", update.index),
-            ));
-        }
-    }
-    state
-        .engine
-        .store
-        .snapshot_chat(&character, &chat_id)
-        .map_err(ApiError::from_store)?;
-    let rules = state
-        .engine
-        .store
-        .load_regex_rules()
-        .map_err(ApiError::from_store)?;
-    let card = load_optional_character(&state.engine.store, &character);
-    for update in &body.updates {
-        let Some(message) = chat.messages.get_mut(update.index) else {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                format!("消息下标越界: {}", update.index),
-            ));
-        };
-        let edited = apply_message_edit_regex(&rules, card.as_ref(), message, &update.mes);
-        message.mes = edited.clone();
-        if let Some(slot) = message.swipes.get_mut(message.swipe_id) {
-            *slot = edited;
-        }
-        message.set_emotion_from_text();
-    }
-    state
-        .engine
-        .store
-        .save_chat(&character, &chat_id, &chat)
-        .map_err(ApiError::from_store)?;
+    let updates = body.updates;
+    let character_for_save = character.clone();
+    let chat_id_for_save = chat_id.clone();
+    let chat = state
+        .blocking(move |state| {
+            let store = &state.engine.store;
+            let mut chat = store
+                .load_chat(&character_for_save, &chat_id_for_save)
+                .map_err(ApiError::from_store)?;
+            for update in &updates {
+                if update.index >= chat.messages.len() {
+                    return Err(ApiError::new(
+                        StatusCode::BAD_REQUEST,
+                        format!("消息下标越界: {}", update.index),
+                    ));
+                }
+            }
+            store
+                .snapshot_chat(&character_for_save, &chat_id_for_save)
+                .map_err(ApiError::from_store)?;
+            let rules = store.load_regex_rules().map_err(ApiError::from_store)?;
+            let card = load_optional_character(store, &character_for_save);
+            for update in &updates {
+                let Some(message) = chat.messages.get_mut(update.index) else {
+                    return Err(ApiError::new(
+                        StatusCode::BAD_REQUEST,
+                        format!("消息下标越界: {}", update.index),
+                    ));
+                };
+                let edited = apply_message_edit_regex(&rules, card.as_ref(), message, &update.mes);
+                message.mes = edited.clone();
+                if let Some(slot) = message.swipes.get_mut(message.swipe_id) {
+                    *slot = edited;
+                }
+                message.set_emotion_from_text();
+            }
+            store
+                .save_chat(&character_for_save, &chat_id_for_save, &chat)
+                .map_err(ApiError::from_store)?;
+            Ok(chat)
+        })
+        .await?;
     invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(chat))
 }
@@ -705,42 +704,42 @@ pub(crate) async fn get_chat(
     Path((character, chat)): Path<(String, String)>,
     Query(page): Query<ChatPageQuery>,
 ) -> Result<Response, ApiError> {
-    if let Some(tail) = page.tail {
-        let page = state
-            .engine
-            .store
-            .load_chat_tail(&character, &chat, tail)
-            .map_err(ApiError::from_store)?;
-        return Ok(Json(ChatPageResponse {
-            header: page.header,
-            total: page.total,
-            offset: page.offset,
-            messages: page.messages,
+    // 读整份会话（或分页）可能命中迁移/解析大文件，统一扔到 blocking 池。
+    state
+        .blocking(move |state| {
+            let store = &state.engine.store;
+            if let Some(tail) = page.tail {
+                let page = store
+                    .load_chat_tail(&character, &chat, tail)
+                    .map_err(ApiError::from_store)?;
+                return Ok(Json(ChatPageResponse {
+                    header: page.header,
+                    total: page.total,
+                    offset: page.offset,
+                    messages: page.messages,
+                })
+                .into_response());
+            }
+            if page.offset.is_some() || page.limit.is_some() {
+                let offset = page.offset.unwrap_or(0);
+                let limit = page.limit.unwrap_or(200);
+                let page = store
+                    .load_chat_page(&character, &chat, offset, limit)
+                    .map_err(ApiError::from_store)?;
+                return Ok(Json(ChatPageResponse {
+                    header: page.header,
+                    total: page.total,
+                    offset: page.offset,
+                    messages: page.messages,
+                })
+                .into_response());
+            }
+            let chat = store
+                .load_chat(&character, &chat)
+                .map_err(ApiError::from_store)?;
+            Ok(Json(chat).into_response())
         })
-        .into_response());
-    }
-    if page.offset.is_some() || page.limit.is_some() {
-        let offset = page.offset.unwrap_or(0);
-        let limit = page.limit.unwrap_or(200);
-        let page = state
-            .engine
-            .store
-            .load_chat_page(&character, &chat, offset, limit)
-            .map_err(ApiError::from_store)?;
-        return Ok(Json(ChatPageResponse {
-            header: page.header,
-            total: page.total,
-            offset: page.offset,
-            messages: page.messages,
-        })
-        .into_response());
-    }
-    let chat = state
-        .engine
-        .store
-        .load_chat(&character, &chat)
-        .map_err(ApiError::from_store)?;
-    Ok(Json(chat).into_response())
+        .await
 }
 
 pub(crate) async fn save_chat(
@@ -761,20 +760,27 @@ pub(crate) async fn save_chat(
             ),
         ));
     }
+    let message_count = chat.messages.len();
+    let save_id = chat_id.clone();
+    let save_character = character.clone();
     state
-        .engine
-        .store
-        .snapshot_chat(&character, &chat_id)
-        .map_err(ApiError::from_store)?;
-    state
-        .engine
-        .store
-        .save_chat(&character, &chat_id, &chat)
-        .map_err(ApiError::from_store)?;
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .snapshot_chat(&save_character, &save_id)
+                .map_err(ApiError::from_store)?;
+            state
+                .engine
+                .store
+                .save_chat(&save_character, &save_id, &chat)
+                .map_err(ApiError::from_store)
+        })
+        .await?;
     invalidate_chat_vectors(&state, &character, &chat_id);
     Ok(Json(ChatWriteResponse {
         ok: true,
-        messages: chat.messages.len(),
+        messages: message_count,
     }))
 }
 

@@ -114,7 +114,7 @@ struct Args {
     /// 运行历史最多保留多少条；0 表示不自动清理。
     agent_run_retention: usize,
     /// 会话正文存进 SQLite（`<data_dir>/messages.db`）而不是每个会话一个 JSONL。
-    /// 默认关闭：老数据照旧，想换存储的人显式打开。
+    /// 默认开启：老 JSONL 首次读到时就地导入并且不改写原文件；用 `--no-messages-db` 可退回纯文件模式。
     messages_db: bool,
     /// 访问令牌。空串表示不校验。
     token: String,
@@ -292,7 +292,7 @@ impl Default for Args {
                 ],
                 500usize,
             ),
-            messages_db: env_flag(&["DIMWORLD_MESSAGES_DB", "dimworld_MESSAGES_DB"], false),
+            messages_db: env_flag(&["DIMWORLD_MESSAGES_DB", "dimworld_MESSAGES_DB"], true),
             token: env_any(&["DIMWORLD_TOKEN", "dimworld_TOKEN"]).unwrap_or_default(),
             allow_browser_local: env_flag(
                 &[

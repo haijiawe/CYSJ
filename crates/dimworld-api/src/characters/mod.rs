@@ -552,11 +552,16 @@ pub(crate) async fn list_chats(
     State(state): State<Arc<ApiState>>,
     Path(character): Path<String>,
 ) -> Result<Json<Vec<String>>, ApiError> {
+    // 要扫会话目录并读 header，放到 blocking 池，避免大目录卡住 runtime 线程。
     let chats = state
-        .engine
-        .store
-        .list_chats(&character)
-        .map_err(ApiError::from_store)?;
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .list_chats(&character)
+                .map_err(ApiError::from_store)
+        })
+        .await?;
     Ok(Json(chats))
 }
 
@@ -566,10 +571,14 @@ pub(crate) async fn chat_lineage(
     Path(character): Path<String>,
 ) -> Result<Json<Vec<ChatLineageNode>>, ApiError> {
     let nodes = state
-        .engine
-        .store
-        .chat_lineage(&character)
-        .map_err(ApiError::from_store)?;
+        .blocking(move |state| {
+            state
+                .engine
+                .store
+                .chat_lineage(&character)
+                .map_err(ApiError::from_store)
+        })
+        .await?;
     Ok(Json(nodes))
 }
 

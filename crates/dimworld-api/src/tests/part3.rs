@@ -620,7 +620,19 @@ async fn generate_group_scene_uses_each_actors_own_model() {
     );
 
     // 每个开口的角色都要用自己的模型跑完复盘，并把卡标记成“自写”。
-    let chat = app.store.load_group_chat("inn", "night").unwrap();
+    // 复盘在 Done 之后转后台跑，测试里轮询等它落盘，避免并行负载下偶发抢跑。
+    let mut chat = app.store.load_group_chat("inn", "night").unwrap();
+    for _ in 0..80 {
+        let ready = ["lyra", "rowan"].iter().all(|id| {
+            let card = &chat.header["chat_metadata"]["dimworld_mind"]["actors"][id];
+            card["self_authored"] == true && card["desire"] == "把门闩好"
+        });
+        if ready {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        chat = app.store.load_group_chat("inn", "night").unwrap();
+    }
     for id in ["lyra", "rowan"] {
         let card = &chat.header["chat_metadata"]["dimworld_mind"]["actors"][id];
         assert_eq!(card["self_authored"], true, "{id} 的心智卡没有经过自写");
