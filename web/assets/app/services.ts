@@ -1,5 +1,5 @@
 // 工作台 · 共享服务面板：TTS、翻译、配图与向量
-import { assetUrl, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
+import { assetUrl, escapeHtml, getJSON, html, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { chatPath, messageText } from "./format.ts";
@@ -131,7 +131,7 @@ export async function vectorSearch() {
   if (!query) throw new Error("先写检索句");
   const result = await postJSON(`${chatPath()}/vectors/search`, { query, top_k: 5 });
   const hits = result.hits || [];
-  $("#vectorHits").innerHTML = hits.length
-    ? hits.map((hit: VectorHit) => `<div class="vector-hit"><b>${(hit.score * 100).toFixed(1)}%</b><span>${escapeHtml(hit.text)}</span></div>`).join("")
-    : '<div class="field-text dim">没有命中；先重建索引。</div>';
+  $("#vectorHits").innerHTML = html`${hits.length
+    ? hits.map((hit: VectorHit) => html`<div class="vector-hit"><b>${(hit.score * 100).toFixed(1)}%</b><span>${hit.text}</span></div>`)
+    : html`<div class="field-text dim">没有命中；先重建索引。</div>`}`;
 }

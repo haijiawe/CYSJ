@@ -1,5 +1,5 @@
 import { EVENTS } from "../events.ts";
-import { escapeAttr, escapeHtml } from "../html.ts";
+import { escapeAttr, escapeHtml, html } from "../html.ts";
 // 工作台 · 文字表情：情绪推断、两套展示风格与 Emoji / 颜文字映射
 import type { ChatMessage } from "./types.ts";
 
@@ -279,18 +279,18 @@ export function initExpressionStyleControls() {
   if (actions && !actions.querySelector(".expression-style-picker")) {
     const picker = document.createElement("div");
     picker.className = "expression-style-picker";
-    picker.innerHTML = `
+    picker.innerHTML = html`
       <button class="tb-btn expression-style-trigger" type="button" aria-haspopup="menu" aria-expanded="false">
         <span class="expression-style-trigger-label">表情：颜文字</span>
       </button>
       <div class="expression-style-menu" role="menu" aria-label="角色表情风格" hidden>
         <div class="expression-style-menu-head">角色表情风格 <small>默认颜文字</small></div>
-        ${EXPRESSION_STYLES.map((item) => `
-          <button class="expression-style-option" type="button" role="menuitemradio" aria-checked="false" data-expression-style-choice="${escapeAttr(item.id)}">
-            <span class="expression-style-sample">${escapeHtml(item.sample)}</span>
-            <span class="expression-style-copy"><b>${escapeHtml(item.label)}</b><small>${escapeHtml(item.note)}</small></span>
+        ${EXPRESSION_STYLES.map((item) => html`
+          <button class="expression-style-option" type="button" role="menuitemradio" aria-checked="false" data-expression-style-choice="${item.id}">
+            <span class="expression-style-sample">${item.sample}</span>
+            <span class="expression-style-copy"><b>${item.label}</b><small>${item.note}</small></span>
             <span class="expression-style-check" aria-hidden="true">✓</span>
-          </button>`).join("")}
+          </button>`)}
       </div>`;
     const status = actions.querySelector(".status");
     actions.insertBefore(picker, status || null);

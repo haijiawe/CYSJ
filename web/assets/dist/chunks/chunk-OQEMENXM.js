@@ -1,1 +1,0 @@
-function t(n){return String(n??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function r(n){return t(n).replace(/`/g,"&#96;")}export{t as a,r as b};

@@ -1,5 +1,5 @@
 // 输入框与附件：草稿自适应、附件上传三态、上下文占用米。
-import { apiUrl, escapeHtml, errorMessage, postJSON, readToken, toast, withToken } from "./shared.ts";
+import { apiUrl, escapeHtml, errorMessage, html, postJSON, readToken, toast, withToken } from "./shared.ts";
 import type { AgentRun } from "./agent-types.ts";
 import { $, el, isRoleplayRole } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
@@ -612,11 +612,11 @@ export function renderContextPop() {
   const ready = state.attachments.filter((item) => item.status === "ready");
   const attachTokens = ready.length * ATTACH_TOKEN_ESTIMATE;
   const ratio = budget.limit > 0 ? Math.min(1, budget.used / budget.limit) : 0;
-  pop.innerHTML = `
+  pop.innerHTML = html`
     <div class="context-pop-head"><span>上下文估算</span><small>按字数折算，不是账单</small></div>
     <div class="context-pop-meter"><i style="width:${Math.max(ratio * 100, budget.used > 0 ? 2 : 0)}%"></i></div>
     <dl class="context-pop-rows">
-      <div><dt>当前模型</dt><dd>${escapeHtml(budget.info?.display_name || budget.info?.id || globalModelName() || "全局模型")}</dd></div>
+      <div><dt>当前模型</dt><dd>${budget.info?.display_name || budget.info?.id || globalModelName() || "全局模型"}</dd></div>
       <div><dt>窗口上限</dt><dd>${formatTokenCount(budget.limit)}${budget.roleLimit ? " · 角色设置" : ""}</dd></div>
       <div><dt>历史 ${state.conversation.length} 条</dt><dd>约 ${formatTokenCount(historyTokens)}</dd></div>
       <div><dt>本轮目标</dt><dd>约 ${formatTokenCount(goalTokens)}</dd></div>

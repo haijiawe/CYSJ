@@ -1,4 +1,6 @@
 import { EVENTS } from "./events.ts";
+import { html } from "./html.ts";
+import type { HtmlString } from "./html.ts";
 // 主题切换：只换 body 上的 theme-* 类，版式和交互仍由 human.css 负责。
 // 选择结果存 localStorage；theme-boot.js 会在首屏绘制前先恢复它。
 
@@ -73,19 +75,19 @@ function currentTheme(): ThemeId {
   return "sakura";
 }
 
-function menuMarkup(): string {
-  return `
+function menuMarkup(): HtmlString {
+  return html`
     <div class="theme-menu" role="menu" aria-label="界面主题" hidden>
       <div class="theme-menu-head"><span>选择场景</span><small>SELECT SCENE</small></div>
       ${THEMES.map(
-        (theme) => `
+        (theme) => html`
         <button class="theme-option" type="button" role="menuitemradio"
           aria-checked="false" data-theme-choice="${theme.id}">
           <span class="theme-swatch theme-swatch-${theme.id}" data-code="${theme.code}" aria-hidden="true"></span>
           <span class="theme-copy"><b>${theme.name}</b><small>${theme.note}</small></span>
           <span class="theme-check" aria-hidden="true">✓</span>
         </button>`,
-      ).join("")}
+      )}
     </div>`;
 }
 
@@ -144,7 +146,7 @@ export function initThemePicker(): void {
 
   const picker = document.createElement("div");
   picker.className = "theme-picker";
-  picker.innerHTML = `
+  picker.innerHTML = html`
     <button class="tb-btn theme-trigger" type="button"
       aria-haspopup="menu" aria-expanded="false" title="切换界面主题">
       <span class="theme-trigger-mark" aria-hidden="true"></span>
