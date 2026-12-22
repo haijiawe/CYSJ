@@ -7,6 +7,7 @@ pub(crate) async fn ask_model(
     api: &ApiState,
     messages: Vec<InMessage>,
     max_tokens: u32,
+    timeout: std::time::Duration,
 ) -> Result<(String, Option<dimworld_llm::ChatUsage>), String> {
     // 导演是推进场景的后台调用：模型设置里有独立「导演」工作区时优先使用，
     // 没单独配置时保持旧行为（沿用本场演员低延迟模型与不推理档位）。
@@ -42,7 +43,7 @@ pub(crate) async fn ask_model(
         tools: vec![],
     };
     let model = Arc::clone(&api.engine.model);
-    let result = tokio::time::timeout(std::time::Duration::from_secs(180), async move {
+    let result = tokio::time::timeout(timeout, async move {
         let mut stream = model
             .stream_chat(request)
             .await
@@ -69,7 +70,7 @@ pub(crate) async fn ask_model(
     .await;
     match result {
         Ok(result) => result,
-        Err(_) => Err("导演请求超时".into()),
+        Err(_) => Err(format!("导演请求超时（{}s）", timeout.as_secs())),
     }
 }
 

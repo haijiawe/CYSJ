@@ -120,19 +120,30 @@ pub(crate) fn recall_memory_with_vector(
     if count == 0 {
         return Vec::new();
     }
-    state
+    match state
         .services
         .vectors
-        .search(character, chat_id, query_vector, 4)
-        .map(|hits| {
+        .search_with_skipped(character, chat_id, query_vector, 4)
+    {
+        Ok((hits, skipped)) => {
+            if skipped > 0 {
+                tracing::warn!(
+                    character = %character,
+                    chat = %chat_id,
+                    skipped,
+                    query_dim = query_vector.len(),
+                    "角色向量索引存在维度不一致的条目（已跳过）；切换 embedding 模型或来源后需要重建该角色索引"
+                );
+            }
             hits.into_iter()
                 .map(|hit| crate::recall::SemanticCandidate {
                     text: hit.text,
                     score: hit.score,
                 })
                 .collect()
-        })
-        .unwrap_or_default()
+        }
+        Err(_) => Vec::new(),
+    }
 }
 
 pub(crate) fn recall_group_chat_memory_with_vector(
@@ -163,19 +174,30 @@ pub(crate) fn recall_group_chat_memory_with_vector(
     if count == 0 {
         return Vec::new();
     }
-    state
+    match state
         .services
         .vectors
-        .search(&namespace, chat_id, query_vector, 4)
-        .map(|hits| {
+        .search_with_skipped(&namespace, chat_id, query_vector, 4)
+    {
+        Ok((hits, skipped)) => {
+            if skipped > 0 {
+                tracing::warn!(
+                    group = %group_id,
+                    chat = %chat_id,
+                    skipped,
+                    query_dim = query_vector.len(),
+                    "群向量索引存在维度不一致的条目（已跳过）；切换 embedding 模型或来源后需要重建该群索引"
+                );
+            }
             hits.into_iter()
                 .map(|hit| crate::recall::SemanticCandidate {
                     text: hit.text,
                     score: hit.score,
                 })
                 .collect()
-        })
-        .unwrap_or_default()
+        }
+        Err(_) => Vec::new(),
+    }
 }
 
 /// 自动摘要的默认比例在 `EngineConfig` 里：512K 窗口在 70% 触发，

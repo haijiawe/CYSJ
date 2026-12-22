@@ -411,6 +411,18 @@ async fn run_with_options(
     // 本地模型常见“只出推理、不出正文”或 JSON 未闭合。导演一次失败就整轮
     // no_op 会让目标滚动和场景推进看起来完全没生效，所以这里重试一次，
     // 并明确要求第二次只交 JSON。
+    // 每次尝试单独限时：Full 模式第一次 8s、重试 4s，避免慢模型把两次
+    // 尝试拖到几十秒，让用户在这段时间里看不到任何回复。
+    let (first_timeout, retry_timeout) = match mode {
+        DirectorMode::Full => (
+            std::time::Duration::from_secs(8),
+            std::time::Duration::from_secs(4),
+        ),
+        _ => (
+            std::time::Duration::from_secs(20),
+            std::time::Duration::from_secs(10),
+        ),
+    };
     for attempt in 0..2 {
         let mut attempt_messages = messages.clone();
         if attempt > 0 {
@@ -419,7 +431,12 @@ async fn run_with_options(
                 "上一次没有返回可解析的 JSON。现在只输出一个 JSON 对象，不要 markdown，不要解释，reason 不超过 30 字。",
             ));
         }
-        match ask_model(api, attempt_messages, max_tokens).await {
+        let timeout = if attempt == 0 {
+            first_timeout
+        } else {
+            retry_timeout
+        };
+        match ask_model(api, attempt_messages, max_tokens, timeout).await {
             Ok((text, usage)) => {
                 let prompt_tokens = usage
                     .as_ref()
