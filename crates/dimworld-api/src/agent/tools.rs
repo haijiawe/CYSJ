@@ -952,6 +952,19 @@ impl Tool for SummaryCreateTool {
             .summarize_memory(&character, &chat_id, keep_recent)
             .await
             .map_err(|err| ToolError::Failed(err.to_string()))?;
+        if let Some(usage) = summary.usage {
+            crate::record_generation_usage_tokens_for(
+                &self.state.engine,
+                &self.state.engine.config.model,
+                "memory_summary",
+                &character,
+                &chat_id,
+                usage.prompt_tokens,
+                usage.completion_tokens,
+                usage.cached_tokens,
+            )
+            .await;
+        }
         Ok(json!({
             "character": character,
             "chat": chat_id,

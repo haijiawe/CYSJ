@@ -46,13 +46,6 @@ pub(super) async fn commit_group_reply(
         .as_ref()
         .map(|actor| actor.goal.trim().to_string())
         .filter(|goal| !goal.is_empty());
-    let mind_model = actor_profile
-        .as_ref()
-        .and_then(|actor| actor.model.as_deref())
-        .map(str::trim)
-        .filter(|model| !model.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(super::ensemble::actor_model);
     super::mind::record(
         &mut chat,
         turn.speaker_id,
@@ -60,16 +53,8 @@ pub(super) async fn commit_group_reply(
         turn.beat_contract.as_ref(),
         actor_goal.as_deref(),
     );
-    super::mind::self_edit(
-        engine.model.clone(),
-        &mind_model,
-        &mut chat,
-        turn.speaker_id,
-        turn.speaker_name,
-        text,
-        actor_goal.as_deref(),
-    )
-    .await;
+    // 自写复盘不再挡在保存和 Done 之前：由 generate_group 在释放租约、
+    // 发出 Done 后调用 spawn_self_edit_after_reply 后台合并落盘。
     // 普通群聊也做回合结算：导演没覆盖到的离场角色，把上一拍的
     // “下一步”变成已经发生的动作；回来时能看到世界动过。
     let present = super::director::present_names(&chat);

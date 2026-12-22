@@ -204,10 +204,14 @@ pub(crate) async fn prepare_regenerate(
     }
 
     let previous = target_msg.active_text().to_string();
-    let mut history = chat.clone();
-    history.timing_len_hint = Some(chat.messages.len() + 1);
+    // 只复制真正要进 compile 的前缀消息和 header；之前整份 `chat.clone()`
+    // 再 truncate，会把后面所有消息（含 swipes/extra）白克隆一遍。
     // 排除原用户消息：compile 会把 user_input 重新放到末尾，避免重复。
-    history.messages.truncate(previous_user);
+    let history = ChatFile {
+        header: chat.header.clone(),
+        messages: chat.messages[..previous_user].to_vec(),
+        timing_len_hint: Some(chat.messages.len() + 1),
+    };
     let user_input = sanitize_user_input(round, chat.messages[previous_user].active_text());
     let memory = recall_memory_bundle(state, round.character_id, round.chat_id, &user_input).await;
     let vectorized = crate::vectorized::recall(state, round.character_id, &user_input, &[]).await;

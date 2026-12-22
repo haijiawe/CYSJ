@@ -14,14 +14,6 @@ pub(crate) async fn commit_reply(
     let engine = generation.engine.clone();
     let character_id = generation.character_id.as_str();
     let chat_id = generation.chat_id.as_str();
-    // 复盘用这个角色自己的模型；单聊没有角色档案时退回全局模型。
-    let mind_model = generation
-        .engine
-        .store
-        .load_actor(&generation.character_id)
-        .ok()
-        .and_then(|actor| actor.model.filter(|model| !model.trim().is_empty()))
-        .unwrap_or_else(|| engine.config.model.clone());
 
     match &generation.finish {
         FinishMode::Append => {
@@ -76,18 +68,8 @@ pub(crate) async fn commit_reply(
                 generation.beat_contract.as_ref(),
                 generation.actor_goal.as_deref(),
             );
-            // 账本先给出骨架，再让角色自己的模型把它改写成“我心里的话”。
-            // 失败只会保留骨架，不影响这一拍正文。
-            super::mind::self_edit(
-                engine.model.clone(),
-                &mind_model,
-                &mut generation.chat,
-                &generation.character_id,
-                &generation.card.name,
-                text,
-                generation.actor_goal.as_deref(),
-            )
-            .await;
+            // 自写复盘（模型调用，最多两次、每次 20s 超时）不再挡在 Done 之前，
+            // 交给 settle 在客户端拿到 Done、生成租约释放后后台跑。
             engine
                 .store
                 .save_chat(character_id, chat_id, &generation.chat)
@@ -121,17 +103,8 @@ pub(crate) async fn commit_reply(
                 generation.beat_contract.as_ref(),
                 generation.actor_goal.as_deref(),
             );
-            // 续写后按合并全文复盘，否则角色会以为这一拍只说半句。
-            super::mind::self_edit(
-                engine.model.clone(),
-                &mind_model,
-                &mut done,
-                &generation.character_id,
-                &generation.card.name,
-                &body,
-                generation.actor_goal.as_deref(),
-            )
-            .await;
+            // 续写后按合并全文复盘，否则角色会以为这一拍只说半句；
+            // 复盘在 settle 发出 Done 之后后台跑（见 spawn_self_edit_after_reply）。
             Ok(Some(done))
         }
         FinishMode::Swipe { index, previous } => {
@@ -170,16 +143,6 @@ pub(crate) async fn commit_reply(
                 generation.beat_contract.as_ref(),
                 generation.actor_goal.as_deref(),
             );
-            super::mind::self_edit(
-                engine.model.clone(),
-                &mind_model,
-                &mut done,
-                &generation.character_id,
-                &generation.card.name,
-                &text,
-                generation.actor_goal.as_deref(),
-            )
-            .await;
             Ok(Some(done))
         }
         // 代写结果只随 done 交给前端填进输入框：不写聊天、不动账本和心智卡。
@@ -279,6 +242,26 @@ pub(crate) async fn settle(
     if matches!(generation.finish, FinishMode::Discard) {
         return true;
     }
+    // 心智自写复盘放到客户端拿到 Done、生成租约释放之后：模型阶段最长两次
+    // 20s 超时不再挡在用户看到正文之前；后台抢租约重读最新 chat 再合并写回。
+    let mind_model = generation
+        .engine
+        .store
+        .load_actor(&generation.character_id)
+        .ok()
+        .and_then(|actor| actor.model.filter(|model| !model.trim().is_empty()))
+        .unwrap_or_else(|| generation.engine.config.model.clone());
+    super::mind::spawn_self_edit_after_reply(
+        generation.state.clone(),
+        "chat",
+        generation.character_id.clone(),
+        generation.chat_id.clone(),
+        generation.character_id.clone(),
+        generation.card.name.clone(),
+        mind_model,
+        text.to_string(),
+        generation.actor_goal.clone(),
+    );
     let event_user_input = generation
         .chat
         .messages

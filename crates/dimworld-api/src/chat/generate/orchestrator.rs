@@ -153,6 +153,7 @@ pub(crate) async fn generate(
             &chat,
             request.user_input.trim(),
             combined_author_note.as_deref(),
+            &chat_id,
         )
         .await
     } else {

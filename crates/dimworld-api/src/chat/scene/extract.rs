@@ -163,6 +163,7 @@ pub(crate) async fn extract_character_state(
         &names,
         body.limit,
         chat.scene_state().as_ref(),
+        &chat_id,
     )
     .await?;
     Ok(Json(update_preview(update)?))
@@ -194,6 +195,7 @@ pub(crate) async fn extract_group_state(
         &names,
         body.limit,
         chat.scene_state().as_ref(),
+        &chat_id,
     )
     .await?;
     Ok(Json(update_preview(update)?))
@@ -265,6 +267,7 @@ pub(crate) async fn auto_update_state(
         &names,
         Some(4),
         chat.scene_state().as_ref(),
+        chat_id,
     )
     .await
     .map_err(|error| error.message)?;
@@ -274,14 +277,19 @@ pub(crate) async fn auto_update_state(
     // 推断期间用户可能已经发了下一轮；落盘前抢一次生成租约，抢不到就放弃这次
     // 后台更新，避免把刚追加的消息整份覆盖掉。
     let (lease_kind, lease_id) = match &target {
-        ChatTarget::Character(character_id) => ("chat", character_id.as_str()),
-        ChatTarget::Group(group_id) => ("group", group_id.as_str()),
+        ChatTarget::Character(character_id) => ("chat", character_id.clone()),
+        ChatTarget::Group(group_id) => ("group", group_id.clone()),
     };
-    let _lease = state
-        .engine
-        .store
-        .try_lock_generation(lease_kind, lease_id, chat_id)
-        .map_err(|error| error.to_string())?;
+    // 短暂重试：和同轮其它后台写回（心智复盘、摘要、账本）的毫秒级临界区撞车时
+    // 等一小会儿再抢；若前台生成正在进行，重试窗口过后仍按“会话正在生成”跳过。
+    let _lease = crate::acquire_generation_lease(
+        state,
+        lease_kind,
+        &lease_id,
+        chat_id,
+        std::time::Duration::from_millis(1500),
+    )
+    .await;
     if _lease.is_none() {
         tracing::debug!(chat = chat_id, "自动状态更新跳过：会话正在生成");
         return Ok(());
@@ -355,6 +363,7 @@ pub(super) async fn extract_state(
     names: &BTreeMap<String, String>,
     limit: Option<usize>,
     current_scene: Option<&SceneState>,
+    chat_id: &str,
 ) -> Result<ChatStateUpdate, ApiError> {
     let limit = limit.unwrap_or(20).clamp(4, 40);
     let transcript = transcript(
@@ -401,7 +410,8 @@ pub(super) async fn extract_state(
         max_tokens: Some(1400),
         ..Default::default()
     };
-    let (text, _) = collect_stream(state.engine.model.clone(), request, EXTRACT_TIMEOUT)
+    let model_name = request.model.clone();
+    let (text, usage) = collect_stream(state.engine.model.clone(), request, EXTRACT_TIMEOUT)
         .await
         .map_err(|error| match error {
             AuxStreamError::Timeout => ApiError::new(StatusCode::GATEWAY_TIMEOUT, "场景推断超时"),
@@ -410,6 +420,20 @@ pub(super) async fn extract_state(
                 format!("场景推断上游失败：{message}"),
             ),
         })?;
+    // 场景推断是后台模型调用，和正文一样入账；之前这里把 Usage 丢掉了。
+    if let Some(usage) = usage {
+        crate::record_generation_usage_tokens_for(
+            &state.engine,
+            &model_name,
+            "scene_extract",
+            label,
+            chat_id,
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.cached_tokens,
+        )
+        .await;
+    }
     let value = parse_json_object(&text)?;
     let update: ChatStateUpdate = serde_json::from_value(value).map_err(|_| {
         ApiError::new(

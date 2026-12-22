@@ -284,7 +284,7 @@ pub(super) fn relationship_target_id(
         .unwrap_or_else(|| "user".to_string())
 }
 
-pub(super) fn apply_belief_updates(
+pub(super) async fn apply_belief_updates(
     state: &Arc<ApiState>,
     scope: &MemoryScope,
     records: &[MemoryRecord],
@@ -304,6 +304,21 @@ pub(super) fn apply_belief_updates(
         })
         .collect();
     if relationships.is_empty() {
+        return Ok(());
+    }
+    // 抽取是后台/旁路任务，写回前必须抢生成租约并重读会话：抽取期间
+    // 会话可能已经追加了新消息，直接用旧快照保存会把它们覆盖掉。
+    // 短暂重试避免和同轮其它后台写回的毫秒级临界区撞车。
+    let lease = crate::acquire_generation_lease(
+        state,
+        "chat",
+        character_id,
+        chat_id,
+        std::time::Duration::from_millis(1500),
+    )
+    .await;
+    if lease.is_none() {
+        tracing::debug!(chat = %chat_id, "记忆写回角色认知跳过：会话正在生成");
         return Ok(());
     }
     let mut chat = state
@@ -370,7 +385,7 @@ pub(super) fn apply_belief_updates(
     Ok(())
 }
 
-pub(crate) fn save_extracted_facts(
+pub(crate) async fn save_extracted_facts(
     state: &Arc<ApiState>,
     scope: &MemoryScope,
     facts: &[dimworld_core::ExtractedFact],
@@ -482,7 +497,7 @@ pub(crate) fn save_extracted_facts(
         saved.push(saved_record);
     }
     if !saved.is_empty() {
-        if let Err(err) = apply_belief_updates(state, scope, &saved, subject_aliases) {
+        if let Err(err) = apply_belief_updates(state, scope, &saved, subject_aliases).await {
             tracing::warn!(error = %err.message, "自动更新角色认知失败");
         }
         crate::hooks::emit(
@@ -499,11 +514,43 @@ pub(crate) fn save_extracted_facts(
     Ok(saved)
 }
 
+/// 记忆抽取的模型调用入账：优先记 `memory_model`，没单独配置时用全局模型。
+async fn record_memory_extract_usage(
+    state: &ApiState,
+    character: &str,
+    chat_id: &str,
+    usage: Option<dimworld_llm::ChatUsage>,
+) {
+    let Some(usage) = usage else {
+        return;
+    };
+    let model = state
+        .engine
+        .config
+        .memory_model
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| state.engine.config.model.clone());
+    crate::record_generation_usage_tokens_for(
+        &state.engine,
+        &model,
+        "memory_extract",
+        character,
+        chat_id,
+        usage.prompt_tokens,
+        usage.completion_tokens,
+        usage.cached_tokens,
+    )
+    .await;
+}
+
 pub(crate) async fn extract_chat_memory(
     State(state): State<Arc<ApiState>>,
     Path((character, chat_id)): Path<(String, String)>,
     Json(body): Json<ExtractMemoryRequest>,
 ) -> Result<Json<ExtractMemoryResponse>, ApiError> {
+    // 抽取是一次模型调用：先过日 token 配额，超限直接 429，避免后台/手动抽取绕过限额。
+    enforce_token_quota(&state).await?;
     let card = state
         .engine
         .store
@@ -538,9 +585,9 @@ pub(crate) async fn extract_chat_memory(
     ];
     let known = state.engine.store.load_memory(&scope).unwrap_or_default();
     let transcript = memory_transcript(&chat, user_name, None, limit);
-    let facts = state
+    let (facts, usage) = state
         .engine
-        .extract_memory_facts(
+        .extract_memory_facts_with_usage(
             &transcript.text,
             &format!(
                 "单人聊天：角色 {}（{}），用户 {}。{}",
@@ -552,6 +599,7 @@ pub(crate) async fn extract_chat_memory(
         )
         .await
         .map_err(ApiError::from_engine)?;
+    record_memory_extract_usage(&state, &character, &chat_id, usage).await;
     let source = MemorySource {
         chat_kind: "chat".into(),
         character_id: Some(character.clone()),
@@ -560,7 +608,7 @@ pub(crate) async fn extract_chat_memory(
         message_to: transcript.message_to,
         ..Default::default()
     };
-    let saved = save_extracted_facts(&state, &scope, &facts, source, &aliases)?;
+    let saved = save_extracted_facts(&state, &scope, &facts, source, &aliases).await?;
     Ok(Json(ExtractMemoryResponse {
         facts: facts_json(facts),
         count: saved.len(),
@@ -574,6 +622,7 @@ pub(crate) async fn extract_group_memory(
     Path((group_id, chat_id)): Path<(String, String)>,
     Json(body): Json<ExtractMemoryRequest>,
 ) -> Result<Json<ExtractMemoryResponse>, ApiError> {
+    enforce_token_quota(&state).await?;
     let group = state
         .engine
         .store
@@ -637,11 +686,18 @@ pub(crate) async fn extract_group_memory(
         ),
     };
     context_hint.push_str(&known_memory_hint(&known, &aliases));
-    let facts = state
+    let (facts, usage) = state
         .engine
-        .extract_memory_facts(&transcript.text, &context_hint)
+        .extract_memory_facts_with_usage(&transcript.text, &context_hint)
         .await
         .map_err(ApiError::from_engine)?;
+    record_memory_extract_usage(
+        &state,
+        member.map(|id| id.to_string()).as_deref().unwrap_or(&group_id),
+        &chat_id,
+        usage,
+    )
+    .await;
     let source = MemorySource {
         chat_kind: "group".into(),
         group_id: Some(group_id.clone()),
@@ -651,7 +707,7 @@ pub(crate) async fn extract_group_memory(
         message_to: transcript.message_to,
         ..Default::default()
     };
-    let saved = save_extracted_facts(&state, &scope, &facts, source, &aliases)?;
+    let saved = save_extracted_facts(&state, &scope, &facts, source, &aliases).await?;
     Ok(Json(ExtractMemoryResponse {
         facts: facts_json(facts),
         count: saved.len(),

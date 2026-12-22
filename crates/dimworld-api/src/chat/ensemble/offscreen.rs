@@ -405,9 +405,11 @@ pub(super) async fn run_offscreen_mind_jobs(
         return;
     };
     let model = state.engine.model.clone();
+    let job_state = state.clone();
     let futures = jobs.into_iter().map(|job| {
         let model = model.clone();
         let chat = base.clone();
+        let state = job_state.clone();
         async move {
             let card = tokio::time::timeout(
                 MIND_JOB_BUDGET,
@@ -419,6 +421,8 @@ pub(super) async fn run_offscreen_mind_jobs(
                     &job.actor_name,
                     &job.text,
                     job.goal.as_deref(),
+                    &state.engine,
+                    chat_id,
                 ),
             )
             .await
@@ -664,6 +668,8 @@ pub(super) async fn commit_actor_reply(
             &display_name,
             text,
             actor_goal.as_deref(),
+            engine,
+            chat_id,
         )
         .await;
     }

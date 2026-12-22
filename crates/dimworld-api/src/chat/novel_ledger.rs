@@ -370,7 +370,22 @@ pub(crate) async fn auto_update(
             reasoning_effort: if index == 0 { None } else { Some("low".into()) },
             ..Default::default()
         };
-        match collect_stream(state.engine.model.clone(), request, EXTRACT_TIMEOUT).await {
+        let outcome = collect_stream(state.engine.model.clone(), request, EXTRACT_TIMEOUT).await;
+        // 账本抽取也是模型调用，按实际使用的模型入账；之前这里把 Usage 丢掉了。
+        if let Ok((_, Some(usage))) = &outcome {
+            crate::record_generation_usage_tokens_for(
+                &state.engine,
+                model,
+                "novel_ledger",
+                actor_name,
+                chat_id,
+                usage.prompt_tokens,
+                usage.completion_tokens,
+                usage.cached_tokens,
+            )
+            .await;
+        }
+        match outcome {
             Ok((value, _)) if !value.trim().is_empty() => {
                 text = value;
                 break;
@@ -400,11 +415,14 @@ pub(crate) async fn auto_update(
     let delta: LedgerDelta =
         serde_json::from_value(value).map_err(|_| "账本 JSON 字段不完整".to_string())?;
 
-    let _lease = state
-        .engine
-        .store
-        .try_lock_generation("chat", character_id, chat_id)
-        .map_err(|error| error.to_string())?;
+    let _lease = crate::acquire_generation_lease(
+        state,
+        "chat",
+        character_id,
+        chat_id,
+        std::time::Duration::from_millis(1500),
+    )
+    .await;
     if _lease.is_none() {
         return Ok(());
     }

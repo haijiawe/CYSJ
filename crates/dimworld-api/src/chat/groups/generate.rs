@@ -390,6 +390,7 @@ pub(crate) async fn generate_group(
                 beat_note.as_deref(),
                 &speaker_id,
                 &roster_note,
+                &chat_id,
             )
             .await
         } else {
@@ -662,11 +663,20 @@ pub(crate) async fn generate_group(
             output_chars = text.chars().count(),
             "群聊生成完成"
         );
-        // 事件 Agent 只需要这一轮的正文和身份；先克隆，Done 帧还要拿走 text。
+        // 事件 Agent 和后台心智复盘都需要这一轮的正文和身份；先克隆，Done 帧还要拿走 text。
         let text_for_event = text.clone();
+        let text_for_mind = text.clone();
         let user_input_for_event = user_input.clone();
         let chat_id_for_event = chat_id.clone();
         let speaker_id_for_event = speaker_id_for_save.clone();
+        let mind_model = state
+            .engine
+            .store
+            .load_actor(&speaker_id_for_save)
+            .ok()
+            .and_then(|actor| actor.model.filter(|model| !model.trim().is_empty()))
+            .map(|model| model.trim().to_string())
+            .unwrap_or_else(super::ensemble::actor_model);
         send_event(
             &tx,
             StreamEvent::Done {
@@ -678,6 +688,18 @@ pub(crate) async fn generate_group(
         .await;
         // 回复已经落盘，先释放生成租约，后台自动状态更新才能拿到锁写回。
         drop(_generation_lease);
+        // 心智自写复盘放到 Done 之后后台跑，不挡群聊回复的时延。
+        super::mind::spawn_self_edit_after_reply(
+            state.clone(),
+            "group",
+            group_id.clone(),
+            chat_id.clone(),
+            speaker_id_for_save.clone(),
+            speaker_name.clone(),
+            mind_model,
+            text_for_mind,
+            actor_goal.clone(),
+        );
         crate::agent::spawn_event_agents(
             state.clone(),
             "chat.done",

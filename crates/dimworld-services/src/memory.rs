@@ -218,11 +218,15 @@ pub struct VectorHit {
     pub metadata: Value,
 }
 
-/// 单槽索引缓存。
+/// 每个索引最多缓存的会话数。单聊/群聊交替、或群场景按角色分线渲染时，
+/// 上一轮的索引还要立刻用，单槽缓存会让它们互相逐出、反复读盘解析。
+const INDEX_CACHE_CAPACITY: usize = 8;
+
+/// LRU 索引缓存条目。
 ///
 /// 生成每轮都要读一次索引来做向量召回，索引是几百 KB 到几 MB 的 JSON，
-/// 反序列化是纯浪费。命中判据是「同一个 (角色, 会话) + 文件 mtime 和长度没变」，
-/// 因此外部重建索引也能立刻失效。缓存只留最近一个会话，换会话自然淘汰。
+/// 反序列化是纯浪费。命中判据是「同一个 (角色/命名空间, 会话) + 文件 mtime
+/// 和长度没变」，因此外部重建索引也能立刻失效。队首是最近使用的一条。
 #[derive(Debug)]
 struct CachedIndex {
     character: String,
@@ -341,14 +345,14 @@ fn inspect_tail(path: &Path) -> (bool, bool) {
 #[derive(Debug, Clone)]
 pub struct VectorStore {
     root: PathBuf,
-    cache: Arc<Mutex<Option<CachedIndex>>>,
+    cache: Arc<Mutex<Vec<CachedIndex>>>,
 }
 
 impl VectorStore {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
-            cache: Arc::new(Mutex::new(None)),
+            cache: Arc::new(Mutex::new(Vec::with_capacity(INDEX_CACHE_CAPACITY))),
         }
     }
 
@@ -370,18 +374,50 @@ impl VectorStore {
         Some((mtime, meta.len()))
     }
 
+    /// 命中时把条目挪到队首（最近使用）。
     fn cached(
         &self,
         character_id: &str,
         chat_id: &str,
         stamp: (u128, u64),
     ) -> Option<Arc<VectorIndex>> {
-        let guard = self.cache.lock().ok()?;
-        let hit = guard.as_ref()?;
-        if hit.character == character_id && hit.chat == chat_id && hit.stamp == stamp {
-            Some(Arc::clone(&hit.index))
-        } else {
-            None
+        let mut guard = self.cache.lock().ok()?;
+        let position = guard.iter().position(|hit| {
+            hit.character == character_id && hit.chat == chat_id && hit.stamp == stamp
+        })?;
+        let hit = guard.remove(position);
+        let index = Arc::clone(&hit.index);
+        guard.insert(0, hit);
+        Some(index)
+    }
+
+    fn remember_entry(&self, character: &str, chat: &str, stamp: (u128, u64), index: Arc<VectorIndex>) {
+        let Ok(mut guard) = self.cache.lock() else {
+            return;
+        };
+        guard.retain(|hit| !(hit.character == character && hit.chat == chat));
+        guard.insert(
+            0,
+            CachedIndex {
+                character: character.to_string(),
+                chat: chat.to_string(),
+                stamp,
+                index,
+            },
+        );
+        guard.truncate(INDEX_CACHE_CAPACITY);
+    }
+
+    fn forget(&self, character_id: &str, chat_id: &str) {
+        if let Ok(mut guard) = self.cache.lock() {
+            guard.retain(|hit| !(hit.character == character_id && hit.chat == chat_id));
+        }
+    }
+
+    fn forget_namespace(&self, namespace: &str) {
+        let safe = safe_id(namespace);
+        if let Ok(mut guard) = self.cache.lock() {
+            guard.retain(|hit| hit.character != namespace && hit.character != safe);
         }
     }
 
@@ -390,14 +426,7 @@ impl VectorStore {
         let Some(stamp) = Self::stamp(&self.index_path(character_id, chat_id)) else {
             return;
         };
-        if let Ok(mut guard) = self.cache.lock() {
-            *guard = Some(CachedIndex {
-                character: character_id.to_string(),
-                chat: chat_id.to_string(),
-                stamp,
-                index,
-            });
-        }
+        self.remember_entry(character_id, chat_id, stamp, index);
     }
 
     /// 只读访问：命中缓存时只有一次 stat，不反序列化、不拷贝 entries。
@@ -415,14 +444,7 @@ impl VectorStore {
         }
         let text = fs::read_to_string(&path)?;
         let index = Arc::new(parse_index(&text)?);
-        if let Ok(mut guard) = self.cache.lock() {
-            *guard = Some(CachedIndex {
-                character: character_id.to_string(),
-                chat: chat_id.to_string(),
-                stamp,
-                index: Arc::clone(&index),
-            });
-        }
+        self.remember_entry(character_id, chat_id, stamp, Arc::clone(&index));
         Ok(index)
     }
 
@@ -437,13 +459,12 @@ impl VectorStore {
         let Some(stamp) = Self::stamp(&path) else {
             return Ok(Arc::new(VectorIndex::default()));
         };
-        if let Ok(mut guard) = self.cache.lock() {
-            let hit = guard.as_ref().is_some_and(|hit| {
+        if let Ok(mut guard) = self.cache.lock()
+            && let Some(position) = guard.iter().position(|hit| {
                 hit.character == character_id && hit.chat == chat_id && hit.stamp == stamp
-            });
-            if hit && let Some(entry) = guard.take() {
-                return Ok(entry.index);
-            }
+            })
+        {
+            return Ok(guard.remove(position).index);
         }
         let text = fs::read_to_string(&path)?;
         Ok(Arc::new(parse_index(&text)?))
@@ -492,9 +513,7 @@ impl VectorStore {
             return Err(err.into());
         }
         // 内容已变：旧缓存立刻失效，下次读取按新指纹重建。
-        if let Ok(mut guard) = self.cache.lock() {
-            *guard = None;
-        }
+        self.forget(character_id, chat_id);
         Ok(())
     }
 
@@ -548,9 +567,7 @@ impl VectorStore {
         if path.exists() {
             fs::remove_file(path)?;
         }
-        if let Ok(mut guard) = self.cache.lock() {
-            *guard = None;
-        }
+        self.forget(character_id, chat_id);
         Ok(())
     }
 
@@ -561,13 +578,7 @@ impl VectorStore {
         if path.exists() {
             fs::remove_dir_all(path)?;
         }
-        if let Ok(mut guard) = self.cache.lock()
-            && guard.as_ref().is_some_and(|hit| {
-                hit.character == namespace || hit.character == safe_id(namespace)
-            })
-        {
-            *guard = None;
-        }
+        self.forget_namespace(namespace);
         Ok(())
     }
 
@@ -616,32 +627,66 @@ impl VectorStore {
 }
 
 pub fn search_index(index: &VectorIndex, query: &[f32], top_k: usize) -> Vec<VectorHit> {
-    let mut hits: Vec<VectorHit> = index
+    let top_k = top_k.max(1);
+    if query.is_empty() || index.entries.is_empty() {
+        return Vec::new();
+    }
+    let query_norm = query.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if query_norm <= 0.0 {
+        return Vec::new();
+    }
+    // 只对 (分数, 下标) 打分，选出 top_k 之后才 clone 真正要返回的文本与
+    // metadata；旧实现给所有 score > 0 的条目都 clone 一份再截断，索引大时
+    // 一次召回会白白复制几千条文本。
+    let mut scored: Vec<(f32, usize)> = index
         .entries
         .iter()
-        .filter_map(|entry| {
+        .enumerate()
+        .filter_map(|(position, entry)| {
             if entry.vector.len() != query.len() {
                 return None;
             }
-            let score = cosine(&entry.vector, query);
-            if score <= 0.0 {
-                return None;
-            }
-            Some(VectorHit {
+            let score = cosine_with_query_norm(&entry.vector, query, query_norm);
+            (score > 0.0).then_some((score, position))
+        })
+        .collect();
+    let keep = top_k.min(scored.len());
+    if keep == 0 {
+        return Vec::new();
+    }
+    let by_score = |a: &(f32, usize), b: &(f32, usize)| a.0.total_cmp(&b.0);
+    let split = scored.len() - keep;
+    if split > 0 {
+        scored.select_nth_unstable_by(split, by_score);
+        scored.drain(..split);
+    }
+    scored.sort_unstable_by(|a, b| by_score(b, a));
+    scored
+        .into_iter()
+        .map(|(score, position)| {
+            let entry = &index.entries[position];
+            VectorHit {
                 id: entry.id.clone(),
                 text: entry.text.clone(),
                 score,
                 metadata: entry.metadata.clone(),
-            })
+            }
         })
-        .collect();
-    hits.sort_by(|a, b| {
-        b.score
-            .partial_cmp(&a.score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    hits.truncate(top_k.max(1));
-    hits
+        .collect()
+}
+
+/// 已知查询向量范数时的余弦：省掉对查询的重复平方和。
+fn cosine_with_query_norm(a: &[f32], b: &[f32], query_norm: f32) -> f32 {
+    let mut dot = 0.0;
+    let mut na = 0.0;
+    for (x, y) in a.iter().zip(b.iter()) {
+        dot += x * y;
+        na += x * x;
+    }
+    if na <= 0.0 {
+        return 0.0;
+    }
+    dot / (na.sqrt() * query_norm)
 }
 
 pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
@@ -673,11 +718,16 @@ pub fn chunk_text(text: &str, max_chars: usize) -> Vec<String> {
             continue;
         }
         let mut current = String::new();
+        // 用计数器而不是每 push 一个字符就 `current.chars().count()` 重数整段：
+        // 旧写法对长段落是 O(段落长度²)，而自动向量索引每轮都会跑这个函数。
+        let mut current_chars = 0usize;
         for ch in paragraph.chars() {
             current.push(ch);
-            if current.chars().count() >= max_chars {
+            current_chars += 1;
+            if current_chars >= max_chars {
                 chunks.push(current.trim().to_string());
                 current.clear();
+                current_chars = 0;
             }
         }
         if !current.trim().is_empty() {
@@ -697,6 +747,14 @@ fn safe_id(input: &str) -> String {
             out.push('_');
         }
     }
-    out.truncate(64);
+    // `String::truncate` 要求字节位置落在字符边界上：CJK 字符算 alphanumeric，
+    // 长中文 id 直接 truncate(64) 可能停在多字节字符中间而 panic。
+    if out.len() > 64 {
+        let mut cut = 64;
+        while cut > 0 && !out.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        out.truncate(cut);
+    }
     out.trim_matches('_').to_string()
 }

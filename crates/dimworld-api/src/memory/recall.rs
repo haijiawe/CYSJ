@@ -314,7 +314,11 @@ const QUERY_NOISE_CHARS: &str = "谁什么哪怎";
 fn query_token_counts(text: &str) -> std::collections::HashMap<String, f32> {
     let mut cleaned = text.to_lowercase();
     for word in QUERY_NOISE_WORDS {
-        cleaned = cleaned.replace(word, " ");
+        // 短查询里大部分噪声词并不存在；先 contains 再 replace，避免每次都
+        // 分配一份新字符串。
+        if cleaned.contains(word) {
+            cleaned = cleaned.replace(word, " ");
+        }
     }
     let cleaned: String = cleaned
         .chars()
@@ -421,21 +425,33 @@ fn suppress_older_revisions(candidates: Vec<MemoryRecord>) -> Vec<MemoryRecord> 
             .cmp(&candidates[a].updated_at_ms)
             .then_with(|| b.cmp(&a))
     });
-    let mut kept: Vec<(usize, MemoryRecord)> = Vec::new();
+    // 记录先放进 Option 槽位，被压掉的直接置 None、保留的用下标引用，
+    // 不再为每条候选 clone 一份 MemoryRecord（长记忆文本的克隆省掉 N 次）。
+    let mut slots: Vec<Option<MemoryRecord>> = candidates.into_iter().map(Some).collect();
+    let mut kept: Vec<usize> = Vec::new();
     for index in order {
-        let record = &candidates[index];
-        let shadowed = kept.iter().any(|(_, newer)| {
+        let Some(record) = slots[index].as_ref() else {
+            continue;
+        };
+        let shadowed = kept.iter().any(|&newer_index| {
+            let Some(newer) = slots[newer_index].as_ref() else {
+                return false;
+            };
             newer.scope == record.scope
                 && newer.subject == record.subject
                 && newer.kind == record.kind
                 && memory_revision_similarity(&newer.text, &record.text) >= 0.55
         });
-        if !shadowed {
-            kept.push((index, candidates[index].clone()));
+        if shadowed {
+            slots[index] = None;
+        } else {
+            kept.push(index);
         }
     }
-    kept.sort_by_key(|(index, _)| *index);
-    kept.into_iter().map(|(_, record)| record).collect()
+    kept.sort_unstable();
+    kept.into_iter()
+        .filter_map(|index| slots[index].take())
+        .collect()
 }
 
 /// 记忆是否和当前角色直接相关：主体是本人，或正文提到角色名。

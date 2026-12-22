@@ -1,6 +1,7 @@
 //! 记忆摘要与事实抽取。
 
 use crate::*;
+use dimworld_llm::ChatUsage;
 
 impl Engine {
     /// 用当前模型把“旧消息 + 已有摘要”压缩成一段新的长期摘要。
@@ -103,9 +104,12 @@ impl Engine {
 
         let mut stream = self.model.stream_chat(request).await?;
         let mut text = String::new();
+        let mut usage = None;
         while let Some(chunk) = stream.next().await {
-            if let ChatDelta::Content(piece) = chunk? {
-                text.push_str(&piece);
+            match chunk? {
+                ChatDelta::Content(piece) => text.push_str(&piece),
+                ChatDelta::Usage(value) => usage = Some(value),
+                _ => {}
             }
         }
         let summary = text.trim().trim_start_matches("摘要：").trim().to_string();
@@ -118,6 +122,7 @@ impl Engine {
             covered_messages: selected.len(),
             total_messages: history.len(),
             keep_recent,
+            usage,
         })
     }
 
@@ -291,9 +296,12 @@ impl Engine {
         };
         let mut stream = self.model.stream_chat(request).await?;
         let mut text = String::new();
+        let mut usage = None;
         while let Some(chunk) = stream.next().await {
-            if let ChatDelta::Content(piece) = chunk? {
-                text.push_str(&piece);
+            match chunk? {
+                ChatDelta::Content(piece) => text.push_str(&piece),
+                ChatDelta::Usage(value) => usage = Some(value),
+                _ => {}
             }
         }
         let summary = text.trim().trim_start_matches("摘要：").trim().to_string();
@@ -305,6 +313,7 @@ impl Engine {
             covered_messages: selected.len(),
             total_messages: visible.len(),
             keep_recent,
+            usage,
         })
     }
 
@@ -315,6 +324,18 @@ impl Engine {
         transcript: &str,
         context_hint: &str,
     ) -> Result<Vec<ExtractedFact>, EngineError> {
+        self.extract_memory_facts_with_usage(transcript, context_hint)
+            .await
+            .map(|(facts, _)| facts)
+    }
+
+    /// 与 `extract_memory_facts` 相同，但同时带回模型调用实际返回的 token 用量
+    /// （最后一次成功/尝试的流；上游没给就是 `None`），供 API 层入账。
+    pub async fn extract_memory_facts_with_usage(
+        &self,
+        transcript: &str,
+        context_hint: &str,
+    ) -> Result<(Vec<ExtractedFact>, Option<ChatUsage>), EngineError> {
         let transcript = transcript.trim();
         if transcript.is_empty() {
             return Err(EngineError::NotEnoughHistory);
@@ -361,13 +382,16 @@ impl Engine {
             };
             let mut stream = self.model.stream_chat(request).await?;
             let mut text = String::new();
+            let mut usage = None;
             while let Some(chunk) = stream.next().await {
-                if let ChatDelta::Content(piece) = chunk? {
-                    text.push_str(&piece);
+                match chunk? {
+                    ChatDelta::Content(piece) => text.push_str(&piece),
+                    ChatDelta::Usage(value) => usage = Some(value),
+                    _ => {}
                 }
             }
             match parse_extracted_facts(&text) {
-                Ok(facts) => return Ok(facts),
+                Ok(facts) => return Ok((facts, usage)),
                 Err(err) => last_error = Some(err),
             }
         }

@@ -514,16 +514,36 @@ export function ensureReasoning(target: Element | null) {
   return box.querySelector(".reasoning-content");
 }
 
+type ReasoningBuffer = { pending: string; frame: number; chars: number };
+const reasoningBuffers = new WeakMap<Element, ReasoningBuffer>();
+
 export function renderReasoning(target: Element | null, text: string) {
   if (!text) return;
   const row = target?.classList?.contains("msg") ? target : target?.closest(".msg");
   if (row) revealStreaming(row as HTMLElement, false);
   const content = ensureReasoning(target);
   if (!content) return;
-  content.textContent += text;
-  const box = content.closest<HTMLDetailsElement>(".reasoning-box");
-  if (box) {
-    const chars = (content.textContent || "").replace(/\s+/g, "").length;
+  // 上游逐 token 推送 reasoning 时，每个 delta 都写一次 textContent + 整段正则
+  // 统计是 O(n²)。这里按 delta 累积字符数和待写文本，每帧（rAF）最多刷新一次 DOM。
+  let buf = reasoningBuffers.get(content);
+  if (!buf) {
+    buf = { pending: "", frame: 0, chars: 0 };
+    reasoningBuffers.set(content, buf);
+  }
+  buf.pending += text;
+  buf.chars += text.replace(/\s+/g, "").length;
+  if (buf.frame) return;
+  buf.frame = window.requestAnimationFrame(() => {
+    const current = reasoningBuffers.get(content);
+    if (!current) return;
+    current.frame = 0;
+    if (current.pending) {
+      content.appendChild(document.createTextNode(current.pending));
+      current.pending = "";
+    }
+    const box = content.closest<HTMLDetailsElement>(".reasoning-box");
+    if (!box) return;
+    const chars = current.chars;
     box.dataset.chars = String(chars);
     const meta = box.querySelector(".reasoning-meta");
     if (meta) meta.textContent = `${chars} 字 · 生成中`;
@@ -532,7 +552,7 @@ export function renderReasoning(target: Element | null, text: string) {
       toggle.hidden = chars <= REASONING_PREVIEW_CHARS;
       if (!box.classList.contains("expanded")) toggle.textContent = `展开全部 ${chars} 字`;
     }
-  }
+  });
   // 思考阶段不跟随滚动：思考块增高时保持视口稳定，等正文开始输出再跟随到底部。
 }
 

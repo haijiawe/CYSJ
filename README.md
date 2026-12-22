@@ -103,7 +103,7 @@ $env:DIMWORLD_TOKEN="换成随机令牌"
 cargo run -p dimworld-cli
 ```
 
-`DIMWORLD_TOKEN` 为空表示不校验访问令牌；只监听 `127.0.0.1` 时可以这样用，暴露到网络前必须设置。设置后，页面会提示输入令牌，API 用 `Authorization: Bearer <token>` 或 `?token=`（仅媒体/下载场景建议）。
+`DIMWORLD_TOKEN` 为空表示不校验访问令牌；只监听 `127.0.0.1` 时可以这样用，暴露到网络前必须设置。设置后，页面会提示输入令牌，API 用 `Authorization: Bearer <token>` 或 `?token=`（仅媒体/下载场景建议）。未设令牌时服务端会拒绝以普通域名作为 `Host` 的受保护请求（防 DNS rebinding），请用 `localhost`、`127.0.0.1` / `[::1]` 或局域网 IP 访问。
 
 ## 4. 环境变量
 

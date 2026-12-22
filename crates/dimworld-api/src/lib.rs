@@ -1009,6 +1009,45 @@ pub(crate) async fn reserve_token_quota_for(
     Ok(reservation)
 }
 
+/// 后台写回会话抢生成租约：短时间内重试，避免和其它后台写回的毫秒级临界区
+/// （场景更新、摘要、心智复盘、记忆抽取）撞车时就直接放弃；如果租约被前台
+/// 长生成持有，重试窗口过后仍然返回 None（调用方按“会话正在生成”跳过）。
+pub(crate) async fn acquire_generation_lease(
+    state: &Arc<ApiState>,
+    kind: &'static str,
+    owner: &str,
+    chat_id: &str,
+    max_wait: std::time::Duration,
+) -> Option<dimworld_store::ChatGenerationLease> {
+    let deadline = std::time::Instant::now() + max_wait;
+    loop {
+        let owner = owner.to_string();
+        let chat = chat_id.to_string();
+        let lease = state
+            .blocking(move |state| {
+                state
+                    .engine
+                    .store
+                    .try_lock_generation(kind, &owner, &chat)
+                    .map_err(ApiError::from_store)
+            })
+            .await;
+        match lease {
+            Ok(Some(lease)) => return Some(lease),
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    return None;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            }
+            Err(err) => {
+                tracing::warn!(error = %err.message(), chat = chat_id, "后台任务抢会话租约失败");
+                return None;
+            }
+        }
+    }
+}
+
 /// 新版调用方按 token 数记账；旧账本没有 cached 列，这里忽略缓存命中数。
 pub(crate) async fn record_generation_usage_tokens(
     engine: &Engine,
@@ -1094,11 +1133,27 @@ fn is_restore_request(req: &Request) -> bool {
 /// 拦 `/api/*` 和 `/media/*`：健康检查放过（探活不该先配凭据），静态页面
 /// 也放过（页面得先加载出来，才谈得上输入令牌）。`/media` 单独挂了这层。
 async fn require_token(State(state): State<Arc<ApiState>>, req: Request, next: Next) -> Response {
-    let Some(expected) = state.auth_token.as_deref() else {
-        return next.run(req).await;
-    };
     let path = req.uri().path();
     let protected = path.starts_with("/api/") || path == "/media" || path.starts_with("/media/");
+    let Some(expected) = state.auth_token.as_deref() else {
+        // 无令牌模式只防 DNS rebinding：恶意网页把自己的域名解析到 127.0.0.1 后，
+        // 浏览器发出的请求 Host 是那个域名。这里拒绝域名 Host，放行空 Host、
+        // localhost / 回环地址和 IP 字面量（局域网用 IP 直连不受影响）。
+        if protected && path != "/api/health" {
+            let host = req
+                .headers()
+                .get(header::HOST)
+                .and_then(|v| v.to_str().ok());
+            if !host_allowed_without_token(host) {
+                return ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "Host 不在允许范围；跨域名访问请先配置访问令牌",
+                )
+                .into_response();
+            }
+        }
+        return next.run(req).await;
+    };
     if !protected || path == "/api/health" {
         return next.run(req).await;
     }
@@ -1122,6 +1177,34 @@ async fn require_token(State(state): State<Arc<ApiState>>, req: Request, next: N
         }
         _ => ApiError::new(StatusCode::UNAUTHORIZED, "需要访问令牌").into_response(),
     }
+}
+
+/// 无令牌模式下判断 Host 是否可放行：空、localhost、回环地址或 IP 字面量放行；
+/// 普通域名（DNS rebinding 的典型特征）拒绝。
+fn host_allowed_without_token(host_header: Option<&str>) -> bool {
+    let Some(raw) = host_header else {
+        return true;
+    };
+    let host = raw.trim();
+    if host.is_empty() {
+        return true;
+    }
+    let hostname = if let Some(rest) = host.strip_prefix('[') {
+        match rest.split_once(']') {
+            Some((inner, _)) => inner,
+            None => return false,
+        }
+    } else {
+        match host.rsplit_once(':') {
+            Some((name, port)) if port.chars().all(|ch| ch.is_ascii_digit()) => name,
+            _ => host,
+        }
+    };
+    let lower = hostname.to_ascii_lowercase();
+    if lower == "localhost" || lower.ends_with(".localhost") || lower == "::1" {
+        return true;
+    }
+    lower.parse::<std::net::IpAddr>().is_ok()
 }
 
 /// 避免按字节短路比较访问令牌；长度不同也走完整循环。
@@ -1406,3 +1489,34 @@ use system::*;
 use vectors::*;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod host_guard_tests {
+    use super::host_allowed_without_token;
+
+    #[test]
+    fn loopback_and_ip_hosts_are_allowed_without_token() {
+        for host in [
+            None,
+            Some(""),
+            Some("localhost"),
+            Some("localhost:8014"),
+            Some("app.localhost:8014"),
+            Some("127.0.0.1:8014"),
+            Some("[::1]:8014"),
+            Some("192.168.1.20:8014"),
+        ] {
+            assert!(host_allowed_without_token(host), "应放行 {host:?}");
+        }
+    }
+
+    #[test]
+    fn domain_hosts_are_rejected_without_token() {
+        for host in [
+            Some("evil.example:8014"),
+            Some("localhost.evil.com:8014"),
+        ] {
+            assert!(!host_allowed_without_token(host), "应拒绝 {host:?}");
+        }
+    }
+}

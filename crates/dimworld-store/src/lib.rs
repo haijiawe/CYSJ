@@ -626,9 +626,14 @@ fn write_chat_file(path: &Path, chat: &ChatFile) -> Result<(), StoreError> {
     out.push('\n');
     for msg in &chat.messages {
         // 旧会话没有消息 id：落盘时补上，之后下标变了 id 也不变。
-        let mut msg = msg.clone();
-        msg.ensure_id();
-        out.push_str(&serde_json::to_string(&msg)?);
+        // 绝大多数消息读盘时已补过 id，只有缺 id 的旧消息才需要 clone 一份补写。
+        if msg.id.trim().is_empty() {
+            let mut msg = msg.clone();
+            msg.ensure_id();
+            out.push_str(&serde_json::to_string(&msg)?);
+        } else {
+            out.push_str(&serde_json::to_string(msg)?);
+        }
         out.push('\n');
     }
     atomic_write(path, out.as_bytes())

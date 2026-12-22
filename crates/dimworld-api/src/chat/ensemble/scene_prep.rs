@@ -601,6 +601,7 @@ pub(crate) async fn prepare_scene(
                     Some(&actor_note),
                     &speaker_id,
                     &roster_note,
+                    chat_id,
                 )
                 .await
             } else {

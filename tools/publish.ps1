@@ -7,7 +7,9 @@ param(
     [int]$Port = 8014,
     [switch]$SkipBuild,
     [switch]$NoRestart,
-    [switch]$AllowDirty
+    [switch]$AllowDirty,
+    [int]$KeepBackups = 10,
+    [int]$LogDays = 14
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,6 +68,47 @@ function Stop-PortOwner([int]$p) {
         }
         throw "端口 $p 仍被占用"
     }
+}
+
+# 只清理 publish.ps1 自己生成的备份：backups 下的 web-<stamp> 目录、RuntimeDir 下
+# <exe>.<stamp>.exe 旧二进制，以及部署/启动日志。backups 里其他手工备份
+# （actors-*、data-*、config-* 等）一律不动。
+function Remove-OldBackups {
+    param([string]$BackupRoot, [string]$RuntimeDir, [string]$LogDir, [int]$KeepWeb = 10, [int]$KeepExe = 10, [int]$LogDays = 14)
+    $removed = 0
+    $webBackups = @(Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^web-\d{8}-\d{6}$' } |
+        Sort-Object Name -Descending)
+    if ($webBackups.Count -gt $KeepWeb) {
+        $webBackups | Select-Object -Skip $KeepWeb | ForEach-Object {
+            Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            $removed++
+        }
+    }
+    foreach ($prefix in @('dimworld-cli', 'dimworld-subagent-worker')) {
+        $pattern = "^$([regex]::Escape($prefix))\.\d{8}-\d{6}\.exe$"
+        $exeBackups = @(Get-ChildItem -LiteralPath $RuntimeDir -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match $pattern } |
+            Sort-Object Name -Descending)
+        if ($exeBackups.Count -gt $KeepExe) {
+            $exeBackups | Select-Object -Skip $KeepExe | ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                $removed++
+            }
+        }
+    }
+    $cutoff = (Get-Date).AddDays(-$LogDays)
+    Get-ChildItem -LiteralPath $LogDir -File -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.LastWriteTime -lt $cutoff -and
+            $_.Name -match '^(publish|start|prod)-.+\.log$' -and
+            $_.FullName -ne $script:logPath
+        } |
+        ForEach-Object {
+            Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+            $removed++
+        }
+    if ($removed -gt 0) { Write-Host "已清理 $removed 个过期备份/日志（web 保留 $KeepWeb 份、exe 保留 $KeepExe 份、日志保留 $LogDays 天）" }
 }
 
 try {
@@ -221,6 +264,8 @@ try {
         & git -C $Deploy add -A
         & git -C $Deploy commit -m "deploy: $commit $stamp" | Out-Null
     }
+
+    Remove-OldBackups -BackupRoot $backupRoot -RuntimeDir $RuntimeDir -LogDir $deployLogs -KeepWeb $KeepBackups -KeepExe $KeepBackups -LogDays $LogDays
 
     Write-Host "部署完成 commit=$commit sha256=$sha web=$($webFiles.Count) port=$Port"
     Write-Host "manifest=$manifestPath"

@@ -167,6 +167,8 @@ pub struct MemorySummary {
     pub covered_messages: usize,
     pub total_messages: usize,
     pub keep_recent: usize,
+    /// 生成这段摘要的模型调用实际返回的 token 用量，供 API 层记入用量表。
+    pub usage: Option<dimworld_llm::ChatUsage>,
 }
 
 /// 模型抽取出来的一条候选记忆。API 负责去重、写入和决定作用域。

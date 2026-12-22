@@ -168,6 +168,7 @@ pub(crate) async fn plan(
     chat: &ChatFile,
     user_input: &str,
     stage_note: Option<&str>,
+    chat_id: &str,
 ) -> Option<BeatContract> {
     let memory = BeatMemory::load(chat);
     let recent = recent_transcript(chat, 6);
@@ -207,6 +208,7 @@ pub(crate) async fn plan(
         api,
         prompt,
         "你是角色扮演的导演，只做场景调度，不给演员写台词。输出严格 JSON。",
+        chat_id,
     )
     .await
 }
@@ -222,6 +224,7 @@ pub(crate) async fn plan_group(
     stage_note: Option<&str>,
     actor_id: &str,
     roster_note: &str,
+    chat_id: &str,
 ) -> Option<BeatContract> {
     let memory =
         GroupBeatMemory::load(chat).and_then(|memory| memory.actors.get(actor_id).cloned());
@@ -265,13 +268,29 @@ pub(crate) async fn plan_group(
         api,
         prompt,
         "你是多人角色扮演的导演，只给指定角色做这一拍的调度，不给演员写台词。输出严格 JSON。",
+        chat_id,
     )
     .await
 }
 
-async fn run_planner(api: &ApiState, prompt: String, system: &str) -> Option<BeatContract> {
+async fn run_planner(api: &ApiState, prompt: String, system: &str, chat_id: &str) -> Option<BeatContract> {
+    // 与暗场导演共用「导演」角色配置：模型设置里单独配了导演工作区时优先用，
+    // 没配置时才回落到本场演员模型；之前这里写死 actor_model()，配置形同虚设。
+    let profile =
+        crate::agent::resolve_agent_role_profile(api, Some("director")).unwrap_or_default();
+    let model_name = profile
+        .model
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(crate::ensemble::actor_model);
+    let reasoning_effort = Some(
+        profile
+            .reasoning_effort
+            .clone()
+            .unwrap_or_else(|| "none".to_string()),
+    );
     let request = ChatRequest {
-        model: super::ensemble::actor_model(),
+        model: model_name.clone(),
         messages: vec![
             InMessage::new("system", system),
             InMessage::new("user", prompt),
@@ -287,7 +306,7 @@ async fn run_planner(api: &ApiState, prompt: String, system: &str) -> Option<Bea
         dynatemp_range: 0.0,
         dynatemp_exponent: 1.0,
         logit_bias: Default::default(),
-        reasoning_effort: Some("none".to_string()),
+        reasoning_effort,
         stop: vec![],
         tools: vec![],
     };
@@ -299,11 +318,13 @@ async fn run_planner(api: &ApiState, prompt: String, system: &str) -> Option<Bea
             .map_err(|err| err.to_string())?;
         let mut out = String::new();
         let mut reasoning = String::new();
+        let mut usage = None;
         while let Some(item) = stream.next().await {
             match item {
                 Ok(ChatDelta::Content(text)) => out.push_str(&text),
                 Ok(ChatDelta::Reasoning(text)) => reasoning.push_str(&text),
-                Ok(ChatDelta::Usage(_)) | Ok(ChatDelta::ToolCall(_)) => {}
+                Ok(ChatDelta::Usage(value)) => usage = Some(value),
+                Ok(ChatDelta::ToolCall(_)) => {}
                 Err(err) => return Err(err.to_string()),
             }
         }
@@ -311,11 +332,11 @@ async fn run_planner(api: &ApiState, prompt: String, system: &str) -> Option<Bea
         if out.trim().is_empty() {
             out = reasoning;
         }
-        Ok::<String, String>(out)
+        Ok::<(String, Option<dimworld_llm::ChatUsage>), String>((out, usage))
     })
     .await;
-    let text = match result {
-        Ok(Ok(text)) => text,
+    let (text, usage) = match result {
+        Ok(Ok(pair)) => pair,
         Ok(Err(err)) => {
             tracing::warn!(error = %err, "beat planner failed");
             return None;
@@ -325,6 +346,20 @@ async fn run_planner(api: &ApiState, prompt: String, system: &str) -> Option<Bea
             return None;
         }
     };
+    // 节拍规划和正文一样花 token，必须入账；之前这里把 Usage 直接扔掉，
+    // 日限额和用量统计都漏了这一块。
+    if let Some(usage) = usage {
+        crate::record_generation_usage_tokens(
+            &api.engine,
+            "beat_planner",
+            "导演节拍",
+            chat_id,
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.cached_tokens,
+        )
+        .await;
+    }
     let value = super::director::parse_json(&text)?;
     BeatContract::from_value(&value)
 }

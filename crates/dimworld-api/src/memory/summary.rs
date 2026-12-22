@@ -36,6 +36,19 @@ pub(crate) async fn summarize_memory(
         .summarize_memory(&character, &chat, body.keep_recent)
         .await
         .map_err(ApiError::from_engine)?;
+    if let Some(usage) = result.usage {
+        crate::record_generation_usage_tokens_for(
+            &state.engine,
+            &state.engine.config.model,
+            "memory_summary",
+            &character,
+            &chat,
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.cached_tokens,
+        )
+        .await;
+    }
     Ok(Json(SummarizeResponse {
         summary: result.summary,
         covered_messages: result.covered_messages,
@@ -85,6 +98,19 @@ pub(crate) async fn summarize_group_memory(
         .summarize_group_memory(&group_id, &chat_id, body.keep_recent, member_id)
         .await
         .map_err(ApiError::from_engine)?;
+    if let Some(usage) = result.usage {
+        crate::record_generation_usage_tokens_for(
+            &state.engine,
+            &state.engine.config.model,
+            "memory_summary",
+            member_id.unwrap_or(group_id.as_str()),
+            &chat_id,
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.cached_tokens,
+        )
+        .await;
+    }
     let scope = match member_id {
         Some(member) => MemoryScope::GroupMember {
             group_id: group_id.clone(),

@@ -225,6 +225,74 @@ pub(super) fn plan_auto_summary(
     Some(keep.clamp(6, 200))
 }
 
+/// 后台任务写回会话 header 的统一入口。
+///
+/// 摘要/抽取这类后台任务在模型调用期间可能长达几十秒，期间用户完全可能
+/// 继续发消息或触发下一次生成。所以写回一律：先抢生成租约（抢不到就放弃
+/// 这次写回）→ 重新读盘 → 只通过 `patch` 修改自己负责的字段 → 保存。
+/// 绝不能用任务开始前加载的快照整份覆盖会话，否则会丢消息或回退状态。
+async fn patch_chat_under_lease<F>(
+    state: &Arc<ApiState>,
+    target: crate::scene::ChatTarget,
+    chat_id: &str,
+    patch: F,
+) -> bool
+where
+    F: FnOnce(&mut ChatFile) -> bool,
+{
+    let (lease_kind, lease_id) = match &target {
+        crate::scene::ChatTarget::Character(character_id) => ("chat", character_id.clone()),
+        crate::scene::ChatTarget::Group(group_id) => ("group", group_id.clone()),
+    };
+    // 短暂重试：自动摘要/场景/心智复盘是同一轮生成后并发落盘的后台任务，
+    // 临界区只有几毫秒，撞车时等一小会儿再抢；前台生成进行中则重试窗口后放弃。
+    let lease = crate::acquire_generation_lease(
+        state,
+        lease_kind,
+        &lease_id,
+        chat_id,
+        std::time::Duration::from_millis(1500),
+    )
+    .await;
+    if lease.is_none() {
+        tracing::debug!(chat = chat_id, "后台写回跳过：会话正在生成");
+        return false;
+    }
+    let mut latest = match crate::scene::load_chat(state, target.clone(), chat_id) {
+        Ok(chat) => chat,
+        Err(err) => {
+            tracing::warn!(error = %err.message, chat = chat_id, "后台写回重读会话失败");
+            return false;
+        }
+    };
+    if !patch(&mut latest) {
+        return false;
+    }
+    match crate::scene::save_chat(state, target, chat_id, &latest) {
+        Ok(()) => {
+            drop(lease);
+            true
+        }
+        Err(err) => {
+            tracing::warn!(error = %err.message, chat = chat_id, "后台写回保存会话失败");
+            false
+        }
+    }
+}
+
+/// 单聊自动摘要：只改 `memory_summary` 与已摘要条数，写回走租约+重读+打补丁。
+fn write_auto_summary_patch(
+    latest: &mut ChatFile,
+    summary: String,
+    covered: usize,
+) -> bool {
+    let mut latest_settings = latest.settings();
+    latest_settings.memory_summary = Some(summary);
+    latest.set_settings(&latest_settings);
+    latest.set_auto_summary_count(covered);
+    true
+}
+
 /// 生成完成后按会话设置做自动摘要和增量向量索引。失败只记日志，不影响回复。
 pub(crate) fn spawn_auto_memory_maintenance(
     state: Arc<ApiState>,
@@ -236,7 +304,7 @@ pub(crate) fn spawn_auto_memory_maintenance(
             Ok(chat) => chat,
             Err(_) => return,
         };
-        let mut settings = chat.settings();
+        let settings = chat.settings();
         let total = chat
             .messages
             .iter()
@@ -266,23 +334,28 @@ pub(crate) fn spawn_auto_memory_maintenance(
                 .await
             {
                 Ok(result) => {
-                    if let Ok(mut latest) = state.engine.store.load_chat(&character, &chat_id) {
-                        let mut latest_settings = latest.settings();
-                        latest_settings.memory_summary = Some(result.summary);
-                        latest.set_settings(&latest_settings);
-                        latest.set_auto_summary_count(total);
-                        if let Err(err) =
-                            state.engine.store.save_chat(&character, &chat_id, &latest)
-                        {
-                            tracing::warn!(
-                                error = %err,
-                                character,
-                                chat = chat_id,
-                                "自动摘要写入失败"
-                            );
-                        }
-                        settings = latest_settings;
+                    if let Some(usage) = result.usage {
+                        crate::record_generation_usage_tokens_for(
+                            &state.engine,
+                            &state.engine.config.model,
+                            "memory_summary",
+                            &character,
+                            &chat_id,
+                            usage.prompt_tokens,
+                            usage.completion_tokens,
+                            usage.cached_tokens,
+                        )
+                        .await;
                     }
+                    patch_chat_under_lease(
+                        &state,
+                        crate::scene::ChatTarget::Character(character.clone()),
+                        &chat_id,
+                        |latest| {
+                            write_auto_summary_patch(latest, result.summary, total)
+                        },
+                    )
+                    .await;
                 }
                 Err(dimworld_core::EngineError::NotEnoughHistory) => {}
                 Err(err) => {
@@ -348,13 +421,17 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
                 }
             }
         }
+        // 每条消息只分词一次；后面按地点过滤时直接复用成本，避免"地点数 ×
+        // 消息数"次重复分词。地点判定本身也只对非系统且有正文的消息做。
+        let costed: Vec<(usize, usize)> = chat
+            .messages
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| !m.is_system && !m.active_text().trim().is_empty())
+            .map(|(index, m)| (index, state.engine.count_tokens(m.active_text()) + 4))
+            .collect();
         if locations.is_empty() {
-            let token_costs: Vec<usize> = chat
-                .messages
-                .iter()
-                .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
-                .map(|m| state.engine.count_tokens(m.active_text()) + 4)
-                .collect();
+            let token_costs: Vec<usize> = costed.iter().map(|(_, cost)| *cost).collect();
             // 与单聊同一条触发线：默认 16 条只是最小间隔，上下文到 75% 才压缩。
             if let Some(keep_recent) = plan_auto_summary(
                 &token_costs,
@@ -371,26 +448,27 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
                     .await
                 {
                     Ok(result) => {
-                        if let Ok(mut latest) =
-                            state.engine.store.load_group_chat(&group_id, &chat_id)
-                        {
-                            let mut latest_settings = latest.settings();
-                            latest_settings.memory_summary = Some(result.summary);
-                            latest.set_settings(&latest_settings);
-                            latest.set_auto_summary_count(result.total_messages);
-                            if let Err(err) = state
-                                .engine
-                                .store
-                                .save_group_chat(&group_id, &chat_id, &latest)
-                            {
-                                tracing::warn!(
-                                    error = %err,
-                                    group = group_id,
-                                    chat = chat_id,
-                                    "群自动摘要写回失败"
-                                );
-                            }
+                        if let Some(usage) = result.usage {
+                            crate::record_generation_usage_tokens_for(
+                                &state.engine,
+                                &state.engine.config.model,
+                                "memory_summary",
+                                &group_id,
+                                &chat_id,
+                                usage.prompt_tokens,
+                                usage.completion_tokens,
+                                usage.cached_tokens,
+                            )
+                            .await;
                         }
+                        let covered = result.total_messages;
+                        patch_chat_under_lease(
+                            &state,
+                            crate::scene::ChatTarget::Group(group_id.clone()),
+                            &chat_id,
+                            |latest| write_auto_summary_patch(latest, result.summary, covered),
+                        )
+                        .await;
                     }
                     Err(err) => {
                         tracing::warn!(
@@ -403,21 +481,19 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
                 }
             }
         } else {
-            let mut latest = match state.engine.store.load_group_chat(&group_id, &chat_id) {
-                Ok(chat) => chat,
-                Err(_) => return,
-            };
-            let mut latest_scene = latest.scene_state().unwrap_or_default();
-            let mut changed = false;
+            let snapshot_scene = scene_scope.clone().unwrap_or_default();
+            // 摘要模型调用可能持续几十秒，期间不持租约；先把结果攒起来，
+            // 全部算完后再抢一次租约，基于最新会话只打 location_summary 补丁。
+            let mut done: Vec<(String, String, usize)> = Vec::new();
             for location in &locations {
-                let token_costs: Vec<usize> = chat
-                    .messages
+                let token_costs: Vec<usize> = costed
                     .iter()
-                    .filter(|m| !m.is_system && !m.active_text().trim().is_empty())
-                    .filter(|m| scene::message_visible_at_location(m, location))
-                    .map(|m| state.engine.count_tokens(m.active_text()) + 4)
+                    .filter(|(index, _)| {
+                        scene::message_visible_at_location(&chat.messages[*index], location)
+                    })
+                    .map(|(_, cost)| *cost)
                     .collect();
-                let covered = latest_scene.location_summary_count(location);
+                let covered = snapshot_scene.location_summary_count(location);
                 let Some(keep_recent) = plan_auto_summary(
                     &token_costs,
                     covered,
@@ -435,12 +511,24 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
                     .await
                 {
                     Ok(result) => {
-                        latest_scene.set_location_summary(
-                            location,
-                            &result.summary,
+                        if let Some(usage) = result.usage {
+                            crate::record_generation_usage_tokens_for(
+                                &state.engine,
+                                &state.engine.config.model,
+                                "memory_summary",
+                                &group_id,
+                                &chat_id,
+                                usage.prompt_tokens,
+                                usage.completion_tokens,
+                                usage.cached_tokens,
+                            )
+                            .await;
+                        }
+                        done.push((
+                            location.clone(),
+                            result.summary,
                             result.total_messages,
-                        );
-                        changed = true;
+                        ));
                     }
                     Err(err) => {
                         tracing::warn!(
@@ -453,20 +541,21 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
                     }
                 }
             }
-            if changed {
-                latest.set_scene_state(&latest_scene);
-                if let Err(err) = state
-                    .engine
-                    .store
-                    .save_group_chat(&group_id, &chat_id, &latest)
-                {
-                    tracing::warn!(
-                        error = %err,
-                        group = group_id,
-                        chat = chat_id,
-                        "分地点摘要写回失败"
-                    );
-                }
+            if !done.is_empty() {
+                patch_chat_under_lease(
+                    &state,
+                    crate::scene::ChatTarget::Group(group_id.clone()),
+                    &chat_id,
+                    |latest| {
+                        let mut scene = latest.scene_state().unwrap_or_default();
+                        for (location, summary, total) in &done {
+                            scene.set_location_summary(location, summary, *total);
+                        }
+                        latest.set_scene_state(&scene);
+                        true
+                    },
+                )
+                .await;
             }
         }
         if settings.auto_vector_index.unwrap_or(true) && state.services.embedding.is_some() {

@@ -7,43 +7,33 @@ pub(crate) fn flag(value: &Option<serde_json::Value>, default: bool) -> bool {
     value.as_ref().and_then(|v| v.as_bool()).unwrap_or(default)
 }
 
-pub(crate) fn contains_key(
-    hay: &str,
-    needle: &str,
-    case_sensitive: bool,
-    whole_words: bool,
-) -> bool {
+/// 在已经准备好大小写的文本上做匹配：调用方负责把 hay/needle 都转成小写
+/// （或都保持原样）。热路径里 hay 是整段扫描文本，不能每个关键词都重新
+/// `to_lowercase()` 一次。
+pub(crate) fn contains_prepared(hay: &str, needle: &str, whole_words: bool) -> bool {
     if needle.is_empty() {
         return false;
     }
-    let hay = if case_sensitive {
-        hay.to_string()
-    } else {
-        hay.to_lowercase()
-    };
-    let needle = if case_sensitive {
-        needle.to_string()
-    } else {
-        needle.to_lowercase()
-    };
     if !whole_words {
-        return hay.contains(&needle);
+        return hay.contains(needle);
     }
-    match hay.find(&needle) {
+    match hay.find(needle) {
         Some(idx) => {
-            let before_ok = idx == 0
-                || !hay[..idx]
-                    .chars()
-                    .next_back()
-                    .map(|c| c.is_alphanumeric() || c == '_')
-                    .unwrap_or(false);
+            let before_ok =
+                idx == 0
+                    || !hay[..idx]
+                        .chars()
+                        .next_back()
+                        .map(|c| c.is_alphanumeric() || c == '_')
+                        .unwrap_or(false);
             let end = idx + needle.len();
-            let after_ok = end >= hay.len()
-                || !hay[end..]
-                    .chars()
-                    .next()
-                    .map(|c| c.is_alphanumeric() || c == '_')
-                    .unwrap_or(false);
+            let after_ok =
+                end >= hay.len()
+                    || !hay[end..]
+                        .chars()
+                        .next()
+                        .map(|c| c.is_alphanumeric() || c == '_')
+                        .unwrap_or(false);
             before_ok && after_ok
         }
         None => false,
@@ -52,7 +42,7 @@ pub(crate) fn contains_key(
 
 pub(crate) fn entry_primary_match(
     entry: &WorldInfoEntry,
-    scan_text: &str,
+    scan: &ScanTexts,
     char_name: &str,
     user_name: &str,
 ) -> bool {
@@ -66,13 +56,13 @@ pub(crate) fn entry_primary_match(
     let whole_words = flag(&entry.match_whole_words, false);
     entry.key.iter().any(|key| {
         let key = apply_macros(key, char_name, user_name);
-        contains_key(scan_text, &key, case_sensitive, whole_words)
+        scan.entry_contains(entry, &key, case_sensitive, whole_words)
     })
 }
 
 pub(crate) fn secondary_match(
     entry: &WorldInfoEntry,
-    scan_text: &str,
+    scan: &ScanTexts,
     char_name: &str,
     user_name: &str,
 ) -> bool {
@@ -85,7 +75,7 @@ pub(crate) fn secondary_match(
     let mut all = true;
     for key in &entry.keysecondary {
         let key = apply_macros(key, char_name, user_name);
-        let matched = contains_key(scan_text, &key, case_sensitive, whole_words);
+        let matched = scan.entry_contains(entry, &key, case_sensitive, whole_words);
         any |= matched;
         all &= matched;
     }
@@ -101,19 +91,19 @@ pub(crate) fn secondary_match(
 
 pub(crate) fn entry_triggers(
     entry: &WorldInfoEntry,
-    scan_text: &str,
+    scan: &ScanTexts,
     char_name: &str,
     user_name: &str,
 ) -> bool {
     // constant 条目先于主键/次级键直接激活，不该被 secondary 拦下。
     entry.constant
-        || (entry_primary_match(entry, scan_text, char_name, user_name)
-            && secondary_match(entry, scan_text, char_name, user_name))
+        || (entry_primary_match(entry, scan, char_name, user_name)
+            && secondary_match(entry, scan, char_name, user_name))
 }
 
 pub(crate) fn primary_key_score(
     entry: &WorldInfoEntry,
-    scan_text: &str,
+    scan: &ScanTexts,
     char_name: &str,
     user_name: &str,
 ) -> usize {
@@ -124,14 +114,14 @@ pub(crate) fn primary_key_score(
         .iter()
         .filter(|key| {
             let key = apply_macros(key, char_name, user_name);
-            contains_key(scan_text, &key, case_sensitive, whole_words)
+            scan.entry_contains(entry, &key, case_sensitive, whole_words)
         })
         .count()
 }
 
 pub(crate) fn secondary_key_score(
     entry: &WorldInfoEntry,
-    scan_text: &str,
+    scan: &ScanTexts,
     char_name: &str,
     user_name: &str,
 ) -> usize {
@@ -142,7 +132,7 @@ pub(crate) fn secondary_key_score(
         .iter()
         .filter(|key| {
             let key = apply_macros(key, char_name, user_name);
-            contains_key(scan_text, &key, case_sensitive, whole_words)
+            scan.entry_contains(entry, &key, case_sensitive, whole_words)
         })
         .count()
 }
@@ -150,12 +140,12 @@ pub(crate) fn secondary_key_score(
 /// 分组评分用的匹配分数。负逻辑只贡献主键分，正逻辑按同一套规则合并。
 pub(crate) fn match_score(
     entry: &WorldInfoEntry,
-    scan_text: &str,
+    scan: &ScanTexts,
     char_name: &str,
     user_name: &str,
 ) -> usize {
-    let primary = primary_key_score(entry, scan_text, char_name, user_name);
-    let secondary = secondary_key_score(entry, scan_text, char_name, user_name);
+    let primary = primary_key_score(entry, scan, char_name, user_name);
+    let secondary = secondary_key_score(entry, scan, char_name, user_name);
     if entry.selective && !entry.keysecondary.is_empty() {
         match entry.selective_logic {
             0 => primary + secondary,
@@ -261,8 +251,13 @@ pub(crate) fn scan_text(chat: &[ChatMessage], depth: usize, user_input: &str) ->
 pub(crate) struct ScanTexts {
     pub(crate) default_depth: usize,
     pub(crate) cap: usize,
+    /// 每个深度只存一份原文，以及一份按需生成的小写副本。
     pub(crate) texts: BTreeMap<usize, String>,
-    pub(crate) entry_texts: BTreeMap<u64, String>,
+    lowered: BTreeMap<usize, String>,
+    /// 只有带条目级额外文本（触发词/额外提示）的条目才单独存：
+    /// (原文, 小写副本)。旧实现给每个条目都 clone 一份整段扫描文本，
+    /// 条目越多、扫描越深，纯浪费的内存与分配就越多。
+    extras: BTreeMap<u64, (String, String)>,
 }
 
 impl ScanTexts {
@@ -281,45 +276,74 @@ impl ScanTexts {
             depths.insert(entry_scan_depth(entry, default_depth).min(cap));
         }
         let mut texts = BTreeMap::new();
+        let mut lowered = BTreeMap::new();
         for depth in depths {
             let mut text = scan_text(chat, depth, user_input);
             if !recursion_text.is_empty() {
                 text.push('\n');
                 text.push_str(recursion_text);
             }
+            lowered.insert(depth, text.to_lowercase());
             texts.insert(depth, text);
         }
-        let mut entry_texts = BTreeMap::new();
+        let mut extras = BTreeMap::new();
         for entry in entries {
-            let depth = entry_scan_depth(entry, default_depth).min(cap);
-            let base = texts.get(&depth).map(String::as_str).unwrap_or("");
-            let mut text = base.to_string();
-            let extra = extra.for_entry(entry);
-            if !extra.is_empty() {
-                text.push('\n');
-                text.push_str(&extra);
+            let extra_text = extra.for_entry(entry);
+            if !extra_text.is_empty() {
+                let lower = extra_text.to_lowercase();
+                extras.insert(entry.uid, (extra_text, lower));
             }
-            entry_texts.insert(entry.uid, text);
         }
         Self {
             default_depth,
             cap,
             texts,
-            entry_texts,
+            lowered,
+            extras,
         }
     }
 
-    fn text_for(&self, entry: &WorldInfoEntry) -> &str {
-        self.entry_texts
-            .get(&entry.uid)
-            .map(String::as_str)
-            .or_else(|| {
-                self.texts
-                    .get(&entry_scan_depth(entry, self.default_depth).min(self.cap))
-                    .map(String::as_str)
-            })
-            .or_else(|| self.texts.values().next().map(String::as_str))
-            .unwrap_or("")
+    fn depth_of(&self, entry: &WorldInfoEntry) -> usize {
+        entry_scan_depth(entry, self.default_depth).min(self.cap)
+    }
+
+    /// 对某条目做一次关键词匹配：大小写不敏感时在与条目同深度的小写副本上
+    /// 直接查，整段文本只小写一次；关键词只小写自己这一小段。
+    fn entry_contains(
+        &self,
+        entry: &WorldInfoEntry,
+        key: &str,
+        case_sensitive: bool,
+        whole_words: bool,
+    ) -> bool {
+        if key.is_empty() {
+            return false;
+        }
+        let depth = self.depth_of(entry);
+        let (base, extra): (&str, Option<&str>) = if case_sensitive {
+            (
+                self.texts.get(&depth).map(String::as_str).unwrap_or(""),
+                self.extras.get(&entry.uid).map(|(orig, _)| orig.as_str()),
+            )
+        } else {
+            (
+                self.lowered.get(&depth).map(String::as_str).unwrap_or(""),
+                self.extras.get(&entry.uid).map(|(_, lower)| lower.as_str()),
+            )
+        };
+        if case_sensitive {
+            if contains_prepared(base, key, whole_words) {
+                return true;
+            }
+            return extra.is_some_and(|text| contains_prepared(text, key, whole_words));
+        }
+        // 关键词通常很短，单独小写一次即可；只有含非 ASCII 大写时才需要分配，
+        // 纯 ASCII 关键词走 to_ascii_lowercase 也只是一次小拷贝，逻辑简单优先。
+        let needle = key.to_lowercase();
+        if contains_prepared(base, &needle, whole_words) {
+            return true;
+        }
+        extra.is_some_and(|text| contains_prepared(text, &needle, whole_words))
     }
 }
 
@@ -408,12 +432,7 @@ pub(crate) fn filter_inclusion_groups(
                 .map(|idx| {
                     (
                         *idx,
-                        match_score(
-                            &entries[*idx],
-                            scan.text_for(&entries[*idx]),
-                            char_name,
-                            user_name,
-                        ),
+                        match_score(&entries[*idx], scan, char_name, user_name),
                     )
                 })
                 .collect();
@@ -480,7 +499,18 @@ pub(crate) fn scan_world_info<'a>(
             chat.len()
         };
         let mut depth = settings.scan_depth.saturating_add(1);
-        while best.len() < settings.min_activations && depth <= max_depth {
+        // 最坏情况（激活数永远达不到 min_activations）以前会把深度从
+        // scan_depth+1 一路逐层 +1 扫到 chat.len()，每次都是整轮条目扫描。
+        // 这里保留前 4 次逐层探测，之后步长翻倍（1,2,4,8…）并设硬上限，
+        // 把最坏扫描次数从 O(会话长度) 压到常数级；挑到的深度仍满足
+        // min_activations，只是可能比理论最小深度略深、上下文略多几条。
+        const MAX_MIN_ACTIVATION_PROBES: usize = 12;
+        let mut step = 1usize;
+        let mut probes = 0usize;
+        while best.len() < settings.min_activations
+            && depth <= max_depth
+            && probes < MAX_MIN_ACTIVATION_PROBES
+        {
             let mut trial_timed = base_timed.clone();
             let trial = scan_world_info_once(&input, depth, seed, &mut trial_timed);
             if trial.len() > best.len() {
@@ -490,7 +520,11 @@ pub(crate) fn scan_world_info<'a>(
             if best.len() >= settings.min_activations {
                 break;
             }
-            depth = depth.saturating_add(1);
+            depth = depth.saturating_add(step);
+            probes += 1;
+            if probes >= 4 {
+                step = step.saturating_mul(2);
+            }
         }
     }
     *timed = best_timed;
@@ -580,7 +614,7 @@ pub(crate) fn scan_world_info_once<'a>(
                     && !(entry.delay > 0 && current_len < entry.delay as usize)
                     && !timed.is_cooling(entry.uid, current_len)
                     && (settings.vectorized_world_info.contains(&entry.uid)
-                        || entry_triggers(entry, scan.text_for(entry), char_name, user_name))
+                        || entry_triggers(entry, &scan, char_name, user_name))
             })
             .map(|(idx, _)| idx)
             .collect();
