@@ -2,7 +2,7 @@
 // - 角色详情里的「记忆」：character / group_member / chat 作用域都带 character_id，归到角色名下；
 // - 群像详情里的「群记忆」：type=group 的共享作用域，带 group_id，归到群像名下。
 // 作用域隔离、有效期、归档不物理删除这些规则由后端管，这里只做查看 / 编辑 / 归档 / 隐私删除。
-import { escapeHtml, getJSON, postJSON, putJSON, toast } from "./core.ts";
+import { escapeHtml, getJSON, html, postJSON, putJSON, toast, trustedHtml } from "./core.ts";
 import { askConfirm } from "../dialog-overlay.ts";
 import { errorMessage } from "../shared.ts";
 import { empty, errorBox, field, firstChar, formatStamp } from "./kit.ts";
@@ -320,53 +320,52 @@ function pickDefaultScope(state: BoardState, visible: MemoryScopeSummary[]) {
 
 function render(host: HTMLElement, filter: MemoryBoardFilter, state: BoardState, visible: MemoryScopeSummary[]) {
   if (!visible.length) {
-    host.innerHTML = empty(
+    host.innerHTML = trustedHtml(empty(
       filter.characterId ? "这个角色还没有记忆作用域" : filter.worldId ? "这本世界书还没有世界记忆作用域" : "这个群像还没有群记忆",
       "先在舞台里聊几句，长期记忆会按作用域沉淀在这里。",
-    );
+    ));
     return;
   }
   const scopeItem = currentScopeItem(state, visible);
   const scope = scopeItem?.scope || null;
   const single = visible.length === 1;
-  const chips = single ? "" : `
+  const chips = single ? html`` : html`
     <div class="bsx-chips" role="tablist" aria-label="记忆作用域">
-      ${visible.map((item) => `
-        <button class="bsx-chip ${JSON.stringify(item.scope) === state.scopeKey ? "active" : ""}" type="button" role="tab" aria-selected="${JSON.stringify(item.scope) === state.scopeKey ? "true" : "false"}" data-mem-scope="${esc(JSON.stringify(item.scope))}">${esc(scopeChipLabel(item, single))}</button>`).join("")}
+      ${visible.map((item) => html`
+        <button class="bsx-chip ${JSON.stringify(item.scope) === state.scopeKey ? "active" : ""}" type="button" role="tab" aria-selected="${JSON.stringify(item.scope) === state.scopeKey ? "true" : "false"}" data-mem-scope="${JSON.stringify(item.scope)}">${scopeChipLabel(item, single)}</button>`)}
     </div>`;
   const records = state.records || [];
   const statusOptions: Array<[string, string]> = [["", "全部状态"], ["active", "有效"], ["superseded", "已被取代"], ["archived", "已归档"]];
   const recordCards = records.length
-    ? records.map((item) => `
-      <button class="bsx-card ${state.record?.id === item.id ? "active" : ""}" type="button" data-mem-record="${esc(item.id)}" style="text-align:left;width:100%;cursor:pointer">
-        <header><b>${esc(item.kind || "fact")}</b><span>${esc(String(item.importance ?? 0))} 重要度 · ${esc(memoryStatusLabel(item.status))}</span></header>
-        <p>${esc(item.text || "")}</p>
-        <div class="meta">${(item.tags || []).map((tag) => `<span class="bsx-tag">${esc(tag)}</span>`).join("")}${item.audit?.length ? `<span class="bsx-tag">审计 ${item.audit.length}</span>` : ""}</div>
-      </button>`).join("")
-    : empty("这个作用域还没有记忆", "聊过几句后，长期记忆会沉淀在这里，可检查、编辑或删除。");
+    ? html`${records.map((item) => html`
+      <button class="bsx-card ${state.record?.id === item.id ? "active" : ""}" type="button" data-mem-record="${item.id}" style="text-align:left;width:100%;cursor:pointer">
+        <header><b>${item.kind || "fact"}</b><span>${String(item.importance ?? 0)} 重要度 · ${memoryStatusLabel(item.status)}</span></header>
+        <p>${item.text || ""}</p>
+        <div class="meta">${(item.tags || []).map((tag) => html`<span class="bsx-tag">${tag}</span>`)}${item.audit?.length ? html`<span class="bsx-tag">审计 ${item.audit.length}</span>` : ""}</div>
+      </button>`)}`
+    : trustedHtml(empty("这个作用域还没有记忆", "聊过几句后，长期记忆会沉淀在这里，可检查、编辑或删除。"));
   const form = state.record
-    ? memoryForm(state.record, state.isNew, scope)
-    : `<p class="bsx-note">选择一条记忆进行编辑，或新增一条。</p>`;
+    ? trustedHtml(memoryForm(state.record, state.isNew, scope))
+    : html`<p class="bsx-note">选择一条记忆进行编辑，或新增一条。</p>`;
   const heading = filter.characterId
     ? `记忆${filter.title ? ` · ${filter.title}` : ""}`
     : filter.worldId
       ? `世界记忆${filter.title ? ` · ${filter.title}` : ""}`
       : `群记忆${filter.title ? ` · ${filter.title}` : ""}`;
-  host.innerHTML = `
+  host.innerHTML = html`
     <div class="bsx-detail-head">
-      <div><h3>${esc(heading)}</h3><span class="sub">${esc(scopeItem ? `${single ? scopeItem.label || scopeItem.scope.type : scopeChipLabel(scopeItem, false).replace(/\s\d+$/, "")}` : "记忆")} · 按作用域隔离 · 有有效期 · 归档不物理删除</span></div>
+      <div><h3>${heading}</h3><span class="sub">${scopeItem ? `${single ? scopeItem.label || scopeItem.scope.type : scopeChipLabel(scopeItem, false).replace(/\s\d+$/, "")}` : "记忆"} · 按作用域隔离 · 有有效期 · 归档不物理删除</span></div>
       <div class="bsx-actions">
-        <select class="bsx-select" data-mem-status aria-label="按状态筛选">${statusOptions.map(([value, label]) => `<option value="${value}" ${state.status === value ? "selected" : ""}>${label}</option>`).join("")}</select>
+        <select class="bsx-select" data-mem-status aria-label="按状态筛选">${statusOptions.map(([value, label]) => html`<option value="${value}" ${state.status === value ? "selected" : ""}>${label}</option>`)}</select>
         <button class="bsx-btn" type="button" data-act="mem-graph">${state.showGraph ? "收起图谱" : "看图谱"}</button>
         <button class="bsx-btn primary" type="button" data-act="mem-new">新增记忆</button>
       </div>
     </div>
     ${chips}
-    ${state.showGraph && state.graph ? renderMemoryGraph(state.graph) : ""}
+    ${state.showGraph && state.graph ? trustedHtml(renderMemoryGraph(state.graph)) : ""}
     <div class="bsx-cards">${recordCards}</div>
     ${form}`;
 }
-
 async function reload(host: HTMLElement, filter: MemoryBoardFilter, state: BoardState) {
   await fetchOverview(true);
   const visible = visibleScopes(filter);
@@ -559,7 +558,7 @@ function bind(host: HTMLElement, filter: MemoryBoardFilter, state: BoardState) {
 /// 把一个记忆板挂到 host 里（角色详情的「记忆」页 / 群像详情的「群记忆」页调用）。
 export async function mountMemoryBoard(host: HTMLElement, filter: MemoryBoardFilter) {
   const state = boardState(boardKey(filter));
-  host.innerHTML = `<div class="bsx-loading">读取记忆…</div>`;
+  host.innerHTML = html`<div class="bsx-loading">读取记忆…</div>`;
   try {
     await fetchOverview();
     const visible = visibleScopes(filter);
@@ -569,7 +568,7 @@ export async function mountMemoryBoard(host: HTMLElement, filter: MemoryBoardFil
     }
     render(host, filter, state, visible);
   } catch (err) {
-    host.innerHTML = errorBox(err);
+    host.innerHTML = trustedHtml(errorBox(err));
   }
   bind(host, filter, state);
 }
