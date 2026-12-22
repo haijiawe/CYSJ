@@ -7,6 +7,9 @@ param(
     [string]$AgentWorkspace = '',
     # 只有需要让内置浏览器访问 localhost/私网时才显式打开；默认与文档一致保持关闭。
     [switch]$AllowBrowserLocal,
+    # 本机自用默认不设访问令牌（只监听 127.0.0.1，并用 Host 校验挡 DNS rebinding）。
+    # 需要让局域网/其他设备访问时再通过 -Token 传入随机串。
+    [string]$Token = '',
     [string]$ApiBase = 'http://127.0.0.1:3425/v1',
     [string]$Model = 'workbuddy-ai/deepseek-v4.1-flash',
     [string]$ActorModel = 'workbuddy-ai/deepseek-v4.1-flash',
@@ -37,27 +40,12 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $outLog = Join-Path $logDir "prod-$Port-$stamp.out.log"
 $errLog = Join-Path $logDir "prod-$Port-$stamp.err.log"
 
-# 访问令牌落盘复用：首次启动随机生成 32 位十六进制串，之后重启沿用同一令牌，
-# 浏览器里已保存的令牌不会因为重启失效。删除该文件即可轮换令牌。
-$tokenFile = Join-Path $DataDir 'access-token.txt'
-$token = ''
-if (Test-Path -LiteralPath $tokenFile) {
-    $token = (Get-Content -LiteralPath $tokenFile -Raw).Trim()
-}
-if ($token.Length -lt 16) {
-    $bytes = New-Object byte[] 16
-    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-    $token = -join ($bytes | ForEach-Object { $_.ToString('x2') })
-    [IO.File]::WriteAllText($tokenFile, $token, (New-Object Text.UTF8Encoding($false)))
-}
-
 $arguments = @(
     '--host', '127.0.0.1',
     '--port', "$Port",
     '--data-dir', $DataDir,
     '--web-dir', (Join-Path $Deploy 'web'),
     '--agent-workspace', $AgentWorkspace,
-    '--token', $token,
     '--provider', 'custom',
     '--api-base', $ApiBase,
     '--model', $Model,
@@ -73,6 +61,7 @@ $arguments = @(
     '--image-model', 'qwen_image_2.1_turbo'
 )
 if ($AllowBrowserLocal) { $arguments += '--allow-browser-local' }
+if ($Token.Trim()) { $arguments += @('--token', $Token.Trim()) }
 
 $env:DIMWORLD_ACTOR_MODEL = $ActorModel
 if (-not $SubagentWorker) { $SubagentWorker = Join-Path $RuntimeDir 'dimworld-subagent-worker.exe' }
