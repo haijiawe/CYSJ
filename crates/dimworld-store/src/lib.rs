@@ -474,6 +474,7 @@ fn parse_chat_bytes(bytes: &[u8]) -> Result<ChatFile, StoreError> {
             return Err(StoreError::Import("聊天 header 必须是 JSON 对象".into()));
         }
         backfill_message_ids(&mut chat);
+        chat.migrate_schema();
         return Ok(chat);
     }
 
@@ -512,6 +513,10 @@ fn parse_chat_bytes(bytes: &[u8]) -> Result<ChatFile, StoreError> {
         header,
         messages,
         ..Default::default()
+    })
+    .map(|mut chat| {
+        chat.migrate_schema();
+        chat
     })
 }
 

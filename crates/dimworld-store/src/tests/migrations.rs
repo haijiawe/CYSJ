@@ -107,7 +107,7 @@ fn store_with_message_db_takes_over_single_chats() {
     store.save_chat("hero", "main", &renamed).unwrap();
     assert_eq!(
         store.load_chat("hero", "main").unwrap().header,
-        json!({"chat_metadata": {"title": "新标题"}})
+        json!({"chat_metadata": {"title": "新标题", "dimworld_schema_version": 1}})
     );
 
     // 导出仍然是 JSONL，能被解析器读回。

@@ -547,7 +547,52 @@ pub struct ChatSettings {
     pub relationship_log_in_prompt: Option<bool>,
 }
 
+/// 会话 header 当前的结构版本，存于 `chat_metadata.dimworld_schema_version`。
+/// 新增/调整 header 内持久化字段时：常量 +1，并在 `migrate_schema` 里补一段
+/// `当前旧版本号 => { ... }` 的迁移。
+pub const CHAT_SCHEMA_VERSION: u32 = 1;
+const CHAT_SCHEMA_VERSION_KEY: &str = "dimworld_schema_version";
+
 impl ChatFile {
+    /// header 里记录的 schema 版本；老会话没有这个键时返回 0。
+    pub fn schema_version(&self) -> u32 {
+        self.header
+            .get("chat_metadata")
+            .and_then(|meta| meta.get(CHAT_SCHEMA_VERSION_KEY))
+            .and_then(Value::as_u64)
+            .map(|value| value.min(u32::MAX as u64) as u32)
+            .unwrap_or(0)
+    }
+
+    /// 把 header 就地升级到 [`CHAT_SCHEMA_VERSION`]，幂等；返回是否做了修改。
+    pub fn migrate_schema(&mut self) -> bool {
+        if !self.header.is_object() {
+            self.header = serde_json::json!({ "chat_metadata": {} });
+        }
+        let current = self.schema_version();
+        if current >= CHAT_SCHEMA_VERSION {
+            return false;
+        }
+        // v0：没有版本号的老会话。当前只补上版本号；以后调整 header 结构的
+        // 迁移按 `match current { 0 => ..., 1 => ... }` 追加，始终保持幂等，
+        // 且不改变原有字段语义（设置仍由 `settings()` 按缺省规则读取）。
+        let header = self.header.as_object_mut().expect("header 已确保为对象");
+        let metadata = header
+            .entry("chat_metadata")
+            .or_insert_with(|| serde_json::json!({}));
+        if !metadata.is_object() {
+            *metadata = serde_json::json!({});
+        }
+        let metadata = metadata
+            .as_object_mut()
+            .expect("chat_metadata 已确保为对象");
+        metadata.insert(
+            CHAT_SCHEMA_VERSION_KEY.into(),
+            serde_json::json!(CHAT_SCHEMA_VERSION),
+        );
+        true
+    }
+
     /// 设置存在 header.chat_metadata.dimworld_rust_settings 里，保持 header 原样往返。
     /// 同时读取 `note_prompt` / `note_interval` / `note_position` /
     /// `note_role` / `scenario` / `system_prompt` / `world_info` / `variables`，

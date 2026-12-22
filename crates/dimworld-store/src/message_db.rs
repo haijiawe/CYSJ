@@ -474,11 +474,13 @@ impl MessageDb {
                 break;
             }
         }
-        Ok(Some(ChatFile {
+        let mut chat = ChatFile {
             header: serde_json::from_str(&header)?,
             messages,
             ..Default::default()
-        }))
+        };
+        chat.migrate_schema();
+        Ok(Some(chat))
     }
 
     pub fn exists(
