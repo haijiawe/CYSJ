@@ -1,7 +1,7 @@
 // 舞台 / 后台 / Agent / 浏览器共用的确认与输入对话框。
 // 使用独立遮罩层叠在页面（含已打开的模态框）之上，不替换 #modal 内容；
 // 取消后原界面与草稿保持不变。样式复用 base 里的 .modal-backdrop / .modal。
-import { escapeAttr, escapeHtml } from "./html.ts";
+import { escapeAttr, escapeHtml, html, trustedHtml } from "./html.ts";
 
 type DialogKind = "confirm" | "text";
 
@@ -21,7 +21,7 @@ function ensureOverlay(): HTMLElement {
   el.className = "modal-backdrop";
   el.id = "dialogOverlay";
   el.hidden = true;
-  el.innerHTML = `
+  el.innerHTML = html`
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialogTitle" tabindex="-1">
       <div class="modal-head"><h3 id="dialogTitle"></h3></div>
       <div class="modal-body" id="dialogBody"></div>
@@ -82,7 +82,7 @@ function openDialog(kind: DialogKind, title: string, body: string, confirmLabel:
   }
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   titleEl.textContent = title;
-  bodyEl.innerHTML = body;
+  bodyEl.innerHTML = trustedHtml(body);
   cancel.textContent = "取消";
   confirm.textContent = confirmLabel;
   confirm.classList.toggle("danger", danger);

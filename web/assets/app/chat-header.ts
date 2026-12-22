@@ -20,7 +20,7 @@ export function renderChatHeader() {
   const character = state.character;
   if (!character) {
     $("#chatTitle").textContent = "未选择场景";
-    $("#chatSub").innerHTML = "<span>先从左侧选择世界和场景</span>";
+    $("#chatSub").innerHTML = html`<span>先从左侧选择世界和场景</span>`;
     $("#chatAvatar").hidden = true;
     const avatarFallback = $("#chatAvatarFallback");
     if (avatarFallback) avatarFallback.hidden = true;

@@ -300,7 +300,7 @@ function renderPane(): void {
   if (!pane) return;
   const draft = currentDraft();
   if (!draft) {
-    pane.innerHTML = `<div class="wb-empty wb-pane-empty"><b>选择左侧条目编辑</b><span>关键词、正文、注入位置和递归规则都在这里；保存后写回世界书文件。</span></div>`;
+    pane.innerHTML = html`<div class="wb-empty wb-pane-empty"><b>选择左侧条目编辑</b><span>关键词、正文、注入位置和递归规则都在这里；保存后写回世界书文件。</span></div>`;
     return;
   }
   const entry = draft.entry;

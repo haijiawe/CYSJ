@@ -1,6 +1,6 @@
 // 工作台 · 示例世界与模板库：8 套可直接开演的完整示例世界 + 8 个一句话题材模板。
 // 示例世界从静态资源按需载入，用现有接口落成世界书、角色卡、群像与开场白，不调用模型。
-import { errorMessage, escapeAttr, escapeHtml, getJSON, postJSON, putJSON, toast } from "./api.ts";
+import { errorMessage, escapeAttr, escapeHtml, getJSON, html, postJSON, putJSON, toast } from "./api.ts";
 import { EVENTS } from "../events.ts";
 import { state } from "./state.ts";
 import { closeModal, openModal } from "./modal.ts";
@@ -541,7 +541,7 @@ export function openStarterLibrary(tab: "worlds" | "templates" = "worlds"): void
         .catch((err: unknown) => {
           console.warn("示例世界目录读取失败", err);
           const body = document.querySelector<HTMLElement>("#starterLibraryBody");
-          if (body) body.innerHTML = '<div class="empty-state small"><span>示例世界目录读取失败；仍可切到「题材模板」让设定师现写。</span></div>';
+          if (body) body.innerHTML = html`<div class="empty-state small"><span>示例世界目录读取失败；仍可切到「题材模板」让设定师现写。</span></div>`;
           if (!ready && activeTab === "worlds") {
             const tab = document.querySelector<HTMLElement>('[data-library-tab="templates"]');
             if (tab) {
