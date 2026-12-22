@@ -170,10 +170,10 @@ export function renderCharacterInspector() {
   if (!sameScope) inspectorScope = character.id;
   const actorModelSelected = String(state.actor?.model || "").trim();
   const actorModelKnown = (state.modelCatalog || []).some((entry) => String(entry?.id || "").trim() === actorModelSelected);
-  const modelOptions = [
-    `<option value=""${actorModelSelected ? "" : " selected"}>跟随全局${state.server?.model ? ` · ${escapeAttr(state.server.model)}` : ""}</option>`,
+  const modelOptions = html`${[
+    html`<option value=""${actorModelSelected ? "" : " selected"}>跟随全局${state.server?.model ? ` · ${state.server.model}` : ""}</option>`,
     ...(actorModelSelected && !actorModelKnown
-      ? [`<option value="${escapeAttr(actorModelSelected)}" selected>${escapeHtml(actorModelSelected)}（当前手填）</option>`]
+      ? [html`<option value="${actorModelSelected}" selected>${actorModelSelected}（当前手填）</option>`]
       : []),
     ...(state.modelCatalog || [])
       .map((entry) => {
@@ -182,9 +182,9 @@ export function renderCharacterInspector() {
         const context = formatCatalogContext(entry?.context_length || entry?.context_window || entry?.max_input_tokens);
         const name = entry?.display_name && entry.display_name !== id ? ` · ${entry.display_name}` : "";
         const label = `${id}${name}${context ? ` · ${context}` : ""}`;
-        return `<option value="${escapeAttr(id)}"${id === actorModelSelected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+        return html`<option value="${id}"${id === actorModelSelected ? " selected" : ""}>${label}</option>`;
       }),
-  ].join("");
+  ]}`;
   root.innerHTML = html`
       <div class="portrait-card${avatar ? "" : " portrait-card-fallback"}">
         ${avatar
@@ -284,22 +284,21 @@ export function renderWorld() {
   }
   const page = pageItems("world-entries", state.character.id, entries, 30);
   const more = page.more
-    ? `<button class="ghost-btn list-more-btn" type="button" data-more-list="world-entries">显示更多（还有 ${page.more} 条）</button>`
+    ? html`<button class="ghost-btn list-more-btn" type="button" data-more-list="world-entries">显示更多（还有 ${page.more} 条）</button>`
     : "";
-  list.innerHTML = page.visible.map((entry) => {
+  list.innerHTML = html`${page.visible.map((entry) => {
     const on = !entry.disable && !disabled.has(Number(entry.uid));
     const keys = (entry.key || []).join(" / ");
     const title = entry.comment || (entry.key || [])[0] || `条目 ${entry.uid}`;
-    return `
-        <div class="world-item${on ? "" : " off"}" data-world-uid="${entry.uid}">
+    return html`<div class="world-item${on ? "" : " off"}" data-world-uid="${entry.uid}">
           <span class="world-dot"></span>
           <div class="world-copy">
-            <div class="world-title">${escapeHtml(title)}</div>
-            <div class="world-keys">${escapeHtml(keys || "无关键词")}${entry.constant ? " · 常驻" : ""}</div>
+            <div class="world-title">${title}</div>
+            <div class="world-keys">${keys || "无关键词"}${entry.constant ? " · 常驻" : ""}</div>
           </div>
-          ${entry.disable ? '<span class="world-badge">角色卡禁用</span>' : `<span class="switch${on ? " on" : ""}" role="switch" aria-checked="${on}" data-world-toggle="${entry.uid}"></span>`}
+          ${entry.disable ? html`<span class="world-badge">角色卡禁用</span>` : html`<span class="switch${on ? " on" : ""}" role="switch" aria-checked="${on}" data-world-toggle="${entry.uid}"></span>`}
         </div>`;
-  }).join("") + more;
+  })}${more}`;
   renderWorldParams();
 }
 
@@ -308,9 +307,9 @@ export function renderWorldParams() {
   if (!root) return;
   const defaults = state.globalSettings || {};
   const disabled = state.chatSettings?.disabled_world_info?.length || 0;
-  root.innerHTML = `
-      <div class="model-row"><span>扫描深度（最近消息）</span><span>${escapeHtml(defaults.scan_depth ?? "—")} 条</span></div>
-      ${Number(defaults.world_info_min_activations) > 0 ? `<div class="model-row"><span>世界书最小激活</span><span>${escapeHtml(defaults.world_info_min_activations)} 条${Number(defaults.world_info_min_activations_depth_max) > 0 ? ` · 最深 ${escapeHtml(defaults.world_info_min_activations_depth_max)} 条` : ""}</span></div>` : ""}
+  root.innerHTML = html`
+      <div class="model-row"><span>扫描深度（最近消息）</span><span>${defaults.scan_depth ?? "—"} 条</span></div>
+      ${Number(defaults.world_info_min_activations) > 0 ? html`<div class="model-row"><span>世界书最小激活</span><span>${defaults.world_info_min_activations} 条${Number(defaults.world_info_min_activations_depth_max) > 0 ? ` · 最深 ${defaults.world_info_min_activations_depth_max} 条` : ""}</span></div>` : ""}
       <div class="model-row"><span>世界书预算</span><span>${Math.round((defaults.world_info_budget_ratio ?? 0) * 100)}%</span></div>
       <div class="model-row"><span>注入顺序</span><span>before → after → depth</span></div>
       <div class="model-row"><span>本会话关闭</span><span>${disabled} 条</span></div>`;
