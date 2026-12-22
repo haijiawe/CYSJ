@@ -4,6 +4,8 @@ import { EVENTS } from "../events.ts";
 import {
   apiUrl,
   escapeHtml,
+  html,
+  trustedHtml,
   getJSON,
   postJSON,
   putJSON,
@@ -362,7 +364,7 @@ function renderCharacters(panel: HTMLElement) {
         ? `${subTabs}<div class="bsx-assets-host" data-role="char-assets"></div>`
         : `${subTabs}${characterForm(chars.card)}`
     : `<div class="bsx-detail-head"><div><h3>角色</h3><span class="sub">角色卡是跨世界素材，出场到哪个世界由演员的世界决定</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="char-new">新建角色</button></div></div>`;
-  panel.innerHTML = shell({
+  panel.innerHTML = trustedHtml(shell({
     kicker: "Under World",
     title: "角色",
     count: currentWorld()
@@ -370,7 +372,7 @@ function renderCharacters(panel: HTMLElement) {
       : `${list.length} 张 · ${new Set(list.map((item) => actorWorlds[item.id]).filter(Boolean)).size} 个世界`,
     rows,
     detail,
-  });
+  }));
   if (view === "memory" && chars.card?.id) {
     const host = panel.querySelector<HTMLElement>('[data-role="char-memory"]');
     if (host) {
@@ -386,21 +388,21 @@ function renderCharacters(panel: HTMLElement) {
 }
 
 function updateCharacterAvatarVisuals(panel: HTMLElement, id: string, hasAvatar: boolean, hasCustom = hasAvatar) {
-  const initial = esc(firstChar(chars.card?.name || id));
-  const html = hasAvatar ? `<img src="${esc(characterAvatarUrl(id))}" alt="">` : initial;
+  const initial = firstChar(chars.card?.name || id);
+  const markup = hasAvatar ? html`<img src="${characterAvatarUrl(id)}" alt="">` : html`${initial}`;
   const preview = panel.querySelector('[data-role="char-avatar-preview"]');
-  if (preview) preview.innerHTML = html;
+  if (preview) preview.innerHTML = markup;
   for (const row of panel.querySelectorAll("[data-char]")) {
     if (row.dataset.char !== id) continue;
     const slot = row.querySelector('[data-role="char-row-avatar"]');
-    if (slot) slot.innerHTML = html;
+    if (slot) slot.innerHTML = markup;
   }
   const clear = panel.querySelector('[data-act="char-avatar-clear"]');
   if (clear) clear.hidden = !hasCustom;
 }
 
 async function loadCharacters(panel: HTMLElement) {
-  panel.innerHTML = `<div class="bsx-loading">读取角色库…</div>`;
+  panel.innerHTML = html`<div class="bsx-loading">读取角色库…</div>`;
   await Promise.all([loadActorWorlds(), loadCharacterModelCatalog()]);
   chars.list = await getJSON<CharacterCard[]>("api/characters");
   if (chars.card && !chars.list.some((item) => item.id === chars.card!.id)) chars.card = null;
@@ -793,7 +795,7 @@ function consistencyControls(): string {
 
 function syncConsistencyUi(panel: HTMLElement): void {
   const host = panel.querySelector<HTMLElement>('[data-role="world-consistency-host"]');
-  if (host) host.innerHTML = consistencyCard();
+  if (host) host.innerHTML = trustedHtml(consistencyCard());
   const projectField = panel.querySelector<HTMLElement>('[data-role="consistency-project-field"]');
   if (projectField) projectField.hidden = worlds.consistencyScope !== "project";
   const button = panel.querySelector<HTMLButtonElement>('[data-act="world-consistency"]');
@@ -910,7 +912,7 @@ function renderWorlds(panel: HTMLElement) {
       <p class="bsx-note">键名是条目 UID，值是世界书条目。可以直接改 JSON；保存前会校验对象结构。</p>
       <textarea class="bsx-json" id="bsx-world-json" name="world-json" aria-label="世界书 entries JSON" data-role="world-json" spellcheck="false">${esc(JSON.stringify(worlds.book.entries || {}, null, 2))}</textarea>`
     : `<div class="bsx-detail-head"><div><h3>世界书</h3><span class="sub">选择左侧世界书，或新建一本</span></div><div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="world-new">新建世界书</button></div></div>`;
-  panel.innerHTML = shell({ kicker: "World", title: "世界书", count: `${list.length} 本`, rows, detail });
+  panel.innerHTML = trustedHtml(shell({ kicker: "World", title: "世界书", count: `${list.length} 本`, rows, detail }));
   if (view === "memory" && worlds.book && worlds.name) {
     const host = panel.querySelector<HTMLElement>('[data-role="world-memory"]');
     if (host) void mountMemoryBoard(host, { worldId: worlds.name, title: worlds.name });
@@ -918,7 +920,7 @@ function renderWorlds(panel: HTMLElement) {
 }
 
 async function loadWorlds(panel: HTMLElement) {
-  panel.innerHTML = `<div class="bsx-loading">读取世界书…</div>`;
+  panel.innerHTML = html`<div class="bsx-loading">读取世界书…</div>`;
   worlds.consistency = null;
   worlds.consistencyError = "";
   worlds.consistencyLoading = false;
@@ -987,7 +989,7 @@ function bindWorlds(panel: HTMLElement) {
       const host = row?.parentElement;
       row?.remove();
       if (host && !host.querySelector("[data-world-custom-row]")) {
-        host.innerHTML = worldCustomRowsHtml([]);
+        host.innerHTML = trustedHtml(worldCustomRowsHtml([]));
       }
       return;
     }
@@ -1243,13 +1245,13 @@ function renderGroups(panel: HTMLElement) {
       ? `${subTabs}<div class="bsx-mem-host" data-role="group-memory"></div>`
       : `${subTabs}${groupConfig}`
     : `<div class="bsx-detail-head"><div><h3>群像</h3><span class="sub">选择左侧群像查看配置</span></div></div>`;
-  panel.innerHTML = shell({
+  panel.innerHTML = trustedHtml(shell({
     kicker: "Under World",
     title: "群像",
     count: currentWorld() ? `${list.length} 组 · ${currentWorld()}` : `${list.length} 组`,
     rows,
     detail,
-  });
+  }));
   if (view === "memory" && groups.id) {
     const host = panel.querySelector<HTMLElement>('[data-role="group-memory"]');
     if (host) void mountMemoryBoard(host, { groupId: groups.id, title: groups.group?.name || groups.id });
@@ -1257,7 +1259,7 @@ function renderGroups(panel: HTMLElement) {
 }
 
 async function loadGroups(panel: HTMLElement) {
-  panel.innerHTML = `<div class="bsx-loading">读取群像…</div>`;
+  panel.innerHTML = html`<div class="bsx-loading">读取群像…</div>`;
   groups.list = await getJSON<GroupRecord[]>("api/groups");
   if (groups.id && !groups.list.some((item) => item.id === groups.id)) groups.group = null;
   if (!groups.group && groups.list.length) {
@@ -1379,7 +1381,7 @@ function bindGroups(panel: HTMLElement) {
 const actions: { quickReplies: QuickReply[]; regexRules: RegexRule[] } = { quickReplies: [], regexRules: [] };
 
 function renderActions(panel: HTMLElement) {
-  panel.innerHTML = `
+  panel.innerHTML = html`
     <div class="bsx-two">
       <section class="bsx-detail">
         <div class="bsx-detail-head">
@@ -1387,7 +1389,7 @@ function renderActions(panel: HTMLElement) {
           <div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="quick-save">保存</button></div>
         </div>
         <p class="bsx-note">数组项：id / label / message / command / automation_id。command 为空时把 message 填进输入框；非空时按行执行：send / insert / regenerate / continue / swipe / toast / delay。automation_id 匹配世界书条目的 automationId 时，条目激活后自动执行。</p>
-        <textarea class="bsx-json" id="bsx-quick-json" name="quick-json" aria-label="快捷回复 JSON" style="min-height:260px" data-role="quick-json" spellcheck="false">${esc(JSON.stringify(actions.quickReplies, null, 2))}</textarea>
+        <textarea class="bsx-json" id="bsx-quick-json" name="quick-json" aria-label="快捷回复 JSON" style="min-height:260px" data-role="quick-json" spellcheck="false">${JSON.stringify(actions.quickReplies, null, 2)}</textarea>
       </section>
       <section class="bsx-detail">
         <div class="bsx-detail-head">
@@ -1395,13 +1397,13 @@ function renderActions(panel: HTMLElement) {
           <div class="bsx-actions"><button class="bsx-btn primary" type="button" data-act="regex-save">保存</button></div>
         </div>
         <p class="bsx-note">数组项：id / name / pattern / replacement / enabled / target / min_depth / max_depth / display_only / prompt_only / run_on_edit。target 可选 user_input / assistant / slash_command（旁白与斜杠命令消息）/ world_info / reasoning / both。depth 省略或为 0 时只改当前这条消息；填 3 表示连同最近三条历史一起改（只改送进 prompt 的副本，不动聊天文件）。display_only 设为 true 时后端完全不碰它，只在工作台渲染消息时执行——适合"把星号换成动作描写""把 OOC 隐藏起来"这类只想换个看法、不想改存档的规则。prompt_only 设为 true 时只在拼提示词时生效（世界书正文、送进 prompt 的历史/当前输入副本；target=world_info 时 atDepth 条目还会按 min_depth/max_depth 过滤条目深度），不改落盘正文与显示。run_on_edit 设为 true 时，用户编辑已保存消息并保存后会重新套用这条规则；默认 false（编辑保存不改写用户输入的内容）。</p>
-        <textarea class="bsx-json" id="bsx-regex-json" name="regex-json" aria-label="正则规则 JSON" style="min-height:260px" data-role="regex-json" spellcheck="false">${esc(JSON.stringify(actions.regexRules, null, 2))}</textarea>
+        <textarea class="bsx-json" id="bsx-regex-json" name="regex-json" aria-label="正则规则 JSON" style="min-height:260px" data-role="regex-json" spellcheck="false">${JSON.stringify(actions.regexRules, null, 2)}</textarea>
       </section>
     </div>`;
 }
 
 async function loadActions(panel: HTMLElement) {
-  panel.innerHTML = `<div class="bsx-loading">读取快捷回复与正则…</div>`;
+  panel.innerHTML = html`<div class="bsx-loading">读取快捷回复与正则…</div>`;
   const [quickReplies, regexRules] = await Promise.all([
     getJSON<QuickReply[]>("api/quick-replies"),
     getJSON<RegexRule[]>("api/regex-rules"),
@@ -1440,26 +1442,26 @@ function renderExtensions(panel: HTMLElement) {
   const items = extensions.data?.extensions || [];
   const summary = extensions.data?.summary || {};
   const cards = items.length
-    ? items.map((item) => `
+    ? html`${items.map((item) => html`
       <article class="bsx-ext ${item.enabled ? "" : "off"}">
         <header>
-          <div><b>${esc(item.label || item.id)}</b><br><code>${esc(item.id)}</code> <span class="bsx-tag">${item.builtin ? "内置" : "外部"}</span></div>
-          <button class="bsx-btn ${item.enabled ? "" : "primary"}" type="button" data-ext="${esc(item.id)}" data-enabled="${item.enabled ? "1" : "0"}">${item.enabled ? "停用" : "启用"}</button>
+          <div><b>${item.label || item.id}</b><br><code>${item.id}</code> <span class="bsx-tag">${item.builtin ? "内置" : "外部"}</span></div>
+          <button class="bsx-btn ${item.enabled ? "" : "primary"}" type="button" data-ext="${item.id}" data-enabled="${item.enabled ? "1" : "0"}">${item.enabled ? "停用" : "启用"}</button>
         </header>
-        <p>${esc(item.description || "")}</p>
-        <div class="meta">${(item.endpoints || []).map((endpoint) => `<span class="bsx-tag">${esc(endpoint)}</span>`).join("")}</div>
-      </article>`).join("")
-    : empty("没有已注册扩展", "扩展通过插件接入，当前环境还没有已注册的扩展。");
-  panel.innerHTML = `
+        <p>${item.description || ""}</p>
+        <div class="meta">${(item.endpoints || []).map((endpoint) => html`<span class="bsx-tag">${endpoint}</span>`)}</div>
+      </article>`)}`
+    : trustedHtml(empty("没有已注册扩展", "扩展通过插件接入，当前环境还没有已注册的扩展。"));
+  panel.innerHTML = html`
     <div class="bsx-detail-head">
-      <div><h3>扩展</h3><span class="sub">${esc(String(summary.enabled ?? ""))} 启用 / ${esc(String(summary.total ?? items.length))} 总计 · 改动即时生效</span></div>
+      <div><h3>扩展</h3><span class="sub">${String(summary.enabled ?? "")} 启用 / ${String(summary.total ?? items.length)} 总计 · 改动即时生效</span></div>
       <div class="bsx-actions"><button class="bsx-btn" type="button" data-act="ext-reload">重新扫描 data/extensions</button></div>
     </div>
     <div class="bsx-ext-grid">${cards}</div>`;
 }
 
 async function loadExtensions(panel: HTMLElement) {
-  panel.innerHTML = `<div class="bsx-loading">读取扩展…</div>`;
+  panel.innerHTML = html`<div class="bsx-loading">读取扩展…</div>`;
   extensions.data = await getJSON<ExtensionsData>("api/extensions");
   renderExtensions(panel);
 }
@@ -1557,7 +1559,7 @@ export function mountBackstage(
     if (crumb) crumb.textContent = label;
     onTabChange?.(active);
     Promise.resolve(loaders[active](panel)).catch((err) => {
-      panel.innerHTML = errorBox(err);
+      panel.innerHTML = trustedHtml(errorBox(err));
       toast(errorMessage(err), true);
     });
     return active;
@@ -1576,7 +1578,7 @@ export function mountBackstage(
     const panel = panels[state.tab];
     if (!panel) return;
     Promise.resolve(loaders[state.tab](panel)).catch((err) => {
-      panel.innerHTML = errorBox(err);
+      panel.innerHTML = trustedHtml(errorBox(err));
       toast(errorMessage(err), true);
     });
   });
