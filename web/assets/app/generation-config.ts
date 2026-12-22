@@ -1,6 +1,6 @@
 import { EVENTS } from "../events.ts";
 // 工作台 · 生成配置：模型、采样参数、提示词顺序与自定义提示词
-import { escapeAttr, escapeHtml, html, getJSON, providerDisplayName, trustedHtml } from "./api.ts";
+import { escapeAttr, escapeHtml, html, getJSON, postJSON, providerDisplayName, toast, trustedHtml } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { effective, userDisplayName } from "./format.ts";
@@ -558,8 +558,33 @@ export function renderPreset() {
         <div class="model-row"><span>上下文</span><span>${defaults.max_context ?? "—"}</span></div>
         <div class="model-row"><span>回复预留</span><span>${defaults.reserved_tokens ?? "—"}</span></div>
         <div class="model-row"><span>Token 计数</span><span>${defaults.tokenizer || "—"}${defaults.tokenizer_exact ? " · 精确" : " · 估算"}</span></div>
-        <div class="model-row"><span>语义召回</span><span>${embeddingSummary()}</span></div>
+        <div class="model-row"><span>语义召回</span><span>${embeddingSummary()} <button class="ghost-btn" id="rebuildVectorsBtn" type="button">重建全部会话索引</button></span></div>
         <div class="model-row"><span>统计日 Token</span><span>${usageLabel()}</span></div>`;
+  }
+  const rebuildVectorsBtn = $("#rebuildVectorsBtn") as HTMLButtonElement | null;
+  if (rebuildVectorsBtn) {
+    rebuildVectorsBtn.onclick = async () => {
+      if (!confirm("将按当前嵌入模型重建所有单聊和群聊的向量索引，会话较多时需要一会儿，继续吗？")) return;
+      rebuildVectorsBtn.disabled = true;
+      const original = rebuildVectorsBtn.textContent || "重建全部会话索引";
+      rebuildVectorsBtn.textContent = "正在重建…";
+      try {
+        const result = await postJSON<{ chats?: number; groups?: number; entries?: number; skipped?: number; failed?: string[] }>(
+          "api/memory/vectors/reindex",
+          {},
+        );
+        const failed = Array.isArray(result?.failed) ? result.failed : [];
+        toast(
+          `向量索引已重建：单聊 ${result?.chats ?? 0} 个、群聊 ${result?.groups ?? 0} 个、共 ${result?.entries ?? 0} 条${result?.skipped ? `，跳过 ${result.skipped} 个空会话` : ""}${failed.length ? `；${failed.length} 个失败：${failed[0]}` : ""}`,
+          failed.length > 0,
+        );
+      } catch (err: unknown) {
+        toast(`重建向量索引失败：${err instanceof Error ? err.message : String(err)}`, true);
+      } finally {
+        rebuildVectorsBtn.disabled = false;
+        rebuildVectorsBtn.textContent = original;
+      }
+    };
   }
   const badge = $("#modelBadge");
   if (badge) badge.textContent = state.server?.model === defaults.model ? "同源" : "已连接";

@@ -280,6 +280,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/memory/graph", get(memory_graph))
         .route("/api/memory/archive", post(archive_memory))
         .route("/api/memory/purge", post(purge_memory))
+        .route("/api/memory/vectors/reindex", post(reindex_all_vectors))
         .route("/api/memory/{id}", axum::routing::put(update_memory))
         .route("/api/chats/{character}/{chat}/branch", post(branch_chat))
         .route(

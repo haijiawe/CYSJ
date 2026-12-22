@@ -332,6 +332,130 @@ pub(crate) async fn index_group_vectors(
     }))
 }
 
+/// 全部会话向量索引重建结果：用于切换 embedding 模型/来源后一次性刷新，
+/// 不再要求用户逐个打开会话点重建。
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct ReindexAllVectorsResponse {
+    chats: usize,
+    groups: usize,
+    entries: usize,
+    skipped: usize,
+    failed: Vec<String>,
+}
+
+/// 重建所有单聊与群聊的共享向量索引。单个会话失败不影响其他会话，
+/// 失败原因收集在 `failed` 里返回，便于前端提示。
+pub(crate) async fn reindex_all_vectors(
+    State(state): State<Arc<ApiState>>,
+) -> Result<Json<ReindexAllVectorsResponse>, ApiError> {
+    require_extension(&state, "vectors")?;
+    if state.services.embedding.is_none() {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "未配置嵌入服务",
+        ));
+    }
+    let mut chats = 0usize;
+    let mut groups = 0usize;
+    let mut entries = 0usize;
+    let mut skipped = 0usize;
+    let mut failed = Vec::new();
+
+    let characters = state
+        .engine
+        .store
+        .list_characters()
+        .map_err(ApiError::from_store)?;
+    for character in characters {
+        let chat_ids = match state.engine.store.list_chats(&character.id) {
+            Ok(ids) => ids,
+            Err(err) => {
+                failed.push(format!("角色 {} 的会话列表读取失败：{err}", character.id));
+                continue;
+            }
+        };
+        for chat_id in chat_ids {
+            match index_chat_vectors(&state, &character.id, &chat_id).await {
+                Ok((count, _model)) => {
+                    if count == 0 {
+                        skipped += 1;
+                    } else {
+                        chats += 1;
+                        entries += count;
+                    }
+                }
+                Err(err) => {
+                    let message = err.message().to_string();
+                    if message.contains("没有可索引的消息") {
+                        skipped += 1;
+                    } else {
+                        failed.push(format!("{}/{}：{message}", character.id, chat_id));
+                    }
+                }
+            }
+        }
+    }
+
+    let groups_list = state
+        .engine
+        .store
+        .list_groups()
+        .map_err(ApiError::from_store)?;
+    for group in groups_list {
+        let chat_ids = match state.engine.store.list_group_chats(&group.id) {
+            Ok(ids) => ids,
+            Err(err) => {
+                failed.push(format!("群 {} 的会话列表读取失败：{err}", group.id));
+                continue;
+            }
+        };
+        let namespace = group_vector_namespace(&group.id);
+        for chat_id in chat_ids {
+            let chat = match state.engine.store.load_group_chat(&group.id, &chat_id) {
+                Ok(chat) => chat,
+                Err(err) => {
+                    failed.push(format!("群 {}/{}：{err}", group.id, chat_id));
+                    continue;
+                }
+            };
+            match index_chat_file_vectors(&state, &namespace, &chat_id, &chat, false, false).await {
+                Ok((count, _model)) => {
+                    if count == 0 {
+                        skipped += 1;
+                    } else {
+                        groups += 1;
+                        entries += count;
+                    }
+                }
+                Err(err) => {
+                    let message = err.message().to_string();
+                    if message.contains("没有可索引的消息") {
+                        skipped += 1;
+                    } else {
+                        failed.push(format!("群 {}/{}：{message}", group.id, chat_id));
+                    }
+                }
+            }
+        }
+    }
+
+    tracing::info!(
+        chats,
+        groups,
+        entries,
+        skipped,
+        failed = failed.len(),
+        "全部会话向量索引重建完成"
+    );
+    Ok(Json(ReindexAllVectorsResponse {
+        chats,
+        groups,
+        entries,
+        skipped,
+        failed,
+    }))
+}
+
 pub(crate) async fn group_vector_status(
     State(state): State<Arc<ApiState>>,
     Path((group_id, chat_id)): Path<(String, String)>,
