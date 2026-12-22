@@ -1,5 +1,5 @@
 // 斜杠命令与输入框的 `/` 指令台：命令表、参数提示与执行入口。
-import { apiUrl, toast } from "./shared.ts";
+import { apiUrl, html, toast } from "./shared.ts";
 import { $, el } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
 import { cycleTheme, THEMES } from "./theme.ts";
@@ -280,32 +280,26 @@ export function installSlashCommands(): void {
     if (open && !root.hidden && renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
     if (!items.length) {
-      list.innerHTML = `<p class="composer-slash-empty">没有这条命令 · 试试 <b>/help</b></p>`;
+      list.innerHTML = html`<p class="composer-slash-empty">没有这条命令 · 试试 <b>/help</b></p>`;
       foot.textContent = "";
       root.hidden = false;
       open = true;
       el.composerAddBtn?.setAttribute("aria-expanded", "true");
       return;
     }
-    let html = "";
+    const rows: string[] = [];
     let lastGroup = "";
     items.forEach((entry, i) => {
       if (!query) {
         const group = GROUPS[entry.id] || "其它";
         if (group !== lastGroup) {
           lastGroup = group;
-          html += `<p class="composer-slash-group" role="presentation">${group}</p>`;
+          rows.push(html`<p class="composer-slash-group" role="presentation">${group}</p>`);
         }
       }
-      html += (
-        `<button type="button" class="composer-slash-item${i === index ? " is-on" : ""}" role="option"`
-        + ` data-slash="${entry.id}" aria-selected="${i === index}">`
-        + `<span class="composer-slash-word">/${entry.word}</span>`
-        + `<span class="composer-slash-copy"><b>${entry.label}</b><small>${entry.hint}</small></span>`
-        + `</button>`
-      );
+      rows.push(html`<button type="button" class="composer-slash-item${i === index ? " is-on" : ""}" role="option" data-slash="${entry.id}" aria-selected="${i === index}"><span class="composer-slash-word">/${entry.word}</span><span class="composer-slash-copy"><b>${entry.label}</b><small>${entry.hint}</small></span></button>`);
     });
-    list.innerHTML = html;
+    list.innerHTML = html`${rows}`;
     foot.textContent = query
       ? `${items.length} 条 · Enter 执行`
       : `共 ${items.length} 条 · 滚动看全 · Enter 执行`;

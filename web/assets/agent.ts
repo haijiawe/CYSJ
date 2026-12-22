@@ -57,6 +57,7 @@ import {
   deleteJSON,
   downloadFile,
   escapeHtml,
+  html,
   getJSON,
   patchJSON,
   postJSON,
@@ -66,6 +67,7 @@ import {
   toast,
   withToken,
   errorMessage,
+  trustedHtml,
 } from "./shared.ts";
 import { readSSE } from "./sse.ts";
 import { historyGoalLabel } from "./agent-history-label.ts";
@@ -505,7 +507,7 @@ function updatePermissionSummary() {
       ? (total > 0 ? `角色扮演 · ${total} 个聊天工具` : "正在读取聊天工具…")
       : "正在读取工具…";
   } else {
-    el.permissionSummary.innerHTML = `<span class="perm-label">${escapeHtml(info.label)}</span><span class="perm-detail"> · ${selected}/${total} 工具 · ${escapeHtml(profileLabel)}</span>`;
+    el.permissionSummary.innerHTML = html`<span class="perm-label">${info.label}</span><span class="perm-detail"> · ${selected}/${total} 工具 · ${profileLabel}</span>`;
   }
   el.permissionSummary.dataset.mode = mode;
   el.permissionSummary.title = `${info.label}：${info.detail}`;
@@ -914,7 +916,7 @@ function handleEvent(event: AgentStreamEvent) {
         : "正在执行：步骤会实时追加，写操作会暂停等待你的确认。";
       el.traceSub.hidden = false;
       el.traceMeta.hidden = false;
-      el.traceMeta.innerHTML = traceMetaHtml(state.run || { id: "", goal: event.goal || "", status: "running", steps: [], usage: {} });
+      el.traceMeta.innerHTML = trustedHtml(traceMetaHtml(state.run || { id: "", goal: event.goal || "", status: "running", steps: [], usage: {} }));
       state.browserToolActive = false;
       if (!event.resumed && state.attachments.length) clearComposerAttachments(true);
       if (!event.resumed) {

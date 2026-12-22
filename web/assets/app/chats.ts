@@ -1,6 +1,6 @@
 import { EVENTS } from "../events.ts";
 // 工作台 · 会话列表、搜索、加载与增删改
-import { errorMessage, escapeAttr, escapeHtml,
+import { errorMessage, escapeAttr, escapeHtml, html, trustedHtml,
   getJSON,
   getJSONWithMeta,
   postJSON,
@@ -32,12 +32,12 @@ export function renderRecentChats() {
   const count = $("#recentCount");
   if (count) count.textContent = hits.length ? `${hits.length} 条` : "—";
   box.innerHTML = hits.length
-    ? hits.slice(0, 5).map((hit, index) => `<button type="button" class="recent-chat" data-recent-index="${index}">
-          <span class="recent-owner">${escapeHtml(hitLabel(hit))}</span>
-          <span class="recent-title">${escapeHtml(hit.title || hit.chat_id)}</span>
-          <span class="recent-time">${escapeHtml(dateLabel(hit.updated_at_ms))}</span>
-        </button>`).join("")
-    : '<div class="recent-empty">还没有可显示的会话。</div>';
+    ? html`${hits.slice(0, 5).map((hit, index) => html`<button type="button" class="recent-chat" data-recent-index="${index}">
+          <span class="recent-owner">${hitLabel(hit)}</span>
+          <span class="recent-title">${hit.title || hit.chat_id}</span>
+          <span class="recent-time">${dateLabel(hit.updated_at_ms)}</span>
+        </button>`)}`
+    : html`<div class="recent-empty">还没有可显示的会话。</div>`;
 }
 
 export function renderChatSearch(query: string) {
@@ -50,12 +50,12 @@ export function renderChatSearch(query: string) {
     return;
   }
   const hits = state.chatSearchHits || [];
-  box.innerHTML = `<div class="search-result-title">聊天记录 <span>${hits.length} 条</span></div>` + (hits.length
-    ? hits.map((hit, index) => `<button type="button" class="search-result" data-search-index="${index}">
-          <span class="search-result-top"><b>${escapeHtml(hitLabel(hit))}</b><small>${escapeHtml(hit.title || hit.chat_id)}</small></span>
-          <span class="search-result-snippet">${escapeHtml(hit.snippet || "（空）")}</span>
-        </button>`).join("")
-    : '<div class="search-empty">没有匹配的聊天。按消息正文搜索，不是角色名。</div>');
+  box.innerHTML = html`<div class="search-result-title">聊天记录 <span>${hits.length} 条</span></div>${hits.length
+    ? html`${hits.map((hit, index) => html`<button type="button" class="search-result" data-search-index="${index}">
+          <span class="search-result-top"><b>${hitLabel(hit)}</b><small>${hit.title || hit.chat_id}</small></span>
+          <span class="search-result-snippet">${hit.snippet || "（空）"}</span>
+        </button>`)}`
+    : html`<div class="search-empty">没有匹配的聊天。按消息正文搜索，不是角色名。</div>`}`;
 }
 
 export async function performChatSearch(query: string) {
