@@ -2,7 +2,7 @@
 // 数据仍落在 `data/worlds/<世界>.json` 的 entries 里，因此和世界书提示词激活共用一套数据，
 // 不新增第二份存储；这里只提供分类、表单和关系网视图。
 
-import { escapeHtml, getJSON, putJSON, toast } from "./core.ts";
+import { escapeHtml, getJSON, html, putJSON, toast, trustedHtml } from "./core.ts";
 import { empty, field, shell } from "./kit.ts";
 import { currentWorld } from "./scope.ts";
 import { askConfirm } from "../dialog-overlay.ts";
@@ -268,7 +268,7 @@ function nextUid(world: string): number {
 
 async function loadLore(panel: HTMLElement) {
   lore.loading = true;
-  panel.innerHTML = '<div class="bsx-loading">读取世界设定…</div>';
+  panel.innerHTML = html`<div class="bsx-loading">读取世界设定…</div>`;
   try {
     const list = await getJSON<WorldRecord[]>("api/worlds");
     lore.worlds = (Array.isArray(list) ? list : []).map((item) => item.name).filter(Boolean);
@@ -301,7 +301,7 @@ async function loadLore(panel: HTMLElement) {
     renderLore(panel);
   } catch (err) {
     lore.loading = false;
-    panel.innerHTML = `<div class="bsx-detail">${esc(String(err instanceof Error ? err.message : err))}</div>`;
+    panel.innerHTML = html`<div class="bsx-detail">${String(err instanceof Error ? err.message : err)}</div>`;
     toast("世界设定读取失败", true);
   }
 }
@@ -439,8 +439,8 @@ function renderKindFields(panel: HTMLElement, kind: string) {
   const baseHost = form.querySelector<HTMLElement>('[data-role="lore-base-fields"]');
   const extraHost = form.querySelector<HTMLElement>('[data-role="lore-extra-fields"]');
   const baseKeys = new Set(baseFieldsFor(kind).map((item) => item.key));
-  if (baseHost) baseHost.innerHTML = baseFieldsHtml(kind, rows);
-  if (extraHost) extraHost.innerHTML = extraRowsHtml(rows.filter((row) => !row.key || !baseKeys.has(row.key)));
+  if (baseHost) baseHost.innerHTML = trustedHtml(baseFieldsHtml(kind, rows));
+  if (extraHost) extraHost.innerHTML = trustedHtml(extraRowsHtml(rows.filter((row) => !row.key || !baseKeys.has(row.key))));
   const hint = panel.querySelector<HTMLElement>('[data-role="lore-kind-hint"]');
   if (hint) hint.textContent = KIND_FIELD_HINTS[kind] || KIND_FIELD_HINTS.other;
 }
@@ -642,7 +642,7 @@ function renderLore(panel: HTMLElement) {
   const chips = LORE_KINDS.map((item) => `
     <button class="lore-kind-chip${lore.kind === item.key ? " active" : ""}" type="button" data-lore-kind="${esc(item.key)}">${esc(item.label)}</button>`).join("");
   const count = visibleEntries().length;
-  panel.innerHTML = shell({
+  panel.innerHTML = trustedHtml(shell({
     kicker: "Under World · Lore",
     title: "设定",
     count: `${count} 条`,
@@ -652,12 +652,12 @@ function renderLore(panel: HTMLElement) {
       </div>
       <div data-role="lore-rows">${rows}</div>`,
     detail: detailHtml(),
-  });
+  }));
 }
 
 function updateRows(panel: HTMLElement) {
   const host = panel.querySelector<HTMLElement>('[data-role="lore-rows"]');
-  if (host) host.innerHTML = rowsHtml();
+  if (host) host.innerHTML = trustedHtml(rowsHtml());
   const count = panel.querySelector<HTMLElement>(".bsx-count");
   if (count) count.textContent = `${visibleEntries().length} 条`;
 }
@@ -842,7 +842,7 @@ export async function mountWorldSettings(panel: HTMLElement): Promise<void> {
       if (act === "lore-rel-add" && lore.draft) {
         lore.draft.relations = [...(lore.draft.relations || []), { target: "", label: "关联", note: "" }];
         const host = panel.querySelector<HTMLElement>('[data-role="lore-relations"]');
-        if (host) host.innerHTML = relationRowsHtml(lore.draft);
+        if (host) host.innerHTML = trustedHtml(relationRowsHtml(lore.draft));
         return;
       }
       if (act === "lore-cf-add" && lore.draft) {
@@ -863,7 +863,7 @@ export async function mountWorldSettings(panel: HTMLElement): Promise<void> {
       if (removeIndex !== undefined && lore.draft) {
         lore.draft.relations = (lore.draft.relations || []).filter((_, index) => index !== Number(removeIndex));
         const host = panel.querySelector<HTMLElement>('[data-role="lore-relations"]');
-        if (host) host.innerHTML = relationRowsHtml(lore.draft);
+        if (host) host.innerHTML = trustedHtml(relationRowsHtml(lore.draft));
       }
     });
     panel.addEventListener("input", (event: Event) => {
