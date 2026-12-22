@@ -234,6 +234,7 @@ async fn run_event_agent(
         request,
         run_id,
         quota,
+        _slot,
         ..
     } = prepared;
     let _guard = super::register_agent_cancellation(state, &run_id, {

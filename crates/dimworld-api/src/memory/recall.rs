@@ -414,6 +414,46 @@ pub(crate) fn memory_revision_similarity(left: &str, right: &str) -> f32 {
 
 /// 同一 subject/kind 下，较新的记录若与较旧记录高度相似，视为对旧事实的改写
 /// 或否定（如“信任”→“不再信任”），旧记录不再参与召回。返回结果保持原顺序。
+/// suppress_older_revisions 的预计算指纹：同一条候选只建一次 gram 集合，
+/// 避免在两两比较的循环里反复分配 HashSet。
+struct RevisionFingerprint {
+    trimmed: String,
+    chars: usize,
+    grams: std::collections::HashSet<(char, char)>,
+}
+
+fn revision_fingerprint(text: &str) -> RevisionFingerprint {
+    let trimmed = text.trim();
+    let chars = trimmed.chars().count();
+    let grams = if chars < 4 {
+        std::collections::HashSet::new()
+    } else {
+        revision_grams(trimmed)
+    };
+    RevisionFingerprint {
+        trimmed: trimmed.to_string(),
+        chars,
+        grams,
+    }
+}
+
+/// 与 `memory_revision_similarity` 同一套判定（文本相等 1.0、短文本非相等 0.0、
+/// 否则字符二元组 Jaccard），但吃预计算指纹。
+fn revision_similarity_with(left: &RevisionFingerprint, right: &RevisionFingerprint) -> f32 {
+    if left.trimmed == right.trimmed {
+        return 1.0;
+    }
+    if left.chars < 4 || right.chars < 4 {
+        return 0.0;
+    }
+    if left.grams.is_empty() || right.grams.is_empty() {
+        return 0.0;
+    }
+    let shared = left.grams.intersection(&right.grams).count();
+    let union = left.grams.union(&right.grams).count();
+    shared as f32 / union as f32
+}
+
 fn suppress_older_revisions(candidates: Vec<MemoryRecord>) -> Vec<MemoryRecord> {
     if candidates.len() < 2 {
         return candidates;
@@ -425,8 +465,12 @@ fn suppress_older_revisions(candidates: Vec<MemoryRecord>) -> Vec<MemoryRecord> 
             .cmp(&candidates[a].updated_at_ms)
             .then_with(|| b.cmp(&a))
     });
-    // 记录先放进 Option 槽位，被压掉的直接置 None、保留的用下标引用，
-    // 不再为每条候选 clone 一份 MemoryRecord（长记忆文本的克隆省掉 N 次）。
+    // gram 集合每条候选只算一次；记录放进 Option 槽位，被压掉的直接置 None、
+    // 保留的用下标引用，不再为每条候选 clone 一份 MemoryRecord。
+    let fingerprints: Vec<RevisionFingerprint> = candidates
+        .iter()
+        .map(|record| revision_fingerprint(&record.text))
+        .collect();
     let mut slots: Vec<Option<MemoryRecord>> = candidates.into_iter().map(Some).collect();
     let mut kept: Vec<usize> = Vec::new();
     for index in order {
@@ -440,7 +484,8 @@ fn suppress_older_revisions(candidates: Vec<MemoryRecord>) -> Vec<MemoryRecord> 
             newer.scope == record.scope
                 && newer.subject == record.subject
                 && newer.kind == record.kind
-                && memory_revision_similarity(&newer.text, &record.text) >= 0.55
+                && revision_similarity_with(&fingerprints[newer_index], &fingerprints[index])
+                    >= 0.55
         });
         if shadowed {
             slots[index] = None;

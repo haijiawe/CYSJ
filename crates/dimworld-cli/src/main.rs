@@ -890,16 +890,22 @@ async fn main() -> anyhow::Result<()> {
     } else {
         args.embedding_key.clone()
     };
-    let embedding: Arc<dyn EmbeddingPort> = if !args.local_embedding
+    let use_remote_embedding = !args.local_embedding
         && !embedding_base.trim().is_empty()
-        && !embedding_key.trim().is_empty()
-    {
+        && !embedding_key.trim().is_empty();
+    let embedding: Arc<dyn EmbeddingPort> = if use_remote_embedding {
         Arc::new(OpenAiEmbedding::new(
             embedding_base,
             embedding_key,
             args.embedding_model.clone(),
         ))
     } else {
+        if !args.local_embedding {
+            tracing::warn!(
+                "未配置 embedding 接口（--embedding-base/--embedding-key 或 DIMWORLD_EMBEDDING_*），\
+                 语义召回回退为本地哈希向量：只能反映词形相似，不是真实语义"
+            );
+        }
         Arc::new(HashEmbedding::default())
     };
 
@@ -923,6 +929,11 @@ async fn main() -> anyhow::Result<()> {
         image_free: free_image,
         image_default: image_mode.as_str().to_string(),
         embedding_model: args.embedding_model.clone(),
+        embedding_provider: if use_remote_embedding {
+            "openai".into()
+        } else {
+            "hash".into()
+        },
     };
     let engine = Engine::new(store, model, config);
     let mcp_config_path = args

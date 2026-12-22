@@ -386,11 +386,20 @@ pub(crate) async fn search_vectors(
         .store
         .load_chat(&character, &chat_id)
         .map_err(ApiError::from_store)?;
-    let hits = state
+    let (hits, skipped) = state
         .services
         .vectors
-        .search(&character, &chat_id, &query, body.top_k)
+        .search_with_skipped(&character, &chat_id, &query, body.top_k)
         .map_err(ApiError::from_service)?;
+    if skipped > 0 {
+        tracing::warn!(
+            character = %character,
+            chat = %chat_id,
+            skipped,
+            query_dim = query.len(),
+            "向量索引存在维度不一致的条目（已跳过）；切换 embedding 模型或来源后需要重建该会话索引"
+        );
+    }
     Ok(Json(VectorHitsResponse {
         hits: hits
             .into_iter()
@@ -430,11 +439,20 @@ pub(crate) async fn search_group_vectors(
         .load_group_chat(&group_id, &chat_id)
         .map_err(ApiError::from_store)?;
     let namespace = group_vector_namespace(&group_id);
-    let hits = state
+    let (hits, skipped) = state
         .services
         .vectors
-        .search(&namespace, &chat_id, &query, body.top_k)
+        .search_with_skipped(&namespace, &chat_id, &query, body.top_k)
         .map_err(ApiError::from_service)?;
+    if skipped > 0 {
+        tracing::warn!(
+            group = %group_id,
+            chat = %chat_id,
+            skipped,
+            query_dim = query.len(),
+            "群向量索引存在维度不一致的条目（已跳过）；切换 embedding 模型或来源后需要重建该群索引"
+        );
+    }
     Ok(Json(VectorHitsResponse {
         hits: hits
             .into_iter()

@@ -993,6 +993,7 @@ async fn run_task(
         run_id,
         cancellation,
         quota,
+        _slot,
     } = prepared;
     state
         .watch

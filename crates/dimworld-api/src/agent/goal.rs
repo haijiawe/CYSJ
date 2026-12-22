@@ -263,6 +263,7 @@ pub async fn drive_goal(
             prior_usage,
             cancellation,
             quota,
+            _slot,
         } = prepared;
         let _guard = register_agent_cancellation(&state, &id, cancellation);
         let _steer_guard = request

@@ -540,6 +540,8 @@ export interface ServerInfo {
   summary_trigger_ratio?: number;
   summary_keep_ratio?: number;
   summary_min_new_ratio?: number;
+  embedding_provider?: string;
+  embedding_model?: string;
   services?: {
     tts?: boolean;
     image?: boolean;

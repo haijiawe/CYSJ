@@ -38,6 +38,7 @@ pub async fn run(
         run_id,
         cancellation,
         quota,
+        _slot,
     } = prepared;
     let _guard = register_agent_cancellation(&state, &run_id, cancellation);
     let _steer_guard = request
@@ -249,7 +250,7 @@ pub async fn run_stream(
             run_id,
             cancellation,
             quota,
-            ..
+            _slot,
         } = prepared;
         let (event_tx, event_rx) = mpsc::unbounded_channel::<AgentEvent>();
         let runner =
@@ -540,6 +541,33 @@ pub(super) struct PreparedAgentRun {
     pub(super) run_id: String,
     pub(super) cancellation: AgentCancellation,
     pub(super) quota: QuotaReservation,
+    /// 同时运行的 Agent 任务名额；随这次运行一起存活，drop 即归还。
+    pub(super) _slot: tokio::sync::OwnedSemaphorePermit,
+}
+
+/// 同时运行的 Agent 任务上限（含前台 run/stream/resume 与后台事件/值守）。
+/// 默认 8，可用 `DIMWORLD_MAX_CONCURRENT_AGENT_RUNS` 覆盖；测试里默认不设限，
+/// 免得并行测试互相排队。名额满了在 `acquire_agent_run_slot` 里排队等待。
+fn agent_run_slots() -> &'static Arc<tokio::sync::Semaphore> {
+    static SLOTS: std::sync::OnceLock<Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
+    SLOTS.get_or_init(|| {
+        let configured = std::env::var("DIMWORLD_MAX_CONCURRENT_AGENT_RUNS")
+            .ok()
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .filter(|value| *value > 0);
+        #[cfg(test)]
+        let limit = configured.unwrap_or(1024);
+        #[cfg(not(test))]
+        let limit = configured.unwrap_or(8);
+        Arc::new(tokio::sync::Semaphore::new(limit))
+    })
+}
+
+pub(super) async fn acquire_agent_run_slot() -> tokio::sync::OwnedSemaphorePermit {
+    Arc::clone(agent_run_slots())
+        .acquire_owned()
+        .await
+        .expect("Agent 并发名额信号量不会关闭")
 }
 
 pub(super) struct AgentCancellationGuard {
@@ -609,6 +637,8 @@ pub(super) async fn prepare_run(
     mut body: RunAgentRequest,
     interactive_approval: bool,
 ) -> Result<PreparedAgentRun, ApiError> {
+    // 先拿并发名额再做事：名额满时在这里排队，而不是无上限地同时起跑。
+    let slot = acquire_agent_run_slot().await;
     let attachment_refs = std::mem::take(&mut body.attachments);
     let mut resolved_attachments = Vec::new();
     for item in attachment_refs {
@@ -832,6 +862,7 @@ pub(super) async fn prepare_run(
         run_id,
         cancellation,
         quota,
+        _slot: slot,
     })
 }
 
@@ -883,6 +914,8 @@ pub(super) struct PreparedResume {
     pub(super) prior_usage: u64,
     pub(super) cancellation: AgentCancellation,
     pub(super) quota: QuotaReservation,
+    /// 同时运行的 Agent 任务名额；随这次续跑一起存活，drop 即归还。
+    pub(super) _slot: tokio::sync::OwnedSemaphorePermit,
 }
 
 /// 同一 run 的恢复只能有一个执行者。锁文件由操作系统在进程退出时释放，
@@ -915,6 +948,7 @@ pub(super) async fn prepare_resume(
     body: ResumeAgentRequest,
     interactive_approval: bool,
 ) -> Result<PreparedResume, ApiError> {
+    let slot = acquire_agent_run_slot().await;
     let run_store = agent_run_store(state);
     let load_store = run_store.clone();
     let run_id = id.to_string();
@@ -1128,6 +1162,7 @@ pub(super) async fn prepare_resume(
         prior_usage,
         cancellation,
         quota,
+        _slot: slot,
     })
 }
 
@@ -1138,6 +1173,7 @@ pub(super) async fn prepare_continue(
     id: &str,
     body: ResumeAgentRequest,
 ) -> Result<PreparedResume, ApiError> {
+    let slot = acquire_agent_run_slot().await;
     let run_store = agent_run_store(state);
     let load_store = run_store.clone();
     let run_id = id.to_string();
@@ -1312,6 +1348,7 @@ pub(super) async fn prepare_continue(
         prior_usage,
         cancellation,
         quota,
+        _slot: slot,
     })
 }
 
@@ -1376,6 +1413,7 @@ pub async fn resume_run(
         prior_usage,
         cancellation,
         quota,
+        _slot,
     } = prepared;
     let _guard = register_agent_cancellation(&state, &id, cancellation);
     let _steer_guard = request
@@ -1428,7 +1466,7 @@ pub async fn resume_run_stream(
             prior_usage,
             cancellation,
             quota,
-            ..
+            _slot,
         } = prepared;
         let run_id = request.run_id.clone().unwrap_or_else(|| id.clone());
         let (event_tx, event_rx) = mpsc::unbounded_channel::<AgentEvent>();

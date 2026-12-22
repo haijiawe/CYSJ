@@ -127,6 +127,9 @@ pub struct MediaServices {
     pub image_free: bool,
     pub image_default: String,
     pub embedding_model: String,
+    /// 语义召回实际使用的向量来源：`openai`（远程兼容接口）、`hash`（本地哈希兜底，
+    /// 只反映词形相似而非真实语义）或 `none`。[/api/server] 原样回传给前端提示。
+    pub embedding_provider: String,
 }
 
 impl MediaServices {
@@ -150,6 +153,7 @@ impl MediaServices {
             image_free: false,
             image_default: "auto".into(),
             embedding_model: "text-embedding-3-small".into(),
+            embedding_provider: "none".into(),
         }
     }
 }

@@ -536,6 +536,18 @@ export function bindUsagePopover() {
   });
 }
 
+/** 把 `/api/server` 回传的 embedding 来源翻译成用户能看懂的一句话。 */
+function embeddingSummary(): string {
+  const provider = state.server?.embedding_provider || "";
+  if (provider === "openai") {
+    return `远程向量模型 ${state.server?.embedding_model || "—"}`;
+  }
+  if (provider === "hash") {
+    return "本地哈希（仅词形相似，非真实语义）";
+  }
+  return "未启用";
+}
+
 export function renderPreset() {
   renderUsageChip();
   bindUsagePopover();
@@ -551,6 +563,7 @@ export function renderPreset() {
         <div class="model-row"><span>上下文</span><span>${escapeHtml(defaults.max_context ?? "—")}</span></div>
         <div class="model-row"><span>回复预留</span><span>${escapeHtml(defaults.reserved_tokens ?? "—")}</span></div>
         <div class="model-row"><span>Token 计数</span><span>${escapeHtml(defaults.tokenizer || "—")}${defaults.tokenizer_exact ? " · 精确" : " · 估算"}</span></div>
+        <div class="model-row"><span>语义召回</span><span>${escapeHtml(embeddingSummary())}</span></div>
         <div class="model-row"><span>统计日 Token</span><span>${escapeHtml(usageLabel())}</span></div>`;
   }
   const badge = $("#modelBadge");

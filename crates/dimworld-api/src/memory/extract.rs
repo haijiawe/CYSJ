@@ -117,11 +117,22 @@ pub(crate) fn normalize_memory_text(text: &str) -> String {
 }
 
 pub(crate) fn truncate_memory_text(text: &str, max_chars: usize) -> String {
-    let mut out: String = text.trim().chars().take(max_chars).collect();
-    if text.trim().chars().count() > max_chars {
+    // 单遍扫描：截断、换行替换和"是否还有剩余字符"一起处理，不再先 take
+    // 一遍再对整串 count 一遍、最后再 replace 分配一次。
+    let trimmed = text.trim();
+    let mut out = String::with_capacity(trimmed.len().min(max_chars.saturating_mul(4) + 3));
+    let mut truncated = false;
+    for (count, ch) in trimmed.chars().enumerate() {
+        if count >= max_chars {
+            truncated = true;
+            break;
+        }
+        out.push(if ch == '\n' { ' ' } else { ch });
+    }
+    if truncated {
         out.push('…');
     }
-    out.replace('\n', " ")
+    out
 }
 
 /// 把模型自由填写的 subject 归一到稳定 id。别名表由调用方按当前

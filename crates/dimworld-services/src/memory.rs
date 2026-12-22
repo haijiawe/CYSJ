@@ -616,6 +616,25 @@ impl VectorStore {
         Ok(search_index(&index, query, top_k))
     }
 
+    /// 同 `search`，但额外返回因向量维度不一致被跳过的条目数。换了 embedding
+    /// 模型/来源（例如从本地哈希兜底切到远程模型）后旧索引维度会对不上，上层
+    /// 据此提示用户需要重建向量索引，而不是静默召回为空。
+    pub fn search_with_skipped(
+        &self,
+        character_id: &str,
+        chat_id: &str,
+        query: &[f32],
+        top_k: usize,
+    ) -> Result<(Vec<VectorHit>, usize), ServiceError> {
+        let index = self.shared(character_id, chat_id)?;
+        let skipped = index
+            .entries
+            .iter()
+            .filter(|entry| entry.vector.len() != query.len())
+            .count();
+        Ok((search_index(&index, query, top_k), skipped))
+    }
+
     pub fn status(
         &self,
         character_id: &str,

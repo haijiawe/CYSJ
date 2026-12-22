@@ -146,6 +146,7 @@ pub(crate) async fn extract_character_state(
     Path((character, chat_id)): Path<(String, String)>,
     Json(body): Json<ExtractStateRequest>,
 ) -> Result<Json<ChatStateResponse>, ApiError> {
+    crate::enforce_token_quota(&state).await?;
     let chat = load_chat(&state, ChatTarget::Character(character.clone()), &chat_id)?;
     let card = load_optional_character(&state.engine.store, &character);
     let mut names = BTreeMap::new();
@@ -174,6 +175,7 @@ pub(crate) async fn extract_group_state(
     Path((group, chat_id)): Path<(String, String)>,
     Json(body): Json<ExtractStateRequest>,
 ) -> Result<Json<ChatStateResponse>, ApiError> {
+    crate::enforce_token_quota(&state).await?;
     let chat = load_chat(&state, ChatTarget::Group(group.clone()), &chat_id)?;
     let group_card = load_optional_group(&state.engine.store, &group);
     let mut names = BTreeMap::new();

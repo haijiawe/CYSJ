@@ -299,6 +299,12 @@ pub struct ServerInfo {
     /// 已积累的校准样本数：0 表示从未拿到过上游 usage。
     #[serde(default)]
     pub tokenizer_samples: u64,
+    /// 语义召回实际使用的向量来源：`openai` / `hash`（本地哈希兜底，非真实语义）/ `none`。
+    #[serde(default)]
+    pub embedding_provider: String,
+    /// 当前 embedding 模型名（`embedding_provider=openai` 时有意义）。
+    #[serde(default)]
+    pub embedding_model: String,
 }
 
 /// `/api/health` 的响应。探活脚本只认这两个字段，别往里加必填项。

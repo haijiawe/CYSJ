@@ -151,6 +151,8 @@ pub(crate) async fn server_info(
                 tokenizer_exact: state.engine.config.tokenizer.is_exact(),
                 estimate_scale: calibration.scale(),
                 tokenizer_samples: calibration.samples,
+                embedding_provider: state.services.embedding_provider.clone(),
+                embedding_model: state.services.embedding_model.clone(),
             })
         })
         .await?;

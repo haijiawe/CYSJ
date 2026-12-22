@@ -25,6 +25,8 @@ pub(crate) async fn summarize_memory(
     Path((character, chat)): Path<(String, String)>,
     Json(body): Json<SummarizeMemoryRequest>,
 ) -> Result<Json<SummarizeResponse>, ApiError> {
+    // 手动摘要也是一次模型调用：先过日 token 配额，避免绕过限额。
+    enforce_token_quota(&state).await?;
     if body.keep_recent > 50 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -69,6 +71,7 @@ pub(crate) async fn summarize_group_memory(
     Path((group_id, chat_id)): Path<(String, String)>,
     Json(body): Json<GroupSummarizeMemoryRequest>,
 ) -> Result<Json<GroupSummarizeResponse>, ApiError> {
+    enforce_token_quota(&state).await?;
     if body.keep_recent > 50 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
