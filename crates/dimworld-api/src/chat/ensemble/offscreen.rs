@@ -367,6 +367,102 @@ pub(super) async fn commit_offscreen_reply(
     .ok()
 }
 
+/// 分线阶段的结果，交回主流程继续做 quota 结算 / Done 事件。
+pub(super) struct OffscreenStageOutcome {
+    pub(super) message_count: usize,
+    pub(super) spoke: usize,
+    pub(super) mind_jobs: Vec<MindJob>,
+}
+
+/// 一拍正文落盘后的“离场地点各走一步”阶段：先并发准备草稿，再按地点
+/// 顺序串行落盘，收集心智复盘任务。抽成独立阶段函数，避免群聊主流程
+/// 闭包继续膨胀。
+pub(super) async fn run_offscreen_stage(
+    state: &Arc<ApiState>,
+    group: &Group,
+    group_id: &str,
+    chat_id: &str,
+    rules: &[RegexRule],
+    tx: &SseSender,
+    targets: Vec<OffscreenTarget>,
+    mut message_count: usize,
+) -> OffscreenStageOutcome {
+    let mut spoke = 0usize;
+    let mut mind_jobs = Vec::new();
+    if targets.is_empty() {
+        return OffscreenStageOutcome {
+            message_count,
+            spoke,
+            mind_jobs,
+        };
+    }
+    let locations = targets
+        .iter()
+        .map(|target| target.location.as_str())
+        .collect::<Vec<_>>()
+        .join(" / ");
+    send_event(
+        tx,
+        StreamEvent::SceneSideStart { location: locations },
+    )
+    .await;
+    let generation_started = Instant::now();
+    let mut generations = Vec::with_capacity(targets.len());
+    for target in &targets {
+        generations.push(prepare_offscreen_tick(
+            state,
+            group,
+            group_id,
+            chat_id,
+            rules,
+            tx,
+            target.clone(),
+        ));
+    }
+    let prepared = join_all(generations).await;
+    tracing::info!(
+        count = targets.len(),
+        elapsed_ms = generation_started.elapsed().as_millis() as u64,
+        "分线：并发生成完成"
+    );
+    for (target, prepared) in targets.into_iter().zip(prepared) {
+        let location = target.location.clone();
+        let actor_id = target.actor_id.clone();
+        let Some(prepared) = prepared else {
+            tracing::warn!(
+                location = location.as_str(),
+                actor = actor_id.as_str(),
+                "分线：未生成"
+            );
+            continue;
+        };
+        let mind_job = offscreen_mind_job(state, &prepared);
+        let commit_started = Instant::now();
+        if let Some(chat) = commit_offscreen_reply(state, group_id, chat_id, prepared).await {
+            message_count = chat.messages.len();
+            spoke += 1;
+            mind_jobs.push(mind_job);
+            tracing::info!(
+                location = location.as_str(),
+                actor = actor_id.as_str(),
+                elapsed_ms = commit_started.elapsed().as_millis() as u64,
+                "分线：已落盘"
+            );
+        } else {
+            tracing::warn!(
+                location = location.as_str(),
+                actor = actor_id.as_str(),
+                "分线：落盘失败"
+            );
+        }
+    }
+    OffscreenStageOutcome {
+        message_count,
+        spoke,
+        mind_jobs,
+    }
+}
+
 /// 把心智复盘放到响应之后跑。模型调用阶段不占会话锁，避免用户
 /// 紧接着发下一拍时被“正在生成”挡住；只有最后合并落盘的一小段
 /// 才抢锁，抢不到就放弃，旧卡保留。

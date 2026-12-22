@@ -1308,82 +1308,21 @@ pub(crate) async fn generate_group_scene(
                 .collect::<Vec<_>>(),
             "分线：本拍离场地点"
         );
-        // 并发只跑模型和提示词构建；两个地点同时开工，谁先完成都先拿着
-        // 自己的草稿等落盘。落盘在下面按地点顺序串行执行，因为多个分线
-        // 写的是同一个 chat 文件，必须避免丢更新。
-        // 分线分隔条每拍只发一次：三个地点同时开工时若各自发一条，
-        // 前端会连出三条“另一条线”，读者会误以为剧情跳了三次。
-        if !offscreen_targets.is_empty() {
-            let locations = offscreen_targets
-                .iter()
-                .map(|target| target.location.as_str())
-                .collect::<Vec<_>>()
-                .join(" / ");
-            send_event(
-                &tx,
-                StreamEvent::SceneSideStart {
-                    location: locations,
-                },
-            )
-            .await;
-        }
-        let generation_started = Instant::now();
-        let mut generations = Vec::with_capacity(offscreen_targets.len());
-        for target in &offscreen_targets {
-            generations.push(prepare_offscreen_tick(
-                &state_for_task,
-                &offscreen_group_for_task,
-                &group_id_for_task,
-                &chat_id_for_task,
-                &rules_for_tasks,
-                &tx,
-                target.clone(),
-            ));
-        }
-        let prepared = join_all(generations).await;
-        tracing::info!(
-            count = offscreen_targets.len(),
-            elapsed_ms = generation_started.elapsed().as_millis() as u64,
-            "分线：并发生成完成"
-        );
-        for (target, prepared) in offscreen_targets.into_iter().zip(prepared) {
-            let location = target.location.clone();
-            let actor_id = target.actor_id.clone();
-            let Some(prepared) = prepared else {
-                tracing::warn!(
-                    location = location.as_str(),
-                    actor = actor_id.as_str(),
-                    "分线：未生成"
-                );
-                continue;
-            };
-            let mind_job = offscreen_mind_job(&state_for_task, &prepared);
-            let commit_started = Instant::now();
-            if let Some(chat) = commit_offscreen_reply(
-                &state_for_task,
-                &group_id_for_task,
-                &chat_id_for_task,
-                prepared,
-            )
-            .await
-            {
-                message_count = chat.messages.len();
-                spoke += 1;
-                mind_jobs.push(mind_job);
-                tracing::info!(
-                    location = location.as_str(),
-                    actor = actor_id.as_str(),
-                    elapsed_ms = commit_started.elapsed().as_millis() as u64,
-                    "分线：已落盘"
-                );
-            } else {
-                tracing::warn!(
-                    location = location.as_str(),
-                    actor = actor_id.as_str(),
-                    "分线：落盘失败"
-                );
-            }
-        }
+        // 分线在独立阶段函数里执行：并发准备 + 按地点顺序串行落盘。
+        let offscreen_outcome = run_offscreen_stage(
+            &state_for_task,
+            &offscreen_group_for_task,
+            &group_id_for_task,
+            &chat_id_for_task,
+            &rules_for_tasks,
+            &tx,
+            offscreen_targets,
+            message_count,
+        )
+        .await;
+        message_count = offscreen_outcome.message_count;
+        spoke += offscreen_outcome.spoke;
+        mind_jobs.extend(offscreen_outcome.mind_jobs);
         quota.settle().await;
         drop(_generation_lease);
         // 心智复盘不产生正文，也不影响下一拍能否开始；放到响应关闭后
