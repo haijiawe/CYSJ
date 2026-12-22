@@ -309,45 +309,45 @@ function renderPane(): void {
   const useProbability = entry.useProbability !== false;
   const delayLevel = numberValue(entry.delayUntilRecursion, 0);
   const content = textValue(entry.content);
-  const checkbox = (field: string, label: string, checked: boolean, hint = "") =>
-    `<label class="wb-check"><input type="checkbox" data-field="${escapeAttr(field)}"${checked ? " checked" : ""}> <span>${escapeHtml(label)}</span>${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</label>`;
-  pane.innerHTML = `
+const checkbox = (field: string, label: string, checked: boolean, hint = "") =>
+    html`<label class="wb-check"><input type="checkbox" data-field="${field}"${checked ? " checked" : ""}> <span>${label}</span>${hint ? html`<small>${hint}</small>` : ""}</label>`;
+  pane.innerHTML = html`
       <div class="wb-entry-head">
         <div>
-          <div class="wb-kicker">条目 ${escapeHtml(String(uid))}</div>
-          <h4>${escapeHtml(entryTitle(entry))}</h4>
+          <div class="wb-kicker">条目 ${String(uid)}</div>
+          <h4>${entryTitle(entry)}</h4>
         </div>
-        <button class="wb-delete" type="button" data-wb-delete="${escapeAttr(draft.mapKey)}">删除条目</button>
+        <button class="wb-delete" type="button" data-wb-delete="${draft.mapKey}">删除条目</button>
       </div>
       <div class="wb-form-grid">
         <div class="wb-main">
           <label class="wb-field">
             <span>标题 / 备注</span>
-            <input class="field-input" type="text" data-field="comment" value="${escapeAttr(textValue(entry.comment))}" placeholder="给自己看的标题，例如：断桥的旧约">
+            <input class="field-input" type="text" data-field="comment" value="${textValue(entry.comment)}" placeholder="给自己看的标题，例如：断桥的旧约">
           </label>
           <div class="wb-inline">
             <label class="wb-field">
               <span>设定分类 <small>后台「设定」按它归类</small></span>
               <select class="field-input" data-field="kind">
-                ${LORE_KINDS.map((item) => `<option value="${escapeAttr(item.key)}"${(entry.kind || "") === item.key ? " selected" : ""}>${escapeHtml(item.label === "全部" ? "未分类" : item.label)}</option>`).join("")}
+                ${LORE_KINDS.map((item) => html`<option value="${item.key}"${(entry.kind || "") === item.key ? " selected" : ""}>${item.label === "全部" ? "未分类" : item.label}</option>`)}
               </select>
             </label>
             <label class="wb-field">
               <span>标签 <small>逗号分隔，仅后台筛选</small></span>
-              <input class="field-input" type="text" data-field="tags" value="${escapeAttr((entry.tags || []).join(", "))}" placeholder="例如：主线, 已销毁">
+              <input class="field-input" type="text" data-field="tags" value="${(entry.tags || []).join(", ")}" placeholder="例如：主线, 已销毁">
             </label>
           </div>
           <label class="wb-field">
             <span>关键词 <small>逗号分隔；命中任一即激活</small></span>
-            <input class="field-input" type="text" data-field="key" value="${escapeAttr(keyList(entry.key).join(", "))}" placeholder="断桥, 旧约, 北境">
+            <input class="field-input" type="text" data-field="key" value="${keyList(entry.key).join(", ")}" placeholder="断桥, 旧约, 北境">
           </label>
           <label class="wb-field">
             <span>次级关键词 <small>与关键词同时命中的过滤条件</small></span>
-            <input class="field-input" type="text" data-field="keysecondary" value="${escapeAttr(keyList(entry.keysecondary).join(", "))}" placeholder="可选，例如：沈照微">
+            <input class="field-input" type="text" data-field="keysecondary" value="${keyList(entry.keysecondary).join(", ")}" placeholder="可选，例如：沈照微">
           </label>
           <label class="wb-field">
             <span>正文 <small id="wbContentCount">${content.length} 字符</small></span>
-            <textarea class="field-input" data-field="content" rows="12" placeholder="这一段会原样注入上下文。可以写设定、人物关系、地点规则、历史事件。">${escapeHtml(content)}</textarea>
+            <textarea class="field-input" data-field="content" rows="12" placeholder="这一段会原样注入上下文。可以写设定、人物关系、地点规则、历史事件。">${content}</textarea>
           </label>
           <div class="wb-note">支持 <code>{{char}}</code> / <code>{{user}}</code> 宏；正文太长时会受世界书预算影响。未知扩展字段保存时保留。</div>
         </div>
@@ -366,13 +366,13 @@ function renderPane(): void {
                   [2, "作者注释前"],
                   [3, "作者注释后"],
                   [4, "指定深度"],
-                ].map(([value, label]) => `<option value="${value}"${position === value ? " selected" : ""}>${label}</option>`).join("")}
+                ].map(([value, label]) => html`<option value="${value}"${position === value ? " selected" : ""}>${label}</option>`)}
               </select>
             </label>
             <div class="wb-inline">
               <label class="wb-field wb-field-tight"><span>深度</span><input class="field-input" type="number" min="0" max="999" data-field="depth" value="${numberValue(entry.depth, 4)}"${position === 4 ? "" : " disabled"}></label>
               <label class="wb-field wb-field-tight"><span>角色</span><select class="field-input" data-field="role"${position === 4 ? "" : " disabled"}>
-                ${[[0, "system"], [1, "user"], [2, "assistant"]].map(([value, label]) => `<option value="${value}"${numberValue(entry.role, 0) === value ? " selected" : ""}>${label}</option>`).join("")}
+                ${[[0, "system"], [1, "user"], [2, "assistant"]].map(([value, label]) => html`<option value="${value}"${numberValue(entry.role, 0) === value ? " selected" : ""}>${label}</option>`)}
               </select></label>
             </div>
             <div class="wb-note">深度和角色只在「指定深度」位置生效。</div>
@@ -407,14 +407,13 @@ function renderPane(): void {
             </div>
             <div class="wb-inline">
               <label class="wb-field wb-field-tight"><span>延迟轮数</span><input class="field-input" type="number" min="0" data-field="delay" value="${numberValue(entry.delay, 0)}"></label>
-              <label class="wb-field wb-field-tight"><span>自动化 ID</span><input class="field-input" type="text" data-field="automationId" value="${escapeAttr(textValue(entry.automationId))}" placeholder="可选"></label>
+              <label class="wb-field wb-field-tight"><span>自动化 ID</span><input class="field-input" type="text" data-field="automationId" value="${textValue(entry.automationId)}" placeholder="可选"></label>
             </div>
             ${checkbox("ignoreBudget", "不计入世界书预算", !!entry.ignoreBudget, "仍会正常注入")}
           </details>
         </aside>
       </div>`;
 }
-
 function renderEditor(): void {
   renderBookBar();
   renderList();
