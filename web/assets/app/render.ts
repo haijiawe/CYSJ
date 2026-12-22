@@ -1,5 +1,5 @@
 // 工作台 · 整体重绘与顶栏下拉/快捷条
-import { escapeAttr, escapeHtml } from "./api.ts";
+import { html } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { chatLabel } from "./format.ts";
@@ -41,7 +41,7 @@ export function updateChatSelect() {
     const group = state.scene?.group;
     const ids = [...new Set([...(state.sceneChats || []), state.groupChatId].filter(Boolean))];
     select.disabled = !group || !ids.length;
-    select.innerHTML = ids.map((id) => `<option value="${escapeAttr(id)}"${id === state.groupChatId ? " selected" : ""}>${escapeHtml(groupChatLabel(id))}</option>`).join("");
+    select.innerHTML = html`${ids.map((id) => html`<option value="${id}"${id === state.groupChatId ? " selected" : ""}>${groupChatLabel(id)}</option>`)}`;
     return;
   }
   if (!state.character) {
@@ -51,7 +51,9 @@ export function updateChatSelect() {
   }
   select.disabled = false;
   const ids = [...new Set([...(state.chats || []), state.chatId].filter(Boolean))];
-  select.innerHTML = ids.map((id) => `<option value="${escapeAttr(id)}"${id === state.chatId ? " selected" : ""}>${escapeHtml(chatLabel(id))}</option>`).join("");
+  select.innerHTML = ids.length
+    ? html`${ids.map((id) => html`<option value="${id}"${id === state.chatId ? " selected" : ""}>${chatLabel(id)}</option>`)}`
+    : "";
 }
 
 export function renderQuickStrip() {
@@ -59,7 +61,9 @@ export function renderQuickStrip() {
   if (!strip) return;
   const items = state.quickReplies || [];
   strip.hidden = !items.length;
-  strip.innerHTML = items.map((item, index) =>
-    `<button type="button" class="quick-chip" data-quick-index="${index}" title="${escapeAttr(item.message)}">${escapeHtml(item.label)}</button>`,
-  ).join("");
+  strip.innerHTML = items.length
+    ? html`${items.map((item, index) =>
+        html`<button type="button" class="quick-chip" data-quick-index="${index}" title="${item.message}">${item.label}</button>`,
+      )}`
+    : "";
 }

@@ -1,5 +1,5 @@
 // 工作台 · 会话头部（单聊 / 群聊）渲染
-import { clampText, creatorLabel, escapeHtml, firstChar } from "./api.ts";
+import { clampText, creatorLabel, firstChar, html } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import {
@@ -48,7 +48,7 @@ export function renderChatHeader() {
     character.creator ? `创作者 ${creatorLabel(character.creator)}` : "",
     state.chatId ? chatLabel(state.chatId) : "",
   ].filter(Boolean);
-  $("#chatSub").innerHTML = bits.map((b) => `<span>${escapeHtml(b)}</span>`).join('<i class="sep"></i>');
+  $("#chatSub").innerHTML = html`${bits.map((b, i) => html`${i ? html`<i class="sep"></i>` : ""}<span>${b}</span>`)}`;
 
   const avatar = $("#chatAvatar");
   const avatarFallback = $("#chatAvatarFallback");
@@ -121,12 +121,12 @@ function renderGroupChatHeader(group: GroupRecord) {
   const strategy = cast.length > 1
     ? (({ manual: "手动点名", round_robin: "轮转", mention: "点名/轮转", random: "随机", smart: "语义", natural: "自然接话" } as Record<string, string>)[group.speaker_strategy || "manual"] || "手动点名")
     : "单人场景";
-  $("#chatSub").innerHTML = [
+  $("#chatSub").innerHTML = html`${[
     currentLocation ? `当前位置 · ${currentLocation}` : "",
     presentLabel,
     strategy,
     group.scenario ? clampText(group.scenario, 36) : "",
-  ].filter(Boolean).map((b) => `<span>${escapeHtml(b)}</span>`).join('<i class="sep"></i>');
+  ].filter(Boolean).map((b, i) => html`${i ? html`<i class="sep"></i>` : ""}<span>${b}</span>`)}`;
 
   const avatar = $("#chatAvatar");
   const avatarFallback = $("#chatAvatarFallback");

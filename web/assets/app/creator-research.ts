@@ -3,7 +3,7 @@ import { EVENTS } from "../events.ts";
 //
 // 考证自己的请求序号、已抓页面、已存集合都跟着这个模块走。
 
-import { errorMessage, escapeAttr, escapeHtml, postJSON, toast } from "./api.ts";
+import { errorMessage, html, postJSON, toast } from "./api.ts";
 import { $ } from "./dom.ts";
 import type { ResearchPage, ResearchResult } from "./creator-types.ts";
 import { setBusy } from "./creator-busy.ts";
@@ -29,7 +29,7 @@ export function researchHost(url: string) {
 export function renderResearchHome() {
   const thread = $("#researchThread");
   if (!thread) return;
-  thread.innerHTML = `<div class="research-home">
+  thread.innerHTML = html`<div class="research-home">
     <div class="novel-section-head">设定考证<span>公开网页 · 来源可追溯</span></div>
     <p class="creator-note">查人物、地点、年代、术语和背景资料。网页只作参考，不会自动写入世界书；觉得有用再点「存为笔记」。</p>
     <div class="research-status" id="researchStatus">输入关键词，或粘贴一个公开网址。Ctrl+Enter 开始。</div>
@@ -45,17 +45,17 @@ export function researchCardHtml(item: ResearchResult, index: number) {
   const fetched = researchFetched.get(url);
   const saved = researchSaved.has(url);
   const body = fetched
-    ? `<div class="research-body">${escapeHtml(String(fetched.text || "").slice(0, 6000))}${fetched.truncated ? '<div class="research-more">正文已截断，可在来源页继续读。</div>' : ""}</div>`
-    : "";
-  return `<article class="research-source" data-research-index="${index}">
-    <div class="research-source-head"><b>${escapeHtml(title)}</b><span>${escapeHtml(researchHost(url))}</span></div>
-    <div class="research-url">${escapeHtml(url)}</div>
-    ${snippet ? `<p class="research-snippet">${escapeHtml(snippet)}</p>` : ""}
+    ? html`<div class="research-body">${String(fetched.text || "").slice(0, 6000)}${fetched.truncated ? html`<div class="research-more">正文已截断，可在来源页继续读。</div>` : ""}</div>`
+    : html``;
+  return html`<article class="research-source" data-research-index="${index}">
+    <div class="research-source-head"><b>${title}</b><span>${researchHost(url)}</span></div>
+    <div class="research-url">${url}</div>
+    ${snippet ? html`<p class="research-snippet">${snippet}</p>` : ""}
     ${body}
     <div class="research-actions">
       <button class="continue-btn" type="button" data-research-fetch="${index}"${fetched ? " disabled" : ""}>${fetched ? "已读正文" : "读正文"}</button>
       <button class="continue-btn" type="button" data-research-note="${index}"${saved ? " disabled" : ""}>${saved ? "已存为笔记" : "存为笔记"}</button>
-      <a class="research-open" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">打开来源</a>
+      <a class="research-open" href="${url}" target="_blank" rel="noopener noreferrer">打开来源</a>
     </div>
   </article>`;
 }
@@ -71,9 +71,9 @@ export function renderResearchResults(status = "", failed = false) {
   }
   const resultsEl = $("#researchResults");
   if (!resultsEl) return;
-  resultsEl.innerHTML = researchResults.length
-    ? researchResults.map((item, index) => researchCardHtml(item, index)).join("")
-    : `<div class="research-empty">${failed ? "这次没有拿到可用结果；换关键词，或直接粘贴一个公开网址。" : "还没有结果。"}</div>`;
+  resultsEl.innerHTML = html`${researchResults.length
+    ? researchResults.map((item, index) => researchCardHtml(item, index))
+    : html`<div class="research-empty">${failed ? "这次没有拿到可用结果；换关键词，或直接粘贴一个公开网址。" : "还没有结果。"}</div>`}`;
 }
 
 export async function fetchResearchSource(index: number, options: { silent?: boolean } = {}) {

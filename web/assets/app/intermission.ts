@@ -2,7 +2,7 @@ import { EVENTS } from "../events.ts";
 // 工作台 · 幕间：回看 / 书签 / 时间线 / 分支 / 小结。
 //
 // 只读当前会话，不改盘；分支按钮调现有 branch 接口，然后切到新会话。
-import { errorMessage, deleteJSON, escapeHtml, getJSON, postJSON, toast } from "./api.ts";
+import { errorMessage, deleteJSON, escapeHtml, html, trustedHtml, getJSON, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { chatPath, messageText } from "./format.ts";
@@ -254,16 +254,15 @@ function render() {
   $("#interTitle").textContent = TITLES[currentTab] || TITLES.reel;
   const sub = $("#interSub");
   if (sub) sub.textContent = SUBS[currentTab] || SUBS.reel;
-  body.innerHTML =
-    currentTab === "branch"
-      ? renderBranch()
-      : currentTab === "summary"
-        ? renderSummary()
-        : currentTab === "bookmarks"
-          ? renderBookmarks()
-          : currentTab === "timeline"
-            ? renderTimeline()
-            : renderReel();
+  body.innerHTML = html`${currentTab === "branch"
+    ? trustedHtml(renderBranch())
+    : currentTab === "summary"
+      ? trustedHtml(renderSummary())
+      : currentTab === "bookmarks"
+        ? trustedHtml(renderBookmarks())
+        : currentTab === "timeline"
+          ? trustedHtml(renderTimeline())
+          : trustedHtml(renderReel())}`;
   document.querySelectorAll<HTMLElement>("#interTabs [data-inter]").forEach((button) => {
     const on = button.dataset.inter === currentTab;
     button.classList.toggle("on", on);
