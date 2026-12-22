@@ -3,7 +3,7 @@ import { EVENTS } from "../events.ts";
 //
 // 一句 brief → 结构化草稿 → 采用。小说草稿会同步到 novel_projects，
 // 采用后还能把下一章追加到同一个世界。
-import { errorMessage, escapeAttr, escapeHtml, getJSON, postJSON, putJSON, deleteJSON, toast } from "./api.ts";
+import { errorMessage, escapeAttr, escapeHtml, getJSON, html, postJSON, putJSON, deleteJSON, toast, trustedHtml } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { messageText } from "./format.ts";
@@ -137,15 +137,15 @@ function renderChips() {
   if (!box) return;
   const chips = [];
   if (state.character?.scenario) {
-    chips.push(`<button type="button" class="creator-chip${contextOn.scene ? " on" : ""}" data-context="scene">本场</button>`);
+    chips.push(html`<button type="button" class="creator-chip${contextOn.scene ? " on" : ""}" data-context="scene">本场</button>`);
   }
   if (state.character?.name) {
-    chips.push(`<button type="button" class="creator-chip${contextOn.cast ? " on" : ""}" data-context="cast">在场 · ${escapeHtml(state.character.name)}</button>`);
+    chips.push(html`<button type="button" class="creator-chip${contextOn.cast ? " on" : ""}" data-context="cast">在场 · ${state.character.name}</button>`);
   }
   if (state.chatId) {
-    chips.push(`<button type="button" class="creator-chip${contextOn.recent ? " on" : ""}" data-context="recent">最近 3 条</button>`);
+    chips.push(html`<button type="button" class="creator-chip${contextOn.recent ? " on" : ""}" data-context="recent">最近 3 条</button>`);
   }
-  box.innerHTML = chips.join("");
+  box.innerHTML = html`${chips}`;
 }
 
 function collectContext() {
@@ -375,15 +375,15 @@ async function indexNovelBook() {
   const thread = $("#creatorThread");
   const button = $("#creatorNovelIndex") as HTMLButtonElement | null;
   if (button) button.disabled = true;
-  if (thread) thread.innerHTML = '<div class="draft-raw">正在拆章并建立原文索引…</div>';
+  if (thread) thread.innerHTML = html`<div class="draft-raw">正在拆章并建立原文索引…</div>`;
   try {
     const result = await postJSON("api/creator/novel/books/index", { title, novel: novelText });
-    if (thread) thread.innerHTML = novelBookIndexHtml(result);
+    if (thread) thread.innerHTML = trustedHtml(novelBookIndexHtml(result));
     const meta = $("#creatorNovelMeta");
     if (meta) meta.textContent = `${title} · ${novelText.length} 字 · 已索引 ${result.chapter_count || 0} 章`;
     toast(`已索引 ${result.chapter_count || 0} 章，可点章节载入拆解或全文搜索`);
   } catch (err: unknown) {
-    if (thread) thread.innerHTML = `<div class="draft-raw">整本索引失败：${escapeHtml(errorMessage(err))}</div>`;
+    if (thread) thread.innerHTML = html`<div class="draft-raw">整本索引失败：${errorMessage(err)}</div>`;
     toast(`整本索引失败：${errorMessage(err)}`, true);
   } finally {
     if (button) button.disabled = false;
@@ -420,15 +420,15 @@ async function searchNovelProjects(rawQuery: unknown) {
   }
   const rows = $("#novelProjectRows");
   if (!rows) return;
-  rows.innerHTML = '<div class="draft-raw">搜索中…</div>';
+  rows.innerHTML = html`<div class="draft-raw">搜索中…</div>`;
   try {
     const response = await getJSON(`api/creator/novel/search?q=${encodeURIComponent(query)}`);
     const results = Array.isArray(response?.results) ? response.results : [];
-    rows.innerHTML = novelSearchRows(results);
+    rows.innerHTML = trustedHtml(novelSearchRows(results));
     const count = $("#novelProjectCount");
     if (count) count.textContent = `搜索「${query}」· ${results.length} 条`;
   } catch (err: unknown) {
-    rows.innerHTML = `<div class="draft-raw">搜索失败：${escapeHtml(errorMessage(err))}</div>`;
+    rows.innerHTML = html`<div class="draft-raw">搜索失败：${errorMessage(err)}</div>`;
   }
 }
 
@@ -461,40 +461,39 @@ function renderAgentDraftList(response: AgentWorkspaceResponse) {
   if (count) count.textContent = `${entries.length} 项`;
   const up =
     agentDraftPath !== "."
-      ? '<button class="agent-draft-up" type="button" data-agent-up>↑ 上一级</button>'
+      ? html`<button class="agent-draft-up" type="button" data-agent-up>↑ 上一级</button>`
       : "";
   const rows = entries.length
-    ? entries
+    ? html`${entries
         .map((entry: AgentDraftEntry) => {
           const path = String(entry.path || "");
           const name = String(entry.name || path || "未命名");
           if (entry.is_dir) {
-            return `<button class="agent-draft-row is-dir" type="button" data-agent-dir="${escapeAttr(path)}">
-              <b>${escapeHtml(name)}</b><span>目录</span>
+            return html`<button class="agent-draft-row is-dir" type="button" data-agent-dir="${path}">
+              <b>${name}</b><span>目录</span>
             </button>`;
           }
           const meta = [formatBytes(entry.bytes), entry.is_symlink ? "符号链接" : ""].filter(Boolean).join(" · ");
-          return `<button class="agent-draft-row" type="button" data-agent-file="${escapeAttr(path)}">
-            <b>${escapeHtml(name)}</b><span>${escapeHtml(meta || "文件")}</span>
+          return html`<button class="agent-draft-row" type="button" data-agent-file="${path}">
+            <b>${name}</b><span>${meta || "文件"}</span>
           </button>`;
-        })
-        .join("")
-    : '<div class="draft-raw">还没有文件。到「考证」里存一条笔记，或让 Agent 写一个草稿。</div>';
-  list.innerHTML = `<div class="agent-draft-head"><span>${escapeHtml(workspacePathLabel(agentDraftPath))}</span>${up}</div>${rows}`;
+        })}`
+    : html`<div class="draft-raw">还没有文件。到「考证」里存一条笔记，或让 Agent 写一个草稿。</div>`;
+  list.innerHTML = html`<div class="agent-draft-head"><span>${workspacePathLabel(agentDraftPath)}</span>${up}</div>${rows}`;
 }
 
 async function loadAgentDrafts(path = ".") {
   const list = $("#agentDraftList");
   if (!list) return;
   const requestSeq = ++agentDraftRequestSeq;
-  list.innerHTML = '<div class="draft-raw">读取工作区…</div>';
+  list.innerHTML = html`<div class="draft-raw">读取工作区…</div>`;
   try {
     const response = await getJSON(`api/agent/workspace/files?path=${encodeURIComponent(path || ".")}`);
     if (requestSeq !== agentDraftRequestSeq || !$("#agentDraftList")) return;
     renderAgentDraftList(response);
   } catch (err: unknown) {
     if (requestSeq !== agentDraftRequestSeq) return;
-    list.innerHTML = `<div class="draft-raw">草稿箱读取失败：${escapeHtml(errorMessage(err))}</div>`;
+    list.innerHTML = html`<div class="draft-raw">草稿箱读取失败：${errorMessage(err)}</div>`;
   }
 }
 
@@ -503,22 +502,22 @@ async function openAgentDraftFile(path: string) {
   if (!preview) return;
   const requestSeq = ++agentPreviewRequestSeq;
   preview.hidden = false;
-  preview.innerHTML = '<div class="draft-raw">读取文件…</div>';
+  preview.innerHTML = html`<div class="draft-raw">读取文件…</div>`;
   try {
     const response = await getJSON(
       `api/agent/workspace/file?path=${encodeURIComponent(path)}&max_chars=40000`,
     );
     if (requestSeq !== agentPreviewRequestSeq) return;
-    preview.innerHTML = `<div class="agent-draft-preview-head">
-      <b>${escapeHtml(response.path || path)}</b>
+    preview.innerHTML = html`<div class="agent-draft-preview-head">
+      <b>${response.path || path}</b>
       <span>${formatBytes(response.bytes)}${response.truncated ? " · 已截断" : ""}</span>
       <button class="agent-draft-close" type="button" data-agent-preview-close>关闭</button>
     </div>
-    <pre class="agent-draft-body">${escapeHtml(response.content || "")}</pre>`;
+    <pre class="agent-draft-body">${response.content || ""}</pre>`;
   } catch (err: unknown) {
     if (requestSeq !== agentPreviewRequestSeq) return;
-    preview.innerHTML = `<div class="agent-draft-preview-head"><b>${escapeHtml(path)}</b><button class="agent-draft-close" type="button" data-agent-preview-close>关闭</button></div>
-      <div class="draft-raw">读取失败：${escapeHtml(errorMessage(err))}</div>`;
+    preview.innerHTML = html`<div class="agent-draft-preview-head"><b>${path}</b><button class="agent-draft-close" type="button" data-agent-preview-close>关闭</button></div>
+      <div class="draft-raw">读取失败：${errorMessage(err)}</div>`;
   }
 }
 
@@ -539,13 +538,13 @@ async function showNovelProjects() {
     threadBeforeProjects = thread.innerHTML;
     threadBeforeProjectsScroll = thread.scrollTop;
   }
-  thread.innerHTML = `<div class="novel-preview"><div class="novel-section-head">小说草稿箱<span id="novelProjectCount">${projects.length} 本</span></div>
+  thread.innerHTML = html`<div class="novel-preview"><div class="novel-section-head">小说草稿箱<span id="novelProjectCount">${projects.length} 本</span></div>
     <p class="creator-note">这里保存的是导入草稿和章节记录；点一本继续改，或从第一章开始追加下一章。</p>
     <div class="novel-search">
       <input id="novelProjectSearch" type="search" placeholder="搜书名、角色、场景、世界书…" autocomplete="off">
       <button type="button" data-novel-search>搜</button>
     </div>
-    <div class="novel-projects" id="novelProjectRows">${novelProjectRows(projects)}</div>
+    <div class="novel-projects" id="novelProjectRows">${trustedHtml(novelProjectRows(projects))}</div>
     <div class="novel-section-head">Agent 草稿<span id="agentDraftCount">读取中…</span></div>
     <p class="creator-note">Agent 和「考证」写下的文件都在工作区；点目录进入，点文件预览。这里只读，不会改项目资产。</p>
     <div class="agent-drafts" id="agentDraftList"><div class="draft-raw">读取工作区…</div></div>
@@ -943,7 +942,7 @@ function switchKind(next: string) {
   kind = next;
   const thread = $("#creatorThread");
   if (thread && next !== "novel" && thread.querySelector(".novel-preview")) {
-    thread.innerHTML = threadBeforeProjects || "";
+    thread.innerHTML = trustedHtml(threadBeforeProjects || "");
     thread.scrollTop = threadBeforeProjectsScroll;
     threadBeforeProjects = null;
     threadBeforeProjectsScroll = 0;
