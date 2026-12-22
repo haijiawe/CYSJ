@@ -4,6 +4,7 @@ import {
   downloadFile,
   errorMessage,
   escapeHtml,
+  html,
   getJSON,
   patchJSON,
   postJSON,
@@ -41,8 +42,8 @@ export async function loadTools() {
     }
     notifyToolsLoaded();
   } catch (err) {
-    el.toolPicker.innerHTML = `<p class="muted">工具目录读取失败：${escapeHtml(errorMessage(err))}</p>`;
-    el.toolList.innerHTML = `<p class="muted">暂时无法读取工具目录。</p>`;
+    el.toolPicker.innerHTML = html`<p class="muted">工具目录读取失败：${errorMessage(err)}</p>`;
+    el.toolList.innerHTML = html`<p class="muted">暂时无法读取工具目录。</p>`;
     toast(`工具目录读取失败：${errorMessage(err)}`, true);
   }
 }
@@ -150,40 +151,37 @@ export function renderMcpServers() {
   }
   const servers = Array.isArray(data?.servers) ? data.servers : [];
   if (!servers.length) {
-    el.mcpServerList.innerHTML = '<p class="mcp-server-empty">还没有 MCP server，展开下方“新增 server”添加。</p>';
+    el.mcpServerList.innerHTML = html`<p class="mcp-server-empty">还没有 MCP server，展开下方“新增 server”添加。</p>`;
     return;
   }
-  el.mcpServerList.innerHTML = servers
+  el.mcpServerList.innerHTML = html`${servers
     .map((server) => {
       const name = String(server.name || "").trim();
       const enabled = server.enabled !== false;
       const stateClass = !enabled ? "" : server.connected ? "ok" : server.last_error ? "warn" : "";
       const title = name || "未命名";
       const buttons = [
-        `<button class="text-btn" type="button" data-mcp-edit="${escapeHtml(name)}">编辑</button>`,
-        `<button class="text-btn" type="button" data-mcp-test="${escapeHtml(name)}">测试</button>`,
-        `<button class="text-btn" type="button" data-mcp-toggle="${escapeHtml(name)}" data-enabled="${enabled ? "false" : "true"}">${enabled ? "停用" : "启用"}</button>`,
+        html`<button class="text-btn" type="button" data-mcp-edit="${name}">编辑</button>`,
+        html`<button class="text-btn" type="button" data-mcp-test="${name}">测试</button>`,
+        html`<button class="text-btn" type="button" data-mcp-toggle="${name}" data-enabled="${enabled ? "false" : "true"}">${enabled ? "停用" : "启用"}</button>`,
         server.oauth
-          ? `<button class="text-btn" type="button" data-mcp-oauth="${escapeHtml(name)}">${server.oauth_authorized ? "重新授权" : "授权"}</button>`
+          ? html`<button class="text-btn" type="button" data-mcp-oauth="${name}">${server.oauth_authorized ? "重新授权" : "授权"}</button>`
           : "",
-        `<button class="text-btn" type="button" data-mcp-inspect="${escapeHtml(name)}" data-mcp-tab="resources">资源</button>`,
-        `<button class="text-btn" type="button" data-mcp-inspect="${escapeHtml(name)}" data-mcp-tab="prompts">提示词</button>`,
-        `<button class="text-btn" type="button" data-mcp-delete="${escapeHtml(name)}">删除</button>`,
-      ]
-        .filter(Boolean)
-        .join("");
-      return `
+        html`<button class="text-btn" type="button" data-mcp-inspect="${name}" data-mcp-tab="resources">资源</button>`,
+        html`<button class="text-btn" type="button" data-mcp-inspect="${name}" data-mcp-tab="prompts">提示词</button>`,
+        html`<button class="text-btn" type="button" data-mcp-delete="${name}">删除</button>`,
+      ];
+      return html`
         <div class="mcp-server-item">
           <div class="mcp-server-main">
             <span class="mcp-server-state ${stateClass}" title="${server.connected ? "已连接" : server.last_error ? "连接失败" : enabled ? "未连接" : "已停用"}"></span>
-            <span class="mcp-server-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
-            <span class="mcp-server-meta">${escapeHtml(mcpServerMeta(server))}</span>
+            <span class="mcp-server-name" title="${title}">${title}</span>
+            <span class="mcp-server-meta">${mcpServerMeta(server)}</span>
           </div>
           <div class="mcp-server-actions">${buttons}</div>
-          ${server.last_error ? `<p class="mcp-server-error">${escapeHtml(server.last_error)}</p>` : ""}
+          ${server.last_error ? html`<p class="mcp-server-error">${server.last_error}</p>` : ""}
         </div>`;
-    })
-    .join("");
+    })}`;
 }
 
 export function renderMcpBackups() {
@@ -195,22 +193,21 @@ export function renderMcpBackups() {
     return;
   }
   if (!backups.length) {
-    el.mcpBackupList.innerHTML = '<p class="mcp-server-empty">还没有备份；每次写配置前会自动备份。</p>';
+    el.mcpBackupList.innerHTML = html`<p class="mcp-server-empty">还没有备份；每次写配置前会自动备份。</p>`;
     return;
   }
-  el.mcpBackupList.innerHTML = backups
+  el.mcpBackupList.innerHTML = html`${backups
     .map((backup) => {
       const name = String(backup.name || "");
       const time = formatMcpTime(backup.modified_ms);
       const size = Number(backup.bytes) ? `${Math.max(1, Math.round(Number(backup.bytes) / 1024))} KB` : "";
-      return `
+      return html`
         <div class="mcp-backup-item">
-          <span title="${escapeHtml(name)}">${escapeHtml(name)}</span>
-          <small>${escapeHtml([time, size].filter(Boolean).join(" · "))}</small>
-          <button class="text-btn" type="button" data-mcp-restore="${escapeHtml(name)}">恢复</button>
+          <span title="${name}">${name}</span>
+          <small>${[time, size].filter(Boolean).join(" · ")}</small>
+          <button class="text-btn" type="button" data-mcp-restore="${name}">恢复</button>
         </div>`;
-    })
-    .join("");
+    })}`;
 }
 
 export async function loadMcpBackups() {
@@ -461,17 +458,17 @@ export async function loadMcpInspect() {
   if (!name) return;
   const tab = state.mcpInspectTab;
   if (el.mcpInspectTitle) el.mcpInspectTitle.textContent = `${name} · ${tab === "prompts" ? "提示词" : "资源"}`;
-  el.mcpInspectBody.innerHTML = '<p class="muted">正在连接 server…</p>';
+  el.mcpInspectBody.innerHTML = html`<p class="muted">正在连接 server…</p>`;
   try {
     const data = await getJSON(
       `/api/agent/mcp/servers/${encodeURIComponent(name)}/${tab === "prompts" ? "prompts" : "resources"}`,
     );
     const items = tab === "prompts" ? data.result?.prompts : data.result?.resources;
     if (!Array.isArray(items) || !items.length) {
-      el.mcpInspectBody.innerHTML = `<p class="muted">这个 server 没有暴露${tab === "prompts" ? "提示词" : "资源"}。</p>`;
+      el.mcpInspectBody.innerHTML = html`<p class="muted">这个 server 没有暴露${tab === "prompts" ? "提示词" : "资源"}。</p>`;
       return;
     }
-    el.mcpInspectBody.innerHTML = items
+    el.mcpInspectBody.innerHTML = html`${items
       .map((item) => {
         const title = item.name || item.uri || "未命名";
         const description = item.description || item.mimeType || "";
@@ -479,40 +476,39 @@ export async function loadMcpInspect() {
           ? item.arguments.map((arg: { name?: string }) => arg.name).filter(Boolean).join(", ")
           : "";
         const action = tab === "prompts"
-          ? `<button class="text-btn" type="button" data-mcp-get-prompt="${escapeHtml(item.name || "")}">取提示词</button>`
-          : `<button class="text-btn" type="button" data-mcp-read-resource="${escapeHtml(item.uri || "")}">读取</button>`;
-        return `
+          ? html`<button class="text-btn" type="button" data-mcp-get-prompt="${item.name || ""}">取提示词</button>`
+          : html`<button class="text-btn" type="button" data-mcp-read-resource="${item.uri || ""}">读取</button>`;
+        return html`
           <div class="mcp-inspect-item">
-            <h4>${escapeHtml(title)}</h4>
-            ${description ? `<p>${escapeHtml(description)}</p>` : ""}
-            ${argumentNote ? `<p>参数：${escapeHtml(argumentNote)}</p>` : ""}
-            ${item.uri ? `<p>${escapeHtml(item.uri)}</p>` : ""}
+            <h4>${title}</h4>
+            ${description ? html`<p>${description}</p>` : ""}
+            ${argumentNote ? html`<p>参数：${argumentNote}</p>` : ""}
+            ${item.uri ? html`<p>${item.uri}</p>` : ""}
             ${action}
           </div>`;
-      })
-      .join("");
+      })}`;
   } catch (err) {
-    el.mcpInspectBody.innerHTML = `<p class="mcp-error">${escapeHtml(errorMessage(err))}</p>`;
+    el.mcpInspectBody.innerHTML = html`<p class="mcp-error">${errorMessage(err)}</p>`;
   }
 }
 
 export async function readMcpResource(uri: string) {
   if (!uri || !state.mcpInspectServer) return;
-  if (el.mcpInspectBody) el.mcpInspectBody.innerHTML = '<p class="muted">正在读取资源…</p>';
+  if (el.mcpInspectBody) el.mcpInspectBody.innerHTML = html`<p class="muted">正在读取资源…</p>`;
   try {
     const data = await postJSON(
       `/api/agent/mcp/servers/${encodeURIComponent(state.mcpInspectServer)}/resources/read`,
       { uri },
     );
     if (el.mcpInspectBody) {
-      el.mcpInspectBody.innerHTML = `
+      el.mcpInspectBody.innerHTML = html`
         <button class="text-btn" type="button" data-mcp-inspect-back="1">← 返回列表</button>
-        <h4 class="mcp-inspect-title">${escapeHtml(uri)}</h4>
-        <pre class="mcp-inspect-pre">${escapeHtml(JSON.stringify(data.result, null, 2))}</pre>`;
+        <h4 class="mcp-inspect-title">${uri}</h4>
+        <pre class="mcp-inspect-pre">${JSON.stringify(data.result, null, 2)}</pre>`;
     }
   } catch (err) {
     toast(`读取资源失败：${errorMessage(err)}`, true);
-    if (el.mcpInspectBody) el.mcpInspectBody.innerHTML = `<p class="mcp-error">${escapeHtml(errorMessage(err))}</p>`;
+    if (el.mcpInspectBody) el.mcpInspectBody.innerHTML = html`<p class="mcp-error">${errorMessage(err)}</p>`;
   }
 }
 
@@ -539,10 +535,10 @@ export async function getMcpPrompt(name: string) {
       { name, arguments: args },
     );
     if (el.mcpInspectBody) {
-      el.mcpInspectBody.innerHTML = `
+      el.mcpInspectBody.innerHTML = html`
         <button class="text-btn" type="button" data-mcp-inspect-back="1">← 返回列表</button>
-        <h4 class="mcp-inspect-title">${escapeHtml(name)}</h4>
-        <pre class="mcp-inspect-pre">${escapeHtml(JSON.stringify(data.result, null, 2))}</pre>`;
+        <h4 class="mcp-inspect-title">${name}</h4>
+        <pre class="mcp-inspect-pre">${JSON.stringify(data.result, null, 2)}</pre>`;
     }
   } catch (err) {
     toast(`取提示词失败：${errorMessage(err)}`, true);
