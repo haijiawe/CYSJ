@@ -2,7 +2,7 @@
 //
 // 右栏的“世界”页负责本场开关；这里编辑的是某一本世界书的完整条目。
 // 表单只覆盖常用字段，条目上未知的扩展字段会在保存时原样带回。
-import { errorMessage, escapeAttr, escapeHtml, getJSON, postJSON, putJSON, toast } from "./api.ts";
+import { errorMessage, escapeAttr, escapeHtml, html, getJSON, postJSON, putJSON, toast, trustedHtml } from "./api.ts";
 import { closeModal, openModal } from "./modal.ts";
 import { askConfirm, askText } from "./dialogs.ts";
 import { expandPage, pageItems } from "./list-paging.ts";
@@ -223,14 +223,14 @@ function renderBookBar(): void {
     .map((world) => `<option value="${escapeAttr(world.name)}"${world.name === editor!.bookName ? " selected" : ""}>${escapeHtml(world.name)}${typeof world.entries === "number" ? ` · ${world.entries} 条` : ""}</option>`)
     .join("");
   const bound = editor.boundBook
-    ? `本场绑定「${escapeHtml(editor.boundBook)}」`
+    ? `本场绑定「${editor.boundBook}」`
     : "本场未绑定世界书";
   const notice = editor.bookName && editor.boundBook && editor.bookName !== editor.boundBook
     ? " · 这一本不是本场绑定，保存后不会立刻进入本场上下文"
     : "";
-  bar.innerHTML = `
+  bar.innerHTML = html`
       <label class="wb-book-label">世界书
-        <select id="wbBook" class="field-input">${options || '<option value="">没有世界书</option>'}</select>
+        <select id="wbBook" class="field-input">${options ? trustedHtml(options) : html`<option value="">没有世界书</option>`}</select>
       </label>
       <span class="wb-book-meta">${bound}${notice}</span>
       <button class="ghost-btn wb-new-book" type="button" id="wbNewBook">新建世界书</button>`;
@@ -253,19 +253,19 @@ function renderList(): void {
   });
   if (count) count.textContent = query ? `匹配 ${visible.length} / ${editor.drafts.length} 条` : `${editor.drafts.length} 条`;
   if (!editor.drafts.length) {
-    list.innerHTML = `<div class="wb-empty"><b>这本书还没有条目</b><span>先建一条关键词或常驻设定，保存后下一轮生成就会按规则召回。</span><button class="ghost-btn" type="button" data-wb-new-entry>新建第一条</button></div>`;
+    list.innerHTML = html`<div class="wb-empty"><b>这本书还没有条目</b><span>先建一条关键词或常驻设定，保存后下一轮生成就会按规则召回。</span><button class="ghost-btn" type="button" data-wb-new-entry>新建第一条</button></div>`;
     return;
   }
   if (!visible.length) {
-    list.innerHTML = `<div class="wb-empty"><b>没有匹配的条目</b><span>换个标题、关键词或正文词试试。</span></div>`;
+    list.innerHTML = html`<div class="wb-empty"><b>没有匹配的条目</b><span>换个标题、关键词或正文词试试。</span></div>`;
     return;
   }
   const selectedIndex = visible.findIndex((draft) => draft.mapKey === editor!.selectedKey);
   const page = pageItems("worldbook", `${editor.bookName}\u0000${query}`, visible, 50, selectedIndex);
   const more = page.more
-    ? `<button class="ghost-btn list-more-btn" type="button" data-wb-more>显示更多（还有 ${page.more} 条）</button>`
+    ? html`<button class="ghost-btn list-more-btn" type="button" data-wb-more>显示更多（还有 ${page.more} 条）</button>`
     : "";
-  list.innerHTML = page.visible.map((draft) => {
+  const rows = page.visible.map((draft) => {
     const entry = draft.entry;
     const badges = [
       entry.constant ? '<span class="wb-badge">常驻</span>' : "",
@@ -273,12 +273,13 @@ function renderList(): void {
       entry.disable ? '<span class="wb-badge off">停用</span>' : "",
       (entry.excludeRecursion || entry.preventRecursion) ? '<span class="wb-badge">递归</span>' : "",
     ].filter(Boolean).join("");
-    return `<button class="wb-row${draft.mapKey === editor!.selectedKey ? " on" : ""}${entry.disable ? " disabled" : ""}" type="button" data-wb-entry="${escapeAttr(draft.mapKey)}">
-        <span class="wb-row-title">${escapeHtml(entryTitle(entry))}</span>
-        <span class="wb-row-keys">${escapeHtml(entryKeys(entry))}</span>
-        <span class="wb-row-meta">${escapeHtml(positionLabel(entry.position))}${badges}</span>
+    return html`<button class="wb-row${draft.mapKey === editor!.selectedKey ? " on" : ""}${entry.disable ? " disabled" : ""}" type="button" data-wb-entry="${draft.mapKey}">
+        <span class="wb-row-title">${entryTitle(entry)}</span>
+        <span class="wb-row-keys">${entryKeys(entry)}</span>
+        <span class="wb-row-meta">${positionLabel(entry.position)}${trustedHtml(badges)}</span>
       </button>`;
-  }).join("") + more;
+  });
+  list.innerHTML = html`${rows}${more}`;
 }
 
 function updateRow(mapKey: string): void {
@@ -424,7 +425,7 @@ function renderEditor(): void {
 function setEditorBody(): void {
   const body = $("#modalBody");
   if (!body) return;
-  body.innerHTML = `
+  body.innerHTML = html`
       <div class="wb-editor" id="wbEditor">
         <div class="wb-top" id="wbBookBar"><span class="wb-loading">读取世界书…</span></div>
         <div class="wb-grid">
@@ -475,7 +476,7 @@ async function loadBook(name: string, skipGuard = false): Promise<void> {
   editor.ready = false;
   setEditorLoading(true);
   const bar = $("#wbBookBar");
-  if (bar) bar.innerHTML = `<span class="wb-loading">读取《${escapeHtml(target)}》…</span>`;
+  if (bar) bar.innerHTML = html`<span class="wb-loading">读取《${target}》…</span>`;
   try {
     const book = await getJSON<WorldBookFile>(`api/worlds/${encodeURIComponent(target)}`);
     if (!editor || token !== loadToken) return;
@@ -740,7 +741,7 @@ function showDiscardBar(): void {
   const notice = document.createElement("div");
   notice.id = "wbDiscardBar";
   notice.className = "wb-discard-bar";
-  notice.innerHTML = `<span>世界书还有未保存的修改，关闭会丢失。</span><div class="chat-action-row"><button class="ghost-btn" type="button" data-wb-stay>继续编辑</button><button class="ghost-btn danger" type="button" data-wb-discard>放弃修改并关闭</button></div>`;
+  notice.innerHTML = html`<span>世界书还有未保存的修改，关闭会丢失。</span><div class="chat-action-row"><button class="ghost-btn" type="button" data-wb-stay>继续编辑</button><button class="ghost-btn danger" type="button" data-wb-discard>放弃修改并关闭</button></div>`;
   notice.querySelector("[data-wb-stay]")?.addEventListener("click", () => notice.remove());
   notice.querySelector("[data-wb-discard]")?.addEventListener("click", () => {
     editor = null;
