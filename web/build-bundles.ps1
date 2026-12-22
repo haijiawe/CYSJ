@@ -1,18 +1,23 @@
 # 生成 web/assets/dist 下的前端打包资源。
 # 用法：powershell -ExecutionPolicy Bypass -File web/build-bundles.ps1
-# 需要 Node.js 与 npx；首次运行会下载固定版本的 esbuild。
+# 优先使用 web/node_modules 里固定版本的 esbuild（npm ci 安装）；未安装时回退 npx 下载固定版本。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $assets = Join-Path $root 'assets'
 $dist = Join-Path $assets 'dist'
 $esbuildVersion = '0.25.0'
+$localEsbuild = Join-Path $root 'node_modules\.bin\esbuild.cmd'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $chunkDir = Join-Path $dist 'chunks'
 if (Test-Path -LiteralPath $chunkDir) { Remove-Item -LiteralPath $chunkDir -Recurse -Force }
 
 function Invoke-Esbuild {
     param([string[]]$Arguments)
-    & npx --yes "esbuild@$esbuildVersion" @Arguments
+    if (Test-Path -LiteralPath $localEsbuild) {
+        & $localEsbuild @Arguments
+    } else {
+        & npx --yes "esbuild@$esbuildVersion" @Arguments
+    }
     if ($LASTEXITCODE -ne 0) { throw "esbuild failed: $($Arguments -join ' ')" }
 }
 

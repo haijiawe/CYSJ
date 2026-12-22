@@ -4,7 +4,11 @@
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
-    "typecheck": "npx --yes -p typescript@5.6.3 tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "powershell -ExecutionPolicy Bypass -File build-bundles.ps1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0",
+    "typescript": "5.6.3"
   }
 }
