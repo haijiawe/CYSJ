@@ -1,6 +1,6 @@
 import { EVENTS } from "../events.ts";
 // 工作台 · 生成配置：模型、采样参数、提示词顺序与自定义提示词
-import { escapeAttr, escapeHtml, getJSON, providerDisplayName } from "./api.ts";
+import { escapeAttr, escapeHtml, html, getJSON, providerDisplayName, trustedHtml } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { effective, userDisplayName } from "./format.ts";
@@ -127,14 +127,13 @@ export function renderPromptOrder() {
   const available = sections.filter((item) => !order.includes(item.id));
   const enabled = !!state.character && !!state.chatId;
 
-  list.innerHTML = order.length
-    ? order
-        .map(
-          (id: string, index: number) => `
-        <div class="prompt-order-row" data-section="${escapeHtml(id)}">
+  list.innerHTML = html`${order.length
+    ? order.map(
+          (id: string, index: number) => html`
+        <div class="prompt-order-row" data-section="${id}">
           <span class="prompt-order-pos">${index + 1}</span>
-          <span class="prompt-order-name">${escapeHtml(promptSectionLabel(id))}</span>
-          <span class="prompt-order-code">${escapeHtml(id)}</span>
+          <span class="prompt-order-name">${promptSectionLabel(id)}</span>
+          <span class="prompt-order-code">${id}</span>
           <span class="prompt-order-controls">
             <button type="button" data-order-action="up" aria-label="上移" ${index === 0 ? "disabled" : ""}>↑</button>
             <button type="button" data-order-action="down" aria-label="下移" ${index === order.length - 1 ? "disabled" : ""}>↓</button>
@@ -142,21 +141,17 @@ export function renderPromptOrder() {
           </span>
         </div>`
         )
-        .join("")
-    : `<div class="field-text dim">未启用任何区块；请至少加入一个。</div>`;
+    : html`<div class="field-text dim">未启用任何区块；请至少加入一个。</div>`}`;
   if (!enabled) $$<HTMLButtonElement>("button", list).forEach((button) => { button.disabled = true; });
 
   const select = $("#promptAddSelect") as HTMLSelectElement | null;
   const addBtn = $("#promptAddBtn") as HTMLButtonElement | null;
   if (select) {
-    select.innerHTML = available.length
-      ? available
-          .map(
-            (item) =>
-              `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`
+    select.innerHTML = html`${available.length
+      ? available.map(
+            (item) => html`<option value="${item.id}">${item.label}</option>`
           )
-          .join("")
-      : `<option value="">全部区块都已加入</option>`;
+      : html`<option value="">全部区块都已加入</option>`}`;
     select.disabled = !enabled || !available.length;
   }
   if (addBtn) addBtn.disabled = !enabled || !available.length;
@@ -247,9 +242,9 @@ export function renderCustomPrompts() {
   const list = $("#customPromptList");
   if (!list) return;
   const prompts = currentCustomPrompts();
-  list.innerHTML = prompts.length
-    ? prompts.map((prompt, index) => customPromptRow(prompt, index, prompts.length)).join("")
-    : `<div class="field-text dim">没有自定义条目。添加后会出现在 Prompt Manager 对应区块，或按深度注入历史。</div>`;
+  list.innerHTML = html`${prompts.length
+    ? prompts.map((prompt, index) => trustedHtml(customPromptRow(prompt, index, prompts.length)))
+    : html`<div class="field-text dim">没有自定义条目。添加后会出现在 Prompt Manager 对应区块，或按深度注入历史。</div>`}`;
   const enabled = !!state.character && !!state.chatId;
   if (!enabled) $$<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input, select, textarea, button", list).forEach((el) => { el.disabled = true; });
   const addBtn = $("#customPromptAddBtn");
@@ -432,7 +427,7 @@ export function renderUsageBody() {
   if (!body) return;
   const usage = state.usage;
   if (!usage?.summary) {
-    body.innerHTML = '<div class="usage-note">还没有用量数据。</div>';
+    body.innerHTML = html`<div class="usage-note">还没有用量数据。</div>`;
     return;
   }
   const scrollTop = body.scrollTop;
@@ -457,33 +452,33 @@ export function renderUsageBody() {
       ${usageSessionRows(group.chat?.messages, "当前群聊还没有带 token 记录的消息；旧消息不补算。")}
     </div>`
     : "";
-  body.innerHTML = `
+  body.innerHTML = html`
     <div class="usage-hero"><b>${usageNumber(total)}</b><small title="每日额度按 UTC 切日；本地重置时间按 UTC 换算">tokens · 统计日 ${usageDate(dayIndex)}（UTC）</small></div>
     <div class="usage-grid">
       <div><span>输入</span><b>${usageNumber(summary.prompt_tokens)}</b></div>
       <div><span>输出</span><b>${usageNumber(summary.completion_tokens)}</b></div>
       <div><span>请求</span><b>${usageNumber(requests)}</b></div>
     </div>
-    ${limitRows}
+    ${trustedHtml(limitRows)}
     <div class="usage-row"><span>缓存命中</span><b>${usageCacheLabel(summary.cached_tokens, summary.prompt_tokens)}</b></div>
     <div class="usage-note">缓存命中是输入 token 中被上游缓存复用的部分，不额外计入总量；历史记录没有该字段时按 0 显示。</div>
     <div class="usage-section">
       <div class="usage-section-title"><span>按模型</span><span>按总量排序</span></div>
-      ${usageModelRows(summary)}
+      ${trustedHtml(usageModelRows(summary))}
     </div>
     <div class="usage-section">
       <div class="usage-section-title"><span>按类型</span><span>按总量排序</span></div>
-      ${usageKindRows(summary)}
+      ${trustedHtml(usageKindRows(summary))}
     </div>
     <div class="usage-section">
       <div class="usage-section-title"><span>当前单聊上下文</span><span>prompt 预算</span></div>
-      ${usageContextRows(state.context)}
+      ${trustedHtml(usageContextRows(state.context))}
     </div>
     <div class="usage-section">
       <div class="usage-section-title"><span>当前单聊</span><span>已记录</span></div>
-      ${usageSessionRows(state.chat?.messages)}
+      ${trustedHtml(usageSessionRows(state.chat?.messages))}
     </div>
-    ${groupSections}`;
+    ${trustedHtml(groupSections)}`;
   body.scrollTop = scrollTop;
 }
 
@@ -555,16 +550,16 @@ export function renderPreset() {
   const chat = state.chatSettings || {};
   const modelRows = $("#modelRows");
   if (modelRows) {
-    modelRows.innerHTML = `
-        <div class="model-row"><span>模型商</span><span>${escapeHtml(providerDisplayName(defaults.provider, defaults.api_base))}</span></div>
+    modelRows.innerHTML = html`
+        <div class="model-row"><span>模型商</span><span>${providerDisplayName(defaults.provider, defaults.api_base)}</span></div>
         <div class="model-row"><span>接口协议</span><span>OpenAI 兼容</span></div>
-        <div class="model-row"><span>模型</span><span class="model-name">${escapeHtml(defaults.model || "—")}</span></div>
-        <div class="model-row"><span>API</span><span>${escapeHtml(defaults.api_base || "—")}</span></div>
-        <div class="model-row"><span>上下文</span><span>${escapeHtml(defaults.max_context ?? "—")}</span></div>
-        <div class="model-row"><span>回复预留</span><span>${escapeHtml(defaults.reserved_tokens ?? "—")}</span></div>
-        <div class="model-row"><span>Token 计数</span><span>${escapeHtml(defaults.tokenizer || "—")}${defaults.tokenizer_exact ? " · 精确" : " · 估算"}</span></div>
-        <div class="model-row"><span>语义召回</span><span>${escapeHtml(embeddingSummary())}</span></div>
-        <div class="model-row"><span>统计日 Token</span><span>${escapeHtml(usageLabel())}</span></div>`;
+        <div class="model-row"><span>模型</span><span class="model-name">${defaults.model || "—"}</span></div>
+        <div class="model-row"><span>API</span><span>${defaults.api_base || "—"}</span></div>
+        <div class="model-row"><span>上下文</span><span>${defaults.max_context ?? "—"}</span></div>
+        <div class="model-row"><span>回复预留</span><span>${defaults.reserved_tokens ?? "—"}</span></div>
+        <div class="model-row"><span>Token 计数</span><span>${defaults.tokenizer || "—"}${defaults.tokenizer_exact ? " · 精确" : " · 估算"}</span></div>
+        <div class="model-row"><span>语义召回</span><span>${embeddingSummary()}</span></div>
+        <div class="model-row"><span>统计日 Token</span><span>${usageLabel()}</span></div>`;
   }
   const badge = $("#modelBadge");
   if (badge) badge.textContent = state.server?.model === defaults.model ? "同源" : "已连接";
@@ -602,9 +597,9 @@ export function renderPreset() {
   const personaSelect = $("#setPersonaSelect");
   if (personaSelect) {
     const current = String(chat.persona_id || "");
-    personaSelect.innerHTML = '<option value="">使用会话手填</option>' + (state.personas || []).map((persona) =>
-      `<option value="${escapeAttr(persona.id)}"${persona.id === current ? " selected" : ""}>${escapeHtml(persona.name)}</option>`,
-    ).join("");
+    personaSelect.innerHTML = html`<option value="">使用会话手填</option>${(state.personas || []).map(
+      (persona) => html`<option value="${persona.id}"${persona.id === current ? " selected" : ""}>${persona.name}</option>`,
+    )}`;
     personaSelect.value = current;
   }
   setInputValue("setAuthorNote", chat.author_note ?? "");
