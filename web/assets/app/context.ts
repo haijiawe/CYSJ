@@ -1,5 +1,5 @@
 // 工作台 · 上下文预算与右栏注入卡片
-import { escapeAttr, escapeHtml, postJSON } from "./api.ts";
+import { html, postJSON } from "./api.ts";
 import { state } from "./state.ts";
 import type { ContextInfo } from "./types.ts";
 import { $ } from "./dom.ts";
@@ -23,9 +23,9 @@ export function renderRailContext() {
     ? (state.context.activated_world_info || []).map((item) => item.label)
     : active.slice(0, 3).map((entry) => entry.comment || (entry.key || [])[0] || `条目 ${entry.uid}`)
   ).slice(0, 3);
-  $("#worldChips").innerHTML = chips.length
-    ? chips.map((chip) => `<span class="chip" title="${escapeAttr(chip)}">${escapeHtml(chip)}</span>`).join("")
-    : '<span class="chip">暂无激活条目</span>';
+  $("#worldChips").innerHTML = html`${chips.length
+    ? chips.map((chip) => html`<span class="chip" title="${chip}">${chip}</span>`)
+    : html`<span class="chip">暂无激活条目</span>`}`;
   const memoryLabel = $("#memoryActiveLabel");
   if (memoryLabel) memoryLabel.textContent = state.chatSettings?.memory_summary?.trim() ? "已启用" : "未启用";
 }

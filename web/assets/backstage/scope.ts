@@ -1,5 +1,5 @@
 // 后台世界作用域：世界 = 一个项目文件夹，角色 / 群像 / 场景都挂在它下面。
-import { escapeHtml } from "./core.ts";
+import { escapeHtml, html } from "./core.ts";
 import { getJSON } from "./core.ts";
 
 const esc = escapeHtml;
@@ -101,10 +101,10 @@ export function rowsByWorld<T>(
 
 /// 在导航里渲染世界选择器。
 export function renderWorldScope(host: HTMLElement, names: string[]) {
-  const options = [`<option value="">全部世界</option>`]
-    .concat(names.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`))
-    .join("");
-  host.innerHTML = `
+  const options = html`<option value="">全部世界</option>${names.map(
+    (name) => html`<option value="${name}">${name}</option>`,
+  )}`;
+  host.innerHTML = html`
     <label class="bs-scope-field">
       <span>当前世界</span>
       <select id="bsWorldScopeSelect" aria-label="选择后台作用域世界">${options}</select>

@@ -15,6 +15,8 @@ export const {
   clearToken,
   escapeHtml,
   escapeAttr,
+  html,
+  trustedHtml,
   errorMessage,
   isAbortError,
   firstChar,

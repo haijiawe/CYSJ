@@ -12,6 +12,8 @@ export {
   putJSONWithMeta,
   deleteJSON,
   escapeHtml,
+  html,
+  trustedHtml,
   firstChar,
   providerDisplayName,
   readToken,
