@@ -1,5 +1,5 @@
 // 工作台 · 消息列表、流式气泡与 reasoning 渲染
-import { escapeAttr, escapeHtml, firstChar } from "./api.ts";
+import { escapeAttr, escapeHtml, firstChar, html, trustedHtml } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { avatarUrl, formatMessage, messageText, timeLabel, userDisplayName } from "./format.ts";
@@ -219,7 +219,7 @@ export function renderGroupMessages(options: { keepScroll?: boolean } = {}) {
   container.classList.add("group-chat");
   const messages = state.groupChat?.messages || [];
   if (!messages.length) {
-    container.innerHTML = `<div class="empty-state"><strong>这个场景还没有对话</strong>${escapeHtml(state.scene?.subtitle || "点左下角「新对话」，或者直接在下方写第一句。")}</div>`;
+    container.innerHTML = html`<div class="empty-state"><strong>这个场景还没有对话</strong>${state.scene?.subtitle || "点左下角「新对话」，或者直接在下方写第一句。"}</div>`;
     return;
   }
   // 窗口化之后列表里只有最近的一段，`data-index` 必须是整份群聊里的下标。
@@ -412,8 +412,8 @@ export function patchMessageRow(index: number, msg: ChatMessage): boolean {
   const bubble = row.querySelector<HTMLElement>(".bubble-content");
   if (!bubble) return false;
   bubble.innerHTML = hidden
-    ? '<span class="hidden-note">已隐藏，不进入上下文</span>'
-    : formatMessage(displayText(msg));
+    ? html`<span class="hidden-note">已隐藏，不进入上下文</span>`
+    : trustedHtml(formatMessage(displayText(msg)));
   const name = row.querySelector<HTMLElement>(".msg-top .msg-name");
   if (name) {
     row.querySelector(".msg-expression")?.remove();
@@ -453,13 +453,10 @@ export function showEmptyChat(title: string, body: string) {
   if (!container) return;
   emptyChatSnapshot = { title, body };
   if (!state.server) {
-    container.innerHTML = `<div class="empty-state">
-      <strong>${escapeHtml(title)}</strong>
-      <p class="empty-lead">${escapeHtml(body)}</p>
-    </div>`;
+    container.innerHTML = html`<div class="empty-state"><strong>${title}</strong><p class="empty-lead">${body}</p></div>`;
     return;
   }
-  container.innerHTML = firstRunHtml(title);
+  container.innerHTML = trustedHtml(firstRunHtml(title));
 }
 
 let streamingScrollFrame = 0;
@@ -508,7 +505,7 @@ export function ensureReasoning(target: Element | null) {
     box = document.createElement("details");
     box.className = "reasoning-box";
     box.open = true;
-    box.innerHTML = `<summary><span class="reasoning-label">思考过程</span><span class="reasoning-meta">生成中</span></summary><div class="reasoning-content"></div><button class="reasoning-toggle" type="button" data-action="reasoning-toggle" aria-expanded="false" hidden>展开全部</button>`;
+    box.innerHTML = html`<summary><span class="reasoning-label">思考过程</span><span class="reasoning-meta">生成中</span></summary><div class="reasoning-content"></div><button class="reasoning-toggle" type="button" data-action="reasoning-toggle" aria-expanded="false" hidden>展开全部</button>`;
     body.insertBefore(box, body.querySelector(".bubble"));
   }
   return box.querySelector(".reasoning-content");
@@ -569,22 +566,14 @@ export function appendStreamingBubble() {
     const host = container.querySelector(".novel-page") || container;
     row.className = "novel-live";
     row.style.display = "none";
-    row.innerHTML = `
-        <div class="novel-turn-head"><span>${escapeHtml(name)}</span><time>刚刚</time></div>
-        <div class="novel-flow">
-          <div class="bubble" style="display:none"><span class="bubble-content"></span></div>
-        </div>`;
+    row.innerHTML = html`<div class="novel-turn-head"><span>${name}</span><time>刚刚</time></div><div class="novel-flow"><div class="bubble" style="display:none"><span class="bubble-content"></span></div></div>`;
     host.appendChild(row);
     followStreamingScroll();
     return row;
   }
   row.className = "msg streaming";
   row.style.display = "none";
-  row.innerHTML = `
-      <div class="msg-body">
-        <div class="msg-top"><span class="msg-name">${escapeHtml(name)}</span><span class="msg-time">刚刚</span></div>
-        <div class="bubble" style="display:none"><span class="bubble-content"></span></div>
-      </div>`;
+  row.innerHTML = html`<div class="msg-body"><div class="msg-top"><span class="msg-name">${name}</span><span class="msg-time">刚刚</span></div><div class="bubble" style="display:none"><span class="bubble-content"></span></div></div>`;
   container.appendChild(row);
   followStreamingScroll();
   return row;
