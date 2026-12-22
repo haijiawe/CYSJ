@@ -5,7 +5,7 @@ import { EVENTS } from "../events.ts";
 // 真实菜单：模式与语言会写进生成请求的 author_note，场景菜单复用左侧场景
 // 导航的 openScene，不另造一套状态。
 import { $ } from "./dom.ts";
-import { errorMessage, escapeAttr, escapeHtml, putJSON, toast } from "./api.ts";
+import { errorMessage, escapeAttr, escapeHtml, html, putJSON, toast, trustedHtml } from "./api.ts";
 import { state } from "./state.ts";
 import { insertComposerText } from "./composer-input.ts";
 import { loadModelCatalog } from "./models.ts";
@@ -171,8 +171,8 @@ export function composerPerspective() {
 }
 
 function menuOption(attributes: string, label: string, hint: string, checked: boolean, disabled = false) {
-  return `<button type="button" class="composer-menu-item" role="menuitemradio" aria-checked="${checked ? "true" : "false"}" aria-disabled="${disabled ? "true" : "false"}" ${disabled ? "disabled" : ""} ${attributes}>
-    <span><b>${escapeHtml(label)}</b>${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</span>
+  return html`<button type="button" class="composer-menu-item" role="menuitemradio" aria-checked="${checked ? "true" : "false"}" aria-disabled="${disabled ? "true" : "false"}" ${disabled ? "disabled" : ""} ${trustedHtml(attributes)}>
+    <span><b>${label}</b>${hint ? html`<small>${hint}</small>` : ""}</span>
     <span class="check" aria-hidden="true">✓</span>
   </button>`;
 }
@@ -208,12 +208,12 @@ function sceneChatModelListHtml(selected: string) {
   const globalName = shortModelLabel(state.server?.model || state.modelCatalogCurrent || "");
   const item = (value: string, title: string, sub: string, active: boolean) => {
     const search = `${title} ${sub} ${value}`.toLowerCase();
-    return `<button type="button" class="composer-menu-item scene-chat-model-item" role="option" aria-selected="${active ? "true" : "false"}" data-composer-model="${escapeAttr(value)}" data-model-search="${escapeAttr(search)}">
-      <span><b>${escapeHtml(title)}</b>${sub ? `<small>${escapeHtml(sub)}</small>` : ""}</span>
+    return html`<button type="button" class="composer-menu-item scene-chat-model-item" role="option" aria-selected="${active ? "true" : "false"}" data-composer-model="${value}" data-model-search="${search}">
+      <span><b>${title}</b>${sub ? html`<small>${sub}</small>` : ""}</span>
       <span class="check" aria-hidden="true">✓</span>
     </button>`;
   };
-  const buttons: string[] = [
+  const buttons = [
     item("", `跟随全局${globalName ? ` · ${globalName}` : ""}`, "使用服务器默认模型", !selected),
   ];
   const seen = new Set<string>(["", selected]);
@@ -228,7 +228,7 @@ function sceneChatModelListHtml(selected: string) {
   if (selected && !models.some((entry) => entry.id === selected)) {
     buttons.push(item(selected, shortModelLabel(selected), `${selected}（当前配置）`, true));
   }
-  return buttons.join("");
+  return html`${buttons}`;
 }
 
 function sceneChatModelValue() {
@@ -241,7 +241,7 @@ function sceneChatModelValue() {
 function sceneModelMenuHtml() {
   const ids = sceneCastIds();
   if (!ids.length) {
-    return `
+    return html`
       <div class="composer-menu-head">对话模型</div>
       <p class="composer-menu-note">先选择一个场景或角色，再选择模型。</p>`;
   }
@@ -259,22 +259,22 @@ function sceneModelMenuHtml() {
       ? `只修改选中的这一个角色，不影响其他角色。`
       : `应用到当前场景的 ${ids.length} 个角色；只改本场，不影响其他场景和其他角色。`
     : "上游模型目录暂时为空，正在尝试重新读取；也可以先跟随全局。";
-  const scopeToggle = `<div class="scene-model-scope" role="tablist" aria-label="模型应用范围">
+  const scopeToggle = html`<div class="scene-model-scope" role="tablist" aria-label="模型应用范围">
     <button type="button" class="scene-model-scope-btn${modelScope === "all" ? " is-on" : ""}" role="tab" aria-selected="${modelScope === "all" ? "true" : "false"}" data-composer-model-scope="all">全场角色</button>
     <button type="button" class="scene-model-scope-btn${modelScope === "single" ? " is-on" : ""}" role="tab" aria-selected="${modelScope === "single" ? "true" : "false"}" data-composer-model-scope="single">单个角色</button>
   </div>`;
   const roleSelect = modelScope === "single"
-    ? `<select id="sceneModelRole" class="scene-model-role-select" aria-label="选择角色">${ids.map((id) => {
+    ? html`<select id="sceneModelRole" class="scene-model-role-select" aria-label="选择角色">${ids.map((id) => {
       const name = actorForCast(id)?.display_name || names.get(id) || id;
-      return `<option value="${escapeAttr(id)}"${id === modelSingleId ? " selected" : ""}>${escapeHtml(name)}</option>`;
-    }).join("")}</select>`
+      return html`<option value="${id}"${id === modelSingleId ? " selected" : ""}>${name}</option>`;
+    })}</select>`
     : "";
-  return `
+  return html`
     <div class="composer-menu-head">对话模型</div>
     ${scopeToggle}
     ${roleSelect}
     <p class="composer-menu-note">${note}</p>
-    ${mixed ? '<p class="composer-menu-note scene-model-mixed">当前角色模型不一致，选择后将统一。</p>' : ""}
+    ${mixed ? html`<p class="composer-menu-note scene-model-mixed">当前角色模型不一致，选择后将统一。</p>` : ""}
     <input type="search" class="scene-model-search" id="sceneModelSearch" placeholder="搜索模型…" aria-label="搜索模型" autocomplete="off">
     <div class="scene-chat-model-list" role="listbox" aria-label="对话模型">${sceneChatModelListHtml(selected)}</div>`;
 }
@@ -389,24 +389,24 @@ function worldSceneList() {
 function renderModeMenu() {
   const current = modeOf(state.composerMode);
   const currentPerspective = perspectiveOf(state.composerPerspective);
-  return `
+  return html`
     <div class="composer-menu-head">叙事模式</div>
     <p class="composer-menu-note">控制角色回复的写法，只影响后续生成，不改写已有消息。</p>
     ${MODES.map((mode) =>
-      menuOption(`data-composer-mode="${escapeAttr(mode.id)}"`, mode.label, mode.hint, mode.id === current.id),
-    ).join("")}
+      menuOption(trustedHtml(html`data-composer-mode="${mode.id}"`), mode.label, mode.hint, mode.id === current.id),
+    )}
     <div class="composer-menu-sep"></div>
     <div class="composer-menu-head">场景视角</div>
     <p class="composer-menu-note">角色始终是自己的第一人称，只知道自己看见、听见和记得的事；这里控制旁白镜头能知道多少。全知只用于回放/小说化，不进入实时场景。</p>
     ${PERSPECTIVES.map((perspective) =>
       menuOption(
-        `data-composer-perspective="${escapeAttr(perspective.id)}"`,
+        trustedHtml(html`data-composer-perspective="${perspective.id}"`),
         perspective.label,
         perspective.hint,
         perspective.id === currentPerspective.id,
         Boolean(perspective.disabled),
       ),
-    ).join("")}
+    )}
     <div class="composer-menu-sep"></div>
     <button type="button" class="composer-menu-link" data-composer-action="preset">打开「生成配置」调整模型与文风</button>`;
 }
@@ -415,19 +415,19 @@ function renderSceneMenu() {
   const scenes = worldSceneList();
   const currentId = state.scene?.id || "";
   const items = scenes.length
-    ? scenes.map((scene) => {
+    ? html`${scenes.map((scene) => {
       const multi = scene.mode === "group" || (scene.castIds || []).length > 1;
       const agentCount = (scene.castIds || []).length;
       const hint = `${multi ? "多人" : "单人"} · ${agentCount} 位角色${scene.subtitle ? ` · ${scene.subtitle}` : ""}`;
       return menuOption(
-        `data-scene-id="${escapeAttr(scene.id)}"`,
+        trustedHtml(html`data-scene-id="${scene.id}"`),
         scene.title || scene.name || "未命名场景",
         hint,
         scene.id === currentId,
       );
-    }).join("")
-    : '<p class="composer-menu-note">这个世界里还没有场景。先新建一个，或到左侧切换世界。</p>';
-  return `
+    })}`
+    : html`<p class="composer-menu-note">这个世界里还没有场景。先新建一个，或到左侧切换世界。</p>`;
+  return html`
     <div class="composer-menu-head">切换场景</div>
     <p class="composer-menu-note">${scenes.length ? `当前世界共 ${scenes.length} 个场景；多人场景由每个角色独立接话，不是同一个模型扮演多人。` : "当前世界没有可选场景。"}</p>
     ${items}
@@ -437,33 +437,33 @@ function renderSceneMenu() {
 
 function renderLanguageMenu() {
   const current = languageOf(state.composerLanguage);
-  return `
+  return html`
     <div class="composer-menu-head">回复语言</div>
     <p class="composer-menu-note">只影响后续生成的回复，不会翻译聊天记录。</p>
     ${LANGUAGES.map((language) =>
-      menuOption(`data-composer-lang="${escapeAttr(language.id)}"`, language.label, language.hint, language.id === current.id),
-    ).join("")}`;
+      menuOption(trustedHtml(html`data-composer-lang="${language.id}"`), language.label, language.hint, language.id === current.id),
+    )}`;
 }
 
 function renderExpressionMenu() {
   const style = getExpressionStyle();
   const styleLabel = expressionStyleLabel(style);
-  return `
+  return html`
     <div class="composer-menu-head">文字表情</div>
     <div class="composer-expression-styles" role="group" aria-label="表情风格">
-      ${EXPRESSION_STYLES.map((item) => `
-        <button type="button" class="${item.id === style ? "on" : ""}" data-expression-style="${escapeAttr(item.id)}" aria-pressed="${item.id === style}" title="${escapeAttr(item.note)}">${escapeHtml(item.label)}</button>`).join("")}
+      ${EXPRESSION_STYLES.map((item) => html`
+        <button type="button" class="${item.id === style ? "on" : ""}" data-expression-style="${item.id}" aria-pressed="${item.id === style}" title="${item.note}">${item.label}</button>`)}
     </div>
-    <p class="composer-menu-note">当前风格：${escapeHtml(styleLabel)}。点击插入输入框；角色回复也会在名字旁按情绪显示${escapeHtml(styleLabel)}。</p>
+    <p class="composer-menu-note">当前风格：${styleLabel}。点击插入输入框；角色回复也会在名字旁按情绪显示${styleLabel}。</p>
     <div class="composer-expression-grid">
       ${TEXT_EXPRESSION_LIST.map((item) => {
         const text = style === "emoji" ? item.emoji : item.kaomoji;
-        return `
+        return html`
         <div class="composer-expression-row">
-          <span class="composer-expression-label">${escapeHtml(item.label)}</span>
-          <button type="button" data-composer-insert="${escapeAttr(text)}" title="插入${escapeAttr(styleLabel)}">${escapeHtml(text)}</button>
+          <span class="composer-expression-label">${item.label}</span>
+          <button type="button" data-composer-insert="${text}" title="插入${styleLabel}">${text}</button>
         </div>`;
-      }).join("")}
+      })}
     </div>`;
 }
 
