@@ -757,6 +757,21 @@ pub fn chunk_text(text: &str, max_chars: usize) -> Vec<String> {
 }
 
 fn safe_id(input: &str) -> String {
+    // 已经不包含危险字符、长度合规的 ID 原样保留，避免影响现有数据路径；
+    // 一旦发生字符替换、裁剪或空白变化，就追加输入原文的稳定哈希，防止
+    // "a/b"、"a b"、"ab" 这类不同 ID 被清洗到同一个目录或文件。
+    let bytes = input.as_bytes();
+    let is_plain = !input.is_empty()
+        && bytes.len() <= 64
+        && input
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == '-' || ch == '_')
+        && input != "."
+        && input != "..";
+    if is_plain {
+        return input.to_string();
+    }
+
     let trimmed = input.trim();
     let mut out = String::with_capacity(trimmed.len());
     for ch in trimmed.chars() {
@@ -775,5 +790,50 @@ fn safe_id(input: &str) -> String {
         }
         out.truncate(cut);
     }
-    out.trim_matches('_').to_string()
+    let trimmed_out = out.trim_matches('_').to_string();
+    let prefix = if trimmed_out.is_empty() {
+        "id"
+    } else {
+        trimmed_out.as_str()
+    };
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in input.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{prefix}-{hash:016x}")
+}
+
+#[cfg(test)]
+mod safe_id_tests {
+    use super::safe_id;
+
+    #[test]
+    fn plain_ids_stay_stable() {
+        assert_eq!(safe_id("chat_123"), "chat_123");
+        assert_eq!(safe_id("group-abc"), "group-abc");
+        assert_eq!(safe_id("角色一"), "角色一");
+    }
+
+    #[test]
+    fn sanitized_ids_do_not_collide() {
+        let slash = safe_id("a/b");
+        let space = safe_id("a b");
+        let plain = safe_id("ab");
+        assert_ne!(slash, space);
+        assert_ne!(slash, plain);
+        assert_ne!(space, plain);
+        assert_ne!(slash, safe_id("a_b"));
+    }
+
+    #[test]
+    fn long_and_empty_ids_remain_safe_path_components() {
+        let long = safe_id(&"x".repeat(100));
+        assert!(long.len() <= 81);
+        assert!(!long.contains('/'));
+        let empty = safe_id("");
+        assert!(!empty.is_empty());
+        assert_ne!(empty, ".");
+        assert_ne!(empty, "..");
+    }
 }
