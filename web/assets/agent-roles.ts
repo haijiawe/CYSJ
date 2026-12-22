@@ -1,5 +1,5 @@
 import { EVENTS } from "./events.ts";
-import { errorMessage, escapeHtml, getJSON, postJSON, putJSON, toast } from "./shared.ts";
+import { errorMessage, escapeHtml, getJSON, html, postJSON, putJSON, toast, trustedHtml } from "./shared.ts";
 import { $, BUILTIN_AGENT_ROLE_IDS, el, ROLE_META } from "./agent-shell.ts";
 import type { AgentRoleProfile, AgentRoleView } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
@@ -92,14 +92,14 @@ export function renderComposerAgentSwitch() {
   const builtinOptions = COMPOSER_AGENTS.map((item) => {
     const meta = ROLE_META[item.id];
     const on = state.role === item.id;
-    return `<button class="composer-agent-option${on ? " is-on" : ""}" type="button" role="menuitemradio"
-      aria-checked="${on}" data-composer-agent="${escapeHtml(item.id)}">
-      <span class="composer-agent-option-icon" aria-hidden="true">${escapeHtml(meta.avatar)}</span>
-      <span class="composer-agent-option-copy"><b>${escapeHtml(meta.name)}</b><small>${escapeHtml(item.desc)}</small></span>
+    return html`<button class="composer-agent-option${on ? " is-on" : ""}" type="button" role="menuitemradio"
+      aria-checked="${on}" data-composer-agent="${item.id}">
+      <span class="composer-agent-option-icon" aria-hidden="true">${meta.avatar}</span>
+      <span class="composer-agent-option-copy"><b>${meta.name}</b><small>${item.desc}</small></span>
       <span class="composer-agent-option-check" aria-hidden="true">✓</span>
     </button>`;
-  }).join("");
-  el.composerAgentMenu.innerHTML = `
+  });
+  el.composerAgentMenu.innerHTML = html`
     <div class="composer-agent-menu-title">切换助手</div>
     <div class="composer-agent-group-label">助手模式 · 设定师负责结构化创作</div>
     <div class="composer-agent-group">${builtinOptions}</div>`;
@@ -172,24 +172,23 @@ export function renderRolePickerOptions() {
       (item) => item.id && !builtinIds.includes(item.id),
     );
     if (!characters.length) {
-      box.innerHTML = `<p class="agent-role-empty">${state.roleSettings ? "角色库暂无扮演角色。" : "正在读取角色库…"}</p>`;
+      box.innerHTML = html`<p class="agent-role-empty">${state.roleSettings ? "角色库暂无扮演角色。" : "正在读取角色库…"}</p>`;
       return;
     }
-    box.innerHTML = characters
+    box.innerHTML = html`${characters
       .map((character) => {
         const id = character.id;
         const name = character.name || id;
         const profile = roleProfile(id);
         const model = profile?.model || profile?.effective_model || globalModelName();
         const on = state.role === id;
-        return `<button class="agent-role-option${on ? " is-on" : ""}" type="button" role="menuitemradio"
-          aria-checked="${on}" data-agent-role="${escapeHtml(id)}">
-          <span class="agent-role-option-icon" aria-hidden="true">${escapeHtml(collectionInitial(name))}</span>
-          <span class="agent-role-option-copy"><b>${escapeHtml(name)}</b><small>${profile?.model ? "独立" : "跟随全局"} · ${escapeHtml(shortModel(model))}</small></span>
+        return html`<button class="agent-role-option${on ? " is-on" : ""}" type="button" role="menuitemradio"
+          aria-checked="${on}" data-agent-role="${id}">
+          <span class="agent-role-option-icon" aria-hidden="true">${collectionInitial(name)}</span>
+          <span class="agent-role-option-copy"><b>${name}</b><small>${profile?.model ? "独立" : "跟随全局"} · ${shortModel(model)}</small></span>
           <span class="agent-role-check" aria-hidden="true">✓</span>
         </button>`;
-      })
-      .join("");
+      })}`;
   });
 }
 
@@ -254,9 +253,8 @@ export function renderRoleSettings() {
       : "agent";
   state.roleSettingsTarget = role;
   if (el.roleSettingsTarget) {
-    el.roleSettingsTarget.innerHTML = availableRoles
-      .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name || item.id)}</option>`)
-      .join("");
+    el.roleSettingsTarget.innerHTML = html`${availableRoles
+      .map((item) => html`<option value="${item.id}">${item.name || item.id}</option>`)}`;
     el.roleSettingsTarget.value = role;
   }
   if (el.modelRoleList) {
@@ -268,23 +266,23 @@ export function renderRoleSettings() {
       const avatar = builtin
         ? roleMetaFor(item.id).avatar
         : collectionInitial(item.name || item.id);
-      return `<button class="model-role-card${builtin ? " is-builtin" : ""} ${item.id === role ? "is-on" : ""}" type="button"
-          data-role-card="${escapeHtml(item.id)}" aria-pressed="${item.id === role}">
-          <span class="model-role-avatar" aria-hidden="true">${escapeHtml(avatar)}</span>
+      return html`<button class="model-role-card${builtin ? " is-builtin" : ""} ${item.id === role ? "is-on" : ""}" type="button"
+          data-role-card="${item.id}" aria-pressed="${item.id === role}">
+          <span class="model-role-avatar" aria-hidden="true">${avatar}</span>
           <span class="model-role-copy">
-            <b>${escapeHtml(item.name || item.id)}</b>
-            <small>${escapeHtml(shortModel(effective))} · ${escapeHtml(effortLabel(item.reasoning_effort))}</small>
+            <b>${item.name || item.id}</b>
+            <small>${shortModel(effective)} · ${effortLabel(item.reasoning_effort)}</small>
           </span>
           <span class="model-role-state">${followed ? "跟随全局" : "独立"}</span>
         </button>`;
     };
-    el.modelRoleList.innerHTML = `
+    el.modelRoleList.innerHTML = html`
       <div class="model-role-group-label">内置助手（系统功能，非扮演）</div>
-      <div class="model-role-group">${workspaces.map(cardHtml).join("")}</div>
+      <div class="model-role-group">${workspaces.map(cardHtml)}</div>
       <div class="model-role-group-label">角色扮演（角色库）</div>
       ${characterRoles.length
-        ? `<div class="model-role-group">${characterRoles.map(cardHtml).join("")}</div>`
-        : '<p class="model-role-empty">角色库暂无扮演角色。</p>'}`;
+        ? html`<div class="model-role-group">${characterRoles.map(cardHtml)}</div>`
+        : html`<p class="model-role-empty">角色库暂无扮演角色。</p>`}`;
   }
   const view = roleProfile(role);
   const profile = view || {
@@ -319,7 +317,7 @@ export function renderRoleSettings() {
   }
   if (el.roleSettingsModel) {
     el.roleSettingsModel.disabled = state.roleSettingsSaving;
-    el.roleSettingsModel.innerHTML = roleModelSelectHtml(model);
+    el.roleSettingsModel.innerHTML = trustedHtml(roleModelSelectHtml(model));
     el.roleSettingsModel.title = modelHintText(effective);
   }
   if (el.roleSettingsModelHint) {
@@ -353,14 +351,7 @@ export function renderRoleSettings() {
       : "例如 200000；留空不额外限制";
   }
   if (el.roleSettingsDetail) {
-    const bits = [
-      `<b>${escapeHtml(effective)}</b>`,
-      `上下文 ${formatContext(info?.context_length || info?.context_window || info?.max_input_tokens || 0)}`,
-      `最大输出 ${formatContext(info?.max_output_tokens || 0)}`,
-      info?.tool_call ? "支持工具调用" : "未声明工具调用",
-    ];
-    bits.push("上下文上限只约束 Agent 轨迹拼接");
-    el.roleSettingsDetail.innerHTML = bits.join(" · ");
+    el.roleSettingsDetail.innerHTML = html`<b>${effective}</b> · 上下文 ${formatContext(info?.context_length || info?.context_window || info?.max_input_tokens || 0)} · 最大输出 ${formatContext(info?.max_output_tokens || 0)} · ${info?.tool_call ? "支持工具调用" : "未声明工具调用"} · 上下文上限只约束 Agent 轨迹拼接`;
   }
   if (el.roleSettingsError) {
     el.roleSettingsError.hidden = true;
@@ -587,15 +578,7 @@ export function refreshRoleModelFields() {
   }
   const info = modelInfo(effective);
   if (el.roleSettingsDetail) {
-    const bits = [
-      `<b>${escapeHtml(effective)}</b>`,
-      `上下文 ${formatContext(info?.context_length || info?.context_window || info?.max_input_tokens || 0)}`,
-      `最大输出 ${formatContext(info?.max_output_tokens || 0)}`,
-      info?.tool_call ? "支持工具调用" : "未声明工具调用",
-    ];
-    if (!model) bits.push("留空 = 跟随全局模型");
-    bits.push("上下文上限只约束 Agent 轨迹拼接");
-    el.roleSettingsDetail.innerHTML = bits.join(" · ");
+    el.roleSettingsDetail.innerHTML = html`<b>${effective}</b> · 上下文 ${formatContext(info?.context_length || info?.context_window || info?.max_input_tokens || 0)} · 最大输出 ${formatContext(info?.max_output_tokens || 0)} · ${info?.tool_call ? "支持工具调用" : "未声明工具调用"}${!model ? " · 留空 = 跟随全局模型" : ""} · 上下文上限只约束 Agent 轨迹拼接`;
   }
   const nativeContext = info?.context_length || info?.context_window || info?.max_input_tokens || 0;
   if (el.roleSettingsContext) {
@@ -819,15 +802,15 @@ export function renderTeamResult(data: TeamRunResult) {
   if (!el.teamResult) return;
   const members = Array.isArray(data.members) ? data.members : [];
   el.teamResult.hidden = false;
-  el.teamResult.innerHTML = `
+  el.teamResult.innerHTML = html`
     <div class="team-result-head"><b>主编结论</b><span class="muted">${members.filter((member) => member.status === "completed").length}/${members.length} 名成员完成 · ${Number(data.usage) || 0} token</span></div>
-    <div class="team-answer">${escapeHtml(data.answer || "没有返回结论")}</div>
-    ${data.synthesis_error ? `<p class="muted">主编综合失败：${escapeHtml(data.synthesis_error)}</p>` : ""}
-    <div class="team-member-grid">${members.map((member) => `
+    <div class="team-answer">${data.answer || "没有返回结论"}</div>
+    ${data.synthesis_error ? html`<p class="muted">主编综合失败：${data.synthesis_error}</p>` : ""}
+    <div class="team-member-grid">${members.map((member) => html`
       <article class="team-member">
-        <header><b>${escapeHtml(member.name || "成员")}</b><span>${escapeHtml(member.status || "")} · ${Number(member.steps) || 0} 步 · ${Number(member.tool_calls) || 0} 工具</span></header>
-        <p>${escapeHtml(member.answer || member.error || "没有返回内容")}</p>
-      </article>`).join("")}</div>`;
+        <header><b>${member.name || "成员"}</b><span>${member.status || ""} · ${Number(member.steps) || 0} 步 · ${Number(member.tool_calls) || 0} 工具</span></header>
+        <p>${member.answer || member.error || "没有返回内容"}</p>
+      </article>`)}</div>`;
 }
 
 export async function runAgentTeam() {
