@@ -1,6 +1,6 @@
 import { EVENTS } from "../events.ts";
 // 工作台 · 角色列表与选中
-import { errorMessage, clampText, creatorLabel, escapeAttr, escapeHtml, firstChar, getJSON, toast } from "./api.ts";
+import { errorMessage, clampText, creatorLabel, firstChar, getJSON, html, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $ } from "./dom.ts";
 import { avatarUrl, worldInfoPath } from "./format.ts";
@@ -46,13 +46,12 @@ export function renderCharacters() {
   const count = $("#charCount");
   if (count) count.textContent = `${source.length} 位`;
   if (!filtered.length) {
-    list.innerHTML = `<div class="empty-state small"><span>${
-      source.length
-        ? "没有匹配的在场角色。"
-        : scene
-          ? "这个场景还没有角色。"
-          : "先选择一个场景。"
-    }</span></div>`;
+    const emptyHint = source.length
+      ? "没有匹配的在场角色。"
+      : scene
+        ? "这个场景还没有角色。"
+        : "先选择一个场景。";
+    list.innerHTML = html`<div class="empty-state small"><span>${emptyHint}</span></div>`;
     return;
   }
 
@@ -68,24 +67,25 @@ export function renderCharacters() {
     activeIndex,
   );
   const more = page.more
-    ? `<button class="ghost-btn list-more-btn" type="button" data-more-list="characters">显示更多（还有 ${page.more} 位）</button>`
+    ? html`<button class="ghost-btn list-more-btn" type="button" data-more-list="characters">显示更多（还有 ${page.more} 位）</button>`
     : "";
-  list.innerHTML = page.visible.map((card) => {
+  const rows = page.visible.map((card) => {
     const active = activeId === card.id ? " active" : "";
     const url = avatarUrl(card);
     const avatar = url
-      ? `<img class="avatar" src="${escapeAttr(url)}" alt=""><span class="avatar avatar-fallback" hidden>${escapeHtml(firstChar(card.name))}</span>`
-      : `<span class="avatar avatar-fallback">${escapeHtml(firstChar(card.name))}</span>`;
-    return `
-        <button class="char${active}" data-character-id="${escapeAttr(card.id)}" type="button" title="${escapeAttr(state.sceneMode === "group" ? `让 ${card.name} 接下一句` : card.name)}">
+      ? html`<img class="avatar" src="${url}" alt=""><span class="avatar avatar-fallback" hidden>${firstChar(card.name)}</span>`
+      : html`<span class="avatar avatar-fallback">${firstChar(card.name)}</span>`;
+    return html`
+        <button class="char${active}" data-character-id="${card.id}" type="button" title="${state.sceneMode === "group" ? `让 ${card.name} 接下一句` : card.name}">
           ${avatar}
           <span class="char-copy">
-            <span class="char-name">${escapeHtml(card.name)}</span>
-            <span class="char-line">${escapeHtml(clampText(creatorLabel(card.creator) || (card.tags || []).join(" · ") || "角色卡", 22))}</span>
+            <span class="char-name">${card.name}</span>
+            <span class="char-line">${clampText(creatorLabel(card.creator) || (card.tags || []).join(" · ") || "角色卡", 22)}</span>
           </span>
-          <span class="char-meta">${escapeHtml((card.tags || [])[0] || "")}</span>
+          <span class="char-meta">${(card.tags || [])[0] || ""}</span>
         </button>`;
-  }).join("") + more;
+  });
+  list.innerHTML = html`${rows}${more}`;
 }
 
 export { CHARACTER_PAGE_SIZE };

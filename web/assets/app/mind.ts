@@ -1,7 +1,7 @@
 import { EVENTS } from "../events.ts";
 // 工作台 · 心智页：角色心智卡、这一拍的内在调度、离场后的世界自走
 import { $ } from "./dom.ts";
-import { clampText, escapeHtml } from "./api.ts";
+import { clampText, escapeHtml, html, trustedHtml } from "./api.ts";
 import { state } from "./state.ts";
 import { sameScenePlace } from "./messages.ts";
 import type { BeatCard, BeatMemory, ChatRecord, MindCard, OffscreenBeat } from "./types.ts";
@@ -123,7 +123,7 @@ export function renderMindPanel(): void {
   if (!root) return;
   const chat = activeChat();
   if (!chat) {
-    root.innerHTML = `<div class="empty-state small"><span>选择一场对话后显示角色心智。</span></div>`;
+    root.innerHTML = html`<div class="empty-state small"><span>选择一场对话后显示角色心智。</span></div>`;
     return;
   }
   const meta = chat.header?.chat_metadata || {};
@@ -157,20 +157,22 @@ export function renderMindPanel(): void {
   const groupHint = state.sceneMode === "group"
     ? "每个角色自己写自己那份，不串卡；暗牌只给本人看，不进正文。"
     : "这一拍结束后，角色自己复盘并改写；暗牌只给本人看，不进正文。";
-  root.innerHTML = `
+  root.innerHTML = html`
     <div class="field">
       <div class="field-head"><span class="field-label">角色心智</span><span class="spacer"></span><span class="badge">${ids.length} 人</span></div>
-      <div class="field-text dim">${escapeHtml(groupHint)}</div>
-      <div class="mind-list">${cards || '<div class="empty-state small"><span>还没有心智卡。先进行一拍对话。</span></div>'}</div>
+      <div class="field-text dim">${groupHint}</div>
+      <div class="mind-list">${cards ? trustedHtml(cards) : html`<div class="empty-state small"><span>还没有心智卡。先进行一拍对话。</span></div>`}</div>
     </div>
     <div class="field">
       <div class="field-head"><span class="field-label">离场自走</span><span class="spacer"></span><span class="badge">${offscreen.length} 人</span></div>
       <div class="field-text dim">没开口的角色也有自己的暗线；真正离场时，上一拍的计划会在下一拍变成已发生的动作，历史只在离场期间累积。</div>
-      <div class="offscreen-list">${offscreen.map((beat) => offscreenCard(beat, present)).join("") || '<div class="empty-state small"><span>当前没有暗场角色。</span></div>'}</div>
+      <div class="offscreen-list">${offscreen.length
+        ? trustedHtml(offscreen.map((beat) => offscreenCard(beat, present)).join(""))
+        : html`<div class="empty-state small"><span>当前没有暗场角色。</span></div>`}</div>
     </div>
     <div class="field">
       <div class="field-head"><span class="field-label">导演在场</span><span class="spacer"></span><span class="badge">镜</span></div>
-      <div class="field-text dim">${escapeHtml(clampText([...present].join(" · ") || "尚未记录在场名单", 180))}</div>
+      <div class="field-text dim">${clampText([...present].join(" · ") || "尚未记录在场名单", 180)}</div>
     </div>`;
 }
 

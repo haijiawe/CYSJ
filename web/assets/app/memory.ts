@@ -1,6 +1,6 @@
 // 工作台 · 会话摘要与本轮记忆注入预览。
 // 长期记忆的增删改已迁到后台「世界 → 记忆」，这里不再维护记忆库。
-import { errorMessage, escapeAttr, escapeHtml, postJSON, toast } from "./api.ts";
+import { errorMessage, html, postJSON, toast } from "./api.ts";
 import { state } from "./state.ts";
 import { $, $$ } from "./dom.ts";
 import { chatPath } from "./format.ts";
@@ -142,10 +142,10 @@ export function renderMemoryInjected() {
   if (!box) return;
   if (count) count.textContent = state.memoryInjected.length ? `${state.memoryInjected.length} 条` : "—";
   if (!state.memoryInjected.length) {
-    box.innerHTML = '<div class="field-text dim">刷新上下文后显示本轮实际带进 prompt 的记忆。</div>';
+    box.innerHTML = html`<div class="field-text dim">刷新上下文后显示本轮实际带进 prompt 的记忆。</div>`;
     return;
   }
-  box.innerHTML = state.memoryInjected.map((hit) => {
+  box.innerHTML = html`${state.memoryInjected.map((hit) => {
     const owner = String(hit.owner || "");
     const label = owner.startsWith("group_member:")
       ? "成员私有"
@@ -158,10 +158,10 @@ export function renderMemoryInjected() {
             : owner.startsWith("world:")
               ? "世界"
               : "全局";
-    return `<div class="memory-injected-row">
-        <b>${escapeHtml(label)}</b>
-        <span title="${escapeAttr(hit.reason)}">${escapeHtml(hit.text)}</span>
+    return html`<div class="memory-injected-row">
+        <b>${label}</b>
+        <span title="${hit.reason}">${hit.text}</span>
         <span>${Number(hit.tokens) || 0}t</span>
       </div>`;
-  }).join("");
+  })}`;
 }
