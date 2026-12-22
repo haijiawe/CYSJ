@@ -1,4 +1,4 @@
-import { assetUrl, deleteJSON, errorMessage, escapeHtml, getJSON, postJSON, toast } from "./shared.ts";
+import { assetUrl, deleteJSON, errorMessage, escapeHtml, getJSON, html, postJSON, toast } from "./shared.ts";
 import { historyGoalLabel } from "./agent-history-label.ts";
 import { el } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
@@ -32,10 +32,10 @@ let traceMetaSig = "";
 let traceScrollFrame = 0;
 
 function syncTraceMeta(run: AgentRun) {
-  const html = traceMetaHtml(run);
-  if (html === traceMetaSig) return;
-  traceMetaSig = html;
-  el.traceMeta.innerHTML = html;
+  const markup = String(traceMetaHtml(run));
+  if (markup === traceMetaSig) return;
+  traceMetaSig = markup;
+  el.traceMeta.innerHTML = markup;
 }
 
 function scheduleTraceScroll() {
@@ -52,14 +52,9 @@ function traceListHtml(steps: AgentStep[]) {
   if (steps.length <= TRACE_FOLD_THRESHOLD) return steps.map(stepHtml).join("");
   const foldCount = steps.length - TRACE_RECENT_STEPS;
   const lazy = foldCount > TRACE_LAZY_FOLD_THRESHOLD;
-  const folded = lazy ? "" : steps.slice(0, foldCount).map(stepHtml).join("");
-  const recent = steps.slice(foldCount).map(stepHtml).join("");
-  return (
-    `<li class="trace-step trace-fold"><details class="trace-fold-box"${lazy ? ` data-fold-count="${foldCount}"` : ""}>`
-    + `<summary>更早的 ${foldCount} 步（已折叠，点开查看）</summary>`
-    + `<ol class="trace-fold-list">${folded}</ol>`
-    + `</details></li>${recent}`
-  );
+  const folded = lazy ? "" : html`${steps.slice(0, foldCount).map(stepHtml)}`;
+  const recent = html`${steps.slice(foldCount).map(stepHtml)}`;
+  return html`<li class="trace-step trace-fold"><details class="trace-fold-box"${lazy ? ` data-fold-count="${foldCount}"` : ""}><summary>更早的 ${foldCount} 步（已折叠，点开查看）</summary><ol class="trace-fold-list">${folded}</ol></details></li>${recent}`;
 }
 
 /// 超长轨迹的折叠区只保留壳，用户展开时才生成旧步骤 DOM，避免一次性堆几百个节点。
@@ -71,7 +66,7 @@ function hydrateFoldedSteps(event: Event) {
   const list = details.querySelector<HTMLOListElement>(".trace-fold-list");
   if (!list || list.childElementCount) return;
   const steps = state.run?.steps || [];
-  list.innerHTML = steps.slice(0, count).map(stepHtml).join("");
+  list.innerHTML = html`${steps.slice(0, count).map(stepHtml)}`;
   delete details.dataset.foldCount;
 }
 
@@ -120,14 +115,13 @@ export function resetTrace(goal: string) {
 export function traceMetaHtml(run: AgentRun) {
   const usage = run.usage || {};
   const total = Number(usage.prompt_tokens || 0) + Number(usage.completion_tokens || 0);
-  return [
-    `<span><strong>状态</strong>${escapeHtml(statusLabel(run.status))}</span>`,
-    `<span><strong>步数</strong>${Number(run.steps?.length || 0)}</span>`,
-    `<span><strong>工具</strong>${Number(run.tool_calls || 0)}</span>`,
-    `<span><strong>Token</strong>${total}</span>`,
-    `<span><strong>Run</strong>${escapeHtml(shortId(run.id))}</span>`,
-    `<span><strong>开始</strong>${escapeHtml(formatTime(run.started_at_ms))}</span>`,
-  ].join("");
+  return html`
+    <span><strong>状态</strong>${statusLabel(run.status)}</span>
+    <span><strong>步数</strong>${Number(run.steps?.length || 0)}</span>
+    <span><strong>工具</strong>${Number(run.tool_calls || 0)}</span>
+    <span><strong>Token</strong>${total}</span>
+    <span><strong>Run</strong>${shortId(run.id)}</span>
+    <span><strong>开始</strong>${formatTime(run.started_at_ms)}</span>`;
 }
 
 export function imageFigure(ref: unknown, label = "生成图片") {
@@ -219,13 +213,12 @@ export function renderAnswerBody(text: string) {
 export function stepImagesHtml(step: AgentStep) {
   const refs = imageRefsFromObservation(step?.observation);
   if (!refs.length) return "";
-  return `<div class="step-images">${refs
+  return html`<div class="step-images">${refs
     .slice(0, 4)
     .map((ref) => {
-      const src = escapeHtml(resolveImageSrc(ref, assetUrl));
-      return `<a href="${src}" target="_blank" rel="noopener noreferrer"><img src="${src}" alt="工具生成图片" loading="eager" decoding="async"></a>`;
-    })
-    .join("")}</div>`;
+      const src = resolveImageSrc(ref, assetUrl);
+      return html`<a href="${src}" target="_blank" rel="noopener noreferrer"><img src="${src}" alt="工具生成图片" loading="eager" decoding="async"></a>`;
+    })}</div>`;
 }
 
 export function renderRun(run: AgentRun) {
@@ -265,50 +258,48 @@ export function actionChip(action: AgentAction | undefined) {
   const type = action?.type || "unknown";
   const label =
     type === "tool" ? "Tool" : type === "finish" ? "Finish" : type === "denied" ? "Denied" : "Invalid";
-  return `<span class="action-chip ${escapeHtml(type)}">${label}</span>`;
+  return html`<span class="action-chip ${type}">${label}</span>`;
 }
 
 export function actionBody(action: AgentAction | undefined) {
   if (!action) return "";
   if (action.type === "tool") {
-    return `
+    return html`
       <div class="step-top">
         ${actionChip(action)}
-        <span class="step-tool">${escapeHtml(action.name || "未知工具")}</span>
+        <span class="step-tool">${action.name || "未知工具"}</span>
       </div>
       <details class="step-detail">
         <summary>参数</summary>
-        <pre class="step-pre">${escapeHtml(pretty(action.arguments))}</pre>
+        <pre class="step-pre">${pretty(action.arguments)}</pre>
       </details>`;
   }
   if (action.type === "finish") {
-    return `
+    return html`
       <div class="step-top">${actionChip(action)}<span class="step-tool">最终回答</span></div>`;
   }
   if (action.type === "denied") {
-    return `
-      <div class="step-top">${actionChip(action)}<span class="step-tool">${escapeHtml(action.name || "")}</span></div>
-      <div class="step-block"><span class="step-error">${escapeHtml(action.reason || "工具调用被拒绝")}</span></div>`;
+    return html`
+      <div class="step-top">${actionChip(action)}<span class="step-tool">${action.name || ""}</span></div>
+      <div class="step-block"><span class="step-error">${action.reason || "工具调用被拒绝"}</span></div>`;
   }
-  return `
+  return html`
     <div class="step-top">${actionChip(action)}<span class="step-tool">模型动作无效</span></div>
-    <div class="step-block"><span class="step-error">${escapeHtml(action.message || "无法解析模型动作")}</span></div>`;
+    <div class="step-block"><span class="step-error">${action.message || "无法解析模型动作"}</span></div>`;
 }
 
 export function stepHtml(step: AgentStep) {
   const observation =
     step.observation === undefined || step.observation === null
       ? ""
-      : `<details class="observation"><summary>查看观察结果</summary><pre>${escapeHtml(
-          pretty(step.observation),
-        )}</pre></details>${stepImagesHtml(step)}`;
+      : html`<details class="observation"><summary>查看观察结果</summary><pre>${pretty(step.observation)}</pre></details>${stepImagesHtml(step)}`;
   const error = step.error
-    ? `<div class="step-block"><span class="step-error">${escapeHtml(step.error)}</span></div>`
+    ? html`<div class="step-block"><span class="step-error">${step.error}</span></div>`
     : "";
   const thought = step.thought
-    ? `<p class="step-thought">${escapeHtml(step.thought)}</p>`
+    ? html`<p class="step-thought">${step.thought}</p>`
     : "";
-  return `
+  return html`
     <li class="trace-step">
       <div class="step-rail"><span class="step-index">${Number(step.index ?? 0) + 1}</span></div>
       <div class="step-body">
@@ -324,7 +315,7 @@ export function stepHtml(step: AgentStep) {
 export function appendStep(step: AgentStep) {
   el.traceEmpty.hidden = true;
   const template = document.createElement("template");
-  template.innerHTML = stepHtml(step).trim();
+  template.innerHTML = String(stepHtml(step)).trim();
   const node = template.content.firstElementChild;
   if (!node) return;
   el.traceList.append(node);
@@ -352,26 +343,25 @@ export function renderApprovals() {
     el.approvalList.innerHTML = "";
     return;
   }
-  el.approvalList.innerHTML = approvals
+  el.approvalList.innerHTML = html`${approvals
     .map((approval) => {
       const busy = state.approvalBusy.has(approval.approval_id);
       const error = state.approvalErrors.get(approval.approval_id);
-      return `
-        <article class="approval-card" data-approval-card="${escapeHtml(approval.approval_id)}">
+      return html`
+        <article class="approval-card" data-approval-card="${approval.approval_id}">
           <div class="approval-card-head">
-            <h3>${escapeHtml(approval.tool)}</h3>
+            <h3>${approval.tool}</h3>
             <span class="approval-step">第 ${Number(approval.step ?? 0) + 1} 步</span>
           </div>
-          <pre class="approval-args">${escapeHtml(pretty(approval.arguments))}</pre>
+          <pre class="approval-args">${pretty(approval.arguments)}</pre>
           <div class="approval-actions">
-            <button class="primary-btn" type="button" data-approval-id="${escapeHtml(approval.approval_id)}" data-decision="approve" ${busy ? "disabled" : ""}>批准</button>
-            <button class="danger-btn" type="button" data-approval-id="${escapeHtml(approval.approval_id)}" data-decision="deny" ${busy ? "disabled" : ""}>拒绝</button>
+            <button class="primary-btn" type="button" data-approval-id="${approval.approval_id}" data-decision="approve" ${busy ? "disabled" : ""}>批准</button>
+            <button class="danger-btn" type="button" data-approval-id="${approval.approval_id}" data-decision="deny" ${busy ? "disabled" : ""}>拒绝</button>
           </div>
           <p class="approval-note">只放行这一次工具调用；不会把整轮运行变为可写。</p>
-          ${error ? `<p class="approval-error">${escapeHtml(error)}</p>` : ""}
+          ${error ? html`<p class="approval-error">${error}</p>` : ""}
         </article>`;
-    })
-    .join("");
+    })}`;
 }
 
 export async function decideApproval(approvalId: string, approve: boolean) {
@@ -426,12 +416,12 @@ export function renderToolCount() {
 export function renderToolPicker() {
   if (!el.toolPicker) return;
   if (!state.tools.length) {
-    el.toolPicker.innerHTML = '<p class="muted">没有可用工具。</p>';
+    el.toolPicker.innerHTML = html`<p class="muted">没有可用工具。</p>`;
     renderToolCount();
     return;
   }
   renderToolCount();
-  el.toolPicker.innerHTML = state.tools
+  el.toolPicker.innerHTML = html`${state.tools
     .map((tool) => {
       const allowed = renderHooks.toolAllowedByPermissions(tool);
       const checked = allowed && !state.disabledTools.has(tool.name);
@@ -443,64 +433,60 @@ export function renderToolPicker() {
       ]
         .filter(Boolean)
         .join(" · ");
-      return `
+      return html`
         <label class="tool-check${allowed ? "" : " is-unavailable"}">
-          <input type="checkbox" data-tool-name="${escapeHtml(tool.name)}" ${checked ? "checked" : ""} ${allowed ? "" : "disabled"}>
+          <input type="checkbox" data-tool-name="${tool.name}" ${checked ? "checked" : ""} ${allowed ? "" : "disabled"}>
           <span>
-            <span class="tool-name">${escapeHtml(tool.name)}</span>
-            <span class="tool-note">${escapeHtml(tool.description || "")}${badges ? ` · ${escapeHtml(badges)}` : ""}</span>
+            <span class="tool-name">${tool.name}</span>
+            <span class="tool-note">${tool.description || ""}${badges ? ` · ${badges}` : ""}</span>
           </span>
         </label>`;
-    })
-    .join("");
+    })}`;
 }
 
 export function renderToolCatalog() {
   if (!state.tools.length) {
-    el.toolList.innerHTML = '<p class="muted">没有可用工具。</p>';
-    if (el.roleplayToolList) el.roleplayToolList.innerHTML = '<p class="muted">没有可用的聊天工具。</p>';
+    el.toolList.innerHTML = html`<p class="muted">没有可用工具。</p>`;
+    if (el.roleplayToolList) el.roleplayToolList.innerHTML = html`<p class="muted">没有可用的聊天工具。</p>`;
     return;
   }
-  const html = state.tools
+  const markup = html`${state.tools
     .map((tool) => {
       const badges = [
-        `<span class="tool-badge ${tool.permission === "write" ? "write" : ""}">${tool.permission === "write" ? "写工具" : "读工具"}</span>`,
+        html`<span class="tool-badge ${tool.permission === "write" ? "write" : ""}">${tool.permission === "write" ? "写工具" : "读工具"}</span>`,
         ...(tool.capabilities || []).map(
-          (capability) => `<span class="tool-badge">${escapeHtml(capability)}</span>`,
+          (capability) => html`<span class="tool-badge">${capability}</span>`,
         ),
-        tool.source === "host" ? '<span class="tool-badge host">宿主注入</span>' : "",
-      ]
-        .filter(Boolean)
-        .join("");
-      return `
+        tool.source === "host" ? html`<span class="tool-badge host">宿主注入</span>` : "",
+      ];
+      return html`
         <div class="tool-item">
-          <div class="tool-item-head"><span class="tool-item-name">${escapeHtml(tool.name)}</span></div>
-          <p class="tool-item-desc">${escapeHtml(tool.description || "")}</p>
+          <div class="tool-item-head"><span class="tool-item-name">${tool.name}</span></div>
+          <p class="tool-item-desc">${tool.description || ""}</p>
           <div class="tool-badges">${badges}</div>
         </div>`;
-    })
-    .join("");
-  el.toolList.innerHTML = html;
-  if (el.roleplayToolList) el.roleplayToolList.innerHTML = html;
+    })}`;
+  el.toolList.innerHTML = markup;
+  if (el.roleplayToolList) el.roleplayToolList.innerHTML = markup;
 }
 
 export function historyItemHtml(run: AgentRun) {
   const active = run.id === state.selectedRunId;
   const goal = run.goal || "未命名运行";
-  return `
+  return html`
     <div class="history-row">
-      <button class="history-item" type="button" data-run-id="${escapeHtml(run.id)}" aria-current="${active}" title="${escapeHtml(goal)}" ${state.streaming ? "disabled" : ""}>
-        <span class="history-dot ${escapeHtml(statusClass(run.status))}"></span>
+      <button class="history-item" type="button" data-run-id="${run.id}" aria-current="${active}" title="${goal}" ${state.streaming ? "disabled" : ""}>
+        <span class="history-dot ${statusClass(run.status)}"></span>
         <span class="history-copy">
-          <span class="history-goal">${escapeHtml(historyGoalLabel(goal))}</span>
+          <span class="history-goal">${historyGoalLabel(goal)}</span>
           <span class="history-meta">
-            <span>${escapeHtml(statusLabel(run.status))}</span>
+            <span>${statusLabel(run.status)}</span>
             <span>${Number(run.steps?.length || 0)} 步</span>
-            <span>${escapeHtml(formatTime(run.started_at_ms))}</span>
+            <span>${formatTime(run.started_at_ms)}</span>
           </span>
         </span>
       </button>
-      <button class="history-del" type="button" data-history-delete="${escapeHtml(run.id)}" title="删除这条运行轨迹" aria-label="删除这条运行轨迹">×</button>
+      <button class="history-del" type="button" data-history-delete="${run.id}" title="删除这条运行轨迹" aria-label="删除这条运行轨迹">×</button>
     </div>`;
 }
 
@@ -517,30 +503,30 @@ export function syncHistorySelection() {
 
 function historyRowFragment(runs: AgentRun[]): DocumentFragment {
   const template = document.createElement("template");
-  template.innerHTML = runs.map(historyItemHtml).join("");
+  template.innerHTML = html`${runs.map(historyItemHtml)}`;
   return template.content;
 }
 
 function historyFooterHtml(): string {
   return state.history.length < state.historyTotal
-    ? `<button class="history-more" type="button" data-history-more ${state.historyLoading ? "disabled" : ""}>${state.historyLoading ? "加载中…" : `加载更多（${state.history.length}/${state.historyTotal}）`}</button>`
-    : `<p class="history-end">已显示全部 ${state.historyTotal} 条</p>`;
+    ? html`<button class="history-more" type="button" data-history-more ${state.historyLoading ? "disabled" : ""}>${state.historyLoading ? "加载中…" : `加载更多（${state.history.length}/${state.historyTotal}）`}</button>`
+    : html`<p class="history-end">已显示全部 ${state.historyTotal} 条</p>`;
 }
 
 function historyFooterNode(): Element | null {
   const template = document.createElement("template");
-  template.innerHTML = historyFooterHtml().trim();
+  template.innerHTML = String(historyFooterHtml()).trim();
   return template.content.firstElementChild;
 }
 
 export function renderHistory() {
   if (!state.history) state.history = [];
   if (!state.history.length) {
-    el.historyList.innerHTML = '<p class="muted">还没有任务记录。</p>';
+    el.historyList.innerHTML = html`<p class="muted">还没有任务记录。</p>`;
     return;
   }
   const template = document.createElement("template");
-  template.innerHTML = state.history.map(historyItemHtml).join("") + historyFooterHtml();
+  template.innerHTML = html`${state.history.map(historyItemHtml)}${historyFooterHtml()}`;
   el.historyList.replaceChildren(template.content);
 }
 
@@ -577,7 +563,7 @@ export async function loadHistory({ append = false }: { append?: boolean } = {})
       el.historyList.querySelector(".history-more, .history-end")?.replaceWith(historyFooterNode() || "");
       toast(`加载更多失败：${errorMessage(err)}`, true);
     } else {
-      el.historyList.innerHTML = `<p class="muted">运行历史读取失败：${escapeHtml(errorMessage(err))}</p>`;
+      el.historyList.innerHTML = html`<p class="muted">运行历史读取失败：${errorMessage(err)}</p>`;
     }
   }
 }
