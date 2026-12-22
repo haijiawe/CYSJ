@@ -4,6 +4,8 @@ import { errorMessage, isAbortError, apiUrl,
   askToken,
   clearToken,
   escapeHtml,
+  html,
+  trustedHtml,
   firstChar,
   postJSON,
   setStatus,
@@ -116,19 +118,14 @@ export async function send(mode = "normal", regenerateIndex: number | null = nul
       if (page) {
         const userRow = document.createElement("div");
         userRow.className = "novel-user";
-        userRow.innerHTML = `<span class="novel-user-label">你</span><div class="novel-user-text">${formatMessage(applyDisplayRules(text, true))}</div>`;
+        userRow.innerHTML = html`<span class="novel-user-label">你</span><div class="novel-user-text">${trustedHtml(formatMessage(applyDisplayRules(text, true)))}</div>`;
         page.insertBefore(userRow, page.querySelector(".novel-choices"));
       }
     } else {
       const userRow = document.createElement("div");
       userRow.className = "msg user";
       const userName = userDisplayName();
-      userRow.innerHTML = `
-          <span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(userName))}</span>
-          <div class="msg-body">
-            <div class="msg-top"><span class="msg-name">${escapeHtml(userName)}</span><span class="msg-time">刚刚</span></div>
-            <div class="bubble"><span class="bubble-content">${formatMessage(applyDisplayRules(text, true))}</span></div>
-          </div>`;
+      userRow.innerHTML = html`<span class="msg-avatar avatar-fallback">${firstChar(userName)}</span><div class="msg-body"><div class="msg-top"><span class="msg-name">${userName}</span><span class="msg-time">刚刚</span></div><div class="bubble"><span class="bubble-content">${trustedHtml(formatMessage(applyDisplayRules(text, true)))}</span></div></div>`;
       $("#messages").appendChild(userRow);
     }
     normalRow = appendStreamingBubble();
