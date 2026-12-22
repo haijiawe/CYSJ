@@ -13,6 +13,8 @@ import {
   isAbortError,
   escapeAttr,
   escapeHtml,
+  html,
+  trustedHtml,
   firstChar,
   getJSON,
   postJSON,
@@ -153,9 +155,9 @@ function renderWorldSelect() {
     ...values.map(([name, count]): [string, string] => [name, count ? `${name} · ${count} 条` : name]),
     [UNBOUND, "未绑定世界"],
   ];
-  select.innerHTML = options.map(([value, label]) =>
-    `<option value="${escapeAttr(value)}"${value === state.activeWorld ? " selected" : ""}>${escapeHtml(label)}</option>`,
-  ).join("");
+  select.innerHTML = html`${options.map(([value, label]) =>
+    html`<option value="${value}"${value === state.activeWorld ? " selected" : ""}>${label}</option>`,
+  )}`;
   const meta = $("#worldMeta");
   if (meta) {
     const count = visibleScenes().length;
@@ -181,7 +183,7 @@ function renderSceneList() {
   const label = $("#sceneCountLabel");
   if (label) label.textContent = `${scenes.length}`;
   if (!scenes.length) {
-    list.innerHTML = `<div class="empty-state small"><span>${
+    list.innerHTML = html`<div class="empty-state small"><span>${
       state.activeWorld === UNBOUND
         ? "未绑定世界还没有场景。点上方「新建场景」开始。"
         : "这个世界里还没有场景。点上方「新建场景」开始。"
@@ -197,20 +199,20 @@ function renderSceneList() {
     activeIndex,
   );
   const more = page.more
-    ? `<button class="ghost-btn list-more-btn" type="button" data-more-list="scenes">显示更多（还有 ${page.more} 个）</button>`
+    ? html`<button class="ghost-btn list-more-btn" type="button" data-more-list="scenes">显示更多（还有 ${page.more} 个）</button>`
     : "";
-  list.innerHTML = page.visible.map((scene) => {
+  list.innerHTML = html`${page.visible.map((scene) => {
     const active = state.scene?.id === scene.id ? " active" : "";
     const kind = scene.mode === "group" ? "多人" : "单人";
-    return `<button class="scene-item${active}" data-scene-id="${escapeAttr(scene.id)}" type="button">
+    return html`<button class="scene-item${active}" data-scene-id="${scene.id}" type="button">
       <span class="scene-kind ${scene.mode}">${kind}</span>
       <span class="scene-copy">
-        <span class="scene-name">${escapeHtml(scene.title)}</span>
-        <span class="scene-sub">${escapeHtml(scene.subtitle || "")}${(scene.castIds || []).length ? ` · ${(scene.castIds || []).length} 位角色` : ""}</span>
+        <span class="scene-name">${scene.title}</span>
+        <span class="scene-sub">${scene.subtitle || ""}${(scene.castIds || []).length ? ` · ${(scene.castIds || []).length} 位角色` : ""}</span>
       </span>
-      <span class="scene-arrow" aria-hidden="true">${scene.completed ? '<span class="scene-done" title="已走完">✓</span>' : ""}›</span>
+      <span class="scene-arrow" aria-hidden="true">${scene.completed ? html`<span class="scene-done" title="已走完">✓</span>` : ""}›</span>
     </button>`;
-  }).join("") + more;
+  })}${more}`;
   requestAnimationFrame(() => {
     list.querySelector(".scene-item.active")?.scrollIntoView({ block: "nearest" });
   });
@@ -219,7 +221,7 @@ function renderSceneList() {
 function renderSceneCast() {
   if (!state.scene || !sceneMatchesWorld(state.scene, state.activeWorld)) {
     const list = $("#charList");
-    if (list) list.innerHTML = '<div class="empty-state small"><span>先选择一个场景。</span></div>';
+    if (list) list.innerHTML = html`<div class="empty-state small"><span>先选择一个场景。</span></div>`;
     const count = $("#charCount");
     if (count) count.textContent = "—";
     return;
@@ -243,20 +245,20 @@ function renderSceneChats() {
   const count = $("#sceneChatCount");
   if (count) count.textContent = scene && chats.length ? `${chats.length} 条` : "—";
   if (!scene) {
-    list.innerHTML = '<div class="empty-state small"><span>选择场景后显示对话。</span></div>';
+    list.innerHTML = html`<div class="empty-state small"><span>选择场景后显示对话。</span></div>`;
     return;
   }
   if (!chats.length) {
-    list.innerHTML = '<div class="empty-state small"><span>还没有对话。</span></div>';
+    list.innerHTML = html`<div class="empty-state small"><span>还没有对话。</span></div>`;
     return;
   }
-  list.innerHTML = chats.map((id, index) => {
+  list.innerHTML = html`${chats.map((id, index) => {
     const isActive = id === active ? " active" : "";
-    return `<button class="scene-chat${isActive}" data-scene-chat="${escapeAttr(id)}" type="button">
+    return html`<button class="scene-chat${isActive}" data-scene-chat="${id}" type="button">
       <span class="scene-chat-pin" aria-hidden="true"></span>
-      <span class="scene-chat-name">${escapeHtml(sceneChatLabel(id, index))}</span>
+      <span class="scene-chat-name">${sceneChatLabel(id, index)}</span>
     </button>`;
-  }).join("");
+  })}`;
 }
 
 function renderSpeakerSelect() {
@@ -301,10 +303,10 @@ function renderSpeakerSelect() {
   const names = new Map((state.characters || []).map((card) => [card.id, card.name]));
   const auto = group.speaker_strategy === "manual"
     ? ""
-    : '<option value="">自动选人</option>';
-  select.innerHTML = auto + members.map((id) =>
-    `<option value="${escapeAttr(id)}">${escapeHtml(names.get(id) || id)}</option>`,
-  ).join("");
+    : html`<option value="">自动选人</option>`;
+  select.innerHTML = html`${auto}${members.map((id) =>
+    html`<option value="${id}">${names.get(id) || id}</option>`,
+  )}`;
   select.value = state.sceneSpeakerId;
 }
 
@@ -645,16 +647,16 @@ function openNewSceneModal() {
     // 未绑定世界的场景也只显示未绑定角色，不把别的世界角色带进来。
     const cards = state.characters.filter((card) => (actorWorld.get(card.id) || null) === (world || null));
     picker.innerHTML = cards.length
-      ? cards.map((card) => `<label class="scene-cast-option">
-          <input type="checkbox" data-new-scene-cast value="${escapeAttr(card.id)}"${previous.has(card.id) ? " checked" : ""}>
-          <span>${escapeHtml(card.name)}</span>
-        </label>`).join("")
-      : '<div class="empty-state small"><span>这个世界还没有角色卡。换一个世界，或先把角色绑定到该世界。</span></div>';
+      ? html`${cards.map((card) => html`<label class="scene-cast-option">
+          <input type="checkbox" data-new-scene-cast value="${card.id}"${previous.has(card.id) ? " checked" : ""}>
+          <span>${card.name}</span>
+        </label>`)}`
+      : html`<div class="empty-state small"><span>这个世界还没有角色卡。换一个世界，或先把角色绑定到该世界。</span></div>`;
   };
   openModal({
     title: "新建场景",
     confirmText: "创建场景",
-    body: `<div class="scene-form">
+    body: html`<div class="scene-form">
       <div class="scene-form-row">
         <label class="field-input-label">模式
           <select class="field-input" id="newSceneMode">
@@ -663,7 +665,7 @@ function openNewSceneModal() {
           </select>
         </label>
         <label class="field-input-label">世界
-          <select class="field-input" id="newSceneWorld">${sceneWorldOptions(defaultWorld)}</select>
+          <select class="field-input" id="newSceneWorld">${trustedHtml(sceneWorldOptions(defaultWorld))}</select>
         </label>
       </div>
       <label class="field-input-label">场景名
@@ -981,10 +983,10 @@ function appendUserRow(text: string) {
   const userName = userDisplayName();
   const row = document.createElement("div");
   row.className = "msg user";
-  row.innerHTML = `<span class="msg-avatar avatar-fallback">${escapeHtml(firstChar(userName))}</span>
+  row.innerHTML = html`<span class="msg-avatar avatar-fallback">${firstChar(userName)}</span>
     <div class="msg-body">
-      <div class="msg-top"><span class="msg-name">${escapeHtml(userName)}</span><span class="msg-time">刚刚</span></div>
-      <div class="bubble"><span class="bubble-content">${formatMessage(text)}</span></div>
+      <div class="msg-top"><span class="msg-name">${userName}</span><span class="msg-time">刚刚</span></div>
+      <div class="bubble"><span class="bubble-content">${trustedHtml(formatMessage(text))}</span></div>
     </div>`;
   $("#messages").appendChild(row);
   scrollMessagesToBottom();
@@ -994,9 +996,9 @@ function appendUserRow(text: string) {
 function appendNarratorRow(text: string, anchor: HTMLElement | null, camera?: SceneCamera | null) {
   const row = document.createElement("div");
   row.className = "msg narrator";
-  row.innerHTML = `<div class="msg-body">
+  row.innerHTML = html`<div class="msg-body">
       <div class="msg-top"><span class="msg-name">旁白</span><span class="msg-time">刚刚</span></div>
-      ${cameraHtml(camera)}
+      ${trustedHtml(cameraHtml(camera))}
       <div class="bubble"><span class="bubble-content"></span></div>
     </div>`;
   const content = row.querySelector(".bubble-content");
@@ -1010,15 +1012,15 @@ function appendNarratorRow(text: string, anchor: HTMLElement | null, camera?: Sc
 
 function speakerAvatar(speaker: CharacterCard | null, fallback: string) {
   const url = speaker ? avatarUrl(speaker) : "";
-  const initial = escapeHtml(firstChar(speaker?.name || fallback || "角"));
-  if (!url) return `<span class="msg-avatar avatar-fallback">${initial}</span>`;
-  return `<img class="msg-avatar" src="${escapeAttr(url)}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
+  const initial = firstChar(speaker?.name || fallback || "角");
+  if (!url) return html`<span class="msg-avatar avatar-fallback">${initial}</span>`;
+  return html`<img class="msg-avatar" src="${url}" alt=""><span class="msg-avatar avatar-fallback" hidden>${initial}</span>`;
 }
 
 function appendSideSceneHeader(location: string) {
   const row = document.createElement("div");
   row.className = "scene-side-divider";
-  row.innerHTML = `<span>另一条线 · ${escapeHtml(location || "别处")} · 回去才看得到</span>`;
+  row.innerHTML = html`<span>另一条线 · ${location || "别处"} · 回去才看得到</span>`;
   $("#messages").appendChild(row);
   followStreamingScroll();
   return row;
@@ -1028,9 +1030,9 @@ function appendSpeakerStreaming(speaker: CharacterCard) {
   const row = document.createElement("div");
   row.className = "msg streaming";
   row.style.display = "none";
-  row.innerHTML = `${speakerAvatar(speaker, "角色")}
+  row.innerHTML = html`${speakerAvatar(speaker, "角色")}
     <div class="msg-body">
-      <div class="msg-top"><span class="msg-name">${escapeHtml(speaker?.name || "角色")}</span><span class="msg-reply" hidden></span><span class="msg-time">刚刚</span></div>
+      <div class="msg-top"><span class="msg-name">${speaker?.name || "角色"}</span><span class="msg-reply" hidden></span><span class="msg-time">刚刚</span></div>
       <div class="bubble" style="display:none"><span class="bubble-content"></span></div>
     </div>`;
   const container = $("#messages");
