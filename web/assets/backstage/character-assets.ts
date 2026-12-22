@@ -1,12 +1,12 @@
 // 后台角色详情「立绘」页签：主立绘、三视图、表情差分与其他参考图。
-import { apiUrl, escapeHtml, getJSON, toast, withToken } from "./core.ts";
+import { apiUrl, getJSON, html, toast, withToken } from "./core.ts";
 import { assetUrl } from "../shared.ts";
 import { imageFileToPng } from "./kit.ts";
 import { askConfirm } from "../dialog-overlay.ts";
 import { EVENTS } from "../events.ts";
 import type { CharacterAssetSummary } from "../app/types.ts";
 
-const esc = escapeHtml;
+const esc = (value: unknown) => String(value ?? "");
 
 const ASSET_KINDS: Array<{ key: string; label: string; hint: string }> = [
   { key: "portrait", label: "主立绘", hint: "全身立绘；新上传的一张会成为舞台右栏角色卡的当前展示图。" },
@@ -36,50 +36,50 @@ function byteLabel(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function assetCardHtml(asset: CharacterAssetSummary): string {
-  return `
-    <div class="bsx-asset-card" data-asset-id="${esc(asset.id)}">
-      <button class="bsx-asset-preview" type="button" data-asset-open="${esc(asset.id)}" title="点击放大查看">
-        <img src="${esc(assetUrlFor(asset))}" alt="${esc(asset.label || asset.kind)}">
+function assetCardHtml(asset: CharacterAssetSummary) {
+  return html`
+    <div class="bsx-asset-card" data-asset-id="${asset.id}">
+      <button class="bsx-asset-preview" type="button" data-asset-open="${asset.id}" title="点击放大查看">
+        <img src="${assetUrlFor(asset)}" alt="${asset.label || asset.kind}">
       </button>
       <div class="bsx-asset-meta">
-        <b>${esc(asset.label || asset.kind)}</b>
-        <small>${esc(byteLabel(asset.bytes))}</small>
+        <b>${asset.label || asset.kind}</b>
+        <small>${byteLabel(asset.bytes)}</small>
       </div>
       <div class="bsx-asset-actions">
-        <button class="bsx-btn danger" type="button" data-asset-delete="${esc(asset.id)}">删除</button>
+        <button class="bsx-btn danger" type="button" data-asset-delete="${asset.id}">删除</button>
       </div>
     </div>`;
 }
 
 function renderAssets(host: HTMLElement, state: AssetHostState) {
   if (state.loading) {
-    host.innerHTML = '<div class="bsx-loading">读取立绘资产…</div>';
+    host.innerHTML = html`<div class="bsx-loading">读取立绘资产…</div>`;
     return;
   }
   const sections = ASSET_KINDS.map((kind) => {
     const items = state.assets.filter((asset) => asset.kind === kind.key);
     const busy = state.uploading === kind.key;
-    return `
-      <section class="bsx-asset-section" data-asset-kind="${esc(kind.key)}">
+    return html`
+      <section class="bsx-asset-section" data-asset-kind="${kind.key}">
         <div class="bsx-detail-head">
           <div>
-            <h3>${esc(kind.label)}</h3>
-            <span class="sub">${esc(kind.hint)}${items.length ? ` · 已有 ${items.length} 张` : ""}</span>
+            <h3>${kind.label}</h3>
+            <span class="sub">${kind.hint}${items.length ? ` · 已有 ${items.length} 张` : ""}</span>
           </div>
           <div class="bsx-actions">
-            <button class="bsx-btn primary" type="button" data-asset-upload="${esc(kind.key)}"${busy ? " disabled" : ""}>${busy ? "上传中…" : "上传图片"}</button>
+            <button class="bsx-btn primary" type="button" data-asset-upload="${kind.key}"${busy ? " disabled" : ""}>${busy ? "上传中…" : "上传图片"}</button>
           </div>
         </div>
         <div class="bsx-asset-grid">
           ${items.length
-            ? items.map(assetCardHtml).join("")
-            : `<div class="bsx-asset-empty">还没有${esc(kind.label)}。点右上角上传 PNG/JPG/WebP，浏览器会转成 PNG 保存。</div>`}
+            ? items.map((asset) => assetCardHtml(asset))
+            : html`<div class="bsx-asset-empty">还没有${kind.label}。点右上角上传 PNG/JPG/WebP，浏览器会转成 PNG 保存。</div>`}
         </div>
-        <input type="file" accept="image/png,image/jpeg,image/webp" data-asset-input="${esc(kind.key)}" hidden>
+        <input type="file" accept="image/png,image/jpeg,image/webp" data-asset-input="${kind.key}" hidden>
       </section>`;
-  }).join("");
-  host.innerHTML = `
+  });
+  host.innerHTML = html`
     <p class="bsx-note" style="margin-bottom:12px">立绘资产独立于角色主头像保存，不会改角色卡文件；上传后在舞台右栏角色卡优先展示主立绘，三视图和表情差分可在后台随时查看。</p>
     ${sections}`;
 }
@@ -96,7 +96,7 @@ async function loadAssets(host: HTMLElement, state: AssetHostState) {
     renderAssets(host, state);
   } catch (err) {
     state.loading = false;
-    host.innerHTML = `<div class="bsx-detail">${esc(String(err instanceof Error ? err.message : err))}</div>`;
+    host.innerHTML = html`<div class="bsx-detail">${String(err instanceof Error ? err.message : err)}</div>`;
     toast("立绘资产读取失败", true);
   }
 }
@@ -159,10 +159,10 @@ function showLightbox(host: HTMLElement, asset: CharacterAssetSummary) {
   host.querySelector(".bsx-asset-lightbox")?.remove();
   const box = document.createElement("div");
   box.className = "bsx-asset-lightbox";
-  box.innerHTML = `
+  box.innerHTML = html`
     <button class="bsx-asset-lightbox-close" type="button" aria-label="关闭预览">×</button>
-    <img src="${esc(assetUrlFor(asset))}" alt="${esc(asset.label || asset.kind)}">
-    <span>${esc(asset.label || asset.kind)}</span>`;
+    <img src="${assetUrlFor(asset)}" alt="${asset.label || asset.kind}">
+    <span>${asset.label || asset.kind}</span>`;
   box.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     if (target.closest(".bsx-asset-lightbox-close") || target === box) box.remove();
