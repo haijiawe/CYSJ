@@ -2,7 +2,7 @@ import { EVENTS } from "../events.ts";
 // C 版「星图指挥舱」外壳交互：左轨导航、顶部预设、右侧概览卡片、底部动作条与命令面板。
 // 只增强既有工作台的入口与布局，不接管聊天/会话/后台原有业务逻辑。
 import { $, $$ } from "./dom.ts";
-import { toast } from "./api.ts";
+import { html, toast } from "./api.ts";
 import { EXPRESSION_STYLES, expressionStyleLabel, getExpressionStyle, setExpressionStyle } from "./expressions.ts";
 import { setCast } from "./shell.ts";
 import { openCapabilityGuide } from "./capabilities.ts";
@@ -276,9 +276,9 @@ function renderPalette(filter = "") {
   const items = DECK_COMMANDS.filter((c) => !q || `${c.label} ${c.hint} ${c.group}`.toLowerCase().includes(q));
   const count = $("#deckPaletteCount");
   if (count) count.textContent = `${items.length} 项`;
-  list.innerHTML = items.length
-    ? items.map((c, i) => `<button type="button" class="deck-palette-item" id="deck-cmd-${i}" role="option" aria-selected="false" data-deck-cmd="${DECK_COMMANDS.indexOf(c)}"><span class="dpi-ic" aria-hidden="true">⌘</span><span class="dpi-text"><b>${c.label}</b><span>${c.hint}</span></span><span class="dpi-group">${c.group}</span></button>`).join("")
-    : `<div class="deck-palette-empty">没有匹配的命令</div>`;
+  list.innerHTML = html`${items.length
+    ? items.map((c, i) => html`<button type="button" class="deck-palette-item" id="deck-cmd-${i}" role="option" aria-selected="false" data-deck-cmd="${DECK_COMMANDS.indexOf(c)}"><span class="dpi-ic" aria-hidden="true">⌘</span><span class="dpi-text"><b>${c.label}</b><span>${c.hint}</span></span><span class="dpi-group">${c.group}</span></button>`)
+    : html`<div class="deck-palette-empty">没有匹配的命令</div>`}`;
   $$<HTMLElement>(".deck-palette-item", list).forEach((btn, i) => {
     btn.addEventListener("click", () => {
       const command = DECK_COMMANDS[Number(btn.dataset.deckCmd)];
@@ -328,8 +328,8 @@ function copyChips(fromSelector: string, to: HTMLElement | null, limit = 6) {
     return;
   }
   const chips = Array.from(source.children).map((el) => el.textContent?.trim() || "").filter(Boolean).slice(0, limit);
-  const html = chips.map((text) => `<span class="dk-chip">${text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch] || ch))}</span>`).join("");
-  if (to.innerHTML !== html) to.innerHTML = html;
+  const markup = html`${chips.map((text) => html`<span class="dk-chip">${text}</span>`)}`;
+  if (to.innerHTML !== String(markup)) to.innerHTML = markup;
 }
 
 let syncQueued = false;
@@ -383,8 +383,8 @@ function syncDeck() {
       .slice(0, 3);
     const extra = readText("#scenePlace", "") === "未设置场景" ? [] : ["状态已注入"];
     const list = [...names, ...extra];
-    const html = list.map((text) => `<span class="dk-chip">${text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch] || ch))}</span>`).join("");
-    if (sceneChips.innerHTML !== html) sceneChips.innerHTML = html;
+    const markup = html`${list.map((text) => html`<span class="dk-chip">${text}</span>`)}`;
+    if (sceneChips.innerHTML !== String(markup)) sceneChips.innerHTML = markup;
   }
   copyChips("#worldChips", document.getElementById("deckWorldChips"));
 }
