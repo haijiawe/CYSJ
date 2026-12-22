@@ -26,12 +26,6 @@ let pendingPrevious: CreatorDraft | null = null;
 let draftSeq = 0;
 let adoptedCount = 0;
 let openedFromAgent = false;
-let novelText = "";
-let novelName = "";
-let novelProjectId = "";
-let threadBeforeProjects: string | null = null;
-let threadBeforeProjectsScroll = 0;
-let novelProjectsRequestSeq = 0;
 const drafts = new Map<number, CreatorCardData>();
 const contextOn = { scene: true, cast: true, recent: true };
 
@@ -272,17 +266,17 @@ async function generate(brief: string, previous: CreatorDraft | null = null) {
   }
   let text = String(brief || "").trim();
   if (activeKind() === "novel") {
-    if (novelText.trim().length < 200) {
+    if (getNovelText().trim().length < 200) {
       $("#creatorBrief")?.focus();
       toast("先选择一个 TXT/MD 章节文件，正文至少 200 字", true);
       return;
     }
-    if (novelText.trim().length > 30000) {
+    if (getNovelText().trim().length > 30000) {
       $("#creatorBrief")?.focus();
       toast("单次拆解只读一章：正文超过 3 万字，请先点「整本索引」，再从章节列表选一章", true);
       return;
     }
-    if (!text) text = novelName || "小说导入";
+    if (!text) text = getNovelName() || "小说导入";
   } else if (!text) {
     $("#creatorBrief")?.focus();
     return;
@@ -297,7 +291,7 @@ async function generate(brief: string, previous: CreatorDraft | null = null) {
       constraints: { language: "zh", max_words: activeKind() === "ensemble" ? 1200 : activeKind() === "novel" ? 4000 : 220 },
     };
     if (activeKind() === "novel") {
-      payload.novel = novelText;
+      payload.novel = getNovelText();
       payload.title = text;
     }
     if (previous) payload.previous = previous;
@@ -311,178 +305,25 @@ async function generate(brief: string, previous: CreatorDraft | null = null) {
   }
 }
 
-async function indexNovelBook() {
-  const text = novelText.trim();
-  if (text.length < 200) {
-    toast("先选择或粘贴小说正文，至少 200 字", true);
-    return;
-  }
-  const title = novelName || String($("#creatorBrief")?.value || "").trim() || "未命名小说";
-  const thread = $("#creatorThread");
-  const button = $("#creatorNovelIndex") as HTMLButtonElement | null;
-  if (button) button.disabled = true;
-  if (thread) thread.innerHTML = html`<div class="draft-raw">正在拆章并建立原文索引…</div>`;
-  try {
-    const result = await postJSON("api/creator/novel/books/index", { title, novel: novelText });
-    if (thread) thread.innerHTML = trustedHtml(novelBookIndexHtml(result));
-    const meta = $("#creatorNovelMeta");
-    if (meta) meta.textContent = `${title} · ${novelText.length} 字 · 已索引 ${result.chapter_count || 0} 章`;
-    toast(`已索引 ${result.chapter_count || 0} 章，可点章节载入拆解或全文搜索`);
-  } catch (err: unknown) {
-    if (thread) thread.innerHTML = html`<div class="draft-raw">整本索引失败：${errorMessage(err)}</div>`;
-    toast(`整本索引失败：${errorMessage(err)}`, true);
-  } finally {
-    if (button) button.disabled = false;
-  }
-}
-
-async function openNovelSource(hash: string) {
-  if (!hash) return;
-  try {
-    const source = await getJSON(`api/creator/novel/sources/${encodeURIComponent(hash)}`);
-    const content = String(source.content || "").replace(/\r\n/g, "\n");
-    if (!content.trim()) throw new Error("章节正文为空");
-    if (content.length > 30000) throw new Error("这一章超过 3 万字，请重新建立整本索引后再选章");
-    novelText = content;
-    novelName = String(source.chapter_title || source.title || "小说章节");
-    const meta = $("#creatorNovelMeta");
-    if (meta) {
-      meta.textContent = `${novelName} · ${novelText.length} 字${source.chapter_index ? ` · 第 ${source.chapter_index} 章` : ""}`;
-      meta.classList.add("ready");
-    }
-    const brief = $("#creatorBrief");
-    if (brief && !brief.value.trim()) brief.value = novelName;
-    toast(`已载入「${novelName}」，点「拆这一章」开始拆解`);
-  } catch (err: unknown) {
-    toast(`载入章节失败：${errorMessage(err)}`, true);
-  }
-}
-
-async function searchNovelProjects(rawQuery: unknown) {
-  const query = String(rawQuery || "").trim();
-  if (!query) {
-    await showNovelProjects();
-    return;
-  }
-  const rows = $("#novelProjectRows");
-  if (!rows) return;
-  rows.innerHTML = html`<div class="draft-raw">搜索中…</div>`;
-  try {
-    const response = await getJSON(`api/creator/novel/search?q=${encodeURIComponent(query)}`);
-    const results = Array.isArray(response?.results) ? response.results : [];
-    rows.innerHTML = trustedHtml(novelSearchRows(results));
-    const count = $("#novelProjectCount");
-    if (count) count.textContent = `搜索「${query}」· ${results.length} 条`;
-  } catch (err: unknown) {
-    rows.innerHTML = html`<div class="draft-raw">搜索失败：${errorMessage(err)}</div>`;
-  }
-}
-
 import { createCreatorWorkspace } from "./creator-workspace.ts";
 const creatorWorkspace = createCreatorWorkspace();
 const loadAgentDrafts = creatorWorkspace.loadAgentDrafts;
 const openAgentDraftFile = creatorWorkspace.openAgentDraftFile;
-async function showNovelProjects() {
-  const thread = $("#creatorThread");
-  if (!thread) return;
-  const requestSeq = ++novelProjectsRequestSeq;
-  let projects = [];
-  try {
-    const response = await getJSON("api/creator/novel/projects");
-    projects = Array.isArray(response?.projects) ? response.projects : [];
-  } catch (err: unknown) {
-    toast(`草稿箱读不出来：${errorMessage(err)}`, true);
-    return;
-  }
-  if (requestSeq !== novelProjectsRequestSeq || kind !== "novel") return;
-  if (!thread.querySelector(".novel-preview")) {
-    threadBeforeProjects = thread.innerHTML;
-    threadBeforeProjectsScroll = thread.scrollTop;
-  }
-  thread.innerHTML = html`<div class="novel-preview"><div class="novel-section-head">小说草稿箱<span id="novelProjectCount">${projects.length} 本</span></div>
-    <p class="creator-note">这里保存的是导入草稿和章节记录；点一本继续改，或从第一章开始追加下一章。</p>
-    <div class="novel-search">
-      <input id="novelProjectSearch" type="search" placeholder="搜书名、角色、场景、世界书…" autocomplete="off">
-      <button type="button" data-novel-search>搜</button>
-    </div>
-    <div class="novel-projects" id="novelProjectRows">${trustedHtml(novelProjectRows(projects))}</div>
-    <div class="novel-section-head">Agent 草稿<span id="agentDraftCount">读取中…</span></div>
-    <p class="creator-note">Agent 和「考证」写下的文件都在工作区；点目录进入，点文件预览。这里只读，不会改项目资产。</p>
-    <div class="agent-drafts" id="agentDraftList"><div class="draft-raw">读取工作区…</div></div>
-    <div class="agent-draft-preview" id="agentDraftPreview" hidden></div></div>`;
-  await loadAgentDrafts(".");
-}
-
-async function openNovelProject(id: string) {
-  if (!id) return;
-  try {
-    const project = await getJSON(`api/creator/novel/projects/${encodeURIComponent(id)}`);
-    if (!project?.draft) throw new Error("项目没有草稿");
-    switchKind("novel");
-    const thread = $("#creatorThread");
-    if (thread) thread.innerHTML = "";
-    appendCard({ kind: "novel", draft: project.draft }, project.title || "", "", {
-      projectId: project.id || id,
-      persist: false,
-      ignoredReviewKeys: Object.entries(project.review_state || {})
-        .filter(([, status]) => status === "ignored")
-        .map(([key]) => key),
-      acceptedReviewKeys: Object.entries(project.review_state || {})
-        .filter(([, status]) => status === "accepted")
-        .map(([key]) => key),
-    });
-    novelProjectId = project.id || id;
-    renderNovelVersions(project);
-    renderNovelUndo(project);
-    toast(`已打开「${project.title || "小说草稿"}」`);
-  } catch (err: unknown) {
-    toast(`打开小说草稿失败：${errorMessage(err)}`, true);
-  }
-}
-
-async function persistNovelProject(data: CreatorCardData, note = "导入", adoptedWorld = "") {
-  if (!data?.draft) return null;
-  try {
-    const payload: { draft: CreatorDraft; note: string; review_state: Record<string, string>; id?: string; adopted_world?: string } = {
-      draft: data.draft,
-      note,
-      review_state: novelReviewStatePayload(data.ignoredReviewKeys, data.acceptedReviewKeys),
-    };
-    if (data.projectId) payload.id = data.projectId;
-    if (adoptedWorld) payload.adopted_world = adoptedWorld;
-    const saved = await postJSON("api/creator/novel/projects", payload);
-    if (saved?.id) {
-      data.projectId = saved.id;
-      novelProjectId = saved.id;
-    }
-    return saved;
-  } catch (err: unknown) {
-    console.warn("小说草稿持久化失败", err);
-    return null;
-  }
-}
-
-async function remixNovel(data: CreatorCardData, instruction: string) {
-  if (!data?.draft) return;
-  setBusy(true);
-  try {
-    toast("按你的要求改一版，原稿不会覆盖…");
-    const response = await postJSON("api/creator/novel/remix", {
-      draft: data.draft,
-      instruction,
-    });
-    appendCard(response, instruction, `改编：${instruction}`, {
-      projectId: data.projectId || "",
-      ignoredReviewKeys: data.ignoredReviewKeys || [],
-      acceptedReviewKeys: data.acceptedReviewKeys || [],
-    });
-  } catch (err: unknown) {
-    toast(`改编没写成：${errorMessage(err)}`, true);
-  } finally {
-    setBusy(false);
-  }
-}
-
+import { createCreatorNovelSource } from "./creator-novel-source.ts";
+import { createCreatorNovelProjects } from "./creator-novel-projects.ts";
+const creatorNovelSource = createCreatorNovelSource();
+const { indexNovelBook, openNovelSource, setNovelFile, clearNovelFile, getNovelText, getNovelName } = creatorNovelSource;
+const creatorNovelProjects = createCreatorNovelProjects({
+  getKind: () => kind,
+  appendCard,
+  switchKind,
+  loadAgentDrafts,
+  closeCreator,
+  loadCharacters,
+  loadSceneCatalog,
+  openScene,
+});
+const { showNovelProjects, searchNovelProjects, openNovelProject, persistNovelProject, remixNovel, adoptNovel } = creatorNovelProjects;
 async function adopt(id: string, button: HTMLButtonElement) {
   const data = drafts.get(Number(id));
   if (!data?.draft) return;
@@ -505,50 +346,9 @@ async function adopt(id: string, button: HTMLButtonElement) {
   }
 }
 
-async function adoptNovel(data: CreatorCardData, { targetWorld = "" }: { targetWorld?: string } = {}) {
-  const draft = data?.draft;
-  const issues = checkNovel(draft);
-  if (issues.length) throw new Error(`先修好：${issues[0]}`);
-  if (data && !data.projectId && data.persistPromise) await data.persistPromise;
-  if (data && !data.projectId) await persistNovelProject(data, "导入");
-  const payload: { draft: CreatorDraft; target_world?: string; project_id?: string } = { draft };
-  if (targetWorld) payload.target_world = targetWorld;
-  if (data?.projectId) payload.project_id = data.projectId;
-  const result = await postJSON<CreatorAdoptResult>("api/creator/novel/adopt", payload);
-  const world = result.world || draft?.world?.book_name || "";
-  const scenes: CreatorSceneResult[] = Array.isArray(result.scenes) ? result.scenes : [];
-  const characters: CreatorCharacterResult[] = Array.isArray(result.characters) ? result.characters : [];
-  const starterId = result.starter || scenes.find((scene: CreatorSceneResult) => scene?.starter)?.id || "";
-  closeCreator();
-  const starter = starterId ? scenes.find((scene: CreatorSceneResult) => scene.id === starterId) : null;
-  const action = result.append ? `已追加第 ${result.chapter_index || ""} 章到` : "已写入";
-  toast(`${action}「${world}」：${characters.length} 位角色 · ${scenes.length} 个场景${starter ? ` · 从「${starter.name}」开始` : ""}`);
-  if (world) {
-    state.activeWorld = world;
-    localStorage.setItem("Dimworld.world", world);
-  }
-  if (data) {
-    data.projectId = data.projectId || result.project_id || "";
-    await persistNovelProject(data, result.append ? `采用第 ${result.chapter_index || ""} 章` : "采用", world);
-  }
-  await loadCharacters().catch((err: unknown) => console.warn("刷新角色失败", err));
-  await loadSceneCatalog().catch((err: unknown) => console.warn("刷新场景失败", err));
-  const first = (starterId && (state.scenes || []).find((scene) => scene.group?.id === starterId))
-    || (state.scenes || []).find((scene) => scene.worldId === world)
-    || (state.scenes || []).find((scene) => scene.type === "group" && scenes.some((item: CreatorSceneResult) => item.id === scene.group?.id));
-  if (first) await openScene(first.id);
-}
-
 function switchKind(next: string) {
   kind = next;
-  const thread = $("#creatorThread");
-  if (thread && next !== "novel" && thread.querySelector(".novel-preview")) {
-    thread.innerHTML = trustedHtml(threadBeforeProjects || "");
-    thread.scrollTop = threadBeforeProjectsScroll;
-    threadBeforeProjects = null;
-    threadBeforeProjectsScroll = 0;
-    novelProjectsRequestSeq += 1;
-  }
+  if (next !== "novel") creatorNovelProjects.restoreThreadIfLeaving();
   const researchMode = next === "research";
   document.querySelectorAll("#creatorTabs [data-kind]").forEach((button) => {
     const on = button.dataset.kind === next;
@@ -606,50 +406,27 @@ function switchKind(next: string) {
   }
 }
 
-function setNovelFile(file: File) {
-  if (!file) return;
-  if (file.size > 8 * 1024 * 1024) {
-    toast("文件太大：单次导入请控制在 8 MB 以内", true);
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    novelText = String(reader.result || "").replace(/\r\n/g, "\n");
-    if (novelText.length > 2000000) {
-      novelText = "";
-      const meta = $("#creatorNovelMeta");
-      if (meta) meta.textContent = "整本超过 200 万字，请按卷拆成多个文件";
-      toast("整本超过 200 万字，请按卷拆成多个文件", true);
-      return;
-    }
-    novelName = file.name.replace(/\.(txt|md|markdown)$/i, "") || "小说章节";
-    const meta = $("#creatorNovelMeta");
-    if (meta) {
-      meta.textContent = novelText.length > 30000
-        ? `${file.name} · ${novelText.length} 字 · 点「整本索引」拆章`
-        : `${file.name} · ${novelText.length} 字`;
-      meta.classList.add("ready");
-    }
-    const brief = $("#creatorBrief");
-    if (brief && !brief.value.trim()) brief.value = novelName;
-    toast(`已载入：${file.name}`);
-  };
-  reader.onerror = () => toast("文件读取失败，换一个 UTF-8 的 TXT/MD 再试", true);
-  reader.readAsText(file, "utf-8");
-}
-
-function clearNovelFile() {
-  novelText = "";
-  novelName = "";
-  const input = $("#creatorNovelFile");
-  if (input) input.value = "";
-  const meta = $("#creatorNovelMeta");
-  if (meta) {
-    meta.textContent = "TXT / MD · 单章 3 万字以内 · 整本可索引";
-    meta.classList.remove("ready");
-  }
-}
-
+import { createCreatorThreadActions } from "./creator-thread-actions.ts";
+const creatorThreadActions = createCreatorThreadActions({
+  ensembleTemplates: ENSEMBLE_TEMPLATES,
+  closeCreator,
+  openStarterLibrary,
+  loadAgentDrafts,
+  getWorkspacePath: () => creatorWorkspace.path,
+  openAgentDraftFile,
+  searchNovelProjects,
+  drafts,
+  cardHtml,
+  persistNovelProject,
+  remixNovel: (data, instruction) => remixNovel(data, instruction),
+  getProjectId: () => creatorNovelProjects.getProjectId(),
+  openNovelProject,
+  openNovelSource,
+  adopt,
+  generate: (brief) => generate(brief),
+  setPendingPrevious: (draft) => { pendingPrevious = draft; },
+  getLastBrief: () => last?.brief || "",
+});
 export function initCreator() {
   document.addEventListener(EVENTS.openCreator, (event) => {
     const detail = event.detail || {};
@@ -723,216 +500,7 @@ export function initCreator() {
     event.preventDefault();
     searchNovelProjects((event.target as HTMLInputElement).value).catch((err: unknown) => toast(errorMessage(err), true));
   });
-  $("#creatorThread")?.addEventListener("click", async (event: MouseEvent) => {
-    const libraryButton = (event.target as HTMLElement).closest<HTMLElement>("[data-open-library]");
-    if (libraryButton) {
-      closeCreator();
-      openStarterLibrary(libraryButton.dataset.openLibrary === "templates" ? "templates" : "worlds");
-      return;
-    }
-    const template = (event.target as HTMLElement).closest<HTMLElement>("[data-ensemble-template]");
-    if (template) {
-      const prompt = ENSEMBLE_TEMPLATES[template.dataset.ensembleTemplate || ""];
-      if (prompt) {
-        const brief = $("#creatorBrief") as HTMLTextAreaElement | null;
-        if (brief) {
-          brief.value = prompt;
-          brief.focus();
-        }
-        document.querySelectorAll<HTMLElement>("[data-ensemble-template]").forEach((button) => {
-          button.classList.toggle("on", button === template);
-        });
-        const hint = $("#creatorHint");
-        if (hint) hint.textContent = "模板已填入 · 可直接生成，也可先修改";
-      }
-      return;
-    }
-    const upButton = (event.target as HTMLElement).closest("[data-agent-up]");
-    if (upButton) {
-      await loadAgentDrafts(workspaceParent(creatorWorkspace.path));
-      return;
-    }
-    const dirButton = (event.target as HTMLElement).closest("[data-agent-dir]");
-    if (dirButton) {
-      await loadAgentDrafts(dirButton.dataset.agentDir || ".");
-      return;
-    }
-    const fileButton = (event.target as HTMLElement).closest("[data-agent-file]");
-    if (fileButton) {
-      await openAgentDraftFile(fileButton.dataset.agentFile || "");
-      return;
-    }
-    if ((event.target as HTMLElement).closest("[data-agent-preview-close]")) {
-      const preview = $("#agentDraftPreview");
-      if (preview) {
-        preview.hidden = true;
-        preview.innerHTML = "";
-      }
-      return;
-    }
-    const searchButton = (event.target as HTMLElement).closest("[data-novel-search]");
-    if (searchButton) {
-      await searchNovelProjects($("#novelProjectSearch")?.value || "");
-      return;
-    }
-    const appendButton = (event.target as HTMLElement).closest("[data-adopt-append]");
-    if (appendButton) {
-      const appendId = appendButton.dataset.adoptAppend;
-      return;
-    }
-    const adoptButton = (event.target as HTMLElement).closest("[data-adopt]");
-    if (adoptButton) {
-      const adoptId = adoptButton.dataset.adopt;
-      return;
-    }
-    const acceptReviewButton = (event.target as HTMLElement).closest("[data-review-accept]");
-    if (acceptReviewButton) {
-      const id = Number(acceptReviewButton.dataset.reviewAccept);
-      const data = drafts.get(id);
-      const key = acceptReviewButton.dataset.reviewKey || "";
-      if (!data?.draft || !key) return;
-      const accepted = new Set(Array.isArray(data.acceptedReviewKeys) ? data.acceptedReviewKeys : []);
-      if (accepted.has(key)) accepted.delete(key);
-      else accepted.add(key);
-      data.acceptedReviewKeys = [...accepted];
-      data.ignoredReviewKeys = (Array.isArray(data.ignoredReviewKeys) ? data.ignoredReviewKeys : []).filter((item) => item !== key);
-      const card = acceptReviewButton.closest(".draft-card");
-      if (card) card.outerHTML = cardHtml(id, data);
-      await persistNovelProject(data, "审稿状态");
-      return;
-    }
-    const ignoreReviewButton = (event.target as HTMLElement).closest("[data-review-ignore]");
-    if (ignoreReviewButton) {
-      const id = Number(ignoreReviewButton.dataset.reviewIgnore);
-      const data = drafts.get(id);
-      const key = ignoreReviewButton.dataset.reviewKey || "";
-      if (!data?.draft || !key) return;
-      const ignored = new Set(Array.isArray(data.ignoredReviewKeys) ? data.ignoredReviewKeys : []);
-      if (ignored.has(key)) ignored.delete(key);
-      else ignored.add(key);
-      data.ignoredReviewKeys = [...ignored];
-      if (ignored.has(key)) {
-        data.acceptedReviewKeys = (Array.isArray(data.acceptedReviewKeys) ? data.acceptedReviewKeys : []).filter((item) => item !== key);
-      }
-      const card = ignoreReviewButton.closest(".draft-card");
-      if (card) card.outerHTML = cardHtml(id, data);
-      await persistNovelProject(data, "审稿状态");
-      return;
-    }
-    const fixReviewButton = (event.target as HTMLElement).closest("[data-fix-selected]");
-    if (fixReviewButton) {
-      const id = Number(fixReviewButton.dataset.fixSelected);
-      const data = drafts.get(id);
-      if (!data?.draft) return;
-      const card = fixReviewButton.closest(".draft-card");
-      const picked = [...(card?.querySelectorAll("[data-review-pick]:checked") || [])]
-        .map((box) => Number(box.dataset.reviewIndex))
-        .filter((index) => Number.isInteger(index) && index >= 0);
-      if (!picked.length) {
-        toast("先勾选要修的审稿问题", true);
-        return;
-      }
-      const review = novelReview(data.draft);
-      const lines = picked
-        .filter((index) => review[index])
-        .map((index) => {
-          const issue = review[index];
-          const target = [issue.target_type, issue.target_id, issue.field]
-            .filter(Boolean)
-            .join(" / ");
-          return `${index + 1}. ${target ? `[${target}] ` : ""}${issue.detail}${issue.evidence ? `（依据：${issue.evidence}）` : ""}${issue.fix ? `（建议：${issue.fix}）` : ""}`;
-        });
-      const instruction = `只修下面这些审稿问题，其他世界书、角色、场景、大纲和开局包保持不变；不要新增原文没有的事实，也不要重写没有问题的部分。\n${lines.join("\n")}\n输出完整 JSON。`;
-      await remixNovel(data, instruction);
-      return;
-    }
-    const undoButton = (event.target as HTMLElement).closest("[data-undo-project]");
-    if (undoButton) {
-      const projectId = undoButton.dataset.undoProject || novelProjectId;
-      const label = undoButton.dataset.undoLabel || "最后一章";
-      const index = undoButton.dataset.undoIndex;
-      const count = Number(undoButton.dataset.undoCount || 1);
-      if (!projectId) return;
-      if (!(await askConfirm(`撤销到「${label}」之前？将回退 ${count} 章，删除这些章节采用时新增的场景和角色，不能撤销。`, { title: "撤销章节", confirmLabel: "撤销" }))) return;
-      try {
-        (undoButton as HTMLButtonElement).disabled = true;
-        const body = index ? { chapter_index: Number(index) } : {};
-        const result = await postJSON(
-          `api/creator/novel/projects/${encodeURIComponent(projectId)}/undo`,
-          body,
-        );
-        toast(`已回退 ${result.undone_chapters?.length ?? 1} 章，还剩 ${result.remaining_chapters ?? 0} 章`);
-        await openNovelProject(projectId);
-      } catch (err: unknown) {
-        (undoButton as HTMLButtonElement).disabled = false;
-        toast(`撤销失败：${errorMessage(err)}`, true);
-      }
-      return;
-    }
-    const restoreButton = (event.target as HTMLElement).closest("[data-restore-version]");
-    if (restoreButton) {
-      const projectId = restoreButton.dataset.restoreProject || novelProjectId;
-      if (!projectId) return;
-      if (!(await askConfirm("回滚到这个版本？当前草稿会先自动保存成一版。", { title: "回滚版本", confirmLabel: "回滚" }))) return;
-      try {
-        await postJSON(`api/creator/novel/projects/${encodeURIComponent(projectId)}/restore`, {
-          version: Number(restoreButton.dataset.restoreVersion),
-        });
-        toast("已回滚到选中版本");
-        await openNovelProject(projectId);
-      } catch (err: unknown) {
-        toast(`回滚失败：${errorMessage(err)}`, true);
-      }
-      return;
-    }
-    const openSourceButton = (event.target as HTMLElement).closest("[data-open-source]");
-    if (openSourceButton) {
-      await openNovelSource(openSourceButton.dataset.openSource || "");
-      return;
-    }
-    const openProjectButton = (event.target as HTMLElement).closest("[data-open-project]");
-    if (openProjectButton) {
-      await openNovelProject(openProjectButton.dataset.openProject || "");
-      return;
-    }
-    const remixButton = (event.target as HTMLElement).closest("[data-remix]");
-    if (remixButton) {
-      const data = drafts.get(Number(remixButton.dataset.remix));
-      if (!data?.draft) return;
-      const instruction = await askText({
-        title: "按我的要求改",
-        message: "你想怎么改？例如：把大纲改成我穿越到三国，自带皇帝系统；其他角色和世界保留。",
-        placeholder: "描述修改方向",
-        multiline: true,
-        confirmLabel: "开始改",
-      });
-      if (instruction?.trim()) await remixNovel(data, instruction.trim());
-      return;
-    }
-    const revise = (event.target as HTMLElement).closest("[data-revise]");
-    if (revise) {
-      const data = drafts.get(Number(revise.dataset.revise));
-      if (!data) return;
-      pendingPrevious = data.draft;
-      const brief = $("#creatorBrief");
-      if (brief) {
-        const issues = data.issues || [];
-        brief.value = issues.length
-          ? `在上一版基础上修复：${issues.join("；")}。保持未提到的字段不变。`
-          : "在上一版基础上改：";
-        brief.focus();
-        brief.setSelectionRange(brief.value.length, brief.value.length);
-      }
-      return;
-    }
-    const again = (event.target as HTMLElement).closest("[data-again]");
-    if (again) {
-      const data = drafts.get(Number(again.dataset.again));
-      const base = data?.brief || last?.brief || "";
-      pendingPrevious = null;
-      generate(base ? `${base}\n换一个方向，不要重复上一版。` : "换一个方向，不要重复上一版。");
-    }
-  });
+  $("#creatorThread")?.addEventListener("click", creatorThreadActions.handleCreatorThreadClick);
   document.addEventListener(EVENTS.chatLoaded, renderChips);
   renderChips();
 }
