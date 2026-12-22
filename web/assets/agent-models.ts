@@ -9,6 +9,8 @@ import {
   deleteJSON,
   errorMessage,
   escapeHtml,
+  html,
+  trustedHtml,
   getJSON,
   postJSON,
   putJSON,
@@ -519,10 +521,10 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
 ];
 
 function providerPresetButtonsHtml(selected = "") {
-  return PROVIDER_PRESETS.map((preset) => `<button class="provider-preset${preset.id === selected ? " is-on" : ""}" type="button" data-provider-preset="${escapeHtml(preset.id)}" title="${escapeHtml(preset.base_url)}">
-    <b>${escapeHtml(preset.name)}</b>
-    <small>${escapeHtml(preset.note)}</small>
-  </button>`).join("");
+  return html`${PROVIDER_PRESETS.map((preset) => html`<button class="provider-preset${preset.id === selected ? " is-on" : ""}" type="button" data-provider-preset="${preset.id}" title="${preset.base_url}">
+    <b>${preset.name}</b>
+    <small>${preset.note}</small>
+  </button>`)}`;
 }
 
 function matchedProviderPreset(draft: ProviderDraft | null) {
@@ -579,19 +581,19 @@ function providerModelPrefix(providerId: string) {
 
 function providerCardHtml(provider: ProviderView) {
   const key = provider.has_key
-    ? `<span class="provider-state is-ok">密钥已存</span>`
-    : `<span class="provider-state is-warn">缺密钥</span>`;
-  return `<article class="provider-card" role="listitem" data-provider-card="${escapeHtml(provider.id)}">
+    ? html`<span class="provider-state is-ok">密钥已存</span>`
+    : html`<span class="provider-state is-warn">缺密钥</span>`;
+  return html`<article class="provider-card" role="listitem" data-provider-card="${provider.id}">
     <div class="provider-card-main">
       <div class="provider-card-title">
-        <b>${escapeHtml(provider.name)}</b>
-        <span class="provider-protocol">${escapeHtml(providerProtocolLabel(provider.protocol))}</span>
+        <b>${provider.name}</b>
+        <span class="provider-protocol">${providerProtocolLabel(provider.protocol)}</span>
         ${key}
       </div>
-      <p class="provider-card-meta"><span>${escapeHtml(`${provider.id}/…`)}</span><span>${provider.model_count} 个模型</span></p>
-      <p class="provider-card-base">${escapeHtml(provider.base_url || "未填 Base URL")}</p>
+      <p class="provider-card-meta"><span>${provider.id}/…</span><span>${provider.model_count} 个模型</span></p>
+      <p class="provider-card-base">${provider.base_url || "未填 Base URL"}</p>
     </div>
-    <button class="btn small" type="button" data-provider-edit="${escapeHtml(provider.id)}">编辑</button>
+    <button class="btn small" type="button" data-provider-edit="${provider.id}">编辑</button>
   </article>`;
 }
 
@@ -599,15 +601,15 @@ function renderProviders() {
   if (!el.modelProviderList) return;
   const data = state.providers;
   if (!data) {
-    el.modelProviderList.innerHTML = `<p class="provider-empty">没有读到服务商列表。服务端可能还是旧版本。</p>`;
+    el.modelProviderList.innerHTML = html`<p class="provider-empty">没有读到服务商列表。服务端可能还是旧版本。</p>`;
     if (el.modelProviderAdd) el.modelProviderAdd.hidden = true;
     return;
   }
   if (el.modelProviderAdd) el.modelProviderAdd.hidden = Boolean(state.providerEditing);
   const custom = data.providers;
   el.modelProviderList.innerHTML = custom.length
-    ? custom.map((item) => providerCardHtml(item)).join("")
-    : `<div class="provider-empty-wrap">
+    ? html`${custom.map((item) => providerCardHtml(item))}`
+    : html`<div class="provider-empty-wrap">
         <p class="provider-empty">还没有添加平台服务商。选一个常用平台填入 API Key 就能接入，也可以点下面“添加服务商”自定义。</p>
         <div class="provider-preset-grid provider-preset-grid-empty" role="group" aria-label="常用模型平台">${providerPresetButtonsHtml()}</div>
       </div>`;
@@ -650,11 +652,11 @@ function renderProviders() {
 
 function providerModelRowHtml(model: ProviderModelDraft, index: number) {
   const levels = (model.reasoning_levels || []).join(", ");
-  return `<div class="provider-model-row" data-provider-model-row="${index}">
-    <input data-provider-model-field="id" value="${escapeHtml(model.id)}" placeholder="模型 id" autocomplete="off" spellcheck="false" aria-label="模型 id">
-    <input data-provider-model-field="display_name" value="${escapeHtml(model.display_name || "")}" placeholder="显示名" autocomplete="off" spellcheck="false" aria-label="显示名">
+  return html`<div class="provider-model-row" data-provider-model-row="${index}">
+    <input data-provider-model-field="id" value="${model.id}" placeholder="模型 id" autocomplete="off" spellcheck="false" aria-label="模型 id">
+    <input data-provider-model-field="display_name" value="${model.display_name || ""}" placeholder="显示名" autocomplete="off" spellcheck="false" aria-label="显示名">
     <input data-provider-model-field="context_length" value="${model.context_length ? String(model.context_length) : ""}" placeholder="上下文" inputmode="numeric" aria-label="上下文">
-    <input data-provider-model-field="reasoning_levels" value="${escapeHtml(levels)}" placeholder="思考档位 low, high" autocomplete="off" spellcheck="false" aria-label="思考档位">
+    <input data-provider-model-field="reasoning_levels" value="${levels}" placeholder="思考档位 low, high" autocomplete="off" spellcheck="false" aria-label="思考档位">
     <label class="provider-model-tool"><input data-provider-model-field="tool_call" type="checkbox"${model.tool_call ? " checked" : ""}> 工具</label>
     <button class="provider-model-remove" type="button" data-provider-model-remove="${index}" aria-label="移除模型">×</button>
   </div>`;
@@ -664,8 +666,8 @@ function renderProviderModels() {
   if (!el.providerModels || !state.providerEditing) return;
   const models = state.providerEditing.models;
   el.providerModels.innerHTML = models.length
-    ? models.map((model, index) => providerModelRowHtml(model, index)).join("")
-    : `<p class="provider-empty">还没有模型。可以点“探测模型”自动拉，或手动添加。</p>`;
+    ? html`${models.map((model, index) => providerModelRowHtml(model, index))}`
+    : html`<p class="provider-empty">还没有模型。可以点“探测模型”自动拉，或手动添加。</p>`;
   if (el.providerModelCount) el.providerModelCount.textContent = `${models.length} 个`;
 }
 
@@ -681,9 +683,8 @@ function syncProviderInputs() {
     const options = state.providers?.protocols?.length
       ? state.providers.protocols
       : Object.keys(PROVIDER_PROTOCOL_LABELS);
-    el.providerProtocol.innerHTML = options
-      .map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(providerProtocolLabel(item))}</option>`)
-      .join("");
+    el.providerProtocol.innerHTML = html`${options
+      .map((item) => html`<option value="${item}">${providerProtocolLabel(item)}</option>`)}`;
     el.providerProtocol.value = draft.protocol || options[0] || "openai-compatible";
   }
   if (el.providerBase) el.providerBase.value = draft.base_url;
