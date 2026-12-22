@@ -2,7 +2,7 @@
 import { assetUrl, errorMessage } from "../shared.ts";
 import { escapeHtml } from "./core.ts";
 import { empty, field, firstChar, jsonOf, linesOf, send, shell, textValue } from "./kit.ts";
-import { getJSON, toast } from "./core.ts";
+import { getJSON, html, toast, trustedHtml } from "./core.ts";
 import { currentWorld, inWorld, loadOwnerWorlds, ownerWorld, rowsByWorld } from "./scope.ts";
 const esc = escapeHtml;
 
@@ -290,17 +290,17 @@ export function sceneDetail() {
 }
 
 export function renderScene(panel: HTMLElement) {
-  panel.innerHTML = shell({
+  panel.innerHTML = html`${trustedHtml(shell({
     kicker: "World · Scene",
     title: "会话场景",
     count: `${scene.chats.length} 个会话`,
     rows: sceneRows(),
     detail: sceneDetail(),
-  });
+  }))}`;
 }
 
 export async function loadScene(panel: HTMLElement) {
-  panel.innerHTML = `<div class="bsx-loading">读取会话…</div>`;
+  panel.innerHTML = html`<div class="bsx-loading">读取会话…</div>`;
   await loadOwnerWorlds();
   const hits = await getJSON<SceneChatRow[]>("api/chats/recent?limit=100");
   scene.chats = (Array.isArray(hits) ? hits : [])

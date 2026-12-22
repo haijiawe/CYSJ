@@ -3,7 +3,7 @@
 // 小说模式不是“把气泡拉长”：它把同一份聊天记录排成场景页。每条 assistant
 // 消息优先使用后端落盘的 `dimworld_story` 节拍；旧消息和多人场景则用同一套
 // 确定性解析器回退。正文、选项、角色名都留在原消息里，切回对话模式不丢内容。
-import { escapeAttr, escapeHtml, toast } from "./api.ts";
+import { escapeAttr, escapeHtml, html, toast, trustedHtml } from "./api.ts";
 import { $ } from "./dom.ts";
 import { formatMessage, timeLabel } from "./format.ts";
 import { displayText } from "./display-regex.ts";
@@ -245,11 +245,11 @@ export function renderNovelMessages() {
   container.classList.remove("group-chat");
 
   if (!state.character && state.sceneMode !== "group") {
-    container.innerHTML = `<div class="novel-page">${mastheadHtml([])}<div class="novel-empty">先选一个场景，再开始读。</div></div>`;
+    container.innerHTML = html`<div class="novel-page">${trustedHtml(mastheadHtml([]))}<div class="novel-empty">先选一个场景，再开始读。</div></div>`;
     return;
   }
   if (!messages.length) {
-    container.innerHTML = `<div class="novel-page">${mastheadHtml(messages)}<div class="novel-empty">这一页还是空的。写第一句动作或对白，故事会从那里开始。</div>${choicesHtml(messages)}</div>`;
+    container.innerHTML = html`<div class="novel-page">${trustedHtml(mastheadHtml(messages))}<div class="novel-empty">这一页还是空的。写第一句动作或对白，故事会从那里开始。</div>${trustedHtml(choicesHtml(messages))}</div>`;
     return;
   }
 
@@ -265,7 +265,7 @@ export function renderNovelMessages() {
     return assistantHtml(msg, index);
   }).join("");
 
-  container.innerHTML = `<div class="novel-page">${mastheadHtml(messages)}<div class="novel-body">${rows}</div>${choicesHtml(messages)}</div>`;
+  container.innerHTML = html`<div class="novel-page">${trustedHtml(mastheadHtml(messages))}<div class="novel-body">${trustedHtml(rows)}</div>${trustedHtml(choicesHtml(messages))}</div>`;
   container.scrollTop = container.scrollHeight;
 }
 
