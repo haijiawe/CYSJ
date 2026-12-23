@@ -497,15 +497,21 @@ async function main() {
     saveToast: "",
     errors: [],
   };
-  await evaluate(
-    send,
-    `(() => {
-      const tab = document.querySelector('#adminView [data-tab="groups"]');
-      if (!tab) return false;
-      tab.click();
-      return true;
-    })()`,
-  );
+  // 后台脚本挂载前，静态 DOM 里就已经有 tab 按钮；直接点可能落在监听器绑定之前。
+  // 反复点到 groups 按钮真正变成 active，再等列表加载，避免冷启动时的竞态。
+  for (let i = 0; i < 40; i += 1) {
+    const activated = await evaluate(
+      send,
+      `(() => {
+        const tab = document.querySelector('#adminView [data-tab="groups"]');
+        if (!tab) return false;
+        if (!tab.classList.contains("active")) tab.click();
+        return tab.classList.contains("active");
+      })()`,
+    );
+    if (activated) break;
+    await sleep(100);
+  }
   for (let i = 0; i < 40; i += 1) {
     await sleep(250);
     groupsUi.groupRows = await evaluate(send, `document.querySelectorAll("#panel-groups [data-group]").length`);
