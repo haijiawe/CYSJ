@@ -36,7 +36,7 @@ Step 'cargo test' { cargo test --workspace }
 if (-not $Fast) {
     Step 'tsc' {
         Push-Location web
-        try { npx -p typescript@5.6.3 tsc -p tsconfig.json } finally { Pop-Location }
+        try { npx -p typescript@7.1.2 tsc -p tsconfig.json } finally { Pop-Location }
     }
     Step 'check-esm' { node --experimental-vm-modules tools/check-esm.mjs }
     Step 'check-boundary' { node tools/check-boundary.mjs }

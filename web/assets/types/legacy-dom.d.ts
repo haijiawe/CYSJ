@@ -2,7 +2,7 @@
 // 这些成员在运行时都存在；等调用点逐步换成具体 HTMLElement 泛型后再删掉。
 interface Element {
   dataset: DOMStringMap;
-  hidden: boolean;
+  hidden: boolean | string;
   click(): void;
   focus(options?: FocusOptions): void;
   media: string;

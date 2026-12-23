@@ -69,7 +69,7 @@ for (const { rel, abs } of files) {
         fail(`web/package.json：出现 ${field}，前端运行期不能引入第三方依赖`);
       }
     }
-    const allowedDevDependencies = { esbuild: "0.25.0", typescript: "5.6.3" };
+    const allowedDevDependencies = { esbuild: "0.28.2", typescript: "7.1.2" };
     for (const [name, version] of Object.entries(pkg.devDependencies ?? {})) {
       if (!Object.hasOwn(allowedDevDependencies, name)) {
         fail(`web/package.json：devDependencies 不允许新增 ${name}`);

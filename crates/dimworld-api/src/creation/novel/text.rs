@@ -2,10 +2,18 @@
 
 use super::*;
 
-pub(super) fn sha256_hex(text: &str) -> String {
+pub(super) fn sha256_hex_bytes(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(text.as_bytes());
-    format!("{:x}", hasher.finalize())
+    hasher.update(bytes);
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub(super) fn sha256_hex(text: &str) -> String {
+    sha256_hex_bytes(text.as_bytes())
 }
 
 pub(super) fn chapter_preview(text: &str, limit: usize) -> String {

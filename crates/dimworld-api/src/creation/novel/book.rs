@@ -1,5 +1,6 @@
 //! 故事圣经构建、章节合并与世界书条目写入。
 
+use super::text::sha256_hex_bytes;
 use super::*;
 
 #[path = "book_build.rs"]
@@ -43,7 +44,7 @@ pub(super) fn draft_source_hash(draft: &Value) -> String {
         object.remove("meta");
     }
     let bytes = serde_json::to_vec(&copy).unwrap_or_default();
-    format!("{:x}", Sha256::digest(bytes))
+    sha256_hex_bytes(&bytes)
 }
 
 /// 追加章节时只合并“本章新增/变化”的世界书，不复制故事导语；同名同

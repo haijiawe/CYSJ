@@ -49,7 +49,7 @@ jobs:
           # 前端源码已经是 .ts，这里只校验残留下来的 .js；nullglob 保证
           # 一个都没匹配到时不会把字面量当文件名交给 node。
           shopt -s nullglob
-          files=(web/assets/*.js web/assets/app/*.js web/assets/backstage/main.js web/assets/backstage/core.js)
+          files=(web/assets/*.js web/assets/app/*.js web/assets/backstage/*.js)
           for f in "${files[@]}"; do
             node --check "$f"
           done

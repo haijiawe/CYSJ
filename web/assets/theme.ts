@@ -174,7 +174,7 @@ export function initThemePicker(): void {
   applyTheme(readSavedTheme() || currentTheme(), false);
   syncPicker(picker, currentTheme());
 
-  trigger.addEventListener("click", () => setOpen(menu.hidden));
+  trigger.addEventListener("click", () => setOpen(Boolean(menu.hidden)));
   trigger.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
       if (menu.hidden) {

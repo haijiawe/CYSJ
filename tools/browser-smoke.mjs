@@ -44,8 +44,10 @@ const DIGEST_TARGETS = [
   "#composerInput", "#sendBtn", "#statusPill", ".right", ".empty-state",
 ];
 const DIGEST_PROPS = [
+  // grid-template-columns 会随系统滚动条占位宽度变化（Windows 经典滚动条 vs Linux 覆盖式），
+  // 不能作为跨平台视觉基线；布局溢出由 measureLayout 单独校验。
   "background-color", "color", "font-family", "font-size", "font-weight",
-  "border-radius", "display", "padding", "gap", "grid-template-columns", "flex-direction",
+  "border-radius", "display", "padding", "gap", "flex-direction",
 ];
 
 if (!CHROME) {

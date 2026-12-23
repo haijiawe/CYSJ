@@ -199,13 +199,13 @@ export function bindUsagePopover(onRefresh: () => void) {
   const chip = $("#usageChip");
   chip?.addEventListener("click", (event: MouseEvent) => {
     event.stopPropagation();
-    setUsagePopover($("#usagePopover")?.hidden ?? true);
+    setUsagePopover(Boolean($("#usagePopover")?.hidden ?? true));
   });
   chip?.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     event.stopPropagation();
-    setUsagePopover($("#usagePopover")?.hidden ?? true);
+    setUsagePopover(Boolean($("#usagePopover")?.hidden ?? true));
   });
   $("#usageClose")?.addEventListener("click", () => setUsagePopover(false));
   document.addEventListener("click", (event) => {

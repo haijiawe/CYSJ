@@ -6,7 +6,7 @@
 ## 1. 项目名片
 
 - 项目：次元世界（Dimworld，仓库代号 CYSJ），本地优先的单用户角色扮演工作台，提供单聊、群聊、世界书、长期记忆、Agent 工作台与后台管理。
-- 技术栈：Rust 1.100.1（13 个 workspace crate，Axum/SSE，本地文件 + 可选内嵌 SQLite 消息库）；无框架 TypeScript ES module 前端，esbuild 打包，Node 26.14.0 仅用于前端构建与检查。
+- 技术栈：Rust 1.100.1（13 个 workspace crate，Axum/SSE，本地文件 + 可选内嵌 SQLite 消息库）；无框架 TypeScript ES module 前端，esbuild 打包，Node 26.15.1 仅用于前端构建与检查。
 - 入口：
   - 进程入口：`crates/dimworld-cli/src/main.rs`
   - HTTP 路由装配：`crates/dimworld-api/src/router.rs`；`crates/dimworld-api/src/lib.rs` 暴露 `router()` 与 `ApiState`
@@ -16,7 +16,7 @@
   - 启动参数检查：`cargo run -p dimworld-cli -- --help`
   - 单模块测试：`cargo test -p dimworld-core expression --offline`（适用：单模块/单功能改动）
   - 全量 Rust 测试：`cargo test --workspace --offline`
-  - lint / 类型检查：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cd web; npx -p typescript@5.6.3 tsc -p tsconfig.json`
+  - lint / 类型检查：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cd web; npx -p typescript@7.1.2 tsc -p tsconfig.json`
   - 架构检查：`node tools/check-architecture.mjs`
   - 构建前端：`powershell -NoProfile -ExecutionPolicy Bypass -File web/build-bundles.ps1`
   - 全量门禁：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1 -SkipBundle`
