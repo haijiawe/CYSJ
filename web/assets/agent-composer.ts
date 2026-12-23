@@ -1,3 +1,5 @@
+import { PERMISSION_KEY, PERMISSION_PRESETS, loadPermissionMode, rememberPermissionMode, type PermissionPreset } from "./agent-composer-permissions.ts";
+export { PERMISSION_KEY, PERMISSION_PRESETS, loadPermissionMode, rememberPermissionMode, type PermissionPreset };
 import { ATTACH_LIMIT_BYTES, ATTACH_LIMIT_COUNT, attachmentIcon, attachmentKindLabel, guessAttachmentKind, humanFileSize } from "./agent-composer-attachments.ts";
 export { ATTACH_LIMIT_BYTES, ATTACH_LIMIT_COUNT, attachmentIcon, attachmentKindLabel, guessAttachmentKind, humanFileSize };
 import { ATTACH_TOKEN_ESTIMATE, estimateTokens, activeContextModel, contextBudget, formatTokenCount, renderContextMeter, renderContextPop, toggleContextPop } from "./agent-composer-context.ts";
@@ -11,62 +13,6 @@ import type { PendingSubmit } from "./agent-types.ts";
 import type { ComposerChipView, ComposerEditor } from "./composer-editor.ts";
 import type { AgentModelInfo, ComposerAttachment } from "./agent-shell.ts";
 import { globalModelName, roleProfile } from "./agent-models.ts";
-
-export interface PermissionPreset {
-  write: boolean;
-  network: boolean;
-  process: boolean;
-  filesystem: boolean;
-  label: string;
-  detail: string;
-}
-
-export const PERMISSION_PRESETS: Record<string, PermissionPreset> = {
-  read: {
-    write: false,
-    network: false,
-    process: false,
-    filesystem: false,
-    label: "只读",
-    detail: "查询与规划，不改动任何东西",
-  },
-  standard: {
-    write: true,
-    network: true,
-    process: false,
-    filesystem: true,
-    label: "标准",
-    detail: "联网搜索、网页与工作区文件；写入逐次确认；内置浏览器需“全部能力”",
-  },
-  full: {
-    write: true,
-    network: true,
-    process: true,
-    filesystem: true,
-    label: "全部能力",
-    detail: "联网、进程、文件工具；写操作仍逐次审批",
-  },
-};
-
-export const PERMISSION_KEY = "dimworld.agent.permissionMode";
-
-export function loadPermissionMode(): string {
-  try {
-    const saved = localStorage.getItem(PERMISSION_KEY) || "";
-    if (PERMISSION_PRESETS[saved]) return saved;
-  } catch {
-    /* 隐私模式下读取失败时回退到标准 */
-  }
-  return "standard";
-}
-
-export function rememberPermissionMode(mode: string) {
-  try {
-    localStorage.setItem(PERMISSION_KEY, mode);
-  } catch {
-    /* 隐私模式下 localStorage 可能不可写 */
-  }
-}
 
 export function autosizeGoal() {
   const editor = state.composer;
