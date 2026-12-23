@@ -221,46 +221,23 @@ import { focusComposer, isCoarsePointer, onComposerInput, scheduleComposerGhost,
 import { closeSettings, ensureMcpStatusLoaded, lazyClickInit, openSettings } from "./agent-settings.ts";
 import { appendSteerNote, clearStreamPreview, copyAnswer, pushStreamText, setStreamingUi, setThreadForRun, startNewChat, toggleSidebar } from "./agent-thread-view.ts";
 import { createAgentEventHandler } from "./agent-event-handler.ts";
+import { createAgentRunQueue } from "./agent-run-queue.ts";
 const agentEventHandler = createAgentEventHandler({
   emitAgentVoiceEvent,
   loadHistory,
   flushQueue: () => flushQueue(),
 });
 const { handleEvent } = agentEventHandler;
-function runLabel(body: RunBody): string {
-  const goal = String(body.goal || "").trim();
-  if (goal) return goal;
-  const count = body.attachments?.length ?? 0;
-  return count ? `附件 ${count} 个` : "";
-}
-
-/** 运行中按 Enter：目标进队列，等这一轮结束接着发，不打断当前进度。 */
-function enqueueGoal(): void {
-  let body: RunBody;
-  try {
-    body = formBody();
-  } catch (err) {
-    toast(errorMessage(err), true);
-    return;
-  }
-  const label = runLabel(body);
-  if (!label) return;
-  state.queued.push({ id: ++state.submitSeq, label, body });
-  setComposerText("");
-  clearComposerAttachments();
-  renderComposerQueue();
-  syncComposerState();
-  toast(`已排队：这一轮结束后接着发（${state.queued.length} 条等待）。`);
-}
-
-function flushQueue(): void {
-  if (state.streaming || state.pendingSubmit) return;
-  const next = state.queued.shift();
-  renderComposerQueue();
-  if (!next) return;
-  void startRun("new", { body: next.body, label: next.label });
-}
-
+const runQueue = createAgentRunQueue({
+  setComposerText,
+  clearComposerAttachments,
+  renderComposerQueue,
+  syncComposerState,
+  startRun: (kind, preset) => startRun(kind, preset),
+});
+const runLabel = (body: RunBody) => runQueue.runLabel(body);
+const enqueueGoal = () => runQueue.enqueueGoal();
+const flushQueue = () => runQueue.flushQueue();
 /** 主按钮 / Enter / 表单提交的唯一入口：空闲就发，跑着就排队，失败后空草稿就继续。 */
 function submitComposer(): void {
   if (takeSlashCommand(el.goal.value)) return;
