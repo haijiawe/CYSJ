@@ -235,7 +235,10 @@ pub(crate) fn revision_fingerprint(text: &str) -> RevisionFingerprint {
 
 /// 与 `memory_revision_similarity` 同一套判定（文本相等 1.0、短文本非相等 0.0、
 /// 否则字符二元组 Jaccard），但吃预计算指纹。
-pub(crate) fn revision_similarity_with(left: &RevisionFingerprint, right: &RevisionFingerprint) -> f32 {
+pub(crate) fn revision_similarity_with(
+    left: &RevisionFingerprint,
+    right: &RevisionFingerprint,
+) -> f32 {
     if left.trimmed == right.trimmed {
         return 1.0;
     }

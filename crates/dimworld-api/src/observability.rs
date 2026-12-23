@@ -11,7 +11,9 @@ pub(crate) async fn health() -> Json<Health> {
 
 /// 本地运行指标：工具耗时、检索耗时、压缩次数、检索索引规模。
 /// 只输出数字，不含聊天内容；重启清零。
-pub(crate) async fn metrics(State(state): State<Arc<ApiState>>) -> Result<Json<serde_json::Value>, ApiError> {
+pub(crate) async fn metrics(
+    State(state): State<Arc<ApiState>>,
+) -> Result<Json<serde_json::Value>, ApiError> {
     let snapshot = dimworld_agent::metrics::snapshot();
     let (indexed_chats, indexed_chars) = state
         .engine

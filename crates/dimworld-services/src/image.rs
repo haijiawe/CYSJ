@@ -356,7 +356,9 @@ fn parse_image_response(value: Value) -> Result<ImageResult, ServiceError> {
 #[path = "image_comfy.rs"]
 mod comfy;
 pub use comfy::ComfyUiImage;
-pub(crate) use comfy::{apply_comfy_template, comfy_size, contains_comfy_placeholder};
+pub(crate) use comfy::comfy_size;
+#[cfg(test)]
+pub(crate) use comfy::{apply_comfy_template, contains_comfy_placeholder};
 
 #[path = "image_route.rs"]
 mod route;

@@ -2,7 +2,12 @@
 
 use super::*;
 
-pub(crate) fn issue(code: &str, severity: &str, message: &str, evidence: Value) -> ConsistencyIssue {
+pub(crate) fn issue(
+    code: &str,
+    severity: &str,
+    message: &str,
+    evidence: Value,
+) -> ConsistencyIssue {
     ConsistencyIssue {
         code: code.to_string(),
         severity: severity.to_string(),

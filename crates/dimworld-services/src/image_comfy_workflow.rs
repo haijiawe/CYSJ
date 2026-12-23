@@ -63,7 +63,7 @@ pub(crate) fn comfy_size(raw: Option<&str>) -> Result<(u64, u64), ServiceError> 
     Ok((width / 8 * 8, height / 8 * 8))
 }
 
-pub(crate) fn first_comfy_image(entry: &Value) -> Option<ComfyImageRef> {
+pub(super) fn first_comfy_image(entry: &Value) -> Option<ComfyImageRef> {
     let outputs = entry.get("outputs")?.as_object()?;
     for node in outputs.values() {
         let Some(images) = node.get("images").and_then(Value::as_array) else {

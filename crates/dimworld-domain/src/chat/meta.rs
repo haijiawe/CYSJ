@@ -64,22 +64,19 @@ impl ChatMeta {
         let world_info = metadata
             .get("world_info")
             .and_then(|value| serde_json::from_value::<ChatWorldInfo>(value.clone()).ok())
-            .and_then(|info| {
-                let normalized = match info {
-                    ChatWorldInfo::Single(text) => {
-                        let text = text.trim().to_string();
-                        (!text.is_empty()).then_some(ChatWorldInfo::Single(text))
-                    }
-                    ChatWorldInfo::Multiple(items) => {
-                        let items: Vec<String> = items
-                            .into_iter()
-                            .map(|item| item.trim().to_string())
-                            .filter(|item| !item.is_empty())
-                            .collect();
-                        (!items.is_empty()).then_some(ChatWorldInfo::Multiple(items))
-                    }
-                };
-                normalized
+            .and_then(|info| match info {
+                ChatWorldInfo::Single(text) => {
+                    let text = text.trim().to_string();
+                    (!text.is_empty()).then_some(ChatWorldInfo::Single(text))
+                }
+                ChatWorldInfo::Multiple(items) => {
+                    let items: Vec<String> = items
+                        .into_iter()
+                        .map(|item| item.trim().to_string())
+                        .filter(|item| !item.is_empty())
+                        .collect();
+                    (!items.is_empty()).then_some(ChatWorldInfo::Multiple(items))
+                }
             });
         let variables = metadata
             .get("variables")
@@ -359,7 +356,9 @@ mod tests {
         };
         let meta = chat.chat_meta();
         assert_eq!(
-            meta.world_info.as_ref().and_then(ChatWorldInfo::first_world_id),
+            meta.world_info
+                .as_ref()
+                .and_then(ChatWorldInfo::first_world_id),
             Some("北海".into())
         );
         let settings = meta.to_settings();

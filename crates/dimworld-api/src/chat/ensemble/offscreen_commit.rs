@@ -53,6 +53,7 @@ pub(crate) struct OffscreenStageOutcome {
 /// 一拍正文落盘后的“离场地点各走一步”阶段：先并发准备草稿，再按地点
 /// 顺序串行落盘，收集心智复盘任务。抽成独立阶段函数，避免群聊主流程
 /// 闭包继续膨胀。
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_offscreen_stage(
     state: &Arc<ApiState>,
     group: &Group,
@@ -79,7 +80,9 @@ pub(crate) async fn run_offscreen_stage(
         .join(" / ");
     send_event(
         tx,
-        StreamEvent::SceneSideStart { location: locations },
+        StreamEvent::SceneSideStart {
+            location: locations,
+        },
     )
     .await;
     let generation_started = Instant::now();

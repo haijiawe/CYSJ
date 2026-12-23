@@ -22,16 +22,13 @@ impl dimworld_services::EmbeddingPort for FakeEmbedding {
 #[tokio::test]
 async fn reindex_all_vectors_requires_embedding_service() {
     let app = test_app();
-    let (status, body) = call(
-        &app,
-        Method::POST,
-        "/api/memory/vectors/reindex",
-        None,
-    )
-    .await;
+    let (status, body) = call(&app, Method::POST, "/api/memory/vectors/reindex", None).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert!(
-        body["error"].as_str().unwrap_or_default().contains("未配置嵌入服务"),
+        body["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("未配置嵌入服务"),
         "{body}"
     );
 }
@@ -78,13 +75,7 @@ async fn reindex_all_vectors_aggregates_and_isolates_failures() {
         .save_group_chat("g", "bad", &one_message("群里的坏嵌入"))
         .unwrap();
 
-    let (status, body) = call(
-        &app,
-        Method::POST,
-        "/api/memory/vectors/reindex",
-        None,
-    )
-    .await;
+    let (status, body) = call(&app, Method::POST, "/api/memory/vectors/reindex", None).await;
 
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["chats"], 1, "{body}");
@@ -94,11 +85,15 @@ async fn reindex_all_vectors_aggregates_and_isolates_failures() {
     let failed = body["failed"].as_array().expect("failed array");
     assert_eq!(failed.len(), 2, "{body}");
     assert!(
-        failed.iter().any(|item| item.as_str().unwrap_or_default().contains("lyra/bad")),
+        failed
+            .iter()
+            .any(|item| item.as_str().unwrap_or_default().contains("lyra/bad")),
         "{body}"
     );
     assert!(
-        failed.iter().any(|item| item.as_str().unwrap_or_default().contains("群 g/bad")),
+        failed
+            .iter()
+            .any(|item| item.as_str().unwrap_or_default().contains("群 g/bad")),
         "{body}"
     );
 }

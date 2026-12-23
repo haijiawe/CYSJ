@@ -28,7 +28,6 @@ pub(crate) fn invalidate_chat_vectors(state: &ApiState, character: &str, chat_id
 }
 
 pub(crate) fn invalidate_group_chat_vectors(state: &ApiState, group_id: &str, chat_id: &str) {
-
     let namespace = group_vector_namespace(group_id);
     if let Err(err) = state.services.vectors.clear(&namespace, chat_id) {
         tracing::warn!(

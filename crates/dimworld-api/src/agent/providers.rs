@@ -245,7 +245,6 @@ pub struct ProbeResponse {
 mod handlers;
 pub(crate) use handlers::*;
 pub struct ProviderRegistry {
-
     router: Arc<ProviderRouter>,
     path: PathBuf,
     default_id: String,

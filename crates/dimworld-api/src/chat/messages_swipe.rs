@@ -88,7 +88,6 @@ pub(crate) async fn delete_swipe(
     Ok(Json(MessageWriteResponse::one(message, total)))
 }
 
-
 /// 会话分页参数。都不给时保持老行为（整份返回）。
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct ChatPageQuery {

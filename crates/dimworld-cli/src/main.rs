@@ -1,6 +1,5 @@
 //! 可执行入口。默认只听 `127.0.0.1`，避免把带密钥的代理暴露到局域网。
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -54,7 +53,7 @@ fn env_flag(names: &[&str], default: bool) -> bool {
 
 #[path = "args.rs"]
 mod args;
-use args::{Args, parse_args};
+use args::parse_args;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

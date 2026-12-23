@@ -43,7 +43,6 @@ pub(crate) use stream::*;
 mod resume_http;
 pub(crate) use resume_http::*;
 
-
 pub async fn run(
     State(state): State<Arc<ApiState>>,
     Json(body): Json<RunAgentRequest>,

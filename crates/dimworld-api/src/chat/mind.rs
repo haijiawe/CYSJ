@@ -134,7 +134,6 @@ pub(crate) fn put_card(chat: &mut ChatFile, actor_id: &str, card: MindCard) {
     book.save(chat);
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

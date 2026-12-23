@@ -82,7 +82,10 @@ pub(crate) fn spawn_self_edit_after_reply(
         )
         .await
         else {
-            tracing::info!(actor = actor_id.as_str(), "会话一直被占用，跳过这次心智卡落盘");
+            tracing::info!(
+                actor = actor_id.as_str(),
+                "会话一直被占用，跳过这次心智卡落盘"
+            );
             return;
         };
         if let Ok(mut latest) = load(engine) {

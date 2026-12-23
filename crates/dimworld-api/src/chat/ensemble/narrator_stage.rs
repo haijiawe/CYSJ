@@ -5,6 +5,7 @@
 
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn apply_narrator_insert(
     handle: tokio::task::JoinHandle<Option<(String, Option<SceneCamera>)>>,
     engine: &Engine,

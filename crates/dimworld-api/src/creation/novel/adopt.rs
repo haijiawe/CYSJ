@@ -487,7 +487,6 @@ pub(crate) async fn adopt(
 /// 撤销一次未完成的采用。新建世界删除全部本轮资产；追加章节恢复世界书
 /// 快照，并把复用角色的 world_id 改回采用前的值。
 #[allow(clippy::too_many_arguments)]
-
 #[path = "adopt_undo.rs"]
 mod undo;
 pub(crate) use undo::*;

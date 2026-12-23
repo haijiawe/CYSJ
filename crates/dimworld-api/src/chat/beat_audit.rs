@@ -2,7 +2,12 @@
 
 use super::*;
 
-pub(super) fn apply_record(memory: &mut BeatMemory, turn: usize, contract: &BeatContract, text: &str) {
+pub(super) fn apply_record(
+    memory: &mut BeatMemory,
+    turn: usize,
+    contract: &BeatContract,
+    text: &str,
+) {
     let issues = audit(contract, text);
     apply_record_issues(memory, turn, contract, issues);
 }

@@ -6,6 +6,8 @@ use super::*;
 mod scene_parallel;
 use scene_parallel::*;
 
+type NarratorTask = tokio::task::JoinHandle<Option<(String, Option<SceneCamera>)>>;
+
 pub(super) struct SceneRun {
     pub(super) started_at: std::time::Instant,
     pub(super) lease: dimworld_store::ChatGenerationLease,
@@ -47,7 +49,7 @@ pub(super) struct SceneRun {
     pub(super) user_message_index: usize,
     pub(super) narrator_scene_key: String,
     pub(super) perspective: ScenePerspective,
-    pub(super) narrator_task: Option<tokio::task::JoinHandle<Option<(String, Option<SceneCamera>)>>>,
+    pub(super) narrator_task: Option<NarratorTask>,
     pub(super) message_count: usize,
     pub(super) quota: QuotaReservation,
 }
@@ -169,8 +171,7 @@ pub(super) async fn run(ctx: SceneRun) {
             // 玩家明确要求“你们几个各说一句”时，三个人都走完整回答，
             // 不再让后两位等主接话人开口；否则 6 秒等待 + 慢模型会把
             // 一轮三人齐答拖到十几秒。
-            let collective_parallel =
-                collective_for_task && !force_all_attempts && !short_reaction;
+            let collective_parallel = collective_for_task && !force_all_attempts && !short_reaction;
             // 主接话人始终保留 low reasoning：同拍多个完整回答者时也不能
             // 把思考关掉，否则第一句正文会先到，但界面只有别人有“思考过程”，
             // 看起来像同一个角色被换成了另一个模型。首字延迟由并发预取抵消。
@@ -299,7 +300,8 @@ pub(super) async fn run(ctx: SceneRun) {
             if !deferred.is_empty() {
                 // 等主接话人第一段正文；如果它一直不开口，6 秒后
                 // 让后面的人先接，形成“抢话”，而不是整拍空等。
-                let heard_context = wait_baton_context(&mut progress_rx, &baton_name_for_task).await;
+                let heard_context =
+                    wait_baton_context(&mut progress_rx, &baton_name_for_task).await;
                 for index in deferred {
                     let plan = attempts[index].clone();
                     let id = plan.id.clone();
@@ -693,8 +695,7 @@ pub(super) async fn run(ctx: SceneRun) {
                     .max_tokens
                     .unwrap_or(REACTION_MAX_TOKENS)
                     .min(ACTOR_MAX_TOKENS) as u64;
-            let Ok(extra_quota) = reserve_token_quota_for(&state_for_task, estimate).await
-            else {
+            let Ok(extra_quota) = reserve_token_quota_for(&state_for_task, estimate).await else {
                 break;
             };
             let context = side_thread_context(&thread, &said, &plan.id);
@@ -732,8 +733,7 @@ pub(super) async fn run(ctx: SceneRun) {
                 timed_world_info,
                 ..
             } = *draft;
-            if text.trim().is_empty()
-                || said.iter().any(|line| text_too_similar(&line.text, &text))
+            if text.trim().is_empty() || said.iter().any(|line| text_too_similar(&line.text, &text))
             {
                 break;
             }
@@ -837,11 +837,11 @@ pub(super) async fn run(ctx: SceneRun) {
                         },
                         64,
                     );
-                    if let Err(err) = engine.store.save_group_chat(
-                        &group_id_for_task,
-                        &chat_id_for_task,
-                        &latest,
-                    ) {
+                    if let Err(err) =
+                        engine
+                            .store
+                            .save_group_chat(&group_id_for_task, &chat_id_for_task, &latest)
+                    {
                         tracing::warn!(error = %err, "自由接话：发言记录落盘失败");
                     }
                 }

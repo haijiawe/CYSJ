@@ -326,7 +326,6 @@ pub(super) fn offscreen_mind_job(state: &ApiState, prepared: &PreparedOffscreen)
 
 /// 分线落盘只允许串行：每个地点拿自己的草稿重新读盘、追加一条消息、
 /// 再保存。这样两个地点同一拍生成时不会互相覆盖 chat 文件。
-
 #[path = "offscreen_commit.rs"]
 mod commit;
 pub(super) use commit::*;

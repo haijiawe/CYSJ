@@ -3,6 +3,7 @@
 use super::*;
 use dimworld_llm::{ChatRequest, InMessage};
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn ask_model(
     api: &ApiState,
     messages: Vec<InMessage>,
@@ -79,6 +80,7 @@ pub(crate) async fn ask_model(
 /// 导演读的是拍前快照；合并时重新抢会话租约、重读会话、核对用户轮次，
 /// 只把导演状态和下一拍舞台注写回去，避免覆盖演员刚落盘的台词。
 /// 从 `ensemble.rs` 主闭包抽出来，保持“调度 → 等结果 → 抢锁 → 合并”独立成段。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn spawn_post_merge(
     state: Arc<ApiState>,
     group: Group,

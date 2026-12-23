@@ -311,10 +311,13 @@ mod search_text;
 mod api_error;
 pub use api_error::ApiError;
 mod http_middleware;
-use http_middleware::{build_cors, cache_headers, maintenance_gate, reject_source_files, require_token, security_headers};
-pub use http_middleware::parse_cors_origins;
 #[cfg(test)]
 use http_middleware::host_allowed_without_token;
+pub use http_middleware::parse_cors_origins;
+use http_middleware::{
+    build_cors, cache_headers, maintenance_gate, reject_source_files, require_token,
+    security_headers,
+};
 
 mod web_pages;
 use web_pages::*;
@@ -407,10 +410,7 @@ mod host_guard_tests {
 
     #[test]
     fn domain_hosts_are_rejected_without_token() {
-        for host in [
-            Some("evil.example:8014"),
-            Some("localhost.evil.com:8014"),
-        ] {
+        for host in [Some("evil.example:8014"), Some("localhost.evil.com:8014")] {
             assert!(!host_allowed_without_token(host), "应拒绝 {host:?}");
         }
     }

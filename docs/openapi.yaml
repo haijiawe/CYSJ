@@ -4921,6 +4921,29 @@ paths:
         default:
           description: 错误；具体状态码和结构见核心路由或源码
       x-dimworld-contract-level: core
+  /api/memory/vectors/reindex:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/memory/vectors/reindex
+      description: `POST /api/memory/vectors/reindex` 的请求/响应契约；具体字段与源码 DTO / JSON Value 对齐。
+      operationId: reindex_all_vectors
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JsonPayload'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonPayload'
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: core
   /api/memory/purge:
     post:
       tags:
@@ -6274,6 +6297,29 @@ paths:
       summary: GET /api/metrics
       description: `GET /api/metrics` 的请求/响应契约；具体字段与源码 DTO / JSON Value 对齐。
       operationId: metrics
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonPayload'
+          description: 成功
+        default:
+          description: 错误；具体状态码和结构见核心路由或源码
+      x-dimworld-contract-level: core
+  /api/client-metrics:
+    post:
+      tags:
+      - 路由清单
+      summary: POST /api/client-metrics
+      description: `POST /api/client-metrics` 的请求/响应契约；具体字段与源码 DTO / JSON Value 对齐。
+      operationId: client_metric
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JsonPayload'
       responses:
         '200':
           content:

@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex};
 #[path = "memory_embedding.rs"]
 mod embedding;
 pub use embedding::*;
-pub(crate) use embedding::hash_embed;
 
 // ---------------------------------------------------------------------------
 // 向量索引
@@ -131,7 +130,13 @@ impl VectorStore {
         Some(index)
     }
 
-    fn remember_entry(&self, character: &str, chat: &str, stamp: (u128, u64), index: Arc<VectorIndex>) {
+    fn remember_entry(
+        &self,
+        character: &str,
+        chat: &str,
+        stamp: (u128, u64),
+        index: Arc<VectorIndex>,
+    ) {
         let Ok(mut guard) = self.cache.lock() else {
             return;
         };
@@ -387,8 +392,10 @@ impl VectorStore {
 
 #[path = "memory_search.rs"]
 mod search;
-pub use search::{chunk_text, cosine, search_index};
+#[cfg(test)]
+pub(crate) use embedding::hash_embed;
 pub(crate) use search::safe_id;
+pub use search::{chunk_text, cosine, search_index};
 
 #[cfg(test)]
 #[path = "memory_tests.rs"]

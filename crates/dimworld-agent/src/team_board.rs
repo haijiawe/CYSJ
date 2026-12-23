@@ -639,5 +639,5 @@ fn cycle_from(tasks: &[Task], start: &str) -> Option<(String, String)> {
 
 #[path = "team_board_io.rs"]
 mod io;
-pub use io::*;
 use io::FileLock;
+pub use io::*;

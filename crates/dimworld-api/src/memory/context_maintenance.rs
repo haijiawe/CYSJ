@@ -105,11 +105,7 @@ where
 }
 
 /// 单聊自动摘要：只改 `memory_summary` 与已摘要条数，写回走租约+重读+打补丁。
-fn write_auto_summary_patch(
-    latest: &mut ChatFile,
-    summary: String,
-    covered: usize,
-) -> bool {
+fn write_auto_summary_patch(latest: &mut ChatFile, summary: String, covered: usize) -> bool {
     let mut latest_settings = latest.settings();
     latest_settings.memory_summary = Some(summary);
     latest.set_settings(&latest_settings);
@@ -175,9 +171,7 @@ pub(crate) fn spawn_auto_memory_maintenance(
                         &state,
                         crate::scene::ChatTarget::Character(character.clone()),
                         &chat_id,
-                        |latest| {
-                            write_auto_summary_patch(latest, result.summary, total)
-                        },
+                        |latest| write_auto_summary_patch(latest, result.summary, total),
                     )
                     .await;
                 }
@@ -348,11 +342,7 @@ pub(crate) fn spawn_group_auto_memory_maintenance(
                             )
                             .await;
                         }
-                        done.push((
-                            location.clone(),
-                            result.summary,
-                            result.total_messages,
-                        ));
+                        done.push((location.clone(), result.summary, result.total_messages));
                     }
                     Err(err) => {
                         tracing::warn!(

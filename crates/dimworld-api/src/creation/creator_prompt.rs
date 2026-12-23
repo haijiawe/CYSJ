@@ -292,7 +292,11 @@ pub(crate) fn ensemble_issues(draft: &Value) -> Vec<String> {
     issues
 }
 
-pub(crate) fn user_prompt(brief: &str, context: &CreatorContext, previous: Option<&Value>) -> String {
+pub(crate) fn user_prompt(
+    brief: &str,
+    context: &CreatorContext,
+    previous: Option<&Value>,
+) -> String {
     let mut out = format!("brief：{brief}");
     if let Some(previous) = previous {
         out.push_str("\n上一版草稿（只改 brief 提到的部分，其余字段原样保留）：");

@@ -438,7 +438,10 @@ pub(crate) async fn extract_group_memory(
         .map_err(ApiError::from_engine)?;
     record_memory_extract_usage(
         &state,
-        member.map(|id| id.to_string()).as_deref().unwrap_or(&group_id),
+        member
+            .map(|id| id.to_string())
+            .as_deref()
+            .unwrap_or(&group_id),
         &chat_id,
         usage,
     )

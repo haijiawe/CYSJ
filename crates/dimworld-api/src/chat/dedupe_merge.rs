@@ -2,7 +2,10 @@
 
 use super::*;
 
-pub(crate) fn merge_group_duplicates(store: &Store, group_id: &str) -> Result<MergeReport, ApiError> {
+pub(crate) fn merge_group_duplicates(
+    store: &Store,
+    group_id: &str,
+) -> Result<MergeReport, ApiError> {
     let mut group = store.load_group(group_id).map_err(ApiError::from_store)?;
     let duplicates = collect_duplicates(store, &group);
     let mut report = MergeReport {

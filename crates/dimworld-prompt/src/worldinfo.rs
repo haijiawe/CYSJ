@@ -19,21 +19,19 @@ pub(crate) fn contains_prepared(hay: &str, needle: &str, whole_words: bool) -> b
     }
     match hay.find(needle) {
         Some(idx) => {
-            let before_ok =
-                idx == 0
-                    || !hay[..idx]
-                        .chars()
-                        .next_back()
-                        .map(|c| c.is_alphanumeric() || c == '_')
-                        .unwrap_or(false);
+            let before_ok = idx == 0
+                || !hay[..idx]
+                    .chars()
+                    .next_back()
+                    .map(|c| c.is_alphanumeric() || c == '_')
+                    .unwrap_or(false);
             let end = idx + needle.len();
-            let after_ok =
-                end >= hay.len()
-                    || !hay[end..]
-                        .chars()
-                        .next()
-                        .map(|c| c.is_alphanumeric() || c == '_')
-                        .unwrap_or(false);
+            let after_ok = end >= hay.len()
+                || !hay[end..]
+                    .chars()
+                    .next()
+                    .map(|c| c.is_alphanumeric() || c == '_')
+                    .unwrap_or(false);
             before_ok && after_ok
         }
         None => false,

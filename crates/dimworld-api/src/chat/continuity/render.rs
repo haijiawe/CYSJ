@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 #[path = "render_views.rs"]
 mod views;
 

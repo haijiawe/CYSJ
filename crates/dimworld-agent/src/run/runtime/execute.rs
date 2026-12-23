@@ -4,8 +4,8 @@ use super::verify::*;
 
 #[path = "execute_tool.rs"]
 mod execute_tool;
-use execute_tool::{ToolState, ToolStepResult};
 use super::*;
+use execute_tool::{ToolState, ToolStepResult};
 
 impl AgentRuntime {
     pub(super) async fn execute(
@@ -529,7 +529,7 @@ impl AgentRuntime {
                             break;
                         }
                     }
-                }                // 并行只读批次。写屏障：批次里只要出现写工具就整条拒掉，
+                } // 并行只读批次。写屏障：批次里只要出现写工具就整条拒掉，
                 // 让模型下一步单独走审批；只读工具按调用顺序返回结果。
                 AgentDecision::ToolBatch { calls, thought } => {
                     if tool_calls + calls.len() > limits.max_tool_calls {

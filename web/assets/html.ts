@@ -22,7 +22,11 @@ export function escapeAttr(value: unknown) {
 
 /** 已转义的 HTML 片段，用来让 `html` 模板知道哪些插值是可信的子模板。 */
 class SafeHtml {
-  constructor(readonly value: string) {}
+  readonly value: string;
+
+  constructor(value: string) {
+    this.value = value;
+  }
   toString() {
     return this.value;
   }

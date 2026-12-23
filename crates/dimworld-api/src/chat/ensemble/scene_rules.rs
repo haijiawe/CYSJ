@@ -422,7 +422,6 @@ pub(super) fn first_mentioned(text: &str, names: &[String]) -> Option<String> {
 
 /// 从玩家输入里抽“低声给谁听”。只认明确的舞台说法，
 /// 不从角色台词或普通对话里猜。
-
 #[path = "scene_voice.rs"]
 mod voice;
 pub(crate) use voice::*;

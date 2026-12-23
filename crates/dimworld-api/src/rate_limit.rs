@@ -108,7 +108,11 @@ fn rate_limit_key(request: &Request) -> String {
     format!("peer:{peer}")
 }
 
-pub(crate) async fn rate_limit(limiter: Arc<RateLimiter>, request: Request, next: Next) -> Response {
+pub(crate) async fn rate_limit(
+    limiter: Arc<RateLimiter>,
+    request: Request,
+    next: Next,
+) -> Response {
     // 探活不能被限流：负载均衡/容器健康检查频率高，429 会被当成实例不健康。
     if request.uri().path() == "/api/health" {
         return next.run(request).await;

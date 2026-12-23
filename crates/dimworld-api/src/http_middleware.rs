@@ -188,7 +188,11 @@ pub(crate) fn is_restore_request(req: &Request) -> bool {
 ///
 /// 拦 `/api/*` 和 `/media/*`：健康检查放过（探活不该先配凭据），静态页面
 /// 也放过（页面得先加载出来，才谈得上输入令牌）。`/media` 单独挂了这层。
-pub(crate) async fn require_token(State(state): State<Arc<ApiState>>, req: Request, next: Next) -> Response {
+pub(crate) async fn require_token(
+    State(state): State<Arc<ApiState>>,
+    req: Request,
+    next: Next,
+) -> Response {
     let path = req.uri().path();
     let protected = path.starts_with("/api/") || path == "/media" || path.starts_with("/media/");
     let Some(expected) = state.auth_token.as_deref() else {

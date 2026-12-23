@@ -136,7 +136,12 @@ pub(crate) async fn plan_group(
     .await
 }
 
-async fn run_planner(api: &ApiState, prompt: String, system: &str, chat_id: &str) -> Option<BeatContract> {
+async fn run_planner(
+    api: &ApiState,
+    prompt: String,
+    system: &str,
+    chat_id: &str,
+) -> Option<BeatContract> {
     // 与暗场导演共用「导演」角色配置：模型设置里单独配了导演工作区时优先用，
     // 没配置时才回落到本场演员模型；之前这里写死 actor_model()，配置形同虚设。
     let profile =

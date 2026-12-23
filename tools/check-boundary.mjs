@@ -48,8 +48,9 @@ if (!notice.includes("Required Notice:") || !notice.includes("PolyForm Noncommer
   fail("NOTICE 缺少 Required Notice 或 PolyForm 许可说明");
 }
 
-// 2. 前端零第三方依赖：web/package.json 只承载 typecheck/build 脚本，
-//    不得出现任何依赖字段；也不允许 vendored 压缩脚本或 node_modules。
+// 2. 前端运行期零第三方依赖：web/package.json 只承载 typecheck/build 脚本；
+//    dependencies 等运行期依赖不得出现，只允许精确锁定的构建工具
+//    devDependencies（esbuild / typescript），也不允许 vendored 压缩脚本或 node_modules。
 for (const { rel, abs } of files) {
   if (rel === "web/package.json") {
     let pkg;
@@ -62,15 +63,18 @@ for (const { rel, abs } of files) {
     if (pkg.license !== PROJECT_LICENSE) {
       fail(`web/package.json：license 必须是 "${PROJECT_LICENSE}"`);
     }
-    for (const field of [
-      "dependencies",
-      "devDependencies",
-      "peerDependencies",
-      "optionalDependencies",
-    ]) {
+    for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
       const value = pkg[field];
       if (value && Object.keys(value).length > 0) {
-        fail(`web/package.json：出现 ${field}，前端不能引入第三方依赖`);
+        fail(`web/package.json：出现 ${field}，前端运行期不能引入第三方依赖`);
+      }
+    }
+    const allowedDevDependencies = { esbuild: "0.25.0", typescript: "5.6.3" };
+    for (const [name, version] of Object.entries(pkg.devDependencies ?? {})) {
+      if (!Object.hasOwn(allowedDevDependencies, name)) {
+        fail(`web/package.json：devDependencies 不允许新增 ${name}`);
+      } else if (version !== allowedDevDependencies[name]) {
+        fail(`web/package.json：devDependencies.${name} 必须精确锁定为 ${allowedDevDependencies[name]}`);
       }
     }
     continue;

@@ -2,18 +2,17 @@
 
 use super::*;
 
-pub(super) fn query_cache() -> &'static std::sync::Mutex<Vec<(String, Vec<f32>, std::time::Instant)>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<Vec<(String, Vec<f32>, std::time::Instant)>>> =
-        std::sync::OnceLock::new();
+type QueryCache = std::sync::Mutex<Vec<(String, Vec<f32>, std::time::Instant)>>;
+
+pub(super) fn query_cache() -> &'static QueryCache {
+    static CACHE: std::sync::OnceLock<QueryCache> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
 /// 同一查询并发到达时（群场景多个演员同时准备上下文）只让一个请求真正去
 /// 调嵌入服务，其余等它完成后直接命中缓存。
 pub(super) fn query_gate(key: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
-    type Gates = std::sync::Mutex<
-        HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>,
-    >;
+    type Gates = std::sync::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>;
     static GATES: std::sync::OnceLock<Gates> = std::sync::OnceLock::new();
     let gates = GATES.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
     let mut guard = gates
@@ -47,9 +46,6 @@ pub(super) fn query_cache_put(key: String, vector: &[f32]) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     guard.retain(|(cached_key, ..)| cached_key != &key);
-    guard.insert(
-        0,
-        (key, vector.to_vec(), std::time::Instant::now()),
-    );
+    guard.insert(0, (key, vector.to_vec(), std::time::Instant::now()));
     guard.truncate(QUERY_CACHE_CAPACITY);
 }
