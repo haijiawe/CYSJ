@@ -2,6 +2,7 @@ import type { AgentVoiceBridge, AgentRunVoiceEvent } from "./agent-voice-types.t
 import { readRms, floatToPcm16k, pickRecorderMime, speakable } from "./agent-voice-audio.ts";
 import { beginVoiceStream, finishVoiceStream, sendVoicePcm, stopVoiceStream, type VoiceSession } from "./agent-voice-stream.ts";
 import { createVoiceTts } from "./agent-voice-tts.ts";
+import { runStatusLabel } from "./agent-voice-status.ts";
 // Agent 工作台 · 免提语音对话
 //
 // 目标不是“录一段再点发送”，而是把一轮完整对话接起来：
@@ -31,16 +32,6 @@ const BARGE_IN_THRESHOLD = 0.05;
 const FRAME_MS = 50;
 const BARGE_FRAMES = 3;
 import { INPUT_DEVICE_KEY, OUTPUT_DEVICE_KEY, storedDeviceId, saveDeviceId, refreshVoiceDevices, selectedInputId, selectedOutputId, applyOutputDevice } from "./agent-voice-devices.ts";
-
-const STATUS_LABELS: Record<string, string> = {
-  completed: "已完成",
-  running: "运行中",
-  cancelled: "已取消",
-  max_steps: "步数用尽",
-  max_tool_calls: "工具调用用尽",
-  failed: "失败",
-  timeout: "超时",
-};
 
 let bridge: AgentVoiceBridge | null = null;
 let button: HTMLButtonElement | null = null;
@@ -540,7 +531,7 @@ function onAgentFinished(event: CustomEvent<AgentRunVoiceEvent>) {
     return;
   }
   const error = String(run?.error || bridge?.currentError?.() || "").trim();
-  void speakText(error || `任务${STATUS_LABELS[status] || "结束"}。`);
+  void speakText(error || `任务${runStatusLabel(status)}。`);
 }
 
 function onAgentError(event: CustomEvent<AgentRunVoiceEvent>) {
