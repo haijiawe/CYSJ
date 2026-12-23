@@ -9,7 +9,6 @@
     "display": "grid",
     "padding": "0px",
     "gap": "0px",
-    "grid-template-columns": "56px 256px 1110px",
     "flex-direction": "row"
   },
   ".topbar": {
@@ -22,7 +21,6 @@
     "display": "flex",
     "padding": "0px 16px",
     "gap": "14px",
-    "grid-template-columns": "none",
     "flex-direction": "row"
   },
   "#charList": {
@@ -35,7 +33,6 @@
     "display": "grid",
     "padding": "0px 8px",
     "gap": "5px",
-    "grid-template-columns": "105.5px 105.5px",
     "flex-direction": "column"
   },
   ".char": {
@@ -48,7 +45,6 @@
     "display": "flex",
     "padding": "4px 6px",
     "gap": "6px",
-    "grid-template-columns": "none",
     "flex-direction": "row"
   },
   ".chat": {
@@ -61,7 +57,6 @@
     "display": "flex",
     "padding": "0px 14px 8px",
     "gap": "8px",
-    "grid-template-columns": "none",
     "flex-direction": "column"
   },
   "#messages": {
@@ -74,7 +69,6 @@
     "display": "flex",
     "padding": "6px 14px 8px",
     "gap": "0px",
-    "grid-template-columns": "none",
     "flex-direction": "column"
   },
   ".msg.user": {
@@ -87,7 +81,6 @@
     "display": "block",
     "padding": "8px 8px 9px",
     "gap": "10px",
-    "grid-template-columns": "none",
     "flex-direction": "row"
   },
   ".msg:not(.user)": {
@@ -100,7 +93,6 @@
     "display": "block",
     "padding": "8px 8px 9px",
     "gap": "10px",
-    "grid-template-columns": "none",
     "flex-direction": "row"
   },
   ".msg-body": {
@@ -113,7 +105,6 @@
     "display": "grid",
     "padding": "0px",
     "gap": "normal 14px",
-    "grid-template-columns": "636px",
     "flex-direction": "column"
   },
   "#composerInput": {
@@ -126,7 +117,6 @@
     "display": "block",
     "padding": "5px 8px",
     "gap": "normal",
-    "grid-template-columns": "none",
     "flex-direction": "row"
   },
   "#sendBtn": {
@@ -139,7 +129,6 @@
     "display": "flex",
     "padding": "0px 15px",
     "gap": "7px",
-    "grid-template-columns": "none",
     "flex-direction": "row"
   },
   "#statusPill": {
@@ -152,7 +141,6 @@
     "display": "flex",
     "padding": "0px 10px",
     "gap": "5px",
-    "grid-template-columns": "none",
     "flex-direction": "row"
   },
   ".right": {
@@ -165,7 +153,6 @@
     "display": "flex",
     "padding": "0px",
     "gap": "normal",
-    "grid-template-columns": "none",
     "flex-direction": "column"
   },
   ".empty-state": {
@@ -178,7 +165,6 @@
     "display": "block",
     "padding": "16px 12px",
     "gap": "normal",
-    "grid-template-columns": "none",
     "flex-direction": "row"
   }
 }
