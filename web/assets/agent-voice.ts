@@ -1,4 +1,5 @@
 import { readRms, floatToPcm16k, pickRecorderMime, speakable } from "./agent-voice-audio.ts";
+import { beginVoiceStream, finishVoiceStream, sendVoicePcm, stopVoiceStream, type VoiceSession } from "./agent-voice-stream.ts";
 // Agent 工作台 · 免提语音对话
 //
 // 目标不是“录一段再点发送”，而是把一轮完整对话接起来：
@@ -27,7 +28,6 @@ const SPEECH_THRESHOLD = 0.032;
 const BARGE_IN_THRESHOLD = 0.05;
 const FRAME_MS = 50;
 const BARGE_FRAMES = 3;
-const TTS_MAX_CHARS = 1_400;
 import { INPUT_DEVICE_KEY, OUTPUT_DEVICE_KEY, storedDeviceId, saveDeviceId, refreshVoiceDevices, selectedInputId, selectedOutputId, applyOutputDevice } from "./agent-voice-devices.ts";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -57,17 +57,6 @@ let inputDeviceSelect: HTMLSelectElement | null = null;
 let outputDeviceSelect: HTMLSelectElement | null = null;
 let deviceHint: HTMLElement | null = null;
 let deviceRefreshBtn: HTMLButtonElement | null = null;
-interface VoiceSession {
-  ws: WebSocket;
-  open: boolean;
-  queue: Uint8Array[];
-  finalText: string;
-  finishRequested: boolean;
-  done: boolean;
-  heard: boolean;
-  resolveDone: ((text: string | null) => void) | null;
-}
-
 let active = false;
 let starting = false;
 let startGeneration = 0;
@@ -113,118 +102,30 @@ function setPhase(next: string, text: string) {
 function onAudioProcess(event: AudioProcessingEvent) {
   if (!active || phase !== "recording" || !streamSession) return;
   const pcm = floatToPcm16k(event.inputBuffer.getChannelData(0), audioContext!.sampleRate);
-  if (streamSession.open) {
-    try {
-      streamSession.ws.send(pcm);
-    } catch (_: unknown) {
-      // 连接断了就交给 finishStreaming 的兜底逻辑，不在这里中断录音。
-    }
-  } else if (streamSession.queue.length < 40) {
-    streamSession.queue.push(pcm);
-  }
+  sendVoicePcm(streamSession, pcm);
 }
 
 function beginStreaming() {
-  if (streamSession || !active || !window.WebSocket) return;
-  const language = (navigator.language || "").toLowerCase().startsWith("zh") ? "Chinese" : "Auto";
-  let ws;
-  try {
-    const baseUrl = apiUrl(`api/asr/stream?language=${encodeURIComponent(language)}`)
-      .replace(/^http:/, "ws:")
-      .replace(/^https:/, "wss:");
-    const token = readToken();
-    const url = token
-      ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
-      : baseUrl;
-    ws = new WebSocket(url);
-  } catch (_: unknown) {
-    return;
-  }
-  const session: VoiceSession = {
-    ws,
-    open: false,
-    queue: [],
-    finalText: "",
-    finishRequested: false,
-    done: false,
-    heard: false,
-    resolveDone: null,
-  };
-  streamSession = session;
-  ws.binaryType = "arraybuffer";
-  ws.onopen = () => {
-    session.open = true;
-    for (const chunk of session.queue) ws.send(chunk);
-    session.queue = [];
-    if (session.finishRequested) ws.send("end");
-  };
-  ws.onmessage = (event: MessageEvent) => {
-    let data;
-    try {
-      data = JSON.parse(String(event.data));
-    } catch (_: unknown) {
-      return;
-    }
-    if (data.type === "partial" && data.text) {
-      session.heard = true;
-      setGoalValue(String(data.text));
+  if (streamSession || !active) return;
+  streamSession = beginVoiceStream({
+    onPartial: (text) => {
+      setGoalValue(text);
       if (phase === "recording" || phase === "transcribing") setPhase(phase, "识别中…");
-    } else if (data.type === "final" && data.text) {
-      session.heard = true;
-      session.finalText = String(data.text).trim();
-    } else if (data.type === "done") {
-      session.done = true;
-      session.resolveDone?.(session.finalText || null);
-    }
-  };
-  ws.onerror = () => {
-    if (session.done) return;
-    session.done = true;
-    session.resolveDone?.(session.finalText || null);
-  };
-  ws.onclose = () => {
-    if (session.done) return;
-    session.done = true;
-    session.resolveDone?.(session.finalText || null);
-  };
+    },
+    onPhase: () => {},
+  });
 }
 
 function finishStreaming() {
   const session = streamSession;
   streamSession = null;
-  if (!session) return Promise.resolve(null);
-  return new Promise<string | null>((resolve) => {
-    let settled = false;
-    const done = (text: string | null) => {
-      if (settled) return;
-      settled = true;
-      try {
-        session.ws.close();
-      } catch (_: unknown) {}
-      resolve(String(text || "").trim() || null);
-    };
-    session.resolveDone = done;
-    if (session.open) {
-      session.finishRequested = true;
-      try {
-        session.ws.send("end");
-      } catch (_: unknown) {
-        done(session.finalText);
-      }
-    } else {
-      session.finishRequested = true;
-    }
-    window.setTimeout(() => done(session.finalText), 12_000);
-  });
+  return finishVoiceStream(session);
 }
 
 function stopStreaming() {
   const session = streamSession;
   streamSession = null;
-  if (!session) return;
-  try {
-    session.ws.close();
-  } catch (_: unknown) {}
+  stopVoiceStream(session);
 }
 
 function startRecording() {
