@@ -1,5 +1,8 @@
 use super::*;
 
+mod meta;
+pub use meta::{ChatMeta, ChatWorldInfo};
+
 /// 聊天 header 里保留的关系变化条数上限，避免长会话无限膨胀。
 pub const RELATIONSHIP_LOG_LIMIT: usize = 80;
 
@@ -564,151 +567,43 @@ impl ChatFile {
             .unwrap_or(0)
     }
 
+    /// 读取强类型核心视图；不包含各功能模块自己的 key。
+    pub fn chat_meta(&self) -> ChatMeta {
+        ChatMeta::from_metadata(self.header.get("chat_metadata").unwrap_or(&Value::Null))
+    }
+
+    /// 定向写回强类型核心字段，其他功能 key 不丢失。
+    pub fn set_chat_meta(&mut self, meta: &ChatMeta) {
+        meta.apply_to_metadata(self.metadata_object());
+    }
+
     /// 把 header 就地升级到 [`CHAT_SCHEMA_VERSION`]，幂等；返回是否做了修改。
     pub fn migrate_schema(&mut self) -> bool {
         if !self.header.is_object() {
             self.header = serde_json::json!({ "chat_metadata": {} });
         }
-        let current = self.schema_version();
-        if current >= CHAT_SCHEMA_VERSION {
+        let mut meta = self.chat_meta();
+        if meta.schema_version >= CHAT_SCHEMA_VERSION {
             return false;
         }
         // v0：没有版本号的老会话。当前只补上版本号；以后调整 header 结构的
-        // 迁移按 `match current { 0 => ..., 1 => ... }` 追加，始终保持幂等，
-        // 且不改变原有字段语义（设置仍由 `settings()` 按缺省规则读取）。
-        let header = self.header.as_object_mut().expect("header 已确保为对象");
-        let metadata = header
-            .entry("chat_metadata")
-            .or_insert_with(|| serde_json::json!({}));
-        if !metadata.is_object() {
-            *metadata = serde_json::json!({});
-        }
-        let metadata = metadata
-            .as_object_mut()
-            .expect("chat_metadata 已确保为对象");
-        metadata.insert(
-            CHAT_SCHEMA_VERSION_KEY.into(),
-            serde_json::json!(CHAT_SCHEMA_VERSION),
-        );
+        // 迁移按 `match meta.schema_version { 0 => ..., 1 => ... }` 追加，始终保持幂等。
+        meta.schema_version = CHAT_SCHEMA_VERSION;
+        self.set_chat_meta(&meta);
         true
     }
 
     /// 设置存在 header.chat_metadata.dimworld_rust_settings 里，保持 header 原样往返。
-    /// 同时读取 `note_prompt` / `note_interval` / `note_position` /
-    /// `note_role` / `scenario` / `system_prompt` / `world_info` / `variables`，
-    /// 让直接导入的旧聊天也能按原有语义工作。自定义设置优先，原生字段只补空缺。
+    /// 同时读取旧聊天原生字段，由 [`ChatMeta::to_settings`] 统一补空缺。
     pub fn settings(&self) -> ChatSettings {
-        let mut settings = self
-            .header
-            .get("chat_metadata")
-            .and_then(|v| v.get("dimworld_rust_settings"))
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
-            .unwrap_or_default();
-        let Some(metadata) = self
-            .header
-            .get("chat_metadata")
-            .filter(|value| value.is_object())
-        else {
-            return settings;
-        };
-        if settings.author_note.is_none() {
-            settings.author_note = meta_string(metadata, "note_prompt");
-        }
-        if settings.author_note_depth.is_none() {
-            settings.author_note_depth = meta_usize(metadata, "note_depth");
-        }
-        if settings.author_note_interval.is_none() {
-            settings.author_note_interval = meta_usize(metadata, "note_interval");
-        }
-        if settings.author_note_position.is_none() {
-            settings.author_note_position = meta_i64(metadata, "note_position");
-        }
-        if settings.author_note_role.is_none() {
-            settings.author_note_role = meta_i64(metadata, "note_role");
-        }
-        if settings.scenario_override.is_none() {
-            settings.scenario_override = meta_string(metadata, "scenario");
-        }
-        if settings.system_prompt_override.is_none() {
-            settings.system_prompt_override = meta_string(metadata, "system_prompt");
-        }
-        if settings.world_id.is_none() {
-            settings.world_id = metadata.get("world_info").and_then(|value| match value {
-                Value::String(world) if !world.trim().is_empty() => Some(world.trim().to_string()),
-                Value::Array(items) => items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .find(|world| !world.trim().is_empty())
-                    .map(|world| world.trim().to_string()),
-                _ => None,
-            });
-        }
-        if settings.persona_id.is_none() {
-            settings.persona_id = meta_string(metadata, "persona");
-        }
-        if settings.variables.is_none() {
-            settings.variables =
-                metadata
-                    .get("variables")
-                    .and_then(Value::as_object)
-                    .map(|object| {
-                        object
-                            .iter()
-                            .map(|(key, value)| (key.clone(), value.clone()))
-                            .collect::<BTreeMap<_, _>>()
-                    });
-        }
-        if let Some(order) = settings.prompt_order.as_mut()
-            && order.as_slice() == LEGACY_DEFAULT_PROMPT_ORDER
-        {
-            *order = DEFAULT_PROMPT_ORDER.to_vec();
-        }
-        settings
+        self.chat_meta().to_settings()
     }
 
     pub fn set_settings(&mut self, settings: &ChatSettings) {
-        if !self.header.is_object() {
-            self.header = serde_json::json!({ "chat_metadata": {} });
-        }
-        let header = self.header.as_object_mut().expect("header 已确保为对象");
-        let metadata = header
-            .entry("chat_metadata")
-            .or_insert_with(|| serde_json::json!({}));
-        if !metadata.is_object() {
-            *metadata = serde_json::json!({});
-        }
-        let metadata = metadata
-            .as_object_mut()
-            .expect("chat_metadata 已确保为对象");
-        metadata.insert(
-            "dimworld_rust_settings".into(),
-            serde_json::to_value(settings).unwrap_or(serde_json::json!({})),
-        );
-        // 把可映射字段同步回原生键，导出的聊天仍能读到作者注/场景。
-        // 只在 Some 时写：避免只改采样参数时把用户原来的原生字段清空。
-        set_meta_string(metadata, "note_prompt", settings.author_note.as_deref());
-        set_meta_usize(metadata, "note_depth", settings.author_note_depth);
-        set_meta_usize(metadata, "note_interval", settings.author_note_interval);
-        set_meta_i64(metadata, "note_position", settings.author_note_position);
-        set_meta_i64(metadata, "note_role", settings.author_note_role);
-        set_meta_string(metadata, "scenario", settings.scenario_override.as_deref());
-        set_meta_string(
-            metadata,
-            "system_prompt",
-            settings.system_prompt_override.as_deref(),
-        );
-        set_meta_string(metadata, "world_info", settings.world_id.as_deref());
-        set_meta_string(metadata, "persona", settings.persona_id.as_deref());
-        if let Some(variables) = &settings.variables {
-            metadata.insert(
-                "variables".into(),
-                serde_json::to_value(variables).unwrap_or(serde_json::json!({})),
-            );
-        } else {
-            metadata.remove("variables");
-        }
+        let mut meta = self.chat_meta();
+        meta.apply_settings(settings);
+        self.set_chat_meta(&meta);
     }
-
     /// 读取 `chat_metadata.dimworld_scene_state`。坏数据按“没有状态”处理，
     /// 不阻塞生成；写入端会先校验。
     pub fn scene_state(&self) -> Option<SceneState> {
