@@ -1,5 +1,6 @@
 // 工作台 · 全局 UI 状态
 import { getGroupSession } from "../group-session.ts";
+import { createStateStore } from "./state-store.ts";
 import type {
   ActorRecord,
   CharacterCard,
@@ -104,7 +105,7 @@ export interface AppState {
   modalOnClose: ModalCloseGuard | null;
 }
 
-export const state: AppState = {
+const initial: AppState = {
   characters: [],
   character: null,
   actor: null,
@@ -170,3 +171,14 @@ export const state: AppState = {
   modalConfirm: null,
   modalOnClose: null,
 };
+
+const store = createStateStore(initial);
+
+export const state: AppState = store.state;
+export const subscribeState = store.subscribe;
+export const patchState = store.patch;
+
+/** 立即派发已合并的顶层字段变化，主要给测试和命令式刷新用。 */
+export function flushState(): void {
+  store.flush();
+}
