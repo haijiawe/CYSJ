@@ -167,18 +167,36 @@ pub async fn exchange_mcp_authorization_code(
     Ok(response.into_tokens())
 }
 
+/// 校验 token 端点：OAuth 凭据只能通过 HTTPS 发送，避免明文传输。
+fn validated_oauth_token_url(raw: &str) -> Result<Url, McpError> {
+    let url = Url::parse(raw.trim())
+        .map_err(|err| McpError::Protocol(format!("MCP OAuth token_url 无效: {err}")))?;
+    if url.scheme() != "https" {
+        return Err(McpError::Protocol(
+            "MCP OAuth token_url 必须使用 https://，拒绝明文传输凭据".into(),
+        ));
+    }
+    if url.host_str().is_none() {
+        return Err(McpError::Protocol(
+            "MCP OAuth token_url 缺少主机名".into(),
+        ));
+    }
+    Ok(url)
+}
+
 pub(super) async fn request_oauth_token(
     client: &reqwest::Client,
     oauth: &McpOAuthConfig,
     form: Vec<(&str, String)>,
 ) -> Result<OAuthTokenResponse, McpError> {
+    let token_url = validated_oauth_token_url(&oauth.token_url)?;
     let body = form
         .iter()
         .map(|(key, value)| format!("{}={}", form_encode(key), form_encode(value)))
         .collect::<Vec<_>>()
         .join("&");
     let response = client
-        .post(&oauth.token_url)
+        .post(token_url)
         .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(body)
         .send()
@@ -208,4 +226,25 @@ pub(super) async fn request_oauth_token(
         refresh_token,
         expires_at_ms,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oauth_token_url_only_accepts_https() {
+        assert!(validated_oauth_token_url("https://example.com/token").is_ok());
+        for raw in [
+            "http://example.com/token",
+            "http://127.0.0.1:9000/token",
+            "ftp://example.com/token",
+            "not a url",
+            "https://",
+        ] {
+            let err = validated_oauth_token_url(raw)
+                .expect_err("非 HTTPS 或无效的 token_url 应被拒绝");
+            assert!(err.to_string().contains("token_url"), "{raw}: {err}");
+        }
+    }
 }
