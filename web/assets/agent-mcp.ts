@@ -13,6 +13,8 @@ import {
 } from "./shared.ts";
 import type { McpBackup, McpInspectData, McpPrompt, McpResource, McpStatus } from "./agent-types.ts";
 import { formatMcpTime, mcpServerMeta } from "./agent-mcp-format.ts";
+import { renderMcpBackups } from "./agent-mcp-backups-view.ts";
+export { renderMcpBackups };
 export { formatMcpTime, mcpServerMeta };
 import { $, el } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
@@ -163,32 +165,6 @@ export function renderMcpServers() {
           </div>
           <div class="mcp-server-actions">${buttons}</div>
           ${server.last_error ? html`<p class="mcp-server-error">${server.last_error}</p>` : ""}
-        </div>`;
-    })}`;
-}
-
-export function renderMcpBackups() {
-  if (!el.mcpBackupList || !el.mcpBackupCount) return;
-  const backups = Array.isArray(state.mcpBackups) ? state.mcpBackups : [];
-  el.mcpBackupCount.textContent = String(backups.length);
-  if (!state.mcp?.configured) {
-    el.mcpBackupList.innerHTML = "";
-    return;
-  }
-  if (!backups.length) {
-    el.mcpBackupList.innerHTML = html`<p class="mcp-server-empty">还没有备份；每次写配置前会自动备份。</p>`;
-    return;
-  }
-  el.mcpBackupList.innerHTML = html`${backups
-    .map((backup) => {
-      const name = String(backup.name || "");
-      const time = formatMcpTime(backup.modified_ms);
-      const size = Number(backup.bytes) ? `${Math.max(1, Math.round(Number(backup.bytes) / 1024))} KB` : "";
-      return html`
-        <div class="mcp-backup-item">
-          <span title="${name}">${name}</span>
-          <small>${[time, size].filter(Boolean).join(" · ")}</small>
-          <button class="text-btn" type="button" data-mcp-restore="${name}">恢复</button>
         </div>`;
     })}`;
 }
