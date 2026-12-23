@@ -1,3 +1,4 @@
+import { readRms, floatToPcm16k, pickRecorderMime, speakable } from "./agent-voice-audio.ts";
 // Agent 工作台 · 免提语音对话
 //
 // 目标不是“录一段再点发送”，而是把一轮完整对话接起来：
@@ -107,31 +108,6 @@ function setPhase(next: string, text: string) {
   button.title = active
     ? "语音对话已开启：说完自动提交；朗读时开口可打断；再点一次关闭"
     : "语音对话：点击开启麦克风，说完自动提交；朗读回复时开口可打断";
-}
-
-function readRms() {
-  if (!analyser) return 0;
-  const samples = new Uint8Array(analyser.fftSize);
-  analyser.getByteTimeDomainData(samples);
-  let sum = 0;
-  for (let i = 0; i < samples.length; i += 1) {
-    const value = (samples[i] - 128) / 128;
-    sum += value * value;
-  }
-  return Math.sqrt(sum / samples.length);
-}
-
-function floatToPcm16k(input: Float32Array, sampleRate: number) {
-  const rate = 16_000;
-  const length = Math.max(1, Math.floor((input.length * rate) / sampleRate));
-  const buffer = new ArrayBuffer(length * 2);
-  const view = new DataView(buffer);
-  for (let i = 0; i < length; i += 1) {
-    const index = Math.min(input.length - 1, Math.floor((i * sampleRate) / rate));
-    const value = Math.max(-1, Math.min(1, input[index]));
-    view.setInt16(i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
-  }
-  return new Uint8Array(buffer);
 }
 
 function onAudioProcess(event: AudioProcessingEvent) {
@@ -249,11 +225,6 @@ function stopStreaming() {
   try {
     session.ws.close();
   } catch (_: unknown) {}
-}
-
-function pickRecorderMime() {
-  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
-  return candidates.find((mime) => window.MediaRecorder?.isTypeSupported?.(mime)) || "";
 }
 
 function startRecording() {
@@ -435,19 +406,6 @@ async function submitTranscript(text: string) {
   }, 1_500);
 }
 
-function speakable(text: string) {
-  let value = String(text || "");
-  value = value.replace(/```[\s\S]*?```/g, " 代码块 ");
-  value = value.replace(/`([^`]+)`/g, "$1");
-  value = value.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
-  value = value.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-  value = value.replace(/https?:\/\/\S+/g, " 链接 ");
-  value = value.replace(/[#>*_~|]+/g, " ");
-  value = value.replace(/\s+/g, " ").trim();
-  if (value.length > TTS_MAX_CHARS) value = `${value.slice(0, TTS_MAX_CHARS)}…`;
-  return value;
-}
-
 async function speakText(text: string) {
   if (!active) return;
   const content = speakable(text);
@@ -518,7 +476,7 @@ function stopSpeaking(manual = true) {
 function meterTick() {
   if (!active || !analyser || !bridge) return;
   const now = performance.now();
-  const rms = readRms();
+  const rms = readRms(analyser);
   const speaking = Boolean(currentAudio && !currentAudio.paused && !currentAudio.ended);
 
   if (speaking) {
