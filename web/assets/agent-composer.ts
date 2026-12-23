@@ -1,3 +1,5 @@
+import { ATTACH_LIMIT_BYTES, ATTACH_LIMIT_COUNT, attachmentIcon, attachmentKindLabel, guessAttachmentKind, humanFileSize } from "./agent-composer-attachments.ts";
+export { ATTACH_LIMIT_BYTES, ATTACH_LIMIT_COUNT, attachmentIcon, attachmentKindLabel, guessAttachmentKind, humanFileSize };
 import { ATTACH_TOKEN_ESTIMATE, estimateTokens, activeContextModel, contextBudget, formatTokenCount, renderContextMeter, renderContextPop, toggleContextPop } from "./agent-composer-context.ts";
 export { ATTACH_TOKEN_ESTIMATE, estimateTokens, activeContextModel, contextBudget, formatTokenCount, renderContextMeter, renderContextPop, toggleContextPop };
 // 输入框与附件：草稿自适应、附件上传三态、上下文占用米。
@@ -88,52 +90,6 @@ export function autosizeGoal() {
  * 服务端按 id 反查真实路径写进 system，所以 Agent 能用文件工具真的读到。
  * 上传中/失败/就绪三态都摆在 chip 上，失败可重试，也能单独移除。
  */
-
-export const ATTACH_LIMIT_BYTES = 32 * 1024 * 1024;
-export const ATTACH_LIMIT_COUNT = 12;
-
-export function humanFileSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${bytes} B`;
-}
-
-export function attachmentKindLabel(kind: string): string {
-  const labels: Record<string, string> = {
-    image: "图片",
-    text: "文本",
-    pdf: "PDF",
-    audio: "音频",
-    video: "视频",
-  };
-  return labels[kind] || "文件";
-}
-
-export function attachmentIcon(kind: string): string {
-  switch (kind) {
-    case "image": return "图";
-    case "text": return "文";
-    case "pdf": return "PDF";
-    case "audio": return "声";
-    case "video": return "影";
-    default: return "件";
-  }
-}
-
-export function guessAttachmentKind(file: File): string {
-  const type = (file.type || "").toLowerCase();
-  if (type.startsWith("image/")) return "image";
-  if (type === "application/pdf") return "pdf";
-  if (type.startsWith("audio/")) return "audio";
-  if (type.startsWith("video/")) return "video";
-  if (type.startsWith("text/") || /(json|xml|javascript|typescript)/.test(type)) return "text";
-  const ext = (file.name.split(".").pop() || "").toLowerCase();
-  if (["md", "markdown", "txt", "log", "csv", "json", "yaml", "yml", "toml", "rs", "py", "ts", "tsx", "js", "html", "css", "sh"].includes(ext)) {
-    return "text";
-  }
-  if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"].includes(ext)) return "image";
-  return "file";
-}
 
 let composerNoticeTimer = 0;
 let composerNoticeSeq = 0;
