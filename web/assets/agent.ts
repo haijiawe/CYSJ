@@ -223,6 +223,7 @@ import { appendSteerNote, clearStreamPreview, copyAnswer, pushStreamText, setStr
 import { createAgentEventHandler } from "./agent-event-handler.ts";
 import { createAgentRunQueue } from "./agent-run-queue.ts";
 import { createAgentRunControl } from "./agent-run-control.ts";
+import { createAgentSteer } from "./agent-steer.ts";
 const agentEventHandler = createAgentEventHandler({
   emitAgentVoiceEvent,
   loadHistory,
@@ -263,36 +264,7 @@ function submitComposer(): void {
   void startRun("new");
 }
 
-/** 运行中插话：把草稿塞进正在跑的这一轮，改方向，而不是排队等下一轮。 */
-async function steerComposer(): Promise<void> {
-  if (!state.streaming) {
-    submitComposer();
-    return;
-  }
-  const text = (el.goal?.value ?? "").trim();
-  if (!text) {
-    toast("运行中插话要先写一句。");
-    return;
-  }
-  const runId = state.pendingSubmit?.runId || state.runId;
-  if (!runId) {
-    toast("还没拿到这一轮的 id，等第一条事件到了再插话。");
-    return;
-  }
-  try {
-    await postJSON(`/api/agent/runs/${encodeURIComponent(runId)}/steer`, { text });
-    const hadAttachments = state.attachments.length > 0;
-    if (hadAttachments) clearComposerAttachments(true);
-    setComposerText("");
-    toast(
-      hadAttachments
-        ? "已插话：附件没跟着走，这一步只送了文字。"
-        : "已插话：Agent 下一步就会看见。",
-    );
-  } catch (err) {
-    toast(`插话没送进去：${errorMessage(err)}`, true);
-  }
-}
+const { steerComposer } = createAgentSteer({ submitComposer });
 
 async function startRun(kind: string, preset?: { body: RunBody; label: string }) {
   if (state.streaming || state.pendingSubmit) return;
