@@ -12,6 +12,7 @@ import { lastAssistantMessage, speakMessage, stopSpeaking } from "./services.ts"
 import { getComposerText, setComposerText } from "./composer-input.ts";
 import { closeModal, openModal } from "./modal.ts";
 import { floatToPcm16k, readError, toSpeechWav, uploadAudio } from "./voice-audio.ts";
+import { beginVoiceStream, finishVoiceStream, sendVoicePcm, stopVoiceStream, type VoiceSession } from "../agent-voice-stream.ts";
 
 const SILENCE_MS = 900;
 const MIN_VOICED_MS = 320;
@@ -19,17 +20,6 @@ const MAX_RECORD_MS = 30_000;
 const SPEECH_THRESHOLD = 0.034;
 const BARGE_IN_THRESHOLD = 0.085;
 const FRAME_MS = 50;
-
-interface VoiceSession {
-  ws: WebSocket;
-  open: boolean;
-  queue: Uint8Array[];
-  finalText: string;
-  finishRequested: boolean;
-  done: boolean;
-  heard: boolean;
-  resolveDone: ((text: string | null) => void) | null;
-}
 
 let active = false;
 let busy = false;
@@ -159,110 +149,28 @@ function stopRecorder() {
 }
 
 function beginStreaming() {
-  if (streaming || !active || !window.WebSocket) return;
-  const language = (navigator.language || "").toLowerCase().startsWith("zh") ? "Chinese" : "Auto";
-  let ws;
-  try {
-    const baseUrl = apiUrl(`api/asr/stream?language=${encodeURIComponent(language)}`)
-      .replace(/^http:/, "ws:")
-      .replace(/^https:/, "wss:");
-    const token = readToken();
-    const url = token
-      ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
-      : baseUrl;
-    ws = new WebSocket(url);
-  } catch {
-    return;
-  }
-  const session: VoiceSession = {
-    ws,
-    open: false,
-    queue: [],
-    finalText: "",
-    finishRequested: false,
-    done: false,
-    heard: false,
-    resolveDone: null,
-  };
-  streaming = session;
-  ws.binaryType = "arraybuffer";
-  ws.onopen = () => {
-    session.open = true;
-    for (const chunk of session.queue) ws.send(chunk);
-    session.queue = [];
-    if (session.finishRequested) ws.send("end");
-  };
-  ws.onmessage = (event: MessageEvent) => {
-    let data;
-    try {
-      data = JSON.parse(String(event.data));
-    } catch {
-      return;
-    }
-    if (data.type === "partial" && !busy) {
-      session.heard = true;
-      if (data.text) setComposerText(data.text);
+  if (streaming || !active) return;
+  streaming = beginVoiceStream({
+    onPartial: (text) => {
+      if (busy) return;
+      if (text) setComposerText(text);
       setStatus("正在识别…");
-      setVoiceHud("recognizing", "正在识别…", "继续说，或停下等自动发送", String(data.text || ""));
-    } else if (data.type === "final" && data.text) {
-      session.heard = true;
-      session.finalText = String(data.text).trim();
-    } else if (data.type === "done") {
-      session.done = true;
-      session.resolveDone?.(session.finalText || null);
-    }
-  };
-  ws.onerror = () => {
-    if (!session.done) {
-      session.done = true;
-      session.resolveDone?.(session.finalText || null);
-    }
-  };
-  ws.onclose = () => {
-    if (!session.done) {
-      session.done = true;
-      session.resolveDone?.(session.finalText || null);
-    }
-  };
+      setVoiceHud("recognizing", "正在识别…", "继续说，或停下等自动发送", String(text || ""));
+    },
+    onPhase: () => {},
+  });
 }
 
 function finishStreaming() {
   const session = streaming;
   streaming = null;
-  if (!session) return Promise.resolve(null);
-  return new Promise((resolve: (text: string | null) => void) => {
-    let settled = false;
-    const finish = (text: string | null) => {
-      if (settled) return;
-      settled = true;
-      try {
-        session.ws.close();
-      } catch {}
-      resolve(String(text || "").trim() || null);
-    };
-    session.resolveDone = finish;
-    if (session.open) {
-      session.finishRequested = true;
-      try {
-        session.ws.send("end");
-      } catch {
-        finish(session.finalText);
-      }
-    } else {
-      session.finishRequested = true;
-    }
-    window.setTimeout(() => finish(session.finalText), 12_000);
-  });
+  return finishVoiceStream(session);
 }
 
 function stopStreaming() {
   const session = streaming;
   streaming = null;
-  if (session) {
-    try {
-      session.ws.close();
-    } catch {}
-  }
+  stopVoiceStream(session);
 }
 
 function startRecorder() {
@@ -472,7 +380,7 @@ async function startVoice() {
     const pcm = floatToPcm16k(event.inputBuffer.getChannelData(0), audioContext!.sampleRate);
     if (streaming.open) {
       try {
-        streaming.ws.send(pcm);
+        sendVoicePcm(streaming, pcm);
       } catch {}
     } else if (streaming.queue.length < 40) {
       streaming.queue.push(pcm);
