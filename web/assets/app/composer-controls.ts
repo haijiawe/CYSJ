@@ -1,6 +1,7 @@
 import { EVENTS } from "../events.ts";
 import { formatModelContext, menuOption, shortModelLabel } from "./composer-controls-format.ts";
 import { COMPOSER_STORE_PREFIX as STORE_PREFIX, LANGUAGES, MODES, PERSPECTIVES, languageOf, modeOf, perspectiveOf } from "./composer-controls-options.ts";
+import { createComposerStorage } from "./composer-controls-storage.ts";
 // 工作台 · 输入区快捷控制
 //
 // 「叙事模式 / 单人场景 / 中文」三个入口以前只是装饰标签。这里把它们接成
@@ -25,31 +26,6 @@ let activeButton: HTMLElement | null = null;
 let modelScope: "all" | "single" = "all";
 let modelSingleId = "";
 
-function safeGet(key: string) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function safeSet(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // 隐私模式/存储被禁用时，菜单仍可用，只是不跨刷新记忆。
-  }
-}
-
-function scopeKey() {
-  if (state.sceneMode === "group") {
-    return `${STORE_PREFIX}group:${state.scene?.id || "default"}:${state.groupChatId || ""}`;
-  }
-  if (state.chatId) return `${STORE_PREFIX}chat:${state.chatId}`;
-  if (state.scene?.id) return `${STORE_PREFIX}scene:${state.scene.id}`;
-  return `${STORE_PREFIX}default`;
-}
-
 function syncLabels() {
   const mode = modeOf(state.composerMode);
   const perspective = perspectiveOf(state.composerPerspective);
@@ -63,34 +39,9 @@ function syncLabels() {
   if (modeButton) modeButton.title = `当前：${mode.label} · ${perspective.label}。点击切换`;
   if (languageButton) languageButton.title = `当前回复语言：${language.label}。点击切换`;
 }
-
-function loadComposerState() {
-  const mode = safeGet(`${scopeKey()}:mode`);
-  // 群场景的视角以聊天 header 为准；换设备打开同一场时不会被本地默认值覆盖。
-  const headerPerspective =
-    state.sceneMode === "group"
-      ? state.groupChat?.header?.chat_metadata?.dimworld_perspective
-      : null;
-  const perspective = headerPerspective || safeGet(`${scopeKey()}:perspective`) || "";
-  // 全知只用于回放/小说化；旧 header 或本地缓存里的全知，实时场景按
-  // 第三人称有限打开，避免用户选中一个后端会拒绝的值。
-  const livePerspective = perspective === "third_omniscient" ? "third_limited" : perspective;
-  const language = safeGet(`${scopeKey()}:language`);
-  state.composerMode = mode === "dialogue" ? "dialogue" : mode === "novel" ? "novel" : "narrative";
-  state.composerPerspective = PERSPECTIVES.some((item) => item.id === livePerspective && !item.disabled)
-    ? livePerspective
-    : "first_person";
-  state.composerLanguage = language && LANGUAGES.some((item) => item.id === language) ? language : "中文";
-  if (headerPerspective && headerPerspective !== state.composerPerspective) {
-    saveComposerState("perspective", state.composerPerspective);
-  }
-  syncLabels();
-}
-
-function saveComposerState(kind: string, value: string) {
-  safeSet(`${scopeKey()}:${kind}`, value);
-}
-
+const composerStorage = createComposerStorage(syncLabels);
+const loadComposerState = () => composerStorage.load();
+const saveComposerState = (kind: string, value: string) => composerStorage.save(kind, value);
 /**
  * 生成请求附带的输出约束。只有偏离默认「叙事 + 中文」时才追加，避免每轮
  * 都重复一段默认提示词。
