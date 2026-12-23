@@ -42,6 +42,12 @@ pub struct ChatMeta {
     pub world_info: Option<ChatWorldInfo>,
     pub persona: Option<String>,
     pub variables: Option<BTreeMap<String, Value>>,
+    pub scene_state: Option<SceneState>,
+    pub actor_beliefs: Vec<ActorBelief>,
+    pub relationship_log: Vec<RelationshipChange>,
+    pub timed_world_info: Option<TimedWorldInfo>,
+    pub floor_log: Vec<FloorEvent>,
+    pub auto_summary_count: usize,
 }
 
 impl ChatMeta {
@@ -84,6 +90,29 @@ impl ChatMeta {
                     .map(|(key, value)| (key.clone(), value.clone()))
                     .collect()
             });
+        let scene_state = metadata
+            .get("dimworld_scene_state")
+            .and_then(|value| serde_json::from_value::<SceneState>(value.clone()).ok())
+            .filter(|state| !state.is_empty());
+        let actor_beliefs = metadata
+            .get("dimworld_actor_beliefs")
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .unwrap_or_default();
+        let relationship_log = metadata
+            .get("dimworld_relationship_log")
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .unwrap_or_default();
+        let timed_world_info = metadata
+            .get("timedWorldInfo")
+            .and_then(|value| serde_json::from_value(value.clone()).ok());
+        let floor_log = metadata
+            .get("dimworld_floor_log")
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .unwrap_or_default();
+        let auto_summary_count = metadata
+            .get("dimworld_auto_summary_count")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize;
         Self {
             schema_version,
             settings,
@@ -97,6 +126,12 @@ impl ChatMeta {
             world_info,
             persona: super::meta_string(metadata, "persona"),
             variables,
+            scene_state,
+            actor_beliefs,
+            relationship_log,
+            timed_world_info,
+            floor_log,
+            auto_summary_count,
         }
     }
 
@@ -150,6 +185,69 @@ impl ChatMeta {
             None => {
                 metadata.remove("variables");
             }
+        }
+        match &self.scene_state {
+            Some(state) if !state.is_empty() => {
+                metadata.insert(
+                    "dimworld_scene_state".into(),
+                    serde_json::to_value(state).unwrap_or_else(|_| serde_json::json!({})),
+                );
+            }
+            _ => {
+                metadata.remove("dimworld_scene_state");
+            }
+        }
+        if self.actor_beliefs.is_empty() {
+            metadata.remove("dimworld_actor_beliefs");
+        } else {
+            metadata.insert(
+                "dimworld_actor_beliefs".into(),
+                serde_json::to_value(&self.actor_beliefs).unwrap_or_else(|_| serde_json::json!([])),
+            );
+        }
+        let kept: Vec<&RelationshipChange> = self
+            .relationship_log
+            .iter()
+            .rev()
+            .take(super::RELATIONSHIP_LOG_LIMIT)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        if kept.is_empty() {
+            metadata.remove("dimworld_relationship_log");
+        } else {
+            metadata.insert(
+                "dimworld_relationship_log".into(),
+                serde_json::to_value(kept).unwrap_or_else(|_| serde_json::json!([])),
+            );
+        }
+        match &self.timed_world_info {
+            Some(info) => {
+                metadata.insert(
+                    "timedWorldInfo".into(),
+                    serde_json::to_value(info).unwrap_or_else(|_| serde_json::json!({})),
+                );
+            }
+            None => {
+                metadata.remove("timedWorldInfo");
+            }
+        }
+        if self.floor_log.is_empty() {
+            metadata.remove("dimworld_floor_log");
+        } else {
+            metadata.insert(
+                "dimworld_floor_log".into(),
+                serde_json::to_value(&self.floor_log).unwrap_or_else(|_| serde_json::json!([])),
+            );
+        }
+        if self.auto_summary_count > 0 {
+            metadata.insert(
+                "dimworld_auto_summary_count".into(),
+                serde_json::json!(self.auto_summary_count),
+            );
+        } else {
+            metadata.remove("dimworld_auto_summary_count");
         }
     }
 
@@ -225,7 +323,7 @@ mod tests {
             header: serde_json::json!({
                 "chat_metadata": {
                     "dimworld_director": { "enabled": true },
-                    "dimworld_scene_state": { "place": "码头" },
+                    "dimworld_extra": { "place": "码头" },
                     "world_info": ["北海", "王城"],
                     "note_prompt": "旧作者注"
                 }
@@ -242,7 +340,7 @@ mod tests {
         assert_eq!(meta["world_info"], "新世界");
         assert!(meta.get("note_prompt").is_none());
         assert_eq!(meta["dimworld_director"]["enabled"], true);
-        assert_eq!(meta["dimworld_scene_state"]["place"], "码头");
+        assert_eq!(meta["dimworld_extra"]["place"], "码头");
         assert_eq!(chat.settings().variables.unwrap()["weather"], "雨");
     }
 

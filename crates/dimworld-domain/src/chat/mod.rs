@@ -604,75 +604,36 @@ impl ChatFile {
         meta.apply_settings(settings);
         self.set_chat_meta(&meta);
     }
-    /// 读取 `chat_metadata.dimworld_scene_state`。坏数据按“没有状态”处理，
-    /// 不阻塞生成；写入端会先校验。
+    /// 读取 `chat_metadata.dimworld_scene_state`。坏数据按“没有状态”处理。
     pub fn scene_state(&self) -> Option<SceneState> {
-        self.header
-            .get("chat_metadata")
-            .and_then(|metadata| metadata.get("dimworld_scene_state"))
-            .and_then(|value| serde_json::from_value(value.clone()).ok())
-            .filter(|state: &SceneState| !state.is_empty())
+        self.chat_meta().scene_state
     }
 
     pub fn set_scene_state(&mut self, state: &SceneState) {
-        let metadata = self.metadata_object();
-        if state.is_empty() {
-            metadata.remove("dimworld_scene_state");
-        } else {
-            metadata.insert(
-                "dimworld_scene_state".into(),
-                serde_json::to_value(state).unwrap_or(serde_json::json!({})),
-            );
-        }
+        let mut meta = self.chat_meta();
+        meta.scene_state = (!state.is_empty()).then(|| state.clone());
+        self.set_chat_meta(&meta);
     }
 
     pub fn actor_beliefs(&self) -> Vec<ActorBelief> {
-        self.header
-            .get("chat_metadata")
-            .and_then(|metadata| metadata.get("dimworld_actor_beliefs"))
-            .and_then(|value| serde_json::from_value(value.clone()).ok())
-            .unwrap_or_default()
+        self.chat_meta().actor_beliefs
     }
 
     pub fn set_actor_beliefs(&mut self, beliefs: &[ActorBelief]) {
-        let metadata = self.metadata_object();
-        if beliefs.is_empty() {
-            metadata.remove("dimworld_actor_beliefs");
-        } else {
-            metadata.insert(
-                "dimworld_actor_beliefs".into(),
-                serde_json::to_value(beliefs).unwrap_or(serde_json::json!([])),
-            );
-        }
+        let mut meta = self.chat_meta();
+        meta.actor_beliefs = beliefs.to_vec();
+        self.set_chat_meta(&meta);
     }
 
     /// 最近的角色关系变化（旧 → 新），最多保留 [`RELATIONSHIP_LOG_LIMIT`] 条。
     pub fn relationship_log(&self) -> Vec<RelationshipChange> {
-        self.header
-            .get("chat_metadata")
-            .and_then(|metadata| metadata.get("dimworld_relationship_log"))
-            .and_then(|value| serde_json::from_value(value.clone()).ok())
-            .unwrap_or_default()
+        self.chat_meta().relationship_log
     }
 
     pub fn set_relationship_log(&mut self, changes: &[RelationshipChange]) {
-        let metadata = self.metadata_object();
-        let kept: Vec<&RelationshipChange> = changes
-            .iter()
-            .rev()
-            .take(RELATIONSHIP_LOG_LIMIT)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        if kept.is_empty() {
-            metadata.remove("dimworld_relationship_log");
-        } else {
-            metadata.insert(
-                "dimworld_relationship_log".into(),
-                serde_json::to_value(kept).unwrap_or(serde_json::json!([])),
-            );
-        }
+        let mut meta = self.chat_meta();
+        meta.relationship_log = changes.to_vec();
+        self.set_chat_meta(&meta);
     }
 
     /// 追加关系变化并裁掉过旧记录；返回保留后的总条数。
@@ -709,7 +670,6 @@ impl ChatFile {
             .as_object_mut()
             .expect("chat_metadata 已确保为对象")
     }
-
     /// 当前聊天的本地变量。对应 `chat_metadata.variables` 的扁平对象。
     pub fn variables(&self) -> BTreeMap<String, Value> {
         self.header
