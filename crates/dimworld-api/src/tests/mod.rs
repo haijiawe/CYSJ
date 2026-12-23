@@ -384,6 +384,53 @@ fn test_app_with_transcription(transcription: Arc<dyn TranscriptionPort>) -> Tes
     }
 }
 
+fn test_app_with_embedding(embedding: Arc<dyn dimworld_services::EmbeddingPort>) -> TestApp {
+    let root = std::env::temp_dir().join(format!("dimworld-embed-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let store = Store::new(&root).unwrap();
+    let engine = Arc::new(Engine::new(
+        store.clone(),
+        Arc::new(EmptyModel),
+        EngineConfig::default(),
+    ));
+    let mut services = MediaServices::disabled(&root);
+    services.embedding = Some(embedding);
+    services.embedding_model = "fake-embed".into();
+    services.embedding_provider = "hash".into();
+    let state = Arc::new(ApiState {
+        engine,
+        web_dir: root.join("web"),
+        agent_workspace: root.join("agent-workspace"),
+        provider_id: "openai".into(),
+        services,
+        extensions: Arc::new(ExtensionHost::new(&root)),
+        limits: ApiLimits::default(),
+        auth_token: None,
+        browser_allow_local: false,
+        maintenance: Arc::new(AsyncRwLock::new(())),
+        cors_origins: Vec::new(),
+        agent_tools: Vec::new(),
+        mcp_tools: Arc::new(RwLock::new(Vec::new())),
+        mcp_config_path: Arc::new(RwLock::new(None)),
+        mcp_status: Arc::new(Mutex::new(McpRuntimeStatus::default())),
+        mcp_oauth_pending: Arc::new(Mutex::new(HashMap::new())),
+        agent_cancellations: Arc::new(Mutex::new(HashMap::new())),
+        agent_steers: Arc::new(Mutex::new(HashMap::new())),
+        agent_approvals: Arc::new(AgentApprovalHub::new()),
+        agent_hooks: Arc::new(std::sync::RwLock::new(crate::AgentHooks::none())),
+        watch: Arc::new(crate::WatchService::new(&root)),
+        director_enabled: false,
+        director_mode: String::new(),
+        providers: None,
+    });
+    TestApp {
+        router: router(state.clone()),
+        store,
+        state,
+        _root: root,
+    }
+}
+
 fn test_app_full_with_mcp(
     model: Arc<dyn ModelPort>,
     limits: ApiLimits,
@@ -562,3 +609,4 @@ mod part1c;
 mod part2;
 mod part3;
 mod part4;
+mod part5;
