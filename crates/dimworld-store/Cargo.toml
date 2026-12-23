@@ -17,4 +17,4 @@ uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2"
 # 消息库：会话很长时（十万条以上）JSONL 整份读写会成为瓶颈，
 # 消息正文进 SQLite，JSONL 只留作导入导出。
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
