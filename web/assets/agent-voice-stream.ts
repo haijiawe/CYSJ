@@ -4,7 +4,7 @@ import { apiUrl, readToken } from "./shared.ts";
 export interface VoiceSession {
   ws: WebSocket;
   open: boolean;
-  queue: Uint8Array[];
+  queue: Uint8Array<ArrayBuffer>[];
   finalText: string;
   finishRequested: boolean;
   done: boolean;
@@ -12,7 +12,7 @@ export interface VoiceSession {
   resolveDone: ((text: string | null) => void) | null;
 }
 
-export function sendVoicePcm(session: VoiceSession, pcm: Uint8Array) {
+export function sendVoicePcm(session: VoiceSession, pcm: Uint8Array<ArrayBuffer>) {
   if (session.open) {
     try {
       session.ws.send(pcm);

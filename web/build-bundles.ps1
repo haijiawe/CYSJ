@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $assets = Join-Path $root 'assets'
 $dist = Join-Path $assets 'dist'
-$esbuildVersion = '0.25.0'
+$esbuildVersion = '0.28.2'
 $localEsbuild = Join-Path $root 'node_modules\.bin\esbuild.cmd'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $chunkDir = Join-Path $dist 'chunks'
