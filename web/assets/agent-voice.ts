@@ -1,3 +1,4 @@
+import type { AgentVoiceBridge, AgentRunVoiceEvent } from "./agent-voice-types.ts";
 import { readRms, floatToPcm16k, pickRecorderMime, speakable } from "./agent-voice-audio.ts";
 import { beginVoiceStream, finishVoiceStream, sendVoicePcm, stopVoiceStream, type VoiceSession } from "./agent-voice-stream.ts";
 // Agent 工作台 · 免提语音对话
@@ -39,16 +40,6 @@ const STATUS_LABELS: Record<string, string> = {
   failed: "失败",
   timeout: "超时",
 };
-
-interface AgentVoiceBridge {
-  isStreaming(): boolean;
-  submitGoal(text: string): boolean | void;
-  currentAnswer?: () => string;
-  currentStatus?: () => string;
-  currentError?: () => string;
-}
-
-interface AgentRunVoiceEvent { run?: { status?: string; answer?: string; error?: string } }
 
 let bridge: AgentVoiceBridge | null = null;
 let button: HTMLButtonElement | null = null;
