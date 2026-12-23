@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "dimworld-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "PolyForm-Noncommercial-1.0.0"
+description = "CYSJ 桌面壳：用 Tauri 3 预览版承载本地 dimworld-cli 服务。"
+
+[build-dependencies]
+tauri-build = { version = "=3.0.0-alpha.5", features = [] }
+
+[dependencies]
+anyhow = "1"
+tauri = { version = "=3.0.0-alpha.7", features = [] }
+tauri-runtime-wry = "=3.0.0-alpha.7"
