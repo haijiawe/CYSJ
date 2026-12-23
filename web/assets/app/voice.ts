@@ -3,7 +3,7 @@
 // 浏览器端不做流式识别：一段话说完后上传整段 webm，由后端调用本地/远端
 // 转写服务。播放回复时仍然监听麦克风，检测到用户开口会立刻暂停 TTS，
 // 形成可打断的免提对话。所有麦克风访问都必须由用户点击按钮触发。
-import { errorMessage, apiUrl, askToken, clearToken, escapeHtml, readToken, setStatus, toast, withToken } from "./api.ts";
+import { apiUrl, errorMessage, escapeHtml, readToken, setStatus, toast } from "./api.ts";
 import { $ } from "./dom.ts";
 import { state } from "./state.ts";
 import { send } from "./generate.ts";
@@ -11,6 +11,7 @@ import { sendSceneMessage } from "./scenes.ts";
 import { lastAssistantMessage, speakMessage, stopSpeaking } from "./services.ts";
 import { getComposerText, setComposerText } from "./composer-input.ts";
 import { closeModal, openModal } from "./modal.ts";
+import { floatToPcm16k, readError, toSpeechWav, uploadAudio } from "./voice-audio.ts";
 
 const SILENCE_MS = 900;
 const MIN_VOICED_MS = 320;
@@ -157,19 +158,6 @@ function stopRecorder() {
   }
 }
 
-function floatToPcm16k(input: Float32Array, sampleRate: number) {
-  const rate = 16_000;
-  const length = Math.max(1, Math.floor((input.length * rate) / sampleRate));
-  const buffer = new ArrayBuffer(length * 2);
-  const view = new DataView(buffer);
-  for (let i = 0; i < length; i += 1) {
-    const index = Math.min(input.length - 1, Math.floor((i * sampleRate) / rate));
-    const value = Math.max(-1, Math.min(1, input[index]));
-    view.setInt16(i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
-  }
-  return new Uint8Array(buffer);
-}
-
 function beginStreaming() {
   if (streaming || !active || !window.WebSocket) return;
   const language = (navigator.language || "").toLowerCase().startsWith("zh") ? "Chinese" : "Auto";
@@ -314,7 +302,7 @@ function startRecorder() {
           return;
         }
         if (measured < MIN_VOICED_MS || blob.size < 1200) return;
-        const wav = await toSpeechWav(blob);
+        const wav = await toSpeechWav(audioContext, blob);
         await transcribeAndReply(wav);
       } catch (err: unknown) {
         toast(errorMessage(err) || "录音转 WAV 失败", true);
@@ -337,78 +325,6 @@ function finishRecording() {
  * 浏览器录到的是 webm/opus，Windows SAPI 只吃 WAV。这里在本地解码并
  * 重采样成 16 kHz 单声道 PCM，避免服务端为了转码再依赖 ffmpeg。
  */
-async function toSpeechWav(blob: Blob) {
-  const context = audioContext;
-  if (!context) throw new Error("音频上下文已关闭");
-  const decoded = await context.decodeAudioData(await blob.arrayBuffer());
-  const rate = 16_000;
-  const frames = Math.max(1, Math.ceil(decoded.duration * rate));
-  const OfflineContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  if (!OfflineContext) throw new Error("当前浏览器不支持音频重采样");
-  const offline = new OfflineContext(1, frames, rate);
-  const source = offline.createBufferSource();
-  source.buffer = decoded;
-  source.connect(offline.destination);
-  source.start();
-  const rendered = await offline.startRendering();
-  const samples = rendered.getChannelData(0);
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(buffer);
-  const write = (offset: number, text: string) => {
-    for (let i = 0; i < text.length; i += 1) {
-      view.setUint8(offset + i, text.charCodeAt(i));
-    }
-  };
-  write(0, "RIFF");
-  view.setUint32(4, 36 + samples.length * 2, true);
-  write(8, "WAVE");
-  write(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  write(36, "data");
-  view.setUint32(40, samples.length * 2, true);
-  let offset = 44;
-  for (let i = 0; i < samples.length; i += 1) {
-    const value = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(offset, value < 0 ? value * 0x8000 : value * 0x7fff, true);
-    offset += 2;
-  }
-  return new Blob([buffer], { type: "audio/wav" });
-}
-
-async function readError(response: Response) {
-  try {
-    const data = await response.json();
-    return data?.error || data?.message || `HTTP ${response.status}`;
-  } catch {
-    return `HTTP ${response.status}`;
-  }
-}
-
-async function uploadAudio(blob: Blob) {
-  const language = (navigator.language || "").toLowerCase().startsWith("zh") ? "Chinese" : "Auto";
-  const request = () => fetch(
-    apiUrl(`api/asr?language=${encodeURIComponent(language)}`),
-    withToken({
-      method: "POST",
-      headers: { "content-type": blob.type || "audio/webm" },
-      body: blob,
-    }),
-  );
-  let response = await request();
-  if (response.status === 401) {
-    clearToken();
-    if (await askToken()) response = await request();
-  }
-  if (!response.ok) throw new Error(await readError(response));
-  return response.json();
-}
-
 async function replyWithText(text: string) {
   setComposerText(text);
   if (state.streaming) throw new Error("上一条回复还在生成，请稍后再试");
