@@ -28,6 +28,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/ui-layout.html", get(layout_page))
         .route("/api/health", get(health))
         .route("/api/metrics", get(metrics))
+        .route("/api/client-metrics", post(client_metric))
         .route("/api/server", get(server_info))
         .route("/api/usage", get(get_usage))
         .route("/api/agent/run", post(agent::run))

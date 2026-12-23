@@ -2,6 +2,7 @@ import { EVENTS } from "../events.ts";
 // 工作台 · 事件绑定与启动
 import { errorMessage, escapeAttr, escapeHtml, getJSON, setStatus, toast } from "./api.ts";
 import { state } from "./state.ts";
+import { installTelemetry } from "./telemetry.ts";
 import { $, $$ } from "./dom.ts";
 import { chatLabel, effective, messageText, userDisplayName } from "./format.ts";
 import {
@@ -453,6 +454,7 @@ export function setTab(name: string) {
 }
 
 export async function boot() {
+  installTelemetry();
   bind();
   initExpressionStyleControls();
   initComposerControls();
