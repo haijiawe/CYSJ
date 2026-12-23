@@ -7,7 +7,6 @@ use dimworld_agent::{AgentCancellation, AgentSteer};
 use crate::ApiState;
 use dimworld_agent::{AgentRunRequest, AgentRuntime};
 use crate::QuotaReservation;
-use super::*;
 
 pub(crate) fn image_backend_facts(
     image_local: bool,
