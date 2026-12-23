@@ -11,7 +11,9 @@ import {
   putJSON,
   toast,
 } from "./shared.ts";
-import type { McpBackup, McpInspectData, McpPrompt, McpResource, McpServer, McpStatus } from "./agent-types.ts";
+import type { McpBackup, McpInspectData, McpPrompt, McpResource, McpStatus } from "./agent-types.ts";
+import { formatMcpTime, mcpServerMeta } from "./agent-mcp-format.ts";
+export { formatMcpTime, mcpServerMeta };
 import { $, el } from "./agent-shell.ts";
 import { state } from "./agent-state.ts";
 import { askConfirm, askText } from "./dialog-overlay.ts";
@@ -46,12 +48,6 @@ export async function loadTools() {
     el.toolList.innerHTML = html`<p class="muted">暂时无法读取工具目录。</p>`;
     toast(`工具目录读取失败：${errorMessage(err)}`, true);
   }
-}
-
-export function formatMcpTime(ms: unknown) {
-  if (!ms) return "";
-  const time = new Date(Number(ms));
-  return Number.isNaN(time.getTime()) ? "" : time.toLocaleTimeString("zh-CN", { hour12: false });
 }
 
 export function renderMcpStatus() {
@@ -126,19 +122,6 @@ export async function loadMcpStatus() {
   }
   renderMcpStatus();
   if (state.mcp?.configured) void loadMcpBackups();
-}
-
-export function mcpServerMeta(server: McpServer) {
-  return [
-    server.transport || "stdio",
-    server.enabled === false ? "停用" : "启用",
-    server.permission === "write" ? "写" : "读",
-    server.tool_prefix ? String(server.tool_prefix) : "",
-    Number(server.tool_count) ? `${server.tool_count} 工具` : "",
-    server.oauth ? (server.oauth_authorized ? "已授权" : "待授权") : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 export function renderMcpServers() {
