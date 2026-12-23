@@ -222,6 +222,7 @@ import { closeSettings, ensureMcpStatusLoaded, lazyClickInit, openSettings } fro
 import { appendSteerNote, clearStreamPreview, copyAnswer, pushStreamText, setStreamingUi, setThreadForRun, startNewChat, toggleSidebar } from "./agent-thread-view.ts";
 import { createAgentEventHandler } from "./agent-event-handler.ts";
 import { createAgentRunQueue } from "./agent-run-queue.ts";
+import { createAgentRunControl } from "./agent-run-control.ts";
 const agentEventHandler = createAgentEventHandler({
   emitAgentVoiceEvent,
   loadHistory,
@@ -394,55 +395,16 @@ async function startRun(kind: string, preset?: { body: RunBody; label: string })
   }
 }
 
-async function cancelRun() {
-  const pending = state.pendingSubmit;
-  if (pending) {
-    // 提交阶段：本地中止请求；已经拿到 run id 的再通知服务端停下。
-    pending.controller.abort();
-    const knownId = pending.runId;
-    state.pendingSubmit = null;
-    state.streaming = false;
-    state.cancelRequested = true;
-    // 主动停止不是失败，别让"继续"挂在那儿。
-    state.lastFailure = null;
-    setStreamingUi(false);
-    setPageStatus("已停止", "warn");
-    el.traceSub.textContent = "已停止：这一次没有发出去。";
-    el.traceSub.hidden = false;
-    renderComposerPrimary();
-    syncComposerState();
-    if (knownId) {
-      void postJSON(`/api/agent/runs/${encodeURIComponent(knownId)}/cancel`, {}).catch((err: unknown) => { console.warn("后台操作失败，已忽略", err); });
-    }
-    return;
-  }
-  const id = state.runId;
-  if (!id || state.cancelRequested) return;
-  state.cancelRequested = true;
-  setStreamingUi(state.streaming);
-  setPageStatus("正在取消", "busy");
-  try {
-    await postJSON(`/api/agent/runs/${encodeURIComponent(id)}/cancel`, {});
-    toast("取消请求已提交。");
-    if (!state.streaming) await loadRun(id);
-  } catch (err) {
-    state.cancelRequested = false;
-    setStreamingUi(state.streaming);
-    setPageStatus("取消失败", "error");
-    toast(`取消失败：${errorMessage(err)}`, true);
-  }
-}
-
-async function refreshSelectedRun() {
-  if (!state.runId) return;
-  try {
-    const run = await getJSON(`/api/agent/runs/${encodeURIComponent(state.runId)}`);
-    renderRun(run);
-  } catch {}
-}
-
-
-
+const runControl = createAgentRunControl({
+  setStreamingUi,
+  setPageStatus,
+  renderComposerPrimary,
+  syncComposerState,
+  loadRun: (id) => loadRun(id),
+  renderRun: (run) => renderRun(run as Parameters<typeof renderRun>[0]),
+});
+const cancelRun = () => runControl.cancelRun();
+const refreshSelectedRun = () => runControl.refreshSelectedRun();
 async function init() {
   // 渲染模块需要改 UI 的几个动作由这里注入，避免它反向依赖本文件。
   renderHooks.clearStreamPreview = clearStreamPreview;
