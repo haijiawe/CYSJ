@@ -5131,3 +5131,13 @@ body.deck-ui.studio-ui .creator-template-all:hover { background: rgba(255, 200, 
   body.deck-ui.studio-ui .voice-hud { align-items: flex-start; flex-wrap: wrap; }
   body.deck-ui.studio-ui .voice-hud-stop { margin-left: 42px; }
 }
+
+/* 窄屏顶栏与输入区：总控台固定星夜主题，主题选择/徽章让位给操作按钮，避免 320–390px 溢出。 */
+body.deck-ui.studio-ui .deck-top .theme-picker { display: none; }
+body.deck-ui.studio-ui .agent-stage .context-meter { min-height: 24px; padding: 4px 2px; }
+@media (max-width: 960px) {
+  body.deck-ui.studio-ui .deck-card.chat .composer-top { flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  body.deck-ui.studio-ui .deck-top #studioThemePill { display: none; }
+}

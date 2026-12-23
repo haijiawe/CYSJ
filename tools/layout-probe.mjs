@@ -88,7 +88,8 @@ export async function measureLayout(send, evaluate, page) {
     for (const [width, height] of viewports) {
       const mobile = width <= 390;
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
-      if (page === "dock") {
+      if (page === "dock" || page === "agent") {
+        // 窄屏下 Agent 是抽屉，切到该宽度时同步逻辑会把它收起；先按入口打开再量。
         await new Promise((resolve) => setTimeout(resolve, 120));
         const hidden = await evaluate(send, `!!document.querySelector("#agentStage")?.hidden`);
         if (hidden) {
@@ -129,12 +130,30 @@ export async function stageControls() {
     if (!trigger?.checkVisibility()) throw new Error(`${selector} 无可见入口`);
     trigger.click();
   };
+  // 同一个功能可能同时挂在「更多」菜单和左轨/顶栏代理上，按可见性挑当前入口。
+  const activateAny = (selectors) => {
+    const visible = () => selectors.map((selector) => document.querySelector(selector)).find((el) => el?.checkVisibility());
+    let trigger = visible();
+    if (!trigger) {
+      menuButton.click();
+      trigger = visible();
+    }
+    if (!trigger) throw new Error(`${selectors[0]} 无可见入口`);
+    trigger.click();
+  };
   const keyEscape = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   const creator = [];
-  const creatorTrigger = document.querySelector("#topCreatorBtn") || document.querySelector("#compactCreatorBtn");
+  // 宽屏用顶栏「创作」，窄屏/总控台用「更多」里的同款入口。两个节点始终都在 DOM 里，
+  // 不能按存在性二选一，要挑当前真正可见的那个，否则会选中被 CSS 隐藏的按钮。
+  const creatorTriggers = [document.querySelector("#topCreatorBtn"), document.querySelector("#compactCreatorBtn")].filter(Boolean);
+  const visibleCreator = () => creatorTriggers.find((trigger) => trigger.checkVisibility());
   for (const kind of ["novel", "research"]) {
-    if (!creatorTrigger?.checkVisibility()) menuButton.click();
-    if (!creatorTrigger?.checkVisibility()) throw new Error("设定师无可见入口");
+    let creatorTrigger = visibleCreator();
+    if (!creatorTrigger) {
+      menuButton.click();
+      creatorTrigger = visibleCreator();
+    }
+    if (!creatorTrigger) throw new Error("设定师无可见入口");
     creatorTrigger.click();
     await new Promise((resolve) => setTimeout(resolve, 80));
     const tab = document.querySelector(`#creatorTabs [data-kind=${kind}]`);
@@ -149,7 +168,7 @@ export async function stageControls() {
   const menuOpens = !menu.hidden && menuButton.getAttribute("aria-expanded") === "true";
   keyEscape();
   const menuCloses = menu.hidden && menuButton.getAttribute("aria-expanded") === "false" && document.activeElement === menuButton;
-  activate("#interBtn");
+  activateAny(["#interBtn", '.studio-rail-proxy[data-studio-proxy="#interBtn"]', '[data-studio-nav="inter"]']);
   const intermission = !document.querySelector("#intermission").hidden && menu.hidden;
   activate("#interCloseBtn");
   const intermissionFocus = [menuButton, document.querySelector("#interBtn")].includes(document.activeElement);

@@ -5,6 +5,16 @@ const port = Number(process.argv[2] || 18081);
 
 http
   .createServer((req, res) => {
+    // 前端会读 /api/models 展示模型列表，后端再转成上游的 GET /v1/models。
+    // mock 不实现的话页面启动就会挂一条 502 资源错误，冒烟测试会判失败。
+    if (req.method === "GET" && /^\/(?:v1\/)?models(?:\?|$)/.test(req.url || "")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({
+        object: "list",
+        data: [{ id: "mock", object: "model", context_length: 131072 }],
+      }));
+      return;
+    }
     if (req.method !== "POST") {
       res.writeHead(404);
       res.end("not found");
