@@ -3,7 +3,7 @@ import { readRms, floatToPcm16k, pickRecorderMime, speakable } from "./agent-voi
 import { beginVoiceStream, finishVoiceStream, sendVoicePcm, stopVoiceStream, type VoiceSession } from "./agent-voice-stream.ts";
 import { createVoiceTts } from "./agent-voice-tts.ts";
 import { runStatusLabel } from "./agent-voice-status.ts";
-import { toSpeechWav, transcribeFile } from "./agent-voice-transcribe.ts";
+import { handleRecordedBlob, toSpeechWav, transcribeFile } from "./agent-voice-transcribe.ts";
 // Agent 工作台 · 免提语音对话
 //
 // 目标不是“录一段再点发送”，而是把一轮完整对话接起来：
@@ -152,36 +152,15 @@ function stopRecording() {
   }
 }
 
-async function handleRecording(blob: Blob) {
-  if (!active) return;
-  try {
-    const streamed = await finishStreaming();
-    if (!active) return;
-    if (streamed) {
-      await submitTranscript(streamed);
-      return;
-    }
-    if (!blob || blob.size < 1_200) {
-      setPhase("listening", "继续说吧…");
-      return;
-    }
-    const wav = await toSpeechWav(audioContext, blob);
-    const result = await transcribeFile(wav);
-    if (!active) return;
-    const text = String(result?.text || "").trim();
-    if (text) {
-      await submitTranscript(text);
-    } else {
-      setPhase("listening", "没听清，再说一次");
-    }
-  } catch (err: unknown) {
-    if (active) {
-      toast(errorMessage(err) || "语音识别失败", true);
-      setPhase("listening", "继续说吧…");
-    }
-  }
+function handleRecording(blob: Blob) {
+  return handleRecordedBlob(blob, {
+    isActive: () => active,
+    getAudioContext: () => audioContext,
+    finishStreaming,
+    submitTranscript,
+    setPhase: (next, text) => setPhase(next, text),
+  });
 }
-
 function setGoalValue(text: string) {
   const goal = document.getElementById("goal") as HTMLTextAreaElement | null;
   if (!goal) return;

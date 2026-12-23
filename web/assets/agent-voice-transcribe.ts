@@ -1,5 +1,5 @@
 // Agent 语音 · 转写音频重采样与文件上传识别。
-import { apiUrl, askToken, clearToken, withToken } from "./shared.ts";
+import { apiUrl, askToken, clearToken, errorMessage, toast, withToken } from "./shared.ts";
 
 export async function toSpeechWav(context: AudioContext | null, blob: Blob) {
   if (!context) throw new Error("音频上下文已关闭");
@@ -64,4 +64,36 @@ export async function transcribeFile(blob: Blob) {
     throw new Error(message);
   }
   return response.json();
+}
+export async function handleRecordedBlob(blob: Blob, deps: {
+  isActive: () => boolean;
+  getAudioContext: () => AudioContext | null;
+  finishStreaming: () => Promise<string | null>;
+  submitTranscript: (text: string) => Promise<void>;
+  setPhase: (phase: string, text: string) => void;
+}) {
+  if (!deps.isActive()) return;
+  try {
+    const streamed = await deps.finishStreaming();
+    if (!deps.isActive()) return;
+    if (streamed) {
+      await deps.submitTranscript(streamed);
+      return;
+    }
+    if (!blob || blob.size < 1_200) {
+      deps.setPhase("listening", "继续说吧…");
+      return;
+    }
+    const wav = await toSpeechWav(deps.getAudioContext(), blob);
+    const result = await transcribeFile(wav);
+    if (!deps.isActive()) return;
+    const text = String(result?.text || "").trim();
+    if (text) await deps.submitTranscript(text);
+    else deps.setPhase("listening", "没听清，再说一次");
+  } catch (err: unknown) {
+    if (deps.isActive()) {
+      toast(errorMessage(err) || "语音识别失败", true);
+      deps.setPhase("listening", "继续说吧…");
+    }
+  }
 }
