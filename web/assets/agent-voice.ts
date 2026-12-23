@@ -1,6 +1,7 @@
 import type { AgentVoiceBridge, AgentRunVoiceEvent } from "./agent-voice-types.ts";
 import { readRms, floatToPcm16k, pickRecorderMime, speakable } from "./agent-voice-audio.ts";
 import { beginVoiceStream, finishVoiceStream, sendVoicePcm, stopVoiceStream, type VoiceSession } from "./agent-voice-stream.ts";
+import { createVoiceTts } from "./agent-voice-tts.ts";
 // Agent 工作台 · 免提语音对话
 //
 // 目标不是“录一段再点发送”，而是把一轮完整对话接起来：
@@ -67,13 +68,9 @@ let recordingStarted = 0;
 let lastVoiceAt = 0;
 let voicedMs = 0;
 let voicedFrames = 0;
-let ignoreUntil = 0;
 let bargeFrames = 0;
 
 let streamSession: VoiceSession | null = null;
-let currentAudio: HTMLAudioElement | null = null;
-let speakDone: ((text: string | null) => void) | null = null;
-let speakGeneration = 0;
 let voiceTurn = false;
 let approvalAnnounced = false;
 let submitGuardTimer = 0;
@@ -298,81 +295,23 @@ async function submitTranscript(text: string) {
   }, 1_500);
 }
 
-async function speakText(text: string) {
-  if (!active) return;
-  const content = speakable(text);
-  if (!content) {
-    setPhase("listening", "继续说吧…");
-    return;
-  }
-  const generation = ++speakGeneration;
-  setPhase("speaking", "朗读中…");
-  ignoreUntil = performance.now() + 300;
-  try {
-    const result = await postJSON("api/tts", { text: content });
-    if (!active || generation !== speakGeneration) return;
-    const audio = new Audio(assetUrl(result.url));
-    currentAudio = audio;
-    await applyOutputDevice(audio, outputDeviceSelect);
-    if (!active || generation !== speakGeneration) return;
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        if (currentAudio === audio) currentAudio = null;
-        if (speakDone === done) speakDone = null;
-        resolve();
-      };
-      speakDone = done;
-      audio.onended = done;
-      audio.onerror = () => {
-        toast("语音播放失败", true);
-        done();
-      };
-      audio.play().catch((err: unknown) => {
-        toast(`浏览器拦截了语音播放：${errorMessage(err)}`, true);
-        done();
-      });
-    });
-  } catch (err: unknown) {
-    if (active && generation === speakGeneration) toast(errorMessage(err) || "朗读失败", true);
-  } finally {
-    if (active && generation === speakGeneration) {
-      if (bridge?.isStreaming?.()) {
-        setPhase("thinking", "等待任务…");
-      } else {
-        setPhase("listening", "继续说吧…");
-      }
-      ignoreUntil = performance.now() + 250;
-    }
-  }
-}
-
-function stopSpeaking(manual = true) {
-  speakGeneration += 1;
-  const audio = currentAudio;
-  currentAudio = null;
-  if (audio) {
-    try {
-      audio.pause();
-      audio.currentTime = 0;
-    } catch (_: unknown) {}
-  }
-  const done = speakDone;
-  speakDone = null;
-  done?.(null);
-  if (manual && active) setPhase("listening", "继续说吧…");
-}
+const tts = createVoiceTts({
+  isActive: () => active,
+  isBridgeStreaming: () => Boolean(bridge?.isStreaming?.()),
+  setPhase: (next, text) => setPhase(next, text),
+  outputSelect: () => outputDeviceSelect,
+});
+const speakText = (text: string) => tts.speak(text);
+const stopSpeaking = (manual = true) => tts.stop(manual);
 
 function meterTick() {
   if (!active || !analyser || !bridge) return;
   const now = performance.now();
   const rms = readRms(analyser);
-  const speaking = Boolean(currentAudio && !currentAudio.paused && !currentAudio.ended);
+  const speaking = tts.isPlaying();
 
   if (speaking) {
-    if (rms > BARGE_IN_THRESHOLD && now >= ignoreUntil) {
+    if (rms > BARGE_IN_THRESHOLD && now >= tts.ignoreUntil()) {
       bargeFrames += 1;
       if (bargeFrames >= BARGE_FRAMES) {
         bargeFrames = 0;
@@ -394,8 +333,8 @@ function meterTick() {
 
   // TTS 生成阶段还没有 Audio 对象；这时开口也要能取消本轮朗读，
   // 否则用户要等合成完成才能插话。
-  if (phase === "speaking" && !currentAudio) {
-    if (rms > BARGE_IN_THRESHOLD && now >= ignoreUntil) {
+  if (phase === "speaking" && !tts.isPlaying()) {
+    if (rms > BARGE_IN_THRESHOLD && now >= tts.ignoreUntil()) {
       bargeFrames += 1;
       if (bargeFrames >= BARGE_FRAMES) {
         bargeFrames = 0;
