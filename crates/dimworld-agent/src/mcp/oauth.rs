@@ -177,9 +177,7 @@ fn validated_oauth_token_url(raw: &str) -> Result<Url, McpError> {
         ));
     }
     if url.host_str().is_none() {
-        return Err(McpError::Protocol(
-            "MCP OAuth token_url 缺少主机名".into(),
-        ));
+        return Err(McpError::Protocol("MCP OAuth token_url 缺少主机名".into()));
     }
     Ok(url)
 }
@@ -242,8 +240,8 @@ mod tests {
             "not a url",
             "https://",
         ] {
-            let err = validated_oauth_token_url(raw)
-                .expect_err("非 HTTPS 或无效的 token_url 应被拒绝");
+            let err =
+                validated_oauth_token_url(raw).expect_err("非 HTTPS 或无效的 token_url 应被拒绝");
             assert!(err.to_string().contains("token_url"), "{raw}: {err}");
         }
     }
