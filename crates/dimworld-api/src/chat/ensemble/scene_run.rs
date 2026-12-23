@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "scene_parallel.rs"]
+mod scene_parallel;
+use scene_parallel::*;
+
 pub(super) struct SceneRun {
     pub(super) started_at: std::time::Instant,
     pub(super) lease: dimworld_store::ChatGenerationLease,
@@ -127,33 +131,14 @@ pub(super) async fn run(ctx: SceneRun) {
         // 时先轮到主接话人、被点名的人反而没机会。
         attempts.sort_by_key(|plan| !addressed_names.iter().any(|name| name == &plan.name));
     }
-    let full_limit = if force_all_attempts {
-        max_messages_for_task
-    } else if short_reaction {
-        // “嗯 / 哈哈 / 收到”这类短反应最多一个人接，避免全员刷存在感。
-        max_messages_for_task.min(1)
-    } else if collective_for_task {
-        // 玩家明确要求“你们几个各说一句 / 谁赞成谁反对”时，
-        // 这是定向提问，不再按默认的两人上限截断。
-        max_messages_for_task.min(3)
-    } else if multi_mode_for_task {
-        // 多人接话：一个主接话人完整回答，其余名额留给短接，
-        // 不再让两个人各写一整段变成圆桌表态。
-        1
-    } else {
-        match addressed_names.len() {
-            // 普通陈述句也让一个人主答、至多两人短接，群里才有回应感。
-            0 => 1,
-            n => max_messages_for_task.min(n),
-        }
-    };
-    // 短接位也要算进“这一拍说完没有”的截断；只按 full_limit 截断
-    // 会把已经并发生成好的第二个人记成 pass，屏幕上又只剩一个人。
-    let reaction_limit = if !force_all_attempts && !short_reaction {
-        max_messages_for_task.saturating_sub(full_limit).min(2)
-    } else {
-        0
-    };
+    let (full_limit, reaction_limit) = turn_limits(
+        max_messages_for_task,
+        force_all_attempts,
+        short_reaction,
+        collective_for_task,
+        multi_mode_for_task,
+        addressed_names.len(),
+    );
 
     // 同一拍不再让一个演员说完再问下一个。一个主接话人加最多两个
     // 旁听者同时生成：他们共享同一份“拍前”上下文，各自只给即时反应。
@@ -169,73 +154,15 @@ pub(super) async fn run(ctx: SceneRun) {
     > = FuturesUnordered::new();
 
     if !short_reaction && attempts.len() >= 2 {
-        let force_all_parallel = force_all_attempts;
-        let full_slots: usize = if force_all_parallel {
-            attempts.len()
-        } else if collective_for_task {
-            attempts.len().min(3)
-        } else if addressed_names.len() > 1 {
-            // 被点名的每个人都该完整回答，不能只给一个短反应。
-            addressed_names.len().min(3)
-        } else {
-            // 其余情况固定一个主接话人；其他人只做 60 字以内短接。
-            1
-        };
-        let mut selected: Vec<usize> = Vec::new();
-        if force_all_parallel {
-            // 玩家显式指定了 speaker_ids：每个被指定的人都要回答，
-            // 但他们也是同一拍同时开口，不该退回一个人说完再下一个。
-            selected.extend(0..attempts.len());
-        } else {
-            for (index, plan) in attempts.iter().enumerate() {
-                if !plan.reaction_only && selected.len() < full_slots {
-                    selected.push(index);
-                }
-            }
-        }
-        if selected.is_empty() {
-            selected.push(0);
-        }
-        let primary_count = selected.len();
-        let max_reactions = if force_all_parallel {
-            0
-        } else if addressed_names.is_empty() {
-            2
-        } else {
-            // 点名两个人时，再拉两个旁听者就会变成“在场全员各回一条”。
-            // 一个旁听者足够让画面有层次。
-            1
-        };
-        // 不是玩家明确要求“各自说”，一场最多三个人开口；否则四人场
-        // 很容易变成圆桌轮流表态。force_multi 才放开到 max_messages。
-        let max_total = if force_multi && multi_mode_for_task {
-            max_messages_for_task
-        } else {
-            max_messages_for_task.min(3)
-        };
-        let mut reaction_slots = max_total.saturating_sub(primary_count).min(max_reactions);
-        if reaction_slots == 0
-            && attempts.len() > selected.len()
-            && max_messages_for_task > primary_count
-        {
-            reaction_slots = 1;
-        }
-        // 导演点名的那个旁听者优先进入并发生成，避免它排在背景里被挤掉。
-        if let Some(index) = attempts.iter().position(|plan| plan.reaction_required)
-            && !selected.contains(&index)
-            && selected.len() < primary_count + reaction_slots
-        {
-            selected.push(index);
-        }
-        for (index, _) in attempts.iter().enumerate() {
-            if selected.len() >= primary_count + reaction_slots {
-                break;
-            }
-            if selected.contains(&index) {
-                continue;
-            }
-            selected.push(index);
-        }
+        let (selected, primary_count) = select_parallel_slots(
+            &attempts,
+            force_all_attempts,
+            force_multi,
+            collective_for_task,
+            multi_mode_for_task,
+            max_messages_for_task,
+            addressed_names.len(),
+        );
 
         if selected.len() >= 2 {
             parallel_enabled = true;
@@ -250,43 +177,7 @@ pub(super) async fn run(ctx: SceneRun) {
             // 非主接话的人在这一拍只做反应，避免同时生成几段完整回答。
             // 至少强制一个旁听者给反应：否则三行同时出现后两个人 pass，
             // 屏幕上又只剩一个人说话，看起来还是单人独白。
-            let mut forced_reaction = selected
-                .iter()
-                .skip(primary_count)
-                .any(|&index| attempts[index].reaction_required);
-            for &index in selected.iter().skip(primary_count) {
-                attempts[index].reaction_only = true;
-                if !forced_reaction {
-                    attempts[index].reaction_required = true;
-                    forced_reaction = true;
-                }
-                let required = attempts[index].reaction_required;
-                let note = if required {
-                    "[同时发生] 这一拍几个人同时开口。你不是被点名的人，必须给一个即时反应：一句能接住话头的短话（60字以内），可以带一个具体动作；不要回答整段问题，不要总结，不能 pass。"
-                } else {
-                    "[同时发生] 这一拍几个人同时开口。你不是被点名的人，有即时反应就给一个（一句60字以内、能接住话头的短话，或一个动作）；没有就 pass。不要回答整段问题，不要总结。"
-                };
-                let at = attempts[index].request.messages.len().saturating_sub(1);
-                attempts[index]
-                    .request
-                    .messages
-                    .insert(at, InMessage::new("system", note));
-            }
-            for &index in selected.iter().take(primary_count) {
-                // 主接话人先开口；其他完整回答者要等前面的人落盘后，
-                // 带着“本轮已说”再生成，不能拿拍前快照盲答。
-                if attempts[index].id != baton_id_for_task {
-                    continue;
-                }
-                let at = attempts[index].request.messages.len().saturating_sub(1);
-                attempts[index].request.messages.insert(
-                    at,
-                    InMessage::new(
-                        "system",
-                        "[同时发生] 这一拍你先开口。你只说自己这一句，不要等别人，也不要替别人收尾。",
-                    ),
-                );
-            }
+            apply_parallel_prompts(&mut attempts, &selected, primary_count, &baton_id_for_task);
 
             let (progress_tx, mut progress_rx) = tokio::sync::watch::channel(String::new());
             let mut jobs = Vec::new();
@@ -408,51 +299,7 @@ pub(super) async fn run(ctx: SceneRun) {
             if !deferred.is_empty() {
                 // 等主接话人第一段正文；如果它一直不开口，6 秒后
                 // 让后面的人先接，形成“抢话”，而不是整拍空等。
-                let deadline = tokio::time::Instant::now() + Duration::from_millis(6_000);
-                let heard;
-                let mut baton_closed = false;
-                loop {
-                    let current = progress_rx.borrow().clone();
-                    if current.chars().count() >= 8 {
-                        heard = current;
-                        break;
-                    }
-                    let remaining =
-                        deadline.saturating_duration_since(tokio::time::Instant::now());
-                    if remaining.is_zero() {
-                        heard = current;
-                        break;
-                    }
-                    match tokio::time::timeout(remaining, progress_rx.changed()).await {
-                        Ok(Ok(())) => continue,
-                        Ok(Err(_)) => {
-                            baton_closed = true;
-                            heard = progress_rx.borrow().clone();
-                            break;
-                        }
-                        Err(_) => {
-                            heard = progress_rx.borrow().clone();
-                            break;
-                        }
-                    }
-                }
-                let heard_context = if !heard.trim().is_empty() {
-                    let clipped: String = heard.chars().take(160).collect();
-                    format!(
-                        "[同拍已开口] 主接话人{}刚说到：「{}」（可能还没说完）。你听见了这一段，可以接话、插话或改口；只写你此刻的一句，不要复述，也不要替 TA 说完。",
-                        baton_name_for_task, clipped
-                    )
-                } else if baton_closed {
-                    format!(
-                        "[同拍已开口] 主接话人{}这一拍没有先开口。你可以接话；你还没听见 TA 的具体内容，不要引用或猜测 TA 说了什么，只回应玩家或你看见的动作。",
-                        baton_name_for_task
-                    )
-                } else {
-                    format!(
-                        "[同拍已开口] 主接话人{}还在组织语言，尚未说出一句。你可以先接或抢话；你还没听见 TA 的具体内容，不要引用或猜测 TA 说了什么，只回应玩家或你看见的动作。",
-                        baton_name_for_task
-                    )
-                };
+                let heard_context = wait_baton_context(&mut progress_rx, &baton_name_for_task).await;
                 for index in deferred {
                     let plan = attempts[index].clone();
                     let id = plan.id.clone();
