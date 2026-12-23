@@ -9,7 +9,15 @@ $esbuildVersion = '0.25.0'
 $localEsbuild = Join-Path $root 'node_modules\.bin\esbuild.cmd'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $chunkDir = Join-Path $dist 'chunks'
-if (Test-Path -LiteralPath $chunkDir) { Remove-Item -LiteralPath $chunkDir -Recurse -Force }
+if (Test-Path -LiteralPath $chunkDir) {
+    try {
+        [System.IO.Directory]::Delete($chunkDir, $true)
+    } catch {
+        # Windows PowerShell 5.1 的 Remove-Item -Recurse 偶发误报目录非空，退化为逐文件清理。
+        Get-ChildItem -LiteralPath $chunkDir -Force -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $chunkDir -Force -Recurse -ErrorAction SilentlyContinue
+    }
+}
 
 function Invoke-Esbuild {
     param([string[]]$Arguments)
@@ -71,8 +79,10 @@ Invoke-Esbuild @(
 )
 # 三个必须在页面解析早期执行的极小脚本，也走 TS 源码 + 构建。
 # 基础样式必须保持原 HTML 的加载顺序：app -> tokens -> stage -> anime。
-$baseCss = Join-Path $dist 'base.css'
-$agentCss = Join-Path $dist 'agent.concat.css'
+$tempDir = Join-Path ([System.IO.Path]::GetTempPath()) "dimworld-web-build-$PID"
+New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
+$baseCss = Join-Path $tempDir 'base.css'
+$agentCss = Join-Path $tempDir 'agent.concat.css'
 $order = @('app.css', 'tokens.css', 'stage.css', 'anime.css')
 $joined = ($order | ForEach-Object { Get-Content (Join-Path $assets $_) -Raw }) -join "`n"
 [IO.File]::WriteAllText($baseCss, $joined, (New-Object Text.UTF8Encoding($false)))
@@ -81,11 +91,11 @@ $agentJoined = (Get-Content (Join-Path $assets 'agent.css') -Raw) + "`n" + (Get-
 [IO.File]::WriteAllText($agentCss, $agentJoined, (New-Object Text.UTF8Encoding($false)))
 try {
     Invoke-Esbuild @(
-        'assets/dist/base.css', '--minify', '--charset=utf8', '--legal-comments=none',
+        $baseCss, '--minify', '--charset=utf8', '--legal-comments=none',
         '--outfile=assets/dist/base.bundle.css'
     )
     Invoke-Esbuild @(
-        'assets/dist/agent.concat.css', '--minify', '--charset=utf8', '--legal-comments=none',
+        $agentCss, '--minify', '--charset=utf8', '--legal-comments=none',
         '--outfile=assets/dist/agent.bundle.css'
     )
     Invoke-Esbuild @(
@@ -118,8 +128,7 @@ try {
     )
 }
 finally {
-    Remove-Item -LiteralPath $baseCss -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $agentCss -Force -ErrorAction SilentlyContinue
+    try { if (Test-Path -LiteralPath $tempDir) { [System.IO.Directory]::Delete($tempDir, $true) } } catch {}
 }
 
 Add-Type -AssemblyName System.IO.Compression
