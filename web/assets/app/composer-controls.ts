@@ -1,4 +1,5 @@
 import { EVENTS } from "../events.ts";
+import { formatModelContext, menuOption, shortModelLabel } from "./composer-controls-format.ts";
 // 工作台 · 输入区快捷控制
 //
 // 「叙事模式 / 单人场景 / 中文」三个入口以前只是装饰标签。这里把它们接成
@@ -170,13 +171,6 @@ export function composerPerspective() {
   return perspectiveOf(state.composerPerspective).id;
 }
 
-function menuOption(attributes: string, label: string, hint: string, checked: boolean, disabled = false) {
-  return html`<button type="button" class="composer-menu-item" role="menuitemradio" aria-checked="${checked ? "true" : "false"}" aria-disabled="${disabled ? "true" : "false"}" ${disabled ? "disabled" : ""} ${trustedHtml(attributes)}>
-    <span><b>${label}</b>${hint ? html`<small>${hint}</small>` : ""}</span>
-    <span class="check" aria-hidden="true">✓</span>
-  </button>`;
-}
-
 function sceneCastIds(): string[] {
   const cast = (state.scene?.castIds || []).filter(Boolean);
   if (cast.length) return cast;
@@ -185,20 +179,6 @@ function sceneCastIds(): string[] {
 
 function actorForCast(id: string) {
   return (state.actors || []).find((actor) => actor.id === id) || (state.actor?.id === id ? state.actor : null);
-}
-
-function shortModelLabel(id: string) {
-  const text = String(id || "").trim();
-  if (!text) return "";
-  const parts = text.split("/");
-  return parts[parts.length - 1] || text;
-}
-
-function formatModelContext(entry: { context_length?: number | null; context_window?: number | null; max_input_tokens?: number | null }) {
-  const value = Number(entry.context_length || entry.context_window || entry.max_input_tokens || 0);
-  if (!Number.isFinite(value) || value <= 0) return "";
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M`;
-  return `${Math.round(value / 1_000)}K`;
 }
 
 const MIXED_MODEL_VALUE = "__mixed__";
