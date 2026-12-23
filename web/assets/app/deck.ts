@@ -9,6 +9,7 @@ import { openCapabilityGuide } from "./capabilities.ts";
 import { openStarterLibrary } from "./starter-library.ts";
 import { openReadingSettings } from "./reading.ts";
 import { INSPECTOR_TABS, createDeckInspector } from "./deck-inspector.ts";
+import { createDeckPalette } from "./deck-palette.ts";
 
 interface DeckCommand {
   label: string;
@@ -145,7 +146,7 @@ function handleRail(key: string) {
   } else if (key === "media") {
     openPanelTab("tools");
   } else if (key === "more") {
-    openPalette();
+    deckPalette.show();
   } else if (key === "admin") {
     openAdmin("characters");
   } else if (key === "settings") {
@@ -196,80 +197,7 @@ const DECK_COMMANDS: DeckCommand[] = [
   { label: "刷新页面", hint: "重新加载工作台数据", group: "系统", run: () => { click("#refreshBtn"); } },
 ];
 
-let paletteOpen = false;
-let paletteActive = 0;
-let paletteReturnFocus: HTMLElement | null = null;
-
-function paletteButtons(): HTMLElement[] {
-  return $$<HTMLElement>("#deckPaletteList .deck-palette-item");
-}
-
-function setPaletteActive(index: number, scroll = true) {
-  const buttons = paletteButtons();
-  const input = document.getElementById("deckPaletteInput");
-  if (!buttons.length) {
-    paletteActive = 0;
-    input?.removeAttribute("aria-activedescendant");
-    return;
-  }
-  paletteActive = ((index % buttons.length) + buttons.length) % buttons.length;
-  buttons.forEach((btn, i) => {
-    const on = i === paletteActive;
-    btn.classList.toggle("is-active", on);
-    btn.setAttribute("aria-selected", String(on));
-  });
-  const active = buttons[paletteActive];
-  if (active) {
-    if (input) input.setAttribute("aria-activedescendant", active.id);
-    if (scroll) active.scrollIntoView({ block: "nearest" });
-  }
-}
-
-function renderPalette(filter = "") {
-  const list = $("#deckPaletteList");
-  if (!list) return;
-  const q = filter.trim().toLowerCase();
-  const items = DECK_COMMANDS.filter((c) => !q || `${c.label} ${c.hint} ${c.group}`.toLowerCase().includes(q));
-  const count = $("#deckPaletteCount");
-  if (count) count.textContent = `${items.length} 项`;
-  list.innerHTML = html`${items.length
-    ? items.map((c, i) => html`<button type="button" class="deck-palette-item" id="deck-cmd-${i}" role="option" aria-selected="false" data-deck-cmd="${DECK_COMMANDS.indexOf(c)}"><span class="dpi-ic" aria-hidden="true">⌘</span><span class="dpi-text"><b>${c.label}</b><span>${c.hint}</span></span><span class="dpi-group">${c.group}</span></button>`)
-    : html`<div class="deck-palette-empty">没有匹配的命令</div>`}`;
-  $$<HTMLElement>(".deck-palette-item", list).forEach((btn, i) => {
-    btn.addEventListener("click", () => {
-      const command = DECK_COMMANDS[Number(btn.dataset.deckCmd)];
-      closePalette();
-      command?.run();
-    });
-    btn.addEventListener("mouseenter", () => setPaletteActive(i, false));
-  });
-  setPaletteActive(0, false);
-}
-
-function openPalette() {
-  const box = $("#deckPalette");
-  const input = $<HTMLInputElement>("#deckPaletteInput");
-  if (!box || !input) return;
-  paletteReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  paletteOpen = true;
-  box.hidden = false;
-  input.value = "";
-  renderPalette();
-  input.focus();
-}
-
-function closePalette() {
-  const box = $("#deckPalette");
-  if (!box) return;
-  const wasOpen = paletteOpen || !box.hidden;
-  paletteOpen = false;
-  box.hidden = true;
-  document.getElementById("deckPaletteInput")?.removeAttribute("aria-activedescendant");
-  if (!wasOpen) return;
-  const restore = paletteReturnFocus;
-  paletteReturnFocus = null;
-  if (restore && restore.isConnected) restore.focus({ preventScroll: true });
-}
+const deckPalette = createDeckPalette(DECK_COMMANDS);
 
 function readText(selector: string, fallback = "—"): string {
   const value = document.querySelector(selector)?.textContent?.trim();
@@ -362,7 +290,7 @@ export function initDeck() {
   });
 
   // 顶部按钮
-  $("#deckCmdBtn")?.addEventListener("click", () => (paletteOpen ? closePalette() : openPalette()));
+  $("#deckCmdBtn")?.addEventListener("click", () => deckPalette.toggle());
   $("#deckAdminBtn")?.addEventListener("click", () => openAdmin("characters"));
   $("#cleanInspBackBtn")?.addEventListener("click", closeInspector);
   const openCreatorFromMenu = () => {
@@ -452,7 +380,7 @@ export function initDeck() {
       else if (act === "novel") openCreatorKind("novel");
       else if (act === "ensemble") openCreatorKind("ensemble");
       else if (act === "agent") openAgentWindow();
-      else if (act === "palette") openPalette();
+      else if (act === "palette") deckPalette.show();
       else if (act === "image") {
         openPanelTab("tools");
         window.setTimeout(() => $("#imageGenerateBtn")?.scrollIntoView({ block: "center", behavior: "smooth" }), 120);
@@ -463,16 +391,16 @@ export function initDeck() {
   // 命令面板
   const palette = $("#deckPalette");
   palette?.addEventListener("click", (event) => {
-    if (event.target === palette) closePalette();
+    if (event.target === palette) deckPalette.close();
   });
   $<HTMLInputElement>("#deckPaletteInput")?.addEventListener("input", (event) => {
-    renderPalette((event.target as HTMLInputElement).value);
+    deckPalette.render((event.target as HTMLInputElement).value);
   });
   palette?.addEventListener("keydown", (event: KeyboardEvent) => {
-    if (!paletteOpen) return;
+    if (!deckPalette.isOpen()) return;
     if (event.key === "Tab") {
       const inputEl = document.getElementById("deckPaletteInput") as HTMLElement | null;
-      const focusables = [inputEl, ...paletteButtons()].filter((el): el is HTMLElement => !!el);
+      const focusables = [inputEl, ...deckPalette.buttons()].filter((el): el is HTMLElement => !!el);
       if (!focusables.length) return;
       const current = focusables.indexOf(document.activeElement as HTMLElement);
       if (current === -1) {
@@ -488,20 +416,20 @@ export function initDeck() {
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
-      const buttons = paletteButtons();
+      const buttons = deckPalette.buttons();
       if (!buttons.length) return;
       event.preventDefault();
-      if (event.key === "ArrowDown") setPaletteActive(paletteActive + 1);
-      else if (event.key === "ArrowUp") setPaletteActive(paletteActive - 1);
-      else if (event.key === "Home") setPaletteActive(0);
-      else setPaletteActive(buttons.length - 1);
+      if (event.key === "ArrowDown") deckPalette.setActive(deckPalette.activeIndex() + 1);
+      else if (event.key === "ArrowUp") deckPalette.setActive(deckPalette.activeIndex() - 1);
+      else if (event.key === "Home") deckPalette.setActive(0);
+      else deckPalette.setActive(buttons.length - 1);
       if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("deck-palette-item")) {
-        paletteButtons()[paletteActive]?.focus({ preventScroll: true });
+        deckPalette.buttons()[deckPalette.activeIndex()]?.focus({ preventScroll: true });
       }
       return;
     }
     if (event.key === "Enter" && event.target === document.getElementById("deckPaletteInput")) {
-      const active = paletteButtons()[paletteActive];
+      const active = deckPalette.activeButton();
       if (!active) return;
       event.preventDefault();
       active.click();
@@ -510,11 +438,10 @@ export function initDeck() {
   document.addEventListener("keydown", (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
-      if (paletteOpen) closePalette();
-      else openPalette();
-    } else if (event.key === "Escape" && paletteOpen) {
+      deckPalette.toggle();
+    } else if (event.key === "Escape" && deckPalette.isOpen()) {
       event.preventDefault();
-      closePalette();
+      deckPalette.close();
     } else if (event.key === "Escape" && app.classList.contains("inspector-open") && $("#backstageMenu")?.hidden) {
       closeInspector();
       setRailActive("chat");
