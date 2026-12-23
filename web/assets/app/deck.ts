@@ -8,6 +8,7 @@ import { setCast } from "./shell.ts";
 import { openCapabilityGuide } from "./capabilities.ts";
 import { openStarterLibrary } from "./starter-library.ts";
 import { openReadingSettings } from "./reading.ts";
+import { INSPECTOR_TABS, createDeckInspector } from "./deck-inspector.ts";
 
 interface DeckCommand {
   label: string;
@@ -81,56 +82,11 @@ function openCreatorKind(kind: string) {
   }));
 }
 
-const INSPECTOR_TABS = ["scene", "memory", "world", "runtime"] as const;
-
-function setInspectorTab(tab: string) {
-  const target = INSPECTOR_TABS.includes(tab as (typeof INSPECTOR_TABS)[number]) ? tab : "scene";
-  $$<HTMLElement>("#cleanInspTabs [data-clean-tab]").forEach((btn) => {
-    const active = btn.dataset.cleanTab === target;
-    btn.classList.toggle("on", active);
-    btn.setAttribute("aria-selected", String(active));
-  });
-  $$<HTMLElement>(".clean-inspector .dk-card").forEach((card) => card.classList.toggle("is-active", card.dataset.deckCard === target));
-}
-
-function openInspector(tab = "scene") {
-  const app = $("#appRoot");
-  if (!app) return;
-  if ($("#backstagePanel")?.classList.contains("open")) click("#rightCloseBtn");
-  setInspectorTab(tab);
-  app.classList.add("inspector-open");
-  $("#cleanInspector")?.setAttribute("aria-hidden", "false");
-  const scrim = $("#cleanInspScrim");
-  if (scrim) scrim.hidden = false;
-  $("#cleanInspectorBtn")?.classList.add("on");
-  $("#cleanInspectorBtn")?.setAttribute("aria-expanded", "true");
-  toggleCast(false);
-  focusWhenReady($("#cleanInspector")?.classList.contains("is-empty")
-    ? "#cleanInspector .clean-insp-empty-actions button"
-    : "#cleanInspTabs [data-clean-tab].on");
-}
-
-function closeInspector() {
-  const app = $("#appRoot");
-  if (!app) return;
-  app.classList.remove("inspector-open");
-  $("#cleanInspector")?.setAttribute("aria-hidden", "true");
-  const scrim = $("#cleanInspScrim");
-  if (scrim) scrim.hidden = true;
-  $("#cleanInspectorBtn")?.classList.remove("on");
-  $("#cleanInspectorBtn")?.setAttribute("aria-expanded", "false");
-}
-
-function toggleInspector(tab?: string) {
-  const app = $("#appRoot");
-  if (!app) return;
-  if (app.classList.contains("inspector-open") && (!tab || $("#cleanInspTabs [data-clean-tab].on")?.getAttribute("data-clean-tab") === tab)) {
-    closeInspector();
-  } else {
-    openInspector(tab || $("#cleanInspTabs [data-clean-tab].on")?.getAttribute("data-clean-tab") || "scene");
-  }
-}
-
+const inspector = createDeckInspector({ click, toggleCast, focusWhenReady });
+const setInspectorTab = (tab: string) => inspector.setTab(tab);
+const openInspector = (tab = "scene") => inspector.open(tab);
+const closeInspector = () => inspector.close();
+const toggleInspector = (tab?: string) => inspector.toggle(tab);
 function focusCard(name: string) {
   if (INSPECTOR_TABS.includes(name as (typeof INSPECTOR_TABS)[number])) openInspector(name);
   $$<HTMLElement>(".clean-inspector [data-deck-card]").forEach((card) => card.classList.toggle("is-flash", card.dataset.deckCard === name));
