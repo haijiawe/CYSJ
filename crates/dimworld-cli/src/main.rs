@@ -68,6 +68,9 @@ async fn main() -> anyhow::Result<()> {
     dimworld_agent::metrics::init();
 
     let args = parse_args()?;
+    // 同一数据目录只允许一个后端进程：桌面双开或误启第二个 CLI 时，
+    // 直接在打开消息库/写文件前拒绝，避免两个进程互相覆盖数据。
+    let _instance_lock = acquire_instance_lock(&args.data_dir)?;
     if args.token.trim().is_empty() && !is_loopback(&args.host) && !args.allow_insecure_remote {
         anyhow::bail!(
             "拒绝在非回环地址 {} 上无令牌启动：同网段任何人都能读写全部数据、消耗模型额度。\
@@ -570,6 +573,40 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("HTTP 服务异常退出")?;
     Ok(())
+}
+
+/// 对数据目录持一把跨进程排他锁，锁文件句柄保留到进程退出。
+///
+/// SQLite 只能保证单个文件内的事务一致性，两个后端进程共用同一数据目录时
+/// 仍会互相覆盖 JSON/设置/任务状态；所以在创建 Store 之前先把实例锁住。
+fn acquire_instance_lock(data_dir: &std::path::Path) -> anyhow::Result<std::fs::File> {
+    std::fs::create_dir_all(data_dir)
+        .with_context(|| format!("无法创建数据目录 {}", data_dir.display()))?;
+    let path = data_dir.join(".instance.lock");
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("无法打开实例锁文件 {}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => {
+            use std::io::{Seek, Write};
+            let _ = file.set_len(0);
+            let _ = file.seek(std::io::SeekFrom::Start(0));
+            let _ = writeln!(file, "pid={}", std::process::id());
+            let _ = file.flush();
+            Ok(file)
+        }
+        Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!(
+            "数据目录 {} 已被另一个 CYSJ/dimworld 实例占用；同一数据目录同时只允许一个进程写入，请先关闭已运行的实例",
+            data_dir.display()
+        ),
+        Err(std::fs::TryLockError::Error(err)) => {
+            Err(err).with_context(|| format!("无法锁定实例文件 {}", path.display()))
+        }
+    }
 }
 
 /// 监听地址是不是只在本机。用来决定「没配令牌」是常态还是风险。
