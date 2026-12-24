@@ -409,6 +409,12 @@ mod tests {
             "cmd /c dir",
             "python -c \"print(1)\"",
             "node -e \"require('fs')\"",
+            "echo ok & powershell -EncodedCommand SQBFAFgA",
+            "echo ok && cmd /c dir",
+            "echo ok; sh -c whoami",
+            "echo ok | powershell -Command Get-ChildItem",
+            "echo ok > out.txt",
+            "start powershell -Command Get-ChildItem",
             "format C:",
             "reg delete HKLM\\Software\\Test /f",
         ] {

@@ -465,7 +465,7 @@ mod tests {
         let (root, workspace) = temp_workspace("stop");
         let manager = JobManager::new(root, Workspace::new(workspace).unwrap());
         let command = if cfg!(windows) {
-            "ping -n 30 127.0.0.1 >nul"
+            "ping -n 30 127.0.0.1"
         } else {
             "sleep 30"
         };

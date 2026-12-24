@@ -18,6 +18,12 @@ const DENIED_COMMAND_HEADS: &[&str] = &[
     "mshta",
     "rundll32",
     "regsvr32",
+    "start",
+    "call",
+    "runas",
+    "forfiles",
+    "wmic",
+    "msiexec",
 ];
 
 pub(crate) fn validate_command(command: &str) -> Result<(), ToolError> {
@@ -35,13 +41,24 @@ pub(crate) fn validate_command(command: &str) -> Result<(), ToolError> {
             "命令不能包含 NUL、换行或回车；请拆成单条命令".into(),
         ));
     }
+    // 只校验首个 token 时，`echo ok & powershell ...` 这类写法会把第二条命令
+    // 偷偷交给 cmd/sh 执行。这里直接拒绝复合命令与重定向/子 shell 控制符。
+    if trimmed
+        .chars()
+        .any(|ch| matches!(ch, '&' | '|' | ';' | '<' | '>' | '^' | '(' | ')'))
+    {
+        return Err(ToolError::Denied(
+            "命令不能包含 & | ; < > ^ ( ) 等 shell 控制符；每次只允许运行一条命令".into(),
+        ));
+    }
 
-    let head = trimmed
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .trim_matches(['"', '\''])
-        .to_ascii_lowercase();
+    let raw_head = trimmed.split_whitespace().next().unwrap_or_default();
+    if raw_head.contains(['"', '\'']) {
+        return Err(ToolError::Denied(
+            "命令名不能使用引号包裹或拼接；请直接写程序名".into(),
+        ));
+    }
+    let head = raw_head.to_ascii_lowercase();
     let file_name = head.rsplit(['\\', '/']).next().unwrap_or(head.as_str());
     let head = file_name.strip_suffix(".exe").unwrap_or(file_name);
     if DENIED_COMMAND_HEADS.contains(&head) {
@@ -94,8 +111,10 @@ pub(super) fn dangerous_command_re() -> &'static Regex {
 pub(super) fn inline_interpreter_re() -> &'static Regex {
     static CELL: OnceLock<Regex> = OnceLock::new();
     CELL.get_or_init(|| {
-        Regex::new(r"(?i)(?:^|[\s;&|])(?:python[0-9.]*|py|node|perl|ruby|php)\s+(?:-c|-e|-r)\b")
-            .expect("解释器内联正则")
+        Regex::new(
+            r"(?i)(?:^|[\s;&|])(?:python[0-9.]*|py|node|perl|ruby|php)\s+(?:-c|-e|-r|--command|--eval)\b|(?:^|[\s;&|])(?:powershell|pwsh)(?:\.exe)?\s+(?:-e|-c|-enc|-encodedcommand|-command)\b",
+        )
+        .expect("解释器内联正则")
     })
 }
 

@@ -354,9 +354,9 @@ pub(super) async fn token_gate_covers_api_but_not_health() {
     let (status, _) = call(&gated, Method::GET, "/api/health", None).await;
     assert_eq!(status, StatusCode::OK);
 
-    // 头像这类 <img src> 只能把令牌放查询串。
+    // 查询串令牌只给媒体/头像/流式 GET 用；普通 JSON API 不能把令牌塞 URL。
     let (status, _) = call(&gated, Method::GET, "/api/characters?token=s3cret", None).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, _) = call(&gated, Method::GET, "/api/characters?token=wrong", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
@@ -427,6 +427,15 @@ pub(super) async fn media_files_follow_the_same_token_gate() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["raw"], "media-body");
+
+    let (status, _) = call(
+        &gated,
+        Method::POST,
+        "/media/auth-probe.txt?token=s3cret",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     let open = test_app();
     let open_media = open.store.media_dir();

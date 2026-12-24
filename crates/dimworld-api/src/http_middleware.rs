@@ -163,7 +163,7 @@ pub(crate) async fn maintenance_gate(
     req: Request,
     next: Next,
 ) -> Response {
-    if is_restore_request(&req) || req.uri().path() == "/api/health" {
+    if is_maintenance_exclusive_request(&req) || req.uri().path() == "/api/health" {
         return next.run(req).await;
     }
     let guard = Arc::clone(&state.maintenance).read_owned().await;
@@ -182,6 +182,26 @@ pub(crate) fn is_restore_request(req: &Request) -> bool {
     req.method() == Method::POST
         && req.uri().path().starts_with("/api/backups/")
         && req.uri().path().ends_with("/restore")
+}
+
+/// 需要由 handler 自己拿维护写锁、完成备份文件复制/整库替换的独占接口。
+/// 这些请求必须跳过 middleware 的读锁，否则 handler 等写锁会和自己死锁。
+pub(crate) fn is_maintenance_exclusive_request(req: &Request) -> bool {
+    is_restore_request(req) || (req.method() == Method::POST && req.uri().path() == "/api/backups")
+}
+
+/// 查询串令牌只给浏览器无法附加自定义头的只读二进制/流式 GET 用：
+/// 媒体文件、角色头像、浏览器截图，以及 WebSocket 语音转写握手。
+/// 普通 `/api/*` JSON 请求即使带 `?token=` 也必须走 Authorization / x-dimworld-token。
+pub(crate) fn query_token_allowed(method: &Method, path: &str) -> bool {
+    if method != Method::GET {
+        return false;
+    }
+    path == "/media"
+        || path.starts_with("/media/")
+        || (path.starts_with("/api/characters/") && path.ends_with("/avatar"))
+        || path == "/api/agent/browser/screenshot"
+        || path == "/api/asr/stream"
 }
 
 /// 配了令牌才校验的中间件。
@@ -226,9 +246,9 @@ pub(crate) async fn require_token(
         .headers()
         .get("x-dimworld-token")
         .and_then(|v| v.to_str().ok());
-    // 头像这类 <img src> 没法带自定义头，只认查询串里的令牌。
-    // 也只在 GET 上收，避免写操作把令牌落在 URL 记录里。
-    let query_token = (req.method() == Method::GET)
+    // 头像/媒体/语音流这类 <img src>、<audio>、WebSocket 没法带自定义头，
+    // 只在明确白名单的只读 GET 上认查询串令牌，避免普通 API 把令牌写进 URL/日志。
+    let query_token = query_token_allowed(req.method(), path)
         .then(|| query_param(req.uri().query(), "token"))
         .flatten();
     match bearer.or(header_token).or(query_token.as_deref()) {
@@ -317,4 +337,47 @@ pub(crate) fn query_param(query: Option<&str>, key: &str) -> Option<String> {
         return Some(String::from_utf8_lossy(&out).into_owned());
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maintenance_exclusive_covers_backup_create_and_restore() {
+        let create = Request::builder()
+            .method(Method::POST)
+            .uri("/api/backups")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert!(is_maintenance_exclusive_request(&create));
+        let restore = Request::builder()
+            .method(Method::POST)
+            .uri("/api/backups/abc/restore")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert!(is_maintenance_exclusive_request(&restore));
+        let list = Request::builder()
+            .method(Method::GET)
+            .uri("/api/backups")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert!(!is_maintenance_exclusive_request(&list));
+    }
+
+    #[test]
+    fn query_token_stays_on_explicit_readonly_stream_endpoints() {
+        assert!(query_token_allowed(&Method::GET, "/media/a.png"));
+        assert!(query_token_allowed(
+            &Method::GET,
+            "/api/characters/hero/avatar"
+        ));
+        assert!(query_token_allowed(&Method::GET, "/api/asr/stream"));
+        assert!(query_token_allowed(
+            &Method::GET,
+            "/api/agent/browser/screenshot"
+        ));
+        assert!(!query_token_allowed(&Method::GET, "/api/characters"));
+        assert!(!query_token_allowed(&Method::POST, "/media/a.png"));
+    }
 }

@@ -86,12 +86,17 @@ fn rate_limit_key(request: &Request) -> String {
         .headers()
         .get("x-dimworld-token")
         .and_then(|value| value.to_str().ok());
-    let query_token = request.uri().query().and_then(|query| {
-        query.split('&').find_map(|pair| {
-            let (key, value) = pair.split_once('=')?;
-            (key == "token").then_some(value)
-        })
-    });
+    let query_token =
+        crate::http_middleware::query_token_allowed(request.method(), request.uri().path())
+            .then(|| {
+                request.uri().query().and_then(|query| {
+                    query.split('&').find_map(|pair| {
+                        let (key, value) = pair.split_once('=')?;
+                        (key == "token").then_some(value)
+                    })
+                })
+            })
+            .flatten();
     if let Some(token) = authorization.or(header_token).or(query_token) {
         return format!("token:{token}");
     }
