@@ -20,7 +20,7 @@ use tokio::process::{Child, Command};
 
 use dimworld_agent::{Tool, ToolCapability, ToolContext, ToolError, ToolPermission, ToolSpec};
 
-use crate::agent_general::{Workspace, validate_command};
+use crate::agent_general::{Workspace, terminate_process_tree_blocking, validate_command};
 
 fn children() -> &'static Mutex<HashMap<String, Child>> {
     static CHILDREN: OnceLock<Mutex<HashMap<String, Child>>> = OnceLock::new();
@@ -267,6 +267,9 @@ impl JobManager {
             Err(poisoned) => poisoned.into_inner(),
         };
         if let Some(mut child) = guard.remove(id) {
+            if let Some(pid) = child.id() {
+                terminate_process_tree_blocking(pid);
+            }
             let _ = child.start_kill();
             drop(child);
             update_status(&self.root, id, "stopped", None);

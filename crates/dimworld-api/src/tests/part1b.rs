@@ -438,6 +438,76 @@ pub(super) async fn create_backup_takes_write_guard_without_deadlocking() {
 }
 
 #[tokio::test]
+pub(super) async fn concurrent_chat_writes_and_backups_keep_header_message_consistent() {
+    let app = test_app();
+    let chat_at = |generation: usize| dimworld_domain::ChatFile {
+        header: json!({"chat_metadata": {"title": format!("gen-{generation}")}}),
+        messages: vec![dimworld_domain::ChatMessage::user(
+            "Traveler",
+            format!("gen-{generation}"),
+        )],
+        ..Default::default()
+    };
+    app.store.save_chat("hero", "main", &chat_at(0)).unwrap();
+
+    let writer = async {
+        for generation in 1..=20usize {
+            let (status, body) = call(
+                &app,
+                Method::POST,
+                "/api/chats/hero/main",
+                Some(serde_json::to_value(chat_at(generation)).unwrap()),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "写入第 {generation} 代: {body}");
+            tokio::task::yield_now().await;
+        }
+    };
+    let backupper = async {
+        for index in 0..4usize {
+            tokio::time::sleep(Duration::from_millis(3)).await;
+            let (status, body) = call(
+                &app,
+                Method::POST,
+                "/api/backups",
+                Some(json!({"label": format!("stress-{index}")})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "第 {index} 次备份: {body}");
+        }
+    };
+    tokio::join!(writer, backupper);
+
+    let backups_dir = app.store.root().join("backups");
+    let mut checked = 0usize;
+    for entry in std::fs::read_dir(&backups_dir).unwrap() {
+        let dir = entry.unwrap().path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let chat_path = dir.join("chats/hero/main.jsonl");
+        let text = std::fs::read_to_string(&chat_path)
+            .unwrap_or_else(|err| panic!("备份 {} 缺少会话正文: {err}", dir.display()));
+        let mut lines = text.lines();
+        let header: serde_json::Value =
+            serde_json::from_str(lines.next().expect("header 行")).unwrap();
+        let message: serde_json::Value =
+            serde_json::from_str(lines.next().expect("message 行")).unwrap();
+        let title = header["chat_metadata"]["title"].as_str().expect("标题");
+        let mes = message["mes"].as_str().expect("正文");
+        assert_eq!(
+            title,
+            mes,
+            "备份 {} 的 header 与消息正文来自不同写入代",
+            dir.display()
+        );
+        assert_eq!(lines.count(), 0, "写入的是一问一答，不应有多余行");
+        checked += 1;
+    }
+    assert!(checked >= 2, "并发期间应至少完成 2 次备份，实际 {checked}");
+}
+
+#[tokio::test]
 pub(super) async fn media_files_follow_the_same_token_gate() {
     // TTS 音频和生成图也在 /media 下，不能因为不是 /api 就绕过令牌。
     let gated = test_app_with_token("s3cret");

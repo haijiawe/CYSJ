@@ -39,7 +39,9 @@ mod workspace;
 
 pub(crate) use net::{ensure_public_url, public_addresses};
 pub(crate) use policy::validate_command;
-pub(crate) use shell_tool::{run_workspace_command, run_workspace_command_with_env};
+pub(crate) use shell_tool::{
+    run_workspace_command, run_workspace_command_with_env, terminate_process_tree_blocking,
+};
 pub(crate) use web_tools::general_tools;
 pub(crate) use workspace::Workspace;
 
@@ -379,6 +381,34 @@ mod tests {
             .expect("执行");
         assert_eq!(result["exit_code"], json!(0));
         assert!(result["stdout"].as_str().unwrap().contains("dimworld"));
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    #[cfg(windows)]
+    fn ping_pids() -> std::collections::BTreeSet<u32> {
+        let output = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq PING.EXE", "/FO", "CSV", "/NH"])
+            .output()
+            .expect("tasklist");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.split("\",\"").nth(1))
+            .filter_map(|pid| pid.trim_matches('"').parse::<u32>().ok())
+            .collect()
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn shell_timeout_kills_child_process_tree() {
+        let workspace = temp_workspace("shell-timeout");
+        let before = ping_pids();
+        let error = run_workspace_command(&workspace, "ping -n 20 127.0.0.1", ".", 1_000)
+            .await
+            .expect_err("超时应返回错误");
+        assert!(error.to_string().contains("超时"), "{error}");
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let leaked: Vec<_> = ping_pids().difference(&before).copied().collect();
+        assert!(leaked.is_empty(), "超时后仍残留 ping 子进程: {leaked:?}");
         let _ = std::fs::remove_dir_all(&workspace.root);
     }
 

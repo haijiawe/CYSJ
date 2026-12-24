@@ -93,7 +93,7 @@
 | `git.status` | `process` + `filesystem` | 执行 `git status --short --branch`，解析分支、暂存/未暂存/未跟踪条目和 clean；只读，不修改分支。 |
 | `git.diff` | `process` + `filesystem` | 执行 `git diff --no-ext-diff --unified=3`，支持暂存区和单个工作区相对路径，最多返回 20KB；只读。 |
 | `git.log` | `process` + `filesystem` | 执行 `git log --oneline --decorate -n N`，默认 10 条、最多 50 条；只读。 |
-| `shell.run` | `process` + `filesystem` + `write` | 在工作区执行命令；命令文本统一经过 `validate_command`：拒绝盘符/UNC/POSIX 绝对路径、`..` 跳出、变量展开、命令替换、解释器壳、内联代码和危险系统命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。 |
+| `shell.run` | `process` + `filesystem` + `write` | 在 Agent 工作区执行命令；命令文本统一经过 `validate_command`：拒绝盘符/UNC/POSIX 绝对路径、`..` 跳出、变量展开、命令替换、解释器壳、内联代码和危险系统命令；需要 `allow_write`，流式运行逐次审批；默认 20 秒超时，stdout/stderr 各截断 20KB。**这是命令文本边界 + 用户审批门控，不是操作系统级文件/网络沙箱**：子进程仍能通过程序自身参数、配置文件或网络访问工作区外资源，需要强隔离时应放到独立系统账户/容器/虚拟机运行；超时和 `job.stop` 会回收整棵子进程树。 |
 
 文件工具不支持任意磁盘路径，也不读取二进制；`web.fetch` 不做浏览器渲染，只返回服务端可见的文本/HTML/JSON/XML。
 
@@ -144,7 +144,7 @@ $env:DIMWORLD_AGENT_WORKSPACE = "E:\GitHub\CYSJ"
 ```
 
 - 默认值是 `<data-dir>/agent-workspace`；指向项目根目录后，Agent 才能真正扫描、读取和修改项目文件。
-- 工作区是一个根目录边界，不是整块磁盘：所有 `file.*` 与 `shell.run` 仍只能落到这个根目录内，路径逃逸和符号链接都会被拒绝。
+- 工作区是一个根目录边界，不是整块磁盘：`file.*` 的路径逃逸和符号链接会被拒绝，`shell.run` 的命令文本被拒绝直接引用工作区外绝对路径或 `..`；但 `shell.run` 仍是审批门控的命令运行器，不是操作系统级沙箱，不能替代系统账户、容器或虚拟机隔离。
 - 考证笔记、草稿箱固定使用 `<data-dir>/agent-workspace`，不会因为工作区指向源码树而把整个项目塞进草稿箱。
 - 启动日志会打印 `agent workspace = <path>`；`GET /api/agent/tools` 同时返回 `workspace` 和 `draft_workspace`，便于确认当前进程实际使用的目录。
 

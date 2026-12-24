@@ -13,6 +13,18 @@
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": {
+      "../web/index.html": "web/index.html",
+      "../web/agent-shell.html": "web/agent-shell.html",
+      "../web/backstage.html": "web/backstage.html",
+      "../web/browser.html": "web/browser.html",
+      "../web/ui-layout.html": "web/ui-layout.html",
+      "../web/assets/dist": "web/assets/dist",
+      "../web/assets/starter-packs": "web/assets/starter-packs",
+      "binaries/dimworld-cli.exe": "dimworld-cli.exe"
+    }
   }
 }

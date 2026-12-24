@@ -1,16 +1,17 @@
-# 生成可直接双击运行的 CYSJ 桌面运行目录（Tauri 3 预览版壳 + dimworld-cli + web 资源）。
+# 生成 CYSJ 桌面运行目录；加 -Installer 额外生成 NSIS 安装包。
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1
-#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1 -Release
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1 -Release -Installer
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1 -SkipBundles
 #
-# 产物默认在 target/desktop-bundle/CYSJ/，目录内结构：
+# 运行目录默认在 target/desktop-bundle/CYSJ/：
 #   dimworld-desktop.exe  桌面壳
 #   dimworld-cli.exe      本地后端
 #   web/                  已构建的前端页面与 dist 资源
 param(
     [switch]$Release,
-    [switch]$SkipBundles
+    [switch]$SkipBundles,
+    [switch]$Installer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,14 +29,21 @@ foreach ($required in @('web\index.html', 'web\assets\dist\app.bundle.js')) {
     }
 }
 
-$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
+$targetDir = [IO.Path]::GetFullPath($(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }))
 $profile = if ($Release) { 'release' } else { 'debug' }
-$profileArgs = if ($Release) { @('--release') } else { @() }
 
-cargo build -p dimworld-cli --target-dir $targetDir @profileArgs
+if ($Release) {
+    cargo build -p dimworld-cli --release --target-dir $targetDir
+} else {
+    cargo build -p dimworld-cli --target-dir $targetDir
+}
 if ($LASTEXITCODE -ne 0) { throw 'cargo build dimworld-cli failed' }
 
-cargo build --manifest-path (Join-Path $root 'src-tauri\Cargo.toml') --target-dir $targetDir @profileArgs
+if ($Release) {
+    cargo build --manifest-path (Join-Path $root 'src-tauri\Cargo.toml') --release --target-dir $targetDir
+} else {
+    cargo build --manifest-path (Join-Path $root 'src-tauri\Cargo.toml') --target-dir $targetDir
+}
 if ($LASTEXITCODE -ne 0) { throw 'cargo build dimworld-desktop failed' }
 
 $binDir = Join-Path $targetDir $profile
@@ -61,3 +69,33 @@ Copy-Item -LiteralPath (Join-Path $root 'web\assets\dist') -Destination (Join-Pa
 Copy-Item -LiteralPath (Join-Path $root 'web\assets\starter-packs') -Destination (Join-Path $stage 'web\assets') -Recurse
 
 Write-Host "桌面运行目录已生成：$stage" -ForegroundColor Green
+
+if ($Installer) {
+    # `tauri.conf.json` 的 bundle.resources 引用了 CLI 与 web 资源；先把 CLI
+    # 放进打包输入目录，再由 Tauri 3 CLI 生成 NSIS 安装包。
+    $bundleInput = Join-Path $root 'src-tauri\binaries'
+    New-Item -ItemType Directory -Force -Path $bundleInput | Out-Null
+    Copy-Item -LiteralPath $cliExe -Destination (Join-Path $bundleInput 'dimworld-cli.exe') -Force
+
+    $oldTargetDir = $env:CARGO_TARGET_DIR
+    $env:CARGO_TARGET_DIR = $targetDir
+    try {
+        if ($Release) {
+            & npx -y '@tauri-apps/cli@3.0.0-alpha.7' build --ci --ignore-version-mismatches --no-sign -- --offline
+        } else {
+            & npx -y '@tauri-apps/cli@3.0.0-alpha.7' build --debug --ci --ignore-version-mismatches --no-sign -- --offline
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'tauri build failed' }
+    } finally {
+        if ($null -eq $oldTargetDir) {
+            Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+        } else {
+            $env:CARGO_TARGET_DIR = $oldTargetDir
+        }
+    }
+
+    $bundleDir = Join-Path $binDir 'bundle'
+    $nsis = Get-ChildItem -LiteralPath (Join-Path $bundleDir 'nsis') -Filter '*-setup.exe' -File -ErrorAction SilentlyContinue
+    if (-not $nsis) { throw "未找到 NSIS 安装包：$bundleDir\nsis" }
+    Write-Host "NSIS 安装包：$($nsis[0].FullName)" -ForegroundColor Green
+}
