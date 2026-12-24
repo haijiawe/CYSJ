@@ -30,6 +30,9 @@ function Step([string]$name, [scriptblock]$body) {
 Step 'cargo fmt --check' { cargo fmt --all -- --check }
 Step 'cargo check' { cargo check --workspace --all-targets }
 Step 'cargo clippy' { cargo clippy --workspace --all-targets -- -D warnings }
+Step 'desktop fmt --check' { cargo fmt --manifest-path src-tauri/Cargo.toml -- --check }
+Step 'desktop check' { cargo check --manifest-path src-tauri/Cargo.toml --all-targets }
+Step 'desktop clippy' { cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings }
 Step 'check-architecture' { node tools/check-architecture.mjs }
 Step 'cargo test' { cargo test --workspace }
 
