@@ -55,6 +55,12 @@ fn old_message_db_without_message_count_is_backfilled_on_open() {
     }
 
     let db = MessageDb::open(&path).unwrap();
+    let version: i64 = {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(version, 1, "升级后必须写入 schema 版本号");
     // 7 行里有一条是墓碑，可用的是 6 条。
     assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 6);
     let loaded = db
@@ -73,6 +79,20 @@ fn old_message_db_without_message_count_is_backfilled_on_open() {
     .unwrap();
     assert_eq!(db.count(ChatKind::Character, "hero", "main").unwrap(), 7);
     drop(db);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn newer_message_db_schema_is_rejected() {
+    let dir = std::env::temp_dir().join(format!("dimworld-mdb-newer-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("messages.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.pragma_update(None, "user_version", 999i64).unwrap();
+    }
+    let err = MessageDb::open(&path).unwrap_err().to_string();
+    assert!(err.contains("版本 999"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

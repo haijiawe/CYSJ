@@ -408,6 +408,36 @@ pub(super) async fn maintenance_gate_holds_read_lock_until_stream_body_is_droppe
 }
 
 #[tokio::test]
+pub(super) async fn create_backup_takes_write_guard_without_deadlocking() {
+    let app = test_app();
+    let chat = dimworld_domain::ChatFile {
+        messages: vec![dimworld_domain::ChatMessage::user("Traveler", "备份一致性")],
+        ..Default::default()
+    };
+    app.store.save_chat("hero", "main", &chat).unwrap();
+    let (status, body) = tokio::time::timeout(
+        Duration::from_secs(5),
+        call(
+            &app,
+            Method::POST,
+            "/api/backups",
+            Some(json!({"label": "lock-check"})),
+        ),
+    )
+    .await
+    .expect("创建备份不应在维护锁上自锁");
+    assert_eq!(status, StatusCode::OK);
+    let id = body["backup"]["id"].as_str().expect("备份 id");
+    assert!(!id.is_empty());
+    // 请求结束后维护写锁应能重新拿到，证明锁已释放。
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), app.state.maintenance.write())
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
 pub(super) async fn media_files_follow_the_same_token_gate() {
     // TTS 音频和生成图也在 /media 下，不能因为不是 /api 就绕过令牌。
     let gated = test_app_with_token("s3cret");

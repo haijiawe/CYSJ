@@ -49,6 +49,11 @@ impl ChatKind {
 /// 崩在中途时留下半截。
 const TRUNCATE_BATCH: usize = 50_000;
 
+/// 当前消息库 schema 版本，写在 SQLite 的 `PRAGMA user_version` 里。
+/// 后续改表结构时递增版本并在事务里逐步迁移；比反复查 `PRAGMA table_info`
+/// 更适合长期演进，也能拒绝打开被更新版本程序写过的库。
+const SCHEMA_VERSION: i64 = 1;
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS chat_meta (
     kind          TEXT    NOT NULL,
@@ -119,6 +124,29 @@ fn migrate_columns(conn: &Connection) -> Result<(), StoreError> {
         )
         .map_err(db_error)?;
     }
+    Ok(())
+}
+
+/// 建表/补列/写版本号放在同一个显式事务里，避免 ALTER 中途崩溃留下半升级库。
+/// 老库（user_version=0）仍会幂等走一遍补列与计数回填，然后升到当前版本。
+fn initialize_schema(conn: &mut Connection) -> Result<(), StoreError> {
+    let current: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(db_error)?;
+    if current > SCHEMA_VERSION {
+        return Err(StoreError::Import(format!(
+            "消息库版本 {current} 高于当前程序支持的 {SCHEMA_VERSION}，请先升级 CYSJ 再打开该数据目录"
+        )));
+    }
+    let tx = conn.transaction().map_err(db_error)?;
+    tx.execute_batch(SCHEMA).map_err(db_error)?;
+    {
+        let tx_conn: &Connection = &tx;
+        migrate_columns(tx_conn)?;
+    }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(db_error)?;
+    tx.commit().map_err(db_error)?;
     Ok(())
 }
 

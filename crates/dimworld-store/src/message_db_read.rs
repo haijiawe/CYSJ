@@ -11,15 +11,14 @@ impl MessageDb {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let conn = Connection::open(path).map_err(db_error)?;
+        let mut conn = Connection::open(path).map_err(db_error)?;
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(db_error)?;
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(db_error)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(db_error)?;
-        conn.execute_batch(SCHEMA).map_err(db_error)?;
-        migrate_columns(&conn)?;
+        initialize_schema(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
             path: Some(path.to_path_buf()),
@@ -28,9 +27,8 @@ impl MessageDb {
 
     /// 内存库，测试用。
     pub fn in_memory() -> Result<Self, StoreError> {
-        let conn = Connection::open_in_memory().map_err(db_error)?;
-        conn.execute_batch(SCHEMA).map_err(db_error)?;
-        migrate_columns(&conn)?;
+        let mut conn = Connection::open_in_memory().map_err(db_error)?;
+        initialize_schema(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
             path: None,

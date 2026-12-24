@@ -425,6 +425,10 @@ pub(crate) async fn create_backup(
     Json(body): Json<BackupCreateRequest>,
 ) -> Result<Json<BackupResponse>, ApiError> {
     let label = body.label.unwrap_or_else(|| "manual".into());
+    // 备份会先复制普通文件再 VACUUM 消息库；独占写锁确保复制期间没有新的
+    // 写入把 header 与消息正文拆成两个时间点。middleware 对 POST /api/backups
+    // 跳过读锁，避免这里自己等自己。
+    let _maintenance = state.maintenance.write().await;
     let backup = state
         .blocking(move |state| {
             state
