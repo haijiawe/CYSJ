@@ -370,8 +370,9 @@ function syncData(): void {
   const kicker = qs(".studio-stage-kicker");
   if (kicker) {
     const subParts = [...document.querySelectorAll("#chatSub > span")].map((s) => clean(s.textContent)).filter(Boolean);
-    const session = subParts.length ? subParts[subParts.length - 1] : "默认会话";
-    const kickerText = `主舞台 · ${session}`;
+    // 没有会话时 chatSub 本身已经是引导语；kicker 只保留栏目名，避免上下两行说同一句话。
+    const session = subParts.length > 1 ? subParts[subParts.length - 1] : "";
+    const kickerText = session ? `主舞台 · ${session}` : "主舞台 · 当前会话";
     if (kicker.textContent !== kickerText) kicker.textContent = kickerText;
   }
 

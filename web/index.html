@@ -20,12 +20,13 @@
 
     <nav class="deck-rail" id="deckRail" aria-label="功能导航">
       <button class="on" type="button" data-deck-rail="chat" data-tip="对话" title="对话" aria-label="对话" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg><span class="sr-label">对话</span></button>
-      <button type="button" data-deck-rail="inspector" data-tip="场景信息（地点 / 记忆 / 世界书）" title="场景信息（地点 / 记忆 / 世界书）" aria-label="场景信息" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg><span class="sr-label">场景</span></button>
+      <button type="button" data-deck-rail="creator" data-tip="创作：成团、小说与考证" title="创作：成团、小说与考证" aria-label="创作" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/></svg><span class="sr-label">创作</span></button>
+      <button type="button" data-deck-rail="inspector" data-tip="本场信息：地点 / 记忆 / 世界书 / 运行" title="本场信息：地点 / 记忆 / 世界书 / 运行" aria-label="本场信息" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg><span class="sr-label">本场信息</span></button>
       <button type="button" data-deck-rail="admin" data-tip="后台（世界 → 角色 / 群像 / 场景，记忆在角色与群像里 → 系统）" title="后台（世界 → 角色 / 群像 / 场景，记忆在角色与群像里 → 系统）" aria-label="后台" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="sr-label">后台</span></button>
-      <button type="button" data-deck-rail="settings" data-tip="本场设置（角色 / 世界 / 记忆 / 心智 / 采样 / 服务）" title="本场设置（角色 / 世界 / 记忆 / 心智 / 采样 / 服务）" aria-label="本场设置" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M4 6h5M15 6h5M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg><span class="sr-label">设置</span></button>
-      <button class="studio-rail-proxy" type="button" data-studio-proxy="#interBtn" title="幕间：回看、书签、时间线与分支" aria-label="幕间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg><span class="sr-label">幕间</span></button>
+      <button id="interBtn" type="button" data-deck-rail="inter" title="幕间：回看、书签、时间线与分支" aria-label="幕间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg><span class="sr-label">幕间</span></button>
       <span class="deck-rail-sep"></span>
       <span class="deck-rail-gap"></span>
+      <button type="button" data-deck-rail="settings" data-tip="本场设置（角色 / 世界 / 记忆 / 心智 / 采样 / 服务）" title="本场设置（角色 / 世界 / 记忆 / 心智 / 采样 / 服务）" aria-label="本场设置" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M4 6h5M15 6h5M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg><span class="sr-label">设置</span></button>
     </nav>
     <div class="deck-main" id="deckMain">
       <header class="topbar stage-topbar deck-top">
@@ -59,21 +60,18 @@
       </div>
       <div class="topbar-actions">
         <span class="status" id="statusPill"><i class="dot" id="statusDot"></i><span id="statusText">连接中…</span></span>
-        <span class="studio-pill gold" id="studioThemePill" title="片场总控台固定使用星夜放映配色">星夜放映</span>
         <button class="tb-btn cast-toggle" id="castToggle" type="button" title="打开本场目录（角色与场景）">目录</button>
         <button class="clean-top-btn" id="cleanInspectorBtn" type="button" title="打开场景信息面板">场景信息</button>
         <button class="clean-top-btn" id="topCreatorBtn" type="button" title="打开创作工作台（助手里的设定师）：成团、角色、世界、场景、小说与考证">创作</button>
         <button class="tb-btn reading-btn" id="readingBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="readingPopover" title="阅读设置：字号、行距与版心宽度">Aa</button>
         <button class="tb-btn" id="panelMenuBtn" type="button" title="更多工具" aria-expanded="false" aria-controls="backstageMenu">更多</button>
-        <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="Agent 已停靠在右侧" aria-expanded="true"><span class="agent-entry-dot" aria-hidden="true"></span>助手<span class="agent-entry-extra"> 在线</span></a>
+        <a class="tb-btn agent-entry" id="agentBtn" href="./?agent=1" title="Agent 已停靠在右侧" aria-expanded="true"><span class="agent-entry-dot" aria-hidden="true"></span>助手</a>
         <div class="backstage-menu" id="backstageMenu" hidden role="group" aria-label="更多工具">
           <section class="menu-group">
             <div class="menu-group-label"><span>工具与数据</span><small>按需打开，不占舞台常驻位置</small></div>
             <div class="menu-actions">
               <button type="button" data-studio-onboard="show" title="打开三步上手指南"><span>开演指南</span><small>三步上手：选角色、写一句、问助手</small></button>
               <button type="button" data-open-capabilities title="看看次元世界现在能做什么"><span>能力速览</span><small>群聊、小说导入、记忆、分支与本地数据</small></button>
-              <button id="compactCreatorBtn" class="menu-creator-only" type="button" title="打开创作工作台（助手里的设定师）"><span>创作</span><small>助手里的设定师：成团、世界、小说与考证</small></button>
-              <button id="interBtn" type="button" aria-haspopup="dialog" title="回看、书签、时间线与分支"><span>幕间</span><small>回看、书签、时间线与分支</small></button>
               <button type="button" id="topMoreBtn" title="导入导出、备份与数据管理"><span>数据管理</span><small>世界包、导出、备份与本地数据</small></button>
             </div>
           </section>
@@ -123,16 +121,9 @@
           <h1 class="chat-title" id="chatTitle">未选择角色</h1>
           <div class="chat-sub" id="chatSub"><span>先从左侧选择一张角色卡</span></div>
         </div>
-        <aside class="studio-stage-side" aria-label="舞台状态与快捷操作">
-          <div class="studio-stage-pills">
-            <span class="studio-pill gold" id="studioStageContext">上下文 —</span>
-            <span class="studio-pill pink" id="studioStageState">待命中</span>
-          </div>
+        <aside class="studio-stage-side" aria-label="舞台快捷操作">
           <div class="studio-stage-actions">
-            <button class="studio-mini" type="button" data-studio-ledger-toggle aria-expanded="false">场记带</button>
-            <button class="studio-mini" type="button" data-studio-proxy="#lineageBtn">剧情分支</button>
-            <button class="studio-mini" type="button" data-studio-proxy="#snapshotsBtn">存档点</button>
-            <button class="studio-mini gold" type="button" data-studio-proxy="#newSceneBtn">新场景</button>
+            <button class="studio-mini" type="button" data-studio-proxy="#snapshotsBtn" title="把这条会话恢复到之前的状态">存档点</button>
           </div>
         </aside>
         <div class="chat-actions">
@@ -436,9 +427,8 @@
     <aside class="left cast stage-nav">
       <button class="icon-btn cast-close" id="castCloseBtn" type="button" aria-label="收起本场目录">×</button>
       <div class="left-head cast-head stage-nav-head">
-        <div class="eyebrow">本场目录</div>
         <div class="left-title-row cast-title-row">
-          <div class="left-title cast-title">场景与人物</div>
+          <div class="left-title cast-title">本场目录</div>
           <div class="count cast-count" id="sceneCount">加载中…</div>
         </div>
         <label class="world-picker">
@@ -476,12 +466,10 @@
           <div class="rail-label"><span>最近会话</span><span id="recentCount">—</span></div>
           <div class="recent-chat-list" id="recentChatList"></div>
         </div>
-        <div class="rail-context">
-          <div class="rail-label rail-label-tight"><span>本场备忘</span><span id="worldCountLabel">—</span></div>
-          <div class="context-mini"><span>世界书</span><b id="worldActiveLabel">—</b></div>
-          <div class="chips" id="worldChips"></div>
-          <div class="context-mini"><span>记忆摘要</span><b id="memoryActiveLabel">—</b></div>
-        </div>
+      </div>
+      <div class="rail-context-data" hidden aria-hidden="true">
+        <span id="worldCountLabel">—</span><span id="worldActiveLabel">—</span>
+        <div id="worldChips"></div><span id="memoryActiveLabel">—</span>
       </div>
       <div class="left-foot">
         <div class="persona">
@@ -494,9 +482,6 @@
             <svg class="ic ic-sm" viewBox="0 0 256 256" fill="currentColor"><path d="M227.31,73.37L182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68L147.31,64l24-24L216,84.68Z"/></svg>
           </button>
         </div>
-        <a class="stage-nav-agent" id="drawerAgentBtn" href="./?agent=1" title="打开助手工作台">
-          <span>助手 · 创作与整理</span><span>打开 →</span>
-        </a>
       </div>
     </aside>
 
@@ -952,15 +937,9 @@
   </div>
   <div class="toast" id="toast" hidden></div>
   <footer class="studio-status" aria-label="运行状态">
-    <span class="on" id="studioStatusConn">● 已连接</span>
-    <span>本地运行</span>
-    <span id="studioStatusStage">舞台：—</span>
-    <span id="studioStatusAgent">助手：准备就绪</span>
-    <span>Token <b id="studioStatusToken">—</b></span>
-    <span>上下文 <b id="studioStatusContext">—</b></span>
+    <span id="studioStatusStage">舞台：未选择场景</span>
     <span class="sp"></span>
-    <span id="studioStatusTheme">主题 星夜放映</span>
-    <span>最近 30 步</span>
+    <span>Token <b id="studioStatusToken">—</b></span>
   </footer>
   <input id="cardFile" type="file" accept="image/png" hidden>
   <script type="module" src="assets/dist/app.bundle.js"></script>

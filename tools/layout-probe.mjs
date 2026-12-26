@@ -145,7 +145,11 @@ export async function stageControls() {
   const creator = [];
   // 宽屏用顶栏「创作」，窄屏/总控台用「更多」里的同款入口。两个节点始终都在 DOM 里，
   // 不能按存在性二选一，要挑当前真正可见的那个，否则会选中被 CSS 隐藏的按钮。
-  const creatorTriggers = [document.querySelector("#topCreatorBtn"), document.querySelector("#compactCreatorBtn")].filter(Boolean);
+  const creatorTriggers = [
+    document.querySelector("#topCreatorBtn"),
+    document.querySelector("#compactCreatorBtn"),
+    document.querySelector('#deckRail [data-deck-rail="creator"]'),
+  ].filter(Boolean);
   const visibleCreator = () => creatorTriggers.find((trigger) => trigger.checkVisibility());
   for (const kind of ["novel", "research"]) {
     let creatorTrigger = visibleCreator();

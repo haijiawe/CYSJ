@@ -16,14 +16,17 @@ export function renderRailContext() {
   const disabled = new Set((state.chatSettings?.disabled_world_info || []).map(Number));
   const active = entries.filter((entry) => !entry.disable && !disabled.has(Number(entry.uid)));
   const activated = contextWorldActivation();
-  $("#worldCountLabel").textContent = activated == null ? "本场可用" : "已扫描";
-  $("#worldActiveLabel").textContent =
+  const countEl = $("#worldCountLabel");
+  if (countEl) countEl.textContent = activated == null ? "本场可用" : "已扫描";
+  const activeEl = $("#worldActiveLabel");
+  if (activeEl) activeEl.textContent =
     activated == null ? `${active.length} 条可用` : `${activated} 条激活`;
   const chips = (state.context
     ? (state.context.activated_world_info || []).map((item) => item.label)
     : active.slice(0, 3).map((entry) => entry.comment || (entry.key || [])[0] || `条目 ${entry.uid}`)
   ).slice(0, 3);
-  $("#worldChips").innerHTML = html`${chips.length
+  const chipsEl = $("#worldChips");
+  if (chipsEl) chipsEl.innerHTML = html`${chips.length
     ? chips.map((chip) => html`<span class="chip" title="${chip}">${chip}</span>`)
     : html`<span class="chip">暂无激活条目</span>`}`;
   const memoryLabel = $("#memoryActiveLabel");

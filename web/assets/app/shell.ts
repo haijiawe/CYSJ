@@ -167,7 +167,7 @@ export function initShell() {
   $("#interBtn")?.addEventListener("click", () => {
     setMenu(false);
     if (isIntermissionOpen()) closeIntermission();
-    else openIntermission("reel", $("#panelMenuBtn") as HTMLElement | null);
+    else openIntermission("reel", $("#interBtn"));
   });
 
   $("#castToggle")?.addEventListener("click", () => setCast(true));

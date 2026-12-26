@@ -108,13 +108,23 @@ function closeCreatorIfOpen() {
 
 function handleRail(key: string) {
   const app = $("#appRoot");
-  if (key !== "agent") closeCreatorIfOpen();
+  if (key !== "agent" && key !== "creator") closeCreatorIfOpen();
   if ((key === "scene" || key === "inspector") && $("#backstagePanel")?.classList.contains("open")) click("#rightCloseBtn");
   setRailActive(key);
   if (key === "chat") {
     closeInspector();
     toggleCast(false);
     if ($("#backstagePanel")?.classList.contains("open")) click("#rightCloseBtn");
+  } else if (key === "creator") {
+    closeInspector();
+    toggleCast(false);
+    if ($("#backstagePanel")?.classList.contains("open")) click("#rightCloseBtn");
+    if (app.classList.contains("creator-open")) {
+      closeCreatorIfOpen();
+      setRailActive("chat");
+    } else {
+      openCreatorKind("ensemble");
+    }
   } else if (key === "scene") {
     closeInspector();
     if (app.classList.contains("cast-open")) {
@@ -149,6 +159,10 @@ function handleRail(key: string) {
     deckPalette.show();
   } else if (key === "admin") {
     openAdmin("characters");
+  } else if (key === "inter") {
+    closeInspector();
+    toggleCast(false);
+    if ($("#backstagePanel")?.classList.contains("open")) click("#rightCloseBtn");
   } else if (key === "settings") {
     if ($("#backstagePanel")?.classList.contains("open")) {
       click("#rightCloseBtn");
@@ -449,6 +463,21 @@ export function initDeck() {
   });
 
   // 桌面端 Agent 常驻右侧，不再注入收起按钮或竖条；小屏仍沿用原开关。
+  // 创作面板从右栏关闭时，左轨回到「对话」，避免导航高亮与实际内容错位。
+  document.addEventListener(EVENTS.creatorClosed, () => {
+    const active = document.querySelector<HTMLElement>('#deckRail [data-deck-rail].on')?.dataset.deckRail;
+    if (active === "creator") setRailActive("chat");
+  });
+  // 幕间可以从左轨或旧入口打开；以真实可见状态同步左轨高亮，关闭后回到对话。
+  const intermission = document.getElementById("intermission");
+  if (intermission) {
+    new MutationObserver(() => {
+      const open = !intermission.hidden;
+      const active = document.querySelector<HTMLElement>('#deckRail [data-deck-rail].on')?.dataset.deckRail;
+      if (open) setRailActive("inter");
+      else if (active === "inter") setRailActive("chat");
+    }).observe(intermission, { attributes: true, attributeFilter: ["hidden"] });
+  }
 
   // 场景/记忆/世界/上下文等文本变化时同步到卡片。
   const observed = [

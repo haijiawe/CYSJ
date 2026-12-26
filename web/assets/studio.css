@@ -147,7 +147,7 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   display: none;
 }
 
-@media (min-width: 1280px) {
+@media (min-width: 1024px) {
   html:has(body.studio-ui) { height: 100%; overflow: hidden; }
   body.deck-ui.studio-ui { height: 100vh; overflow: hidden; }
 
@@ -4539,13 +4539,13 @@ body.deck-ui.studio-ui[data-theme] :is(.toast, .manage-toast).error {
 }
 body.deck-ui.studio-ui[data-theme] :is(.toast, .manage-toast).error::before { background: var(--wine); }
 
-@media (max-width: 1279px) {
+@media (max-width: 1023px) {
   .studio-ledger,
   .studio-status,
   .studio-topnav { display: none; }
   .deck-rail .sr-label { display: none; }
 }
-@media (min-width: 1280px) and (max-width: 1679px) {
+@media (min-width: 1024px) and (max-width: 1679px) {
   body.deck-ui.studio-ui .studio-ledger { display: none; }
   body.deck-ui.studio-ui .studio-stage-actions [data-studio-ledger-toggle] { display: none; }
 }
@@ -5140,4 +5140,43 @@ body.deck-ui.studio-ui .agent-stage .context-meter { min-height: 24px; padding: 
 }
 @media (max-width: 480px) {
   body.deck-ui.studio-ui .deck-top #studioThemePill { display: none; }
+}
+
+/* ── 桌面信息层级：一套导航、一套状态，不重复面板 ─────────── */
+body.deck-ui.studio-ui .cast .cast-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--ink);
+}
+body.deck-ui.studio-ui .deck-rail button .sr-label {
+  white-space: nowrap;
+}
+body.deck-ui.studio-ui .deck-rail button[data-deck-rail="inspector"] .sr-label { font-size: 9.5px; }
+body.deck-ui.studio-ui .studio-status { font-size: 10.5px; gap: 14px; }
+body.deck-ui.studio-ui .studio-stage-side { align-items: center; }
+
+/* 最小桌面窗口（1024–1279）仍保持三栏，不让本场目录消失或压扁主舞台。 */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  body.deck-ui.studio-ui .app.deck-app { grid-template-columns: 56px 216px minmax(0, 1fr); }
+  body.deck-ui.studio-ui .app.deck-app > .cast.stage-nav { width: 216px; padding: 9px 8px; }
+  body.deck-ui.studio-ui .deck-top .topbar-brand { width: 176px; flex-basis: 176px; }
+  body.deck-ui.studio-ui .deck-top .deck-search { max-width: 200px; }
+  body.deck-ui.studio-ui .deck-top .topbar-actions { gap: 6px; }
+  body.deck-ui.studio-ui .deck-workspace > .agent-stage {
+    flex-basis: 320px;
+    width: min(var(--agent-dock-w, 320px), 320px);
+  }
+  body.deck-ui.studio-ui .deck-card.chat { padding: 0 10px 6px; }
+  body.deck-ui.studio-ui .deck-card.chat > .chat-head { padding: 8px 0 5px; gap: 8px; }
+  body.deck-ui.studio-ui .deck-card.chat .chat-title { font-size: 19px; }
+  body.deck-ui.studio-ui .agent-stage .agent-composer-tool[data-open-settings="run"] .tool-label { display: none; }
+  body.deck-ui.studio-ui .agent-stage .agent-composer-tool[data-open-settings="run"] { gap: 0; padding: 0 7px; }
+}
+
+/* 主舞台很窄时，输入区操作换到第二行，保证「发送」始终可见。 */
+@media (min-width: 1024px) and (max-width: 1149px) {
+  body.deck-ui.studio-ui .deck-card.chat .composer-bottom { flex-wrap: wrap; row-gap: 6px; }
+  body.deck-ui.studio-ui .deck-card.chat .composer-bottom > .spacer { display: none; }
+  body.deck-ui.studio-ui .deck-card.chat .composer-bottom .token-meter { flex: 1 0 100%; }
 }
