@@ -5833,7 +5833,7 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot .right-foot-actions button { min-height: 40px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 
   /* 本场目录：隐藏旧头饰丝带（窄屏会落在按钮下方成为黄条） */
-  body.deck-ui.studio-ui[data-theme] .cast .cast-head::after { content: none; display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .stage-nav-head::after { content: none; display: none; background: none; }
 
   /* 创作工作台：题材模板恢复为可点的卡片 */
   body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -5861,21 +5861,21 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
   body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty-actions button { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-control-bg); color: var(--ui-text); font-size: 12.5px; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty-actions button:first-child { background: var(--ui-accent); color: var(--on-accent); border-color: transparent; font-weight: 700; }
-  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card { display: none; flex-direction: column; min-width: 0; width: auto; max-width: none; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--ink); }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card { display: none; flex-direction: column; align-self: stretch; align-items: stretch; min-width: 0; width: 100%; max-width: none; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--ink); }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card.is-active { display: flex; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card .dk-max { display: none; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 0 8px; border-bottom: 1px solid var(--line); }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-ico { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; flex: none; font-size: 11px; color: var(--ui-accent); background: var(--ui-accent-soft); }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card-head b { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card-head .dk-count { flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--ui-control-bg); color: var(--ui-text-meta); font-size: 11px; }
-  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card-body { display: flex; flex-direction: column; padding: 8px 0 4px; }
-  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-kv { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.55; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card-body { display: flex; flex-direction: column; align-items: stretch; width: 100%; padding: 8px 0 4px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-kv { display: flex; width: 100%; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.55; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-kv > span { flex: none; color: var(--ui-text-meta); }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-kv > b { min-width: 0; color: var(--ui-text); font-weight: 500; text-align: right; overflow-wrap: anywhere; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-kv:last-child { border-bottom: 0; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 4px; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-chip { padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--ui-control-bg); color: var(--ui-text-soft); font-size: 11.5px; }
-  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-bar { height: 5px; border-radius: 999px; background: var(--ui-control-bg); overflow: hidden; margin: 6px 0 8px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-bar { width: 100%; height: 5px; border-radius: 999px; background: var(--ui-control-bg); overflow: hidden; margin: 6px 0 8px; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--ui-accent); }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-mini { min-height: 38px; padding: 0 12px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-control-bg); color: var(--ui-text); font-size: 12px; }
