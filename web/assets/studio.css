@@ -5901,6 +5901,31 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
   body.deck-ui.studio-ui[data-theme] #agentStage .side-link,
   body.deck-ui.studio-ui[data-theme] #agentStage .thread-browser-btn { min-height: 34px; display: flex; align-items: center; }
   body.deck-ui.studio-ui[data-theme] #agentStage .agent-stage-close { width: 36px; height: 36px; }
+  /* 手机可读性：把目录、设置与助手里的 8–10px 次要文字抬到可读区间 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .scene-kind { font-size: 10px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .world-picker-label { font-size: 10px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .world-picker-meta { font-size: 10.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .scene-sub { font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .char-meta { font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .char-line { font-size: 10.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .world-book-link,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .rail-action { font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .rail-meta { font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .count { font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .nav-mini { font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .persona-sub { font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .scene-chat-name { font-size: 11.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg .msg-time { font-size: 10.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat #messages .msg-expression-text { font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .field-label { font-size: 11.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .pill { font-size: 10.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .ghost-btn { font-size: 12px; }
+  body.deck-ui.studio-ui[data-theme] .agent-stage .eyebrow { font-size: 10px; }
+  body.deck-ui.studio-ui[data-theme] .agent-stage .suggestion small { font-size: 11.5px; }
+  body.deck-ui.studio-ui[data-theme] .agent-stage .perm-label,
+  body.deck-ui.studio-ui[data-theme] .agent-stage .perm-detail { font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .agent-stage .ghost-btn { font-size: 12px; }
+  body.deck-ui.studio-ui[data-theme] .agent-stage .muted { font-size: 11.5px; }
   /* 助手面板：底部留出安全区，避免上下文条贴住屏幕底边 */
   body.deck-ui.studio-ui[data-theme] .agent-stage .agent-composer { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 }
@@ -5924,6 +5949,7 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
 }
 @media (max-width: 340px) {
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs { overflow-x: auto; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs { gap: 3px; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab { padding: 0 5px; font-size: 11px; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom { flex-wrap: wrap; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn { flex: 1 1 100%; }
