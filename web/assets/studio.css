@@ -5657,7 +5657,7 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
   body.deck-ui.studio-ui[data-theme] .deck-top .agent-entry { min-width: 48px; }
 
   /* 更多菜单：手机端改为贴顶栏的单列长面板 */
-  body.deck-ui.studio-ui[data-theme] .menu-mobile-only { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  body.deck-ui.studio-ui[data-theme] .menu-mobile-only { display: flex !important; flex-direction: column; gap: 8px; min-width: 0; }
   body.deck-ui.studio-ui[data-theme] #backstageMenu {
     position: fixed; left: 12px; right: 12px; top: 62px; width: auto; max-width: none;
     max-height: calc(100dvh - 74px); padding: 12px; gap: 12px; overflow-y: auto;
@@ -5879,6 +5879,9 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--ui-accent); }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-mini { min-height: 38px; padding: 0 12px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-control-bg); color: var(--ui-text); font-size: 12px; }
+
+  /* 角色设置：头像回退只保留渐变底与姓名，不再露出被裁切的大号首字 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right #characterInspector .portrait-fallback span { display: none; }
 
   /* 助手面板：底部留出安全区，避免上下文条贴住屏幕底边 */
   body.deck-ui.studio-ui[data-theme] .agent-stage .agent-composer { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
