@@ -5883,6 +5883,24 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
   /* 角色设置：头像回退只保留渐变底与姓名，不再露出被裁切的大号首字 */
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right #characterInspector .portrait-fallback span { display: none; }
 
+  /* 消息操作、目录与子面板：把偏小的图标按钮放大到更稳定的触控区 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .msg-action { min-width: 36px; min-height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat [data-action="swipe"],
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat [data-action="add-swipe"] { min-width: 34px; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .world-select { min-height: 40px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .world-book-link { min-height: 36px; padding: 0 10px; display: inline-flex; align-items: center; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast #charSearch { min-height: 36px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .nav-mini,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .rail-action,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .scene-chat { min-height: 40px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast #personaEditBtn { min-width: 36px; min-height: 36px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .ghost-btn { min-height: 36px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-chip { min-height: 36px; }
+  body.deck-ui.studio-ui[data-theme] #agentStage .icon-btn { min-width: 34px; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; }
+  body.deck-ui.studio-ui[data-theme] #agentStage .ghost-btn { min-height: 34px; }
+  body.deck-ui.studio-ui[data-theme] #agentStage .side-link,
+  body.deck-ui.studio-ui[data-theme] #agentStage .thread-browser-btn { min-height: 34px; display: flex; align-items: center; }
+  body.deck-ui.studio-ui[data-theme] #agentStage .agent-stage-close { width: 36px; height: 36px; }
   /* 助手面板：底部留出安全区，避免上下文条贴住屏幕底边 */
   body.deck-ui.studio-ui[data-theme] .agent-stage .agent-composer { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 }
@@ -5906,4 +5924,5 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab { padding: 0 5px; font-size: 11px; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom { flex-wrap: wrap; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn { flex: 1 1 100%; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .msg-actions { flex-wrap: wrap; row-gap: 4px; }
 }
