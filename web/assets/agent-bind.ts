@@ -80,6 +80,7 @@ import {
   renderToolPicker,
 } from "./agent-render.ts";
 import { errorMessage } from "./shared.ts";
+import { syncSettingsAdvancedVisibility } from "./agent-settings.ts";
 import { createComposerEditor } from "./composer-editor.ts";
 import { state } from "./agent-state.ts";
 import type { AgentRunRequestBody, AgentStreamEvent } from "./agent-types.ts";
@@ -356,6 +357,7 @@ export function bind(): void {
       state.codingMode = false;
     }
     void loadTools();
+    syncSettingsAdvancedVisibility();
     bindHooks.updatePermissionSummary();
     bindHooks.onComposerInput();
   });
@@ -396,6 +398,7 @@ export function bind(): void {
     } else {
       state.builtinToolProfile = el.profile.value || "all";
     }
+    syncSettingsAdvancedVisibility();
     void loadTools();
   });
 

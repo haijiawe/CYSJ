@@ -49,8 +49,15 @@ export function lazyClickInit(id: string, init: () => Promise<void>) {
   });
 }
 
+export function syncSettingsAdvancedVisibility() {
+  const row = el.settingsDialog?.querySelector<HTMLElement>(".auto-repair-row");
+  if (!row) return;
+  row.hidden = (el.profile?.value || "all") !== "engineering";
+}
+
 export function openSettings(section: string) {
   if (!el.settingsDialog) return;
+  syncSettingsAdvancedVisibility();
   if (!el.settingsDialog.open) el.settingsDialog.showModal();
   if (section) void ensureMcpStatusLoaded();
   if (!section) return;

@@ -5433,3 +5433,62 @@ body.roleplay-mode .roleplay-tools-section {
 body.roleplay-mode .roleplay-suggestions .suggestion {
   border-color: rgba(255, 92, 158, .22);
 }
+
+/* 运行设置弹窗：基础项精简、高级选项折叠、可读性与小屏滚动修正 */
+.settings-dialog .dialog-card { max-height: min(90vh, 780px); }
+.settings-dialog .dialog-body { overflow-y: auto; overflow-x: hidden; }
+.settings-dialog .dialog-head p,
+.settings-dialog .dialog-foot span,
+.settings-dialog .field > span,
+.settings-dialog .hint,
+.settings-dialog .muted,
+.settings-dialog p { font-size: 12px; line-height: 1.6; }
+.settings-dialog .settings-section-head > span { font-size: 11.5px; }
+.settings-dialog .check-row { font-size: 12.5px; }
+.settings-dialog .check-row small { font-size: 11.5px; line-height: 1.5; color: var(--ag-meta); }
+.settings-dialog .check-row[hidden] { display: none; }
+.settings-dialog .field-grid { gap: 12px; }
+.settings-advanced {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.settings-advanced > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--ag-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.settings-advanced > summary::-webkit-details-marker { display: none; }
+.settings-advanced > summary small {
+  margin-left: 6px;
+  color: var(--ag-dim);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.settings-advanced > summary::after {
+  content: "展开";
+  flex: none;
+  color: var(--ag-dim);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.settings-advanced[open] > summary::after { content: "收起"; }
+.settings-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 12px 12px;
+}
+@media (max-width: 1050px) {
+  .settings-dialog { width: min(760px, calc(100vw - 32px)); }
+  .settings-dialog .dialog-head { padding: 16px 18px 12px; }
+  .settings-dialog .dialog-body { padding: 14px 18px 16px; }
+  .settings-dialog .dialog-foot { padding: 11px 18px; }
+}

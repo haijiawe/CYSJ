@@ -675,14 +675,6 @@
           </div>
           <div class="field-grid">
             <label class="field">
-              <span>协议</span>
-              <select id="protocol">
-                <option value="json">JSON 动作</option>
-                <option value="native">原生 tool_calls</option>
-                <option value="plan">分层计划</option>
-              </select>
-            </label>
-            <label class="field">
               <span>最大步数</span>
               <input id="maxSteps" type="number" min="1" max="24" step="1" value="6" inputmode="numeric">
             </label>
@@ -690,26 +682,41 @@
               <span>最大工具调用</span>
               <input id="maxToolCalls" type="number" min="0" max="24" step="1" value="6" inputmode="numeric">
             </label>
-            <label class="field profile-field">
-              <span>工具画像</span>
-              <select id="agentProfile">
-                <option value="all">全部工具</option>
-                <option value="roleplay">角色扮演</option>
-                <option value="creator">设定创作</option>
-                <option value="engineering">工程</option>
-                <option value="general">通用助理</option>
-              </select>
-            </label>
           </div>
-          <label class="check-row auto-repair-row">
-            <input id="autoRepair" type="checkbox">
-            <span><strong>测试失败后自动继续修复</strong><small>最近一次 test.run / code.diagnostics 未通过时，助手不能直接结束，最多继续 3 轮</small></span>
-          </label>
           <label class="field">
             <span>系统提示 <small>可选</small></span>
             <textarea id="system" rows="3" maxlength="8000"
               placeholder="只影响本次运行，不会写入角色设定"></textarea>
           </label>
+          <details class="settings-advanced">
+            <summary>高级选项 <small>协议、工具画像与自动修复</small></summary>
+            <div class="settings-advanced-body">
+              <div class="field-grid">
+                <label class="field">
+                  <span>协议</span>
+                  <select id="protocol">
+                    <option value="json">JSON 动作</option>
+                    <option value="native">原生 tool_calls</option>
+                    <option value="plan">分层计划</option>
+                  </select>
+                </label>
+                <label class="field profile-field">
+                  <span>工具画像</span>
+                  <select id="agentProfile">
+                    <option value="all">全部工具</option>
+                    <option value="roleplay">角色扮演</option>
+                    <option value="creator">设定创作</option>
+                    <option value="engineering">工程</option>
+                    <option value="general">通用助理</option>
+                  </select>
+                </label>
+              </div>
+              <label class="check-row auto-repair-row" hidden>
+                <input id="autoRepair" type="checkbox">
+                <span><strong>测试失败后自动继续修复</strong><small>仅工程画像：最近一次 test.run / code.diagnostics 未通过时，最多继续 3 轮</small></span>
+              </label>
+            </div>
+          </details>
         </section>
 
         <section class="settings-section roleplay-tools-section" id="roleplayToolsSection" hidden>
