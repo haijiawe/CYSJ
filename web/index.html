@@ -75,6 +75,16 @@
               <button type="button" id="topMoreBtn" title="导入导出、备份与数据管理"><span>数据管理</span><small>世界包、导出、备份与本地数据</small></button>
             </div>
           </section>
+          <section class="menu-group menu-mobile-only">
+            <div class="menu-group-label"><span>工作台</span><small>手机端直达各工作区</small></div>
+            <div class="menu-actions">
+              <button type="button" data-studio-settings-tab="character" title="打开本场设置（角色 / 世界 / 记忆 / 心智 / 生成配置 / 语音与图像）"><span>本场设置</span><small>角色、世界、记忆、心智与生成配置</small></button>
+              <button type="button" data-studio-inspector-tab="scene" title="打开本场信息（场景 / 记忆 / 世界书 / 运行）"><span>本场信息</span><small>地点、记忆召回、世界书命中与运行占用</small></button>
+              <button type="button" data-studio-creator="ensemble" title="打开创作工作台（助手 · 设定师）"><span>创作工作台</span><small>成团、角色、世界、场景、小说与考证</small></button>
+              <button type="button" data-studio-inter-tab="reel" title="打开幕间（回看 / 书签 / 时间线 / 分支 / 小结）"><span>幕间回看</span><small>历史镜头、书签、时间线、分支与小结</small></button>
+              <button type="button" data-studio-admin="worlds" title="打开后台（全局设定库）"><span>后台管理</span><small>世界书、角色、群像、场景与扩展</small></button>
+            </div>
+          </section>
         </div>
         <div class="reading-popover" id="readingPopover" hidden role="dialog" aria-label="阅读设置">
           <div class="reading-popover-head"><b>阅读设置</b><span>只保存在这台设备</span></div>
@@ -119,7 +129,7 @@
         <div>
           <div class="studio-stage-kicker">主舞台 · 当前会话</div>
           <h1 class="chat-title" id="chatTitle">未选择角色</h1>
-          <div class="chat-sub" id="chatSub"><span>先从左侧选择一张角色卡</span></div>
+          <div class="chat-sub" id="chatSub"><span>从「目录」选择一张角色卡开始</span></div>
         </div>
         <aside class="studio-stage-side" aria-label="舞台快捷操作">
           <div class="studio-stage-actions">
@@ -173,9 +183,9 @@
       <section class="studio-onboard" id="studioOnboard" aria-label="上手指南" hidden>
         <span class="studio-onboard-kicker">开演指南</span>
         <ol class="studio-onboard-steps">
-          <li><b>1</b> 左侧选角色与场景</li>
+          <li><b>1</b> 在「目录」选角色与场景</li>
           <li><b>2</b> 下方写一句动作或对白</li>
-          <li><b>3</b> 右侧助手帮你续写、整理记忆</li>
+          <li><b>3</b> 助手帮你续写、整理记忆</li>
         </ol>
         <button class="studio-onboard-cta" type="button" data-studio-onboard="creator">让助手创作开局</button>
         <button class="studio-onboard-dismiss" type="button" data-studio-onboard="dismiss">知道了</button>
@@ -383,7 +393,7 @@
             </header>
             <div class="clean-insp-empty" id="cleanInspEmpty" hidden>
               <b id="cleanInspEmptyTitle">还没有场景可以查看</b>
-              <span id="cleanInspEmptyDesc">先在左侧选择一个角色并开场，这里会汇总地点、记忆、世界书和上下文占用。</span>
+              <span id="cleanInspEmptyDesc">先选择一个角色并开场，这里会汇总地点、记忆、世界书和上下文占用。</span>
               <div class="clean-insp-empty-actions">
                 <button type="button" id="cleanInspEmptyPrimary" data-studio-onboard="creator">让助手生成第一幕</button>
                 <button type="button" id="cleanInspBackBtn">回到舞台</button>

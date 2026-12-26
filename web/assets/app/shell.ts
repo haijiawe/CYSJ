@@ -117,9 +117,6 @@ export function initShell() {
     // 后台链接直接切换；先把舞台面板菜单收起，避免加载期间菜单还挂在舞台上。
     setMenu(false);
   });
-  $("#backstageMenu")?.addEventListener("click", (event: MouseEvent) => {
-    event.stopPropagation();
-  });
   document.addEventListener("click", () => {
     if (menuOpen()) setMenu(false);
   });
@@ -141,7 +138,7 @@ export function initShell() {
 
   $("#backstageMenu")?.addEventListener("click", (event: MouseEvent) => {
     if (!(event.target instanceof Element)) return;
-    if (event.target.closest("#topMoreBtn, #interBtn, #compactCreatorBtn, [data-open-capabilities]")) setMenu(false);
+    if (event.target.closest(".menu-actions button, .menu-actions a")) setMenu(false);
   });
 
   // setTab() 会直接给 .right 加 open；用观察器同步遮罩，避免两处各关各的。

@@ -6,7 +6,7 @@ export const INSPECTOR_TABS = ["scene", "memory", "world", "runtime"] as const;
 const EMPTY_COPY: Record<(typeof INSPECTOR_TABS)[number], { title: string; desc: string; action: string }> = {
   scene: {
     title: "还没有场景可以查看",
-    desc: "先在左侧选择一个角色并开场，这里会汇总地点、记忆、世界书和上下文占用。",
+    desc: "先选择一个角色并开场，这里会汇总地点、记忆、世界书和上下文占用。",
     action: "让助手生成第一幕",
   },
   memory: {

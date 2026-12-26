@@ -5634,3 +5634,273 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
   body.deck-ui.studio-ui[data-theme] .studio-firstrun .firstrun-foot { display: none !important; }
 }
 } /* end desktop-only UI patch */
+
+/* ── 手机端专用入口：桌面端不重复展示 ───────────────────── */
+.menu-mobile-only { display: none !important; }
+
+/* ── 手机端（≤960px）：单列舞台、全屏工作区与 40px 触控 ── */
+@media (max-width: 960px) {
+  body.deck-ui.studio-ui[data-theme] .scrim { inset: 56px 0 0; }
+
+  /* 顶栏：品牌名回归，操作按钮扩大触控区 */
+  body.deck-ui.studio-ui[data-theme] .deck-top { padding: 0 10px; gap: 6px; }
+  body.deck-ui.studio-ui[data-theme] .deck-top .topbar-brand { width: auto; flex: 0 1 auto; min-width: 0; padding: 0; gap: 6px; }
+  body.deck-ui.studio-ui[data-theme] .deck-top .deck-brand-text { display: block; min-width: 0; }
+  body.deck-ui.studio-ui[data-theme] .deck-top .brand-word { font-size: 13px; letter-spacing: .04em; white-space: nowrap; }
+  body.deck-ui.studio-ui[data-theme] .deck-top .brand-tag { display: none; }
+  body.deck-ui.studio-ui[data-theme] .deck-top .topbar-actions { gap: 6px; padding-right: 0; }
+  body.deck-ui.studio-ui[data-theme] .deck-top .tb-btn,
+  body.deck-ui.studio-ui[data-theme] .deck-top .clean-top-btn {
+    min-width: 48px; height: 40px; padding: 0 10px; border-radius: 10px;
+    font-size: 12.5px; justify-content: center;
+  }
+  body.deck-ui.studio-ui[data-theme] .deck-top .agent-entry { min-width: 48px; }
+
+  /* 更多菜单：手机端改为贴顶栏的单列长面板 */
+  body.deck-ui.studio-ui[data-theme] .menu-mobile-only { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  body.deck-ui.studio-ui[data-theme] #backstageMenu {
+    position: fixed; left: 12px; right: 12px; top: 62px; width: auto; max-width: none;
+    max-height: calc(100dvh - 74px); padding: 12px; gap: 12px; overflow-y: auto;
+    display: flex; flex-direction: column;
+  }
+  body.deck-ui.studio-ui[data-theme] #backstageMenu .menu-actions { display: flex; flex-direction: column; gap: 4px; }
+  body.deck-ui.studio-ui[data-theme] #backstageMenu .menu-actions button,
+  body.deck-ui.studio-ui[data-theme] #backstageMenu .menu-actions a { min-height: 46px; padding: 8px 10px; }
+  body.deck-ui.studio-ui[data-theme] #backstageMenu .menu-actions button span,
+  body.deck-ui.studio-ui[data-theme] #backstageMenu .menu-actions a span { font-size: 13px; }
+  body.deck-ui.studio-ui[data-theme] #backstageMenu .menu-actions button small,
+  body.deck-ui.studio-ui[data-theme] #backstageMenu .menu-actions a small { font-size: 11px; line-height: 1.4; }
+
+  /* 阅读设置：贴顶栏下方，选项整行触控 */
+  body.deck-ui.studio-ui[data-theme] .reading-popover {
+    position: fixed; top: 62px; left: 12px; right: 12px; width: auto; max-width: none;
+    max-height: calc(100dvh - 74px); overflow-y: auto; padding: 14px;
+  }
+  body.deck-ui.studio-ui[data-theme] .reading-popover .reading-seg button { min-height: 38px; }
+
+  /* 主舞台：隐藏装饰徽标，输入区触控放大 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer::before { content: none !important; display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-wrap {
+    padding-left: 12px; padding-right: 12px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-top {
+    flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 9px 10px 2px; scrollbar-width: none;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-top::-webkit-scrollbar { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-top .mode { flex: none; height: 32px; padding: 0 10px; font-size: 11.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-hint { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer :is(textarea, #composerInput, .composer-editor) {
+    min-height: 56px; font-size: 16px; line-height: 1.6;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom { flex-wrap: wrap; gap: 6px; padding: 6px 8px 9px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .continue-btn {
+    min-width: 44px; height: 38px; padding: 0 10px; font-size: 12px; border-radius: 9px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn {
+    height: 38px; padding: 0 14px; font-size: 12.5px; border-radius: 9px;
+  }
+
+  /* 本场目录：顶栏下方全高抽屉，可滚动 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast.stage-nav {
+    position: fixed; top: 56px; left: 0; bottom: 0; right: auto;
+    width: min(88vw, 344px); height: auto; max-height: none;
+    z-index: 90; display: flex; flex-direction: column;
+    overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-radius: 0;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .cast .cast-close {
+    position: absolute; top: 10px; right: 10px;
+    width: 40px; height: 40px; z-index: 4; font-size: 20px;
+  }
+  body.deck-ui.studio-ui[data-theme] .cast .cast-title-row { padding-right: 44px; }
+  body.deck-ui.studio-ui[data-theme] .cast .stage-new-scene { min-height: 42px; height: auto; }
+  body.deck-ui.studio-ui[data-theme] .cast.stage-nav .char,
+  body.deck-ui.studio-ui[data-theme] .cast.stage-nav .scene-row,
+  body.deck-ui.studio-ui[data-theme] .cast.stage-nav .chat-row { min-height: 44px; }
+
+  /* 本场设置：顶栏下方全屏，标题/关闭/页签重新排布 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right:not(.open) { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right.open {
+    display: flex; flex-direction: column; position: fixed;
+    top: 56px; right: 0; bottom: 0; left: 0;
+    width: 100vw; max-width: none; height: auto; margin: 0;
+    z-index: 95; border: 0; border-radius: 0; box-shadow: none;
+    transform: none; opacity: 1; pointer-events: auto;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-head {
+    flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 8px 14px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-head::before {
+    content: "本场设置"; order: 1; flex: 1 1 auto; min-width: 0; height: auto; line-height: 18px;
+    padding-left: 9px; border-left: 3px solid var(--wine); color: var(--ink);
+    font-size: 15px; font-weight: 700; letter-spacing: .08em;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-close {
+    order: 2; flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 20px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs {
+    order: 3; flex: 1 0 100%; display: flex; flex-wrap: nowrap; align-items: center; gap: 4px;
+    padding: 3px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--ui-surface-deep);
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs::-webkit-scrollbar { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab {
+    flex: 1 0 auto; height: 38px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12.5px; border-radius: 7px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav { flex: none; padding: 8px 14px; flex-wrap: wrap; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-btn,
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-subnav .subnav-back { min-height: 36px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-scroll {
+    flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    padding: 12px 14px calc(22px + env(safe-area-inset-bottom, 0px));
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot {
+    flex: none; flex-wrap: wrap; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot button { min-height: 40px; font-size: 12.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right :is(input, select, textarea) { font-size: 16px; }
+
+  /* 创作工作台：顶栏下方全屏，内容区正常滚动 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app:not(.creator-open) > .creator { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator {
+    display: flex; flex-direction: column; position: fixed;
+    top: 56px; right: 0; bottom: 0; left: 0;
+    width: 100vw; max-width: none; height: auto; max-height: none;
+    z-index: 95; border: 0; border-radius: 0; box-shadow: none;
+    transform: none; opacity: 1; pointer-events: auto;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-head { flex: none; padding: 12px 14px 10px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-head .icon-btn { width: 40px; height: 40px; font-size: 20px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-tabs {
+    flex: none; display: flex; flex-wrap: nowrap; gap: 4px; margin: 0 12px 6px;
+    overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-tabs::-webkit-scrollbar { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-tabs button { flex: 1 0 auto; min-height: 40px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-scroll {
+    flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto;
+    -webkit-overflow-scrolling: touch; padding: 12px 14px 10px;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-compose {
+    flex: none; padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-compose textarea { font-size: 16px; }
+
+  /* 本场信息：手机端从「更多 → 本场信息」打开为全屏 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-insp-scrim { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.inspector-open .clean-insp-scrim {
+    display: block; position: fixed; inset: 56px 0 0; z-index: 88;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .clean-inspector { display: none; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.inspector-open .clean-inspector {
+    display: flex !important; flex-direction: column; position: fixed; inset: 56px 0 0 0;
+    width: 100vw; max-width: none; height: auto; max-height: none;
+    z-index: 95; border: 0; border-radius: 0; box-shadow: none;
+    transform: none; opacity: 1; pointer-events: auto;
+  }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-head { flex: none; height: auto; min-height: 54px; padding: 8px 12px 8px 14px; gap: 6px; flex-wrap: wrap; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-tabs::-webkit-scrollbar { display: none; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-tabs button { min-height: 38px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-close { width: 40px; height: 40px; font-size: 20px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .deck-side {
+    flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 12px 14px calc(22px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 幕间与后台：主要操作放大到可稳定触控 */
+  body.deck-ui.studio-ui[data-theme] #intermission .inter-tabs button { min-height: 38px; }
+  body.deck-ui.studio-ui[data-theme] #intermission .inter-close { width: 40px; height: 40px; }
+  body.deck-ui.studio-ui[data-theme] #adminView button { min-height: 36px; }
+  body.deck-ui.studio-ui[data-theme] #adminView .manage-back { min-width: 40px; min-height: 40px; }
+
+  /* 品牌名：≥360px 时回到顶栏，和四枚操作按钮保持一行的平衡 */
+  body.deck-ui.studio-ui[data-theme] .deck-top .deck-brand-text { display: none; }
+  body.deck-ui.studio-ui[data-theme] .deck-top .brand-word { display: none; }
+
+  /* 输入区收口：底排按钮保持单行，避免「发送」掉到第二行 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom { gap: 4px; padding: 6px 7px 8px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .continue-btn { min-width: 42px; height: 38px; padding: 0 8px; font-size: 11.5px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn { height: 38px; padding: 0 12px; font-size: 12px; }
+
+  /* 设置页签与底部操作：六页签单行可见，底部按钮一行排开 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab { padding: 0 8px; font-size: 12px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot { flex-wrap: nowrap; align-items: center; gap: 6px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot > #rightAdminBtn { flex: 1 1 auto; min-width: 0; padding: 0 8px; font-size: 12px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot .right-foot-actions { display: flex; flex: 0 0 auto; gap: 6px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot .right-foot-actions button { min-height: 40px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+
+  /* 本场目录：隐藏旧头饰丝带（窄屏会落在按钮下方成为黄条） */
+  body.deck-ui.studio-ui[data-theme] .cast .cast-head::after { content: none; display: none; }
+
+  /* 创作工作台：题材模板恢复为可点的卡片 */
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-template-grid button {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+    min-height: 56px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--ui-control-bg); color: var(--ink); text-align: left;
+  }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-template-grid button b { font-size: 13px; font-weight: 600; line-height: 1.3; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app.creator-open > .creator .creator-template-grid button small { font-size: 11px; line-height: 1.4; color: var(--ui-text-meta); }
+
+  /* 本场信息：手机端全屏内容样式（原桌面样式与移动端互斥） */
+  body.deck-ui.studio-ui[data-theme] .clean-insp-head { flex-wrap: nowrap; align-items: center; gap: 8px; height: 56px; min-height: 56px; padding: 8px 12px 8px 14px; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-title { display: block; flex: none; font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--ink); white-space: nowrap; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; overflow-x: auto; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-tabs button { flex: 0 0 auto; min-height: 38px; padding: 0 9px; border: 0; border-radius: 9px; background: transparent; color: var(--ui-text-meta); font-size: 12px; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-tabs button.on { color: var(--ui-accent); background: var(--ui-accent-soft); font-weight: 700; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-control-bg); color: var(--ui-text); font-size: 20px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector.is-empty .deck-side,
+  body.deck-ui.studio-ui[data-theme] .clean-inspector.is-empty .clean-insp-tabs { display: none; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 28px 18px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty[hidden] { display: none !important; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty b { font-size: 17px; line-height: 1.4; color: var(--ink); }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty > span { color: var(--ui-text-meta); font-size: 13px; line-height: 1.7; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty-actions button { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-control-bg); color: var(--ui-text); font-size: 12.5px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .clean-insp-empty-actions button:first-child { background: var(--ui-accent); color: var(--on-accent); border-color: transparent; font-weight: 700; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card { display: none; flex-direction: column; min-width: 0; width: auto; max-width: none; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--ink); }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card.is-active { display: flex; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card .dk-max { display: none; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 0 8px; border-bottom: 1px solid var(--line); }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-ico { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; flex: none; font-size: 11px; color: var(--ui-accent); background: var(--ui-accent-soft); }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card-head b { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card-head .dk-count { flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--ui-control-bg); color: var(--ui-text-meta); font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-card-body { display: flex; flex-direction: column; padding: 8px 0 4px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-kv { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.55; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-kv > span { flex: none; color: var(--ui-text-meta); }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-kv > b { min-width: 0; color: var(--ui-text); font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-kv:last-child { border-bottom: 0; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 4px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-chip { padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--ui-control-bg); color: var(--ui-text-soft); font-size: 11.5px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-bar { height: 5px; border-radius: 999px; background: var(--ui-control-bg); overflow: hidden; margin: 6px 0 8px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--ui-accent); }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  body.deck-ui.studio-ui[data-theme] .clean-inspector .dk-mini { min-height: 38px; padding: 0 12px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-control-bg); color: var(--ui-text); font-size: 12px; }
+
+  /* 助手面板：底部留出安全区，避免上下文条贴住屏幕底边 */
+  body.deck-ui.studio-ui[data-theme] .agent-stage .agent-composer { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (min-width: 360px) and (max-width: 960px) {
+  body.deck-ui.studio-ui[data-theme] .deck-top .deck-brand-text { display: flex !important; flex-direction: column; justify-content: center; }
+  body.deck-ui.studio-ui[data-theme] .deck-top .brand-word { display: block !important; font-size: 13px; line-height: 1.1; }
+}
+
+/* 手机端收口：场景信息标题行与四枚输入区标签保证一行内完整可见 */
+@media (max-width: 960px) {
+  body.deck-ui.studio-ui[data-theme] .clean-insp-head { display: flex; align-items: center; flex-wrap: nowrap; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-close { margin-left: auto; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-top { gap: 4px; padding: 9px 8px 2px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-top .mode { height: 32px; padding: 0 8px; font-size: 11px; }
+}
+
+/* 更窄的 320–340 屏：页签收紧到一屏内，发送按钮独占一行便于拇指操作 */
+@media (max-width: 340px) {
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs { overflow-x: auto; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab { padding: 0 5px; font-size: 11px; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom { flex-wrap: wrap; }
+  body.deck-ui.studio-ui[data-theme] .app.deck-app .deck-card.chat .composer-bottom .send-btn { flex: 1 1 100%; }
+}
