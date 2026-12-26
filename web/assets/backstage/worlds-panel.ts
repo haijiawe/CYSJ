@@ -32,6 +32,7 @@ import {
   safeFilename,
   textValue,
   empty,
+  loadingSkeleton,
   errorBox,
   firstChar,
   characterAvatarUrl,
@@ -254,16 +255,29 @@ function worldProfileFromPanel(panel: HTMLElement, base: WorldBookDetail): World
 
 export function renderWorlds(panel: HTMLElement) {
   const list = worlds.list || [];
-  const rows = list.length
-    ? list.map((item) => {
-        const genre = typeof item.genre === "string" ? item.genre.trim() : "";
-        return `
+  if (!list.length) {
+    panel.innerHTML = trustedHtml(`<div class="bsx bsx-solo">
+      <section class="bsx-detail bsx-solo-empty">
+        <div class="bsx-detail-head">
+          <div><h3>世界书</h3><span class="sub">全局设定库：角色、群像和本场对话都会从这里取设定</span></div>
+          <div class="bsx-actions">
+            <button class="bsx-btn" type="button" data-act="world-import">导入 JSON</button>
+            <button class="bsx-btn primary" type="button" data-act="world-new">新建世界书</button>
+          </div>
+        </div>
+        <div class="bsx-empty"><b>还没有世界书</b><span>可去设定师「世界」生成草稿，采用后会自动建一本世界书；也可以直接新建后添加条目。</span></div>
+      </section>
+    </div>`);
+    return;
+  }
+  const rows = list.map((item) => {
+    const genre = typeof item.genre === "string" ? item.genre.trim() : "";
+    return `
       <button class="bsx-row ${item.name === worlds.name ? "active" : ""}" type="button" data-world="${esc(item.name)}">
         <span class="bsx-avatar">${esc(firstChar(item.name))}</span>
         <span class="bsx-row-text"><b>${esc(item.name)}</b><small>${esc(String(item.entries ?? 0))} 条设定${genre ? ` · ${esc(genre)}` : ""}</small></span>
       </button>`;
-      }).join("")
-    : empty("还没有世界书", "可去设定师「世界」生成，或新建一本世界书后添加条目。");
+  }).join("");
   const view: "book" | "memory" = worlds.view === "memory" ? "memory" : "book";
   const subTabs = worlds.book
     ? `<div class="bsx-tabs" role="tablist" aria-label="世界书详情">
@@ -314,7 +328,7 @@ export function renderWorlds(panel: HTMLElement) {
 }
 
 export async function loadWorlds(panel: HTMLElement) {
-  panel.innerHTML = html`<div class="bsx-loading">读取世界书…</div>`;
+  panel.innerHTML = trustedHtml(loadingSkeleton("读取世界书…"));
   worlds.consistency = null;
   worlds.consistencyError = "";
   worlds.consistencyLoading = false;

@@ -5262,3 +5262,375 @@ body.deck-ui.studio-ui .studio-stage-side { align-items: center; }
     color: var(--ink-soft);
   }
 }
+
+/* 以下面板收敛补丁只作用于 >=1024px 桌面壳，避免影响未完成的手机端 */
+@media (min-width: 1024px) {
+/* ══ 面板收敛补丁：设置抽屉 / 创作 / 幕间 / 后台 ═════════ */
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab {
+  flex: 1 0 auto;
+  padding: 0 9px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot .right-admin-link {
+  order: 0;
+  flex: 1 0 100%;
+  width: 100%;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot .right-admin-link:hover {
+  color: var(--ink);
+  background: var(--ui-control-bg);
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot-actions {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 8px;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-foot-actions > button {
+  flex: 1;
+  min-width: 0;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right.is-empty-tab .right-foot { display: none; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .panel { font-size: 12.5px; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .panel :is(.field-label, .field-text, .field-note, .field-input-label, .check-inline, .model-row, .prompt-order, .memory-injected) {
+  font-size: 12px;
+  line-height: 1.6;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .panel .badge { font-size: 11.5px; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .panel button { min-height: 28px; font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .panel :is(.context-top, .context-legend, .context-foot) { font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .panel #memoryGenerateHint { font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .panel .memory-actions { flex-wrap: wrap; gap: 8px; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .panel :is(input:not([type="checkbox"]):not([type="radio"]), select) { min-height: 32px; font-size: 12.5px; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .panel textarea { font-size: 12.5px; }
+
+/* 创作工作台：去掉重复提示，小说工具条换行，按钮给足命中区 */
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-scope { font-size: 11.5px; line-height: 1.5; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-empty { font-size: 12.5px; line-height: 1.75; }
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-novel {
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-novel .continue-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-novel-meta {
+  order: 5;
+  flex: 1 1 100%;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-novel-clear {
+  margin-left: auto;
+  min-width: 36px;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+body.deck-ui.studio-ui[data-theme] .app.deck-app > .creator .creator-foot .hint { font-size: 11.5px; }
+
+/* 幕间：改为舞台内模式，保留左轨、本场目录与助手栏 */
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission {
+  position: absolute;
+  inset: 10px 12px 8px;
+  z-index: 50;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--paper-raised), var(--ui-surface-deep));
+}
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-head {
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 18px 18px 14px;
+}
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-head > div:first-child {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-title { font-size: 24px; }
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-sub { font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-tabs {
+  flex: 1 1 auto;
+  margin-left: 0;
+  justify-content: flex-start;
+  overflow-x: auto;
+}
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-close {
+  flex: none;
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+}
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-body {
+  padding: 14px 18px 32px;
+}
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .shot {
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 12px;
+}
+body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-empty { margin: 36px auto; }
+@media (max-width: 1279px) {
+  body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission {
+    inset: 6px 8px;
+    border-radius: 12px;
+  }
+  body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-head { padding: 14px 14px 10px; }
+  body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-title { font-size: 20px; }
+  body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-tabs {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-close { order: 2; }
+  body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-body { padding: 12px 12px 24px; }
+  body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .shot {
+    grid-template-columns: 46px minmax(0, 1fr);
+    gap: 8px;
+  }
+  body.deck-ui.studio-ui[data-theme] .deck-card.chat > .intermission .inter-empty { margin: 24px auto; }
+}
+
+/* 本场设置：空态页号签/说明/计数与模型说明统一抬到 12px */
+body.deck-ui.studio-ui[data-theme] #backstagePanel :is(.badge, .memory-meta, .model-row span) { font-size: 12px; }
+
+/* 后台：统一品牌与字号，技术信息收进「系统信息」，空态与加载态不再空屏 */
+body.deck-ui.studio-ui[data-theme] #adminView .backstage-shell { min-height: 0; height: auto; }
+body.deck-ui.studio-ui[data-theme] #adminView .backstage-nav { padding-bottom: 46px; }
+body.deck-ui.studio-ui[data-theme] #adminView .manage-kicker {
+  font-size: 11.5px;
+  letter-spacing: .12em;
+}
+body.deck-ui.studio-ui[data-theme] #adminView details.manage-runtime {
+  position: relative;
+  display: block;
+}
+body.deck-ui.studio-ui[data-theme] #adminView details.manage-runtime > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+body.deck-ui.studio-ui[data-theme] #adminView details.manage-runtime > summary::-webkit-details-marker { display: none; }
+body.deck-ui.studio-ui[data-theme] #adminView details.manage-runtime > summary:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+body.deck-ui.studio-ui[data-theme] #adminView .manage-runtime-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 280px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  box-shadow: 0 20px 54px var(--ui-surface-deep);
+}
+body.deck-ui.studio-ui[data-theme] #adminView .manage-pill { font-size: 11.5px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bs-label { font-size: 11.5px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bs-label small { font-size: 10.5px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bs-item { min-height: 34px; font-size: 12.5px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bs-back { min-height: 32px; font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bs-foot span { font-size: 11.5px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-row-text small,
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-detail-head .sub,
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-avatar-copy small { font-size: 11.5px; }
+body.deck-ui.studio-ui[data-theme] #adminView :is(.bsx-field label, .bsx-count, .bsx-btn) { font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-btn { min-height: 32px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-note,
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-card p { font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] #adminView .extension-card p,
+body.deck-ui.studio-ui[data-theme] #adminView .extension-card header code,
+body.deck-ui.studio-ui[data-theme] #adminView .extension-card footer code {
+  font-size: 12px;
+  line-height: 1.6;
+}
+body.deck-ui.studio-ui[data-theme] #adminView .extension-card button { min-height: 30px; font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] #adminView .lore-kind-chip { min-height: 28px; padding: 0 10px; font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 30px 18px;
+}
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-skeleton-label {
+  margin-bottom: 6px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--ui-control-bg);
+  animation: bsx-skeleton-pulse 1.4s ease-in-out infinite;
+}
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-skeleton-line.short { width: 62%; }
+@keyframes bsx-skeleton-pulse {
+  0%, 100% { opacity: .45; }
+  50% { opacity: .9; }
+}
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-solo { grid-template-columns: minmax(0, 1fr); }
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-solo-empty { min-height: 260px; }
+body.deck-ui.studio-ui[data-theme] #adminView .bsx-solo-empty .bsx-empty {
+  margin-top: 10px;
+  border: 0;
+  background: transparent;
+}
+@media (max-width: 1100px) {
+  body.deck-ui.studio-ui[data-theme] #adminView details.manage-runtime { display: none; }
+}
+
+/* 命令面板：焦点样式落在外层圆角容器上，避免原生直角黄框 */
+body.deck-ui.studio-ui[data-theme] .deck-palette-input input:focus,
+body.deck-ui.studio-ui[data-theme] .deck-palette-input input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+body.deck-ui.studio-ui[data-theme] .deck-palette-input:focus-within {
+  border-bottom-color: var(--wine);
+  background: var(--ui-control-bg);
+}
+
+/* 后台并入桌面壳：保留顶栏、左轨与状态栏，后台只占舞台工作区 */
+@media (min-width: 1024px) {
+  body.deck-ui.studio-ui[data-theme] #adminView {
+    inset: 54px 0 26px 56px;
+    z-index: 65;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+  }
+  body.deck-ui.studio-ui[data-theme] #adminView .manage-top {
+    flex: 0 0 auto;
+    min-height: 58px;
+    padding: 9px 20px;
+  }
+  body.deck-ui.studio-ui[data-theme] #adminView .manage-brand h1 { font-size: 19px; }
+  body.deck-ui.studio-ui[data-theme] #adminView .manage-kicker { font-size: 11px; letter-spacing: .14em; }
+  body.deck-ui.studio-ui[data-theme] #adminView .manage-back { width: 30px; height: 30px; }
+  body.deck-ui.studio-ui[data-theme] #adminView .backstage-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    overflow: hidden;
+    grid-template-columns: 196px minmax(0, 1fr);
+  }
+  body.deck-ui.studio-ui[data-theme] #adminView .backstage-nav {
+    min-height: 0;
+    padding: 12px 12px 18px;
+    overflow-y: auto;
+  }
+  body.deck-ui.studio-ui[data-theme] #adminView .manage-main {
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    padding: 16px 20px 28px;
+    overflow-y: auto;
+  }
+  body.deck-ui.studio-ui[data-theme] #adminView .bsx-list { top: 0; }
+  body.deck-ui.studio-ui[data-theme] #adminView .bsx-rows { max-height: calc(100vh - 270px); }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  body.deck-ui.studio-ui[data-theme] #adminView .backstage-shell { grid-template-columns: 176px minmax(0, 1fr); }
+  body.deck-ui.studio-ui[data-theme] #adminView .manage-main { padding: 14px 16px 24px; }
+}
+
+/* 阅读设置与桌面壳辅助字：统一到可读字号，不靠 9–10px 撑信息密度 */
+body.deck-ui.studio-ui[data-theme] .reading-popover { width: min(316px, calc(100vw - 24px)); }
+body.deck-ui.studio-ui[data-theme] .reading-popover-head span { font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] .reading-label { width: auto; min-width: 34px; font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] .reading-preview span { font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] .reading-popover-foot span { font-size: 12px; }
+body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+@media (min-width: 1024px) {
+  body.deck-ui.studio-ui[data-theme] .deck-top .brand-tag { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .deck-search { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .deck-search kbd { font-size: 11px !important; }
+  body.deck-ui.studio-ui[data-theme] .deck-top :is(.tb-btn, .clean-top-btn, .status, .agent-entry) { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .studio-status { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .deck-rail button { font-size: 11.5px !important; }
+
+  /* 主舞台、首屏空态与本场目录 */
+  body.deck-ui.studio-ui[data-theme] .studio-stage-kicker { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .deck-card.chat .chat-sub { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .studio-mini { min-height: 26px; font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .studio-firstrun :is(.firstrun-kicker, .firstrun-foot, .firstrun-model-copy) { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .studio-firstrun .firstrun-step { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .studio-firstrun :is(.firstrun-desc, .firstrun-btn) { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .cast.stage-nav :is(.count, .world-picker-label, .world-book-link, .rail-label, .persona-sub) { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .cast.stage-nav .nav-mini { min-height: 30px; font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .cast.stage-nav .empty-state.small { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] #creatorPanel .creator-scope { font-size: 12px !important; }
+
+  /* 输入区 */
+  body.deck-ui.studio-ui[data-theme] .composer-wrap :is(.mode-button, .scene-mode-chip) { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .composer-wrap :is(.composer-hint, .token-meter) { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .composer-bottom .continue-btn { font-size: 12px !important; }
+
+  /* 本场信息 */
+  body.deck-ui.studio-ui[data-theme] .clean-insp-tabs button { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-empty > span { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .clean-insp-empty-actions button { min-height: 30px; font-size: 12px !important; }
+
+  /* Agent 侧栏与任务空态 */
+  body.deck-ui.studio-ui[data-theme] .agent-shell :is(.sidebar-workspace-label, .sidebar-section-head, .sidebar-foot-label) { font-size: 11px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell :is(.side-link, .history-list .muted) { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell .status.agent-status { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell .ghost-btn .btn-label { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell .thread-empty .eyebrow { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell :is(.thread-lead, .suggestion, .studio-recent-head, .studio-recent-empty) { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell .studio-recent-head span { font-size: 11.5px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell :is(.agent-composer-tool, .composer-agent-name, .perm-label, .agent-model-name, .agent-voice-btn) { font-size: 12px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell :is(.agent-model-effort, .context-meter-label, .agent-composer-hint) { font-size: 11px !important; }
+  body.deck-ui.studio-ui[data-theme] .studio-firstrun .firstrun-model-copy span { font-size: 11.5px !important; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  /* 窄桌面：首屏空态不再被 flex 压扁裁掉，允许消息区滚动看全三步；Agent 工具按钮保留完整名称 */
+  body.deck-ui.studio-ui[data-theme] #messages .empty-state.studio-firstrun {
+    flex: 0 0 auto;
+    max-height: none;
+    margin: 10px auto;
+    padding: 16px 16px 14px;
+    overflow: visible;
+  }
+  body.deck-ui.studio-ui[data-theme] .studio-firstrun .firstrun-title { margin: 6px 0 4px !important; }
+  body.deck-ui.studio-ui[data-theme] .studio-firstrun .firstrun-model { margin-top: 10px !important; }
+  body.deck-ui.studio-ui[data-theme] .studio-firstrun .firstrun-paths { margin-top: 8px !important; gap: 7px !important; }
+  body.deck-ui.studio-ui[data-theme] .studio-firstrun .firstrun-path { gap: 5px !important; padding: 10px 11px 9px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell .composer-agent-btn { padding-left: 6px !important; padding-right: 6px !important; }
+  body.deck-ui.studio-ui[data-theme] .agent-shell .agent-composer-left { gap: 4px !important; }
+}
+@media (min-width: 1024px) and (max-height: 820px) {
+  body.deck-ui.studio-ui[data-theme] .studio-firstrun .firstrun-foot { display: none !important; }
+}
+} /* end desktop-only UI patch */

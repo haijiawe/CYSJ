@@ -32,6 +32,7 @@ import {
   safeFilename,
   textValue,
   empty,
+  loadingSkeleton,
   errorBox,
   firstChar,
   characterAvatarUrl,
@@ -192,8 +193,10 @@ function updateCharacterAvatarVisuals(panel: HTMLElement, id: string, hasAvatar:
 }
 
 export async function loadCharacters(panel: HTMLElement) {
-  panel.innerHTML = html`<div class="bsx-loading">读取角色库…</div>`;
-  await Promise.all([loadActorWorlds(), loadCharacterModelCatalog()]);
+  panel.innerHTML = trustedHtml(loadingSkeleton("读取角色库…"));
+  // 模型目录可能等待上游配置；先展示角色列表，目录在后台缓存供下次打开表单使用。
+  void loadCharacterModelCatalog();
+  await loadActorWorlds();
   chars.list = await getJSON<CharacterCard[]>("api/characters");
   if (chars.card && !chars.list.some((item) => item.id === chars.card!.id)) chars.card = null;
   if (!chars.card && chars.list.length) {

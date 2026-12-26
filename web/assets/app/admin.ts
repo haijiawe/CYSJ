@@ -26,16 +26,8 @@ let openToken = 0;
 let stylePromise: Promise<void> | null = null;
 let modulePromise: Promise<BackstageModule> | null = null;
 
-const STAGE_INERT = [".app", "#intermission", "#modal"];
-const FOCUSABLE = [
-  "a[href]",
-  "button:not([disabled])",
-  "input:not([disabled]):not([type='hidden'])",
-  "select:not([disabled])",
-  "textarea:not([disabled])",
-  "[contenteditable='true']",
-  "[tabindex]:not([tabindex='-1'])",
-].join(",");
+// 顶栏和左轨保持可交互，只冻结被后台遮住的工作区与其它浮层。
+const STAGE_INERT = [".deck-workspace", "#intermission", "#modal"];
 
 function view() {
   return document.getElementById("adminView");
@@ -224,57 +216,18 @@ function syncFromHash() {
   }
 }
 
-function focusables(root: HTMLElement): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => (
-    !element.closest("[hidden]")
-    && !element.closest('[aria-hidden="true"]')
-    && element.getClientRects().length > 0
-  ));
-}
-
 function onKeydown(event: KeyboardEvent) {
   if (!opened || event.defaultPrevented) return;
   if (event.key === "Escape") {
     event.preventDefault();
     close();
-    return;
-  }
-  if (event.key !== "Tab") return;
-  const root = view();
-  if (!root) return;
-  const items = focusables(root);
-  if (!items.length) {
-    event.preventDefault();
-    root.focus({ preventScroll: true });
-    return;
-  }
-  const active = document.activeElement;
-  if (!root.contains(active)) {
-    event.preventDefault();
-    (event.shiftKey ? items[items.length - 1] : items[0]).focus();
-  } else if (event.shiftKey && active === items[0]) {
-    event.preventDefault();
-    items[items.length - 1].focus();
-  } else if (!event.shiftKey && active === items[items.length - 1]) {
-    event.preventDefault();
-    items[0].focus();
-  }
-}
-
-function onFocusIn(event: FocusEvent) {
-  if (!opened) return;
-  const root = view();
-  if (root && !(event.target instanceof Node && root.contains(event.target))) {
-    root.focus({ preventScroll: true });
   }
 }
 
 export function initAdmin() {
   stageTitle = document.title;
   document.getElementById("adminCloseBtn")?.addEventListener("click", close);
-  document.getElementById("adminBackBtn")?.addEventListener("click", close);
   document.addEventListener("keydown", onKeydown);
-  document.addEventListener("focusin", onFocusIn);
   window.addEventListener("hashchange", syncFromHash);
   syncFromHash();
 }

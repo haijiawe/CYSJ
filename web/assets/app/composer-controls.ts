@@ -419,7 +419,7 @@ function handleMenuClick(event: MouseEvent) {
   }
   if (target.dataset.composerAction === "preset") {
     closeMenu();
-    document.querySelector<HTMLElement>('.right-subnav [data-tab="preset"]')?.click();
+    document.querySelector<HTMLElement>('.right-tabs .tab[data-tab="preset"]')?.click();
   }
 }
 

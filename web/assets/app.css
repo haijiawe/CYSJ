@@ -1,4 +1,4 @@
-﻿:root{
+:root{
   --bg:#12100d;
   --panel:#191613;
   --panel-2:#211c17;
@@ -608,6 +608,9 @@ body.show-grid .grid-overlay{display:block}
     background:#191613;box-shadow:-24px 0 64px rgba(0,0,0,.55);
   }
   .right-close{display:grid;place-items:center}
+}
+@media (min-width:1024px) and (max-width:1180px){
+  .right.open{z-index:65}
 }
 @media (max-width:960px){
   body{overflow:auto}

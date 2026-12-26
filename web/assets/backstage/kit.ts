@@ -135,6 +135,15 @@ export function empty(text: unknown, hint = "") {
   return `<div class="bsx-empty"><b>${esc(text)}</b>${hint ? `<span>${esc(hint)}</span>` : ""}</div>`;
 }
 
+export function loadingSkeleton(label: string) {
+  return `<div class="bsx-skeleton" role="status" aria-live="polite">
+    <div class="bsx-skeleton-label">${esc(label)}</div>
+    <span class="bsx-skeleton-line"></span>
+    <span class="bsx-skeleton-line short"></span>
+    <span class="bsx-skeleton-line"></span>
+  </div>`;
+}
+
 export function errorBox(err: unknown) {
   return `<div class="bsx-error">读取失败：${esc(errorMessage(err))}</div>`;
 }

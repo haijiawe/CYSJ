@@ -79,23 +79,30 @@ import {
 } from "./services.ts";
 
 export function bind() {
-  // 本场设置二级入口：生成配置 / 语音与图像，以及回本场、去后台
-  $("#rightSubnav")?.addEventListener("click", (event: MouseEvent) => {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    const sub = target.closest<HTMLElement>("[data-subtab]");
-    if (sub?.dataset.subtab) {
-      setTab(sub.dataset.subtab);
-      return;
-    }
-    if (target.closest("#rightSubnavBack")) {
-      setTab("character");
-      return;
-    }
-    if (target.closest("#rightAdminBtn")) {
-      location.hash = "#admin/extensions";
+  // 本场设置底部只保留一个全局内容管理入口（左轨「后台」仍是主入口）。
+  $("#rightAdminBtn")?.addEventListener("click", () => {
+    location.hash = "#admin/extensions";
+  });
+  const syncSettingsEmptyState = () => {
+    const panel = $("#backstagePanel");
+    if (!panel) return;
+    const active = panel.querySelector<HTMLElement>(".right-tabs .tab.active")?.dataset.tab || "";
+    const characterEmpty = active === "character" && !!panel.querySelector("#characterInspector > .empty-state");
+    const mindEmpty = active === "mind" && !!panel.querySelector("#mindPanel > .empty-state");
+    panel.classList.toggle("is-empty-tab", characterEmpty || mindEmpty);
+    const budget = panel.querySelector<HTMLElement>("#characterBudgetField");
+    if (budget) budget.hidden = characterEmpty;
+  };
+  $("#backstagePanel")?.addEventListener("click", (event: MouseEvent) => {
+    if ((event.target as HTMLElement | null)?.closest(".right-tabs .tab")) {
+      queueMicrotask(syncSettingsEmptyState);
     }
   });
+  const charRoot = $("#characterInspector");
+  if (charRoot) new MutationObserver(syncSettingsEmptyState).observe(charRoot, { childList: true, subtree: true });
+  const mindRoot = $("#mindPanel");
+  if (mindRoot) new MutationObserver(syncSettingsEmptyState).observe(mindRoot, { childList: true, subtree: true });
+  syncSettingsEmptyState();
   document.addEventListener(EVENTS.composerModeChanged, () => renderMessages());
   document.addEventListener(EVENTS.expressionStyleChanged, () => {
     if (state.server) renderMessages({ keepScroll: true });
@@ -436,21 +443,24 @@ export function bind() {
 
 export function setTab(name: string) {
   state.activeTab = name;
-  $$(".tab").forEach((tab) => (tab as HTMLElement).classList.toggle("active", (tab as HTMLElement).dataset.tab === name));
-  $$<HTMLElement>(".right-tabs .tab").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.tab === name)));
-  $$(".panel").forEach((panel) => (panel as HTMLElement).classList.toggle("active", (panel as HTMLElement).dataset.panel === name));
-  const deep = name === "preset" || name === "tools";
-  $(".right-subnav")?.classList.toggle("is-deep", deep);
-  $("#backstagePanel")?.classList.toggle("is-deep-tab", deep);
-  const subTitle = $("#rightSubnavTitle");
-  if (subTitle) {
-    subTitle.hidden = !deep;
-    subTitle.textContent = name === "preset" ? "生成配置" : name === "tools" ? "语音与图像" : "";
-  }
-  $$<HTMLElement>(".right-subnav .subnav-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.subtab === name));
-  const back = $("#rightSubnavBack");
-  if (back) back.hidden = !deep;
-  $(".right")?.classList.add("open");
+  const panelRoot = $("#backstagePanel");
+  $$<HTMLElement>(".right-tabs .tab").forEach((tab) => {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+  $$<HTMLElement>("#backstagePanel .panel").forEach((panel) => {
+    panel.classList.toggle("active", panel.dataset.panel === name);
+  });
+  panelRoot?.classList.add("open");
+  queueMicrotask(() => {
+    const active = panelRoot?.querySelector<HTMLElement>(".right-tabs .tab.active")?.dataset.tab || "";
+    const characterEmpty = active === "character" && !!panelRoot?.querySelector("#characterInspector > .empty-state");
+    const mindEmpty = active === "mind" && !!panelRoot?.querySelector("#mindPanel > .empty-state");
+    panelRoot?.classList.toggle("is-empty-tab", characterEmpty || mindEmpty);
+    const budget = panelRoot?.querySelector<HTMLElement>("#characterBudgetField");
+    if (budget) budget.hidden = characterEmpty;
+  });
 }
 
 export async function boot() {

@@ -406,7 +406,21 @@ function switchKind(next: string) {
       ? "只查公开网页 · Ctrl+Enter 查资料"
       : next === "novel"
         ? "选一章 TXT / MD，Ctrl+Enter 拆解"
-        : "Ctrl+Enter 生成一组";
+        : next === "ensemble"
+          ? "Ctrl+Enter 生成一组"
+          : "Ctrl+Enter 写一版";
+  }
+  const emptyCopy = $("#creatorEmptyCopy");
+  if (emptyCopy) {
+    const EMPTY_COPY: Record<string, string> = {
+      ensemble: "<b>先定世界，再定人，最后开第一幕。</b>让设定师生成世界观、角色和场景，确认草稿后再写入项目。",
+      character: "<b>先写一个让人记得住的角色。</b>说清名字、身份、欲望和秘密；设定师会先出草稿，你确认后再录入角色库。",
+      world: "<b>先立一条世界规则。</b>说一个地点、规则或氛围；设定师会整理成世界书草稿，确认后再建世界。",
+      plot: "<b>先给这一场一个钩子。</b>写清时间、地点、谁进来、留下什么悬念；设定师会生成场景节拍草稿，确认后插入本场。",
+      novel: "<b>选一章 TXT / MD，拆成可开演的设定。</b>先导入单章正文点「拆这一章」，或先「整本索引」按章选择；拆解结果先出草稿，采用后才写入项目。",
+      research: "<b>查人物、地点、年代和术语。</b>输入关键词或公开网址，设定师会整理带来源的考证笔记；笔记不会自动写入世界书。",
+    };
+    emptyCopy.innerHTML = EMPTY_COPY[next] || EMPTY_COPY.ensemble;
   }
 }
 

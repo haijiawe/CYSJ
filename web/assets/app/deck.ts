@@ -101,6 +101,10 @@ function setRailActive(key: string) {
     btn.classList.toggle("on", active);
     btn.setAttribute("aria-pressed", String(active));
   });
+  const navKey = key === "chat" ? "stage" : key;
+  $$<HTMLElement>(".studio-topnav [data-studio-nav]").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.studioNav === navKey);
+  });
 }
 
 function closeCreatorIfOpen() {
@@ -109,6 +113,8 @@ function closeCreatorIfOpen() {
 
 function handleRail(key: string) {
   const app = $("#appRoot");
+  const adminOpen = !document.getElementById("adminView")?.hidden;
+  if (adminOpen && key !== "admin") click("#adminCloseBtn");
   if (key !== "agent" && key !== "creator") closeCreatorIfOpen();
   if ((key === "scene" || key === "inspector") && $("#backstagePanel")?.classList.contains("open")) click("#rightCloseBtn");
   setRailActive(key);
@@ -478,6 +484,16 @@ export function initDeck() {
       if (open) setRailActive("inter");
       else if (active === "inter") setRailActive("chat");
     }).observe(intermission, { attributes: true, attributeFilter: ["hidden"] });
+  }
+  // 后台可由地址或右栏跳转打开；关闭后把左轨从「后台」恢复到对话。
+  const adminView = document.getElementById("adminView");
+  if (adminView) {
+    new MutationObserver(() => {
+      const open = !adminView.hidden;
+      const active = document.querySelector<HTMLElement>('#deckRail [data-deck-rail].on')?.dataset.deckRail;
+      if (open) setRailActive("admin");
+      else if (active === "admin") setRailActive("chat");
+    }).observe(adminView, { attributes: true, attributeFilter: ["hidden"] });
   }
 
   // 场景/记忆/世界/上下文等文本变化时同步到卡片。
