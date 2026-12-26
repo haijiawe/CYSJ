@@ -5919,6 +5919,9 @@ body.deck-ui.studio-ui[data-theme] .reading-reset { min-height: 30px; padding: 4
 }
 
 /* 更窄的 320–340 屏：页签收紧到一屏内，发送按钮独占一行便于拇指操作 */
+@media (min-width: 341px) and (max-width: 380px) {
+  body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab { padding: 0 5px; }
+}
 @media (max-width: 340px) {
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs { overflow-x: auto; }
   body.deck-ui.studio-ui[data-theme] .app.deck-app > .right .right-tabs .tab { padding: 0 5px; font-size: 11px; }
