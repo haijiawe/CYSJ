@@ -13,6 +13,7 @@ const STYLES_ID = "agentStyles";
 // 右栏加载已构建的 Agent bundle；不带手写版本号，静态资源策略会让浏览器每次校验新鲜度。
 // 不能直接 import agent.ts：生产目录只发布 dist，不发布源码，动态 import 会 404。
 const DOCK_WIDTH_KEY = "dimworld.agentDockWidth";
+const DOCK_COLLAPSED_KEY = "dimworld.agentDockCollapsed";
 const DOCK_MIN_WIDTH = 300;
 const DOCK_MAX_WIDTH = 640;
 const DESKTOP_QUERY = "(min-width: 961px)";
@@ -23,6 +24,7 @@ function isDesktopLayout() {
 
 let stage: HTMLElement | null = null;
 let agentBtn: HTMLButtonElement | null = null;
+let agentStub: HTMLButtonElement | null = null;
 let opening: Promise<void> | null = null;
 let shellLoaded = false;
 let agentLoaded = false;
@@ -168,6 +170,7 @@ function setAgentButton(active: boolean) {
   const desktop = isDesktopLayout();
   agentBtn.classList.toggle("on", active);
   agentBtn.setAttribute("aria-expanded", String(active));
+  agentStub?.setAttribute("aria-expanded", String(active));
   if (desktop) {
     agentBtn.setAttribute("title", active ? "Agent 已停靠在右侧" : "打开 Agent 工作台");
     agentBtn.removeAttribute("aria-current");
@@ -176,6 +179,48 @@ function setAgentButton(active: boolean) {
     if (active) agentBtn.setAttribute("aria-current", "page");
     else agentBtn.removeAttribute("aria-current");
   }
+}
+
+function readDockCollapsed() {
+  try {
+    return localStorage.getItem(DOCK_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveDockCollapsed(collapsed: boolean) {
+  try {
+    if (collapsed) localStorage.setItem(DOCK_COLLAPSED_KEY, "1");
+    else localStorage.removeItem(DOCK_COLLAPSED_KEY);
+  } catch {}
+}
+
+/** 桌面端收起：保留右侧竖栏入口，主舞台自动让出宽度。 */
+function applyCollapsedDock() {
+  const app = $("#appRoot");
+  if (!stage || !app) return;
+  app.classList.add("agent-collapsed");
+  stage.hidden = true;
+  stage.classList.remove("open");
+  document.body.classList.remove("agent-stage-open");
+  setStyles(false);
+  setAgentButton(false);
+  agentStub?.setAttribute("aria-expanded", "false");
+  agentStub?.setAttribute("title", "展开助手");
+  agentStub?.setAttribute("aria-label", "展开助手");
+}
+
+function collapseAgent() {
+  if (!stage || stage.hidden) return;
+  if (!isDesktopLayout()) {
+    closeAgent();
+    return;
+  }
+  closeStageOverlays();
+  applyCollapsedDock();
+  saveDockCollapsed(true);
+  agentStub?.focus({ preventScroll: true });
 }
 
 function showLoading() {
@@ -223,10 +268,13 @@ function loadShell() {
       const close = document.createElement("button");
       close.type = "button";
       close.className = "agent-stage-close";
-      close.textContent = "×";
-      close.title = "收起 Agent 工作台";
-      close.setAttribute("aria-label", "收起 Agent 工作台");
-      close.addEventListener("click", closeAgent);
+      close.title = "收起助手到右侧栏";
+      close.setAttribute("aria-label", "收起助手到右侧栏");
+      close.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/><path d="m8 9 3 3-3 3"/></svg>';
+      close.addEventListener("click", () => {
+        if (isDesktopLayout()) collapseAgent();
+        else closeAgent();
+      });
       headActions.append(browser, close);
     }
     ensureResizer();
@@ -264,6 +312,10 @@ export function openAgent() {
   // 打开 Agent 时收起后台/设定师/幕间等浮层；设定师是 Agent 的预设
   // 角色，回到通用 Agent 时只收起角色浮层，不再切换整列宽度。
   closeStageOverlays();
+  $("#appRoot")?.classList.remove("agent-collapsed");
+  if (isDesktopLayout()) saveDockCollapsed(false);
+  agentStub?.setAttribute("title", "展开助手");
+  agentStub?.setAttribute("aria-label", "展开助手");
   setAgentButton(true);
   if (!stage.hidden) {
     stage.focus({ preventScroll: true });
@@ -314,6 +366,7 @@ export function closeAgent() {
     || !!$("#creatorPanel")?.contains(document.activeElement);
   closeStageOverlays();
   stage.hidden = true;
+  $("#appRoot")?.classList.remove("agent-collapsed");
   document.body.classList.remove("agent-stage-open");
   setStyles(false);
   setAgentButton(false);
@@ -335,6 +388,7 @@ function warmShell() {
 export function initAgentStage() {
   stage = $<HTMLElement>("#agentStage");
   agentBtn = $<HTMLButtonElement>("#agentBtn");
+  agentStub = $<HTMLButtonElement>("#deckAgentStub");
   if (!stage || !agentBtn) return;
 
   restoreDockWidth();
@@ -345,6 +399,11 @@ export function initAgentStage() {
     if (Number.isFinite(width)) applyDockWidth(width);
   });
 
+  agentStub?.addEventListener("click", (event: MouseEvent) => {
+    event.preventDefault();
+    openAgent();
+    agentStub?.blur();
+  });
   agentBtn.addEventListener("click", (event: MouseEvent) => {
     event.preventDefault();
     // 桌面端 Agent 常驻右侧：按钮只负责聚焦，不再关闭面板。
@@ -392,15 +451,19 @@ export function initAgentStage() {
     history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
     openAgent();
   } else if (isDesktopLayout()) {
-    // 桌面端进入即常驻右侧；移动端仍按需打开。
-    openAgent();
+    // 桌面端默认停靠右侧；用户上次主动收起时保留竖栏，不强行展开。
+    if (readDockCollapsed()) applyCollapsedDock();
+    else openAgent();
   }
   if (typeof window.matchMedia === "function") {
     const mq = window.matchMedia(DESKTOP_QUERY);
     const syncDock = () => {
       if (mq.matches) {
-        $("#appRoot")?.classList.remove("agent-collapsed");
-        openAgent();
+        if (readDockCollapsed()) applyCollapsedDock();
+        else {
+          $("#appRoot")?.classList.remove("agent-collapsed");
+          openAgent();
+        }
       } else if (stage && !stage.hidden) {
         closeAgent();
       }

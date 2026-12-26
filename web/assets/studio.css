@@ -1584,8 +1584,27 @@ body.deck-ui.studio-ui .studio-mini.green { border-color: rgba(125, 240, 184, .3
   }
   body.deck-ui.studio-ui .agent-stage .agent-head .agent-status .dot { background: var(--moss); }
   body.deck-ui.studio-ui .agent-stage .agent-head #newChatTop,
-  body.deck-ui.studio-ui .agent-stage .agent-head .agent-stage-browser-btn,
-  body.deck-ui.studio-ui .agent-stage .agent-head .agent-stage-close { display: none; }
+  body.deck-ui.studio-ui .agent-stage .agent-head .agent-stage-browser-btn { display: none; }
+  body.deck-ui.studio-ui .agent-stage .agent-head .agent-stage-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .03);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-head .agent-stage-close:hover {
+    color: var(--gold);
+    border-color: rgba(255, 200, 87, .36);
+    background: rgba(255, 200, 87, .08);
+  }
+  body.deck-ui.studio-ui .agent-stage .agent-head .agent-stage-close svg { display: block; }
   body.deck-ui.studio-ui .agent-stage .agent-head #settingsBtn {
     height: 24px;
     padding: 0 8px;
@@ -5179,4 +5198,67 @@ body.deck-ui.studio-ui .studio-stage-side { align-items: center; }
   body.deck-ui.studio-ui .deck-card.chat .composer-bottom { flex-wrap: wrap; row-gap: 6px; }
   body.deck-ui.studio-ui .deck-card.chat .composer-bottom > .spacer { display: none; }
   body.deck-ui.studio-ui .deck-card.chat .composer-bottom .token-meter { flex: 1 0 100%; }
+}
+
+/* 助手可收起到右侧竖栏：展开时只有面板标题栏的收起按钮，收起后竖栏是唯一入口。 */
+@media (min-width: 1024px) {
+  body.deck-ui.studio-ui .deck-top #agentBtn { display: none; }
+  body.deck-ui.studio-ui .deck-workspace > .deck-agent-stub { display: none; }
+  body.deck-ui.studio-ui .app.deck-app.agent-collapsed .deck-workspace > .agent-stage { display: none; }
+  body.deck-ui.studio-ui .app.deck-app.agent-collapsed {
+    --agent-dock-right: 48px;
+    --creator-agent-right: 48px;
+  }
+  body.deck-ui.studio-ui .app.deck-app.agent-collapsed .deck-workspace > .deck-agent-stub {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 48px;
+    width: 48px;
+    min-width: 48px;
+    height: 100%;
+    padding: 12px 0 0;
+    margin: 0;
+    align-items: center;
+    justify-content: flex-start;
+    border: 0;
+    border-left: 1px solid var(--line);
+    background: linear-gradient(180deg, rgb(12, 20, 36), rgb(10, 16, 29));
+    color: var(--muted);
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+  body.deck-ui.studio-ui .deck-agent-stub .agent-rail-pill {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 36px;
+    padding: 10px 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: rgba(255, 255, 255, .025);
+    transition: border-color .15s ease, background .15s ease, color .15s ease;
+  }
+  body.deck-ui.studio-ui .deck-agent-stub:hover .agent-rail-pill,
+  body.deck-ui.studio-ui .deck-agent-stub:focus-visible .agent-rail-pill {
+    border-color: rgba(255, 200, 87, .4);
+    background: rgba(255, 200, 87, .06);
+    color: var(--ink);
+  }
+  body.deck-ui.studio-ui .deck-agent-stub:focus-visible { outline: none; }
+  body.deck-ui.studio-ui .deck-agent-stub .agent-rail-icon { display: block; width: 18px; height: 18px; }
+  body.deck-ui.studio-ui .deck-agent-stub .agent-rail-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--moss);
+    box-shadow: 0 0 0 3px rgba(125, 240, 184, .12);
+  }
+  body.deck-ui.studio-ui .deck-agent-stub .agent-rail-label {
+    writing-mode: vertical-rl;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .1em;
+    color: var(--ink-soft);
+  }
 }

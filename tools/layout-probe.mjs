@@ -187,7 +187,21 @@ export async function stageControls() {
   close.click();
   const backstageCloses = backstage.hidden && !location.hash
     && [menuButton, adminTrigger].includes(document.activeElement);
-  return { novel: creator[0], research: creator[1], menuOpens, menuCloses, intermission, intermissionFocus, backstageOpens, backstageCloses };
+  // 助手收起到右侧竖栏，再点竖栏展开；两条路径都必须真的改到可见状态。
+  const stagePanel = document.querySelector("#agentStage");
+  const collapseBtn = stagePanel?.querySelector(".agent-stage-close");
+  const rail = document.querySelector("#deckAgentStub");
+  let agentCollapsed = false;
+  let agentReopened = false;
+  if (stagePanel && collapseBtn?.checkVisibility() && rail) {
+    collapseBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    agentCollapsed = stagePanel.hidden && rail.checkVisibility();
+    rail.click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    agentReopened = !stagePanel.hidden && !rail.checkVisibility();
+  }
+  return { novel: creator[0], research: creator[1], menuOpens, menuCloses, intermission, intermissionFocus, backstageOpens, backstageCloses, agentCollapsed, agentReopened };
 }
 
 export async function agentControls() {

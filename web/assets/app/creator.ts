@@ -76,6 +76,10 @@ export function openCreator(options: { fromAgent?: boolean; kind?: string } = {}
   const app = $(".app");
   if (!app) return;
   openedFromAgent = !!options.fromAgent;
+  // 助手被收起到竖栏时，设定师需要先把右侧栏展开，否则浮层没有可依附的位置。
+  if (openedFromAgent && $("#agentStage")?.hidden) {
+    document.dispatchEvent(new CustomEvent(EVENTS.openAgent));
+  }
   app.classList.add("creator-open");
   if (openedFromAgent) app.classList.add("creator-from-agent");
   if (openedFromAgent) positionCreatorFromAgent();

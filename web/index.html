@@ -419,7 +419,21 @@
           <div class="clean-insp-scrim" id="cleanInspScrim" hidden></div>
         </div>
         <section class="agent-stage agent-page" id="agentStage" hidden aria-label="助手工作台"></section>
-        <button class="deck-agent-stub" id="deckAgentStub" type="button" title="展开助手窗口" aria-label="展开助手窗口"><span>助手</span></button>
+        <button class="deck-agent-stub" id="deckAgentStub" type="button" title="展开助手" aria-label="展开助手" aria-expanded="false" aria-controls="agentStage">
+          <span class="agent-rail-pill">
+            <svg class="agent-rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v3"/>
+              <circle cx="12" cy="2.6" r=".9" fill="currentColor" stroke="none"/>
+              <rect x="4.5" y="6" width="15" height="13" rx="4"/>
+              <path d="M2.5 11v3M21.5 11v3"/>
+              <circle cx="9" cy="12.5" r="1.1" fill="currentColor" stroke="none"/>
+              <circle cx="15" cy="12.5" r="1.1" fill="currentColor" stroke="none"/>
+              <path d="M9.5 16h5"/>
+            </svg>
+            <span class="agent-rail-dot" aria-hidden="true"></span>
+            <span class="agent-rail-label">Agent</span>
+          </span>
+        </button>
       </div>
 
     </div>

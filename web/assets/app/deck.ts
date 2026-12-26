@@ -78,6 +78,7 @@ function openWorldEditor() {
 }
 
 function openCreatorKind(kind: string) {
+  openAgentWindow();
   document.dispatchEvent(new CustomEvent(EVENTS.openCreator, {
     detail: { kind, fromAgent: true },
   }));
